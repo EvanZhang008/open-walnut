@@ -65,7 +65,7 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await removeMade(request, made) })
 
 /** Every open thread the pane lists: its card, its stand-in, or (the new screen) its row. */
-const SHOWN = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-request-thread"]'
+const SHOWN = '[data-testid="org-thread"], [data-testid="org-thread-soon"]'
 const WHOLE = '[data-testid="org-thread"], [data-testid="org-request"]'
 const SOON = '[data-testid="org-thread-soon"], [data-testid="org-request-soon"]'
 

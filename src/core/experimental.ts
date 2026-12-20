@@ -404,27 +404,9 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_related',
-    name: 'Related threads beside a new one',
-    description: 'When a message of yours opens a new thread, Walnut looks for up to five threads on the same subject, open or closed in the last week, on that agent\'s Threads and on the tasks above, below and beside it (by shared words, and by meaning where search by meaning is on and already running), and shows them to the agent beside your message, so it joins yours to the right one instead of keeping two. Off: only titles that share words are compared. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_related).',
-    summary: 'A new thread comes with up to five related ones, so the agent joins it to the right one instead of keeping two.',
-    default: false,
-    inThreadsSet: false,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_one_id',
-    name: 'One thread across a hand-off',
-    description: 'When Main, a VP or a lead hands one of your requests to a task that keeps Threads, the thread goes to that task under the same id, and the one who handed it on shows that same card instead of keeping a second one. Off: the task opens a thread of its own and the two are matched by their titles. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_one_id).',
-    summary: 'A request handed to a task stays one thread with one id; its lead shows the same card, not a second one.',
-    default: false,
-    inThreadsSet: false,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_hand_quoted',
     name: 'Work handed on with your words takes their thread',
-    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits.',
+    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named. It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits.',
     summary: 'Work a lead hands on quoting your waiting message takes that message\'s thread with it, as if the thread was named.',
     default: false,
     inThreadsSet: true,
@@ -673,7 +655,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_ack_clear',
     name: 'Clear all greyed cards by hand',
-    description: 'With "An acknowledged card stays in place for a few minutes" on, a greyed card gets a "Clear all" key beside its Undo: on the Threads list, on the card above a chat, and on an approval you answered. It lets every greyed card and box of that list go now, in the same one motion as when the wait runs out, instead of waiting the five minutes. The same key stands at the top of the Threads list too (and of the new Threads screen\'s list), "Clear all" with the number of greyed cards, beside the count of cards to acknowledge when that is on, for as long as anything there is greyed, so you need not find a greyed card first. A card whose press or Undo is still on its way stays until Walnut answers. Nothing is sent to Walnut (each one was saved when you pressed it), and no other list changes. A greyed box inside a card has no key of its own (a narrow list has no room for it), nor has a card its task closed, which keeps Reopen: Clear all on another card lets those go too. On the cards of the new Threads screen it shows only where it fits: on the "replies acknowledged" line and on a decision you can no longer change. Off: greyed cards leave only when the wait runs out.',
+    description: 'With "An acknowledged card stays in place for a few minutes" on, a greyed card gets a "Clear all" key beside its Undo: on the Threads list, on the card above a chat, and on an approval you answered. It lets every greyed card and box of that list go now, in the same one motion as when the wait runs out, instead of waiting the five minutes. The same key stands at the top of the Threads list too, "Clear all" with the number of greyed cards, beside the count of cards to acknowledge when that is on, for as long as anything there is greyed, so you need not find a greyed card first. A card whose press or Undo is still on its way stays until Walnut answers. Nothing is sent to Walnut (each one was saved when you pressed it), and no other list changes. A greyed box inside a card has no key of its own (a narrow list has no room for it), nor has a card its task closed, which keeps Reopen: Clear all on another card lets those go too. Off: greyed cards leave only when the wait runs out.',
     summary: 'A "Clear all" key at the top of the Threads list and on its greyed cards lets them go now, without the wait.',
     default: false,
     inThreadsSet: true,
@@ -1024,7 +1006,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_requests',
     name: 'Threads keep numbered requests and replies',
-    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Threads written before are numbered at their next change. Nothing on screen changes yet: this is the storage the new Threads screen reads. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
+    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Threads written before are numbered at their next change. Nothing on screen changes yet. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
     summary: 'Threads keep numbered requests and named replies underneath; nothing on screen changes yet.',
     default: false,
     inThreadsSet: false,
@@ -1057,7 +1039,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_request_readable',
     name: 'A readable version of your long or other-language requests',
-    description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet: the new Threads screen shows it. Off: none is made; what was made is kept and ignored.',
+    description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet. Off: none is made; what was made is kept and ignored.',
     summary: 'A short title and summary of your long or other-language requests, in your reply language.',
     default: false,
     inThreadsSet: true,
@@ -1077,15 +1059,6 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
     inThreadsSet: false,
-  },
-  {
-    id: 'threads_request_view',
-    name: 'The new Threads screen: requests grouped by status, replies as named cards',
-    description: 'Threads lists each request (your message, or the first post of an agent, cron job or trigger) in its own status group: Needs you, For your information, In progress, Done, under its thread\'s title, so one thread can stand in several groups. Under each request come the agent\'s replies as cards named A1, A2 (B1 for the next round), each with its own Acknowledge and Reply, and your words shown whole with their pictures and their readable version. "OK, understood" makes no card. Whatever you press greys the card in place, and it leaves only when the stay ends; unread replies left for two hours fold into one card A(1,2,3), and a corrected answer shows the new one with the old one under Earlier. A thread\'s title opens the whole thread in order. Needs "Threads keep numbered requests and replies". "Every experiment on" does not turn this on: it changes the whole Threads screen, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_request_view). Off: Threads shows the cards as before.',
-    summary: 'Threads lists each request by its status, with its replies as named cards under it.',
-    default: false,
-    inThreadsSet: false,
-    ownSwitchOnly: true,
   },
   {
     id: 'threads_conversation_status',
@@ -1227,8 +1200,9 @@ export const EXPERIMENTAL_FEATURES = [
 export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'follower_on_every_host'];
 
 /**
- * Experiments of Threads that were removed (2026-12-18, the simpler Threads design): the behavior of
- * each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * Experiments of Threads that were removed (2026-12-18, the simpler Threads design; 2026-12-20,
+ * threads_related, threads_one_id and threads_request_view, never turned on by their own switch): the
+ * behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1236,6 +1210,7 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
+  'threads_related', 'threads_one_id', 'threads_request_view',
 ];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];

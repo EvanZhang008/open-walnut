@@ -27,12 +27,11 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-card-answer.tsx': { n: 4, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box (the card\'s, or the decision box\'s own)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 5, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
-  'web/src/components/approvals/ThreadApprovals.tsx': { n: 1, why: 'his Approve, Deny or "Approve, and stop asking me" on an approval drawn on a card (leave.approval): the new Threads screen\'s old cards grey the card for the stay' },
+  'web/src/components/approvals/ThreadApprovals.tsx': { n: 1, why: 'his Approve, Deny or "Approve, and stop asking me" on an approval drawn on a card (leave.approval)' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
   'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
   'web/src/components/org/ThreadCompactBox.tsx': { n: 1, why: 'the combined box\'s own "Acknowledge n replies" (threads_compact, leave.patch): the replies drawn in it read in one write, the card stays' },
-  'web/src/components/org/request-view-parts.tsx': { n: 4, why: 'the new Threads screen (threads_request_view): its one send of his words (sendTo): from a card to its request (leave.boxWords), else a request\'s Follow up (leave.words); its one Acknowledge (ackPress: a reply card\'s and "Acknowledge n replies", leave.patch, keeping the record its Undo takes back); and the Undo of his Snooze (snoozePress: Unsnooze, leave.patch). Its choices go through useThreadChoice, its Snooze through ThreadTools' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
 /** The path itself and the store under it. */

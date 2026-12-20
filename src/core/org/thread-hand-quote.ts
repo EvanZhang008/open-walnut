@@ -98,7 +98,7 @@ export interface QuoteMatch { thread: OrgThread; messages: string[] }
  * caller, closed ones too (their answers say when it last spoke). `target`: the task the work goes
  * to; a thread that lists it already is left out. Pure: the lead replays it on real rows.
  */
-export function quotedMatches(input: { threads: readonly OrgThread[]; text: string; nowMs: number; target: string }): QuoteMatch[] {
+function quotedMatches(input: { threads: readonly OrgThread[]; text: string; nowMs: number; target: string }): QuoteMatch[] {
   const hay = quoteTokens(input.text);
   return awaitingMessages(input.threads, input.nowMs)
     .filter(({ thread }) => !(thread.tasks ?? []).includes(input.target))

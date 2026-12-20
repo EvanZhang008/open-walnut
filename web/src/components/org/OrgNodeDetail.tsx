@@ -27,7 +27,6 @@ import { approvalsForNode } from '@/components/approvals/approvals-store';
 import { readOrgPlace, writeOrgPlace } from './org-place';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { useExperimental, useThreadsOn } from '@/hooks/useExperimental';
-import { requestHeadCounts } from './request-view-model';
 import { oneOf } from '@/hooks/usePersistentState';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
@@ -365,17 +364,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   useEffect(() => { if (threadsShown && threadsId && threadsNews) markThreadsSeen(threadsId, threadsNews); }, [threadsShown, threadsId, threadsNews]);
   const threadsNew = !threadsShown && !!threadsId && threadsUnread(threadsId, threadsNews);
   // The live list when it is read here, else the node's own status (the count every surface shows).
-  // With the new Threads screen (threads_request_view) its figures are its requests' (request-view-model.ts requestHeadCounts): the one rule its groups and pages read.
-  const requestView = useExperimental('threads_request_view');
-  const readHead = useLeanCallback((now: number) => { if (!requestView || !threads.threads) return ''; const c = requestHeadCounts(threads.threads, now); return `${c.shown}|${c.needs}`; }, [requestView, threads.threads]);
-  const head = useMinuteValue(readHead);
-  const threadsCounted = useMemo<ThreadCounts | undefined>(() => {
-    if (!threads.threads) return row.threads;
-    const base = threadCounts(threads.threads);
-    if (!head) return base;
-    const [shown, needs] = head.split('|').map(Number);
-    return { ...base, shown: shown!, needs: needs! };
-  }, [threads.threads, row.threads, head]);
+  const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads]);
   const threadsCount = threadsCounted?.shown ?? 0;
   // Kept: a new one each draw would draw the node's Threads list (memo) again every time.
   const followUp = useMemo(() => (sessionId ? threadFollowUp(send, sessionId) : null), [send, sessionId]);

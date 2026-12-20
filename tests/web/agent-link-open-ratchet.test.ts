@@ -73,8 +73,6 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/sessions/chat-thread-card.tsx': 'renderer',
   'components/org/OrgThreads.tsx': 'hook',
   'components/org/thread-card-text.tsx': 'hook',
-  'components/org/request-view-decision.tsx': 'renderer', // the new Threads screen's decision card: its words through AgentText and Answer, mounted in OrgThreads
-  'components/org/request-view-cards.tsx': 'renderer', // the new Threads screen (threads_request_view): its words through AgentText and thread-card-text's Answer, mounted in OrgThreads
   // The reply-is-card description (threads_reply_is_card): AgentText opens its paths from its writer.
   'components/org/thread-reply-card.tsx': 'renderer',
   // A thread's Description row (threads_conversation_status): AgentText opens its paths from the summary's writer.

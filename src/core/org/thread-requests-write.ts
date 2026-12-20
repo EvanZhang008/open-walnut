@@ -36,12 +36,12 @@ import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from 
 export interface NumberMarks { req: number; thread: number }
 export const FIRST_MARKS: NumberMarks = { req: 1, thread: 1 };
 
-/** One reply he acknowledged by its name on the new Threads screen (threads_request_view): its request's number, the node that gave it, the name. */
+/** One reply he acknowledged by its name (`ack_replies`): its request's number, the node that gave it, the name. */
 export interface NamedReply { req: number; node?: string; name: string }
 
 /**
  * His press on a card the door knows (an Acknowledge of some replies, or of the whole card). `replies`:
- * the replies he acknowledged by name on the new Threads screen, each marked alone, whatever the old
+ * the replies he acknowledged by name on the retired request view, each marked alone, whatever the old
  * read marks say (his later message reads an answer there; a request keeps its own status).
  */
 export interface RequestActs {
@@ -328,7 +328,7 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
       const prev = e.msgs[i - 1];
-      // His words from one card of the new Threads screen (a Reply, a Follow up, a Branch out: `reReplies`)
+      // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)
       // are a request of their own, never the tail of another request before them (it may be one he has
       // no answer to yet): they say which request they follow up. His lines in a row on the same card
       // (the same box and replies) are one request, as his lines in a row always are.
@@ -471,7 +471,7 @@ function boxKey(e: Edit, box: string): string | null {
 }
 
 /**
- * His new words typed in a box: each reads that box. A Reply from one card of the new Threads screen
+ * His new words typed in a box: each reads that box. A Reply from one card of the retired request view
  * (`reReplies`) reads those replies of the box's request and nothing else (a newer reply of the same
  * request stays his to read); any other box every reply of its request said by then.
  */
@@ -582,7 +582,7 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, on
 }
 
 /**
- * Mark the replies he named acted on (his Acknowledge on the new Threads screen): exactly those, by
+ * Mark the replies he named acted on (his Acknowledge on the retired request view): exactly those, by
  * request and name. A decision is never read by an Acknowledge; a name no request holds, or one read
  * already, changes nothing.
  */

@@ -58,7 +58,7 @@ export async function namedPlace(taskId: string, id: string, owner: unknown): Pr
     const thread = (await readThreads(owner).catch(() => null))?.threads.find((t) => t.id === id && !movedAway(t) && !mergedAway(t));
     if (thread) return { node: owner, thread };
   } else {
-    // A thread this node handed to that task (threads_one_id) is its card here too.
+    // A thread of this node's that lives on that task now (elsewhereThread) is its card here too.
     const there = await elsewhereThread(taskId, id);
     if (there?.node === owner && !mergedAway(there.thread)) return there;
   }

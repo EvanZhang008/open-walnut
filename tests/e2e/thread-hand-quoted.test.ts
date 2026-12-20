@@ -10,12 +10,14 @@
  *                "Sweep the orchard shed" (Threads on)
  *   Walnut VP  - "Book the cider press" (another lead's team), "Label the cider bottles" (Threads on)
  *
+ * A thread handed as if named to a task of the lead's own team stays on the lead and lists the task;
+ * one handed to a task of another lead's team goes to that lead.
+ *
  *   1. off: today's guess, and the turn end changes nothing; on with "each question" off: the same;
- *   2. the production order: his burst opens two threads, the lead quotes both to one task, its reply
- *      gives holding lines: both are on the task after the turn end, gone from the lead; a second turn
- *      end moves nothing more;
- *   2b. the same order when its reply merges one of the two into the other: the kept thread carries
- *      both marks and goes; nothing of the subject is left open on the lead;
+ *   2. the production order: his burst opens two threads, the lead quotes both to one task of its team,
+ *      its reply gives holding lines: both stay on the lead, listed, their marks settled; a second
+ *      turn end moves nothing; 2b. the same order when its reply merges one of the two into the other:
+ *      the merged-away record points at the kept one, which holds his words;
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
  *      turn: it stays; no card line for it: it waits for the turn's answered check and moves only on its verdict, else stays
@@ -24,7 +26,7 @@
  *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
  *   5. a restart between the send and the turn end: the follow pass drops the mark and moves
  *      nothing (no answered check judged it); a mark past its longest life is dropped too;
- *   6. task_start quoting him: the same; a thread waiting on his decision stays.
+ *   6. task_start quoting him lists the task; a thread waiting on his decision stays.
  *
  * What's real: server, task store, threads store, the message and start routes, the turn-end path
  * (the session result event, the hooks, the card write), the thread follow rule (its loop runs, and
@@ -51,7 +53,6 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { fileThreadMessage, readThreads, setThreadAnswers, threadTaskIds } from '../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { handQuotedOn } from '../../src/core/org/thread-hand-quote.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
@@ -104,8 +105,8 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 
 /** `each`: threads_each_question, which the experiment needs (its answered check keeps a plain-words answer). */
 async function flags(quoted: boolean, each = true): Promise<void> {
-  expect((await api('PUT', '/api/config', { experimental: { threads_one_id: true, threads_hand_quoted: quoted, threads_each_question: each, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(oneIdNow()).toBe(true); expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true); expect(eachQuestionNow()).toBe(each) }, { timeout: 30_000, interval: 100 })
+  expect((await api('PUT', '/api/config', { experimental: { threads_hand_quoted: quoted, threads_each_question: each, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
+  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true); expect(eachQuestionNow()).toBe(each) }, { timeout: 30_000, interval: 100 })
 }
 
 /** His message in a lead's chat, filed on its Threads as Walnut files what he types. */
@@ -221,7 +222,7 @@ describe('switch off', () => {
 })
 
 describe('the production order: a burst of two threads quoted to one task', () => {
-  it('the send lists the task on both and moves nothing; the turn end with holding lines moves both', async () => {
+  it('the send lists the task on both and moves nothing; the turn end settles both marks and both stay on the lead, listed', async () => {
     await flags(true)
     const a = await hisWords('Which apple trees need pruning this week?')
     const b = await hisWords('Is the orchard ladder back from the neighbour?')
@@ -236,27 +237,22 @@ describe('the production order: a burst of two threads quoted to one task', () =
       expect((await on(t.id)).tasks).toEqual([fence.taskId])
       expect((await on(t.id)).handQuoted?.map((m) => m.task)).toEqual([fence.taskId])
     }
-    // The handing message says what holds either way: the thread lists the task, and may come to it.
-    await vi.waitFor(() => {
-      const handing = (queued.get(fence.sid) ?? []).find((m) => m.includes('He asked two things'))
-      expect(handing).toContain(`This work is the user's thread ${a.id}`)
-      expect(handing).toContain('If it comes to your Threads, Walnut tells you')
-    }, { timeout: 30_000, interval: 250 })
     turnEnds(vp, `I passed both to the fence task.\n\n${working(a.id)}\n${working(b.id)}`)
+    // A task of the lead's own team: as if named, the thread lists it and stays on the lead.
     for (const t of [a, b]) {
-      await vi.waitFor(async () => { expect(await copiesOf(t.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
-      expect((await readThreads(fence.taskId)).threads.find((x) => x.id === t.id)?.movedFrom).toMatchObject({ task: vp.taskId, kind: 'hand' })
-      expect((await readThreads(fence.taskId)).threads.find((x) => x.id === t.id)?.handQuoted).toBeUndefined()
+      await settled(t.id)
+      expect(await copiesOf(t.id)).toEqual({ open: [vp.taskId], closed: [] })
+      expect((await on(t.id)).tasks).toEqual([fence.taskId])
     }
     // A second turn end of the lead moves nothing more.
     turnEnds(vp, 'Nothing new.')
-    for (const t of [a, b]) expect(await copiesOf(t.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] })
+    for (const t of [a, b]) expect(await copiesOf(t.id)).toEqual({ open: [vp.taskId], closed: [] })
     await answerAll()
   }, 90_000)
 })
 
 describe('the production order with its merge: the reply folds the burst into one thread', () => {
-  it('both quoted to one task, the reply merges one into the other with a holding line: one thread is on the task after the turn end, none on the lead', async () => {
+  it('both quoted to one task, the reply merges one into the other with a holding line: the kept thread holds his words and stays on the lead', async () => {
     const older = await hisWords('Count the windfall apples under the old tree today.')
     const newer = await hisWords('And sort the windfall apples by size for the press.')
     expect(older.id).not.toBe(newer.id)
@@ -264,24 +260,26 @@ describe('the production order with its merge: the reply folds the burst into on
     expect(sent.json.thread_handoff?.linked.map((l) => l.id).sort()).toEqual([older.id, newer.id].sort())
     await runThreadFollowPass()
     turnEnds(vp, `Both are one job; the fence task counts and sorts them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
-    await vi.waitFor(async () => { expect(await copiesOf(older.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
     // The merged-away thread is a closed record on the lead pointing at the kept one.
+    await vi.waitFor(async () => { expect((await on(newer.id)).mergedInto?.id).toBe(older.id) }, { timeout: 30_000, interval: 200 })
     expect((await on(newer.id)).closed).toBeDefined()
-    expect((await on(newer.id)).mergedInto?.id).toBe(older.id)
-    const kept = (await readThreads(fence.taskId)).threads.find((t) => t.id === older.id)!
+    await settled(older.id)
+    expect(await copiesOf(older.id)).toEqual({ open: [vp.taskId], closed: [] })
+    const kept = await on(older.id)
     expect(kept.messages.map((m) => m.text)).toEqual(['Count the windfall apples under the old tree today.', 'And sort the windfall apples by size for the press.'])
     expect(kept.handQuoted).toBeUndefined()
     await answerAll()
   }, 90_000)
 
-  it('only the newer quoted, merged into the older one: the kept thread takes its mark and goes', async () => {
+  it('only the newer quoted, merged into the older one: the kept thread takes its mark, settles it and stays on the lead', async () => {
     const older = await hisWords('Count the cider bottles in the cellar today.', walnut)
     const newer = await hisWords('And label the cider bottles by pressing date.', walnut)
     const sent = await send(bottles.taskId, 'He wrote: "And label the cider bottles by pressing date." Yours.', walnut)
     expect(sent.json.thread_handoff?.linked.map((l) => l.id)).toEqual([newer.id])
     turnEnds(walnut, `Both are one job; the bottles task counts and labels them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
-    await vi.waitFor(async () => { expect(await copiesOf(older.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
-    expect((await on(newer.id, walnut)).mergedInto?.id).toBe(older.id)
+    await vi.waitFor(async () => { expect((await on(newer.id, walnut)).mergedInto?.id).toBe(older.id) }, { timeout: 30_000, interval: 200 })
+    await settled(older.id, walnut)
+    expect(await copiesOf(older.id)).toEqual({ open: [walnut.taskId], closed: [] })
     await answerAll(walnut)
   }, 90_000)
 })
@@ -416,11 +414,8 @@ describe('a restart between the send and the turn end', () => {
     turnEnds(walnut, 'Done.')
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     // No status answer was stored for that turn, so nothing judged it and nothing pins it (review
-    // 2026-12-04, M1): a later named hand-off takes it, as on main.
+    // 2026-12-04, M1).
     expect((await on(a.id, walnut)).quoteKept).toBeUndefined()
-    expect((await api<Sent>('POST', '/messages', { to: bottles.taskId, title: 'Labels', text: 'The label pick is yours.', thread: a.id }, walnut.sid)).status).toBe(202)
-    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
-    await answerAll(bottles)
     await answerAll(walnut)
   }, 60_000)
 })
@@ -439,24 +434,19 @@ describe('a mark has a longest life', () => {
 })
 
 describe('a start, and a thread waiting on his decision', () => {
-  it('task_start with a message quoting him lists the task, and the turn end hands it on', async () => {
+  it('task_start with a message quoting him lists the task, and the turn end settles its mark', async () => {
     const asked = await hisWords('The orchard gate latch sticks in the rain.')
     const made = await api<{ task: { id: string } }>('POST', '/tasks', { title: 'Fix the orchard gate latch', record_only: true }, vp.sid)
     expect(made.status).toBe(201)
     const latch = made.json.task.id
     await updateTaskRaw(latch, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-    const spy = vi.spyOn(sessionRunner, 'startSession')
-    try {
-      const started = await api<Sent>('POST', `/tasks/${latch}/start`, { message: 'He wrote: "The orchard gate latch sticks in the rain." Fix it.', cwd: WALNUT_HOME }, vp.sid)
-      expect(started.status, JSON.stringify(started.json)).toBeLessThan(300)
-      expect(started.json.thread_handoff?.linked).toEqual([{ id: asked.id, title: asked.title, quoted: true }])
-      const first = spy.mock.calls.map((c) => (c[0] as { message?: string }).message ?? '').find((m) => m.includes('Fix it.'))
-      expect(first).toContain(`This work is the user's thread ${asked.id}`)
-    } finally {
-      spy.mockRestore()
-    }
+    const started = await api<Sent>('POST', `/tasks/${latch}/start`, { message: 'He wrote: "The orchard gate latch sticks in the rain." Fix it.', cwd: WALNUT_HOME }, vp.sid)
+    expect(started.status, JSON.stringify(started.json)).toBeLessThan(300)
+    expect(started.json.thread_handoff?.linked).toEqual([{ id: asked.id, title: asked.title, quoted: true }])
     turnEnds(vp, `Started the latch task.\n\n${working(asked.id)}`)
-    await vi.waitFor(async () => { expect(await copiesOf(asked.id)).toEqual({ open: [latch], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
+    await settled(asked.id)
+    expect(await copiesOf(asked.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect((await on(asked.id)).tasks).toEqual([latch])
     await answerAll()
   }, 90_000)
 

@@ -33,16 +33,14 @@ export const LIST_BLANK_MS = 1_000
 export const STAY_END_WATCH_MS = 12_000
 
 /**
- * The rows a list's blank check counts as a card in view: every row a Threads screen draws, the Threads
- * list's (a card, a card still coming, a folded row, a move note) and the new Threads screen's (a thread in
- * its group, holding its request cards: OrgRequestView.tsx). A row kind left out reads a list that shows it
- * as blank (2026-12-17: once the new screen's root clipped instead of scrolling, its pane's scroller was the
- * list read, and its request cards in view counted as none). tests/web/stay-look-guard-rows.test.ts holds
+ * The rows a list's blank check counts as a card in view: every row the Threads list draws (a card, a
+ * card still coming, a folded row, a move note). A row kind left out reads a list that shows it as blank
+ * (2026-12-17: a screen's request cards in view counted as none). tests/web/stay-look-guard-rows.test.ts holds
  * this list to every row the product reads a list's place by (threads-search-place.ts LIST_PLACE_ROWS).
  */
-export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"], [data-testid="org-request-thread"]'
-/** The groups whose foot ends a list's content: the Threads list's and the new screen's. */
-export const LIST_GROUPS = '[data-testid="org-thread-group"], [data-testid="org-request-group"]'
+export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"]'
+/** The groups whose foot ends a list's content: the Threads list's. */
+export const LIST_GROUPS = '[data-testid="org-thread-group"]'
 
 export async function armStayLookGuard(page: Page): Promise<void> {
   await page.addInitScript(guardOver, GUARD_ARGS)

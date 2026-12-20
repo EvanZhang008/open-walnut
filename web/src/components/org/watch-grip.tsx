@@ -1,6 +1,6 @@
 /**
  * The grip a Watching copy is dragged by (OrgThreadsWatching), drawn inside the copy itself: a card of
- * the cards' Watching (OrgThreads ThreadCard) and a row of the new Threads screen's (request-view-watching.tsx).
+ * the cards' Watching (OrgThreads ThreadCard).
  */
 import type { WatchingCopy } from './OrgThreadsWatching';
 

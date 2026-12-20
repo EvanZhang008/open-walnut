@@ -1196,7 +1196,7 @@ async function fileSwitchedRequest(taskId: string, message: string): Promise<voi
       import('../../core/task-manager.js'), import('../../core/org/thread-capture.js'),
     ])
     const task = await getTask(taskId)
-    const capture = await prepareThreadCapture({ task, message, inChat: true, related: false })
+    const capture = await prepareThreadCapture({ task, message, inChat: true })
     await capture?.commit({ told: false })
     // The user's words kept as an ask owed an answer, as the hinted send keeps them (core/hints/hint-send.ts
     // captureUserAsk): any other task, and Main or a lead where threads_chat_first acts (user-asks.ts filesUserAsks).

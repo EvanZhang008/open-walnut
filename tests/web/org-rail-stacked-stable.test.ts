@@ -60,10 +60,10 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     const uses = rail.match(/<RailBody\b[^>]*>/g) ?? [];
     expect(uses.length).toBeGreaterThanOrEqual(3);
     for (const use of uses) expect(use).toMatch(/\bcut=\{cut\}/);
-    // The hits of a search cover the Threads in a scroller of their own: both of its layers read the same.
+    // The hits of a search cover the Threads in a scroller of their own, which reads the same.
     expect(rail.match(/<ThreadsSearchHost\b[^>]*>/g)).toEqual(['<ThreadsSearchHost search={search} cut={cut}>']);
     const layers = [...search.matchAll(/function (\w+)\([^)]*\)[^{]*\{(?:(?!\nfunction )[\s\S])*?className="threads-search-layer/g)].map((m) => m[1]!);
-    expect(layers.sort()).toEqual(['FoundLayer', 'RowsLayer']);
+    expect(layers.sort()).toEqual(['FoundLayer']);
     for (const layer of layers) {
       expect(fn(search, layer), layer).toMatch(/useCutListFade<HTMLDivElement>\(cut\)/);
       expect(fn(search, layer), layer).toMatch(/className="threads-search-layer[^>]*\{\.\.\.fade\.more\}>/);

@@ -80,7 +80,8 @@ const OTHER_LOOKS: Record<string, { file: string; attr: string; also?: string; w
 const NOT_LOOKS: Record<string, string> = {
   'org-thread-parent-line': 'the "Parent:" line inside a card, naming its parent: it goes with the card',
 }
-const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<${tag}[\\s/>]`).test(codeOf(f)))
+/** Files drawing `tag`, or its memo wrapper `List<tag>` (OrgThreads.tsx ListThreadItem = memo(ThreadItem)). */
+const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<(?:List)?${tag}[\\s/>]`).test(codeOf(f)))
 
 /** The opening tag of every JSX element in `code` with a thread kind's test id (`org-thread...`), whatever its tag and the order of its attributes. */
 function threadElements(code: string): Array<{ testid: string; tag: string }> {
@@ -278,14 +279,10 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // it plays (patchLeaves) and draw no row of their own; the box's rows are thread-card-boxes.tsx's.
     const PREDICT_ONLY = ['web/src/components/org/useAckStay.tsx', 'web/src/components/org/useLeaveCard.ts']
     for (const f of PREDICT_ONLY) expect(threadElements(codeOf(f)), f).toEqual([])
-    // The new Threads screen (threads_request_view) plays no close motion: a request written before numbers
-    // sends its one answer's read built here, and its card greys in place for the screen's stay
-    // (useRequestStay.ts). Checked: the model draws no row, and the screen runs no motion.
     // The chat's thread cards (threads_chat_cards, chat-thread-card.tsx) grey in place too: a card in the
     // chat is never taken away, so it draws no thread row and plays no motion.
-    const GREYS_IN_PLACE = ['web/src/components/org/request-view-model.ts', 'web/src/components/sessions/chat-thread-card.tsx']
+    const GREYS_IN_PLACE = ['web/src/components/sessions/chat-thread-card.tsx']
     for (const f of GREYS_IN_PLACE) expect(threadElements(codeOf(f)), f).toEqual([])
-    expect(codeOf('web/src/components/org/OrgRequestView.tsx')).not.toMatch(/\buseLeaveMotion\(/)
     expect(codeOf('web/src/components/sessions/chat-thread-card.tsx')).not.toMatch(/\buseLeaveMotion\(/)
     const listed = /\backAnswersPatch\(\[/
     const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f))
@@ -317,7 +314,6 @@ describe('every surface that draws thread cards runs the shared close motion', (
 const EARLY: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the Threads lists, long lists of long cards: the density spec measured the glide\'s worst frame at 65 to 100 ms leaving at the cover, 17 ms leaving early (4x CPU, 44 cards)',
   'web/src/components/org/TopThread.tsx': 'the card above a chat: the chat\'s timeline below it is held where it stood, then glides, as the lists do (surfaces spec)',
-  'web/src/components/org/request-view-old-cards.tsx': 'the new Threads screen\'s section of old cards: the same cards as the Threads lists, the request groups below held where they stood, then glide, as the lists do (2026-12-10 UI review 2)',
   'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card: the asks and rows below it are held where they stood, then glide, as the lists do (surfaces spec)',
 }
 /** 'at-cover': it leaves the flow once its fade made it faint, the cards below gliding at once. */

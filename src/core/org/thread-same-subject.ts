@@ -8,7 +8,7 @@
  *     so one that repeats an open title opens nothing;
  *   - a thread_update that hands him a decision a task around already asks (`refuseSameSubjectAsk`,
  *     409 `same_subject` unless `separate_reason`): one decision, one card;
- *   - the thread check's candidate pairs and the related threads (thread-audit-rules.ts, thread-related.ts).
+ *   - the thread check's candidate pairs (thread-audit-rules.ts).
  * thread_create is never refused for resembling another thread (2026-11-29, the user, paraphrased:
  * refusing by matching words feels wrong and keeps getting more complicated; let it in, then have a
  * small model look). On his threads the copy rule refused 20 and 9 wrongly, the title rule refused 17
@@ -93,12 +93,10 @@ export interface SubjectIndex {
 
 /**
  * Which threads an index holds and the text each is compared by. Default: the open ones changed in
- * the last two weeks, by title. Related threads (thread-related.ts) also take recently closed ones,
- * by title, ask and summary.
+ * the last two weeks, by title.
  */
 export interface SubjectIndexOptions {
   keep?: (t: OrgThread, now: number) => boolean;
-  textOf?: (t: OrgThread) => string;
 }
 
 export const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed && now - Date.parse(t.updatedAt) <= RECENT_MS;
@@ -106,12 +104,11 @@ export const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed &
 /** The index sameSubjectCandidates reads, built once (a node comparing many titles with its own threads). Pure. */
 export function subjectIndex(tree: readonly TreeThreads[], now: number, opts: SubjectIndexOptions = {}): SubjectIndex {
   const keep = opts.keep ?? openAndRecent;
-  const textOf = opts.textOf ?? ((t: OrgThread) => t.title);
   const rows: Array<{ t: OrgThread; task: TreeThreads['task']; places: string[][]; words: Set<string> }> = [];
   for (const { task, threads } of tree) {
     for (const t of threads) {
       if (!keep(t, now)) continue;
-      const places = subjectPlaces(textOf(t));
+      const places = subjectPlaces(t.title);
       rows.push({ t, task, places, words: new Set(places.flat()) });
     }
   }
@@ -230,9 +227,8 @@ export function strongMatch(candidates: readonly SubjectCandidate[]): SubjectCan
  * threads: the ones `named` (a thread's tasks) always, then up to TREE_TASKS_MAX by relation and newest
  * change. 2026-11-24, the thread monitor's [copy]: his VP has 59 open tasks below it, and the one its
  * thread named came 47th in tree order, past the cap, so the copy rule never read it.
- * `closedWithinMs`: a task whose threads are all closed is read too when one closed that recently.
  */
-export async function treeOpenThreads(taskId: string, named: readonly string[] = [], opts: { closedWithinMs?: number; now?: number } = {}): Promise<TreeThreads[]> {
+export async function treeOpenThreads(taskId: string, named: readonly string[] = []): Promise<TreeThreads[]> {
   const { listTasks } = await import('../task-manager.js');
   const { treeAround } = await import('../same-ask-tree.js');
   const { keepsThreads, leaderThreadsOff } = await import('./keeps-threads.js');
@@ -246,9 +242,7 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
   const rank = { ancestor: 0, descendant: 1, team: 2 } as Record<string, number>;
   // A finished task's leftover threads hold no subject open any more (review 2026-11-23).
   const wanted = new Set(named);
-  // With closedWithinMs (related threads), a task finished that recently is read for its closed threads too.
-  const finishedWithin = (t: Task) => opts.closedWithinMs !== undefined && !!t.completed_at && (opts.now ?? Date.now()) - Date.parse(t.completed_at) <= opts.closedWithinMs;
-  const live = treeAround(taskId, everything, opts.closedWithinMs !== undefined ? { allOpen: true } : {}).filter((a) => (a.task.phase !== 'COMPLETE' || finishedWithin(a.task)) && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))));
+  const live = treeAround(taskId, everything).filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))));
   const around = [
     ...live.filter((a) => wanted.has(a.task.id)),
     ...live.filter((a) => !wanted.has(a.task.id))
@@ -258,14 +252,9 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
   // Below it: its subtasks, and for Main or a lead the tasks of its team.
   const isBelow = (relation: string) => relation === 'descendant' || (relation === 'team' && !!self.org_role);
   const out: TreeThreads[] = [];
-  const now = opts.now ?? Date.now();
-  const within = opts.closedWithinMs;
-  const holds = (t: OrgThread) => !t.closed || (within !== undefined && now - Date.parse(t.closed.at) <= within);
   for (const { task, below } of [{ task: self, below: false }, ...around.map((a) => ({ task: a.task, below: isBelow(a.relation) }))]) {
-    const read = (await readThreads(task.id).catch(() => null))?.threads ?? [];
-    // A finished task's leftover open threads hold no subject open: only its closed ones.
-    const threads = within !== undefined && task.id !== taskId && task.phase === 'COMPLETE' ? read.filter((t) => t.closed) : read;
-    if (threads.some(holds)) out.push({ task: { id: task.id, title: task.title }, threads, ...(below ? { below } : {}) });
+    const threads = (await readThreads(task.id).catch(() => null))?.threads ?? [];
+    if (threads.some((t) => !t.closed)) out.push({ task: { id: task.id, title: task.title }, threads, ...(below ? { below } : {}) });
   }
   return out;
 }

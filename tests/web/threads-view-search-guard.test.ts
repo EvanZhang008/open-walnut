@@ -152,19 +152,11 @@ describe('threads view search guard', () => {
     expect(tell.slice(0, tell.indexOf('\n}')), 'only where the cards moved inside the box').toMatch(/if \(Math\.abs\(movedInside\(scroller, before\)\) >= 0\.5\) tellKeepersMoved\(scroller\);/);
   });
 
-  // The new Threads screen (threads_request_view, components/org/OrgRequestView.tsx) builds no search
-  // box of its own (2026-12-10): its three entries keep the search above, the screen drawn inside
-  // the list (OrgThreads), and a hit opens its thread's page at its request through the page's own jump.
-  describe('the new Threads screen in each of its entries', () => {
+  // Each entry of the Threads list keeps the search above the list it draws (OrgThreads).
+  describe('the search in each entry of the list', () => {
     const ENTRIES = ['components/org/OrgTaskRail.tsx', 'components/sessions/SessionThreadsPane.tsx', 'components/sessions/ThreadsOnlyView.tsx']
-    const all = () => files(WEB_SRC, /\.(ts|tsx)$/).map((p) => ({ rel: relative(WEB_SRC, p), src: code(readFileSync(p, 'utf8')) }))
 
-    it('is drawn by the list alone, so every entry of the list holds it', () => {
-      expect(all().filter((f) => /<OrgRequestView[\s/>]/.test(f.src)).map((f) => f.rel)).toEqual(['components/org/OrgThreads.tsx'])
-      expect(all().filter((f) => /<(ThreadsSearchKey|ThreadsSearchRow|ThreadsSearchHost)[\s/>]|SearchField/.test(f.src) && /^components\/org\/(OrgRequestView|request-view-)/.test(f.rel)).map((f) => f.rel), 'no search box of its own').toEqual([])
-    })
-
-    it.each(ENTRIES)('%s draws the list inside the search\'s host, so the key and the hits cover the new screen too', (rel) => {
+    it.each(ENTRIES)('%s draws the list inside the search\'s host, so the key and the hits cover it', (rel) => {
       expect(renderers).toContain(rel)
       const src = code(readFileSync(join(WEB_SRC, rel), 'utf8'))
       expect(missingParts(src), rel).toEqual([])
@@ -173,39 +165,6 @@ describe('threads view search guard', () => {
       expect(from, rel).toBeGreaterThan(0)
       expect(list, `${rel}: the list inside the host`).toBeGreaterThan(from)
       expect(src.indexOf('</ThreadsSearchHost>', from), `${rel}: the host closes after the list`).toBeGreaterThan(list)
-    })
-
-    it('a hit names its request and its search, and the screen opens its page there by its own jump', () => {
-      const hook = code(readFileSync(join(WEB_SRC, HOOK), 'utf8'))
-      const openHit = hook.slice(hook.indexOf('const openHit = '), hook.indexOf('const backToHits = '))
-      expect(openHit).toMatch(/no: row\.req/)
-      expect(openHit).toMatch(/openThread\(row\.node, row\.threadId, node, \{ \.\.\.no, search: true \}\)/)
-      const view = code(readFileSync(join(WEB_SRC, 'components/org/OrgRequestView.tsx'), 'utf8'))
-      // The ask is taken by the page's own `go`, at the request it names, and that request is brought up.
-      expect(view).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, \(t, at\) => \{\s*go\(t\.id, at\.no\);/)
-      expect(view).toMatch(/data-testid=org-request\]\[data-no=/)
-      // Only on the thread's own page: on the list the same number is another request (numbers are per
-      // node), so a thread drawn there (an old card of a task below) is brought up by its card.
-      expect(view).toMatch(/\[data-view="thread"\]\[data-thread-id=[^\n]*\[data-testid=org-request\]\[data-no=/)
-      expect(view).toMatch(/at\.no !== undefined && all && pageThread\(all, id\)\?\.id === id \? requestOnPage\(/)
-      // The page a hit opened stands in place of the list, and the search's end gives the list back. It is
-      // the page drawn (a merged thread's target), kept per node beside the open page (a remount keeps it).
-      expect(view).toMatch(/showHitPage\(node, \{ thread: hitPage\.thread, back \}\)/)
-      expect(view).toMatch(/usePageViewOf<HitPageKept \| null>\(PAGE, 'hitPage', node,/)
-      expect(view).toMatch(/setHitPage\(\{ thread: page\.id,/)
-      const change = hook.slice(hook.indexOf('const change = '), hook.indexOf('useLayoutEffect(', hook.indexOf('const change = ')))
-      expect(change.indexOf('leaveHitPages(node)'), 'the page gives the list back in the render that ends the search').toBeGreaterThan(0)
-      expect(change.indexOf('leaveHitPages(node)')).toBeLessThan(change.indexOf('setKept('))
-      expect(change.indexOf('dropSearchAsk(node)'), 'a hit no view took yet goes with the search').toBeGreaterThan(0)
-      expect(change.indexOf('dropSearchAsk(node)')).toBeLessThan(change.indexOf('setKept('))
-      expect(hook, 'with a hit\'s page in place of the list the place owed is the one read as the words came').toMatch(/placeOwed\(a, b, coveredNow\.current \|\| hitPageShown\(node\)\)/)
-    })
-
-    it('keeps its rows apart by group, so the list\'s place is found again on the right row', () => {
-      const view = code(readFileSync(join(WEB_SRC, 'components/org/OrgRequestView.tsx'), 'utf8'))
-      for (const row of view.match(/<li [^>]*data-testid="org-request-thread"[^>]*>/g) ?? ['']) expect(row).toMatch(/data-group=/)
-      const place = code(readFileSync(join(WEB_SRC, 'components/org/threads-search-place.ts'), 'utf8'))
-      expect(place).toMatch(/\[data-testid="org-request-thread"\]/)
     })
   })
 

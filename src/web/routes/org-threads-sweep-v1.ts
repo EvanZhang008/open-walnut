@@ -35,19 +35,15 @@ import { log } from '../../logging/index.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { isFollower } from '../../core/server-role.js'
-import type { Task } from '../../core/types.js'
 import { doneKind, doneKindCounts } from '../../core/org/thread-groups.js'
 import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
-import { oneIdOn } from '../../core/org/thread-one-id.js'
-import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
 import { olderAcks } from '../../core/org/thread-sweep.js'
 import { keepSweepBatch, numbersDueIn, readOlderIn, takeSweepBatch, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
 import { sweepSince } from '../../core/org/thread-sweep-moment.js'
-import type { OrgThread } from '../../core/org/threads-model.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
-import { readThreads, threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
+import { threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
 import { carriedRows, poppedIndex, threadsPopUpOn, type PoppedThread } from '../../core/org/thread-popup.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
@@ -87,28 +83,19 @@ const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${
  * (org-threads-v1.ts GET /tasks/:id/threads): built by the same helpers in the same order, since that
  * handler's own steps are not exported. Its own threads as he reads them (nodeThreadsView, withKnownAwaits),
  * each shown to him by the list's rule (shownToHim over the answers they share, never a done one);
- * with threads_one_id, a thread it handed to a task steps aside here and reads as that task's one
- * record (handedRows); and the threads of tasks below listed on it (`popped`, with the results it
- * carries: carriedRows, only with threads_pop_up, `popUp`), which the list always shows. Older: every
- * unseen word on it is from before `since` (olderAcks). `tasks`: the task store as a read of every
- * node holds it. Lets the server answer something else every THREADS_PER_YIELD threads.
+ * and the threads of tasks below listed on it (`popped`, with the results it carries: carriedRows,
+ * only with threads_pop_up, `popUp`), which the list always shows. Older: every unseen word on it is
+ * from before `since` (olderAcks). Lets the server answer something else every THREADS_PER_YIELD threads.
  */
-async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number, tasks?: readonly Task[]): Promise<SweepTarget[]> {
-  const file = await readThreads(node)
+async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number): Promise<SweepTarget[]> {
   // The one shared view every reader of a node's Threads reads (core/org/node-view.ts).
-  const view = await nodeThreadsView(node, tasks ? { tasks } : {})
+  const view = await nodeThreadsView(node)
   const threads = await withKnownAwaits(view.threads)
   const shared = sharedAnswers(threads)
-  const handedRead = (await oneIdOn()) ? await handedRows(node, file.threads, { now, ...(tasks ? { all: tasks } : {}) }) : null
-  const handed = handedRead?.rows ?? []
-  const handedIds = new Set(handed.map((t) => t.id))
-  const aside = (t: OrgThread) => handedIds.has(t.id) || (!t.closed && !!handedRead?.ids.has(t.id))
-  const mine = handedRead ? threads.filter((t) => !aside(t)) : threads
-  const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped
-  const below = handed.length ? [...listed.filter((t) => !handedIds.has(t.id)), ...handed] : listed
+  const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped
   const out: SweepTarget[] = []
   let judged = 0
-  for (const t of mine) {
+  for (const t of threads) {
     if (++judged % THREADS_PER_YIELD === 0) await tick()
     if (shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)) && olderAcks(t, since, now, shared).length > 0) out.push({ task: node, thread: t.id, own: true })
   }
@@ -140,15 +127,13 @@ export async function nodeOlder(node: string, since: string, now: number): Promi
 async function allOlder(since: string, now: number, until: number): Promise<{ targets: SweepTarget[]; partial: boolean }> {
   const popUp = await threadsPopUpOn()
   const index = popUp ? await poppedIndex({ now }) : null
-  // threads_one_id reads the tasks holding handed threads per node: one read of the task store serves them all.
-  const tasks = (await oneIdOn()) ? await (await import('../../core/task-manager.js')).taskStoreSnapshot() : undefined
   // Every node that keeps threads, and every node that lists threads of tasks below it.
   const ids = [...new Set([...await threadTaskIds(), ...(index?.byViewer.keys() ?? [])])]
   const found: SweepTarget[] = []
   for (let i = 0; i < ids.length; i += READ_AT_ONCE) {
     if (Date.now() >= until) return { targets: once(found), partial: true }
     if (i > 0) await tick()
-    found.push(...(await Promise.all(ids.slice(i, i + READ_AT_ONCE).map((id) => viewOlder(id, index?.byViewer.get(id) ?? [], popUp, since, now, tasks)))).flat())
+    found.push(...(await Promise.all(ids.slice(i, i + READ_AT_ONCE).map((id) => viewOlder(id, index?.byViewer.get(id) ?? [], popUp, since, now)))).flat())
   }
   return { targets: once(found), partial: false }
 }

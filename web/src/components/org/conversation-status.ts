@@ -5,7 +5,7 @@
  *
  * A conversation is one request of the stored model (src/core/org/thread-requests.ts): his message with
  * its replies, or the first post an agent opened the thread with. Its status is the ONE rule there
- * (requestStatus, read through requestsOf as the new Threads screen reads it: request-view-model.ts
+ * (requestStatus, read through requestsOf as the retired request view reads it: request-view-model.ts
  * entriesOf). A thread is the level above, like a task over its subtasks: its status is the most urgent
  * of its conversations (Needs you > For your information > In progress > Done), never anything else (a
  * linked task still working changes nothing: the conversations say where it stands).
@@ -19,7 +19,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
 import { entriesOf, REQUEST_GROUP_LABEL } from './request-view-model';
 
-/** How a status is drawn: its word (the new screen's group word), its tone (NoticeStatus) and the head's dot (the old card's group dot). */
+/** How a status is drawn: its word (the retired request view's group word), its tone (NoticeStatus) and the head's dot (the old card's group dot). */
 export interface StatusLook { word: string; tone: NoticeTone; dot: string }
 
 /**

@@ -32,14 +32,6 @@ describe('a thread hit says only a state its thread is in', () => {
   it('a closed thread reads Closed, in the closed group\'s look', () => {
     expect(threadHitBadge(hitOf({ closed: true, done: true }))).toEqual({ group: 'done', label: 'Closed', dot: GROUP_DOT.done })
   })
-
-  it('where the page draws the thread\'s card, the hit says the card\'s state', () => {
-    const working: ThreadBadge = { group: 'working', label: 'Working', dot: GROUP_DOT.working }
-    const row = hitOf({ req: 7, status: 'done', closed: false, done: true })
-    expect(threadHitBadge(row, new Map([['node-orchard/th-quince', working]]))).toBe(working)
-    // A thread the view does not draw (All agents): only what the hit itself knows.
-    expect(threadHitBadge(row, new Map([['node-orchard/th-other', working]]))).toBeUndefined()
-  })
 })
 
 describe('the state on a row says Needs you once', () => {

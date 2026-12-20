@@ -180,26 +180,6 @@ describe('on: the rule says the line for a thread is the card line that ends the
       expect(Buffer.byteLength(text) - Buffer.byteLength(today)).toBeLessThanOrEqual(kept ? 220 : 195)
     })
 
-    // 2026-11-25, the live server: the related threads still gave the join as a thread_update,
-    // beside the line's merge a sentence later.
-    it('related threads beside it: joining one of the node\'s own is the line\'s merge too, and today\'s words stay with no line asked', () => {
-      setThreadsKept(false)
-      const related = [
-        { id: 'th-aaaaaa01', title: 'Orchard fence', state: 'answered' as const, lanes: ['words' as const] },
-        { id: 'th-bbbbbb07', title: 'Fence paint', state: 'working' as const, lanes: ['words' as const], task: { id: 't-9', title: 'Paint order' } },
-      ]
-      const text = threadHintText({ ...fresh, open, related })
-      expect(text).toBe('filed as new thread th-aaaaaa02. Open: th-aaaaaa01 "Orchard fence"; th-aaaaaa03 "Shed colour". '
-        + 'Related threads (its subject is one of yours: its line with merge="<id>" alone; another task\'s: write it by its id, as any task may): th-aaaaaa01 (yours); th-bbbbbb07 "Fence paint" (working, on "Paint order" t-9). '
-        + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own). '
-        + 'Same subject as an open one: <walnut-card thread="th-aaaaaa02" merge="th-..."/> alone instead.')
-      expect(text).not.toMatch(/thread_update|merge_into/)
-      const today = threadHintText({ ...fresh, open, related, card: false })
-      expect(today).toContain('Related threads (its subject is one of yours: thread_update {"id":"th-aaaaaa02","merge_into":"<id>"}; another task\'s: write it by its id, as any task may): ')
-      // The line's way is the shorter one.
-      expect(Buffer.byteLength(text) - Buffer.byteLength(today)).toBeLessThanOrEqual(195)
-    })
-
     it('a follow-up in a thread that still has none asks for it the same way, and one that has a title does not', () => {
       setThreadsKept(true)
       const follow = { ...fresh, created: false, followUp: true }

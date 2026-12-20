@@ -12,7 +12,7 @@
  * hands its close over as it unmounts (leave-handover.ts). `went`: where the node took a card he
  * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts). It returns
  * whether a copy still plays in the root, and `onIdle` is told as the last copy goes: a list that would
- * draw no root once its last card went keeps the root drawn until then (request-view-old-cards.tsx).
+ * draw no root once its last card went keeps the root drawn until then.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';

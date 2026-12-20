@@ -17,10 +17,10 @@
 export const THREAD_BOX_CAP = 'thread-box-v1';
 
 /**
- * A Branch out (the new Threads screen; core/org/thread-branch-out.ts): the split door's `request`
+ * A Branch out (core/org/thread-branch-out.ts): the split door's `request`
  * (a request whole, with its follow-ups, a sub-thread or a 409, never a part of it), and BRANCH_OUT
  * in a card's box replies. A server that does not say it would split one message, or file a Reply:
- * the screen sends neither to it (web utils/server-sends.ts branchOutRefusal).
+ * a client sends neither to it.
  */
 export const THREAD_BRANCH_CAP = 'thread-branch-v1';
 
@@ -43,8 +43,8 @@ export function boxHopRefusal(hostName: string): string {
 
 /**
  * The box a send names, as it came: `re` its id, `at` the time its Acknowledge drew (none: it drew
- * none). `replies`: the replies of that box's request his words answer (a Reply from one card of the
- * new Threads screen, threads_request_view: ["A1"], or the names a fold holds): the box is kept
+ * none). `replies`: the replies of that box's request his words answer (a Reply from one named reply
+ * card: ["A1"], or the names a fold holds): the box is kept
  * whatever threads_box_input says, and only those replies are read (threads-model.ts fileMessage,
  * thread-requests-write.ts boxReplies). On the wire one field, the names joined by commas. Additive:
  * a hop or a server that does not know it files the send as before.
@@ -57,7 +57,7 @@ const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 /** A reply's name in its request (thread-requests.ts): its round letter and its place, "A1". */
 export const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
 /**
- * The reply name a Branch out from one card of the new Threads screen adds to the box's replies
+ * The reply name a Branch out from one card of the retired request view adds to the box's replies
  * (thread-branch-out.ts): Z0, which no reply holds (replies count from 1), beside the card's own name,
  * so the box passes every hop as a Reply's box does, and a server that does not know it files a Reply.
  */

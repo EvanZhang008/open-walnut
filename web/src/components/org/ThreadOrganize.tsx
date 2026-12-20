@@ -4,7 +4,7 @@
  * its way or just ended. Off, nothing of it exists: the list's bar row is drawn without the key.
  *
  * The list draws its bar row: `bar` is handed the key (or nothing) and returns that row
- * (the Threads list, OrgThreads.tsx, and the new Threads screen's list, OrgRequestView.tsx; ThreadListBar.tsx), so the list has one row whatever is on: the sweep's count,
+ * (the Threads list, OrgThreads.tsx; ThreadListBar.tsx), so the list has one row whatever is on: the sweep's count,
  * Clear all, this key. The key and the panel share one run, kept per node (useThreadOrganize.ts).
  */
 import type { ReactNode } from 'react';
@@ -29,20 +29,6 @@ function OrganizeOn({ node, state, bar }: { node: string; state: Store; bar: Bar
       <ThreadOrganizeRun node={node} handle={handle} />
     </>
   );
-}
-
-function PanelOn({ node, state }: { node: string; state: Store }) {
-  return <ThreadOrganizeRun node={node} handle={useOrganizeRun(node, state)} />;
-}
-
-/**
- * The panel of the node's run alone, for a view of the same Threads that draws no bar row (the new
- * Threads screen's thread page and Tree, OrgRequestView.tsx): a run he started on the list is still
- * in sight there, with its Stop, its Retry and its undo rows. No key: a new run starts from the list.
- */
-export function ThreadOrganizePanel({ node, state }: { node: string | undefined; state: Store }) {
-  const on = useExperimental(ORGANIZE_ID);
-  return on && node ? <PanelOn node={node} state={state} /> : null;
 }
 
 /** `node`: the task that keeps these threads; none (a list with no node of its own) has no Organize, only the list's bar. */

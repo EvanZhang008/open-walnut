@@ -208,7 +208,6 @@ function sources(): Map<string, string> {
 const NOT_HELD: ReadonlyArray<{ file: string; site: RegExp; why: string }> = [
   { file: 'web/src/components/org/TopThread.tsx', site: /compact: \{ onShowAll/, why: 'the card above a chat, not a Threads list: compact under its bar, its newest box alone by design, the others counted in its line (a box kept from his press would be a second one); or the same card floating from the row of the cards mode (TopThreadRow.tsx), one thread at a time' },
   { file: 'web/src/components/org/ThreadAskCard.tsx', site: /<ThreadItem/, why: 'a task\'s Needs you drawn as its thread\'s card among asks, not a Threads list: his input there does not let a card go' },
-  { file: 'web/src/components/org/OrgThreads.tsx', site: /OldCard/, why: 'the old card drawn above the new screen\'s groups (request-view-old-cards.tsx), not a Threads list' },
   { file: 'web/src/components/org/PoppedThreadCard.tsx', site: /<ThreadCardBoxes/, why: 'a thread of a task below popped into this list, drawn by its own card, never with the list\'s inList' },
 ]
 

@@ -28,8 +28,6 @@ const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 const SURFACES: Record<string, { stay: string; via?: string; went?: true }> = {
   'web/src/components/org/OrgThreads.tsx': { stay: 'the Threads lists: greyed in place, one timer per list; a card the node moved stays saying where it went', went: true },
   'web/src/components/org/TopThread.tsx': { stay: 'the card above a chat: greyed in place through its strip\'s stay', via: 'web/src/components/actions/SessionActionStrip.tsx' },
-  // 2026-12-10 UI review 2: the new screen's old cards leave as the old list's do, a card the node took saying where it went (it draws no move line: that is the old list's groups).
-  'web/src/components/org/request-view-old-cards.tsx': { stay: 'the new Threads screen\'s old cards: greyed in place by the section\'s own stay; a card the node moved stays saying which request group it went to' },
   'web/src/components/org/ThreadAskCard.tsx': { stay: 'a task row\'s held ask: it is answered, never acknowledged, and goes with the row\'s ask: the plain fade' },
 }
 

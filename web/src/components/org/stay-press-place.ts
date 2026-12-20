@@ -1,6 +1,6 @@
 /**
- * His presses on the new Threads screen's old cards (request-view-old-cards.tsx), one store per section
- * and node (useOldCards), each card's press kept while its stay lasts: where on the card it was, and the
+ * His presses on a list that keeps the stay's keys in view (stay-label.tsx StayKeysInViewContext), one store per section
+ * and node (the retired request view's old cards), each card's press kept while its stay lasts: where on the card it was, and the
  * key itself. A greyed card's label that its usual place would draw out of his view is drawn there
  * instead (stay-label.tsx StayLabel), so nothing scrolls the list for a stay (the task owner,
  * 2026-12-14: "no change just grey out overlay"; the key he pressed is in view by definition), and a
@@ -26,7 +26,7 @@ export interface StayPresses {
 }
 
 const KEYS = 'button, a[href], input, textarea, select, [role="button"]';
-/** The old cards' section (request-view-old-cards.tsx): where a card drawn anew is looked up. */
+/** The section a card drawn anew is looked up in. */
 const SECTION = '[data-testid="org-request-old"]';
 const quoted = (v: string): string => v.replace(/["\\]/g, '\\$&');
 

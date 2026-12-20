@@ -106,7 +106,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  const flags = await pinPageFlags(page, FLAGS, ['top_thread', 'threads_request_view'])
+  const flags = await pinPageFlags(page, FLAGS, ['top_thread'])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -163,7 +163,7 @@ test('the chat card: its head the thread\'s status, its conversation its own', a
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await pinPageFlags(page, FLAGS, ['top_thread', 'threads_request_view'])
+  await pinPageFlags(page, FLAGS, ['top_thread'])
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())

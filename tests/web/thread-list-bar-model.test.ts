@@ -2,8 +2,6 @@
  * The rules of a Threads list's bar row (web/src/components/org/thread-list-bar-model.ts), each as a table:
  *  - barRow: the row is the list's bar with something in it, keeps its room where a key may come,
  *    and is not drawn otherwise; keyMayCome: only a list that offers Clear all and has a card;
- *  - sumClears: several lists' Clear all as one (the new Threads screen: its requests and its old
- *    cards): the count is the sum, one press runs each once, given what was pressed;
  *  - focusAfterClear: the key keeps the focus while it is still drawn; else the first card that stays
  *    in his view takes it, else the first cut by the view's top; with none in view, nowhere: never a scroll;
  *  - placeFocusAfterClear: the same on a drawn list: a greyed card, a leaving copy, a card under
@@ -17,7 +15,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf, barFit, BAR_TIGHT_BELOW, BAR_FIT_BAND } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf, barFit, BAR_TIGHT_BELOW, BAR_FIT_BAND } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -44,42 +42,6 @@ describe('barRow: how the row is drawn', () => {
   it('the key\'s words are the stay\'s word and the number', () => {
     expect(clearKeyWords(1)).toBe('Clear all (1)')
     expect(clearKeyWords(12)).toBe('Clear all (12)')
-  })
-})
-
-describe('sumClears: one Clear all for several lists that grey', () => {
-  const clear = (n: number) => ({ n, run: vi.fn() })
-
-  it.each([
-    // the lists' counts (null: no Clear all there), the sum's count (null: none)
-    [[], null],
-    [[null], null],
-    [[null, null], null],
-    [[0], null],
-    [[2], 2],
-    [[2, null], 2],
-    [[null, 1], 1],
-    [[2, 1], 3],
-    [[2, 0, 1], 3],
-    [[1, 1, 5], 7],
-  ] as const)('%j reads %s', (counts, n) => {
-    expect(sumClears(counts.map((c) => (c === null ? null : clear(c))))?.n ?? null).toBe(n)
-  })
-
-  it('one list alone is that list\'s own Clear all, the same object', () => {
-    const own = clear(2)
-    expect(sumClears([own, null])).toBe(own)
-    expect(sumClears([undefined, own, clear(0)])).toBe(own)
-  })
-
-  it('one press runs every list\'s once, each given what was pressed; a list with nothing greyed is not run', () => {
-    const [requests, old, none] = [clear(2), clear(1), clear(0)]
-    const all = sumClears([requests, none, old])!
-    const from = {} as HTMLElement
-    all.run(from)
-    expect(requests.run.mock.calls).toEqual([[from]])
-    expect(old.run.mock.calls).toEqual([[from]])
-    expect(none.run).not.toHaveBeenCalled()
   })
 })
 
@@ -191,8 +153,8 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect(focused).toEqual([takes])
   })
 
-  // A card the press let go that stays drawn folded to its line (the new Threads screen's old card his ×
-  // greyed: it folds when the stay ends) is one he cleared, not one that stays (2026-12-18: its Show key
+  // A card the press let go that stays drawn folded to its line (a card his × greyed in a list that
+  // holds folds: it folds when the stay ends) is one he cleared, not one that stays (2026-12-18: its Show key
   // took the focus above the request card that stays).
   it.each([
     ['a folded card the press let go is passed over: the card that stays under it takes the focus', ['th-cleared'], 'th-bean'],

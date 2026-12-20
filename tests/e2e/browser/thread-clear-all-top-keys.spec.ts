@@ -30,7 +30,6 @@ const PROJECT = `Garden rows ${STAMP}`
 const PROJECT_ONE = `Garden gate ${STAMP}`
 const OUT = process.env.CLEAR_OUT ?? 'test-results/thread-clear-all-top'
 const V: View = { width: 1440, height: 900, theme: 'light' }
-const NEW_SCREEN = 'threads_request_view'
 const ON = [...PROD, 'threads_ack_clear']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, [SWEEP_ID]: true, threads_one_card: true, threads_ack_stays: true }
 
@@ -81,7 +80,7 @@ test.afterAll(async ({ request }) => {
 // ── 1. One card alone ──────────────────────────────────────────────────────────────────────────────────
 
 test('one card alone in a list that cannot scroll: the card and the Undo under his pointer stand still for 4.5 s as the key comes', async ({ page }) => {
-  await preparePage(page, V, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(page, V, ON, [SWEEP_ID])
   await openLead(page, PROJECT_ONE, ONE)
   expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight), 'the list does not scroll').toBeLessThanOrEqual(0)
   await openCard(page, ONE)
@@ -169,7 +168,7 @@ async function pressAndRead(page: Page, sweep: boolean, w: Walk): Promise<void> 
 
 for (const sweep of [false, true]) {
   test(`threads_sweep ${sweep ? 'on' : 'off'}: after a press on the key by Enter, by Space and by the mouse the focus is on a card in his view`, async ({ page }) => {
-    await preparePage(page, V, sweep ? [...ON, SWEEP_ID] : ON, sweep ? [NEW_SCREEN] : [SWEEP_ID, NEW_SCREEN])
+    await preparePage(page, V, sweep ? [...ON, SWEEP_ID] : ON, sweep ? [] : [SWEEP_ID])
     await openLead(page, PROJECT, sweep ? news : K[0]!)
     if (sweep) await expect(countKey(page)).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
     // Each press greys a card of its own: far below his view for Enter at the list's top, above it for the two made far down the list.

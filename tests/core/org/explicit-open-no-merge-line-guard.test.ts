@@ -34,7 +34,6 @@ const thread = (id: string, title: string): OrgThread => ({ id, title, state: 'a
 const SITES: Record<string, string> = {
   'src/core/org/thread-agent-files-switch.ts': 'joinWords itself: the line form only with the switch off',
   'src/core/org/threads-held.ts': 'a create\'s receipt: the line form only with the switch off',
-  'src/core/org/thread-related.ts': 'the related threads\' \'line\' form, which thread-capture.ts never picks with the switch on',
   'src/core/org/thread-rules.ts': 'the card rules the switch replaces with AGENT_OPENS_TAG_RULE (session-context.ts withAgentFiles)',
   'src/lib/card-merge-line.ts': 'the reader\'s fix for a malformed merge line; such a line merges nothing on the switch anyway',
   'src/lib/card-pairs.ts': 'the reader\'s own pattern',

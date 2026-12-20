@@ -50,7 +50,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
 /**
  * What still works on a greyed card: the stay's own label (its Undo), a key marked live (the chat
- * card's title and Reply, a greyed reply card's Reply: request-view-cards.tsx), and its words, whose
+ * card's title and Reply), and its words, whose
  * renderers mark their root live (utils/stay-live.ts), less a part of them marked quiet (it writes).
  */
 const STAY_LIVE = `.thread-ack-stay-label, ${STAY_LIVE_SELECTOR}`;
@@ -168,7 +168,6 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile;
  * what its words link to still opens (quietControls isLive).
- * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
  * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away
  * from the row's edge, so Undo keeps its place; every caller passes its list's (null: none drawn).
  * In a list that keeps the stay's keys in sight (StayKeysInViewContext): `final` (a press no Undo takes
@@ -342,9 +341,9 @@ export function FoldStayHead({ threadId }: { threadId: string }) {
 }
 
 /**
- * A list whose greyed cards keep their stay's keys in his sight and say when a press has none (the new
- * Threads screen's old cards, request-view-old-cards.tsx): his presses there (stay-press-place.ts), which
- * StayLabel reads. None everywhere else.
+ * A list whose greyed cards keep their stay's keys in his sight and say when a press has none: his
+ * presses there (stay-press-place.ts), which StayLabel reads. No list provides it now (the section that
+ * did went with the request view), so StayLabel draws every label in its row's place.
  */
 export const StayKeysInViewContext = createContext<StayPresses | null>(null);
 

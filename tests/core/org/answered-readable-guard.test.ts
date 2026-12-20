@@ -380,7 +380,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-one-reply.ts': [1, 'the thread it joins keeps the state it had, with its own words'],
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
   'src/core/org/thread-recheck.ts': [1, 'prose in a string, no write'],
-  'src/core/org/thread-related.ts': [1, 'a related row, never stored'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
   'src/core/org/threads-held.ts': [1, 'a held row, never stored'],
   'src/core/org/threads-model.ts': [11, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (whose callers check: openNodeThreadChecks), mergeThreads, which raises a card only with the joined words carried in, and boxActOn, whose state is ackOwedState\'s (working or pending, never answered)'],

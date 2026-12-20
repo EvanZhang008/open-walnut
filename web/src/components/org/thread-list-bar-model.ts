@@ -5,7 +5,6 @@
  */
 import { STAY_GREYED } from '@/utils/stay-live';
 import { viewOf } from '@/utils/clip-ancestors';
-import type { StayClear } from './ack-stay-release';
 import type { FocusOnward } from './ack-stay-focus';
 import { COPY_ROWS, wholeIn } from './leave-motion-parts';
 import { CLEAR_ALL_WORD } from './stay-words';
@@ -102,19 +101,6 @@ export function barFit(m: BarRoom, was: BarFit): BarFit {
 /** The key's words: the stay's own "Clear all" (stay-words.ts) and how many cards it lets go. Pure. */
 export const clearKeyWords = (n: number): string => `${CLEAR_ALL_WORD} (${n})`;
 
-/**
- * The one Clear all of a screen that draws several lists that grey (the new Threads screen: its own
- * requests, useRequestStay.ts, and the old cards among them, each list with a Clear all of its own):
- * its count is the sum, and one press runs every one of them, each given what was pressed. A key that
- * says "all" never leaves a greyed card of another list behind. One list alone is that list's own
- * (the same object); none, or nothing greyed anywhere: none. Pure.
- */
-export function sumClears(clears: readonly (StayClear | null | undefined)[]): StayClear | null {
-  const live = clears.filter((c): c is StayClear => !!c && c.n > 0);
-  if (live.length < 2) return live[0] ?? null;
-  return { n: live.reduce((sum, c) => sum + c.n, 0), run: (from) => { for (const c of live) c.run(from); } };
-}
-
 /** Where the focus goes after a press on the bar's Clear all (focusAfterClear). */
 export type AfterClear = { to: 'key' } | { to: 'card'; at: number } | { to: 'none' };
 
@@ -159,7 +145,7 @@ const isCopy = (c: HTMLElement): boolean => c.hasAttribute('data-copy') || !!c.c
 
 /**
  * The cards of `list` greyed as his press on the bar's Clear all finds them, by thread: what the press
- * lets go. Read before the press runs: a card his × greyed (useAckStay `folds`, the new Threads screen's
+ * lets go. Read before the press runs: a card his × greyed (useAckStay `folds`, the retired request view's
  * old cards) is drawn after it folded to its line, no longer greyed, and only this says the press let it go.
  * Its scope is only that: a card still greyed at the press. A card folded before the press is not in it
  * and keeps its Show key for the focus (a card he folded stays in the list). A copy playing a card's
@@ -193,7 +179,7 @@ export function pressLetGo(was: LetGo | null, fresh: ReadonlySet<string>, now: n
  * that plays a card's leaving is no card; a greyed card never takes the focus (a second Enter would
  * act on what he did not see); nor does a card the press let go (`letGo`, letGoBy) that stays drawn
  * folded to its line: it is one of the cards he cleared, not one that stays, and Enter on its Show
- * key would open again what he just let go (2026-12-18: on the new Threads screen the old card his ×
+ * key would open again what he just let go (2026-12-18: on the retired request view the old card his ×
  * greyed took the focus above the request card that stays). No card in his view to take it: the
  * first key left in the bar row (the Organize key), where his press was, else the list itself (made
  * focusable by script, out of the Tab order), never the page. Nothing is scrolled. Returns what took the focus.

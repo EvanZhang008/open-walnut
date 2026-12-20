@@ -1,6 +1,6 @@
 /**
- * Where the focus goes on an old card once his press greys it and no card head is in his view
- * (web/src/components/org/ack-stay-focus.ts focusOwnLabel, the old cards' `home`): the label of the part
+ * Where the focus goes on a card once his press greys it and no card head is in his view
+ * (web/src/components/org/ack-stay-focus.ts focusOwnLabel, the Threads list's `home`): the label of the part
  * he pressed, never the Undo of another box he greyed before (review ov6 r2 M3: his press on box B put
  * the focus on box A's Undo, so a second Enter undid A). Taken only from the page, from the key he
  * pressed or from the card's own label, never from a field he moved to (r2 m7a). Invented garden card,
@@ -21,7 +21,7 @@ let frames: (() => void)[] = []
 const frame = () => { const run = frames; frames = []; for (const f of run) f() }
 
 function drawn() {
-  const { window, document } = parseHTML(`<html><body><div data-testid="org-request-old">${CARD}</div></body></html>`)
+  const { window, document } = parseHTML(`<html><body><div data-testid="org-threads">${CARD}</div></body></html>`)
   let active: Element | null = null
   Object.defineProperty(document, 'activeElement', { get: () => active ?? document.body, configurable: true })
   const proto = (window as unknown as { HTMLElement: { prototype: { focus: () => void } } }).HTMLElement.prototype

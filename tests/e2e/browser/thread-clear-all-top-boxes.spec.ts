@@ -109,7 +109,7 @@ async function pressAt(page: Page, x: number, y: number): Promise<void> {
 for (const width of WIDTHS) {
   test(`${width} px, a long list scrolled part way: a box's Acknowledge, then the bar's Clear all: the Acknowledge moves nothing, the Clear all nothing past the box's room`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
-    await preparePage(page, { width: width < 500 ? 1440 : width, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_request_view', 'threads_organize'])
+    await preparePage(page, { width: width < 500 ? 1440 : width, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_organize'])
     await openLead(page, PROJECT(width), IDS[0]!)
     if (width < 500) await page.setViewportSize({ width, height: 844 })
     await framesDrawn(page, 30)
@@ -190,7 +190,7 @@ for (const width of WIDTHS) {
 }
 
 test('a short list whose card left after the Clear all is folded to one line: its Show key takes the focus, never the page', async ({ page }) => {
-  await preparePage(page, { width: 1440, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_request_view', 'threads_organize'])
+  await preparePage(page, { width: 1440, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_organize'])
   await openLead(page, FOLD, IDS[0]!)
   await framesDrawn(page, 30)
   const card = (id: string) => page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)

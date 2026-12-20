@@ -229,7 +229,7 @@ const KEYS_ONLY = new Set(['the first character typed in a card\'s field'])
 
 const SWITCHES: Array<[string, () => void]> = [
   ['the switches as they ship', () => {}],
-  ['every experiment on (the old cards)', () => { for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true; flags.threads_request_view = false }],
+  ['every experiment on', () => { for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true }],
 ]
 
 describe('a card keeps what it drew only by rules that cover it', () => {

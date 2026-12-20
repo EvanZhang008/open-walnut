@@ -47,7 +47,7 @@ describe('the greyed look has one definition', () => {
   })
 
   it('the chat card and the Threads list both spread it', () => {
-    for (const f of ['web/src/components/sessions/chat-thread-card.tsx', 'web/src/components/org/stay-label.tsx', 'web/src/components/org/request-view-parts.tsx', 'web/src/components/approvals/ThreadApprovals.tsx']) {
+    for (const f of ['web/src/components/sessions/chat-thread-card.tsx', 'web/src/components/org/stay-label.tsx', 'web/src/components/approvals/ThreadApprovals.tsx']) {
       expect(codeOf(path.join(ROOT, f)), f).toMatch(/\bSTAY_GREYED\b/)
     }
   })

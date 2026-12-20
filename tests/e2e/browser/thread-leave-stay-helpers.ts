@@ -103,7 +103,7 @@ export async function openLead(page: Page, project: string, firstCard: string): 
  */
 export async function resting(page: Page, rail: Locator): Promise<void> {
   await expect(page.locator('[data-testid="org-chat-start"]:is([data-state="starting"], [data-state="loading"])'), 'the node started before its cards are read').toHaveCount(0, { timeout: 30_000 })
-  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"], [data-testid="org-request-thread"]')).map((c) => c.getBoundingClientRect().height)))
+  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect().height)))
   let was = await boxes()
   let same = 0
   for (let i = 0; i < 60 && same < 4; i++) {
@@ -292,7 +292,7 @@ export async function keyClashes(card: Locator): Promise<{ keys: string[]; clash
   return card.evaluate((root) => {
     const KEYS = 'button, [role="button"], a.btn, input:not([type="hidden"]), textarea, [contenteditable="true"], [data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"]'
     const drawn = Array.from(root.querySelectorAll<HTMLElement>(KEYS)).filter((k) => {
-      if (k.closest('.org-thread-head, .org-request-head')) return false
+      if (k.closest('.org-thread-head')) return false
       const r = k.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && k.checkVisibility({ visibilityProperty: true, opacityProperty: true } as never)
     })

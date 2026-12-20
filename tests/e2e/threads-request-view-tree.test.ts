@@ -1,12 +1,12 @@
 /**
- * Sub-threads on the new Threads screen through the real server (experiment threads_request_view with
- * threads_layers; web/src/components/org/request-view-tree*.ts*, src/core/org/thread-branch-out.ts):
+ * Sub-threads through the real server (experiment threads_layers; src/core/org/thread-branch-out.ts,
+ * the Tree's model web/src/components/org/request-view-tree-model.ts):
  *
  *   1. Branch out of a later request is the split door's `request`: the request and its follow-up go
  *      into one sub-thread under the thread, numbers kept, the source open; the first request is
  *      refused 409 first_request and nothing moves;
- *   2. the route hands the screen each sub-thread's parent, and the screen's model draws the tree (the
- *      thread with its sub-thread under it) and the page's "Sub-threads".
+ *   2. the route hands each sub-thread's parent, and the Tree's model draws the thread with its
+ *      sub-thread under it.
  *
  * What's real: server, config, threads store, the requests write layer, the routes. Mocked: constants.
  * Invented garden data.
@@ -24,7 +24,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { entriesOf } from '../../web/src/components/org/request-view-model'
-import { branchesOf, parentsHere, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { parentsHere, threadTree } from '../../web/src/components/org/request-view-tree-model'
 import type { OrgThread as WebThread } from '../../web/src/api/org-threads'
 
 let server: Server
@@ -70,9 +70,9 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('sub-threads on the new Threads screen, on a real server', () => {
+describe('sub-threads on a real server', () => {
   it('with sub-threads off a request\'s Branch out is refused whole (409) and nothing moves; the console\'s config says it takes a Branch out', async () => {
-    expect((await api('PUT', '/api/config', { experimental: { threads_request_view: true, threads_requests: true, threads_layers: false } })).status).toBe(200)
+    expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: false } })).status).toBe(200)
     await vi.waitFor(() => { expect(threadsRequestsNow() && !threadsLayersNow()).toBe(true) }, { timeout: 5000 })
     const r = await api('POST', `/api/v1/tasks/${node}/threads/${SOURCE}/split`, { message: 'tm-b0b1b202', request: true, keep_open: true })
     expect(r.status).toBe(409)
@@ -85,7 +85,7 @@ describe('sub-threads on the new Threads screen, on a real server', () => {
   })
 
   it('turns the switches on', async () => {
-    expect((await api('PUT', '/api/config', { experimental: { threads_request_view: true, threads_requests: true, threads_layers: true } })).status).toBe(200)
+    expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: true } })).status).toBe(200)
     await vi.waitFor(() => { expect(threadsRequestsNow() && threadsLayersNow()).toBe(true) }, { timeout: 5000 })
   })
 
@@ -108,7 +108,6 @@ describe('sub-threads on the new Threads screen, on a real server', () => {
     expect(entriesOf(src).map((e) => e.r.no)).toEqual([51])
     expect(src.closed).toBeFalsy()
     expect(parentsHere(list, true).get(subId)).toMatchObject({ id: SOURCE })
-    expect(branchesOf(list, SOURCE, true).map((t) => t.id)).toEqual([subId])
     expect(threadTree(list, true).map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([[SOURCE, [subId]]])
     // One level is stored: the sub-thread's later request does not branch out (409), and nothing moves.
     const nested = await api('POST', `/api/v1/tasks/${node}/threads/${subId}/split`, { message: 'tm-b0b1b203', request: true, keep_open: true })

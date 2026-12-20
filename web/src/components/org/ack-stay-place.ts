@@ -14,7 +14,7 @@ import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
 /**
  * His Snooze of `row` on a list that holds every press (useAckStay `every`: the Threads list and the
- * new Threads screen's old cards): the card greys whole in its place saying "Snoozed", drawn as it
+ * retired request view's old cards): the card greys whole in its place saying "Snoozed", drawn as it
  * stood at his press (so it is not drawn as put aside, and no list takes it away) until the timer, as
  * his choice is (stayChose). Its Undo puts back the snooze it had at his press (`was`, the time it was
  * snoozed to then; '' when it was not, then the Undo is his Unsnooze): a new time picked on a card
@@ -26,7 +26,7 @@ export function staySnoozed(m: AckStays, row: OrgThread, now: number, was = ''):
 }
 
 /**
- * His × on a card of a list that holds folds too (useAckStay `folds`: the new Threads screen's old
+ * His × on a card of a list that holds folds too (useAckStay `folds`: the retired request view's old
  * cards): the card greys whole in its place saying "Folded", as at his press, and folds to its line only
  * when the stay ends (thread-fold.tsx useThreadFold), so nothing below it moves meanwhile (QA 2026-12-10
  * r3: the card shrank by 800 px at once and the card below jumped). Its Undo opens it again. Pure.
@@ -59,7 +59,7 @@ export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.st
  * design: his choice or words on a decision (stayChose: "Chose ...", "Replied"), his Follow up (a box's
  * own field: stayFollowed; the card's: its word), his answer to an approval (stayApproved), each sent
  * on to the node at once. His Snooze, his × and his Acknowledge have their Undo (undoOf, snoozeHeld,
- * foldHeld); a press the server refused greys nothing. The new Threads screen's old cards say so in
+ * foldHeld); a press the server refused greys nothing. The retired request view's old cards say so in
  * words where the Undo would be (stay-label.tsx StayLabel `final`). Pure.
  */
 export function pressFinal(m: AckStays, id: string, ackId?: string): boolean {

@@ -62,19 +62,10 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     const automationCaller = !callerSidHeader(req) && wordsCallerSid(req) === OUTSIDE_CALLER_SID
     // A program on another host that named itself: its host's link relays the label (wn-cli.ts senderArg).
     const relayedAutomation = !automationCaller && trust.callerSid === OUTSIDE_CALLER_SID && !trust.callerJob && !!header(req, SENDER_LABEL_HEADER)
-    // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts):
-    // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes, under the
-    // hand-off's own condition: a send that asks for work (a reply, the default down a team, or hands_on).
-    const { oneIdOn } = await import('../../core/org/thread-one-id.js')
-    const { handQuotedOn } = await import('../../core/org/thread-hand-quote.js')
-    const { NO_LINE, sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
-    const named = str(b.to) && !b.in_reply_to && (str(b.thread) || ((b.expect_reply !== false || str(b.hands_on)) && str(b.text) && await handQuotedOn())) && await oneIdOn()
-      ? await (await import('../../core/sessions/session-send-core.js')).resolveSendTarget(str(b.to)!).catch(() => null) : null
-    const sameId = named ? await sameIdLineBeforeSend({ callerSid: trust.callerSid, target: named.taskId ?? named.session.taskId, threadId: str(b.thread), text: str(b.text) }) : NO_LINE
     try {
       const result = await performSessionSend({
         to: str(b.to),
-        text: withSameIdLine(typeof b.text === 'string' ? b.text : '', sameId.line),
+        text: typeof b.text === 'string' ? b.text : '',
         // Its client is told "retry" on a timeout: the send gets a deadline that stores nothing
         // when it passes, so the retry never delivers it twice (lib/send-deadline.ts).
         deadline: true,
@@ -131,7 +122,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
       // (threads_hand_quoted), else still lists the task on the thread his waiting message is on.
       const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
       const threadHandoff = result.targetTaskId && !result.repliedTo
-        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId.told, asks: !!result.requestId, ...(result.requestId ? { requestId: result.requestId } : {}), text: str(b.text), ...(sameId.quoted ? { quoted: sameId.quoted } : {}) })
+        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, asks: !!result.requestId, ...(result.requestId ? { requestId: result.requestId } : {}), text: str(b.text) })
         : null
       res.status(202).json({ ...result, ...(waiting ? { waiting } : {}), ...(threadHandoff ? { thread_handoff: threadHandoff } : {}) })
     } catch (err) {

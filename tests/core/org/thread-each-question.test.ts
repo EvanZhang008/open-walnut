@@ -24,7 +24,6 @@ import { holdRepeatTitles, heldTitleOf, MERGE_UNTITLED_LINE, mergeQuestionPart, 
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
 import { splitWhereItIs } from '../../../src/core/org/thread-join-check.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { relatedThreadsText } from '../../../src/core/org/thread-related.js'
 import { answeredBeforeHimReason } from '../../../src/core/org/thread-summary-stop.js'
 import { repeatCandidates, repeatFinding } from '../../../src/core/org/thread-audit-rules.js'
 
@@ -419,13 +418,6 @@ describe('what nodes are told', () => {
     const card = threadHintText(hint({ question: true, card: true, untitled: true }))
     expect(card).not.toContain('merge=')
     expect(threadHintText(hint({ card: true, untitled: true }))).toContain('merge="th-..."')
-  })
-
-  it('the related threads are context, not a merge, for his question', () => {
-    const related = [{ id: 'th-cccccc', title: 'Fence stain samples', state: 'answered' as const }]
-    expect(relatedThreadsText(related as never, 'th-bbbbbb', new Set(), 'own')).toContain('his question stays its own thread')
-    expect(relatedThreadsText(related as never, 'th-bbbbbb', new Set(), 'own')).not.toContain('merge')
-    expect(relatedThreadsText(related as never, 'th-bbbbbb')).toContain('merge_into')
   })
 
   it('the turn-end check about answers before his message does not ask to merge his question', () => {

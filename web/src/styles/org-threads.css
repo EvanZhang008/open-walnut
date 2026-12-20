@@ -13,9 +13,8 @@
 .org-threads-empty-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 /* Packed tight (2026-11-20, the user: "shoudl be narrow"): small padding and gaps, the words whole. */
-/* The card frame, one for the old screen's thread card and the new Threads screen's reply and
-   decision cards (.org-request-frame, request-view-cards.tsx, request-view-decision.tsx): never drawn twice. */
-.org-thread, .org-request-frame {
+/* The card frame of a thread card: never drawn twice. */
+.org-thread {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
 }
 .org-thread {
@@ -262,12 +261,11 @@
 /* A Follow up's "Not sent" line: small red words, so in the light theme the error red a quarter of the
    way to the text colour (5.3:1 on white, 4.9:1 on the grey ground; --error reads 3.55:1), as the
    danger key's words are made (buttons.css --btn-danger-text). Its own token, for this line only:
-   --error, on every dot and badge, stays as it is. Dark: --error itself (5.9:1 on the card). The new
-   screen's Branch out refusals (a request's, a card's: request-view-branch.tsx) take the same red. */
-.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed { --org-follow-error: color-mix(in srgb, var(--error) 75%, var(--fg)); }
-:root[data-theme='dark'] :is(.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed) { --org-follow-error: var(--error); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) :is(.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed) { --org-follow-error: var(--error); } }
-.org-thread-follow .org-thread-error, .org-request-branch-ask .org-thread-error, .org-thread-error.org-request-branch-failed { color: var(--org-follow-error); }
+   --error, on every dot and badge, stays as it is. Dark: --error itself (5.9:1 on the card). */
+.org-thread-follow, .org-thread-write-failed { --org-follow-error: color-mix(in srgb, var(--error) 75%, var(--fg)); }
+:root[data-theme='dark'] :is(.org-thread-follow, .org-thread-write-failed) { --org-follow-error: var(--error); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) :is(.org-thread-follow, .org-thread-write-failed) { --org-follow-error: var(--error); } }
+.org-thread-follow .org-thread-error { color: var(--org-follow-error); }
 .org-threads-closed-toggle { align-self: flex-start; }
 
 /* Threads in their groups (experiment brief_off, components/org/OrgThreadsByState.tsx): a heading
@@ -312,11 +310,8 @@
 
 /* The box that scrolls a Threads list holds its card in view by hand (useThreadsHold.ts, both
    engines: WebKit has no CSS scroll anchoring), so Chromium's own anchoring stays out of it: two
-   corrections of one move undo each other. The new Threads screen's (.org-requests) too, so it behaves
-   alike in both engines: Chromium's anchoring there scrolled with a growth above a pressed card, which
-   WebKit would show as a move (QA 1215e item 2). */
-.org-rail-body:has(> .org-threads), .session-threads-body:has(> .org-threads), .threads-only-view:has(> .org-threads),
-.org-rail-body:has(> .org-requests), .session-threads-body:has(> .org-requests), .threads-only-view:has(> .org-requests) { overflow-anchor: none; }
+   corrections of one move undo each other. */
+.org-rail-body:has(> .org-threads), .session-threads-body:has(> .org-threads), .threads-only-view:has(> .org-threads) { overflow-anchor: none; }
 
 /* A card's × (NoticeClose, thread-fold.tsx) at its top right, over the end of its state line, which
    leaves it room: it folds the card to one line in its list. */

@@ -151,5 +151,4 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-ack.ts#boxAnswersDecision': { how: 'own', why: 'a reply of the card answers what the card asks' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
   'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
-  'web/src/components/org/request-view-decision.tsx#DecisionCard': { how: 'own', why: 'a reply of the card asks what the card asks now' },
 };

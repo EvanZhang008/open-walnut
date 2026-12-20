@@ -75,14 +75,6 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
-  // The new Threads screen (threads_request_view): its cards write through useLeaveCard; a refused write is said under its thread's header (ThreadWriteFailure) and in the box that sent words.
-  'web/src/components/org/request-view-cards.tsx': 'web/src/components/org/request-view-cards.tsx',
-  // The new Threads screen's one Acknowledge (ackPress) and the Undo of his Snooze (snoozePress), through useLeaveCard; a refused one is said under the thread's header.
-  'web/src/components/org/request-view-parts.tsx': 'web/src/components/org/request-view-cards.tsx',
-  // The new Threads screen's page itself: its Undo (unack) and Reopen; a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
-  'web/src/components/org/OrgRequestView.tsx': 'web/src/components/org/request-view-cards.tsx',
-  // The new Threads screen's Branch out of a request (the split door's `request`): a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
-  'web/src/components/org/request-view-tree-acts.ts': 'web/src/components/org/request-view-cards.tsx',
   // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
   'web/src/components/sessions/chat-thread-card.tsx': 'web/src/components/sessions/chat-thread-card.tsx',
 }

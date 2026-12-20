@@ -16,8 +16,6 @@ export const MERGED_WORD = 'Merged into';
 export const CLOSED_WORD = 'Closed';
 /** A choice he clicked on a decision, or words he typed in its field: "Chose <the option's label>", else "Replied". */
 export const CHOSE_WORD = 'Chose';
-/** His new answer to a decision he answered before (Change answer): "Changed to <the option or his words>". */
-export const CHANGED_WORD = 'Changed to';
 /** His words typed in a decision's own field. */
 export const REPLIED_WORD = 'Replied';
 /** His Approve of an approval on the card (a list that holds every press keeps the card in place, greyed: useAckStay `every`). */
@@ -26,12 +24,8 @@ export const APPROVED_WORD = 'Approved';
 export const DENIED_WORD = 'Denied';
 /** His Snooze of the thread (a list that holds every press keeps the card in place, greyed, till the stay ends). */
 export const SNOOZED_WORD = 'Snoozed';
-/** A card his × folds to one line, greyed in place till the stay ends (the new Threads screen's old cards). */
+/** A card his × folds to one line, greyed in place till the stay ends. */
 export const FOLDED_WORD = 'Folded';
-/** His Branch out from a reply card, once the sub-thread it made is here (the new Threads screen). */
-export const BRANCHED_WORD = 'Branched out';
-/** His Branch out from a reply card, sent, the sub-thread not here yet. */
-export const BRANCHING_WORD = 'Branching out';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
 /** Where the Undo would be, on a greyed card or box whose press no Undo takes back (ack-stay-place.ts pressFinal): his choice, his Follow up, his answer to an approval. */
@@ -67,11 +61,4 @@ export function choseWord(label: string): string {
   const t = label.trim().replace(/\s+/g, ' ');
   if (!t) return CHOSE_WORD;
   return `${CHOSE_WORD} ${t.length <= CHOSE_LABEL_MAX ? t : `${t.slice(0, CHOSE_LABEL_MAX - 1).trimEnd()}\u2026`}`;
-}
-
-/** What a decision greyed by his Change answer says: "Changed to <label or his words>", cut as choseWord cuts. Pure. */
-export function changedWord(words: string): string {
-  const t = words.trim().replace(/\s+/g, ' ');
-  if (!t) return CHANGED_WORD;
-  return `${CHANGED_WORD} ${t.length <= CHOSE_LABEL_MAX ? t : `${t.slice(0, CHOSE_LABEL_MAX - 1).trimEnd()}\u2026`}`;
 }

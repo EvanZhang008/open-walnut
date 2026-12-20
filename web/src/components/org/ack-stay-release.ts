@@ -82,7 +82,7 @@ export function isRelease(removed: readonly Removed[]): boolean {
 
 /**
  * The row React drew right after a greyed card its list let go, when that row is the same thread drawn
- * again as one line (LINE_LOOKS: its x fold on the new Threads screen's old cards), else null. That copy
+ * again as one line (LINE_LOOKS: its x fold on the retired request view's old cards), else null. That copy
  * is no swap drawn over the row (2026-12-12, round 17 finding A: it faded out on top of its fold row and
  * of the next card): it keeps its own box in the flow, the line waiting unseen until the copy leaves the
  * flow, so the line takes its place only as the copy's box closes (leave-motion.ts track).

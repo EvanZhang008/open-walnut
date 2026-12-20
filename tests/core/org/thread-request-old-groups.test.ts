@@ -1,5 +1,6 @@
 /**
- * The old groups on the new Threads screen (threads_request_view): where a thread the old list drew
+ * The old groups by request status (the retired request view's rule, kept for the statuses the cards'
+ * Tree and status lines read): where a thread the old list drew
  * in each group stands now, by its newest request's status (src/core/org/thread-requests.ts
  * requestsOf and openThreadStatus). The rule held (the QA walk of 2026-12-09 on a copy of real data):
  * an open thread never puts its request into Done only because it waits on someone else, a request
@@ -70,7 +71,7 @@ function tableOf(group: ThreadGroup, why: string | undefined): Where {
 
 /**
  * Where its old group sends a thread. An open thread of a task below is drawn with its old card
- * whatever its old group (request-view-old-model.ts oldCardThreads), or in the Snoozed list while
+ * whatever its old group (the retired request view's old cards), or in the Snoozed list while
  * snoozed; every other thread goes by its row.
  */
 function whereOf(t: OrgThread, group: ThreadGroup, why: string | undefined): Where {

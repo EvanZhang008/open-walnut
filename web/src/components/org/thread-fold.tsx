@@ -108,7 +108,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const sig = `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', sig, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
-  // In a list that holds folds (the new Threads screen's old cards) his × greys the card in place, kept
+  // In a list that holds folds (the retired request view's old cards) his × greys the card in place, kept
   // open till the stay ends (ack-stay.ts stayFolded); his fold is kept at once, his Undo shows it again.
   const holdFold = useContext(AckFoldContext);
   const stayHeld = useAckStaysOf((m) => foldHeld(m, t.id));

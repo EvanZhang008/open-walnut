@@ -16,23 +16,17 @@
  *   request runs). A failed one is said in place with a Retry. With All agents off only the rows the
  *   view lists are kept (keepListedHere: a server that ignores the scope answers every agent's).
  *   The last answer and a failure go with the words: the next words never start under them.
- * - Where the cards list draws, the hits this view holds are its thread cards, in the answer's order
- *   (`found`, threads-view-search.ts foundHitsOf; drawn by threads-found.tsx), and only another
- *   agent's hit is a row, opening where it is kept. There the hits cover the list only once the
+ * - The hits this view holds are its thread cards, in the answer's order (`found`,
+ *   threads-view-search.ts foundHitsOf; drawn by threads-found.tsx), and only another agent's hit
+ *   is a row, opening where it is kept. The hits cover the list only once the
  *   first answer (or a failure) for the words came: until then the list stays on screen and his to
  *   use, the field's ring says a request runs, and off a phone the hits' head line comes with them,
  *   so nothing moves at the first keystroke. A list not read yet is never covered (it shows its own
  *   loading or error).
  * - A jump to a thread from outside the search (a chat's thread line, a card's parent link, the top
- *   card's "read whole": thread-focus.ts outsideAskSeq) while the cards list's search holds words
+ *   card's "read whole": thread-focus.ts outsideAskSeq) while the list's search holds words
  *   ends it, so the card it asked for shows. That ending owes the list no place: the jump's own
  *   scroll places it.
- * - On the new screen (threads_request_view) every hit is a row, and one listed in this view opens
- *   here (open-thread.ts `here`): the hits step aside, the words stay, and Back to results (or more
- *   typing) brings them back. The ask names the hit's request, so the screen opens that thread's page
- *   at it through its own jump (OrgRequestView.tsx); the page stands in place of the list until the
- *   search ends, and then gives the list back where it stood as the words came
- *   (threads-search-place.ts showHitPage).
  * - His list never jumps: every way the search ends (Esc, the clear key, the words emptied, on a
  *   phone the magnifier with no words) goes through `change`, which has every mounted view of the node note
  *   its own place before the search changes (threads-search-place.ts): where the list stood as the
@@ -45,7 +39,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import type { OrgThread } from '@/api/org-threads';
 import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
-import type { ThreadBadge } from './thread-badge';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
@@ -54,10 +47,9 @@ import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
-import { dropSearchAsk, outsideAskSeq, useThreadFocusTick } from './thread-focus';
-import { useThreadHitStates } from './thread-hit-states';
-import { THREADS_SEARCH_CLOSED, foundCountLine, foundHitsOf, hitListedHere, isThreadsSearchKept, keepListedHere, keptWithWords, searchFieldOpen, threadsScopeNote, threadsViewScopeOf, type FoundHits, type ThreadsViewSearchKept } from './threads-view-search';
-import { hitPageShown, leaveHitPages, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchEnds, searchStepOf, tellIfMoved, watchSearchPlace, type ListPlace } from './threads-search-place';
+import { outsideAskSeq, useThreadFocusTick } from './thread-focus';
+import { THREADS_SEARCH_CLOSED, foundCountLine, foundHitsOf, isThreadsSearchKept, keepListedHere, keptWithWords, searchFieldOpen, threadsScopeNote, threadsViewScopeOf, type FoundHits, type ThreadsViewSearchKept } from './threads-view-search';
+import { movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchStepOf, tellIfMoved, watchSearchPlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
   /** The experiment is on. */
@@ -69,23 +61,19 @@ export interface ThreadsViewSearch {
   query: string;
   allAgents: boolean;
   /**
-   * The hits cover the list: the field holds words and no hit's card is on show; where the cards
-   * list draws, only once the first answer (or a failure) for the words came and its threads are read.
+   * The hits cover the list: the field holds words, and the first answer (or a failure) for them
+   * came and the view's threads are read.
    */
   showHits: boolean;
-  /** The hits' head line (the count, Results, All agents) shows: on a phone with the field; off it with the words, and where the cards list draws, with the hits. */
+  /** The hits' head line (the count, Results, All agents) shows: on a phone with the field; off it with the hits. */
   head: boolean;
-  /** A hit's card is on show, the words kept: Back to results is offered. */
-  fromHit: boolean;
   /** The last answer (kept while the next request runs); null before the first, or after a failure. */
   answer: ThreadSearchAnswer | null;
   /** The words `answer` answers (the field may hold newer ones while their request runs). */
   answerQuery: string;
-  /** The cards list draws (threads_request_view off): the hits this view holds are its thread cards, not rows. */
-  asCards: boolean;
   /**
-   * With `asCards`: the answer's hits as this view's thread cards and the rows of other agents
-   * (foundHitsOf); null until an answer and the view's threads are both read.
+   * The answer's hits as this view's thread cards and the rows of other agents (foundHitsOf); null
+   * until an answer and the view's threads are both read.
    */
   found: FoundHits | null;
   /** How many threads the hits show for the words (0 with no answer), and whether the answer says more match than it holds. */
@@ -98,8 +86,6 @@ export interface ThreadsViewSearch {
   failed: boolean;
   /** The hits' head line's note on where it looks (a scope cut to the node alone), else ''. */
   scopeNote: string;
-  /** Where each listed thread stands, as its card says (thread-hit-states.ts), for its hit row. */
-  states: ReadonlyMap<string, ThreadBadge> | undefined;
   keyRef: RefObject<HTMLButtonElement | null>;
   fieldRef: RefObject<HTMLInputElement | null>;
   hostRef: RefObject<HTMLDivElement | null>;
@@ -109,7 +95,6 @@ export interface ThreadsViewSearch {
   setAllAgents: (on: boolean) => void;
   retry: () => void;
   openHit: (row: ThreadHitRow) => void;
-  backToHits: () => void;
 }
 
 /** The list's scroller: the host's first child (ThreadsSearchHost wraps the view's own scroller). */
@@ -118,29 +103,15 @@ const scrollerOf = (host: HTMLDivElement | null): HTMLElement | null => (host?.f
 /** The node's search as every view of it keeps it (a page view per node, view-memory.ts). */
 const useKeptSearch = (node: string) => usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
 
-/**
- * `node`'s search holds words now, for a view that keeps what one of its hits opened (OrgRequestView.tsx
- * hitPage): a search that ended while that view was not mounted leaves nothing of it behind.
- */
-export function useThreadsSearchHolds(node: string): boolean {
-  const on = useExperimental('threads_search') && !!node;
-  const phone = usePhoneLayout();
-  const [kept] = useKeptSearch(node);
-  return on && searchStepOf(kept, phone).words;
-}
-
 /** `nodeId`: the task whose Threads the view draws (none yet: no key). */
 export function useThreadsViewSearch(nodeId: string | undefined, threads: readonly OrgThread[] | null): ThreadsViewSearch {
   const node = nodeId ?? '';
   const on = useExperimental('threads_search') && !!node;
-  // The cards list draws its hits as cards; the new screen keeps rows and a hit's page.
-  const asCards = !useExperimental('threads_request_view');
   const phone = usePhoneLayout();
   const [kept, setKept] = useKeptSearch(node);
   /** The last answer, the view and the request it answers (another view's never shows here). */
   const [got, setGot] = useState<{ node: string; key: string; q: string; within: string; answer: ThreadSearchAnswer } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [hitCard, setHitCard] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
   const keyRef = useRef<HTMLButtonElement | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
@@ -177,30 +148,28 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const busy = !!q && !failed && got?.key !== askKey;
   /** An answer or a failure came for the words the field holds, in any scope (All agents switched keeps the hits up). */
   const landed = failed || got?.node === node;
-  // Where the cards list draws, the hits cover the list only from then on, over threads that are read.
-  const showHits = open && !!q && hitCard === null && (!asCards || (landed && threads !== null));
-  const head = open && (phone || (asCards ? showHits : !!q));
+  // The hits cover the list only from then on, over threads that are read.
+  const showHits = open && !!q && landed && threads !== null;
+  const head = open && (phone || showHits);
   /** Whether the hits cover the list now, for the place noted as the search changes. */
   const coveredNow = useRef(showHits);
   coveredNow.current = showHits;
-  const states = useThreadHitStates(node, threads, showHits && !asCards);
   // Made again only when an answer lands or the view's threads are read again, never per keystroke:
   // the found cards are drawn from it (threads-found.tsx).
-  const found = useMemo(() => (asCards && answer && threads ? foundHitsOf(answer.rows, node, threads) : null), [asCards, answer, node, threads]);
-  // What the hits show: as cards, the hits this view holds and other agents'; else every row of the answer.
-  const count = asCards ? (found ? found.cards.length + found.others.length : 0) : answer?.rows.length ?? 0;
+  const found = useMemo(() => (answer && threads ? foundHitsOf(answer.rows, node, threads) : null), [answer, node, threads]);
+  // What the hits show: the hits this view holds, as cards, and other agents'.
+  const count = found ? found.cards.length + found.others.length : 0;
   // The answer's own word: a hit left out here (its thread gone from the view) does not take it back.
   const more = !!answer?.more;
 
   /**
-   * The hits are about to cover a list that stayed his while the first answer was on its way (the
-   * cards list): its place is read again, before the cover and the head line above it are drawn, so
+   * The hits are about to cover a list that stayed his while the first answer was on its way: its place is read again, before the cover and the head line above it are drawn, so
    * a scroll of his in that time is the place the search's end gives back.
    */
   const noteCover = () => {
     const at = placeAt.current;
     const scroller = scrollerOf(hostRef.current);
-    if (asCards && !coveredNow.current && scroller && at.node === node && at.words) at.words = placeOf(scroller);
+    if (!coveredNow.current && scroller && at.node === node && at.words) at.words = placeOf(scroller);
   };
   const cover = useRef(noteCover);
   cover.current = noteCover;
@@ -253,9 +222,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     if (scroller) {
       if (!a.open && b.open) { at.opening = placeOf(scroller); at.shift = 0; }
       if (!a.words && b.words) at.words = placeOf(scroller);
-      // A hit's page of the new screen in place of the list: the list is not on screen, as under the hits.
       // A jump places the list itself: its ending owes nothing.
-      const owe = jump ? null : placeOwed(a, b, coveredNow.current || hitPageShown(node));
+      const owe = jump ? null : placeOwed(a, b, coveredNow.current);
       const now = owe ? placeOf(scroller) : null;
       const place = owe === 'words' ? at.words ?? now : now;
       if (place && now) owed.current = { node, open: b.open, words: b.words, place, shift: b.open ? 0 : -at.shift, before: now };
@@ -272,9 +240,6 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const change = (next: ThreadsViewSearchKept | ((k: ThreadsViewSearchKept) => ThreadsViewSearchKept), jump = false) => {
     const now = typeof next === 'function' ? next(kept) : next;
     noteSearchPlaces(node, kept, now, jump);
-    // The list comes back in the render that ends the search, so its place is put back on it; a hit
-    // no view took yet goes with the search.
-    if (searchEnds(searchStepOf(kept, phone), searchStepOf(now, phone))) { dropSearchAsk(node); leaveHitPages(node); }
     setKept(now);
   };
 
@@ -309,7 +274,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     if (!told && scroller && was?.node === node && was.open !== open) tellKeepersMoved(scroller);
   });
 
-  // A jump to a thread from outside the search while the cards list's search holds words: the words
+  // A jump to a thread from outside the search while the list's search holds words: the words
   // go, so the card it asked for shows, not the found cards over it. Once per ask, on the search as
   // it is then; an ask still kept as this view mounts counts too (the click that opened the view).
   const askTick = useThreadFocusTick();
@@ -318,14 +283,13 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     const seq = outsideAskSeq(node);
     if (seq <= jumpSeen.current) return;
     jumpSeen.current = seq;
-    if (asCards && q) change((k) => keptWithWords(k, '', phone), true);
+    if (q) change((k) => keptWithWords(k, '', phone), true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the search as it is then
   }, [askTick, node]);
 
   // Focus in the field as it opens: pressing the key is asking to type (a reload that finds it open
   // leaves focus where the page puts it).
   const openField = useLeanCallback(() => {
-    setHitCard(null);
     change({ open: true, q: '', all: false });
     requestAnimationFrame(() => fieldRef.current?.focus({ preventScroll: true }));
   }, [kept, node, setKept]);
@@ -333,40 +297,26 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const close = useLeanCallback(() => {
     // The words go with the field, and the last answer with them (the request's effect).
     change(THREADS_SEARCH_CLOSED);
-    setHitCard(null);
     requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
   }, [kept, node, setKept]);
 
   const setQuery = useLeanCallback((next: string) => {
     change((k) => keptWithWords(k, next, phone));
-    setHitCard(null);
   }, [kept, node, setKept, phone]);
 
   const setAllAgents = useLeanCallback((all: boolean) => {
-    setHitCard(null);
     change((k) => ({ ...k, all }));
   }, [kept, node, setKept]);
 
   const retry = useLeanCallback(() => setRetries((n) => n + 1), []);
 
+  // Only another agent's hit is a row (foundHitsOf): it opens where it is kept, as Home's hit does.
   const openHit = useLeanCallback((row: ThreadHitRow) => {
-    const no = row.req !== undefined ? { no: row.req } : {};
-    if (hitListedHere(row, node, threads)) {
-      setHitCard(row.threadId);
-      openThread(row.node, row.threadId, node, { ...no, search: true });
-      return;
-    }
-    // Another agent's thread (All agents): it opens where it is kept, as Home's hit does.
-    openThread(row.node, row.threadId, undefined, no);
-  }, [node, threads, openThread]);
-
-  const backToHits = useLeanCallback(() => {
-    setHitCard(null);
-    fieldRef.current?.focus({ preventScroll: true });
-  }, []);
+    openThread(row.node, row.threadId);
+  }, [openThread]);
 
   return {
-    on, open, always: on && !phone, query: open ? kept.q : '', allAgents: open && kept.all, showHits, head, fromHit: open && !!q && hitCard !== null,
-    answer, answerQuery, asCards, found, count, more, countLine: q ? foundCountLine(count, found?.others.length ?? 0, more) : '', busy, failed, scopeNote: open ? threadsScopeNote(kept.all, cut) : '', states, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
+    on, open, always: on && !phone, query: open ? kept.q : '', allAgents: open && kept.all, showHits, head,
+    answer, answerQuery, found, count, more, countLine: q ? foundCountLine(count, found?.others.length ?? 0, more) : '', busy, failed, scopeNote: open ? threadsScopeNote(kept.all, cut) : '', keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit,
   };
 }

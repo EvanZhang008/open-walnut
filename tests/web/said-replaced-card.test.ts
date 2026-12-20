@@ -1,8 +1,7 @@
 /**
  * A reply the store marks replaced is drawn once, as the Earlier of the reply that replaced it, on
- * both screens: the card that draws his messages and their answers (thread-view.ts cardView, the
- * reply as the card; thread-answer-replaced.ts) and the request view (request-view-model.ts
- * requestCards). And a result said again in a later turn that answered no message of his there is
+ * the card that draws his messages and their answers (thread-view.ts cardView, the reply as the card;
+ * thread-answer-replaced.ts). And a result said again in a later turn that answered no message of his there is
  * filed as the node's newest word on that answer, not as a second card under his newest request
  * (thread-requests-replies.ts restatedAnswer).
  *
@@ -23,13 +22,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model'
-import { requestsOf } from '../../src/core/org/thread-requests'
+import { requestsOf, type ThreadReply, type ThreadRequestView } from '../../src/core/org/thread-requests'
 import { cardView, exchangesOf, setAnswerReplacedRead, setReadsNothingRead, type ViewThread } from '../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
-import { namesOf, requestCards } from '../../web/src/components/org/request-view-model'
 import { AGAIN, BARK, FIRST, FIXED, LEAVES, MULCH, NOW, ask, at, corrected, file, get, put, revert, said, saidAgain, turn, twoForOne, twoForOneTwice, withoutReplaces, write } from '../helpers/said-replaced-shapes'
 
 /** threads_reply_said in force, as the server's reader hands it in (reply-said-switch.ts). */
@@ -43,15 +41,27 @@ const boxes = (f: ThreadsFile) => {
   const t = get(f) as unknown as ViewThread & { id: string; state: string }
   return boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), false, NOW).open.flatMap((b) => (b.text ? [b.text] : []))
 }
-/** The request view's cards in sight, by request: the names each stands for. */
-const cards = (f: ThreadsFile) => requestsOf(get(f) as never).map((r) => requestCards(r, NOW).cards.map((c) => namesOf(c).join('+')))
+/**
+ * The replies of a request that stand as its node's current word: every reply but holding words and a
+ * decision, an answer that replaces one taking its place (the one replaced folded under it), kept while
+ * it or one it replaced is unread.
+ */
+function currentReplies(r: ThreadRequestView): ThreadReply[] {
+  const shown: Array<{ reply: ThreadReply; earlier: ThreadReply[] }> = []
+  for (const x of r.replies) {
+    if (x.kind === 'working' || x.kind === 'ask') continue
+    const i = x.kind === 'answer' && x.replaces ? shown.findIndex((c) => c.reply.name === x.replaces || c.earlier.some((y) => y.name === x.replaces)) : -1
+    const old = i >= 0 ? shown.splice(i, 1)[0]! : null
+    shown.push({ reply: x, earlier: old ? [...old.earlier, old.reply] : [] })
+  }
+  return shown.filter((c) => [c.reply, ...c.earlier].some((y) => !y.acted)).map((c) => c.reply)
+}
 
 describe('defect 1: a replaced answer beside the one that replaced it', () => {
   it('the store keeps A1 under A2; the card draws only the corrected answer (before the fix: A1 and A2, two boxes)', () => {
     const f = corrected()
     expect(shape(f)).toEqual([{ no: 1, replies: ['A1', 'A2>A1'] }, { no: 2, replies: [] }])
     expect(boxes(f)).toEqual([FIXED])
-    expect(cards(f)).toEqual([['A2+A1'], []])
   })
 
   it('a request with no correction keeps every answer current: two answers that both stand are two boxes', () => {
@@ -68,7 +78,6 @@ describe('defect 2: the corrected result said again in a later turn', () => {
     const f = saidAgain()
     expect(shape(f)).toEqual([{ no: 1, replies: ['A1', 'A2>A1', 'A3>A2'] }, { no: 2, replies: [] }, { no: 3, replies: [] }])
     expect(boxes(f)).toEqual([AGAIN])
-    expect(cards(f)).toEqual([['A3+A1+A2'], [], []])
   })
 
   it('a turn that answered a message of his there files by today\'s rule: under his newest request', () => {
@@ -190,7 +199,7 @@ describe('guard: the node\'s current word is always drawn, and a reply corrected
       const all = reqs.flatMap((r) => r.replies)
       const drawn = boxes(f)
       const isDrawn = (words: string) => drawn.some((b) => shows(b, words))
-      const current = reqs.flatMap((r) => requestCards(r, NOW).cards.flatMap((c) => (c.kind === 'reply' ? [c.reply] : [])))
+      const current = reqs.flatMap(currentReplies)
       const slots = t.messages.flatMap((m) => (m.answer?.text ? [m.answer] : []))
       // The newest word the node said on the thread (a slot, or a current reply) is drawn.
       const newest = [...slots.map((a) => ({ at: a.at, text: a.text })), ...current.map((r) => ({ at: r.at, text: r.text }))].sort((a, b) => b.at.localeCompare(a.at))[0]!
@@ -205,10 +214,6 @@ describe('guard: the node\'s current word is always drawn, and a reply corrected
         const by = all.find((y) => y.replaces === x.name)!
         if (slots.some((a) => a.at > by.at && x.text.includes(a.text))) continue
         expect(isDrawn(x.text), `replaced: ${x.name}`).toBe(false)
-      }
-      // The request view: a replaced reply is only ever an Earlier, never a card's own reply.
-      for (const r of reqs) for (const c of requestCards(r, NOW).cards) {
-        if (c.kind === 'reply') expect(r.replies.some((y) => y.replaces === c.reply.name)).toBe(false)
       }
     })
   }

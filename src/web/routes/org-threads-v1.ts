@@ -98,8 +98,6 @@ import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
 import { namedPlace, ownThreadOnly, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
-import { oneIdOn } from '../../core/org/thread-one-id.js'
-import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
@@ -417,15 +415,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const now = Date.now()
   const open = flag(req.query.open)
   const closedOnly = !open && flag(req.query.closed)
-  // threads_one_id: a thread this node handed to a task reads here as that task's one record while it
-  // has something for him, its pointer here stepping aside: one card, one id (core/org/thread-one-id.ts).
-  // A copy left open here by a cut-off move is never a card or a count of its own.
-  const handedRead = closedOnly || askOnly || !(await oneIdOn()) ? null : await handedRows(task.id, file.threads, { answerable: true })
-  const handed = handedRead?.rows ?? []
-  const handedIds = new Set(handed.map((t) => t.id))
-  const aside = (t: OrgThread) => handedIds.has(t.id) || (!t.closed && !!handedRead?.ids.has(t.id))
-  const mine = handedRead ? all.filter((t) => !aside(t)) : all
-  let threads = mine.filter((t) => (open ? !t.closed : closedOnly ? !!t.closed : true))
+  let threads = all.filter((t) => (open ? !t.closed : closedOnly ? !!t.closed : true))
   // threads_explicit_open: his chat Walnut holds while a turn runs (`chatOnly`) is no thread a session
   // may list and take over (QA 2026-12-18: a session found one by thread_list and titled it): it opens
   // one with thread_create. His own client still reads them all.
@@ -444,23 +434,22 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // Every node below this one reads (`owners`), for the feed's records of its threads on this list.
   const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true }) : null
   const popped = poppedRead?.byViewer.get(task.id) ?? []
-  const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
-  const below = handed.length ? [...listed.filter((t) => !handedIds.has(t.id)), ...handed] : listed
+  const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
   // Judged over ALL the node's threads and the ones below (an answer shared with a closed thread
   // counts). `shown`: his list holds it (thread-view.ts listedForHim). `counted`: it waits on him
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
   // a client's count of its list (the phone's Threads tab) is the badge's. Both additive.
   // The view work of this read, each thread's once (thread-view.ts inViewMemo): synchronous, on threads no one writes in place.
   const vm = newViewMemo()
-  const forHim = new Set<unknown>(inViewMemo(vm, () => threadsForHim([...mine, ...below], now)))
+  const forHim = new Set<unknown>(inViewMemo(vm, () => threadsForHim([...all, ...below], now)))
   // threads_working_by_task: each thread says its group and whether a task of it works (thread-group-fields.ts); absent with the switch off.
   const groupOf = await threadGroupFields(task, now)
   // threads_feed_stable: `entered`, the group this read draws each thread in and when it entered it (core/org/thread-entry-read.ts); off, none is sent.
   const feed = await feedStableOn()
-  const listedSet = groupOf || feed ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...mine, ...below], now))) : null
+  const listedSet = groupOf || feed ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...all, ...below], now))) : null
   // A thread of a task below is held on this list by its record for it, kept in its own node's file;
   // a read that draws no threads below (closed only, ask only) leaves those records alone.
-  const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: [...poppedRead.owners, ...(handedRead?.holders ?? [])] } : undefined
+  const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: poppedRead.owners } : undefined
   const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
   const fieldsOf = (t: OrgThread, isBelow = false) => {
     const fields = groupOf ? groupOf(t, listedSet!.has(t), shared) : {}
@@ -469,7 +458,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
     return { ...fields, ...kept, entered: isBelow ? entries.other(t, listedSet!.has(t)) : entries.own(t.id) ?? entries.other(t, listedSet!.has(t)) }
   }
-  const parents = await layerParents(mine)
+  const parents = await layerParents(all)
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
   // threads_card_stream: his messages each session's running turn does not answer, so the live words go to the one it took (org/turn-queued.ts).
@@ -510,7 +499,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   res.json({
     task_id: task.id, title: task.title, threads: out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
-    shown_count: inViewMemo(vm, () => threadCounts([...mine, ...below], now)).shown,
+    shown_count: inViewMemo(vm, () => threadCounts([...all, ...below], now)).shown,
   })
 }))
 
@@ -657,7 +646,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     // by the same id is not it (thread-popup.ts elsewhereThread).
     const there = named ?? (named === null ? null : await elsewhereThread(task.id, id))
     if (there) {
-      const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
+      const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
       const groupOne = await threadGroupFields(task, Date.now())
       const listedOne = () => listedForHim([one]).includes(one)
@@ -949,7 +938,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   // His Undo of one Acknowledge (core/org/thread-ack-undo.ts): checked by the store, which takes it alone.
   if (b.unack !== undefined) patch.unack = b.unack as ThreadPatch['unack']
-  // Replies he acknowledged by name on the new Threads screen (threads_request_view; core/org/thread-requests-write.ts actOnNamed).
+  // Replies he acknowledged by name (core/org/thread-requests-write.ts actOnNamed).
   if (b.ack_replies !== undefined) {
     const named = parseAckReplies(b.ack_replies)
     if (!named) throw new RouteError(400, 'bad_request', `ack_replies must be 1 to ${ACK_REPLIES_MAX} items, each { "req": <the request's number>, "name": "A1" } (and "node" when another node numbered it).`)
@@ -1005,7 +994,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     if (by.startsWith('task:') && by !== `task:${there.node}`) await (await import('../../core/org/thread-holder-told.js')).tellHolder(there.node, by.slice(5), was ?? there.thread, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
-    const carries = (await nodeThreadsView(task.id)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
+    const carries = (await nodeThreadsView(task.id)).carried.find((c) => c.thread.id === id)?.carries
     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
     return
   }

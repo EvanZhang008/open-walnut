@@ -79,7 +79,6 @@ const WORDS: Record<string, string> = {
   'src/core/sessions/session-context.ts EACH_QUESTION': RULE_BESIDE,
   'src/core/sessions/session-context.ts EACH_QUESTION_KEPT': RULE_BESIDE,
   'src/core/sessions/session-context.ts SAME_THING': RULE_BESIDE,
-  'src/core/org/thread-related.ts relatedThreadsText': 'related threads, mostly other tasks\' where a branch cannot go (branch_of is node-local); the node\'s own open threads are the note\'s Open list, which offers under (threadHintText)',
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
   'src/core/op-cards.ts threadWords': 'the receipt card of a merge op already made: no choice is offered there',

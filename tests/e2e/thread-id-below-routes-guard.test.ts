@@ -14,7 +14,7 @@
  * names the thread written, and Y is never changed or closed. An id a merge put under Y with no live
  * thread below still reaches Y. A merge, split or move refused is refused before anything is written.
  *
- * The second member: the same id OPEN on the VP too (a copy a cut-off move left, threads_one_id off).
+ * The second member: the same id OPEN on the VP too (a copy a cut-off move left).
  * A request naming `owner` (the web's card of a task below) writes that record only; one naming none
  * (an older client, an agent's op) reads the id as before: the VP's own record, never refused.
  *
@@ -278,7 +278,7 @@ const CASES: Record<string, () => Promise<void>> = {
     expect(r.json.thread_id).toBe(two.x)
     expect(followUpOwnerFor(ids.vp, named, two.x)).toBe(ids.trays)
     await vpUntouched(two.x, async () => {
-      const capture = await prepareThreadCapture({ task: await getTask(ids.vp), message: 'Use the blue trays for the west rows.', inChat: true, threadId: two.x, key: named, related: false })
+      const capture = await prepareThreadCapture({ task: await getTask(ids.vp), message: 'Use the blue trays for the west rows.', inChat: true, threadId: two.x, key: named })
       expect(capture?.hint.movedTo?.task).toBe(ids.trays)
       await capture!.commit({ told: false })
       await vi.waitFor(async () => expect((await threadOn(ids.trays, two.x))?.messages.some((m) => m.text === 'Use the blue trays for the west rows.')).toBe(true), { timeout: 5000 })

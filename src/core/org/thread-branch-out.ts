@@ -1,5 +1,6 @@
 /**
- * Branch out (the new Threads screen, experiment threads_request_view, with threads_layers on): a
+ * Branch out (a door of the API and of agents, with threads_layers on; its screen, the retired
+ * threads_request_view, is gone): a
  * point of a thread becomes a sub-thread hanging under it (the design he approved on 2026-12-08:
  * "a point, a request or one reply, can become its own sub-thread"). Two ways, both through the
  * writes that already exist, so a session does each the same way (every human action is an agent

@@ -158,7 +158,6 @@ describe('the words are written once', () => {
   /** Files of the card's source that hold one of the words for another thing, each with what it is. */
   const OTHER: Record<string, string> = {
     'src/core/org/thread-summary-stop.ts': 'a sentence to the node: a summary that says it still waits on him',
-    'web/src/components/org/request-view-cards.tsx': 'a request page\'s note that its task works on the rest, no thread card',
   }
   const CHECKED = SOURCES.filter((f) => /^(src\/core\/org|web\/src\/components\/org)\//.test(f) && f !== 'src/core/org/thread-card-words.ts')
 

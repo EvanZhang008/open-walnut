@@ -72,7 +72,7 @@ export interface ThreadReply {
   /**
    * A correction: the name of the reply of the same request this one replaces (the node rewrote the
    * answer slot that reply was filed from). Only a reply that names another this way folds it under
-   * its Earlier on the new Threads screen; two answers that do not are both shown (round 3).
+   * its Earlier on the retired request view; two answers that do not are both shown (round 3).
    */
   replaces?: string;
   /**
@@ -381,7 +381,7 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
  * The status of an open thread's NEWEST request, by where the thread stands (the QA walk of
  * 2026-12-09 on a copy of real data): the request the thread's state speaks for. Older requests keep
  * their own status. The table, one row per old group, is in docs/reference/threads.md ("The old
- * groups on the new screen"); tests/core/org/thread-request-old-groups.test.ts enumerates every old
+ * groups on the retired request view"); tests/core/org/thread-request-old-groups.test.ts enumerates every old
  * group, reason and thread state from the source. In short, a result he read is Done only while
  * nobody else still has the thread:
  * - waits on someone else (`pending`: handed to a team or something outside, a quiet thread, or
@@ -486,11 +486,11 @@ export function requestCounts(t: RequestThread): Record<RequestStatus, number> {
   return out;
 }
 
-/** At most this many replies one Acknowledge names by name (threads_request_view). */
+/** At most this many replies one Acknowledge names by name (`ack_replies`). */
 export const ACK_REPLIES_MAX = 50;
 
 /**
- * `ack_replies` as sent by the new Threads screen, or null when it is not one: 1 to ACK_REPLIES_MAX
+ * `ack_replies` as sent by the retired request view, or null when it is not one: 1 to ACK_REPLIES_MAX
  * items, each `{ req, name }` (a request's number, a reply's name such as A1) and `node` when another
  * node numbered it. Pure.
  */

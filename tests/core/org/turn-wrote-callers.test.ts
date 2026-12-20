@@ -66,7 +66,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/web/routes/org-organize-v1.ts patchThread': [1, 'quiet: the Outdated flag alone (organize/outdated.ts): the card neither moves nor reads newer, so the turn that set it links nothing to it'],
   'src/core/org/thread-compact-run.ts writeThreadsFor': [4, 'quiet: Compact stores one thread\'s compact record, leaves it as the memory of his Undo or of a node\'s apart, or takes that memory off once it is spent (compactOne, undoCompact, keepApart, dropSpentUndos), by Walnut\'s automatic run, his key or a node\'s answer, never a thread op of a turn: no summary, state or new thread'],
   'src/core/org/card-full-told.ts markFullTold': [1, BOOK],
-  'src/core/org/thread-one-id-view.ts moveThread': [1, MOVE],
   'src/core/org/reply-part-answers.ts setThreadAnswers': [1, ANSWER],
   'src/core/org/thread-reply-follow.ts updateReplyDeliveries': [2, BOOK],
   'src/core/org/thread-hand-quote-settle.ts takeHandQuoted': [1, BOOK],

@@ -4,7 +4,7 @@
  * route: a time taken anew in each answer moves on with every fetch, and a later time on a thread is
  * news on it (ack-stay.ts readBase reads createdAt, needsAt, closed.at and its messages' times). News
  * ends the grey of a card he pressed, so any refetch that came after his press made the card live
- * again. 2026-12-18: thread-clear-all-top-new.spec.ts built its popped-up thread inside the route, and
+ * again. 2026-12-18: a spec (since removed with the request view) built its popped-up thread inside the route, and
  * in about 1 run in 6 a refetch after his x ended the old card's grey before the Clear all; the
  * product was right (the server never moves a thread's times without news).
  *

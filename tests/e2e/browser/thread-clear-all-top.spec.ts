@@ -2,9 +2,8 @@
  * "Clear all" at the top of the Threads list (experiment threads_ack_clear;
  * web/src/components/org/ThreadListBar.tsx): the list's own Clear all, the one a greyed card's foot
  * offers, as a key in the list's bar row, at the right of the sweep's count when that is on
- * (threads_sweep), so he finds it without hunting for a greyed card. Invented garden data. The new
- * Threads screen's walk is thread-clear-all-top-new.spec.ts; one card alone and the focus after a press
- * by key are thread-clear-all-top-keys.spec.ts.
+ * (threads_sweep), so he finds it without hunting for a greyed card. Invented garden data. One card
+ * alone and the focus after a press by key are thread-clear-all-top-keys.spec.ts.
  *
  *  1. threads_ack_clear off: a card he acknowledges greys, and the list has no key and no bar row;
  *  2. on, nothing greyed: no key; the row's room is kept, empty: no mark, no ground, one key's line tall;
@@ -51,8 +50,7 @@ const V: View = { width: 1440, height: 900, theme: 'light' }
  */
 const V_SHORT: View = { ...V, height: 1000 }
 const CLEAR_ID = 'threads_ack_clear'
-const NEW_SCREEN = 'threads_request_view'
-/** The Threads list as production draws it, with Clear all on; the sweep and the new screen per test. */
+/** The Threads list as production draws it, with Clear all on; the sweep per test. */
 const ON = [...PROD, CLEAR_ID]
 /** What the server itself reads here, taken in one hold: a reply card's reads and the sweep's routes. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, [SWEEP_ID]: true, threads_one_card: true, threads_ack_stays: true }
@@ -162,7 +160,7 @@ const told = (frames: readonly ClearFrame[]) => frames.flatMap((f, i) => (i === 
 // ── 1. The switch off ──────────────────────────────────────────────────────────────────────────────────
 
 test('threads_ack_clear off: an acknowledged card greys, and the list has no key and no bar row', async ({ page: off }) => {
-  await preparePage(off, V, PROD, [CLEAR_ID, SWEEP_ID, NEW_SCREEN])
+  await preparePage(off, V, PROD, [CLEAR_ID, SWEEP_ID])
   await openLead(off, PROJECT, A.p[0]!)
   await expect(row(off)).toHaveCount(0)
   await acknowledge(off, A.p[0]!)
@@ -177,7 +175,7 @@ test('threads_ack_clear off: an acknowledged card greys, and the list has no key
 // ── 2, 3. On: nothing greyed, then two cards ───────────────────────────────────────────────────────────
 
 test('on, nothing greyed: no key; the row\'s room is kept, empty, with no mark and no ground', async ({ page }) => {
-  await preparePage(page, V, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(page, V, ON, [SWEEP_ID])
   await openLead(page, PROJECT, A.p[1]!)
   await expect(rail(page).locator('[data-ack-stay]')).toHaveCount(0)
   await expect(topKey(page)).toHaveCount(0)
@@ -189,7 +187,7 @@ test('on, nothing greyed: no key; the row\'s room is kept, empty, with no mark a
 })
 
 test('two cards acknowledged: the top key reads "Clear all (2)", a press lets both go in one motion, the key goes and the focus is on a card that stays', async ({ page }) => {
-  await preparePage(page, V, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(page, V, ON, [SWEEP_ID])
   await openLead(page, PROJECT, A.p[1]!)
   // The two he greys are below the list's first card, which stays: a card that stays is in his view at the
   // press (the two greyed first cards, one opened whole, filled the view and left none: the focus rule's
@@ -304,7 +302,7 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
 // ── 4. A list too short to scroll ──────────────────────────────────────────────────────────────────────
 
 test('a list too short to scroll: the pressed card and the card above it stand where they stood as the key comes and goes', async ({ page: short }) => {
-  await preparePage(short, V_SHORT, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(short, V_SHORT, ON, [SWEEP_ID])
   await openLead(short, PROJECT_SHORT, S.p[0]!)
   const [above, pressed] = [S.p[0]!, S.p[1]!]
   const room = await scroller(short).evaluate((el) => el.scrollHeight - el.clientHeight)
@@ -338,7 +336,7 @@ test('a list too short to scroll: the pressed card and the card above it stand w
 // ── 5. With the sweep on too ───────────────────────────────────────────────────────────────────────────
 
 test('with threads_sweep on too: one row, the count at the left and the key at the right; the count\'s jump lands a card below the row', async ({ page: both }) => {
-  await preparePage(both, V, [...ON, SWEEP_ID], [NEW_SCREEN])
+  await preparePage(both, V, [...ON, SWEEP_ID], [])
   await openLead(both, PROJECT, fresh.both)
   await expect(countKey(both)).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
   // Nothing greyed yet: the row holds the count alone.
@@ -389,7 +387,7 @@ const hostScroller = (where: Host) => (where === 'pane' ? `${panelSel()} .sessio
 
 /** In `where`: he acknowledges `id`, the key comes at the top of the list's scroller, below what a header covers, and its press lets the card go. */
 async function hostWalk(p: Page, where: Host, id: string): Promise<void> {
-  await preparePage(p, V, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(p, V, ON, [SWEEP_ID])
   await seedColumns(p, [host.sid])
   await loadHome(p)
   const panel = p.locator(panelSel())
@@ -444,7 +442,7 @@ test('Threads only: the key is there, below the header, and works', async ({ pag
 // ── 7. Narrow and dark, both on ───────────────────────────────────
 
 test('390 px wide and dark with both on: one row, the key at the right of the count\'s line, nothing overlaps', async ({ page: narrow }) => {
-  await preparePage(narrow, { width: 1440, height: 900, theme: 'dark' }, [...ON, SWEEP_ID], [NEW_SCREEN])
+  await preparePage(narrow, { width: 1440, height: 900, theme: 'dark' }, [...ON, SWEEP_ID], [])
   await openLead(narrow, PROJECT, fresh.narrow)
   await acknowledge(narrow, A.p[4]!)
   // The page opened wide (its sidebar leads to the node), then narrowed.

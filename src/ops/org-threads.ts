@@ -320,7 +320,7 @@ const UPDATE_INPUT = {
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all" (or true): they leave the card. Refused before he reacted'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),
-  // His Acknowledge by reply name on the new Threads screen (threads_request_view): an agent's too, on his word.
+  // His Acknowledge by reply name: an agent's too, on his word.
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
   ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
@@ -473,7 +473,7 @@ const SPLIT_INPUT = {
   message: z.string().regex(/^tm-[a-f0-9]{6,32}$/).describe('The message to take out (thread_get shows the ids)'),
   merge_into: THREAD_ID.optional().describe('Move it straight into this open thread instead of a new one'),
   keep_open: z.boolean().optional().describe('Keep the thread it leaves open even when nothing is left open on it (by default that one closes, as acked)'),
-  // Branch out on the new Threads screen (core/org/thread-branch-out.ts): his Branch out of a request, a session's too.
+  // Branch out on the retired request view (core/org/thread-branch-out.ts): his Branch out of a request, a session's too.
   request: z.boolean().optional().describe('Its whole request with follow-ups, as a sub-thread'),
   // 2026-11-24: a node sent a title with its split and was refused bad_args, then needed a second call.
   title: THREAD_TITLE.optional().describe('The new thread\'s title (not with merge_into)'),

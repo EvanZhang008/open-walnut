@@ -74,7 +74,7 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 | One question is drawn once at the top of a chat and in the Threads view; a task row always draws the full card | `src/core/org/thread-holds.ts`, `web/src/components/org/top-thread-model.ts` | `tests/web/top-thread.test.ts`, `tests/core/action-needed-ratchet.test.ts` |
 | The top of a chat counts the threads for him (`threadsForHim`: "16 threads (1 needs you)"); with `threads_each_question` on it also says how many are being worked on ("· 2 more working", or "2 threads working" alone), never in any count for him | `web/src/components/org/top-thread-model.ts` (`hiddenParts`, `workingThreads`) | `tests/web/top-thread.test.ts`, `tests/e2e/browser/top-thread-working.spec.ts` |
 | Work a node hands on while a message of his waits for its answer lists the task on that message's thread, whether or not the node named `thread`: a send that asks for a reply, or a start (one still waiting for a host slot too), with no thread named lists the task on the one waiting thread by itself (`thread_handoff.linked[].guessed`, with the call that takes the task off). Only the plain case: with two or more threads waiting none is listed (each would list the other's task), an Org node is never listed (it never completes, so the thread would never end), and a lead's thread never lists a task outside its own team (the thread would follow it there); the op's outcome then names the threads and the call that does it (`thread_handoff.unnamed`: `thread_update add_tasks`, or `thread_move` for a node). His answer to a letter does not count as waiting. task_create whose create handed a thread on marks its start (`thread_handed`), so the start guesses none beside it | `src/core/org/thread-handoff.ts` `awaitingThreads`, `thread-handoff-run.ts` `linkAwaiting` | `tests/core/org/thread-handoff-awaiting.test.ts`, `tests/core/org/thread-handoff-paths-guard.test.ts`, `tests/e2e/thread-handoff-unnamed.test.ts` |
-| With `threads_hand_quoted` on (own switch, default off; in effect only with `threads_each_question` on too, whose answered check keeps a plain-words answer), work handed on with no thread named that QUOTES his own words lists the task on the thread(s) those words are on, and the sender's turn end decides the rest. His words: a message on one of the caller's waiting threads (`awaitingMessages`, the guess's own reading) that he wrote himself (`hisOwnMessage`: no agent's `delivery.by`, no session's `via: 'import'`, sent), at least 12 wide (a CJK character counts 2). It counts only where it stands as a quote: the whole message (case, white space and sentence marks at its ends aside) with a quote mark right before and after it (ASCII, curly, CJK corner, guillemet, fullwidth; an apostrophe-like mark only at a word's edge), or alone on its own line or lines after an optional `>` prefix or list marker, never inside a fenced code block; his words merely inside a sentence, a paragraph or a pasted log take nothing (CJK has no word edge, so containment alone never counts). A thread already listing the target, closed or moved away is skipped quietly; when a quote matched nothing is guessed beside it. At the send: the task is listed (`thread_handoff.linked[].quoted`, "taken from his words you quoted") and the thread marked (`handQuoted`, in its own record: a restart keeps it, an older version keeps it unread, a move never carries it, a merge carries both threads' marks into the kept one); nothing moves, and the follow rule leaves a marked thread alone (`planThreadFollows` `quoteHeld`: a quote to another lead's task would otherwise go to that lead seconds after the send). After the sender's turn a marked thread goes on as if named (the named path, `handOne`: same id to a task of the team that keeps Threads, a listing otherwise, another lead's node) only when it is still open, the turn gave it no result or ask (not answered, done or needs, no answer the answered check judged under a quoted message) and exactly one task was quoted to; else it stays with its chips. When: at the turn end, after its reply's card lines are written, for a thread a line of the sender spoke for since the send (`linesSpokenSince`, a merge line naming either id); a thread no line spoke for waits for that turn's answered check (`settleQuotedAfterAnswers`, chained after `checkTurnVerdict` once the turn's status answer is stored) and moves only on its verdict on his quoted words themselves (the check reads each marked thread's quoted message beside the turn's reply, whatever its shape or turn: a request, a later message of an older thread, words of an earlier turn, `quotedCandidates`, in the same list call and second read, under the same deadline; a quoted message that is not the question the check already reads on that thread is a candidate of its own, and the reply never goes under a message it judged not answered; the verdict is kept per message, `TurnVerdict.messages`; only with the switch on: a mark left from when it was on is read by nothing once it is off, and the first follow pass after it is on again drops any past its 12 hours): a plain-words answer or the thing done keeps the thread, answered; holding words let it go; a thread none of whose quoted messages got a verdict (the check did not run, had no model, failed or timed out) stays listed (`stay: 'unjudged'`); a turn that got neither (a restart, no status answer stored) has its mark dropped by the follow pass once it is 5 minutes old and its sender is in no turn (`dropStaleQuoted`), moving nothing. The marks are taken off under the lock first (each settles once); a mark lives at most 12 hours (`QUOTE_MARK_MAX_MS`, the waiting window): past it, it is dropped with one log row and its thread stays listed. A thread the sender decided to keep (it answered him, asked him, or quoted him to several tasks: `answered`, `asks`, `several`) is kept where it is; one that stays for no decision of its own (`unjudged`, or only an expired mark) is not, so a follow, a named hand-off or his next message work on it as before the feature. The kept one is marked (`quoteKept`, in its own record with the owners of its tasks' work then: an older version keeps it unread): the follow rule leaves it there until that work moves to another lead's team, the thread lists a task the keep did not cover (the owners key names the tasks it covered), its holder hands its project over, or something new moves it (a named hand-off, a move by hand, a later quoted hand-off that settles as a move; `moveThreadIn` drops the field, and a keep older than the thread's last move is dropped on read, as an older version moves it with the field). A merge keeps the older keep of the two threads. With the switch off nothing is read for it (the switch is checked before the thread file) and a mark left from when it was on stays unread. When it goes on, a reply the chat's read filed under a quoted message that the answered check did not judge his answer is held as the hand-off's words (`heldAfterHandOff`: `interim` with `handedTo`, as a named hand-off's, through `holdForHandOff`, the one place every hand-off takes, a node's own `thread_move` too; his own move holds nothing), so his question still reads as waiting on the task's card. The handing message's line says only what holds either way (`quotedTaskLine`); the check before the send and the hand-off read one answer (`quoted`). One log row per send and per settled thread, ids only (`byQuote: true`). Every send and start route hands its words as `text`; a create guesses nothing (its start does) | `src/core/org/thread-hand-quote.ts` `quotedMatches`, `quoteSettleDecision`; `thread-hand-quote-settle.ts`; `thread-handoff-run.ts` `handOffThread`, `handOne`; `thread-handoff.ts` `sameIdLineBeforeSend` | `tests/core/org/thread-hand-quote.test.ts`, `tests/core/org/thread-handoff-paths-guard.test.ts`, `tests/e2e/thread-hand-quoted.test.ts` |
+| With `threads_hand_quoted` on (own switch, default off; in effect only with `threads_each_question` on too, whose answered check keeps a plain-words answer), work handed on with no thread named that QUOTES his own words lists the task on the thread(s) those words are on, and the sender's turn end decides the rest. His words: a message on one of the caller's waiting threads (`awaitingMessages`, the guess's own reading) that he wrote himself (`hisOwnMessage`: no agent's `delivery.by`, no session's `via: 'import'`, sent), at least 12 wide (a CJK character counts 2). It counts only where it stands as a quote: the whole message (case, white space and sentence marks at its ends aside) with a quote mark right before and after it (ASCII, curly, CJK corner, guillemet, fullwidth; an apostrophe-like mark only at a word's edge), or alone on its own line or lines after an optional `>` prefix or list marker, never inside a fenced code block; his words merely inside a sentence, a paragraph or a pasted log take nothing (CJK has no word edge, so containment alone never counts). A thread already listing the target, closed or moved away is skipped quietly; when a quote matched nothing is guessed beside it. At the send: the task is listed (`thread_handoff.linked[].quoted`, "taken from his words you quoted") and the thread marked (`handQuoted`, in its own record: a restart keeps it, an older version keeps it unread, a move never carries it, a merge carries both threads' marks into the kept one); nothing moves, and the follow rule leaves a marked thread alone (`planThreadFollows` `quoteHeld`: a quote to another lead's task would otherwise go to that lead seconds after the send). After the sender's turn a marked thread goes on as if named (the named path, `handOne`: another node's node gets it, a listing otherwise) only when it is still open, the turn gave it no result or ask (not answered, done or needs, no answer the answered check judged under a quoted message) and exactly one task was quoted to; else it stays with its chips. When: at the turn end, after its reply's card lines are written, for a thread a line of the sender spoke for since the send (`linesSpokenSince`, a merge line naming either id); a thread no line spoke for waits for that turn's answered check (`settleQuotedAfterAnswers`, chained after `checkTurnVerdict` once the turn's status answer is stored) and moves only on its verdict on his quoted words themselves (the check reads each marked thread's quoted message beside the turn's reply, whatever its shape or turn: a request, a later message of an older thread, words of an earlier turn, `quotedCandidates`, in the same list call and second read, under the same deadline; a quoted message that is not the question the check already reads on that thread is a candidate of its own, and the reply never goes under a message it judged not answered; the verdict is kept per message, `TurnVerdict.messages`; only with the switch on: a mark left from when it was on is read by nothing once it is off, and the first follow pass after it is on again drops any past its 12 hours): a plain-words answer or the thing done keeps the thread, answered; holding words let it go; a thread none of whose quoted messages got a verdict (the check did not run, had no model, failed or timed out) stays listed (`stay: 'unjudged'`); a turn that got neither (a restart, no status answer stored) has its mark dropped by the follow pass once it is 5 minutes old and its sender is in no turn (`dropStaleQuoted`), moving nothing. The marks are taken off under the lock first (each settles once); a mark lives at most 12 hours (`QUOTE_MARK_MAX_MS`, the waiting window): past it, it is dropped with one log row and its thread stays listed. A thread the sender decided to keep (it answered him, asked him, or quoted him to several tasks: `answered`, `asks`, `several`) is kept where it is; one that stays for no decision of its own (`unjudged`, or only an expired mark) is not, so a follow, a named hand-off or his next message work on it as before the feature. The kept one is marked (`quoteKept`, in its own record with the owners of its tasks' work then: an older version keeps it unread): the follow rule leaves it there until that work moves to another lead's team, the thread lists a task the keep did not cover (the owners key names the tasks it covered), its holder hands its project over, or something new moves it (a named hand-off, a move by hand, a later quoted hand-off that settles as a move; `moveThreadIn` drops the field, and a keep older than the thread's last move is dropped on read, as an older version moves it with the field). A merge keeps the older keep of the two threads. With the switch off nothing is read for it (the switch is checked before the thread file) and a mark left from when it was on stays unread. When it goes on, a reply the chat's read filed under a quoted message that the answered check did not judge his answer is held as the hand-off's words (`heldAfterHandOff`: `interim` with `handedTo`, as a named hand-off's, through `holdForHandOff`, the one place every hand-off takes, a node's own `thread_move` too; his own move holds nothing), so his question still reads as waiting on the task's card. The handing message's line says only what holds either way (`quotedTaskLine`); the check before the send and the hand-off read one answer (`quoted`). One log row per send and per settled thread, ids only (`byQuote: true`). Every send and start route hands its words as `text`; a create guesses nothing (its start does) | `src/core/org/thread-hand-quote.ts` `quotedMatches`, `quoteSettleDecision`; `thread-hand-quote-settle.ts`; `thread-handoff-run.ts` `handOffThread`, `handOne`; `thread-handoff.ts` `sameIdLineBeforeSend` | `tests/core/org/thread-hand-quote.test.ts`, `tests/core/org/thread-handoff-paths-guard.test.ts`, `tests/e2e/thread-hand-quoted.test.ts` |
 | The node (or he) takes off an answer Walnut put under his message wrongly: `thread_update` `answer_off` "tm-...". The answer goes, the thread reads working unless the same call names a state, and the receipt says so. Refused for a message with no answer, a letter's own reply, an answer he reacted to (`thread-view.ts` `exchangesOf`: his later words, his read or known mark, his Acknowledge) and on a closed thread. The message keeps `answerOff` (when, by whom, the reply's time and a signature of its words), so the same reply never goes back: every writer of an answer asks `answerMayAttach` (the answers job and the turn end's filing through `setAnswers`, the answered check's choice, a move's merge of two copies). A later reply in other words may still answer it, and keeping that answer ends the mark. Going back to the release before: it keeps the field (it spreads what it does not know) but does not honour it, so its answers job may put the same reply back; this release takes it off again when it reads that file | `src/core/org/thread-answer-off.ts`, `threads-model.ts` `updateThread`, `setAnswers`, `mergeMovedCopy`, `thread-answers.ts` `answersFromRows`, `thread-answered-check.ts` `answerOne`, route `PATCH /api/v1/tasks/:id/threads/:thread` | `tests/core/org/thread-answer-off.test.ts` (the model, and the newest release's reader on the new data and back), `tests/core/org/thread-answer-off-guard.test.ts` (every line in src/ that sets a message's answer, from the source), `tests/e2e/thread-answer-off.test.ts` (as a session and as a person) |
 | With `threads_reply_is_card` in force, the card is the conversation (phase 2): every exchange of his with an answer he has not reacted to is an entry with its answer whole, oldest first, the stored description inside the entry it is (or its own entry when no exchange's answer is it, such as a `thread_update` summary), the opener an entry while unread; no summary hides an earlier unread answer; the folded row, the counts and the summary keep their meaning (`cardView` returns `entries` beside them). One answer is acknowledged by `ack_answer` "tm-...": its exchange reads as of now (`readAt`), the others stay; on the last unread entry of an answered thread it is his Acknowledge of the card (the store turns it into `close: acked` and that path runs), unless the card still owes him an answer (`owesHim`: a question of his on holding words, or with no answer yet that asks one, a message of his waits when it was sent after his newest answered message, by his messages' own times, never their place in the store nor when an answer was filed (`answeredUpTo`, which the sweep's `hisWordOpen` reads too), so a question he sent while the turn ran and that waited in its queue counts; a summary the node wrote after it still answers it): then what he named is read and the card goes back to `working`, open, as his Acknowledge of the whole card does there (`owedCardAck`; both decided again under the write's lock, `ackPatchNow`, `cardCloseNow`, so a question of his filed between the read and the write keeps it open; Walnut's settle of an acknowledged card never closes one or tells its node nothing is open on it: it places it at work with state `working`, so the ordinary reply clock reminds the node (`settleOf`, `dueAt`), and a node's close of a card he acknowledged that still owes him is refused `no_answer` unless his own words ask for it (`refuseOwedKnownClose`); guard `tests/core/org/ack-owes-guard.test.ts`). Any message of his that is not a plain reaction gets its answer on the card, so a statement he typed while a turn ran holds the card until the next turn answers it, while a plain reaction ("ok", "thanks", an emoji) holds nothing. Such a card is in Working; once that question is older than the overdue time it is listed to him as having no reply, with nothing to press, and the node is reminded at once: intended; a thread in `needs` keeps its ask and options; a message not on the thread, with no answer, or read already is refused (`no_message`, `no_answer`, `already_read`); a node writes it only on his word, as a close. Off: no entries, nothing written | `src/core/org/thread-card-entries.ts`, `thread-answer-ack.ts`, `threads-store.ts` `patchThread`, `threads-model.ts` `updateThread`, route `PATCH /api/v1/tasks/:id/threads/:thread`, op `thread_update`, web `components/org/thread-reply-entries.tsx` | `tests/core/org/thread-card-entries.test.ts`, `tests/core/org/thread-answer-ack.test.ts`, `tests/web/thread-card-words-guard.test.ts`, `tests/e2e/browser/thread-reply-entries.spec.ts` |
 | His Follow up lands in the thread it names on every way his send takes: the thread is a field of the send itself (the request body, the console's `session:send`, the companion's bank row, the `session.message` frame of the route and the sweep, the host daemon's relay, the leader's arrival, which prefers the frame's thread and falls back to the phone's announce for a daemon that predates the field). A send the companion hands to the session without the leader (the host's direct path, or the host that judges the session) is journaled as `session-send-direct` and filed when the leader drains, under its thread or by Walnut's pick, at the time it was sent (a task that keeps user asks keeps it as one too); the record holds his words in the companion's journal (`cache/journal/`, never synced) until the leader's ack marks it dead and the journal's compaction removes it, at most 200 of them wait, the newest (past it the oldest waiting one is dropped, its words never filed; never one a drain holds or another kind's: `offline-journal-core.ts` `evictOldestWords`), records written before a leader downgrade wait with their words until a leader that drains the kind returns, and a record given up into the conflict log keeps only their length (`src/core/offline-merge/words-at-rest.ts`); the drain files and never sends: a thread that moved to another node or belongs to a task below gets the message where it lives now (`prepareThreadCapture` `fileOnly`), and no session is sent it, on a redrain either; one whose delivery is not confirmed is never filed, one for a session this leader does not know yet waits apart (`WaitsApart`: the records behind it drain on, it is asked again on the drain's backoff, and past it given up quietly, no letter and one Walnut Health row), and only a person's send is kept as his words: the route judges the sender with the leader's rule (`send-sent-by.ts` `routeIsPerson`, `socketIsPerson` for the console's socket), the bank row, the journal record and `follower.send` carry it, and an agent's or an automation's send is delivered as before and filed nowhere as his. The host server alone (`src/host-server/alone-api.ts`) takes a paired device's token as the person, since no session there can get one: a new kind of token for it must judge its sender as `routeIsPerson` does. A message the drain files (only that filer says it is after the fact: `filedLate`, pinned by `tests/core/org/thread-late-callers-guard.test.ts`; a live send is filed as always) is filed late when the node already wrote the thread, or its session ended a turn, after the message's time (`src/core/org/thread-late.ts`, comparing only this leader's clock: an answer's transcript time, a remote host's clock, is never compared): in its place by time, the card's state, ask and options as they stand, `updatedAt` never moved back, a thread closed since kept closed; its answer is read from the session. A send a host replica hands to its own daemon while no server leads (`follower.send`) keeps its words and thread on the daemon's `delivery` record (and a `resume` record's words; the newest 500 pending records per Walnut keep words, past it the oldest loses them and stays), and the leader files them the same way when it drains the host's journal; a record an older daemon wrote has no words and files nothing | `src/core/org/thread-follow-up-intent.ts` `followUpThreadOf`, `src/core/sessions/sent-without-leader.ts`, `src/core/org/delivered-send-filing.ts`, `src/core/offline-merge/apply-session-send-direct.ts`, `src/providers/offline-host-core.ts` `deliverHuman`, `src/core/offline-handover.ts` `fileHostDelivery` | `tests/core/org/thread-follow-up-paths-guard.test.ts` (every carrier, read from the source), `tests/e2e/cloud-follow-up-thread-e2e.test.ts`, `tests/core/offline-merge/drain-companion-session-send-direct.test.ts`, `tests/integration/offline-handover.test.ts`, `tests/replica/away-writes.test.ts` |
@@ -366,7 +366,7 @@ his that is long (160 characters or more), or in another script than his reply l
 characters or more), gets a title and a summary of one to three sentences in his reply language,
 in his own voice, kept on the request's head as `readable` (`{title, summary, lang, at, of}`). His
 words stay as typed: every agent reads them as typed, and nothing but a screen reads `readable`
-(the new Threads screen shows it; nothing on screen changes yet).
+(no screen shows it now: the screen that did, `threads_request_view`, was retired on 2026-12-20).
 
 - **When.** The one write funnel (`threads-store.ts mutateThreads`) hands his new words with their
   request number (`thread-below-heard.ts hisNewWords`) to `thread-readable-write.ts noteNewWords`
@@ -401,79 +401,17 @@ words stay as typed: every agent reads them as typed, and nothing but a screen r
   never the title alone (a title keeps fewer of his conditions than the summary).
 - **Not done.** A restart drops what waited (his next line on it starts it again).
 
-## The new Threads screen (`threads_request_view`, 2026-12-09)
+## Requests by status: what the server keeps (the screen `threads_request_view` was retired 2026-12-20)
 
-Stage 2, slice A of the new model: the screen that reads the stored requests and replies. Its own
-switch, off by default and kept off by "Every experiment on"; needs `threads_requests`.
+The screen that listed each request by its status, with its replies as named cards (A1, A2), was an
+experiment of its own, off by default and never turned on by "Every experiment on". It was retired on
+2026-12-20: the web code behind it (`OrgRequestView.tsx`, the request cards, their stay and their old
+cards section) is gone, and the cards are the only Threads list. A saved `threads_request_view` is a
+retired key (`RETIRED_THREADS_EXPERIMENTS`): it reads off for every client. The phone never read it.
+The doors below are not behind that switch and stay, for the API and for sessions; the stored requests
+and replies are `threads_requests`'s.
 
-- **The list** (`web/src/components/org/OrgRequestView.tsx`, model `request-view-model.ts`): each
-  request in the group of its one status (`requestStatus`: Needs you, For your information, In
-  progress, Done folded), under its thread's header (T number and title, "n requests in another
-  group"). A thread has no status: it stands in every group one of its requests is in. The group
-  counts, the header and tab figures (`requestHeadCounts`) and the thread page's status all read the
-  server's live status by one rule, so a choice shows the same state everywhere. During a stay the
-  rows keep their order inside a group. Snoozed threads are one folded list at the end (Snoozed); a
-  merged or moved copy and a thread of a task below popped up here are not drawn. The node's
-  `pending` messages show in the Threads-only view. The side panel's padding is the old screen's.
-- **A request** (`request-view-cards.tsx`): who asked, its number and time, his words whole with their
-  pictures (no card: nothing to press), its readable version first when stored for these words
-  (`readable.of` is their `wordsMark`), his words one click away, and "Show in chat" where its chat
-  is on screen. Under it the node's replies, each a card with its stored name (A1, A2, B1), in the
-  same rounded frame read or greyed (the old card's own frame, `org-threads.css` `.org-request-frame`);
-  one dot only, red, for a reply unread or a decision waiting on him, none on a greyed card. Holding
-  words make no card: one quiet line. An answer folds an earlier one under its Earlier only when it
-  replaces it (`ThreadReply.replaces` names it: the node corrected that answer, its slot written
-  over); a newer answer alone replaces nothing, so two answers that both stand are two cards.
-  Unread cards left two hours fold into one card A(1,2,3) drawn with the newest's words and saying so
-  ("A3, newest of 3", never a summary), all its originals one click away, one Acknowledge for the
-  fold, each original one line. Folds use the shared disclosure and keep their state per node
-  (`usePageViewOf`). A decision is one card in the shared ask card's layout (`AskCardFrame`): its
-  by-line with the one dot (`.ask-card-by`, so the question takes no second dot or indent), what it
-  asks, the why, its choices, then its field at full width with Snooze and Watch on the field's line.
-  Empty fields show no placeholder; each keeps its accessible name. His words in the decision's own
-  field go with its box (`re` its request, `replies` the decision), so the server reads them as his
-  answer to that decision and to no other request's.
-- **Reply** on a card sends his words to that card's request: the box is his last message of the
-  request (or `opener`) and the send names the card's replies (`threadReplies`, `BoxRef.replies`
-  in `core/org/box-ref.ts`, additive on every hop). The server keeps that box whatever
-  `threads_box_input` says, files his words as the next round with `re` naming the request (the thread
-  page says "Follow-up to #n"), and reads those replies alone (`thread-requests-write.ts boxReplies`;
-  a newer reply of the same request stays his to read) and their old entries
-  (`thread-requests-ack.ts replyBoxSeen`, the same lookup as Acknowledge by name). A decision is never
-  read by a Reply. His Reply field keeps its height through the stay.
-- **A greyed card** keeps its receipt where its keys were, with Undo or Change answer beside it; the
-  chosen option stays drawn and marked, and Reply still takes a click. Every greyed card whose press
-  can be taken back has its Undo, by the record the page keeps of THAT press (`useRequestStay.ts`
-  `file`, `pagePressOf`): the server's record of the Acknowledge (main's `unack`), or the page's own of
-  a press the server read nothing of (its Undo writes nothing and puts the card back), for a request
-  from before the numbers too; never an older record of the same boxes (main's 11502480fb and
-  57f0e56b20 on the old screen). The focus goes on to the next key after a press (`focusOnward`),
-  never onto a card inside the one he pressed. Card keys survive a correction and the fold, so an
-  open Reply box and its draft survive too. A group whose count is 0 while the stay keeps a card he
-  answered in it says so beside the count; the count is never recounted.
-- **Change answer** (on a greyed decision, and on an answered one): the choices live again, his
-  earlier answer named ("Your earlier answer: X ... a new answer is sent as a correction"). A choice or
-  his typed words then go to the decision's own box, and the server files them as his new answer (it
-  moves the decision's `acted.at` to that message; the earlier message stays with its `reactsTo`).
-  After the stay the card says "Your answer: Y" (`choiceOf`, the message at `acted.at`) and "Earlier:
-  X" (`earlierChoicesOf`, his other messages acting on the request since it asked).
-- **The thread page**: the thread's title opens it, at its title (brought to the top, never left
-  where the list was scrolled), or at the request a "#n" link named. Every request in order with its
-  number (a link: on the list it opens the page at that request), its status as the list counts it,
-  "Follow-up to #n" and "Follow-ups: #n" (links to those requests), "Still working on the rest", an
-  answered decision's final choice ("Your answer: X", kept on the folded line of the replies he read
-  too), the replies he read folded behind one line;
-  Snooze, Watch and Reopen on the page. Back gives the focus to the thread's title in the list.
-- **One way of leaving** (`useRequestStay.ts`): every press (Acknowledge, a choice, Reply, Snooze) greys its
-  card in place with a label of what he did; one stay of `ACK_STAY_MS` for the page, started again at
-  each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
-  server has it. Nothing animates away. A refused write takes its grey off. His Snooze (the thread's
-  snooze, written as on the old card) greys its card "Snoozed" with Undo (Unsnooze) and the thread
-  keeps its place in every group it stands in while the stay runs (`drawnHere` with `placed`), counted
-  in none (`groupCounts` skips a snoozed row; his Undo counts it again); when it ends the thread moves
-  to Snoozed. A Change answer greys its card "Changed to <the new answer>" at once, no earlier choice
-  marked under it; "Acknowledge n replies" keeps its receipt with a clickable Undo.
-- **Acknowledge by name**: a card's Acknowledge sends `ack_replies: [{req, node?, name}]` (PATCH of a
+- **Acknowledge by name**: `ack_replies: [{req, node?, name}]` (PATCH of a
   thread, additive; `thread_update` takes it too, a session's on his word only), and the requests layer
   marks exactly those replies acted (`thread-requests-write.ts actOnNamed`; never a decision). It is one
   act: the same write reads the old entries that hold the same words while they are unread
@@ -489,22 +427,9 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   refused 409; a name read already is quiet (a double click). A session's press marks only what the
   old rules let it read (an old entry unread now, never holding words he must read himself: those are
   told `he_has_it`, the rest marked, as `ack_answers` does); naming nothing it may read is refused. A request not numbered yet names the entry the old card holds for it
-  (`ack_answers`), else shows no Acknowledge. Each control writes through `useLeaveCard.ts`, the one way
-  a card's control writes; a refused write is said under its thread's header.
-- **Where it shows**: the switch replaces the cards in all three places that draw a node's Threads
-  through `OrgThreads`: the Org page's side panel, a task's Threads panel beside its chat, and Threads
-  only. Each keeps what the cards had there:
-  - **Watching** first on the list: the same `OrgThreadsWatching` and `watchingOf` as the cards,
-    drawn by `OrgThreads` (the list's part, as before): oldest watch first, a drag by the shared grip
-    (`watch-grip.tsx`) writes the new order as each thread's `watch_at`, its fold kept. A row
-    (`request-view-watching.tsx`) is the thread's header (its title opens the page) and its requests'
-    counts; each watched thread also stands in its own groups, without the eye the cards wear there.
-  - **The chat's thread line** (`reply-thread-line.tsx`, `askThreadFocus`) opens that thread's page:
-    the list takes the ask (`useFocusedThread`), the page's head is brought into view and the page is
-    marked a moment (`data-focused`).
-  - Walked in `tests/e2e/browser/thread-request-view-entries.spec.ts`, with the switch off too.
-- **The old groups on the new screen** (QA walk 2026-12-09 on a copy of real data;
-  `thread-requests.ts openThreadStatus`, guard `tests/core/org/thread-request-old-groups.test.ts`,
+  (`ack_answers`).
+- **Request statuses from the old groups** (the retired screen's groups, kept for the statuses the cards' Tree and
+  status lines read; QA walk 2026-12-09 on a copy of real data; `thread-requests.ts openThreadStatus`, guard `tests/core/org/thread-request-old-groups.test.ts`,
   which enumerates every old group, reason and thread state from the source). The newest request of
   an open thread is the one its state speaks for; older requests keep their own status. A thread
   still open never puts its request into Done only because it waits on someone else, and nothing
@@ -538,55 +463,8 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   - Acknowledged (the node deciding): Done (his Acknowledge read it; it moves to In progress if the
     node places it in Waiting or Working).
   - Done (finished kind): Done once read, else For your information. Closed and Archived: Done.
-- **Old cards inside the new view** (`request-view-old-cards.tsx`, round 4): a thread whose old card has
-  actions the new cards lack is drawn with that same card (`OrgThreads.tsx ThreadItem`) in a section
-  of its own, "From tasks below and approvals", right after Needs you when one of its cards waits on
-  him (a question of a task below, an approval), else right after For your information, so the
-  groups that need him come first (`request-view-old-model.ts oldCardsAfter`); in no group: a thread popped up from a task
-  below (`owner`: its card answers the task, `PoppedThreadCard`) and a thread an approval waits on
-  (`useWaitingApprovals`: its card holds the approval's keys). Its controls write as on the old screen,
-  under that screen's own stay keeper (`useAckStay` with `every`), which also decides what the section
-  holds (`useOldCards`): read from the rows as the stay draws them, a card he pressed stays in the
-  section, in its place and order, greyed, for the whole stay, whatever the server files meanwhile (an
-  approval answered, the thread his words made the node's turn), and leaves when the stay ends (QA
-  recheck 2026-12-10: his choice moved the card far down the list, reading Waiting, within half a
-  second). Here every press greys: his choice, Reply, Acknowledge (the card's or a box's), his words in a
-  box, an answer the card holds, his Follow up ("Replied"), his Snooze ("Snoozed", its Undo his
-  Unsnooze) and his Approve, Deny or "Approve, and stop asking me" on an approval drawn on the card
-  ("Approved", "Denied": `ThreadApprovals` sends them through `useLeaveCard` `approval`, from the card
-  or from anywhere outside it, the dialog its title opens and the corner card included, through the
-  card the approval is drawn on: `ApprovalPrompts` `takeCardPress`). With nothing else on the card his,
-  the card greys whole; with anything else still his (another approval on it, its decision, an unread
-  box) only that approval greys and the rest stays live (`ack-stay.ts stayApproved`). Either way the
-  approvals he answered are drawn as they stood at his press, never an empty box. News on a card he
-  pressed here (the asking session's words after his Approve, say) ends its grey but not its place: it
-  is drawn live where it was and leaves with the rest at the stay's end (`settleStays` `every`); a
-  card whose stay greys only boxes, closed or moved meanwhile by someone else, keeps its place the
-  same way. A live approval that comes on a card greyed whole is news too (`approvalNews`): its grey
-  ends, its place kept, so it is drawn and answered there. The answer key writes the answer itself,
-  once (`pressApproval`); the card is only told, and whether it was taken is read from that answer's
-  own result, never from a settle heard meanwhile (an expiry, a Deny from another device): a refused
-  answer says so on the card, live again. On the other lists Follow up and Snooze still leave at once
-  and an approval's answer greys nothing. Guard `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind
-  from the source, and every call of an approval's answer from its call site. Its head wraps rather than cut its count; a card's
-  "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
-  not on this machine: its id comes as its title) reads "From a task below", with no link and never
-  its id (`thread-origin.ts`, for the old screen's cards too: the card's reply boxes, its box hint and
-  the origin filter, which folds every such task into one "A task below" choice). A thread a task
-  OPENED (its first post `from: 'task'`, `ref` the task's id) says "From <that task's name>" on both
-  screens, whatever the task's phase: the name comes from the one id-to-name store
-  (`entity-label-store.ts`: the task list, else one batched server read), and a task nobody can read
-  says "From a task below", never its id (`thread-opener-from.ts`; the line printed the raw id before:
-  QA recheck 2026-12-09, a task parked in WAITING). A decision card of the new screen
-  shows only for the node's OWN thread in Needs you with its choices stored; a leader's questions
-  mostly come from tasks below and stay old cards here.
-- **Undo at once**: a press that can be taken back (Acknowledge, Snooze) shows its Undo with the
-  grey, before the server answers (`useRequestStay.ts` `waiting`); an Undo given then is written when
-  the answer comes (nothing when the press did not go, which takes its own grey off), once, and a
-  refused Undo is said on the card.
-- **Follow up on a request** sends that request's box naming the reply name `A0`, which no reply holds
-  (`request-view-parts.tsx FOLLOW_ONLY`): the box is kept whatever `threads_box_input` says (a named
-  box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that
+- **A follow-up on a request** is that request's box naming the reply name `A0`, which no reply holds:
+  the box is kept whatever `threads_box_input` says (a named box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that
   says "Follow-up to #n" and no reply or decision of #n is read or answered, on both layers.
 - **Words typed in a box are no choice in words** (round 4, D1): kept or refused (filed late, box input
   off, a box the thread no longer holds), the old layer reads them as a question on that box and keeps
@@ -594,86 +472,14 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   decision's own field (`boxAsk`, `reReplies` naming it) answers it, and that answer reads the old
   entries its box names as every box does (D2). A decision he kept open is taken back only by an
   answer the node wrote in that write, never one stored before and filed by a write of his (D3).
-- **Sub-threads** (slice B, with `threads_layers` on; `request-view-tree.tsx`, model
-  `request-view-tree-model.ts`, storage `src/core/org/thread-branch-out.ts`): a thread under a parent
-  says "Parent: <title>" under its title, in the list and on its page, read by the old cards' rule
-  (`parentLines`); the title opens the parent's page (a named parent, `tp-...`, gets a page of its
-  own listing its sub-threads). One level only, as stored (`thread-layers.ts` rule 1): a sub-thread
-  offers no Branch out, and the server refuses one there (409, `NESTED_STAYS`), so nothing is silently
-  re-hung on the root. Both read one rule on the STORED parent (`isSubThread`, `thread-branch-set.ts`):
-  a thread Walnut placed is a sub-thread with `threads_layers_auto` off too, though the screen then draws
-  it at the top. A parent's page lists its "Sub-threads", each a link with its requests' counts (kept in
-  their order while a press stays; one made meanwhile, a card's Branch out links it, joins at the end).
-  The list's bar switches List / Tree (kept per node, `usePageViewOf`; the search box goes beside it):
-  the Tree is every top-level thread and every named parent, each with its branches under it, read from
-  the same list as the Parent line, a closed thread with no branch folded under one "Closed" line at its
-  end; each row is one whole-row key (its title and counts, 44 px on a phone's width) opening its page,
-  and Back gives the focus to that row. Its thread headers and pages keep the cards' ⋯ menu (Move
-  under..., Take out: the shared `ThreadLayerMenu`). **Branch out**, two ways, both through writes a
-  session has too, and only to a server that makes a sub-thread now: the page reads `/api/config` at
-  each press (`branchOutRefusal`, `utils/server-sends.ts`): its `sendCapabilities` names
-  `thread-branch-v1` (`THREAD_BRANCH_CAP`, the console's config only) and `threads_layers` is on there;
-  else it says why ("Not branched out: ...") and sends nothing, so an older server never splits one
-  message or files a plain Reply in its place:
-  - on a request that is not its thread's first (the first is the thread): the split door with
-    `request: true` (`POST .../split`, op `thread_split` `request`) moves the request, his reactions to it
-    and the requests that follow it up into one new thread under this one (`via` split), numbers and
-    reply names kept, the source kept open (the web also sends `keep_open: true`, for an older leader that
-    does not know `request`); refused 409: the first request (`first_request`), one whose moving set holds
-    a decision waiting on him, a sub-thread's request, and any request with `threads_layers` off (it
-    would be a thread under no parent: refused whole, nothing moves). The key offers only what the server takes (one
-    rule, `thread-branch-set.ts`), says what it moves before it moves it, and is busy while it does. The
-    new sub-thread's page opens once the node's threads hold it, and the parent's page keeps a line where
-    the request was ("#92 branched out into T12", a link).
-  - on a reply card: "Branch out" opens the card's field ("A new sub-thread from A1"); his words go as a
-    Reply on the card whose box also names `BRANCH_OUT` (`Z0`, `box-ref.ts`, a reply name no reply
-    holds, so every hop carries it as a Reply's box; a mark, not a reply: it takes none of the box's
-    50 reply places) with the reply the card shows first (a fold's newest). The filing reads that reply as a Reply does, then a second write moves the new request into
-    a sub-thread under the thread with where it started (`branchOf.from`: `{ req, name }`, the shown
-    reply; additive, an older build drops it); the screen hears of it once both writes are done. The card
-    finds what THIS send made by the send's id: the id the send's answer names is the key his filed
-    words keep (`ThreadMessage.key`, `hint-send.ts` rowId), so another window's Branch out from the same
-    reply is never taken for it. While it goes the card greys with no word and no tick, the field is
-    hidden (kept, so a refused send puts his words back) and a line says "Creating the sub-thread...";
-    then, in a place of its own beside the field: "Branched out into T13" (a link) once the sub-thread is
-    here, or "Sent as a reply here: no sub-thread was made" when the second write was refused. His Reply
-    on the card opens its box at once under that line. The capture plans both writes, so the node is told the sub-thread as his
-    words' thread, under the id the store gives it, which question his words follow, and no thread to
-    merge it into (that would undo his Branch out). With `threads_layers` off, or a server that does not know `Z0`, his words
-    stay a Reply in the thread. The sub-thread's Parent line adds "started from #57 · A1": it opens the
-    thread #57 is in now (it may have moved since), unfolds what holds A1 (the read replies, a fold, an
-    Earlier) and focuses it; the parent's #57 says "Sub-thread started here". A session branches out from
-    a point with thread_create `branch_of`.
-  - His lines in a row on the same card (the same box and replies, no answer between) are one request,
-    as his lines in a row always are; a line typed in another card's box starts a request of its own.
-  - A request's readable version follows the request when it moves before the version is made (a
-    Branch out, a split, a merge: `requestWords` finds it by number on the node's live threads).
-- **Not done (later slices)**: what the approved design has that slices A and B do not:
-  - the search box;
-  - cross-agent number prefixes: a request another node numbered shows a bare "#3" (`requestNo`
-    ignores `r.node`), the design names the agent before it (Branch out is not offered on such a request);
-  - Mark unread after the stay; an Undo of a Branch out (merge the sub-thread back: thread_update
-    `merge_into`);
-  - nested sub-threads (a sub-thread of a sub-thread, the design's tree draws grandchildren): the store
-    keeps one level (`thread-layers.ts` rule 1), so neither the screen nor the server branches out of a
-    sub-thread yet; it needs a storage level first;
-  - the chat locate opening the reply card itself (it opens the thread's page), "in chat" on reply
-    cards, and the request index with readable titles (round 3 UI review, item 5);
-  - the card frame from the shared card variables (it still uses the old Threads card styles) and a
-    height cap on a long expanded original (round 3 UI review, item 8; its placeholder part is done);
-  - threads of tasks below as request cards (they show their old card above the groups), and Pending
-    triage as its own group;
-  - the Group by Status / Thread toggle;
-  - the #n index with readable titles, the "in chat" link on each reply and "# in chat" (only "Show
-    in chat" on his words is built);
-  - an AI summary of a fold (the fold shows the newest reply's words);
-  - the order of news before and after a decision;
-  - "Nothing here" in an empty group;
-  - the header count before the list loads (it reads `row.threads` by the old rule until then);
-  - per-request take-back (design review finding 2, kept for slice A): his words never take another
-    request's decision out of Needs you, but the node's own write to a state other than needs (or a
-    result it files while the thread waits on nothing) still takes back every decision on the
-    thread, as the old card does; a node that means one to stay asks it again.
+- **Branch out** (with `threads_layers` on; `src/core/org/thread-branch-out.ts`): a request that is not
+  its thread's first moves with its follow-ups into a new sub-thread through the split door with
+  `request: true` (`POST .../split`, op `thread_split` `request`; refused 409 for the first request, a
+  moving set holding a decision waiting on him, a sub-thread's request, or `threads_layers` off). His
+  words sent as a Reply whose box also names `BRANCH_OUT` (`Z0`, `box-ref.ts`) are filed as that Reply,
+  then moved into a sub-thread under the thread (`branchOf.from`). A server says it does this by
+  `thread-branch-v1` (`THREAD_BRANCH_CAP`) in its config's `sendCapabilities`. A session branches out
+  from a point with thread_create `branch_of`.
 
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 
@@ -798,8 +604,6 @@ bug among them, all three decisions opened beside an answered thread.
     in its copy of a card (`ack-stay-focus.ts` `boxPressOf`) and its holding words are never marked
     seen (`thread-seen-write.ts` `inFrontOfHim`).
 
-  On the new screen (`threads_request_view`) every hit is a row and opens its thread's page at the
-  request, and the hits cover the list from the first word, as before.
 - **Off**: no thread is indexed or found, and the sweep deletes the thread index's file.
 - **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is
   of the shared index alone. Asked for `thread`, the companion's console asks the leader while it
@@ -885,9 +689,9 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 `brief_off`, `threads_each_question` (all in `src/core/experimental.ts`). Settings lists none of the ones of Threads (`needsThreads`), only the switch named Threads: on, each reads its choice saved in config.yaml, else what its entry declares (`inThreadsSet`: on with Threads, or read as before; `threads_sqlite` is out of the set).
 
 The Threads plan of 2026-11-25 had parts that are each their own switch, one "Every experiment on"
-never turns on (`ownSwitchOnly`), so each is measured alone. Three are left: `threads_reply_tag`
-(the chat reply carries one hidden line and is the thread's reply), `threads_related` (a new thread
-comes with up to five related ones) and `threads_one_id` (a hand-off keeps one thread id); the
+never turns on (`ownSwitchOnly`), so each is measured alone. One is left: `threads_reply_tag`
+(the chat reply carries one hidden line and is the thread's reply); `threads_related` and
+`threads_one_id` were removed on 2026-12-20 (below), and the
 thread check `threads_audit` was removed on 2026-12-18 with `threads_auto_merge` (below, under
 threads_audit). More, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
@@ -1241,8 +1045,7 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   live session told him "I moved your compost question into its own thread" after a split). For a
   thread with no title of its own yet the line it gives carries
   `title="..."` (165 bytes), and for a new thread beside open ones it adds the merge line (96 bytes
-  more); the hint then names no `thread_update` for the title or the merge, its related threads
-  included (their join is the line's merge, 26 bytes fewer than the op), so the title is asked
+  more); the hint then names no `thread_update` for the title or the merge, so the title is asked
   for in one place. The status question adds one line while a thread of a task waits on him for a
   decision (275 bytes and each question, at most 3 of 160 characters, with its card's decision id), and with
   `threads_kept_by_walnut` off its thread block takes the card form that switch already gives
@@ -1304,106 +1107,25 @@ the node's words, or the node's own post, keeps where its words come from ("What
 answer. With the switch off both notes read as before. Spec:
 `tests/e2e/browser/thread-merged-row.spec.ts`.
 
-### threads_related
+### threads_related (removed)
 
-A new thread comes with the threads that may be its subject (2026-11-25, the user: "It should do a
-fuzzy match, or go through a vector database, and attach the related threads; the agent decides").
-When his message is filed as a NEW thread on a node that keeps Threads, Walnut reads the open threads
-(and those closed in the last 7 days) of the node and of the tasks above, below and beside it, a task
-finished in the last 7 days included for its closed threads (`treeOpenThreads` with `closedWithinMs`),
-never a moved-away pointer or the new thread, and puts up to 5 on that message's `threads` hint. The
-open ones come under how to join one: `Related threads (its subject is one of yours: thread_update
-{"id":"<new>","merge_into":"<id>"}; another task's: write it by its id, as any task may): th-a "..."
-(answered, yours); th-b "..." (needs, on "<task>" <task id>)`. The closed ones come apart, since a
-merge into a closed thread is refused: `Related, closed this week (no merge: a new ask about it stays
-its own thread; read it, and say on the new card that it continues it): th-c "..." (yours)`. A thread
-of the node already named in the hint's Open list goes by its id alone. Advice only: nothing is merged
-or refused. A filing whose hint is never sent (a message that switches the engine,
-`fileSwitchedRequest`) looks nothing up.
+A message of his that opened a new thread came with up to five threads that might be its subject
+(by shared words, and by meaning where search by meaning ran), so the agent joined it to the right
+one. Its own switch, off by default and never turned on by "Every experiment on"; removed on
+2026-12-20 with its lookup (`thread-related.ts`) and the short-text vectors it alone used
+(`search/short-text-vectors.ts`). A new thread's note lists the node's open threads as before, and
+no lookup runs while his message is filed. A saved `threads_related` is a retired key.
 
-Two lanes, either one is enough: words (his message against each thread's title, ask and first
-summary sentence, with the same-subject brake's telling words: 2 shared words and a tenth of the
-fewer side's words, and 3 when they stand in one place of his message, as two pairs of CJK
-characters in one run can be one word), and meaning (the search stack's model, his message as a
-query and each thread's text as a passage, cosine 0.5 or more). The meaning lane runs only where
-search by meaning is on and the index is open (never in tests or on ephemeral servers), and only on
-workers that already run: no worker (a full model copy of about 2 GB) is ever started for it. With no
-query worker running (searches keep it up for 10 minutes after the last one) the lookup is words only
-(`semantic: "no-worker"`); passages are embedded only while the backfill's passage worker runs, one
-batch of 16 after another so the backfill's own batches queue between them, and cached in memory by a
-hash of model and text (4,000 at most), so the cached ones count when the worker is gone
-(`semantic: "partial"` for the rest). The whole lookup has 600 ms (the meaning lane 400 ms of it);
-past that, or on any error, the list is the words lane alone (the node's own threads alone when the
-tree was not read in time) and his message is filed and sent as without it. One log line per lookup,
-`org threads: related threads` (candidates, words, meaning, shown, semantic
-on/partial/no-worker/timeout/off/error, timedOut, ms), no thread text.
+### threads_one_id (removed)
 
-The lookup sits between planning where his message goes and writing it. So that it does not widen
-that window for the next message, a message to the same node is planned only after a lookup still
-running there ends (`lookupsSettled`, at most 600 ms): two messages sent right after each other are
-planned one after the other, as without the lookup. What stays, as before this experiment: a write
-by another hand during the lookup (the agent merging or closing a thread) can make the store file his
-message elsewhere than the hint said (`filed elsewhere than told` in the log); the store re-plans at
-the write, so nothing is lost.
-
-Bars were calibrated on a replay of his own messages (each message that opened a thread or was later
-filed into an existing one, against the threads that existed then): words alone showed a list on 21%
-of new threads and named the thread a message later sat in for 12% of those messages; with the
-meaning lane, 52% and 33%, the list holding that thread 59% of the times it was shown for such a
-message. The hint addition is at most 1,000 bytes (`RELATED_HINT_MAX_BYTES`), sent only on a message
-that opens a new thread with a related one found.
-
-Code: `src/core/org/thread-related.ts` (lanes, ranking, hint text, `lookupsSettled`),
-`src/core/search/short-text-vectors.ts` (the embedder entry and its cache, over
-`SearchIndex.embedShortTexts` in `src/lib/hybrid-search`, which asks a worker only while
-`Embedder.running()` says it runs), `thread-capture.ts` (`relatedOf`, `threadHintText`). Tests:
-`tests/core/org/thread-related.test.ts`, `tests/lib/hybrid-search-short-texts.test.ts`,
-`tests/e2e/threads-related.test.ts`. Limits: the replay scored threads by their titles and summaries
-as they are now, not as they were; titles written in another language than his message rely on the
-meaning lane, which on a quiet server (no search in 10 minutes, no backfill pass running) has only
-its cached vectors and no query worker, so words alone.
-
-### threads_one_id
-
-One request, one id (2026-11-25, the user, of one request he saw as his VP's card and as a second
-card the task opened: "two threads for the same thing"). When Main, a lead or a task with Threads on
-hands a thread on with `thread` (task_send, task_start, task_create) to an open task of its own team
-that keeps Threads, the thread moves to that task under the same id, through the cross-node move
-(`movedTo` pointer on the node, `movedFrom` kind `hand` on the task). The node that handed it on
-lists the task's one record, same id, while it has something for him (it waits on him, a result
-for him, his reply on its way), whatever `threads_pop_up` says; its own pointer steps aside, so it is
-never two cards, and his reply on it goes to the task (`thread-reply.ts`). The node's status counts
-it as a card below, never its own Needs you. Once the task holds an open copy, that copy is the
-thread: a move cut off between its two writes leaves the node's copy open too, which every read
-hides (never a card or a count of its own), his reply skips, and the read that finds it moves again
-into a pointer. A task that finishes while its handed thread waits on him gives the thread back to
-the node that handed it (the follow pass, kind `work`), where it counts in that node's Needs you. A
-thread handed on again is refused, naming the task that holds it. The task hears it in one line (about 140 bytes,
-`sameIdTaskLine`) in the message that hands the work over: task_send and task_start decide before
-the send (`thread-handoff.ts` `sameIdLineBeforeSend`, the same `sameIdDecision` the move runs) and
-move after it succeeds, so a failed send moves nothing; a create puts it in the task's first
-message. When the thread changed between the two decisions the move's wins, and a move the message
-did not announce is told on the task's next message. Its own Threads now hold the thread, so the same-subject refusal and the status line's
-`own` match find it.
-
-A named thread stays on the node and only lists the task, as before, when it waits on him now
-(`needs` or `askOwner`: he answers where he was asked), holds the node's decision letter, Board
-choice or own ask, is watched or Known on the node's Threads, or lists other open tasks; the
-caller's outcome then says why. `hands_on` without `thread`, a target in another team (the
-cross-node rule) and a target that keeps no Threads behave as today. Off again, a moved thread stays
-where it is and reads as an ordinary moved thread; nothing new is stored (`same_card` and `stays`
-in `thread_handoff` are additive).
-
-Code: `src/core/org/thread-one-id.ts` (switch, decision, lines), `thread-handoff.ts` (the hand-off's
-outcome and lines, the decision before the send and at the move), `thread-one-id-view.ts` (the node's
-read: by the task's `movedFrom`, which outlives the week a pointer is kept, and by its pointers),
-`thread-handoff-run.ts` `handOffThread`, `thread-popup.ts` `elsewhereThread`, `user-status-sync.ts`
-counts, the threads route. Tests: `tests/core/org/thread-one-id.test.ts`,
-`tests/e2e/thread-one-id.test.ts`, `tests/core/org/thread-handoff-paths-guard.test.ts` (every
-hand-off route reaches the one decision). Limits: a thread handed on twice reads through on the
-first node only while its pointer is kept (a week); a task_start with no message of its own gets
-the line on its next message; a thread announced in the message that then stays (it changed in
-the moment between) is not corrected to the task.
+A request Main, a VP or a lead handed to a task that keeps Threads went to that task under the same
+thread id, and the one who handed it on showed that card instead of a second one. Its own switch, off
+by default and never turned on by "Every experiment on"; removed on 2026-12-20 with its code
+(`thread-one-id.ts`, `thread-one-id-view.ts`, the same-id line before the send, the handed rows of
+the threads route, sweep and counts). A named hand-off behaves as it did with the switch off: the
+thread goes to the target's node when that is another node, else it stays with the caller and lists
+the task (`thread-handoff-run.ts`, `handOffLine`); the task opens a thread of its own, matched by title. Nothing it wrote is stored (`same_card`,
+`stays` and `handed` were only ever set with it on). A saved `threads_one_id` is a retired key.
 
 ### threads_close_settled
 
@@ -2406,14 +2128,7 @@ alone.
   holds his presses and has a card: `keyMayCome`), its room is kept: one key's line tall, empty, no
   ground, no edge, no mark, in its own place in the list. So the key's coming and going moves no card,
   in a list too short to scroll too (2026-12-16 review: there no scroll could take the row's height up,
-  and the card under his pointer went down by it; on the new Threads screen it was 52 px). Else no row.
-- **The new Threads screen** (`threads_request_view`, `OrgRequestView.tsx`): the same row, kept at the
-  top too. Its root clips its sides with `overflow-x: clip`, never `hidden`: `hidden` made the root a
-  scroll box that never scrolls, and a row kept at the top stuck to that box, so it never stuck. That
-  screen greys in two lists, its own requests and the old cards among them (each under the old list's
-  keeper), so every Clear all on it, the bar's and each greyed card's, is their sum
-  (`request-view-clear.tsx`, `sumClears`): one count, and one press lets every greyed card of the screen
-  go. A key that says "all" never leaves a greyed card behind.
+  and the card under his pointer went down by it). Else no row.
 - **The focus after a press on the bar's key** (`focusAfterClear`). The key still drawn (a card whose
   press is on its way keeps its place, so the key counts it still) keeps the focus. The key gone: the
   first card that stays and whose head is whole in his view takes it; else the first whose card is in
@@ -2431,8 +2146,7 @@ Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-list-bar-model.tes
 `tests/web/thread-sweep-bar-top-guard.test.ts` (the row's place and layer),
 `tests/e2e/browser/thread-clear-all-top.spec.ts` (the Threads list),
 `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for 4.5 s after
-the press; the focus after a press by Enter, Space and the mouse, the sweep off and on),
-`tests/e2e/browser/thread-clear-all-top-new.spec.ts` (the new Threads screen).
+the press; the focus after a press by Enter, Space and the mouse, the sweep off and on).
 
 ### threads_compact: several unread replies become one
 
@@ -2499,10 +2213,8 @@ threads the parts are exactly the open boxes with an Acknowledge), `tests/e2e/th
 ### threads_organize: Organize, one key and four actions
 
 2026-12-14, the approved design (sections 5b and 5c). A key at the top of a node's Threads opens
-four actions he runs one by one, or all four in order. The key is the last key of the list's one bar row, on the
-Threads list and on the new Threads screen's list (`threads_request_view`); the panel of a run is
-drawn under that row, and on that screen's thread page and Tree too (no key there: a run starts from
-the list). Its own switch only ("Every experiment on" does
+four actions he runs one by one, or all four in order. The key is the last key of the Threads list's one bar row; the panel of a run is
+drawn under that row. Its own switch only ("Every experiment on" does
 not turn it on). Off: every route answers `409 organize_off` and nothing runs.
 
 Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`), listed in

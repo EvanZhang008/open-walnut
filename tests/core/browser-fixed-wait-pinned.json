@@ -470,7 +470,6 @@
   "tests/e2e/browser/thread-leaves-at-once.spec.ts": 1,
   "tests/e2e/browser/thread-list-every-press-stays.spec.ts": 13,
   "tests/e2e/browser/thread-node-closes-finished.spec.ts": 1,
-  "tests/e2e/browser/thread-request-view-old-cards-suite.ts": 10,
   "tests/e2e/browser/thread-result-below.spec.ts": 3,
   "tests/e2e/browser/thread-room-lets-go.spec.ts": 1,
   "tests/e2e/browser/thread-sent-draft.spec.ts": 4,

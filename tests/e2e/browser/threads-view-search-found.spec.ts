@@ -42,7 +42,7 @@ const OTHER = `greengage${STAMP}`
 const MARKS = 'walnut-threads-found'
 /** The user's own switches, all on (2026-12-16), and the cards list. */
 const HIS = ['threads_search', 'threads_modes', 'threads_one_card', 'brief_off', 'top_thread', 'threads_card_whole', 'threads_card_full', 'threads_reply_is_card', 'threads_card_boxes', 'threads_box_input', 'threads_holding_ack', 'threads_ack_stays', 'threads_close_motion', 'threads_feed_stable', 'threads_fold_by_state', 'threads_done_group', 'threads_layers', 'threads_card_stream', 'threads_card_check', 'threads_close_settled', 'threads_ask_is_needs']
-const HIS_PAGE = { ...Object.fromEntries(HIS.map((f) => [f, true])), threads_request_view: false }
+const HIS_PAGE = { ...Object.fromEntries(HIS.map((f) => [f, true])) }
 const made: string[] = []
 const docs: Doc[] = []
 let release: RestoreServerFlags | undefined

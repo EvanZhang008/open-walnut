@@ -32,7 +32,6 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },
   'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(scroller); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen; after the write, where the cards moved inside the box, it has the list\'s keeper read its place again (tellIfMoved, tellKeepersMoved), so the place read inside the open field is never pulled back to' },
-  'web/src/components/org/useKeepCardPlace.ts: box.scrollTop = to;': { role: 'keeper', why: 'the new screen\'s thread page keeps the card he uses in place when a sub-thread row joins above it while his press stays; the page has no other keeper' },
   'web/src/components/org/thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }': { role: 'keeper', why: 'a formal thread\'s Load earlier (threads_conversation_status): the earlier conversations open above the open ones and the list moves by what they pushed the first open one, so what he reads stays where it was: his press\'s scroll, the keeper told first (tellKeepers), the write marked' },
   'web/src/components/org/leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }': { role: 'keeper', why: 'the close motion\'s own writes; it holds the box (SCROLL_STAY_ATTR) and tells the keeper (SCROLL_REPICK_EVENT, SCROLL_PUTBACK_EVENT)' },
   'web/src/components/org/thread-card-boxes-sight.ts: ground.scrollTop = to;': { role: 'own box', why: 'the compact card\'s block of boxes above a chat: its own window' },
@@ -162,7 +161,7 @@ describe('every scroll write in the Threads list\'s code', () => {
   it('every write that puts the list in place outside the keeper tells the keeper, or says its box has none', () => {
     const keeperOwn = new Set(['web/src/hooks/useScrollAnchor.ts', 'web/src/hooks/scroll-jump.ts'])
     // A box no list keeper (useScrollAnchor) holds: nothing to tell.
-    const NO_KEEPER: Record<string, string> = { 'web/src/components/org/useKeepCardPlace.ts': 'the new screen\'s thread page: no keeper holds that box' }
+    const NO_KEEPER: Record<string, string> = {}
     const TELLS = /\btellKeepers(Moved)?\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED|RELAID)_EVENT/
     const files = [...new Set(Object.entries(WRITERS).filter(([, w]) => w.role === 'keeper').map(([site]) => site.split(': ')[0]!))].filter((f) => !keeperOwn.has(f))
     expect(files.length).toBeGreaterThan(0)
@@ -171,9 +170,9 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(Object.keys(NO_KEEPER).filter((f) => !files.includes(f)), 'a NO_KEEPER entry with no keeper write left').toEqual([])
   })
 
-  it('the focus by id, a group he opens, a card he sent, a conversation opened at his message, the new screen\'s page opened at its header or a request, a chat card\'s link to its thread\'s latest reply and the panel of an Organize run he started brought into his view scroll through jumpTo; a greyed old card\'s Undo scrolls nothing (2026-12-14: it is drawn where his press was)', () => {
+  it('the focus by id, a group he opens, a card he sent, a conversation opened at his message, a chat card\'s link to its thread\'s latest reply and the panel of an Organize run he started brought into his view scroll through jumpTo; a greyed old card\'s Undo scrolls nothing (2026-12-14: it is drawn where his press was)', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
-    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/OrgRequestView.tsx', 'web/src/components/org/ThreadOrganizeRun.tsx']))
+    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/ThreadOrganizeRun.tsx']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {

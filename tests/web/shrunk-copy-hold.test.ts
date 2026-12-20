@@ -7,10 +7,9 @@
  *    sight left the list's view empty);
  *  - and the list's motion tells the keeper the moment the copy shrinks, so the engine's clamp of the
  *    box's scroll is put back, never read as his scroll (800 px: the copy and the card above moved 138 px).
- *  - in a box no keeper holds (the new Threads screen's old cards: the put back not taken), the close
+ *  - in a box no keeper holds (the put back not taken), the close
  *    motion holds the line in view itself by the same rule, once (2026-12-12, round 17 finding B).
- * The browser walks are the every-press news case (tests/e2e/browser/thread-list-every-press-stays.spec.ts)
- * and the old cards' moved-out cases (tests/e2e/browser/thread-request-view-old-cards.spec.ts).
+ * The browser walk is the every-press news case (tests/e2e/browser/thread-list-every-press-stays.spec.ts).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

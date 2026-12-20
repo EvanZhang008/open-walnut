@@ -240,11 +240,6 @@
     ".org-answer-menu > *",
     ".org-rail-board > *"
   ],
-  "styles/org-requests.css": [
-    ".org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close)",
-    ".org-request-group-head > *",
-    ".org-request-stayed-slot > *"
-  ],
   "styles/org-threads.css": [
     ".org-thread .ask-card-detail > :last-child",
     ".org-thread-answer-body .markdown-body > :first-child",
@@ -356,7 +351,7 @@
   "styles/thread-ack-stay.css": [
     ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
     ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
-    ":is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label *:not(.thread-ack-stay-key)",
+    ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label *:not(.thread-ack-stay-key)",
     ":where(:has(> .thread-ack-stay-label[data-at-press]))",
     "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
     "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))"

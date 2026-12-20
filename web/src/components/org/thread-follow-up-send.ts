@@ -13,7 +13,7 @@ import type { AckSeen } from './thread-left';
 
 /**
  * The box a Follow up was typed in: its ack id, and the time its Acknowledge drew (none: it drew
- * none). `replies`: a Reply from one card of the new Threads screen names the replies it answers
+ * none). `replies`: a Reply from one card of the retired request view names the replies it answers
  * (["A1"], or a fold's names): filed under their request, those alone read (core/org/box-ref.ts BoxRef.replies).
  */
 export interface ThreadBox { re: string; at?: string; replies?: string[] }

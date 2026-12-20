@@ -20,10 +20,8 @@ export const STAY_KINDS: Record<string, StayKind> = {
   boxFollowUp: { press: ['stayFollowed'], words: ['FOLLOWED_WORD'], left: 'not walked yet (2026-12-11 time box): a follow-up from a box field needs threads_box_input, a ninth switch for this file; thread-card-boxes.spec.ts walks it' },
   snooze: { press: ['staySnoozed'], words: ['SNOOZED_WORD'], left: 'not walked yet (2026-12-11 time box): his Snooze greys the card whole as at his press, thread-list-every-press-stays.spec.ts', clear: true },
   approval: { press: ['stayApproved'], words: ['APPROVED_WORD', 'DENIED_WORD'], left: 'not walked yet (2026-12-11 time box): an approval on a card needs an approval fixture, thread-approval.spec.ts', clear: true },
-  changeAnswer: { press: [], words: ['CHANGED_WORD'], left: 'Change answer is the new Threads screen only (request-view-decision.tsx), not the classic list' },
   nodeClose: { press: [], words: ['MOVED_WORD', 'MERGED_WORD', 'CLOSED_WORD'], left: 'no press of his: the node closed or moved the card (node-close-stay.ts, leave-motion-stay.ts)' },
-  branch: { press: [], words: ['BRANCHED_WORD', 'BRANCHING_WORD'], left: 'Branch out is the new Threads screen only' },
-  fold: { press: ['stayFolded'], words: ['FOLDED_WORD'], left: 'his \u00d7 greys a card "Folded" only on the new Threads screen\'s old cards (request-view-old-cards.tsx `folds`): thread-request-view-old-cards.spec.ts walks it' },
+  fold: { press: ['stayFolded'], words: ['FOLDED_WORD'], left: 'his \u00d7 greys a card "Folded" only in a list that holds folds (useAckStay `folds`), which no list draws now' },
 }
 
 /**

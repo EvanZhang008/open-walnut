@@ -1,7 +1,7 @@
 /* Search inside an agent's Threads view (components/org/ThreadsViewSearch.tsx): a row under the
    view's bar (always, off a phone layout: one line, the field; on a phone while its key opened it),
    and the hits over the list while the field holds words: the thread cards it found
-   (components/org/threads-found.tsx), or rows on the new Threads screen. The field, its keys, the
+   (components/org/threads-found.tsx), and another agent's hits as rows. The field, its keys, the
    rows and the cards keep their own looks (input-box.css, buttons.css, todo-search.css,
    org-threads.css). */
 /* The cards' inline room in a view, which the field's row and the hits' rows take so their edges
@@ -9,8 +9,7 @@
    4 px more its scroller keeps around the list (session-threads.css .session-threads-body). */
 .threads-search-row,
 .threads-search-layer { --threads-search-inline: 16px; }
-.session-threads-pane > .threads-search-row,
-.session-threads-pane .threads-search-layer:not(.is-cards) { --threads-search-inline: 20px; }
+.session-threads-pane > .threads-search-row { --threads-search-inline: 20px; }
 .threads-search-row {
   display: flex;
   flex-direction: column;
@@ -28,7 +27,6 @@
    and the hits draw each state as Home's do. A found card keeps the colours its list gives it (in a
    chat, the chat's own): only the line above it, with its marked words, takes Home's. */
 .threads-search-row,
-.threads-search-layer:not(.is-cards),
 .threads-found-rows,
 .threads-found-why {
   --accent: var(--chat-hue-accent);

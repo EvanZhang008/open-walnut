@@ -112,7 +112,6 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
-import { RequestOldCards, useOldCards, type OldCard } from './request-view-old-cards';
 import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
@@ -153,12 +152,10 @@ import { useLiveShown } from './card-live-hold';
 import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
-import { OrgRequestView } from './OrgRequestView';
 import { StayListBar } from './ThreadListBar';
 import { useCardsTree } from './thread-cards-tree';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
-import { RequestWatchRow } from './request-view-watching';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps } from './thread-item-same';
 import { useCardsState } from './cards-state';
@@ -686,59 +683,21 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
 const ListThreadItem = memo(ThreadItem, sameItemProps);
 
 /**
- * The node's Threads: with threads_request_view on, the new screen (requests by status, replies as
- * named cards: OrgRequestView.tsx); off, the cards as before.
- */
-/**
+ * The node's Threads, as cards.
  * Drawn again only when what it is given or the tasks its threads read change: it reads those
  * tasks itself (thread-tasks.ts), so a task write elsewhere, or a draw of the chat around it, no
  * longer draws the whole list and every card.
  */
 export const OrgThreads = memo(function OrgThreads(given: Omit<Props, 'tasks'>) {
-  const requestView = useExperimental('threads_request_view');
   const { state } = given;
   const tasks = useThreadTasks(state.threads);
   const props: Props = { ...given, tasks };
-  // Watching on the new screen: the same group as the cards', each row the thread's header (request-view-watching.tsx).
-  const watching = (onOpen: (id: string) => void) => <RequestWatching state={state} onOpen={onOpen} />;
   // Its first cards in the click's frame, the rest a few a frame after (cards-soon.tsx).
-  return <CardsSoon>{requestView ? <RequestViewEntry {...props} watching={watching} /> : <OrgThreadsCards {...props} />}</CardsSoon>;
+  return <CardsSoon><OrgThreadsCards {...props} /></CardsSoon>;
 });
-
-/**
- * The new screen, with the threads whose old card has actions its cards lack (a thread popped up from
- * a task below, one an approval waits on) drawn with that same card above its groups, and only there
- * (request-view-old-cards.tsx).
- */
-function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => void) => ReactNode }) {
-  const { state, tasks, owner, name, onFollowUp } = props;
-  const ownNow = useMinuteNow(props.now === undefined && !!state.threads?.length);
-  const now = props.now ?? ownNow;
-  // Which threads the section holds is its stay keeper's: a card he pressed there stays there, greyed, for the stay.
-  const old = useOldCards(state, owner?.id ?? name, tasks, now);
-  const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
-  // A card he pressed keeps the fold it had for the stay (`stay`, read by the card from its store): an approval it showed answered never folds it to a line meanwhile.
-  const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id), stay: true }} />;
-  const oldCards = old.shown ? { ids, needs: old.needs, node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
-  // Its thread headers and pages keep the cards' Move under... and Take out (the shared ThreadLayerMenu reads these).
-  const layers = useThreadLayersValue(state.threads, state);
-  return (
-    <ThreadLayersContext.Provider value={layers}>
-      <OrgRequestView name={name} state={state} onFollowUp={onFollowUp} watching={props.watching} {...(owner ? { owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} {...(props.pending ? { pending: props.pending } : {})} {...(oldCards ? { oldCards } : {})} />
-    </ThreadLayersContext.Provider>
-  );
-}
 
 /** A drop in Watching writes each moved thread's new `watch_at` (OrgThreadsWatching watchingReorder). */
 const writeWatchOrder = (state: OrgThreadsState) => (writes: { id: string; watch_at: string }[]) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); };
-
-/** Watching on the new Threads screen: his watched threads in Watching's order, a row each whose title opens its page. */
-function RequestWatching({ state, onOpen }: { state: OrgThreadsState; onOpen: (id: string) => void }) {
-  const all = state.threads;
-  // A thread of a task below is watched in that task's own Threads, never from here (as on the cards).
-  const watching = useMemo(() => watchingOf((all ?? []).filter((t) => !t.owner)), [all]);
-  return <OrgThreadsWatching threads={watching} card={(t, copy) => <RequestWatchRow key={t.id} t={t} copy={copy} state={state} onOpen={onOpen} />} onReorder={writeWatchOrder(state)} />;
-}
 
 function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
   countRender('OrgThreads');

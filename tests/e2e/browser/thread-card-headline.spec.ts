@@ -382,7 +382,7 @@ test('the Threads page: every card its title and a line under it, the title once
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await pinPageFlags(page, ON, ['top_thread'])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -408,7 +408,7 @@ test('a task\'s own Threads tab beside its chat: the same', async ({ page, reque
   await send(request, 'patch', `/api/tasks/${ids.task}`, { threads_only: false })
   await page.setViewportSize({ width: 1440, height: 900 })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await pinPageFlags(page, ON, ['top_thread'])
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)

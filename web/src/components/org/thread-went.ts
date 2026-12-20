@@ -19,8 +19,7 @@ import type { Went, WentOf } from './leave-motion-stay';
  * <time>" (the old list's stay report, 2026-12-10: a Snooze read "Moved to Waiting"). A card his own
  * stay lets go says nothing here at all: its move leaves no line (main b46159a8a1, thread-moves.ts
  * releasedBetween), so no word of his press is ever told after it. `at`: the clock (ms). `label`: a
- * group's name, the old list's groups by default; the new screen's old cards name the request groups
- * (request-view-old-cards.tsx), so both screens tell a move through this one path. Pure.
+ * group's name, the list's groups by default. Pure.
  */
 export function wentOf<G extends string = ThreadGroup>(t: OrgThread | undefined, from: string | null, now: ReadonlyMap<string, G>, show: (id: string, group: G | null) => void, at: number = Date.now(), label: (g: G) => string = (g) => groupLabel(g as ThreadGroup)): Went | null {
   if (!t) return null;

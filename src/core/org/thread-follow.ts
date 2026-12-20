@@ -41,8 +41,6 @@ import { projectOrInbox, sameProject } from '../inbox-project.js';
 import { leadsAlso, orgDisplayTitle, pickLead, pickMain, successorOf } from './org-tree.js';
 import { isOpen, threadIdNow, type MoveEnd, type OrgThread, type ThreadMoveKind, type ThreadWriter } from './threads-model.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
-import { oneIdNow } from './thread-one-id.js';
-import { holdsHanded } from './thread-one-id-view.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
 /** The task fields the rule reads. */
@@ -244,19 +242,17 @@ export async function tellMergedIn(move: { from: Task; to: string; threadId: str
 }
 
 /** One line for each node, riding its next message (never a wake). The org off: nobody is told. */
-async function tellNodes(move: { from: FollowTask; to: FollowTask; threadId: string; title: string; why: string }, opts: { tellFrom: boolean; toLine?: string; tellTo?: boolean }): Promise<void> {
+async function tellNodes(move: { from: FollowTask; to: FollowTask; threadId: string; title: string; why: string }, opts: { tellFrom: boolean; tellTo?: boolean }): Promise<void> {
   try {
     const { isOrgEnabled } = await import('./org-enabled.js');
-    // A task's own line (threads_one_id) is told with the org off too: a task with Threads on keeps them without it.
-    if (opts.toLine === undefined && !(await isOrgEnabled())) return;
+    if (!(await isOrgEnabled())) return;
     const { leadSession } = await import('./org-store.js');
     const { tellOrRide } = await import('../sessions/status-push.js');
     const toName = orgDisplayTitle(move.to as Task);
     const toSession = await leadSession(move.to.id);
-    // An empty `toLine`: the message that handed the work over already said it (thread-handoff.ts).
     // `tellTo: false`: the caller tells that node itself, once it knows how the move ended (tellMergedIn).
-    if (toSession && opts.toLine !== '' && opts.tellTo !== false) {
-      await tellOrRide(toSession.claudeSessionId, `thread-moved-in:${move.threadId}`, opts.toLine ?? cameInLine(move));
+    if (toSession && opts.tellTo !== false) {
+      await tellOrRide(toSession.claudeSessionId, `thread-moved-in:${move.threadId}`, cameInLine(move));
     }
     if (!opts.tellFrom) return;
     const fromSession = await leadSession(move.from.id);
@@ -330,7 +326,7 @@ export async function deliverMovedFollowUp(input: {
   }
 }
 
-export async function runMove(move: PlannedMove, by: ThreadWriter, opts: { tellFrom: boolean; owners?: string; toLine?: string }, kind: ThreadMoveKind): Promise<OrgThread | null> {
+export async function runMove(move: PlannedMove, by: ThreadWriter, opts: { tellFrom: boolean; owners?: string }, kind: ThreadMoveKind): Promise<OrgThread | null> {
   const { moveThread } = await import('./threads-store.js');
   try {
     const thread = await moveThread({ from: moveEnd(move.from), to: moveEnd(move.to), threadId: move.threadId, by, why: move.why, kind, ...(opts.owners !== undefined ? { owners: opts.owners } : {}) });
@@ -406,8 +402,6 @@ async function followPass(opts: { now?: number }): Promise<number> {
   const acked = await ack.ackedThreads();
   watched = watchSet([...nodes, ...acked], p);
   for (const move of planThreadFollows(nodes, p, { quoteHeld })) if (await runMove(move, 'agent', { tellFrom: true }, 'work')) n++;
-  // threads_one_id: a thread handed to a task that finished while it waits on him goes back with its work.
-  n += await (await import('./thread-one-id-view.js')).returnFinishedAsks(p).catch(() => 0);
   knownDueAt = undefined;
   // Judged against every task, as at his ack (orgTasks leaves test-run tasks out, which would read as done).
   const all = await (await import('../task-manager.js')).taskStoreSnapshot();
@@ -539,7 +533,6 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
       }
       const task = d?.task;
       if (!task) { schedule(); return; }
-      if (oneIdNow() && task.phase === 'COMPLETE' && holdsHanded(task.id)) { schedule(); return; }
       if (isNode(task)) {
         // A node's own turns update it all the time: only what it leads, or its closing, can move a thread.
         const key = `${task.project ?? ''}|${(task.org_leads ?? []).join(',')}|${task.phase ?? ''}|${task.org_role ?? ''}`;

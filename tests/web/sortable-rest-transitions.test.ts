@@ -43,7 +43,7 @@ const SORTABLE: Record<string, string[][]> = {
   'web/src/components/tasks/TierSeparatorRow.tsx': [['tier-separator', 'tier-separator-sortable']],
   'web/src/components/tasks/StatusSections.tsx': [['todo-pinned-card', 'status-section-card']], // a card of Watching
   'web/src/components/tasks/TasksPageRail.tsx': [['tp-rail-item', 'wn-nav-item']],
-  'web/src/components/org/OrgThreadsWatching.tsx': [['org-thread', 'org-request-watch']], // a watched thread's card
+  'web/src/components/org/OrgThreadsWatching.tsx': [['org-thread']], // a watched thread's card
 }
 
 /**

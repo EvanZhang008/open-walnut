@@ -175,9 +175,6 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
-  // A reply card greyed in place on the new Threads screen (threads_request_view): its keys, its field and its Earlier key, hidden with their room kept (its words and the Earlier list stay painted).
-  'web/src/styles/org-requests.css :: .org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close)': CONTROL,
-  'web/src/styles/org-requests.css :: .org-request-foot.is-stayed > .btn': CONTROL,
   // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom),
   // and the head's latest line keeps an empty room while the card's answer is on its way (LiveLatestRoom): no words in either.
   'web/src/components/org/card-live-words.tsx :: inline (2)': CONTROL,

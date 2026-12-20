@@ -23,7 +23,6 @@ import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
-import { oneIdNow } from './thread-one-id.js';
 import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
@@ -528,8 +527,7 @@ export function sweepThreadReplies(): Promise<void> {
 
 async function sweepOnce(): Promise<void> {
   const { threadsPopUpOn } = await import('./thread-popup-rules.js');
-  // threads_one_id: a handed thread's card takes his replies the same way (thread-one-id.ts).
-  if (!(await threadsPopUpOn()) && !(await (await import('./thread-one-id.js')).oneIdOn())) return;
+  if (!(await threadsPopUpOn())) return;
   const store = await import('./threads-store.js');
   const { findQueuedMessage } = await import('../session-message-queue.js');
   const { wentOutAsLine } = await import('../session-queue-lines.js');
@@ -618,7 +616,7 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
       }
       if (event.name === EventNames.ORG_THREADS_CHANGED) {
         // A turn's marks only (lib/threads-change.ts) change nothing the nodes above list.
-        if (d.taskId && d.kind !== 'below' && !marksOnly(d) && (threadsPopUpNow() || oneIdNow())) noteOwnerChanged(d.taskId);
+        if (d.taskId && d.kind !== 'below' && !marksOnly(d) && threadsPopUpNow()) noteOwnerChanged(d.taskId);
         return;
       }
       if (d.taskId && pendingOwners.has(d.taskId)) scheduleWake(d.taskId);

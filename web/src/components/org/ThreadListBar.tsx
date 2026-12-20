@@ -1,6 +1,5 @@
 /**
- * The one bar row at the top of a Threads list, on both Threads screens (the Threads list,
- * OrgThreads.tsx; the new Threads screen, OrgRequestView.tsx). At its left, what the sweep says
+ * The one bar row at the top of a Threads list (OrgThreads.tsx). At its left, what the sweep says
  * (experiment threads_sweep: ThreadSweepBar.tsx, the count key and the lines under it); at its right,
  * the list's keys: "Clear all (n)" (experiment threads_ack_clear), the list's own Clear all, the one a
  * greyed card's foot offers (stay-label.tsx), so he finds it without hunting for a greyed card. More

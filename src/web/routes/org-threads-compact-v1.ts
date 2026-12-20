@@ -8,10 +8,10 @@
  * `node`: the task that keeps the threads (Main, a lead, a task with Threads on). `thread`: only that
  * one; left out, every thread of the node that has something to combine. The user and a session call
  * them alike; the record says who asked (`by`). A thread of a task below that the node lists (a
- * task's thread above it, threads_pop_up; one it handed on, threads_one_id) is combined on the one
+ * task's thread above it, threads_pop_up) is combined on the one
  * record where it lives, as his reply and Acknowledge on that card are (org-threads-v1.ts
  * elsewhereThread): the page names the node whose list he reads, so a task below that keeps no
- * Threads of its own (a handed thread's holder) is never refused for it. One difference, and it is not a refusal: a compact he
+ * Threads of its own is never refused for it. One difference, and it is not a refusal: a compact he
  * undid stays undone for every caller but him asking for that one thread (`{ node, thread }` from a
  * person); a session, and any run of the whole node, combines only the replies outside the ones he
  * undid and skips a thread that has no others with `undone`. Each `compacted` row carries the `at`
@@ -58,8 +58,8 @@ async function nodeOf(req: Request, b: Record<string, unknown>) {
 
 /**
  * The thread the body names and the node whose record it is: a thread of a task below that this node
- * lists lives on that task (elsewhereThread, the same reading as a reply on its card), only one this
- * node handed on or one of a task below it, never another node's thread found elsewhere; else this
+ * lists lives on that task (elsewhereThread, the same reading as a reply on its card), only one of a
+ * task below it, never another node's thread found elsewhere; else this
  * node's. Either is named as it is there now (a merged id names the thread it went into). 404 when
  * neither has it. `owner` names whose record it is (thread-id-place.ts namedPlace, the same reading as
  * the `:thread` routes); none named, as before. Guard: tests/e2e/thread-id-below-routes-guard.test.ts.
@@ -68,7 +68,7 @@ async function threadOf(taskId: string, raw: unknown, owner?: unknown): Promise<
   if (typeof raw !== 'string' || !THREAD_ID_RE.test(raw)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
   const named = await namedPlace(taskId, raw, owner)
   const there = named !== undefined ? named : await elsewhereThread(taskId, raw)
-  if (there && (there.handed || (await viewerIdsOf(there.node)).includes(taskId))) {
+  if (there && (await viewerIdsOf(there.node)).includes(taskId)) {
     const held = await readThreads(there.node)
     return { node: there.node, id: threadIdNow(held, there.thread.id) }
   }

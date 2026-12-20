@@ -660,8 +660,8 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
   // His words from a card's Branch out (thread-branch-out.ts): filed as a Reply there, now their own
-  // sub-thread. The screen hears of it once both writes are done, so it never reads them as a reply
-  // that stayed (request-view-tree-model.ts branchResult) between the two.
+  // sub-thread. A screen hears of it once both writes are done, so it never reads them as a reply
+  // that stayed between the two.
   const asksBranch = !res.duplicate && !res.created && !!input.threadId && asksBranchOut(input.reReplies);
   if (!res.duplicate && !asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
@@ -1014,7 +1014,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // it draws and leaves it open (thread-answer-ack.ts owedCardAck, owesHim; review round 3, M3).
   const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
   // His Acknowledge by reply name is one act: the old read marks of the same words go with it, so the
-  // phone, the counts and the tab dots agree with the new screen (thread-requests-ack.ts).
+  // phone, the counts and the tab dots agree with the retired request view (thread-requests-ack.ts).
   const namedSeen = ackSeenOf(rest);
   const named = ackReplies?.length ? await withNamedRepliesSeen(taskId, id, ackReplies, rest, by) : null;
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
@@ -1169,7 +1169,7 @@ const PRESS_KEYS: ReadonlySet<string> = new Set(['ack_answer', 'ack_answer_at', 
 /**
  * The boxes his press names (none: the card's own Acknowledge), or null when the patch is no
  * Acknowledge of his alone (one with a title or a state beside it is no press an Undo takes back).
- * An Acknowledge by reply name (`ack_replies`, the new Threads screen) names exactly its replies, in
+ * An Acknowledge by reply name (`ack_replies`, the retired request view) names exactly its replies, in
  * the order sent, each as `#<req> <name>` (`<node>#<req> <name>` when another node numbered it:
  * thread-requests.ts replyBox), never the old entries the store reads with them: its Undo names
  * the same strings.
@@ -1265,7 +1265,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
 function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
   const human = by === 'human';
   const agent = human ? {} : { agent: true as const };
-  // Replies acknowledged by name on the new Threads screen: those alone, beside anything else the
+  // Replies acknowledged by name on the retired request view: those alone, beside anything else the
   // patch named itself (`namedSeen`: never the old entries of the named replies, which would read more of their requests);
   // his Acknowledge that was the card's last read, its close: every request on it.
   if (replies?.length) return { acts: { thread: id, seen: rest.close === 'acked' && human ? 'all' : namedSeen ?? [], replies, ...agent } };

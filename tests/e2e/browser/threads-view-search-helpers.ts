@@ -15,7 +15,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 export const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const FLAGS = { threads_search: true, threads_modes: true }
 /** What a page of the cards list pins: the new Threads screen off, whatever the server's config says (it draws rows, not cards). */
-export const CARDS_PAGE = { ...FLAGS, threads_request_view: false }
+export const CARDS_PAGE = { ...FLAGS }
 
 /** A thread the stub can find; `req`: the number of the request that holds the words (else its place in the answer). */
 export interface Doc { node: string; threadId: string; title: string; reply: string; req?: number }

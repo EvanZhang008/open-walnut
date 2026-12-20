@@ -63,7 +63,7 @@ export function namesBoxOf(t: BoxHost, re: string | undefined): boolean {
  */
 export function boxFollowUpOn<T extends ViewThread & { state?: string; entriesRead?: ViewThread['entriesRead'] }>(t: T, seen: AckSeen | readonly AckSeen[] | null, at: string, shared: ReadonlySet<string>, turnStates: ReadonlySet<string> = TURN_STATES): T {
   let next = t;
-  // One box's Acknowledge, or the entries of the replies a Reply on the new Threads screen named (thread-requests-ack.ts replyBoxSeen).
+  // One box's Acknowledge, or the entries of the replies a Reply on the retired request view named (thread-requests-ack.ts replyBoxSeen).
   const list: readonly AckSeen[] = !seen ? [] : 'id' in seen ? [seen] : seen;
   if (list.length) {
     const read = ackAnswersOn(t, list, at, shared);

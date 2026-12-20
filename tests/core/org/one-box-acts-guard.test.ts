@@ -54,7 +54,7 @@ const M1 = 'tm-b50001'
  * before the update was written, so the decision is drawn from the update and his choice reads it.
  */
 /**
- * `numbered`: the same `needs` card as the new Threads screen stores it (threads_request_view): the first
+ * `numbered`: the same `needs` card as the requests layer stores it (threads_requests): the first
  * post is request 1 (its reply A1), his question request 2 (its answer B1, the decision B2).
  */
 type CardState = 'answered' | 'needs' | 'needs-update' | 'numbered'

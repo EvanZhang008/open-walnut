@@ -40,7 +40,6 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-requests-write.ts#actOnAsk': 2,
   'src/core/org/thread-requests-write.ts#openAsks': 3,
   'src/core/org/thread-requests-write.ts#placeReactions': 2,
-  'web/src/components/org/request-view-decision.tsx#DecisionCard': 2,
 }
 
 /** The reads of a raw `askId` in one file's source. Pure. */
@@ -72,10 +71,11 @@ describe('every reader of a card\'s raw decision id, read from the source', () =
     .filter((p) => !p.endsWith(path.join('core', 'org', 'ask-id-words.ts')))
   const sites = files.flatMap((p) => readersIn(path.relative(ROOT, p), readFileSync(p, 'utf8')))
 
-  it('finds the readers it knows, in both trees', () => {
+  it('finds the readers it knows, scanning both trees', () => {
     expect(sites.length).toBeGreaterThan(20)
     expect(sites.some((s) => s.key === 'src/core/org/thread-reply.ts#replyOnThread')).toBe(true)
-    expect(sites.some((s) => s.key.startsWith('web/src/'))).toBe(true)
+    // web/src is scanned too; it holds no reader since the request view's DecisionCard was retired (2026-12-20).
+    expect(files.some((p) => p.includes(`${path.sep}web${path.sep}src${path.sep}`))).toBe(true)
   })
 
   it('each is listed with why it reads the raw id, each listed function with its count of reads', () => {

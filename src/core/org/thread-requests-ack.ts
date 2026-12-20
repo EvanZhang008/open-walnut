@@ -1,8 +1,8 @@
 /**
- * His Acknowledge of replies by name (`ack_replies`, the new Threads screen: threads_request_view) is
+ * His Acknowledge of replies by name (`ack_replies`; its screen, the retired threads_request_view, is gone) is
  * ONE act: it marks the replies in the request layer (thread-requests-write.ts actOnNamed) AND the old
  * read marks of the same words (`ack_answers`: a message's read mark, the node's entries read), which
- * the phone app, the counts and the tab dots read. Without the second, the new screen said Done while
+ * the phone app, the counts and the tab dots read. Without the second, the retired request view said Done while
  * every other view still showed the answer unread.
  *
  * namedRepliesRead reads each named reply: the reply a request holds under that name, and the entry of
@@ -55,7 +55,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
 }
 
 /**
- * His Reply from one card of the new Threads screen (BoxRef.replies): the old entries that hold the
+ * His Reply from one card of the retired request view (BoxRef.replies): the old entries that hold the
  * words of the replies `names` of the request box `re` names (his message there, or `opener` for the
  * first post's request), each unread now, read as his Acknowledge of those replies reads them
  * (namedRepliesRead), so the phone and the counts follow. Pure.

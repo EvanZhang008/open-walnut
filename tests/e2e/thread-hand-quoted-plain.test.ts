@@ -3,8 +3,9 @@
  * (experiment threads_hand_quoted; src/core/org/thread-hand-quote-settle.ts settleQuotedAfterAnswers).
  * The turn end leaves such a thread marked; the turn's answered check (org/thread-answered-check.ts,
  * after the status answer is stored) reads a plain-words answer as his answer (the thread reads
- * answered), and only then is the mark settled: an answer keeps the thread on the sender (answered, the task listed), holding
- * words let it go to the task as if named.
+ * answered), and only then is the mark settled: an answer keeps the thread on the sender (answered, the task listed);
+ * holding words are held as the hand-off's words, never his answer, and the thread stays on the sender with
+ * the task listed, as a named hand-off to a task of its own team does.
  *
  * He types in the chat of a task with Threads on; during its turn it sends his words to a helper task
  * of its own, quoting him; the turn ends as a real one does and the status question is the one the
@@ -28,7 +29,6 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
-import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import type { HandOffResult } from '../../src/core/org/thread-handoff-line.js'
@@ -56,9 +56,9 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
   // Production's switches: one reply is the card (it needs one matter), so holding words read as such.
-  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(oneIdNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   // A helper of the planner's own team that keeps Threads; its session takes no row (the flow's runner takes none).
   helper = (await addTask({ title: 'Mend the orchard fence', project: 'Orchard', parent_task_id: flow.taskId })).task.id
   await createSessionRecord(HELPER_SID, helper, 'Orchard', WALNUT_HOME)
@@ -102,7 +102,7 @@ describe('the sender answers in plain words, with no card line for the thread', 
     expect(await holders(id)).toEqual({ planner: { closed: false, state: 'answered', tasks: [helper], answer: ANSWER, marked: false } })
   }, 60_000)
 
-  it('plain holding words: the answered check finds no answer, and the thread goes to the helper as if named', async () => {
+  it('plain holding words: the answered check finds no answer, and the thread stays on the sender, its holding words never his answer', async () => {
     await say('Could you check the gate posts by the orchard well?')
     const rows = await cliTakes()
     const id = filedUnder(rows[0])
@@ -113,13 +113,13 @@ describe('the sender answers in plain words, with no card line for the thread', 
     // Until the turn's answered check ran, the thread waits on the sender with its mark.
     expect((await holders(id)).planner).toMatchObject({ closed: false, marked: true })
     await questionAfter(ended)
-    // A move copies first, then closes the source.
-    await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: true, marked: false }) }, { timeout: 15_000, interval: 100 })
-    // His question still reads as waiting on the helper's card: the holding words the chat's read filed
-    // under it are the hand-off's words now (interim, with whom it is), never his answer.
-    const moved = (await holders(id)).helper
-    expect(moved?.answer).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
-    expect(moved?.answer?.judged).toBeUndefined()
+    await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: false, marked: false }) }, { timeout: 15_000, interval: 100 })
+    // His question still waits: the holding words the chat's read filed under it are the hand-off's
+    // words now (interim, with whom it is), never his answer.
+    const mine = (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
+    expect(mine.messages[0]?.answer).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+    expect(mine.messages[0]?.answer?.judged).toBeUndefined()
+    expect((await holders(id)).helper).toBeUndefined()
   }, 60_000)
 })
 
@@ -198,9 +198,13 @@ describe('his quoted words are judged themselves', () => {
   async function answerOf(id: string, text: string, node: string): Promise<HeldAnswer | undefined> {
     return (await readThreads(node)).threads.find((t) => t.id === id && !t.closed)?.messages.find((m) => m.text === text)?.answer as HeldAnswer | undefined
   }
-  const moved = async (id: string) => { await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: true, marked: false }) }, { timeout: 15_000, interval: 100 }) }
+  /** Its mark settled with the thread still on the sender, the helper listed (a hand-off to a task of its own team). */
+  const settledHere = async (id: string) => {
+    await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: false, marked: false, tasks: [helper] }) }, { timeout: 15_000, interval: 100 })
+    expect((await holders(id)).helper).toBeUndefined()
+  }
 
-  it('a request with holding words and no card line: it goes to the helper, the holding words never his answer', async () => {
+  it('a request with holding words and no card line: the holding words are held, never his answer', async () => {
     const REQ = 'Please stack the empty crates behind the barn.'
     await say(REQ)
     const rows = await cliTakes()
@@ -208,8 +212,8 @@ describe('his quoted words are judged themselves', () => {
     expect((await handOn(`He wrote: "${REQ}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
     await questionAfter(await turnEnds(rows, HOLDING))
-    await moved(id)
-    expect(await answerOf(id, REQ, helper)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+    await settledHere(id)
+    expect(await answerOf(id, REQ, flow.taskId)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
   }, 60_000)
 
   it('a request the lead did itself in plain words: it stays on the lead, answered, the helper listed', async () => {
@@ -225,7 +229,7 @@ describe('his quoted words are judged themselves', () => {
     expect(await answerOf(id, REQ, flow.taskId)).toMatchObject({ text: DID, judged: true })
   }, 60_000)
 
-  it('a later message of an existing thread: that message is read, and the thread goes to the helper', async () => {
+  it('a later message of an existing thread: that message is read, and its holding words are held', async () => {
     const FIRST = 'Could you check the cellar door hinges by the press?'
     const LATER = 'Also please oil the cellar door lock while you are there.'
     await say(FIRST)
@@ -237,11 +241,11 @@ describe('his quoted words are judged themselves', () => {
     const later = await cliTakes()
     expect((await handOn(`He wrote: "${LATER}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     await questionAfter(await turnEnds(later, HOLDING))
-    await moved(id)
-    expect(await answerOf(id, LATER, helper)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+    await settledHere(id)
+    expect(await answerOf(id, LATER, flow.taskId)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
   }, 90_000)
 
-  it('his words of an earlier turn that got no answer, quoted in a turn a notice started: read, and the thread goes to the helper', async () => {
+  it('his words of an earlier turn that got no answer, quoted in a turn a notice started: read, and settled', async () => {
     const REQ = 'Please paint the cider shed door green before the fair.'
     await say(REQ)
     const rows = await cliTakes()
@@ -251,9 +255,8 @@ describe('his quoted words are judged themselves', () => {
     await questionAfter(await errorTurnEnds(rows, 'API Error: 529 Overloaded', { isError: false }))
     expect((await handOn(`He wrote: "${REQ}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     await questionAfter(await noticeTurnEnds('<walnut-message kind="notification" from="Walnut: subtask" outcome="done">The paint arrived.</walnut-message>', HOLDING))
-    await moved(id)
-    // On the helper's card, his words still wait: no reply of that turn was filed as his answer.
-    expect((await holders(id)).helper).toBeDefined()
-    expect((await answerOf(id, REQ, helper))?.judged).toBeUndefined()
+    await settledHere(id)
+    // His words still wait: no reply of that turn was filed as his answer.
+    expect((await answerOf(id, REQ, flow.taskId))?.judged).toBeUndefined()
   }, 90_000)
 })

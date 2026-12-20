@@ -1,13 +1,11 @@
 /**
  * Compact on the card of a task below, on a real server (experiment threads_compact with
- * threads_pop_up and threads_one_id; src/web/routes/org-threads-compact-v1.ts, core/org/thread-popup.ts).
+ * threads_pop_up; src/web/routes/org-threads-compact-v1.ts, core/org/thread-popup.ts).
  * The card sits on a lead's list and names the lead to the server, as his reply on it does; the
  * server combines the thread on the one record where it lives.
  *
- *   - a thread the lead handed to a plain task (one that keeps no Threads of its own): named by its
- *     holder, the routes refuse it (the holder is no Threads keeper); named by the lead whose list
- *     shows it, it is combined and undone on the holder's record, nothing marked read;
- *   - a thread of a task below that keeps Threads: the same through the lead;
+ *   - a thread of a task below that keeps Threads: named by the lead whose list shows it, it is
+ *     combined and undone on the task's record;
  *   - one rule on both sides: the card of a task below judges its replies with no shared answers
  *     (PoppedThreadCard.tsx NO_SHARED: it holds none of its task's other threads), and for every such
  *     row on the lead's list that is what the server's rule says on the task's own record with the
@@ -40,12 +38,11 @@ delete process.env.WALNUT_THREADS_SQLITE
 
 let base = ''
 let leadId = ''
-let holderId = ''
 let keeperId = ''
 const T0 = Date.now() - 6 * 60 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const tid = (n: string) => `th-0000000d${n}`
-const HANDED = tid('0b01'), KEPT = tid('0b02'), SHARES = tid('0b03'), TWIN = tid('0b04')
+const KEPT = tid('0b02'), SHARES = tid('0b03'), TWIN = tid('0b04')
 const mid = (t: string, n: number) => `tm-${t.slice(-4)}00000${n}`
 /**
  * His follow-up `n` typed on the lead's list (asked at minute `min`), answered at minute `ans` by a
@@ -78,24 +75,10 @@ const view = (t: unknown) => t as CompactThread
 
 beforeAll(async () => {
   leadId = (await ensureProjectLead('Orchard')).id
-  holderId = (await addTask({ title: 'Mend the orchard gate', project: 'Orchard', parent_task_id: leadId })).task.id
   keeperId = (await addTask({ title: 'Net the orchard rows', project: 'Orchard', parent_task_id: leadId })).task.id
-  await updateTaskRaw(holderId, { phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   await updateTaskRaw(keeperId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
-  // The lead's pointer to the thread it handed on, and the holder's one record of it (threads_one_id).
-  const moved = { task: leadId, title: 'Orchard lead', at: at(5), by: 'task:lead', kind: 'hand' }
-  await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: [
-    thread(HANDED, 'Orchard gate', [], { closed: { at: at(5), by: 'task:lead', why: 'moved' }, movedTo: { task: holderId, title: 'Mend the orchard gate', at: at(5), by: 'task:lead', kind: 'hand' } }),
-  ] }))
-  await fs.writeFile(path.join(dir, `${holderId}.json`), JSON.stringify({ version: 1, taskId: holderId, threads: [
-    thread(HANDED, 'Orchard gate', [
-      q(HANDED, 1, 10, 20, 'Is the gate hinge oiled?', 'The top hinge is oiled.'),
-      q(HANDED, 2, 11, 25, 'And the bottom one?', 'The bottom hinge is oiled too, and the post is straight.'),
-      onItsWay(HANDED, 3),
-    ], { movedFrom: moved }),
-  ] }))
   await fs.writeFile(path.join(dir, `${keeperId}.json`), JSON.stringify({ version: 1, taskId: keeperId, threads: [
     thread(KEPT, 'Orchard nets', [
       q(KEPT, 1, 10, 20, 'Are the nets up?', 'The east row is netted.'),
@@ -113,9 +96,9 @@ beforeAll(async () => {
   setCompactAutoWaitsForTests({ soon: 3_600_000, floor: 3_600_000 })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  await config({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_pop_up: true, threads_one_id: true })
+  await config({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_pop_up: true })
   await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(true); expect(await compactOn()).toBe(true) }, { timeout: 5000 })
-  await vi.waitFor(async () => { expect((await listed()).map((t) => t.id)).toEqual(expect.arrayContaining([HANDED, KEPT, SHARES])) }, { timeout: 15_000 })
+  await vi.waitFor(async () => { expect((await listed()).map((t) => t.id)).toEqual(expect.arrayContaining([KEPT, SHARES])) }, { timeout: 15_000 })
 }, 60_000)
 
 afterAll(async () => {
@@ -126,34 +109,13 @@ afterAll(async () => {
 })
 
 describe('a thread of a task below, combined through the lead whose list shows it', () => {
-  it('a handed thread: its holder keeps no Threads and is refused; through the lead it is combined and undone on the holder, nothing read', async () => {
-    const row = (await listed()).find((t) => t.id === HANDED)!
-    expect(row.owner?.task_id).toBe(holderId)
-    // Named by its holder (what the card sent before), the holder is no Threads keeper: refused.
-    expect((await post('run', { node: holderId, thread: HANDED })).status).toBe(409)
-    const ran = await post('run', { node: leadId, thread: HANDED })
-    expect(ran.status).toBe(200)
-    expect(await ran.json()).toMatchObject({ compacted: [expect.objectContaining({ thread: HANDED, parts: 2 })] })
-    const combined = await storedOn(holderId, HANDED)
-    expect(combined.compact?.parts.map((p) => p.id)).toEqual([mid(HANDED, 1), mid(HANDED, 2)])
-    expect(readIds(combined)).toEqual([])
-    // The lead's list draws it from the holder's record.
-    await vi.waitFor(async () => { expect((await listed()).find((t) => t.id === HANDED)?.compact?.parts.length).toBe(2) }, { timeout: 10_000 })
-    const undone = await post('undo', { node: leadId, thread: HANDED, at: combined.compact!.at })
-    expect(undone.status).toBe(200)
-    expect(await undone.json()).toEqual({ undone: true })
-    const back = await storedOn(holderId, HANDED)
-    expect(back.compact?.undone).toBe(true)
-    expect(readIds(back)).toEqual([])
-    // The lead's own pointer is untouched.
-    expect((await storedOn(leadId, HANDED)).compact).toBeUndefined()
-  })
-
   it('a thread of a task below that keeps Threads: combined on its task through the lead', async () => {
     const ran = await post('run', { node: leadId, thread: KEPT })
     expect(ran.status).toBe(200)
     expect((await storedOn(keeperId, KEPT)).compact?.parts.map((p) => p.id)).toEqual([mid(KEPT, 1), mid(KEPT, 2)])
+    expect(readIds(await storedOn(keeperId, KEPT))).toEqual([])
     expect((await post('undo', { node: leadId, thread: KEPT })).status).toBe(200)
+    expect(readIds(await storedOn(keeperId, KEPT))).toEqual([])
   })
 })
 
@@ -161,7 +123,7 @@ describe('one rule on both sides: the card below and the server', () => {
   it('every row below on the lead\'s list: the card\'s rule on the row says what the server\'s rule says on the task\'s record', async () => {
     const now = Date.now()
     const rows = (await listed()).filter((t) => t.owner)
-    expect(rows.map((t) => t.id).sort()).toEqual([HANDED, KEPT, SHARES].sort())
+    expect(rows.map((t) => t.id).sort()).toEqual([KEPT, SHARES].sort())
     for (const row of rows) {
       const file = await store.readThreads(row.owner!.task_id)
       const mine = file.threads.find((t) => t.id === row.id)

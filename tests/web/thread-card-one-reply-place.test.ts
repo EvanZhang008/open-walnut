@@ -99,7 +99,7 @@ const WHOLE_ACK: ReadonlySet<Way> = new Set(['greyed', 'belowGreyed', 'bareGreye
 type Way = (typeof WAYS)[number]
 /**
  * The other thread experiments, all on at once as a long-time user has them (`many`), or none but what
- * the card needs (`few`). The new screen (threads_request_view) draws no thread card: left out.
+ * the card needs (`few`). A few retired ids stay in the list, as an old config keeps them.
  */
 const MANY = ['threads_modes', 'threads_pop_up', 'threads_kept_by_walnut', 'threads_each_question', 'threads_chat_first', 'threads_seen_check', 'threads_related', 'threads_one_id',
   'threads_hand_quoted', 'threads_card_whole', 'threads_card_full', 'threads_ask_is_needs', 'threads_card_reasons', 'threads_card_check', 'threads_merge_lossless', 'threads_join_later',

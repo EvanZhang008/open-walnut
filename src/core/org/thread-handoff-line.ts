@@ -8,17 +8,15 @@ import type { MoveEnd } from './threads-model.js';
 
 export interface HandOffResult {
   /**
-   * `same_card`: moved to the task itself under threads_one_id; the caller shows that one card
-   * (thread-one-id-view.ts). `quoted`: no thread was named, and the handed text quoted his words
-   * waiting on it (threads_hand_quoted, thread-hand-quote.ts): it went as if named.
+   * `quoted`: no thread was named, and the handed text quoted his words waiting on it
+   * (threads_hand_quoted, thread-hand-quote.ts): it went as if named.
    */
-  moved: Array<{ id: string; title: string; to: MoveEnd; same_card?: true; quoted?: true }>;
+  moved: Array<{ id: string; title: string; to: MoveEnd; quoted?: true }>;
   /**
-   * `stays`: why it stayed on the caller with threads_one_id on. `guessed`: no thread was named and
-   * his message waiting on this one made it the thread (awaitingThreads); `was`: its tasks before.
-   * `quoted`: as on `moved`.
+   * `guessed`: no thread was named and his message waiting on this one made it the thread
+   * (awaitingThreads); `was`: its tasks before. `quoted`: as on `moved`.
    */
-  linked: Array<{ id: string; title: string; stays?: string; guessed?: { was: string[] }; quoted?: true }>;
+  linked: Array<{ id: string; title: string; guessed?: { was: string[] }; quoted?: true }>;
   /**
    * No thread was named and none was linked by itself: the threads his waiting messages are on, and
    * the task the work went to. `node`: that task is an Org node, which a thread never lists (the
@@ -37,7 +35,7 @@ export function handOffLine(r: HandOffResult | null | undefined): string {
   const parts: string[] = [];
   // threads_hand_quoted: a thread nobody named says why it went.
   const head = (x: { id: string; title: string; quoted?: true }) => `Thread ${x.id} ${q(x.title)}${x.quoted ? ' (taken from his words you quoted; you named no thread)' : ''}`;
-  for (const m of r.moved) parts.push(`${head(m)} ${m.same_card ? `is on ${m.to.title}'s Threads now, same id: your Threads show that one card while it has something for the user` : `moved to ${m.to.title}'s Threads with the work; it is closed on yours`}.`);
+  for (const m of r.moved) parts.push(`${head(m)} moved to ${m.to.title}'s Threads with the work; it is closed on yours.`);
   for (const l of r.linked) {
     parts.push(l.guessed
       // No thread named: what was linked and the call that takes it off, in one line.
@@ -45,7 +43,7 @@ export function handOffLine(r: HandOffResult | null | undefined): string {
       : l.quoted
         // threads_hand_quoted: listed at the send; the sender's turn end decides the rest (thread-hand-quote.ts quoteSettleDecision).
         ? `${head(l)} lists this task now. When your turn ends it goes with the work as if you had named it, unless your reply answers it or asks him, or you quoted it to another task too.`
-        : `${head(l)} lists this task now${l.stays ? `; it stays on yours: ${l.stays}` : ''}.`);
+        : `${head(l)} lists this task now.`);
   }
   if (r.unnamed?.threads.length) {
     const u = r.unnamed;

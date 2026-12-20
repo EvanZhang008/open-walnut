@@ -1,6 +1,6 @@
 /**
  * What a request's Branch out takes with it (thread-branch-out.ts), and whether it may go: one pure
- * rule the server's write and the new Threads screen's Branch out key both read, so the screen never
+ * rule the server's write and the retired request view's Branch out key both read, so the screen never
  * offers a Branch out the server refuses. Web-safe: it reads only thread-requests.ts and
  * thread-layers-view.ts.
  */

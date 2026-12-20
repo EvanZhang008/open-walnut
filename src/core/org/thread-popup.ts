@@ -310,7 +310,7 @@ const rows = new WeakMap<OrgThread, Map<string, PoppedThread>>();
 const ROWS_PER_THREAD = 8;
 
 /**
- * One thread of `owner` as a node above it lists it (also a handed thread, thread-one-id.ts).
+ * One thread of `owner` as a node above it lists it.
  * `reasons`: the only ones it may be listed for (a completed task's, DONE_TASK_REASONS), carried on
  * the row (`above`) so every reader of it judges it by them (thread-view.ts aboveReasonsOf). A row
  * that may not be listed as his decision (`his` not among them) leaves its `options` out, so a client
@@ -408,22 +408,14 @@ export async function poppedOne(found: { node: string; task?: Task; thread: OrgT
 
 /**
  * A thread `viewerId` names that is not on its own Threads (a moved thread's pointer there is
- * followed: threads-store.ts threadHolder), under the experiment only: where it lives. With
- * threads_one_id, a thread this node handed to a task is that task's one record here too
- * (`handed`), whatever threads_pop_up says (thread-one-id-view.ts).
+ * followed: threads-store.ts threadHolder), under the experiment only: where it lives.
  */
-export async function elsewhereThread(viewerId: string, threadId: string, reach: OwnerReach = {}): Promise<{ node: string; task?: Task; thread: OrgThread; handed?: true } | null> {
+export async function elsewhereThread(viewerId: string, threadId: string, reach: OwnerReach = {}): Promise<{ node: string; task?: Task; thread: OrgThread } | null> {
   const { threadsPopUpOn } = await import('./thread-popup-rules.js');
-  const { oneIdOn } = await import('./thread-one-id.js');
-  const popUp = await threadsPopUpOn();
-  if (!popUp && !(await oneIdOn())) return null;
+  if (!(await threadsPopUpOn())) return null;
   const store = await import('./threads-store.js');
   const here = (await store.readThreads(viewerId)).threads.find((t) => t.id === threadId);
-  // Asked first: a copy left open here by a cut-off move still reads as the task's (thread-one-id-view.ts).
-  const handed = await (await import('./thread-one-id-view.js')).handedHolder(viewerId, threadId, here);
-  if (handed) return { ...handed, handed: true };
   if (here && !movedAway(here) && !mergedAway(here)) return null;
-  if (!popUp) return null;
   if (here && movedAway(here)) {
     const holder = await store.threadHolder(here.movedTo!.task, threadId).catch(() => null);
     if (holder && !movedAway(holder.thread)) return { node: holder.node, thread: holder.thread };
@@ -444,7 +436,7 @@ export async function elsewhereThread(viewerId: string, threadId: string, reach:
  * from the viewer never is here (threads-model.ts updateThread: "changed there, never opened again
  * here"): null, so the viewer's moved copy refuses it naming where it lives.
  */
-export async function threadWhereItLives(viewerId: string, threadId: string, reopens = false): Promise<{ node: string; task?: Task; thread: OrgThread; handed?: true } | null> {
+export async function threadWhereItLives(viewerId: string, threadId: string, reopens = false): Promise<{ node: string; task?: Task; thread: OrgThread } | null> {
   const there = await elsewhereThread(viewerId, threadId);
   if (there) return there;
   const here = (await (await import('./threads-store.js')).readThreads(viewerId)).threads.find((t) => t.id === threadId);

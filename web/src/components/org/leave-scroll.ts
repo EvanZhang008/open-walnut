@@ -77,7 +77,7 @@ export interface LineFrom { box: HTMLElement; top: number; height: number }
 
 /**
  * From `b` up, the first box that scrolls now: a box that scrollBoxOf names may hold all it has and never
- * scroll (the new Threads screen's .org-requests in the side panel's body clipped sideways with overflow-x
+ * scroll (the retired request view's .org-requests in the side panel's body clipped sideways with overflow-x
  * hidden until 2026-12-17, which made its overflow-y auto; it clips now, and is no scroll box).
  */
 function scrollingBox(b: HTMLElement): HTMLElement {
@@ -98,7 +98,7 @@ function lineIn(box: HTMLElement, el: HTMLElement): LineFrom {
 
 /**
  * A copy that shrank to its one line (leave-motion-stay.ts holdInStay) in a box no scroll keeper holds
- * (the new Threads screen's old cards: the keeper did not take the put back): the line is kept in the
+ * (the retired request view's old cards: the keeper did not take the put back): the line is kept in the
  * box's view by the keeper's own rule (shrunkCopyTop, from where the card stood, `was`), its top where
  * the card's was, or its bottom where the card ended when the view cut the card's top (2026-12-12, round
  * 17 finding B: at 800 and 390 px the line sat above the view, which showed the next section). Once, at

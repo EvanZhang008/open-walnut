@@ -8,7 +8,6 @@ import { BRIEF_READ_ANSWER, BRIEF_WRITE_ANSWER } from './org-answer-shapes.js'
 import type { AnswerFit } from './answer.js'
 import { REVIEW_SCORE_INPUT } from './review-score-input.js'
 import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js'
-import { sameIdLineFor } from '../core/org/thread-one-id.js'
 import { defineOp } from './registry.js'
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult } from './doc-page.js'
 import { materializeBinding } from './executor.js'
@@ -755,9 +754,6 @@ defineOp({
     // Not handed (a create on the companion or a host's own server reads no Threads): the thread rides the
     // start, so a start kept for the Mac hands it on there (lib/asked-start-args.ts); an online start ignores it.
     else if (typeof fields.thread === 'string' && fields.thread) launch.create_thread = fields.thread
-    // threads_one_id: the thread went to the new task before it had a session, so its first message says which it is.
-    const sameId = sameIdLineFor(handoff, id)
-    if (sameId && typeof launch.message === 'string') launch.message = `${launch.message}\n\n${sameId}`
     const where = placementSentence(placement) + titleCutSentence(placement, task, fields.description !== undefined)
       + teamSentence(placement) + hostNote + (handoff ? `${handOffLine(handoff)} ` : '')
     // Where its card sits depends on whether a session started, so it is read after the start answers.

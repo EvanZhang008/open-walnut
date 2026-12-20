@@ -75,7 +75,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   // last ended a turn, as this leader heard it (its clock, as `at` is).
   const nodeTurnEnd = record.turnEnds?.last;
   const capture = await prepareThreadCapture({
-    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false, fileOnly: true,
+    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, fileOnly: true,
     ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
     filedLate: nodeTurnEnd ? { nodeTurnEnd } : {},
   });

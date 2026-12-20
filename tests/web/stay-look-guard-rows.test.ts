@@ -1,11 +1,10 @@
 /**
  * The stay-look guard's blank-list check (tests/e2e/browser/stay-look-guard.ts) counts as a card in view
- * every row a Threads screen draws. A row kind it does not count reads a list showing only that kind as
- * blank: on 2026-12-17 the new Threads screen's request cards, once its root clipped and its pane's
- * scroller became the list read, failed the old-cards walk with "list shows no card" while three cards
+ * every row the Threads list draws. A row kind it does not count reads a list showing only that kind as
+ * blank: on 2026-12-17 a screen's request cards failed a walk with "list shows no card" while three cards
  * stood in view. The product's own reading of a list's rows (threads-search-place.ts LIST_PLACE_ROWS:
- * the Threads list's cards and the new screen's threads) is the class; each row it names, and each group
- * both screens draw, must be in the guard's lists.
+ * the Threads list's cards) is the class; each row it names, and each group the list draws, must be in
+ * the guard's lists.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,14 +26,14 @@ describe('the stay-look guard counts every row a Threads list draws', () => {
     for (const sel of parts(LIST_PLACE_ROWS)) expect(rows, sel).toContain(sel)
   })
 
-  it('every group either screen draws ends the list\'s content', () => {
+  it('every group the list draws ends the list\'s content', () => {
     const groups = constOf('LIST_GROUPS')
     const web = path.join(ROOT, 'web/src/components/org')
     const drawn = new Set<string>()
     for (const f of fs.readdirSync(web).filter((x) => x.endsWith('.tsx'))) {
       for (const m of fs.readFileSync(path.join(web, f), 'utf8').matchAll(/data-testid="(org-(?:thread|request)-group)"/g)) drawn.add(`[data-testid="${m[1]}"]`)
     }
-    expect(drawn.size).toBeGreaterThan(1)
+    expect(drawn.size).toBeGreaterThan(0)
     for (const sel of drawn) expect(groups, sel).toContain(sel)
   })
 

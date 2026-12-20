@@ -143,7 +143,7 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
   t: OrgThread; snoozed: boolean; state: OrgThreadsState; watched: boolean;
   /** False on a card holding its task's ask: its Snooze is the ask's own (it puts the ask aside everywhere it shows). */
   snooze?: boolean;
-  /** A list that holds its cards through a stay (the new Threads screen, useRequestStay.ts): told of his Snooze with its write, which it runs. */
+  /** A list that holds its cards through a stay: told of his Snooze with its write, which it runs. */
   onSnoozed?: (until: string, write: () => Promise<boolean>) => void;
 }) {
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).

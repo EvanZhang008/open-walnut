@@ -572,7 +572,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, tasks, load, leaveAtOnce]);
 
-  // `request`: Branch out of a whole request into a sub-thread (new Threads screen); `made` hears the thread it made.
+  // `request`: Branch out of a whole request into a sub-thread (retired request view); `made` hears the thread it made.
   const split = useCallback(async (threadId: string, messageId: string, opts: { request?: boolean; made?: (t: OrgThread) => void } = {}): Promise<boolean> => {
     if (!taskId) return false;
     const node = nodeOf(taskId);

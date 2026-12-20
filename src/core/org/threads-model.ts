@@ -84,7 +84,6 @@ import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
 import { threadsPopUpNow } from './thread-popup-rules.js';
-import { oneIdNow } from './thread-one-id.js';
 import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
@@ -237,8 +236,8 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   re?: string;
   /**
-   * With `re`: the replies of that box's request his words answer (a Reply from one card of the new
-   * Threads screen, threads_request_view: ["A1"], or the names of a fold). The filing read those
+   * With `re`: the replies of that box's request his words answer (a Reply from one named reply card:
+   * ["A1"], or the names of a fold). The filing read those
    * replies alone, in the request layer (thread-requests-write.ts boxReplies) and their old entries
    * (thread-requests-ack.ts replyBoxSeen). Additive: an older build keeps it.
    */
@@ -1643,7 +1642,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
   if (box) message.re = box;
   if (box && input.reReplies?.length) message.reReplies = input.reReplies;
-  // A Reply from one card of the new Threads screen reads those replies' old entries alone; any other box what its Acknowledge drew.
+  // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
   const boxSeen = !box || !live ? null
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
@@ -1879,7 +1878,7 @@ export interface ThreadPatch {
   ack_answer_at?: string;
   /** Several answers he read, each { id, at } as his card drew it: exactly these leave his card ("Acknowledge all"). */
   ack_answers?: AckSeen[];
-  /** Replies he acknowledged by name on the new Threads screen (threads_request_view; thread-requests-write.ts actOnNamed): only these are read. */
+  /** Replies he acknowledged by name (`ack_replies`; thread-requests-write.ts actOnNamed): only these are read. */
   ack_replies?: Array<{ req: number; node?: string; name: string }>;
   /**
    * With ack_answers naming one entry, from his own box's Acknowledge on a page that reads `skipped`:
@@ -2405,7 +2404,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
-  const unread = (threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
+  const unread = threadsPopUpNow() && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
   if (unread) {
     throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message).`);
   }

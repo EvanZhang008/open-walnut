@@ -1,5 +1,5 @@
 /**
- * The Threads list (threads_request_view off, the screen in use today) with production's flags: his
+ * The Threads list with production's flags: his
  * Follow up and his Snooze grey the card in place for the whole stay, its height and the card below it
  * unmoved every frame for 4 s, while the server files the press (the node's turn; put aside till later);
  * only the stay's end lets the card go, as his Acknowledge does, with no line where it stood and nothing
@@ -127,8 +127,8 @@ test.afterAll(async ({ request }) => {
 
 async function open(page: Page, width: number, how: How, off: readonly string[] = []): Promise<{ rail: Locator; ids: [string, string, string]; lead: string; below: string; until?: string }> {
   const l = leads.get(keyOf(width, how))!
-  // A phone has no sidebar: the Org page is opened wide, then the window narrowed (as thread-request-view-qa.spec.ts does).
-  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, PROD, ['threads_request_view', ...off])
+  // A phone has no sidebar: the Org page is opened wide, then the window narrowed.
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, PROD, [...off])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()

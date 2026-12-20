@@ -33,7 +33,6 @@ const LISTS: Record<string, string> = {
   'web/src/components/org/TopThread.tsx': 'the top of a chat draws one card at a time, stepping through them',
   'web/src/components/org/ThreadAskCard.tsx': 'a task\'s held ask drawn as its one card outside its Threads',
   'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: messages not filed yet',
-  'web/src/components/org/request-view-old-cards.tsx': 'the new Threads screen\'s section of old cards above its groups: each thread its own card, drawn in no group too',
   'web/src/components/org/threads-found.tsx': 'the threads the view\'s search found, each its own card again in the layer over the list, in rank order',
 }
 /** Files that build a thread's card (by ThreadItem or the list's `card`). */
@@ -43,7 +42,7 @@ const LIST_COMPONENT = 'export const OrgThreads = memo(function OrgThreads('
 /** The names of the nested display, gone from the web source. */
 const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
 /** Who reads a thread's parent in the web. */
-// The new Threads screen's sub-threads (threads_request_view) read the same parentLines for its Parent line and tree.
+// The cards' Tree (request-view-tree-model.ts) reads the same parentLines.
 const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/request-view-tree-model.ts']
 
 function walk(dir: string, out: string[] = []): string[] {

@@ -1,7 +1,7 @@
 /**
  * Branch out from one reply of a thread whose other request asks him a decision (QA 2026-12-16),
- * through a real server and the console's send (session:send with the card's box, as the new Threads
- * screen sends it: web request-view-parts.tsx sendTo), the CLI played by hand:
+ * through a real server and the console's send (session:send with the card's box, a Branch out box:
+ * src/core/org/box-ref.ts BRANCH_OUT), the CLI played by hand:
  *
  *   #1 his question, answered (A1); #2 his question, then the decision put to him, either as the
  *   node's own thread_update (needs, an ask, two options) or as the task's own question carried on
@@ -118,7 +118,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   port = (server.address() as AddressInfo).port
   base = `http://127.0.0.1:${port}`
-  const put = await api('PUT', '/api/config', { experimental: { threads_request_view: true, threads_requests: true, threads_layers: true, threads_layers_auto: false, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_box_input: false, threads_modes: true, top_thread: false, threads_reply_tag: true, threads_one_matter: true } })
+  const put = await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: true, threads_layers_auto: false, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_box_input: false, threads_modes: true, top_thread: false, threads_reply_tag: true, threads_one_matter: true } })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect(threadsRequestsNow() && threadsLayersNow()).toBe(true) }, { timeout: 5000 })
   leadId = (await ensureProjectLead('Garden')).id

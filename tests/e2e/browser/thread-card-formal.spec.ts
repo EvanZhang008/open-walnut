@@ -314,7 +314,7 @@ test('the Threads page: every card a formal thread, title, TLDR, Description fol
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await pinPageFlags(page, ON, ['top_thread'])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -347,7 +347,7 @@ test('a task\'s own Threads tab beside its chat (the side panel width): the same
   await send(request, 'patch', `/api/tasks/${ids.task}`, { threads_only: false })
   await page.setViewportSize({ width: 1440, height: 900 })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await pinPageFlags(page, ON, ['top_thread'])
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
@@ -364,7 +364,7 @@ test('a task\'s own Threads tab beside its chat (the side panel width): the same
 test('above the chat, in the lean room: the TLDR is one line cut short', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, { ...ON, top_thread: true }, ['threads_request_view'])
+  await pinPageFlags(page, { ...ON, top_thread: true }, [])
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)

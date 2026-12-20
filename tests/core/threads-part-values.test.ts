@@ -75,7 +75,8 @@ describe('Threads on is one set of parts', () => {
   })
 
   it('a config that ran every experiment reads each part as it did before the one set, its parts that keep their own switch included', () => {
-    expect(PARTS.some((f) => ownOnly(f) && RAN_EVERYTHING[f.id] === undefined), 'the fixture leaves out a part that keeps its own switch').toBe(true)
+    // The parts out of the set that kept their own switch and that the fixture left out (threads_related,
+    // threads_one_id) were retired on 2026-12-20: every part left is either in the fixture or in the set.
     const before = Object.fromEntries(PARTS.map((f) => [f.id, ruleBefore(RAN_EVERYTHING, f)]))
     expect(read(RAN_EVERYTHING)).toEqual(before)
     // With nothing saved but Every experiment on, the set is that same reading.

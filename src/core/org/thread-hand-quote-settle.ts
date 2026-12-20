@@ -76,11 +76,9 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     const follow = await import('./thread-follow.js');
     const { handOne } = await import('./thread-handoff-run.js');
     const { orgTasks } = await import('./org-store.js');
-    const { oneIdOn } = await import('./thread-one-id.js');
     const p = follow.orgPlaces(await orgTasks());
     const from = p.byId.get(taskId);
     if (!from) return 0;
-    const oneId = await oneIdOn();
     let n = 0;
     // A thread the sender decided to keep (it answered, asked, or quoted several tasks) stays on this node:
     // the follow rule does not take it to the lead of a task it lists (OrgThread.quoteKept), until that
@@ -103,7 +101,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
       if (d.move && target) {
         const to = follow.handOffTo(from, target, p);
         const quoted = [...new Set(marks.flatMap((m) => m.messages))];
-        await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true, quoted }, thread, out);
+        await handOne({ from, target, p, to, writer: `task:${from.id}`, named: true, tellFrom: true, quoted }, thread, out);
         n += out.moved.length;
       }
       if (!d.move && KEPT.has(d.stay)) await keep(thread);

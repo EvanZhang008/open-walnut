@@ -303,7 +303,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/ops/org-answer-shapes.ts threadRow': 'a read shape for a session, never stored',
     'src/ops/org-threads.ts': 'thread_update\'s input schema (the route checks and the door notes it)',
     'src/web/routes/org-threads-v1.ts': 'the thread_update and thread_create routes read tasks off the body into the patch',
-    'src/web/routes/org-threads-sweep-v1.ts': 'the task list handed to the shared view (node-view.ts) for the sweep\'s read of every node: not a thread\'s list',
   }
   function taskListWrites(): string[] {
     const out = new Set<string>()

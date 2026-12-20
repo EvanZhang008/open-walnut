@@ -28,11 +28,6 @@ const WINDOWS: Window[] = [
     why: 'a resent reply goes again within a second, so the old code\'s second row shows quickly; each case sends one reply and waits for its row',
   },
   {
-    file: 'tests/e2e/thread-one-id.test.ts',
-    line: "process.env.WALNUT_THREAD_REPLY_GATHER_MS = '300'",
-    why: 'only shortens the wait for each single reply; no case counts on two replies sharing a wake',
-  },
-  {
     file: 'tests/core/org/thread-reply-gather.test.ts',
     line: "process.env.WALNUT_THREAD_REPLY_GATHER_MS = '1000'",
     why: 'the unit test of the window rule itself, under fake timers: it reads when a wake is due and never lets one fire',

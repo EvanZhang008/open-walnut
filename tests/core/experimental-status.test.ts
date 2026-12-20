@@ -100,8 +100,8 @@ describe('experimental choices', () => {
     // An agent opens a thread for his chat with one call (2026-12-18): it changes the rules every chat agent reads, turned on by hand once walked.
     // List or Tree on the Threads list (2026-12-18): it changes how his Threads look, turned on by hand once walked on his data.
     // The parts of Threads in the Threads set (2026-12-19) come with Threads and keep no switch of
-    // their own; the three measured alone still do (tests/core/threads-part-values.test.ts).
-    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden', 'threads_one_id', 'threads_related', 'threads_request_view']);
+    // their own; the three measured alone were retired on 2026-12-20 (RETIRED_THREADS_EXPERIMENTS).
+    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.

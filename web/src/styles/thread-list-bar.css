@@ -21,9 +21,6 @@
    tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). A narrow row with three keys
    draws them tight, or on a line of their own (`data-fit`, at the end of this file). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
-/* On the new Threads screen (org-requests.css) the list's rows stand 16 px apart: the row keeps the
-   Threads list's 8 px to what follows it, so the room it keeps is the same on both screens. */
-.org-requests > .thread-list-bar { margin-bottom: -8px; }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
    thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,

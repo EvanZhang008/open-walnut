@@ -7,8 +7,7 @@
  * the list it holds (web/src/api/org-threads.ts fetchOrgThreads). A route that passed `known` on and
  * rewrote the answer changed what the page held, never what the server held: once its rewrite changed
  * (his press filed, a thread closed), the server still said unchanged and the page drew the old
- * rewrite. 2026-12-16: an old card's Choose stayed in its section after its stay ended
- * (thread-request-view-old-cards-suite.ts, "option on an old card ... then it leaves").
+ * rewrite. 2026-12-16: an old card's Choose stayed in its section after its stay ended.
  *
  * The class: a `route.fetch(` within a few lines after a route on `/tasks/<id>/threads` (the list:
  * a glob or pattern ending at `threads`, never `/threads/<id>` of one thread). A new member fails here.

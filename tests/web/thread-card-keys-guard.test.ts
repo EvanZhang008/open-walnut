@@ -82,9 +82,6 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // A chat card's own seen mark (chat-thread-card-grey.ts SEEN_BY 'mark', cardAckOf): only on a white card whose
         // standing has no box of its own to read (a quiet line), and it reads no box at all (src/core/org/card-seen.ts).
         if (file.endsWith('chat-thread-card.tsx') && /ack=\{markAck && asks\.ack \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return
-        // A reply card's own key on the new Threads screen (threads_request_view): a request has a status of its own,
-        // so it is gated by the reply's rule (thread-card-actions.ts replyAcks), never the thread's state.
-        if (file.endsWith('request-view-cards.tsx') && /\{replyAck && <button/.test(line)) return
         // A boxed card's own key (CardBoxFootAck): it sends its caller's patch, so every mount of it is gated (below).
         if (file.endsWith('thread-card-boxes.tsx') && /data-testid="org-thread-ack" onClick=\{onAck\}>Acknowledge<\/button>/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
@@ -113,8 +110,6 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (/tabIndex=\{-1\} aria-hidden="true"/.test(line)) return
         // The old card's key (CardAckAll.tsx): gated by its caller's ackEach rule, inside the button below.
         if (file.endsWith('CardAckAll.tsx')) return
-        // The new screen's foot: drawn only from ackAllOf, which takes the reply's rule (replyAcks, asserted below).
-        if (file.endsWith('request-view-cards.tsx') && /\{all && <div/.test(line)) return
         // A combined box's own key (threads_compact): drawn only from compactOwnKey over the fold's replies, and a
         // fold holds only open boxes that carry their own Acknowledge (the box's rule: none on a closed card), asserted below.
         if (file.endsWith('ThreadCompactBox.tsx') && /\{own && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(own\.acks\)\)\}/.test(line)) return
@@ -125,7 +120,5 @@ describe('every Acknowledge button in the web goes through the rule', () => {
     const compact = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/thread-compact-model.ts'), 'utf8')
     expect(compact).toMatch(/const parts = open\.filter\(\(b\) => b\.kind !== 'decision' && !b\.live && !b\.part && !!b\.ack && named\.has\(refKey\(b\.ack\)\)\);/)
     expect(fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/ThreadCompactBox.tsx'), 'utf8')).toMatch(/const own = compactOwnKey\(fold\.acks, cardReads, greyed\);/)
-    const model = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/request-view-model.ts'), 'utf8')
-    expect(model).toMatch(/export function ackAllOf[\s\S]*?replyAcks\(e\.t,/)
   })
 })

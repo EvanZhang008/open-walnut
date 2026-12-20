@@ -68,7 +68,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   testId: string;
   /** Its answer is on its way, or went: no second one. */
   disabled?: boolean;
-  /** The one he picked, while its card stays greyed with his choice (request-view-decision.tsx): marked, so his choice stays in sight. */
+  /** The one he picked, while its card stays greyed with his choice: marked, so his choice stays in sight. */
   chosen?: string;
 }) {
   const oneCard = useExperimental('threads_one_card');

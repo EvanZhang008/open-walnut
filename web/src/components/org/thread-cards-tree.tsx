@@ -1,11 +1,9 @@
 /**
  * List or Tree on the Threads list (OrgThreads.tsx, the cards; experiment threads_cards_tree, with
- * threads_layers on). The new Threads screen has had List / Tree on its bar since its sub-threads
- * came (OrgRequestView.tsx); the cards had only the "Parent: <title>" line, so the same node showed
- * the switch on one screen and not on the other.
+ * threads_layers on).
  *
  *   List   the cards in their groups, as before.
- *   Tree   the one tree the new screen draws (request-view-tree.tsx RequestTree, its model
+ *   Tree   the node's tree (request-view-tree.tsx RequestTree, its model
  *          request-view-tree-model.ts threadTree): every thread of the node once, each sub-thread
  *          under its parent with its counts, closed ones with no sub-thread folded under "Closed".
  *          A row opens its card: back to List, and the card brought into view and marked through
@@ -15,8 +13,7 @@
  *          merged": a thread moved or merged away, as the list's Closed draws it
  *          (thread-cards-tree-model.ts: no card of the list is left out of the Tree).
  *
- * The choice is kept per node under the new screen's own key (view-memory.ts), so a node is on the
- * Tree on both screens or on neither. Any jump to a card (a chat's thread line, a Parent link, the
+ * The choice is kept per node (view-memory.ts, REQUEST_VIEW_PAGE). Any jump to a card (a chat's thread line, a Parent link, the
  * sweep) shows the list first (`toList`), so the card it asks for is there to show. A list with no
  * task of its own has no card a row could bring into view: no switch there.
  */
@@ -32,7 +29,7 @@ import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { NO_ROWS, cardCounts, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows, type RowCard } from './thread-cards-tree-model';
 import { askThreadFocus } from './thread-focus';
-// The tree's rows and counts, as the new screen draws them.
+// The tree's rows and counts (org-requests.css).
 import '@/styles/org-requests.css';
 
 export type CardsView = 'list' | 'tree';
@@ -81,7 +78,6 @@ function cardsNav(rows: CardsTreeRows, owner: string | undefined, setView: (v: C
       askThreadFocus(owner, card.id, card.owner ? { owner: card.owner } : {});
       focusCardWhenDrawn(root, card);
     },
-    tree: () => setView('tree'),
   };
 }
 
@@ -135,7 +131,7 @@ export interface CardsTree {
 }
 
 /**
- * `node`: what the choice is kept by (the list's fold node, as the new screen's); `owner`: the task
+ * `node`: what the choice is kept by (the list's fold node); `owner`: the task
  * whose cards a row brings into view (none: no switch); `all`: the node's threads (null: not read
  * yet); `failed`: the read failed (the list says so above: no loading line here).
  */

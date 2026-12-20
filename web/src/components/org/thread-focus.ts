@@ -16,16 +16,11 @@ const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
 const TAKEN_MS = 3_000;
 /**
- * Where in the thread an ask points, and who asked: `no`, a request's number on its node (a search
- * hit's `#57`); `search`, a hit of the view's own search (useThreadsViewSearch.ts). A view that draws
- * requests (the new screen, OrgRequestView.tsx) opens at that request; the cards' list reads neither.
- */
-/**
  * `owner`: the task below whose record of the thread is asked for (its card carries data-owner): a
  * thread moved down there keeps a closed pointer here with the same id, so the id alone can pick the
  * pointer (the Tree's row of a task below names it, thread-cards-tree.tsx).
  */
-export interface FocusAt { no?: number; search?: boolean; owner?: string }
+export interface FocusAt { owner?: string }
 const asks = new Map<string, { thread: string; at: number; seq: number; until: number; where: FocusAt }>();
 const listeners = new Set<() => void>();
 let tick = 0;
@@ -58,21 +53,13 @@ export function askThreadFocus(node: string, thread: string, where: FocusAt = {}
 }
 
 /**
- * The node's search ended (useThreadsViewSearch.ts): an ask one of its hits left goes with it, so a
- * list that loads later never opens a hit's page outside any search (2026-12-10 review).
- */
-export function dropSearchAsk(node: string): void {
-  if (asks.get(node)?.where.search) asks.delete(node);
-}
-
-/**
- * The ask kept on this node that came from outside its search (a chat's thread line, a card's parent
- * link, the top card's "read whole"), by its number, else 0: the found cards over the list give way
- * to it, so the card it asked for shows (useThreadsViewSearch.ts).
+ * The ask kept on this node (a chat's thread line, a card's parent link, the top card's "read
+ * whole"; never the search's own, whose hits of other agents open where they are kept), by its
+ * number, else 0: the found cards over the list give way to it, so the card it asked for shows
+ * (useThreadsViewSearch.ts).
  */
 export function outsideAskSeq(node: string | undefined, now = Date.now()): number {
-  const ask = askOf(node, now);
-  return ask && !ask.where.search ? ask.seq : 0;
+  return askOf(node, now)?.seq ?? 0;
 }
 
 /** Changes with every new ask, so a view on screen looks again. */
@@ -221,9 +208,8 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
 }
 
 /**
- * A view's side of an ask (OrgThreads, TopThread, OrgRequestView): once its list holds the asked
- * thread, `reveal` makes it show (its section opens, the top steps to it, a page opens at the request
- * the ask names), the card's top scrolls into view inside `root` (scrollCardToTop; `target`, the
+ * A view's side of an ask (OrgThreads, TopThread): once its list holds the asked
+ * thread, `reveal` makes it show (its section opens, the top steps to it), the card's top scrolls into view inside `root` (scrollCardToTop; `target`, the
  * selector of what to bring up instead, for a view that has a closer place for the ask), and the id
  * it returns marks it a moment. Each view takes one ask once.
  */

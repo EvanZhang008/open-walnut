@@ -7,11 +7,9 @@
  * mark). The row starts at its own padding: no empty column where a task row has its circle.
  * A click opens the thread
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
- * thread scrolled to and marked; the request it found is named too, so the new Threads screen
- * (threads_request_view) opens the thread's page at that request (the cards' list opens the thread's
- * card). An agent's own Threads view draws the same rows for another agent's hit, and on the new
- * Threads screen for every hit, opening one of its own in place (org/ThreadsViewSearch.tsx); its
- * cards list draws a hit of its own as that thread's card (org/threads-found.tsx).
+ * thread's card scrolled to and marked. An agent's own Threads view draws the same rows for another
+ * agent's hit (org/ThreadsViewSearch.tsx); its cards list draws a hit of its own as that thread's
+ * card (org/threads-found.tsx).
  */
 import { useMemo } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -61,19 +59,16 @@ export function ThreadSearchMore({ shown }: { shown: number }) {
 }
 
 /**
- * Where a hit's thread stands, only as far as the page knows it: its card's badge where the page
- * draws the thread's card too (`states`: an agent's Threads view), else the thread's own Closed (the
+ * Where a hit's thread stands, only as far as the page knows it: the thread's own Closed (the
  * thread record's flag the hit carries: all Home and the phone know), else nothing. Never the matched
  * request's Done: the thread may still be open (2026-12-09 review). A wrong state is worse than none.
  */
-export function threadHitBadge(row: ThreadHitRow, states?: ReadonlyMap<string, ThreadBadge>): ThreadBadge | undefined {
-  const card = states?.get(threadHitKey(row));
-  if (card) return card;
+export function threadHitBadge(row: ThreadHitRow): ThreadBadge | undefined {
   const word = threadStateWord(row);
   return word ? { group: 'done', label: word, dot: GROUP_DOT.done } : undefined;
 }
 
-export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry, onOpen, onClearSearch, states }: {
+export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry, onOpen, onClearSearch }: {
   rows: readonly ThreadHitRow[] | null;
   /** More threads match than `rows` holds: a last line says the list shows the first ones. */
   more?: boolean;
@@ -86,9 +81,6 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
   /** An agent's own Threads view (ThreadsViewSearch.tsx): no Threads filter to turn off, and its
    *  empty answer offers Clear search instead. */
   onClearSearch?: () => void;
-  /** Where each thread stands as its card says it (threadHitKey to its badge): a screen that draws
-   *  the thread's card too (an agent's Threads view). Left out, or a thread not in it: threadHitBadge. */
-  states?: ReadonlyMap<string, ThreadBadge>;
 }) {
   const openThread = useOpenThread();
   const agentName = useThreadAgentNames(rows);
@@ -108,9 +100,9 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
     <div className="todo-search-results" data-testid="thread-search-results">
       {rows.map((r) => {
         const { where } = threadMetaParts(r, agentName.get(r.node));
-        const state = threadHitBadge(r, states);
+        const state = threadHitBadge(r);
         const snippet = plainSnippet(r.snippet);
-        const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId, undefined, r.req !== undefined ? { no: r.req } : {}));
+        const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId));
         return (
           <div
             key={threadHitKey(r)}

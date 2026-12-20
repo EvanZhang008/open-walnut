@@ -10,8 +10,7 @@
  * and SURFACES reads each surface's drawing, so one that stops handing its body over fails: the
  * Threads list card (its rows, boxes and live words through ThreadReplyDescription; its summary and
  * stand-in; its unread and conversation rows through Answer), the popped card (its rows, and its
- * summary), the chat card (its words, full, folded and light) and the request view (its reply through
- * Answer, its earlier replies). The browser step is tests/e2e/browser/thread-card-headline.spec.ts
+ * summary) and the chat card (its words, full, folded and light). The browser step is tests/e2e/browser/thread-card-headline.spec.ts
  * (titleLeaves: a task-opened card draws its title once).
  *
  * Fails when the rule draws the title again (a first paragraph that is the title, a heading equal to
@@ -68,7 +67,7 @@ const KEEPS: { kind: string; body: string }[] = [
 const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the Threads list card, its rows, boxes and live words (ThreadReplyDescription)', file: 'web/src/components/org/thread-reply-card.tsx',
     wired: [/function ThreadReplyDescription\(\{ text: given, title, source, writing = false \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutHead\(bodyWithoutTitle\(given, title\), writing \? null : head\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
-  { surface: 'the Threads list card, its unread and conversation rows, the request view reply (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
+  { surface: 'the Threads list card, its unread and conversation rows (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
     wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\)\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
   { surface: 'the Threads list card, its summary and stand-in', file: 'web/src/components/org/OrgThreads.tsx',
     wired: [/const summaryShown = standInFrom \? plainLine\(bodyWithoutTitle\(standInFrom, t\.title\)\) : bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /const summaryDrawn = bodyWithoutHead\(summaryShown, headLine\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryDrawn\}/, /<AgentText text=\{summaryDrawn\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
@@ -76,8 +75,6 @@ const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
     wired: [/const detailShown = detail \? bodyWithoutTitle\(detail, t\.title\) : detail;/, /const detailDrawn = detailShown \? bodyWithoutHead\(detailShown, headLine\) : detailShown;/, /text=\{detailDrawn \?\? ''\} shortLinks testId="org-thread-popped-summary"/] },
   { surface: 'the chat card, its words full, folded and light', file: 'web/src/components/sessions/chat-thread-card.tsx',
     wired: [/const shown = bodyWithoutTitle\(words, title\);/, /const drawnWords = useMemo\(\(\) => bodyWithoutHead\(shown, headLine\), \[shown, headLine\]\);/, /<LightRowTail words=\{drawnWords\}/] },
-  { surface: 'the request view, its earlier replies', file: 'web/src/components/org/request-view-cards.tsx',
-    wired: [/const said = bodyWithoutTitle\(r\.text, e\.t\.title\);/] },
 ]
 
 describe('the rule: a reply body never says its title again', () => {
@@ -142,7 +139,7 @@ describe('every surface that draws a reply body under a title draws it through t
       seen += tags.length
       for (const tag of tags) if (!/\stitle=\{/.test(tag)) missing.push(`${f}: ${tag.slice(0, 120)}`)
     }
-    expect(seen).toBeGreaterThanOrEqual(7)
+    expect(seen).toBeGreaterThanOrEqual(6)
     expect(missing).toEqual([])
   })
 
@@ -153,9 +150,8 @@ describe('every surface that draws a reply body under a title draws it through t
     expect(src).not.toMatch(/<LightRowTail words=\{words\}/)
   })
 
-  it('the Threads list card and the request view draw no raw summary or earlier reply', () => {
+  it('the Threads list card and the popped card draw no raw summary', () => {
     expect(code('web/src/components/org/OrgThreads.tsx')).not.toMatch(/<AgentText text=\{card\.summary\.text\}/)
-    expect(code('web/src/components/org/request-view-cards.tsx')).not.toMatch(/<AgentText text=\{r\.text\}/)
     expect(code('web/src/components/org/PoppedThreadCard.tsx')).not.toMatch(/text=\{detail\} shortLinks testId="org-thread-popped-summary"/)
   })
 })

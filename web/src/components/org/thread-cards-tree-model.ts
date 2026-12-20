@@ -3,22 +3,21 @@
  * Tree is a second look at the same cards, and the list draws a card (or a row) for every record the
  * node's read holds: the open ones in their groups, every closed one under Closed, a merged one as its
  * one line (OrgThreads.tsx closedAll, MergedThreadRow.tsx). So the Tree has a row for each record:
- *   tree    the node's own threads in the new screen's tree (request-view-tree-model.ts threadTree,
+ *   tree    the node's own threads in the retired request view's tree (request-view-tree-model.ts threadTree,
  *           which leaves out a task's thread popped up here and a moved or merged copy);
  *   below   the threads of tasks below that came up here, by task, under "From tasks below";
- *   other   the rest the new screen leaves out (a thread moved or merged away, a record with no
+ *   other   the rest the retired request view leaves out (a thread moved or merged away, a record with no
  *           words yet), under "Moved or merged".
  * One row per thread id: a list jump goes by id (thread-focus.ts), so two rows of one id would open
  * the same card. A thread moved to a task below leaves a closed pointer here with its id, and its
- * record there comes up here too (threads_pop_up, with threads_one_id off or for a plain move): the
+ * record there comes up here too (threads_pop_up): the
  * Tree draws only the record from below, where its work is, which is the card the jump lands on.
  * A row opens its card in the list. Pure.
  */
 import { changedForHimAt, decidesHere } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
-import { entriesOf } from './request-view-model';
+import { entriesOf, pageCounts } from './request-view-model';
 import { threadTree, type TreeNode } from './request-view-tree-model';
-import { pageCounts } from './request-view-watching';
 
 /** The threads of one task below that came up here, the open ones first, each part newest change first. */
 export interface BelowGroup { id: string; title: string; threads: OrgThread[] }

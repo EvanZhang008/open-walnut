@@ -1,11 +1,10 @@
 /**
- * A greyed card his list let go, drawn again in its place as its own one line (his x fold on the new
- * Threads screen's old cards, request-view-old-cards.tsx), is no swap drawn over that line (2026-12-12,
+ * A greyed card his list let go, drawn again in its place as its own one line (his x fold in a list
+ * that holds folds, useAckStay `folds`), is no swap drawn over that line (2026-12-12,
  * round 17 finding A: the copy faded out on top of its fold row and of the next card). The copy keeps its
  * own box in the flow while it fades, the line waits unseen, and the line takes its place only as the
  * copy leaves the flow (web/src/components/org/ack-stay-release.ts ownLineAfter, leave-motion.ts track).
- * A card another thread takes the place of still covers it (leave-motion-hold.test.ts). The browser
- * walk that reads every frame: tests/e2e/browser/thread-request-view-old-cards.spec.ts (the fold case).
+ * A card another thread takes the place of still covers it (leave-motion-hold.test.ts).
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { coverMs } from '../../web/src/components/org/close-motion'

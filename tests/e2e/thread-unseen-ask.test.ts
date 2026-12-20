@@ -85,7 +85,7 @@ const SWITCHES: Record<string, boolean> = {
   threads_holding_ack: true, threads_layers: true, threads_layers_auto: true,
   threads_line_words_current: true, threads_matter_home: true, threads_modes: true,
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
-  threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true,   threads_request_view: false, threads_card_stream: true,
+  threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true, threads_card_stream: true,
   // Each question of his files apart, so the three replies are three boxes (see STEPS).
   threads_followup_joins: false, threads_join_later: false,
 }

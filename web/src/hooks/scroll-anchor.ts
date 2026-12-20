@@ -331,7 +331,7 @@ export const SCROLL_STAY_ATTR = 'data-scroll-stay';
  * Dispatched on the box right after a row React removed was put back in its place (the close motion,
  * components/org/leave-motion.ts), saying when his own press closed it (putBackEvent): `useScrollAnchor`
  * puts back what the engine pulled meanwhile (putBackPull), before the frame is drawn. A keeper takes it
- * (preventDefault), so the motion knows a box no keeper holds (the new Threads screen's old cards): there
+ * (preventDefault), so the motion knows a box no keeper holds (the retired request view's old cards): there
  * it keeps a copy's shrunk line in view itself (leave-scroll.ts holdShrunkLine).
  */
 export const SCROLL_PUTBACK_EVENT = 'walnut-scroll-putback';

@@ -17,20 +17,19 @@
  *                      stray press never loses them), and closes an empty one. Not drawn where the
  *                      field always shows
  *   ThreadsSearchHost  around the view's scroller: while the field holds words the hits cover the
- *                      list, which is kept as it was beneath. Where the cards list draws, they
- *                      cover it once the first answer came (till then the list stays his, and the
+ *                      list, which is kept as it was beneath. They cover it once the first
+ *                      answer came (till then the list stays his, and the
  *                      field's ring says a request runs); each hit this view holds is its real
  *                      thread card, in the answer's order, the searched words marked on it
  *                      (threads-found.tsx, drawn by the list into this layer's slot), and another
- *                      agent's hit is a row under "Other agents". On the new screen
- *                      (threads_request_view) every hit is a row in Home's look (ThreadSearchRows)
+ *                      agent's hit is a row under "Other agents" in Home's look (ThreadSearchRows)
  *
  * State and request: useThreadsViewSearch.ts. Esc clears the words; on an empty field it leaves the
  * field (off a phone), or closes it and gives focus back to the key (on a phone).
  */
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FitButton } from '@/components/common/HeaderFit';
-import { ICON_CHEVRON_LEFT, ICON_SEARCH } from '@/components/common/Icons';
+import { ICON_SEARCH } from '@/components/common/Icons';
 import { SearchField } from '@/components/common/SearchField';
 import { useCutListFade } from '@/hooks/useMoreBelow';
 import { ThreadSearchMore, ThreadSearchRows } from '@/components/tasks/ThreadSearchRows';
@@ -94,11 +93,6 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
         <div className="threads-search-head" data-testid="threads-search-head">
           {/* No count for no hits: the empty state under the field already says so. */}
           <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{search.countLine}</span>
-          {search.fromHit && (
-            <button type="button" className="btn btn-ghost btn-sm threads-search-back" data-testid="threads-search-back" onClick={search.backToHits}>
-              <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Results
-            </button>
-          )}
           {/* The family's on/off key, the one Home's search row uses for Threads (FilterBar.tsx). */}
           <button type="button" className="btn btn-round" aria-pressed={search.allAgents} data-testid="threads-search-all"
             title="Search the threads of every agent" onClick={() => search.setAllAgents(!search.allAgents)}>
@@ -126,24 +120,13 @@ export function ThreadsSearchHost({ search, children, cut = false }: { search: T
   return (
     <div className={`threads-search-host${search.showHits ? ' is-covered' : ''}`} ref={search.hostRef}>
       <ThreadsFoundContext.Provider value={found}>{children}</ThreadsFoundContext.Provider>
-      {search.showHits && (search.asCards ? <FoundLayer search={search} slotRef={setSlot} cut={cut} /> : <RowsLayer search={search} cut={cut} />)}
-    </div>
-  );
-}
-
-/** The hits as rows, over the view's own list. */
-function RowsLayer({ search, cut }: { search: ThreadsViewSearch; cut: boolean }) {
-  const fade = useCutListFade<HTMLDivElement>(cut);
-  return (
-    <div ref={fade.ref} className="threads-search-layer" data-testid="threads-search-layer" {...fade.more}>
-      <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.answerQuery}
-        failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} states={search.states} />
+      {search.showHits && <FoundLayer search={search} slotRef={setSlot} cut={cut} />}
     </div>
   );
 }
 
 /**
- * The hits where the cards list draws: this view's own as their thread cards (the list draws them
+ * The hits: this view's own as their thread cards (the list draws them
  * into the slot, threads-found.tsx), then other agents' as rows that open where they are kept.
  * Pending, failed and no match are the rows' own states.
  */

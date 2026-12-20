@@ -22,7 +22,7 @@ describe('recordAsked: the record a jump is for', () => {
   })
   it('without an owner: the first record with the id, as before', () => {
     expect(recordAsked(read, 'th-aaaaaa000001', {})).toBe(pointer)
-    expect(recordAsked(read, 'th-aaaaaa000002', { no: 3 })).toBe(other)
+    expect(recordAsked(read, 'th-aaaaaa000002', {})).toBe(other)
   })
   it('an owner the read does not hold: none, so the ask waits for a read that has it', () => {
     expect(recordAsked(read, 'th-aaaaaa000001', { owner: 'task-other' })).toBeUndefined()

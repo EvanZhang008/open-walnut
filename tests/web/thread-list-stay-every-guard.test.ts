@@ -1,6 +1,5 @@
 /**
- * Guard: on the Threads list (web/src/components/org/OrgThreads.tsx, the screen with
- * threads_request_view off) his Follow up and his Snooze grey the card in place for the whole stay and
+ * Guard: on the Threads list (web/src/components/org/OrgThreads.tsx) his Follow up and his Snooze grey the card in place for the whole stay and
  * let it go only when the stay ends, as his Acknowledge does (the user, 2026-12-10: every card he acted
  * on stays where it is, greyed, the list not jumping). Both lists that draw thread cards hold every
  * press through the one option of the stay keeper (useAckStay `every`), never a second path.
@@ -12,7 +11,6 @@
  * are played with real React on a DOM and the timer on fake clocks, through the store's leave
  * (threads_leave_at_once) and without it, with the option as the list passes it and without it (so the
  * case shows what the option does). Snooze's Undo brings the card back live. Invented garden data.
- * The sibling over every press on the new screen's old cards: request-view-old-cards-stay.test.ts.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -33,7 +31,6 @@ type AckStayOpts = import('../../web/src/components/org/useAckStay').AckStayOpts
 /** Every caller of useAckStay: whether it is a Threads list (each one holds every press) and why not. */
 const CALLERS: Record<string, { list: true } | { list: false; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { list: true },
-  'web/src/components/org/request-view-old-cards.tsx': { list: true },
   'web/src/components/actions/SessionActionStrip.tsx': { list: false, why: 'the one card above a chat, not a Threads list' },
 }
 
@@ -72,14 +69,15 @@ describe('every Threads list holds every press of his', () => {
   const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
   const uses = usesOf(files('web/src').filter((f) => !f.endsWith('/useAckStay.tsx')))
   it('every file that names the hook is classed', () => {
-    expect(uses.flatMap((u) => u.calls).length).toBeGreaterThan(2)
+    // The Threads list (OrgThreads.tsx) and the card above a chat (SessionActionStrip.tsx).
+    expect(uses.flatMap((u) => u.calls).length).toBeGreaterThan(1)
     expect(uses.map((u) => u.f).sort(), 'a new file names useAckStay: class it in CALLERS').toEqual(Object.keys(CALLERS).sort())
   })
   // Round 2's live Undo reached the Threads list too, where main's rule keeps the grey till the server answers
   // (thread-ack-stays.spec.ts "Clear all while his Undo is on its way"; ack-stay-clear-out.test.ts plays both).
-  it('only the old cards pass liveUndo (the Threads list keeps the grey till the server answers his Undo)', () => {
+  it('no list passes liveUndo (the Threads list keeps the grey till the server answers his Undo)', () => {
     const live = uses.filter((u) => u.calls.some((args) => /\bliveUndo\b/.test(args))).map((u) => u.f)
-    expect(live).toEqual(['web/src/components/org/request-view-old-cards.tsx'])
+    expect(live).toEqual([])
   })
   it('every use of the name is a direct call under its own name (no alias, re-export or hook passed on)', () => {
     for (const u of uses) expect(u.others, `${u.f}: useAckStay used other than as a call`).toEqual([])

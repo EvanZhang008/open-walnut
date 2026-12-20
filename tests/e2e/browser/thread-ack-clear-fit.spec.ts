@@ -169,7 +169,7 @@ async function open(page: Page, w: { name: string; window: number }, l: { projec
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
   // The side rail's stored width under its floor: it is drawn at RAIL_MIN_PX.
   await page.addInitScript(([key]) => { try { localStorage.setItem('walnut.motion', 'full'); localStorage.setItem('open-walnut-theme', 'light'); localStorage.setItem(key!, '10') } catch { /* storage blocked */ } }, [RAIL_KEY])
-  await pinPageFlags(page, [...PROD, 'threads_ack_clear'], ['threads_request_view'])
+  await pinPageFlags(page, [...PROD, 'threads_ack_clear'], [])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()

@@ -6,7 +6,7 @@
  * through the same store, so an answer in either place takes it off both.
  *
  * Which card shows one: thread-approvals.ts. His answer here is a press on the card (useLeaveCard.ts
- * `approval`): a list that holds every press (the Threads list, the new Threads screen's old cards)
+ * `approval`): a list that holds every press (the Threads list, the retired request view's old cards)
  * greys the card, or only that approval, in place for its stay (useAckStay.tsx `approved`); anywhere
  * else the answer is only written, as before.
  */

@@ -44,7 +44,7 @@
   background: var(--warning);
 }
 /* A node's list has the dot on its title's line already, and so does a card whose title is its
-   by-line (.ask-card-by: a thread's decision on the new Threads screen, red while it waits on him). */
+   by-line (.ask-card-by: a thread's decision on the retired request view, red while it waits on him). */
 .ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-question { padding-left: 0; }
 .ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-question::before { content: none; }
 .ask-card-detail {

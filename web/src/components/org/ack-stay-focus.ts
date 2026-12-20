@@ -6,7 +6,6 @@
 import { CARD_ROWS, wholeIn } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
 import { viewOf } from '@/utils/clip-ancestors';
-import type { StayPresses } from './stay-press-place';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
@@ -71,7 +70,7 @@ export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
 
 /**
  * The focus's way on from `pressed` (a box or a whole card he greyed, inside `card`), the one rule of
- * every screen that greys what he pressed (the new Threads screen too, request-view-cards.tsx): the
+ * every list that greys what he pressed: the
  * next live key in the same card, else the head of the next card he can act on, else the last before.
  * A card that stays his after the press (`stays`: its decision or another part still waits on him) is
  * never left: with no other live key in it, its own label of what he greyed (its Undo) takes the focus.
@@ -207,13 +206,6 @@ const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
  * (thread-list-bar-model.ts ClearDoor). Home: the label of what he greyed, where no key or head takes it.
  */
 export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]', home: focusOwnLabel };
-/**
- * The new Threads screen's old cards (request-view-old-cards.tsx, its useAckStay `onward`): a list of their
- * own, read in his view only (the task owner, 2026-12-14: QA saw the focus on the page after his Follow up
- * there; a field of another card would take keys he typed for this one), home the card's own label; a
- * click that gave no key the focus is read from his press the section keeps (`presses`).
- */
-export const oldCardsOnward = (presses: StayPresses): FocusOnward => ({ ...LIST_ONWARD, list: '[data-testid=org-request-old]', seen: true, home: focusOwnLabel, pressedIn: presses.pressedIn });
 
 /** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
 const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
