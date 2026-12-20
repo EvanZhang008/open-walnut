@@ -211,6 +211,33 @@ function callOf(line: string, fns: readonly string[], methods: readonly string[]
   return (res.fn?.test(line) ?? false) || (res.method?.test(line) ?? false)
 }
 
+/**
+ * The statement a wrapper ends with: the last of a `try` block, or of the callback a React `act`
+ * runs (`await act(async () => { ...; await settle() })`), read through as many such wrappers as
+ * it holds (2026-12-20: phone-layer-keep-on-breakpoint.test.ts's `step` ran `fn` and a 20 ms sleep
+ * inside `act` inside `try`, its callers asserted at once, and an unwind that landed one timer turn
+ * after the sleep failed a land at load 100). Any other statement is its own end.
+ */
+function endOf(stmt: string): string {
+  for (let depth = 0; depth < 8; depth++) {
+    const s = stmt.trim().replace(/^return\s+/, '').replace(/^await\s+/, '')
+    const tryAt = /^try\s*\{/.exec(s)
+    const actAt = /^act\(\s*async\s*\(\s*\)\s*=>\s*/.exec(s)
+    if (tryAt) {
+      const end = closeOf(s, tryAt[0].length - 1)
+      if (end < 0) return stmt
+      stmt = statements(s.slice(tryAt[0].length, end)).at(-1) ?? ''
+    } else if (actAt) {
+      const at = actAt[0].length
+      if (s[at] !== '{') return s.slice(at).replace(/\)\s*;?\s*$/, '')
+      const end = closeOf(s, at)
+      if (end < 0) return stmt
+      stmt = statements(s.slice(at + 1, end)).at(-1) ?? ''
+    } else return stmt
+  }
+  return stmt
+}
+
 /** The helpers of one file a call of which is a fixed sleep. */
 export interface SleepEndings {
   /** Functions whose last statement is a fixed sleep (or a call of another of these): any call. */
@@ -262,7 +289,7 @@ export function sleepEndings(text: string, sleeps: readonly string[] = ownSleeps
     const before = fns.size + methods.size
     for (const d of defs) {
       // `return x`, an unawaited `x` and `x.then(...)` all end in x.
-      const last = d.last.replace(/^return\s+/, '').replace(/^(?!await\s)/, 'await ').replace(/\)\s*\.then\([\s\S]*\)\s*;?$/, ')')
+      const last = endOf(d.last).replace(/^return\s+/, '').replace(/^(?!await\s)/, 'await ').replace(/\)\s*\.then\([\s\S]*\)\s*;?$/, ')')
       const ends = fixedSleepArg(last, sleeps) !== null || callOf(last, [...fns], [...methods]) || callOf(last, bare, [], true)
       if (ends) (d.method ? methods : fns).add(d.name)
     }

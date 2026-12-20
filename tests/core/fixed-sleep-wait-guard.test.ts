@@ -163,6 +163,16 @@ describe('fixed sleep then expect', () => {
     expect(site(method, 'await settle()')).toEqual([])
     expect(site(['class H {', '  private settle = async () => { await sleep(30) }', '}'], 'await this.settle()'))
       .toEqual(at(['x', 'x', 'x'], 'await this.settle()'))
+    // A sleep at the end of a React act callback, inside a try (2026-12-20, phone-layer-keep-on-breakpoint.test.ts):
+    // the act and the try end where their last statement does.
+    const settle = 'const settle = () => new Promise((r) => setTimeout(r, 20))'
+    const step = 'async function step(fn: () => void): Promise<void> {\n  try { await act(async () => { fn(); await settle() }) } catch (e) { errors.push(e) }\n}'
+    expect(site([settle, ...step.split('\n')], 'await step(() => open())')).toEqual(at(['x', 'x', 'x', 'x'], 'await step(() => open())'))
+    expect(site([settle, 'const unmount = () => act(async () => { root.unmount(); await settle() })'], 'await unmount()')).toEqual(at(['x', 'x'], 'await unmount()'))
+    expect(site([settle, 'const flush = () => act(async () => settle())'], 'await flush()')).toEqual(at(['x', 'x'], 'await flush()'))
+    // One whose act waits on the work, or whose sleep comes before it, ends in no sleep.
+    expect(site([settle, 'async function step(fn: () => void) {', '  try { await act(async () => { await settle(); await idle() }) } catch (e) { errors.push(e) }', '}'], 'await step(() => open())')).toEqual([])
+    expect(site(['async function step(fn: () => void) {', '  await act(async () => { fn() })', '  while (busy()) await act(async () => { await nextTimerTurn() })', '}'], 'await step(() => open())')).toEqual([])
     const fake = ['function fake() {', '  return {', '    settle: () => new Promise((r) => setTimeout(r, 20)),', '  }', '}']
     expect(site(fake, 'await f.settle()')).toEqual(at(fake, 'await f.settle()'))
     // A helper ending in a call of another one ends in its sleep too.

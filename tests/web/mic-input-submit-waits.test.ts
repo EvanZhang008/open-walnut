@@ -16,6 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act, useState, useEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { framesDone, timerFrames } from '../helpers/timer-frames.js'
 
 type Outcome = { error: string | null }
 interface MicProps {
@@ -96,7 +97,8 @@ beforeAll(() => {
     Element: (dom.window as unknown as { Element: unknown }).Element,
     Node: (dom.window as unknown as { Node: unknown }).Node,
     IS_REACT_ACT_ENVIRONMENT: true,
-    requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
+    requestAnimationFrame: frames.request,
+    cancelAnimationFrame: frames.cancel,
   })
   // The overlay stack (the send gate's Esc is a layer on it) listens on the window it found at import,
   // and there was none then: put its capture listeners on this one.
@@ -104,6 +106,7 @@ beforeAll(() => {
   dom.window.addEventListener('pointerdown', overlayLayerHandlers.pointerdown as unknown as EventListener, true)
 })
 
+const frames = timerFrames()
 let root: ReturnType<typeof createRoot> | null = null
 let host: HTMLElement | null = null
 beforeEach(() => {
@@ -123,7 +126,8 @@ async function mount(node: unknown) {
   await act(async () => { root!.render(node as never) })
 }
 async function rerender(node: unknown) { await act(async () => { root!.render(node as never) }) }
-const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+/** Every frame the box writer asked for has run (its caret waits chain up to six), not a fixed 5 ms. */
+const flush = () => framesDone(act, frames)
 
 const input = () => host!.querySelector('input') as HTMLInputElement | null
 const micButton = () => host!.querySelector('[data-testid="mic"]') as HTMLElement

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { createElement, act, useState, Fragment } from '../../web/node_modules/react/index.js'
 import { createRoot, type Root } from '../../web/node_modules/react-dom/client.js'
+import { FakeHistory, settlePhoneLayers } from '../helpers/phone-history.js'
 import { createPortal } from '../../web/node_modules/react-dom/index.js'
 
 // The top bar's leaf dependencies: the socket's resync state and the status row.
@@ -63,23 +64,6 @@ let phoneNow = true
 const mediaListeners = new Set<(ev: { matches: boolean }) => void>()
 const savedGlobals: Record<string, unknown> = {}
 
-class FakeHistory {
-  entries: unknown[] = [null]
-  i = 0
-  get state(): unknown { return this.entries[this.i] }
-  pushState(s: unknown): void { this.entries.splice(this.i + 1); this.entries.push(s); this.i += 1 }
-  replaceState(s: unknown): void { this.entries[this.i] = s }
-  back(): void { this.go(-1) }
-  go(n: number): void {
-    setTimeout(() => {
-      this.i = Math.max(0, Math.min(this.entries.length - 1, this.i + n))
-      const ev = new win.Event('popstate')
-      Object.defineProperty(ev, 'state', { value: this.state })
-      win.dispatchEvent(ev)
-    }, 0)
-  }
-}
-
 function setPhone(v: boolean): void {
   phoneNow = v
   for (const l of [...mediaListeners]) l({ matches: v })
@@ -100,7 +84,7 @@ beforeAll(async () => {
   g.IS_REACT_ACT_ENVIRONMENT = true
   win = dom.window as unknown as typeof win
   // linkedom's window falls back to globalThis for these, so they are set there.
-  win.history = new FakeHistory()
+  win.history = new FakeHistory(dom.window as never)
   win.location = { href: 'http://localhost/' }
   win.matchMedia = (query: string) => ({
     get matches() { return query.includes('max-width: 768px') ? phoneNow : false },
@@ -175,12 +159,13 @@ function App({ phoneOpen, hosts, initialView }: { phoneOpen: boolean; hosts: Hos
   )
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 20))
+/** Run `fn` under React, then until every back, go and push it set off has landed (tests/helpers/phone-history.ts). */
+const settleAfter = (fn: () => void) => settlePhoneLayers(act, fn, win.history as FakeHistory, () => store.phoneOverlaysSettledForTest())
 
 /** One step inside act; an error React or act throws is kept, never swallowed into a pass. */
 async function step(fn: () => void): Promise<void> {
   try {
-    await act(async () => { fn(); await settle() })
+    await settleAfter(fn)
   } catch (e) {
     errors.push(e)
   }
@@ -213,7 +198,7 @@ const loopError = (e: unknown) => /Maximum update depth exceeded|Minified React 
 const VIEWER_ID = `viewer:files:${SID}`
 
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); await settle() })
+  if (root) await settleAfter(() => root!.unmount())
   root = null
   container?.remove()
   container = null

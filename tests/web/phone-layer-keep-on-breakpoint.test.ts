@@ -17,6 +17,7 @@ import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { createElement, act, useState, Fragment } from '../../web/node_modules/react/index.js'
 import { createRoot, type Root } from '../../web/node_modules/react-dom/client.js'
+import { FakeHistory, settlePhoneLayers } from '../helpers/phone-history.js'
 
 const WEB = path.resolve(import.meta.dirname, '../../web/src')
 
@@ -175,23 +176,6 @@ let phoneNow = true
 const mediaListeners = new Set<(ev: { matches: boolean }) => void>()
 const savedGlobals: Record<string, unknown> = {}
 
-class FakeHistory {
-  entries: unknown[] = [null]
-  i = 0
-  get state(): unknown { return this.entries[this.i] }
-  pushState(s: unknown): void { this.entries.splice(this.i + 1); this.entries.push(s); this.i += 1 }
-  replaceState(s: unknown): void { this.entries[this.i] = s }
-  back(): void { this.go(-1) }
-  go(n: number): void {
-    setTimeout(() => {
-      this.i = Math.max(0, Math.min(this.entries.length - 1, this.i + n))
-      const ev = new win.Event('popstate')
-      Object.defineProperty(ev, 'state', { value: this.state })
-      win.dispatchEvent(ev)
-    }, 0)
-  }
-}
-
 type Store = typeof import('../../web/src/hooks/usePhoneOverlayHistory')
 type Layer = typeof import('../../web/src/components/sessions/phone-session-layer')
 type Phone = typeof import('../../web/src/hooks/usePhoneLayout')
@@ -207,7 +191,7 @@ beforeAll(async () => {
   g.document = dom.document
   g.IS_REACT_ACT_ENVIRONMENT = true
   win = dom.window as unknown as typeof win
-  win.history = new FakeHistory()
+  win.history = new FakeHistory(dom.window as never)
   win.location = { href: 'http://localhost/' }
   win.matchMedia = (query: string) => ({
     get matches() { return query.includes('max-width: 768px') ? phoneNow : false },
@@ -287,10 +271,11 @@ function App({ keep }: { keep: KeepMap }) {
 let root: Root | null = null
 let container: Element | null = null
 const errors: unknown[] = []
-const settle = () => new Promise((r) => setTimeout(r, 20))
+/** Run `fn` under React, then until every back, go and push it set off has landed (tests/helpers/phone-history.ts). */
+const settleAfter = (fn: () => void) => settlePhoneLayers(act, fn, hist(), () => store.phoneOverlaysSettledForTest())
 
 async function step(fn: () => void): Promise<void> {
-  try { await act(async () => { fn(); await settle() }) } catch (e) { errors.push(e) }
+  try { await settleAfter(fn) } catch (e) { errors.push(e) }
 }
 
 async function mount(keep: KeepMap): Promise<void> {
@@ -309,7 +294,7 @@ const KEPT_IDS = ALL_IDS.filter((id) => id !== 'sheet:menu')
 const hist = () => win.history as FakeHistory
 
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); await settle() })
+  if (root) await settleAfter(() => root!.unmount())
   root = null
   container?.remove()
   container = null

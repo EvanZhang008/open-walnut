@@ -16,6 +16,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act, useEffect, StrictMode } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { RegisteredApp, SessionAppProps } from '../../web/src/apps/registry'
+import { framesDone, timerFrames } from '../helpers/timer-frames.js'
 
 const state = vi.hoisted(() => ({
   all: [] as unknown[],
@@ -57,6 +58,7 @@ const app = (key: string, title: string, pane: unknown, generation = 1): Registe
 })
 
 let doc: Document
+const frames = timerFrames()
 let el: HTMLElement
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let focused: HTMLElement | null = null
@@ -66,8 +68,8 @@ beforeAll(() => {
   g.window = dom.window
   g.document = dom.document
   g.IS_REACT_ACT_ENVIRONMENT = true
-  g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0) as unknown as number
-  g.cancelAnimationFrame = (id: number) => clearTimeout(id)
+  g.requestAnimationFrame = frames.request
+  g.cancelAnimationFrame = frames.cancel
   doc = dom.document as unknown as Document
   ;(dom.window as unknown as { HTMLElement: { prototype: { focus: () => void } } }).HTMLElement.prototype.focus = function (this: HTMLElement) { focused = this }
   Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => focused ?? doc.body })
@@ -82,7 +84,8 @@ afterEach(async () => {
   doc.body.innerHTML = ''
 })
 
-const frame = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)) })
+/** Every frame the pane asked for has run (tests/helpers/timer-frames.ts), not a fixed 5 ms. */
+const frame = () => framesDone(act, frames)
 function base(over: Partial<Parameters<typeof SessionPluginAppPane>[0]> = {}) {
   return {
     sessionId: 's-1', taskId: 't-1', cwd: '/work/repo', paneId: 'home-column|s-1',

@@ -693,6 +693,15 @@ export const __phoneOverlayInternals = {
   leavePhone: () => closeAllForBreakpoint(),
 };
 
+/**
+ * Test hook: nothing of the store's own is still to come (no back landing, no release unsettled,
+ * no unwind owed, no floating push armed). A test waits on it, with its history's own landings,
+ * instead of sleeping a fixed time and hoping they came (vitest only).
+ */
+export function phoneOverlaysSettledForTest(): boolean {
+  return historySettled() && floatTimer === null;
+}
+
 /** Test hook: forget everything (vitest only). */
 export function __resetPhoneOverlaysForTest(): void {
   stack = [];
