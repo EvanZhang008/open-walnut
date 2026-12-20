@@ -36,6 +36,7 @@ const NOT_A_MESSAGE_COPY: Record<string, string> = {
   'ios-native/Walnut/API/ModelsInbox.swift#oneLine': 'a letter preview and session or task titles as the server sent them, masked there (human-inbox/preview.ts, putSessionRow, addTask)',
   'ios-native/Walnut/Markdown/MarkdownParser.swift#preview': 'a note list preview: a note the user keeps, not a chat message (the rule covers text derived from messages)',
   'ios-native/Walnut/Timeline/TimelineIslandResult.swift#previewText': 'the message an island page drafted, shown under the page until the user reviews and sends it: the message itself',
+  'ios-native/Walnut/Core/SpokenText.swift#plainLines': 'the answer itself read aloud line by line in voice mode, as its bubble shows it (the same text plain read before it)',
   'ios-native/Walnut/Views/Chat/MessageRow.swift#clipBubbleText': 'the bubble of the message itself, cut only for layout; Copy copies it whole',
   'ios-native/Walnut/Views/Org/OrgThreadModel.swift#oneLine': 'flattens a text its only caller, quote, has already cleaned',
   'ios-native/Walnut/Views/Org/OrgThreadModel.swift#preview': 'a folded answer drawn in its own card, Expand shows the same text whole; a short answer shows whole unfolded (the web folds by height)',

@@ -162,8 +162,9 @@ final class SessionConversationStore {
     /// already shows). Voice mode waits for it before it takes the turn as one with
     /// nothing to read (`VoiceModeController.observe`).
     private(set) var turnRowsPending = false
-    /// Turn ends seen, so a read knows whether it started after the latest one.
-    @ObservationIgnored private var turnEnds = 0
+    /// Turn ends seen, so a read knows whether it started after the latest one, and
+    /// voice mode tells a turn's end from the page pausing (`VoiceModeController.observe`).
+    @ObservationIgnored private(set) var turnEnds = 0
     /// Reads left for an ended turn no read has carried yet (`loadTranscript`); filled at
     /// each turn end and when the screen comes back.
     @ObservationIgnored private var owedReadsLeft = 0
@@ -1770,6 +1771,17 @@ final class SessionConversationStore {
     }
 
     // MARK: - Send
+
+    /// Voice mode: the person cut a reading short after hearing `heard`. Best effort.
+    func reportVoiceCut(heard: String) async {
+        do {
+            try await api.reportVoiceCut(id: sessionId, heard: heard)
+        } catch {
+            AppLog.info("voice-mode", "the server did not take where the reading was cut", [
+                "error": String(describing: error),
+            ])
+        }
+    }
 
     /// Optimistic user bubble → POST. Composer stays enabled (sessions accept
     /// mid-turn messages). On failure the bubble STAYS in the timeline marked

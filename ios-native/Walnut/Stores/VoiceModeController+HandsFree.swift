@@ -11,6 +11,20 @@ import Foundation
 /// with one difference the phone forces: the mic is off while the answer is read, because
 /// the speaker would be heard as speech. A tap of the mic (or Stop) ends the reading and
 /// listens.
+///
+/// With the `voice_talk_over` experiment (`VoiceDuplex`), the mic stays open over the
+/// answer, with the phone's own voice taken out of what it hears: talking over the voice
+/// stops it and records the person from a moment before they were heard (`bargeIn`).
+/// A duplex engine that will not start falls back to the speaker and recorder above.
+///
+/// Nothing throws words away. The pause detector only reads loudness, and it can miss a
+/// voice it should hear (2026-12-20: a whole minute of the person talking went unheard,
+/// the key showed "pause", and the tap that paused deleted the take). So a take that ran
+/// a moment (`keepsTakeAfter`) is never deleted on its own: a tap, a quiet minute or
+/// leaving Walnut send it to the engine, which decides (words are sent, none pauses
+/// listening), and a take that gives way to an answer is kept with Retry
+/// (`yieldTake`). Only Cancel deletes one (`discardTake`). Every take's end is logged
+/// with the detector's readings, so a miss can be read from the phone's log.
 extension VoiceModeController {
     static let monitorTick: Duration = .milliseconds(100)
 
@@ -18,6 +32,19 @@ extension VoiceModeController {
     func begin() {
         guard handsFree else { return }
         listensOnItsOwn = true
+        if let duplex {
+            duplex.onBargeIn = { [weak self] in self?.bargeIn() }
+            // The engine first, so the first answer and the first take both go through it.
+            Task {
+                if !(await duplex.start()) {
+                    self.duplex = nil
+                    self.replaceSpeaker(with: SpeechOutput.shared)
+                }
+                self.resumeIfQuiet()
+                self.evaluate(now: Date())
+            }
+            return
+        }
         resumeIfQuiet()
     }
 
@@ -31,10 +58,18 @@ extension VoiceModeController {
     }
 
     /// Nothing stands in the way of listening on its own. Read again once the mic is
-    /// open, because the speaker or the person may have moved while it opened.
+    /// open, because the speaker or the person may have moved while it opened. Not while
+    /// an answer is written and read (the speaker is quiet between its sentences); once
+    /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
         handsFree && listensOnItsOwn && !pausedForAway && isAppActive()
-            && !speaker.isSpeaking && !speakingSoon && !awaitingAnswer
+            && !speaker.isSpeaking && !speakingSoon && !awaitingAnswer && !streamTurnBeingRead
+    }
+
+    /// Listen now, as a tap of the mic does (after Stop).
+    func listenNow() {
+        listensOnItsOwn = true
+        Task { await startTake(fromTap: true) }
     }
 
     func handsFreeMicTapped() async {
@@ -42,16 +77,24 @@ extension VoiceModeController {
         case .transcribing:
             return
         case .recording:
+            let ran = takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0
             if detector.hasSpeech {
                 // Done talking before the pause came: send now.
+                logTakeEnd("tap", seconds: ran)
                 await finishTake()
+            } else if takeRanAMoment {
+                // The detector heard nothing, but it only reads loudness: the engine
+                // decides. Words are sent; none, and the tap paused listening.
+                logTakeEnd("tap, nothing heard", seconds: ran)
+                await finishTake(pausesIfEmpty: true)
             } else {
-                // Nothing said yet: the tap pauses listening.
-                dropTake()
+                // Tapped at once: nobody spoke yet, the tap pauses listening.
+                discardTake(reason: "tap at once")
                 listensOnItsOwn = false
             }
         case .idle:
             listensOnItsOwn = true
+            noteCut()
             speakingFollow?.cancel()
             speakingSoon = false
             speaker.stop(handoff: true)
@@ -59,8 +102,58 @@ extension VoiceModeController {
         }
     }
 
-    /// Drop the take in progress, nothing sent.
-    func dropTake() {
+    /// How much sound a take holds (its pre-roll included) before nothing deletes it but
+    /// Cancel: someone may have spoken in it (a short "yes" takes about half a second).
+    static let keepsTakeAfter: TimeInterval = 0.6
+
+    /// The take holds `keepsTakeAfter` of sound or more.
+    var takeRanAMoment: Bool {
+        guard recorder.state == .recording else { return false }
+        let ran = takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        return ran + takePreRoll >= Self.keepsTakeAfter
+    }
+
+    /// The take gives way (an answer to read, a card to announce, a mic that opened too
+    /// late): one that ran a moment is kept, with Retry, in case the detector missed the
+    /// person; a shorter one held nobody's words and goes.
+    func yieldTake(reason: String) {
+        guard recorder.state == .recording else { return }
+        let keep = takeRanAMoment
+        logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
+        stopMonitor()
+        liveWords.clear()
+        if keep {
+            recorder.preserveAndStop(reason: "voice-mode: \(reason)")
+        } else {
+            recorder.cancel()
+        }
+    }
+
+    /// A minute with no speech heard. The detector reads loudness only and can miss a
+    /// voice, so a take that came near speech is kept with Retry, never sent on its own
+    /// (an engine can find words in a quiet room); a take of a quiet room goes.
+    func endQuietTake(seconds: TimeInterval) {
+        guard recorder.state == .recording else { return }
+        let nearSpeech = detector.loudestDB >= detector.thresholdDB - Self.nearSpeechDB
+        logTakeEnd(nearSpeech ? "quiet minute, kept" : "quiet minute", seconds: seconds)
+        stopMonitor()
+        liveWords.clear()
+        if nearSpeech {
+            recorder.preserveAndStop(reason: "voice-mode: quiet minute")
+        } else {
+            recorder.cancel()
+        }
+    }
+
+    /// How far under the speech threshold a sound still counts as maybe a voice.
+    static let nearSpeechDB: Float = 6
+
+    /// Delete the take in progress, nothing sent: the person's Cancel, or a tap before
+    /// anything could be said. The one way voice mode deletes a take.
+    func discardTake(reason: String = "cancelled") {
+        if recorder.state == .recording {
+            logTakeEnd(reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
+        }
         stopMonitor()
         liveWords.clear()
         if recorder.state == .recording { recorder.cancel() }
@@ -68,13 +161,33 @@ extension VoiceModeController {
 
     /// `fromTap`: the person asked to talk, so an answer on its way or being read
     /// gives way; on its own it listens only when nothing else is going on.
-    private func startTake(fromTap: Bool) async {
+    /// The person talked over the voice (`VoiceDuplex`): stop it, say where, and record
+    /// them from a moment before they were heard.
+    func bargeIn() {
+        guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
+              isAppActive(), !pausedForAway else { return }
+        listensOnItsOwn = true
+        noteCut()
+        speakingFollow?.cancel()
+        speakingSoon = false
+        speaker.stop(handoff: true)
+        Task { await startTake(fromTap: true, preRoll: Self.bargeInPreRoll) }
+    }
+
+    /// How much of what the mic heard before a talk-over was noticed starts the take.
+    static let bargeInPreRoll: TimeInterval = 0.8
+
+    private func startTake(fromTap: Bool, preRoll: TimeInterval = 0.2) async {
         guard recorder.state == .idle, !startingTake else { return }
         guard fromTap ? handsFree && listensOnItsOwn && isAppActive() : mayListenOnItsOwn else { return }
         startingTake = true
         defer { startingTake = false }
         speaker.stop(handoff: true)
-        let started = await openMic()
+        AppLog.info("voice-mode", "listening", [
+            "source": preRoll >= Self.bargeInPreRoll ? "talked over the voice" : fromTap ? "tap" : "on its own",
+        ])
+        let started = await openMic(preRoll: preRoll)
+        takePreRoll = duplex != nil ? preRoll : 0
         guard started else {
             listensOnItsOwn = false
             notice = recorder.errorMessage ?? "Couldn't start the microphone."
@@ -83,7 +196,7 @@ extension VoiceModeController {
         // Turned off, the app left, or an answer started while the mic was opening:
         // the answer has the audio session, so the take gives way.
         guard listensOnItsOwn, !pausedForAway, isAppActive(), !speaker.isSpeaking, !speakingSoon else {
-            dropTake()
+            yieldTake(reason: "opened too late")
             return
         }
         var detector = TalkPauseDetector()
@@ -98,8 +211,16 @@ extension VoiceModeController {
         evaluate(now: Date())
     }
 
-    private func openMic() async -> Bool {
+    private func openMic(preRoll: TimeInterval) async -> Bool {
         if let micOpener { return await micOpener() }
+        if let duplex {
+            var on = duplex.isOn
+            if !on { on = await duplex.start() }
+            if on { return await recorder.start(on: duplex, preRoll: preRoll) }
+            // The engine would not start: the usual speaker and recorder, for this voice mode.
+            self.duplex = nil
+            replaceSpeaker(with: SpeechOutput.shared)
+        }
         #if DEBUG
         if let path = TalkDebug.replayFile {
             // The file stands in for the microphone's sound only; the session is
@@ -131,7 +252,11 @@ extension VoiceModeController {
                 guard let level = self.recorder.liveLevel() else {
                     // Stopped under the take (a call): the recorder kept it.
                     unread += 1
-                    if unread >= 5 { self.listensOnItsOwn = false; return }
+                    if unread >= 5 {
+                        AppLog.warn("voice-mode", "the take's loudness stopped coming", [:])
+                        self.listensOnItsOwn = false
+                        return
+                    }
                     continue
                 }
                 unread = 0
@@ -148,15 +273,28 @@ extension VoiceModeController {
                     AppLog.info("voice-mode", "a pause sends the take", [
                         "seconds": String(Int(elapsed)), "source": decision == .tooLong ? "max-duration" : "pause",
                     ])
+                    self.logTakeEnd(decision == .tooLong ? "max duration" : "pause", seconds: elapsed)
                     Task { await self.finishTake() }
                 case .noSpeech:
                     AppLog.info("voice-mode", "listening paused after a quiet minute", [:])
-                    self.dropTake()
+                    self.endQuietTake(seconds: elapsed)
                     self.listensOnItsOwn = false
                 }
                 return
             }
         }
+    }
+
+    /// One line per take's end with what the detector read, so a voice it missed can be
+    /// told from a quiet room in the phone's log.
+    func logTakeEnd(_ how: String, seconds: TimeInterval) {
+        AppLog.info("voice-mode", "take ended", [
+            "how": how, "seconds": String(format: "%.1f", seconds),
+            "heardSpeech": String(detector.hasSpeech),
+            "floorDB": detector.floorDB.map { String(format: "%.0f", $0) } ?? "none",
+            "loudestDB": String(format: "%.0f", detector.loudestDB),
+            "thresholdDB": String(format: "%.0f", detector.thresholdDB),
+        ])
     }
 
     func stopMonitor() {
@@ -177,6 +315,11 @@ extension VoiceModeController {
             }
             guard !Task.isCancelled, let self else { return }
             self.speakingSoon = false
+            // Read to its end with Walnut away: the open mic closes (nothing is listened
+            // to away); a take reopens it on return.
+            if self.pausedForAway || !self.isAppActive(), self.recorder.state != .recording {
+                self.duplex?.stop()
+            }
             self.resumeIfQuiet()
         }
     }
@@ -184,13 +327,24 @@ extension VoiceModeController {
     /// Walnut leaves the front: a take nobody spoke into is dropped and listening
     /// waits for the return; words already said are sent.
     func appWillResign() {
+        // Away, nothing is listened to: the open mic closes unless the voice still reads
+        // (an answer being read is read to its end); a take reopens it on return.
+        if let duplex, duplex.isOn, !speaker.isSpeaking, recorder.state != .recording {
+            duplex.stop()
+        }
         guard handsFree, listensOnItsOwn else { return }
         pausedForAway = true
         guard recorder.state == .recording else { return }
-        if detector.hasSpeech {
-            Task { await finishTake() }
+        if detector.hasSpeech || takeRanAMoment {
+            // Words said, or maybe said: the engine decides; none, and it listens on return.
+            logTakeEnd(detector.hasSpeech ? "left Walnut" : "left Walnut, nothing heard", seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
+            Task {
+                await finishTake()
+                if self.pausedForAway, !self.speaker.isSpeaking { self.duplex?.stop() }
+            }
         } else {
-            dropTake()
+            discardTake(reason: "left Walnut at once")
+            duplex?.stop()
         }
     }
 }

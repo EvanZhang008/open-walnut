@@ -34,6 +34,22 @@ extension WalnutAPI {
         return sessionSendReceipt(session: id, text: text, pictures: !images.isEmpty, messageId: accepted.messageId, queued: accepted.queued)
     }
 
+    /// The person cut voice mode's reading short (`POST /sessions/:id/voice/cut`): the
+    /// words they heard, plain. The server keeps the last of them for a few minutes and
+    /// tells the session with the person's next message where they stopped listening.
+    /// Best effort: an older server answers 404, and nothing waits on it.
+    func reportVoiceCut(id: String, heard: String) async throws {
+        struct Body: Encodable { let heard: String }
+        struct Answer: Decodable { let ok: Bool? }
+        let _: Answer = try await send(
+            "POST", "/sessions/\(escape(id))/voice/cut",
+            body: Body(heard: String(heard.suffix(Self.voiceCutMaxChars))), timeout: 10
+        )
+    }
+
+    /// The most of the heard words the server takes.
+    static let voiceCutMaxChars = 4000
+
     /// Launch a Walnut ask with a spoken first message (`POST /sessions
     /// { walnutAgent, voice }`). The server files it under the agent's
     /// `Ask <name>` project, exactly as the Mac's Ask Walnut does.

@@ -78,6 +78,12 @@ const NOT_SILENT = '!AudioSilence.isOn';
 const ALLOWED: Record<string, string> = {
   'ios-native/Walnut/Core/SpeechOutput.swift SpeechOutput AVSpeechSynthesizer(':
     'the synthesizer is built once and opens nothing; it speaks only through AVSpeechUtterance in speak(), checked there',
+  'ios-native/Walnut/Core/VoiceDuplex.swift VoiceDuplex AVAudioEngine(':
+    'an engine opens nothing until it starts, which only switchOn() does, after its own check (and ifWanted() makes no duplex while silent)',
+  'ios-native/Walnut/Core/DuplexSpeaker.swift DuplexSpeaker AVSpeechSynthesizer(':
+    'it only writes buffers for the player node, in synthesizeNext(), checked there; it never speaks aloud itself',
+  'ios-native/Walnut/Core/DuplexSpeaker.swift DuplexSpeaker AVAudioPlayerNode(':
+    'a node opens nothing: it sounds only through the duplex engine and play() in say(), both checked',
   'ios-native/Walnut/Views/Sessions/SessionMediaView.swift makeUIViewController AVPlayerViewController(':
     'it shows SessionMediaPlayback.player, which while silent holds a picture-only item with no audio track',
   'ios-native/Walnut/Views/Sessions/SessionMediaView.swift pictureOnlyPlayer AVPlayer(':
@@ -314,9 +320,11 @@ const uncovered = (sites: Site[]) => sites
 const AUDIO_IMPORTERS = [
   'ios-native/Walnut/Core/AudioSessionHandoff.swift',
   'ios-native/Walnut/Core/AudioSilence.swift',
+  'ios-native/Walnut/Core/DuplexSpeaker.swift',
   'ios-native/Walnut/Core/SilentVoiceTake.swift',
   'ios-native/Walnut/Core/SpeechOutput.swift',
   'ios-native/Walnut/Core/VideoStills.swift',
+  'ios-native/Walnut/Core/VoiceDuplex.swift',
   'ios-native/Walnut/Core/VoiceRecorder.swift',
   'ios-native/Walnut/Core/VoiceSessionDiagnosis.swift',
   'ios-native/Walnut/Stores/FocusMusicPlayer.swift',

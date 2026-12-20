@@ -1,12 +1,42 @@
 import AVFoundation
 import Observation
 
+/// Where the voice is in what it reads: the words of one reading (`id`), and the
+/// word being said now, so the screen can show it and an interruption can say
+/// what the person heard.
+struct VoiceReading: Equatable {
+    let id: String
+    /// Every piece of this reading handed to the speaker so far, one per line.
+    var text: String
+    /// The word being said, in `text` (UTF-16). Location 0, length 0 before the first.
+    var spoken: NSRange
+
+    /// The words said so far, the one being said included; never the closing "The rest
+    /// is on screen.", which is Walnut's, not the answer's.
+    var heard: String {
+        let ns = text as NSString
+        var end = min(ns.length, spoken.location + spoken.length)
+        // Whole characters: never half of an emoji.
+        if end > 0, end < ns.length { end = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: end - 1)) }
+        let rest = ns.range(of: SpokenText.restOnScreen, options: .backwards)
+        if rest.location != NSNotFound, NSMaxRange(rest) == ns.length, rest.location < end { end = rest.location }
+        return ns.substring(to: end).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The whole text has been said.
+    var isDone: Bool { spoken.location + spoken.length >= (text as NSString).length }
+}
+
 /// Voice mode's speaker: the system's own text-to-speech, on the phone.
 ///
 /// On-device on purpose. It costs nothing per answer, works with the Mac asleep
 /// and the phone offline, and reads Chinese and English. A downloaded "Enhanced"
 /// or "Premium" voice (Settings > Accessibility > Spoken Content) is picked up
 /// automatically when there is one for the answer's language.
+///
+/// One reading can come in pieces (`enqueue`): an answer is read sentence by
+/// sentence while the session still writes it. The pieces of one id play one after
+/// the other; a new id replaces what is being said. `reading` says where the voice is.
 ///
 /// Audio session: `.playback` + `.spokenAudio`, ducking other audio (music dips,
 /// then comes back). `.playback` also plays with the silent switch on, which is
@@ -24,17 +54,36 @@ final class SpeechOutput: NSObject {
     /// when silent.
     private(set) var speakingID: String?
     var isSpeaking: Bool { speakingID != nil }
+    /// The newest reading and where the voice is in it. Kept after the voice ends
+    /// or is stopped, until the next reading starts.
+    private(set) var reading: VoiceReading?
 
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
-    /// The next delegate callback ends a stop that handed the session to the
-    /// recorder: it must not switch the session off under the new recording.
-    @ObservationIgnored private var handingOff = false
-    /// Spoken utterances by object identity, so a late callback for an
-    /// utterance that was replaced cannot clear the newer one's state.
-    @ObservationIgnored private var current: AVSpeechUtterance?
+    /// The last stop handed the session to the recorder: a session switched on meanwhile
+    /// for a reading that was stopped is left on for it.
+    @ObservationIgnored private var lastStopHandedOff = false
+    /// The pieces handed to the synthesizer and not finished yet, in order, with where
+    /// each starts in `reading.text`. By object identity, so a late callback for a
+    /// piece that was replaced cannot clear the newer one's state. Callbacks for any other
+    /// piece (stopped, replaced) are ignored: whoever stopped it decided the session.
+    @ObservationIgnored private var queued: [(utterance: AVSpeechUtterance, start: Int)] = []
     /// Bumped by every stop: a speak still waiting for the session (`settle`) when the
     /// person stopped it, or a take took the session, says nothing.
     @ObservationIgnored private var generation = 0
+    /// A silent run's pieces still to "say", and the generation whose runner is going.
+    @ObservationIgnored private var silentQueue: [(text: String, start: Int)] = []
+    @ObservationIgnored private var silentRunner: Int?
+    /// Pieces waiting for the session to switch on (`activation`), in order.
+    @ObservationIgnored private var waiting: [(AVSpeechUtterance, Int)] = []
+    /// The session switching on; pieces that come meanwhile wait for the same one.
+    @ObservationIgnored private var activation: Task<Bool, Never>?
+    /// The reading the person stopped: pieces still on their way for it are not said.
+    @ObservationIgnored private var stoppedID: String?
+    /// The session's switch-off once the voice ran dry, a moment later, so a reading
+    /// that goes on with its next sentence keeps it (music is not let up and ducked
+    /// again between sentences).
+    @ObservationIgnored private var switchOff: Task<Void, Never>?
+    static let switchOffDelay: Duration = .seconds(3)
 
     override init() {
         super.init()
@@ -43,74 +92,175 @@ final class SpeechOutput: NSObject {
 
     /// Speak `text` in `language`, replacing anything already being said.
     func speak(_ text: String, language: String, id: String) async {
+        await say(text, language: language, id: id, replacing: true)
+    }
+
+    /// Say `text` after what this reading (`id`) still has to say. A different id
+    /// replaces it, as `speak` does; a reading the person stopped says nothing more.
+    func enqueue(_ text: String, language: String, id: String) async {
+        guard id != stoppedID else { return }
+        await say(text, language: language, id: id, replacing: reading?.id != id)
+    }
+
+    private func say(_ text: String, language: String, id: String, replacing: Bool) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        generation += 1
+        switchOff?.cancel()
+        switchOff = nil
+        if replacing {
+            generation += 1
+            stoppedID = nil
+            handOffQueued()
+            silentQueue = []
+            waiting = []
+            reading = VoiceReading(id: id, text: "", spoken: NSRange(location: 0, length: 0))
+        }
         let mine = generation
-        if synthesizer.isSpeaking {
-            handingOff = true
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        let start = append(trimmed)
         if AudioSilence.isOn {
-            speakSilently(trimmed, id: id, generation: mine)
-            return
-        }
-        await AudioSessionHandoff.settle()
-        guard mine == generation else { return }
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            AppLog.warn("voice-mode", "speaker could not take the audio session", [
-                "error": String(describing: error),
-            ])
+            speakSilently(trimmed, start: start, id: id, generation: mine)
             return
         }
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = Self.voice(for: language)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        utterance.postUtteranceDelay = 0.1
-        handingOff = false
-        current = utterance
-        speakingID = id
-        synthesizer.speak(utterance)
-        AppLog.info("voice-mode", "speaking", [
+        utterance.postUtteranceDelay = 0.05
+        AppLog.info("voice-mode", replacing ? "speaking" : "speaking on", [
             "id": id, "language": language, "voice": utterance.voice?.identifier ?? "default",
             "chars": String(trimmed.count),
         ])
+        waiting.append((utterance, start))
+        // The session switching on for an earlier piece: it says this one too.
+        if let activation {
+            _ = await activation.value
+            return
+        }
+        // The session is on while pieces are queued; a reading that ran dry between
+        // pieces (or a new one) switches it on again, once.
+        while queued.isEmpty, !waiting.isEmpty {
+            let gen = generation
+            let task = Task { @MainActor in
+                await AudioSessionHandoff.settle()
+                return gen == self.generation && Self.activatePlayback()
+            }
+            activation = task
+            let on = await task.value
+            activation = nil
+            // A newer reading came while the session switched on: switch it on for that one.
+            // Stopped instead, with no one to hand the session to: switch it off again.
+            if gen != generation {
+                if waiting.isEmpty, !lastStopHandedOff { AudioSessionHandoff.deactivateOffMain() }
+                continue
+            }
+            if !on { waiting = []; return }
+            break
+        }
+        guard !waiting.isEmpty, let current = reading?.id else { return }
+        speakingID = current
+        for piece in waiting {
+            queued.append((piece.0, piece.1))
+            synthesizer.speak(piece.0)
+        }
+        waiting = []
+    }
+
+    /// Stop what the synthesizer has, leaving the session to whoever takes it next.
+    private func handOffQueued() {
+        guard synthesizer.isSpeaking || !queued.isEmpty else { return }
+        queued = []
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    private static func activatePlayback() -> Bool {
+        guard !AudioSilence.isOn else { return false }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+            return true
+        } catch {
+            AppLog.warn("voice-mode", "speaker could not take the audio session", [
+                "error": String(describing: error),
+            ])
+            return false
+        }
+    }
+
+    /// Add `text` to the reading's words, on a line of its own; answers where it starts
+    /// (UTF-16).
+    private func append(_ text: String) -> Int {
+        var current = reading ?? VoiceReading(id: "", text: "", spoken: NSRange(location: 0, length: 0))
+        let joiner = current.text.isEmpty ? "" : "\n"
+        let start = (current.text as NSString).length + (joiner as NSString).length
+        current.text += joiner + text
+        reading = current
+        return start
     }
 
     /// Where a test or an agent runs the app (`AudioSilence`): no session and no
-    /// synthesizer, only the time the words would take, so voice mode reads, finishes
-    /// and listens again as it does aloud. A stop or a newer speak ends it early.
-    private func speakSilently(_ text: String, id: String, generation mine: Int) {
-        handingOff = false
-        current = nil
+    /// synthesizer, only the time the words would take, piece by piece, so voice mode
+    /// reads, finishes and listens again as it does aloud. A stop or a newer reading
+    /// ends it early. One runner per reading (`silentRunner`).
+    private func speakSilently(_ text: String, start: Int, id: String, generation mine: Int) {
         speakingID = id
+        silentQueue.append((text, start))
         AppLog.info("voice-mode", "speaking silently", ["id": id, "chars": String(text.count)])
-        let seconds = AudioSilence.speechSeconds(text)
+        guard silentRunner != mine else { return }
+        silentRunner = mine
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(NoticeTiming.seconds(seconds)))
-            guard let self, self.generation == mine, self.speakingID == id else { return }
+            var first = true
+            while let self, self.generation == mine, !self.silentQueue.isEmpty {
+                let piece = self.silentQueue.removeFirst()
+                self.reading?.spoken = NSRange(location: piece.start, length: (piece.text as NSString).length)
+                let seconds = AudioSilence.speechSeconds(piece.text)
+                // A UI test's floor once per reading, so it can see "Reading"; not per piece.
+                try? await Task.sleep(for: .seconds(first ? NoticeTiming.seconds(seconds) : seconds))
+                first = false
+            }
+            guard let self, self.silentRunner == mine else { return }
+            self.silentRunner = nil
+            guard self.generation == mine, self.speakingID == id else { return }
+            if let text = self.reading?.text {
+                self.reading?.spoken = NSRange(location: (text as NSString).length, length: 0)
+            }
             self.speakingID = nil
         }
     }
 
     /// Stop now. `handoff`: the recorder is about to take the session, so leave
-    /// switching it off to the recorder.
+    /// switching it off to the recorder. `reading` stays, with where the voice was,
+    /// and nothing more is said for it (`enqueue`).
     func stop(handoff: Bool = false) {
         generation += 1
-        guard synthesizer.isSpeaking || speakingID != nil else { return }
-        handingOff = handoff
-        current = nil
+        silentQueue = []
+        silentRunner = nil
+        waiting = []
+        lastStopHandedOff = handoff
+        // The voice had run dry and the session was still on for its next sentence.
+        let sessionOn = switchOff != nil || synthesizer.isSpeaking || !queued.isEmpty
+        switchOff?.cancel()
+        switchOff = nil
+        stoppedID = reading?.id
         speakingID = nil
-        synthesizer.stopSpeaking(at: .immediate)
+        handOffQueued()
+        // Nobody takes the session next: switch it off now (the stopped pieces' callbacks
+        // are ignored). A recorder about to take it switches it itself.
+        if sessionOn, !handoff, !AudioSilence.isOn { AudioSessionHandoff.deactivateOffMain() }
     }
 
     /// The best installed voice for the language: Premium, then Enhanced, then the
-    /// system's default for it. Novelty and Personal Voice entries are skipped.
+    /// system's default for it. Novelty and Personal Voice entries are skipped. Looked up
+    /// once per language: the list of voices is long, and an answer is read piece by piece.
     static func voice(for language: String) -> AVSpeechSynthesisVoice? {
+        if let known = voices[language] { return known }
+        let found = findVoice(for: language)
+        voices[language] = found
+        return found
+    }
+
+    private static var voices: [String: AVSpeechSynthesisVoice?] = [:]
+
+    private static func findVoice(for language: String) -> AVSpeechSynthesisVoice? {
         let base = String(language.prefix(2))
         let usable = AVSpeechSynthesisVoice.speechVoices().filter {
             !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
@@ -124,19 +274,28 @@ final class SpeechOutput: NSObject {
         return AVSpeechSynthesisVoice(language: language) ?? pool.first
     }
 
+    private func willSpeak(_ range: NSRange, of utterance: AVSpeechUtterance) {
+        guard let piece = queued.first(where: { $0.utterance === utterance }) else { return }
+        reading?.spoken = NSRange(location: piece.start + range.location, length: range.length)
+    }
+
     private func finished(_ utterance: AVSpeechUtterance) {
-        // A callback for an utterance that is no longer current (it was replaced
-        // or stopped) only matters for the session switch-off.
-        if utterance === current {
-            current = nil
-            speakingID = nil
+        // A piece that is no longer queued was stopped or replaced: whoever did it
+        // decided the session.
+        guard let index = queued.firstIndex(where: { $0.utterance === utterance }) else { return }
+        let piece = queued.remove(at: index)
+        reading?.spoken = NSRange(location: piece.start, length: (utterance.speechString as NSString).length)
+        guard queued.isEmpty else { return }
+        speakingID = nil
+        guard waiting.isEmpty, activation == nil else { return }
+        switchOff?.cancel()
+        switchOff = Task { [weak self] in
+            try? await Task.sleep(for: Self.switchOffDelay)
+            guard let self, !Task.isCancelled, !self.synthesizer.isSpeaking, self.queued.isEmpty,
+                  self.waiting.isEmpty, self.activation == nil else { return }
+            self.switchOff = nil
+            AudioSessionHandoff.deactivateOffMain()
         }
-        if handingOff {
-            handingOff = false
-            return
-        }
-        guard !synthesizer.isSpeaking else { return }
-        AudioSessionHandoff.deactivateOffMain()
     }
 }
 
@@ -147,5 +306,53 @@ extension SpeechOutput: AVSpeechSynthesizerDelegate {
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in self.finished(utterance) }
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange,
+        utterance: AVSpeechUtterance
+    ) {
+        Task { @MainActor in self.willSpeak(characterRange, of: utterance) }
+    }
+}
+
+extension VoiceReading {
+    /// What the voice box shows while an answer is read: the sentence being said
+    /// (from its start, at most `back` characters before the word), the word being
+    /// said, and what comes after it (at most `ahead` characters).
+    struct Window: Equatable {
+        let said: String
+        let saying: String
+        let toSay: String
+    }
+
+    func window(back: Int = 90, ahead: Int = 160) -> Window {
+        let ns = text as NSString
+        guard ns.length > 0 else { return Window(said: "", saying: "", toSay: "") }
+        // Whole characters only: every edge is snapped once to a character's bounds, so
+        // an emoji or a surrogate pair is never split.
+        func startOf(_ i: Int) -> Int { i >= ns.length ? ns.length : ns.rangeOfComposedCharacterSequence(at: i).location }
+        func endOf(_ i: Int) -> Int { i <= 0 ? 0 : NSMaxRange(ns.rangeOfComposedCharacterSequence(at: min(i, ns.length) - 1)) }
+        let location = startOf(min(spoken.location, ns.length))
+        let end = max(location, endOf(min(ns.length, spoken.location + spoken.length)))
+        // Back to where the current sentence starts, within `back`, a character at a time.
+        let ends = CharacterSet(charactersIn: ".!?;\u{3002}\u{FF01}\u{FF1F}\u{FF1B}\n")
+        let floor = max(0, location - back)
+        var start = location
+        while start > floor {
+            let previous = ns.rangeOfComposedCharacterSequence(at: start - 1)
+            if ns.substring(with: previous).unicodeScalars.contains(where: ends.contains) { break }
+            start = previous.location
+        }
+        while start < location, ns.substring(with: ns.rangeOfComposedCharacterSequence(at: start))
+            .unicodeScalars.allSatisfy(CharacterSet.whitespaces.contains) {
+            start = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: start))
+        }
+        start = startOf(start)
+        let aheadEnd = max(end, endOf(min(ns.length, end + ahead)))
+        func piece(_ from: Int, _ to: Int) -> String {
+            to > from ? ns.substring(with: NSRange(location: from, length: to - from)) : ""
+        }
+        return Window(said: piece(start, location), saying: piece(location, end), toSay: piece(end, aheadEnd))
     }
 }

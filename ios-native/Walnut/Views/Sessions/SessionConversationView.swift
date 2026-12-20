@@ -330,7 +330,9 @@ struct SessionConversationView: View {
         .onChange(of: voiceTurnKey) { _, key in
             guard key != nil else { return }
             voiceMode?.observe(rows: store.messages, streaming: store.streaming,
-                               turnRowsPending: store.turnRowsPending)
+                               turnRowsPending: store.turnRowsPending,
+                               liveText: store.liveText, liveTextTruncated: store.liveTextTruncated,
+                               turnEnds: store.turnEnds)
         }
         .onChange(of: lifecycle.pendingPermissions.map(\.requestId)) { _, ids in
             guard let voiceMode, !ids.isEmpty else { return }
@@ -778,6 +780,11 @@ struct SessionConversationView: View {
         /// The turn-end read landing is a turn end too: a turn with nothing to read
         /// may change no row, and voice mode still has to hear it.
         let turnRowsPending: Bool
+        /// The answer being written grows: voice mode reads each finished sentence.
+        /// Its length in bytes, which a native string knows without counting.
+        let liveBytes: Int
+        /// Turn ends counted: a turn's end, told from the page pausing.
+        let turnEnds: Int
     }
 
     private var voiceTurnKey: VoiceTurnKey? {
@@ -786,7 +793,8 @@ struct SessionConversationView: View {
         return VoiceTurnKey(
             rows: store.historyMessages.count, lastID: last?.id,
             lastLength: last?.text.utf8.count ?? 0, streaming: store.streaming,
-            turnRowsPending: store.turnRowsPending
+            turnRowsPending: store.turnRowsPending, liveBytes: store.liveText.utf8.count,
+            turnEnds: store.turnEnds
         )
     }
 

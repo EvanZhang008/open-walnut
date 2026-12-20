@@ -282,6 +282,40 @@ final class VoiceRecorder: NSObject {
         }
     }
 
+    /// A take on the duplex engine (`VoiceDuplex`: voice mode with the microphone open over
+    /// the voice), written from `preRoll` seconds before now so a person who talked over the
+    /// voice keeps their first word. The duplex engine owns the audio session: this take
+    /// switches nothing on or off.
+    func start(on duplex: VoiceDuplex, preRoll: TimeInterval) async -> Bool {
+        guard canStart else { return false }
+        starting = true
+        defer { starting = false }
+        ensureRegistered()
+        ensureObservers()
+        errorMessage = nil
+        guard await Self.requestPermission() else {
+            errorMessage = Self.microphoneDeniedMessage
+            return false
+        }
+        if AudioSilence.isOn { return beginSilentTake() }
+        let id = UUID().uuidString
+        let url = store.newRecordingURL(id: id)
+        do {
+            try store.preserveOrThrow(id: id, reason: "recording", surface: originStamp)
+        } catch {
+            errorMessage = Self.diagnosticMessage(prefix: "Recording failed", error)
+            AppLog.error("voice", "record start failed", Self.diagnosticMeta(error, stage: "duplex-take"))
+            return false
+        }
+        guard let capture = duplex.beginTake(url: url, preRoll: preRoll) else {
+            store.preserve(id: id, reason: "start-failed")
+            errorMessage = "Could not start recording"
+            return false
+        }
+        beganTake(capture: capture, url: url, id: id)
+        return true
+    }
+
     /// A take is recording: the one place a real take and a silent one both enter.
     private func beganTake(capture: any AudioCapture, url: URL, id: String) {
         self.capture = capture
@@ -1065,6 +1099,8 @@ final class VoiceRecorder: NSObject {
         tickTask = nil
         live.stop()
         let duration = capture?.currentTime ?? elapsed
+        // The duplex engine keeps the session for the voice and the next take.
+        let ownsSession = !(capture is DuplexCapture)
         capture?.stop()
         capture = nil
         elapsed = duration
@@ -1077,7 +1113,7 @@ final class VoiceRecorder: NSObject {
                 AppLog.error("voice", "recording stop metadata failed", ["id": id, "error": error.localizedDescription])
             }
         }
-        deactivateSessionOffMain()
+        if ownsSession { deactivateSessionOffMain() }
     }
 
     /// Same origin the finished take goes to first (`archiveVoice`), so the

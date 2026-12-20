@@ -46,16 +46,35 @@ enum SpokenText {
 
     /// The text before the first line that holds only `---`, when there is any.
     static func spokenPart(_ raw: String) -> (String, Bool) {
+        let split = splitAtRule(raw)
+        return (split.head, split.rule && split.rest)
+    }
+
+    /// `raw` up to its first `---` line outside a code block (`isRule`): the head, whether
+    /// a rule ended it, and whether anything follows the rule. A reply that OPENS with a
+    /// rule (front matter, a divider) has no head to read: the whole text is its head.
+    static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
         let lines = raw.components(separatedBy: "\n")
-        guard let rule = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else {
-            return (raw, false)
+        var fence: Character?
+        var rule: Int?
+        for (i, line) in lines.enumerated() {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if let mark = t.first, mark == "`" || mark == "~", t.hasPrefix(String(repeating: mark, count: 3)) {
+                // A block opened and closed on one line ("```npm i```") is no fence.
+                if t.dropFirst(3).contains(String(repeating: mark, count: 3)) { continue }
+                if fence == nil { fence = mark } else if fence == mark { fence = nil }
+                continue
+            }
+            if fence == nil, isRule(line) {
+                rule = i
+                break
+            }
         }
+        guard let rule else { return (raw, false, false) }
         let head = lines[..<rule].joined(separator: "\n")
-        // A reply that OPENS with a rule (front matter, a divider) has no head to
-        // read: fall back to the whole text rather than to silence.
-        guard !head.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (raw, false) }
+        guard !head.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (raw, false, false) }
         let tail = lines[(rule + 1)...].joined(separator: "\n")
-        return (head, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     // MARK: - Markdown and HTML to sentences
@@ -63,6 +82,11 @@ enum SpokenText {
     /// Plain sentences, one per source line, each ending in punctuation so the
     /// voice pauses between list items instead of running them together.
     static func plain(_ text: String) -> String {
+        plainLines(text).joined(separator: " ")
+    }
+
+    /// `plain`, one entry per spoken line (a list read item by item, `VoiceReadQueue`).
+    static func plainLines(_ text: String) -> [String] {
         var s = text
         // Blocks that have no spoken form at all.
         s = replace(s, #"```[\s\S]*?(```|$)"#, "\n")
@@ -103,7 +127,12 @@ enum SpokenText {
             if line.isEmpty { continue }
             out.append(endSentence(line))
         }
-        return out.joined(separator: " ")
+        return out
+    }
+
+    /// A line that holds only `---`: the end of the spoken part (`spokenPart`).
+    static func isRule(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces) == "---"
     }
 
     /// `/Users/me/repo/src/Foo.swift` and `src/Foo.swift` are read as `Foo.swift`.
@@ -165,7 +194,7 @@ enum SpokenText {
 
     /// Said after a cut. English in every language, like the rest of the app's
     /// words; a Chinese voice reads it fine.
-    private static let restOnScreen = "The rest is on screen."
+    static let restOnScreen = "The rest is on screen."
 
     // MARK: - Length
 

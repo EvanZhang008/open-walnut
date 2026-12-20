@@ -167,8 +167,15 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'voice_conversation',
     name: 'Voice conversation',
-    description: 'A Talk button in a session\'s chat box: speak, and a pause sends what you said; the answer comes back as a short spoken reply read aloud (the full answer stays on screen), and talking again stops it. Uses ElevenLabs when a key is set in Settings, else this device\'s own voice. On the phone, voice mode listens on its own once it is on: a pause sends what you said, the words show in the box as they are heard, and it listens again after the answer.',
+    description: 'A Talk button in a session\'s chat box: speak, and a pause sends what you said; the answer comes back as a short spoken reply read aloud (the full answer stays on screen), and talking again stops it. Uses ElevenLabs when a key is set in Settings, else this device\'s own voice. On the phone, voice mode listens on its own once it is on: a pause sends what you said, the words show in the box as they are heard, the answer is read from its first sentence while it is still written (the words being read show above the mic), a tap or Stop cuts it short and the session hears where, and it listens again after the answer.',
     summary: 'Adds a Talk button to the chat box: speak, pause to send, and hear a short spoken answer.',
+    default: false,
+  },
+  {
+    id: 'voice_talk_over',
+    name: 'Talk over the voice',
+    description: 'On the phone, hands-free voice mode keeps the microphone open while it reads an answer, with the phone\'s own voice taken out of what it hears: start talking and the voice stops, and the session hears where you cut in. Needs Voice conversation on. Off: tap the mic or Stop to cut in.',
+    summary: 'On the phone, talking over the voice stops it and records you.',
     default: false,
   },
   {

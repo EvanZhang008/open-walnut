@@ -12,6 +12,10 @@ import SwiftUI
 /// the words heard so far show in the box as they are heard, and a pause sends
 /// them. The big key then sends at once, or pauses listening before anything
 /// was said; paused, it listens again.
+///
+/// While an answer is read, the box shows it: the sentence being said, the word
+/// being said in the accent colour, and what comes next fainter, so the person
+/// sees where the voice is (and where they cut in, if they talk over it).
 struct VoiceModeBar: View {
     /// The chat's greys in a chat (`WalnutPalette`); a listening mic stays red.
     @Environment(\.walnutPalette) private var palette
@@ -39,6 +43,7 @@ struct VoiceModeBar: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("voiceMode.status")
             if showsWordsBox { wordsBox }
+            if let reading = shownReading { readingBox(reading) }
             if let notice = voice.notice {
                 Text(notice)
                     .font(.footnote)
@@ -134,6 +139,36 @@ struct VoiceModeBar: View {
             .padding(.horizontal, 12)
             .animation(.easeOut(duration: 0.15), value: words)
             .accessibilityIdentifier("voiceMode.liveWords")
+    }
+
+    /// The answer being read, while it is read (never Walnut's own line about a card).
+    private var shownReading: VoiceReading? {
+        guard voice.handsFree, voice.phase == .speaking, let reading = voice.speaker.reading,
+              !reading.id.hasPrefix("needs-answer-"), !reading.text.isEmpty else { return nil }
+        return reading
+    }
+
+    private func readingBox(_ reading: VoiceReading) -> some View {
+        // Chinese takes about twice the width a letter does: half as many characters.
+        let wide = reading.text.unicodeScalars.contains { (0x3040...0x9FFF).contains($0.value) }
+        let window = reading.window(back: wide ? 30 : 60, ahead: wide ? 45 : 90)
+        let said = Text(window.said).foregroundStyle(.primary)
+        let saying = Text(window.saying).foregroundStyle(palette.accent).fontWeight(.semibold)
+        let toSay = Text(window.toSay).foregroundStyle(.secondary)
+        return Text("\(said)\(saying)\(toSay)")
+            .font(.body)
+            // Three lines always, so the bar does not jump from sentence to sentence.
+            .lineLimit(3, reservesSpace: true)
+            .frame(maxWidth: .infinity, minHeight: MessageBox.lineHeight, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(MessageBox.shape.fill(Color(.tertiarySystemFill)))
+            .padding(.horizontal, 12)
+            // One steady label: the words change with every word said, and VoiceOver
+            // would read them over the voice.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Reading the answer")
+            .accessibilityIdentifier("voiceMode.reading")
     }
 
     static func clock(_ seconds: TimeInterval) -> String {

@@ -1,0 +1,138 @@
+import AVFoundation
+import XCTest
+@testable import Walnut
+
+/// The open-mic voice mode's pure parts (`voice_talk_over`): when a sound over the voice is
+/// the person (`BargeIn`), and where the voice is in what it reads (`PlayLedger`,
+/// `DuplexSpeaker.word`). The audio engine itself never runs in tests (`AudioSilence`).
+final class VoiceDuplexTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_000)
+
+    private func feed(_ b: inout BargeIn, _ level: Float, at seconds: Double, playing: Bool = true) -> Bool {
+        b.feed(level: level, playing: playing, at: t0.addingTimeInterval(seconds))
+    }
+
+    func testTheVoicesOwnEchoNeverCutsIn() {
+        var b = BargeIn()
+        var fired = false
+        for i in 0..<100 { fired = fired || feed(&b, -55 + Float(i % 3), at: Double(i) * 0.05) }
+        XCTAssertFalse(fired)
+        XCTAssertNotNil(b.usualDB)
+    }
+
+    func testTheirVoiceHeldAMomentCutsInOnce() {
+        var b = BargeIn()
+        for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+        XCTAssertFalse(feed(&b, -25, at: 1.0))
+        XCTAssertFalse(feed(&b, -25, at: 1.1))
+        XCTAssertTrue(feed(&b, -25, at: 1.3), "a quarter second of talking is the person")
+        XCTAssertFalse(feed(&b, -25, at: 1.35), "once per stretch")
+    }
+
+    func testAClatterThatEndsAtOnceDoesNotCutIn() {
+        var b = BargeIn()
+        for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+        XCTAssertFalse(feed(&b, -15, at: 1.0))
+        XCTAssertFalse(feed(&b, -56, at: 1.05))
+        XCTAssertFalse(feed(&b, -15, at: 1.3), "the hold starts again after a quiet reading")
+    }
+
+    func testTheUsualLevelDoesNotClimbWithTheirVoice() {
+        var b = BargeIn()
+        for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+        let usual = b.usualDB
+        _ = feed(&b, -20, at: 1.0)
+        XCTAssertEqual(b.usualDB, usual)
+    }
+
+    func testNothingCutsInWhileNothingPlays() {
+        var b = BargeIn()
+        for i in 0..<20 { XCTAssertFalse(feed(&b, -10, at: Double(i) * 0.05, playing: false)) }
+        XCTAssertNil(b.usualDB)
+    }
+
+    func testThePlayedShareOfAPieceMapsOntoItsWords() {
+        let ledger = PlayLedger()
+        ledger.reset(generation: 1)
+        ledger.beginPiece(start: 0, length: 10, generation: 1)
+        ledger.scheduled(1_000, generation: 1)
+        ledger.endPiece(generation: 1)
+        ledger.beginPiece(start: 11, length: 10, generation: 1)
+        ledger.scheduled(1_000, generation: 1)
+        ledger.playedBuffer(500, generation: 1)
+        XCTAssertEqual(ledger.position(generation: 1)?.char, 5)
+        ledger.playedBuffer(750, generation: 1)
+        let second = ledger.position(generation: 1)
+        XCTAssertEqual(second?.piece, NSRange(location: 11, length: 10))
+        XCTAssertEqual(second?.char, 13)
+        XCTAssertFalse(ledger.finished(generation: 1), "the second piece is still being written")
+        ledger.endPiece(generation: 1)
+        ledger.playedBuffer(750, generation: 1)
+        XCTAssertTrue(ledger.finished(generation: 1))
+        XCTAssertNil(ledger.position(generation: 2), "an old generation says nothing")
+    }
+
+    func testTheWordAroundAnOffsetStaysInItsPiece() {
+        let text = "Hello there.\nGeneral words"
+        let piece = NSRange(location: 13, length: 13)
+        XCTAssertEqual(DuplexSpeaker.word(in: text, at: 15, within: piece), NSRange(location: 13, length: 7))
+        XCTAssertEqual(DuplexSpeaker.word(in: text, at: 2, within: piece).location, 13, "clamped into the piece")
+    }
+
+    func testALoudRoomFromTheFirstMomentIsLearnedNotTakenForThePerson() {
+        var b = BargeIn()
+        var fired = false
+        for i in 0..<40 { fired = fired || feed(&b, -35, at: Double(i) * 0.05) }
+        XCTAssertFalse(fired, "a cafe's noise cut the voice in")
+        XCTAssertFalse(feed(&b, -12, at: 2.0))
+        XCTAssertTrue(feed(&b, -12, at: 2.3), "the person, well above the room, still cuts in")
+    }
+
+    func testOldGenerationsDoNotMoveTheLedger() {
+        let ledger = PlayLedger()
+        ledger.reset(generation: 2)
+        ledger.beginPiece(start: 0, length: 10, generation: 2)
+        ledger.scheduleIfCurrent(1_000, generation: 1) { XCTFail("an old reading's sound was scheduled") }
+        var scheduled = false
+        ledger.scheduleIfCurrent(1_000, generation: 2) { scheduled = true }
+        XCTAssertTrue(scheduled)
+        ledger.playedBuffer(1_000, generation: 1)
+        XCTAssertEqual(ledger.position(generation: 2)?.char, 0, "an old reading's sound counted")
+    }
+
+    // MARK: - Where the voice is, on screen and in what is reported
+
+    func testTheWindowNeverSplitsAnEmojiOrAChineseCharacter() {
+        let text = "Done \u{1F44D}\u{1F3FD} now.\n\u{6211}\u{770B}\u{8FC7}\u{4E86}"
+        let ns = text as NSString
+        for location in 0...ns.length {
+            for length in 0...2 {
+                let r = VoiceReading(id: "r", text: text, spoken: NSRange(location: location, length: min(length, ns.length - location)))
+                let w = r.window(back: 3, ahead: 3)
+                for part in [w.said, w.saying, w.toSay] {
+                    XCTAssertFalse(part.unicodeScalars.contains { (0xD800...0xDFFF).contains($0.value) || $0.value == 0xFFFD },
+                                   "a broken character at \(location)/\(length)")
+                }
+            }
+        }
+    }
+
+    func testTheWindowStartsAtTheSentenceBeingSaid() {
+        let text = "First one. Second sentence here."
+        let at = (text as NSString).range(of: "sentence")
+        let w = VoiceReading(id: "r", text: text, spoken: at).window()
+        XCTAssertEqual(w.said, "Second ")
+        XCTAssertEqual(w.saying, "sentence")
+        XCTAssertEqual(w.toSay, " here.")
+    }
+
+    func testHeardLeavesOutTheRestOnScreenAndHalfCharacters() {
+        let text = "Short answer.\n" + SpokenText.restOnScreen
+        let done = VoiceReading(id: "r", text: text, spoken: NSRange(location: (text as NSString).length, length: 0))
+        XCTAssertEqual(done.heard, "Short answer.")
+        let emoji = "Yes \u{1F44D}\u{1F3FD} ok"
+        let mid = VoiceReading(id: "r", text: emoji, spoken: NSRange(location: 5, length: 0))
+        XCTAssertFalse(mid.heard.unicodeScalars.contains { $0.value == 0xFFFD })
+        XCTAssertEqual(mid.heard, "Yes \u{1F44D}\u{1F3FD}", "the whole emoji, its skin tone too")
+    }
+}

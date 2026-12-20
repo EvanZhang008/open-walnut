@@ -7,8 +7,19 @@ import UIKit
 @MainActor
 protocol VoiceSpeaker: AnyObject {
     var isSpeaking: Bool { get }
+    /// Where the voice is in what it reads (`SpeechOutput.reading`).
+    var reading: VoiceReading? { get }
     func speak(_ text: String, language: String, id: String) async
+    /// Say `text` after what reading `id` still has to say (an answer read as it is written).
+    func enqueue(_ text: String, language: String, id: String) async
     func stop(handoff: Bool)
+}
+
+extension VoiceSpeaker {
+    var reading: VoiceReading? { nil }
+    func enqueue(_ text: String, language: String, id: String) async {
+        await speak(text, language: language, id: id)
+    }
 }
 
 extension SpeechOutput: VoiceSpeaker {}
@@ -20,6 +31,13 @@ extension SpeechOutput: VoiceSpeaker {}
 /// uses) and SENT at once with `voice: true`, which asks the session for a short
 /// spoken answer first (voice-reply.ts on the server). When a turn ends, the
 /// newest answer is read aloud on the phone (`SpokenText` + `SpeechOutput`).
+///
+/// Reading starts at the answer's first sentence, while the session still writes it
+/// (VoiceModeController+Streaming.swift, `VoiceReadQueue`): each finished sentence is
+/// queued on the speaker, and the rest is read when the turn ends. When the person
+/// cuts a reading short (a tap of the mic, Stop, closing voice mode), the words they
+/// heard go to the server (`POST /sessions/:id/voice/cut`), which tells the session
+/// with their next message where they stopped listening.
 ///
 /// "A turn ends" covers turns nobody on the phone started: a Walnut agent that
 /// handed work to another task is woken when that task finishes, and its answer
@@ -56,7 +74,12 @@ final class VoiceModeController {
     }
 
     let recorder: VoiceRecorder
-    let speaker: any VoiceSpeaker
+    /// The duplex engine's speaker while the microphone stays open over the voice, else
+    /// `SpeechOutput` (a duplex engine that would not start falls back to it).
+    private(set) var speaker: any VoiceSpeaker
+    /// The microphone open while the answer is read, so the person can talk over it
+    /// (`VoiceDuplex`, the `voice_talk_over` experiment); nil when off or unavailable.
+    @ObservationIgnored var duplex: VoiceDuplex?
     /// Listens on its own, sends on a pause, listens again after the answer.
     let handsFree: Bool
     /// The words of the take being recorded, shown in the box (hands-free only).
@@ -64,6 +87,8 @@ final class VoiceModeController {
     /// Delivers one spoken message to the session (`voice: true`). Answers false
     /// when the send did not go through.
     private let send: (String) async -> Bool
+    /// Tells the server the words heard of a reading the person cut short (best effort).
+    let reportCut: (String) async -> Void
     /// Whether the owner shows these words as a failed message of its own (a
     /// session page's failed bubble, with Retry). Words that could not be sent
     /// and are not shown there are kept here (`unsentText`).
@@ -107,8 +132,27 @@ final class VoiceModeController {
     /// tests shorten them.
     @ObservationIgnored var pauseToSendSeconds: TimeInterval = 1.2
     @ObservationIgnored var quietPauseSeconds: TimeInterval = 60
+    /// Seconds of sound before the take's start that it holds (a talk-over's pre-roll).
+    @ObservationIgnored var takePreRoll: TimeInterval = 0
     /// Test seam: opens a take in place of the microphone.
     @ObservationIgnored var micOpener: (() async -> Bool)?
+
+    // Reading as the answer is written (VoiceModeController+Streaming.swift).
+    /// The newest turn read as it was written; kept after it ends, so its rows are
+    /// known as read when they land.
+    @ObservationIgnored var streamTurn: StreamTurn?
+    @ObservationIgnored var latestLiveText = ""
+    @ObservationIgnored var latestLiveTruncated = false
+    /// The page's count of turn ends (`SessionConversationStore.turnEnds`).
+    @ObservationIgnored var latestTurnEnds: Int?
+    /// Voice mode was turned on while a turn ran: what that turn had shown is not read.
+    @ObservationIgnored var midTurnAtStart = false
+    /// The speaker calls of this turn, one after the other, so pieces keep their order.
+    @ObservationIgnored var enqueueChain: Task<Void, Never>?
+    /// The report of where the person cut in, still out: the next send waits for it.
+    @ObservationIgnored var pendingCut: Task<Void, Never>?
+    /// Readings whose cut was reported: a later tap reports nothing again.
+    @ObservationIgnored var reportedCuts: Set<String> = []
 
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
@@ -123,8 +167,8 @@ final class VoiceModeController {
     /// grace period it is read even if the canonical row never comes.
     @ObservationIgnored private var provisionalSince: (id: String, at: Date)?
     @ObservationIgnored private var provisionalTimer: Task<Void, Never>?
-    @ObservationIgnored private var latestRows: [ChatMessage] = []
-    @ObservationIgnored private var latestStreaming = false
+    @ObservationIgnored var latestRows: [ChatMessage] = []
+    @ObservationIgnored var latestStreaming = false
     /// A turn ran since the last voice send. A turn that then ends with no answer
     /// (only tool calls) must still end the wait, or the bar says "waiting" forever.
     @ObservationIgnored private var sawTurnSinceSend = false
@@ -154,13 +198,19 @@ final class VoiceModeController {
         liveWords: VoiceLiveWords? = nil,
         isAppActive: (() -> Bool)? = nil,
         notifications: NotificationCenter = .default,
+        streamingNow: Bool = false,
+        duplex: VoiceDuplex? = nil,
+        reportCut: @escaping (String) async -> Void = { _ in },
         send: @escaping (String) async -> Bool
     ) {
         self.recorder = recorder ?? VoiceRecorder()
-        self.speaker = speaker ?? SpeechOutput.shared
+        self.speaker = duplex?.speaker ?? speaker ?? SpeechOutput.shared
+        self.duplex = duplex
         self.handsFree = handsFree
         self.liveWords = liveWords ?? VoiceLiveWords()
         self.send = send
+        self.reportCut = reportCut
+        self.midTurnAtStart = streamingNow
         self.ownerShowsUnsent = ownerShowsUnsent
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
         self.notifications = notifications
@@ -210,6 +260,7 @@ final class VoiceModeController {
         case .recording:
             await finishTake()
         case .idle:
+            noteCut()
             speaker.stop(handoff: true)
             if !(await recorder.start()) {
                 notice = recorder.errorMessage
@@ -220,14 +271,16 @@ final class VoiceModeController {
     /// Drop the take in progress.
     func cancelTake() {
         if handsFree {
-            dropTake()
+            discardTake()
             listensOnItsOwn = false
             return
         }
         recorder.cancel()
     }
 
-    func finishTake() async {
+    /// `pausesIfEmpty`: the person tapped a take the detector heard nothing in; if the
+    /// engine finds no words either, the tap meant pause.
+    func finishTake(pausesIfEmpty: Bool = false) async {
         // Background time from Stop to the send's answer: the person may lock the
         // phone or switch apps right after tapping send. The recorder's own
         // assertion ends with the transcription, before the words go out.
@@ -243,7 +296,11 @@ final class VoiceModeController {
                     // Nothing in it after all (a cough, a door): listen on. The take is
                     // kept like any other; its notice would only stop the conversation.
                     if recorder.lastTakeHadNoWords { recorder.errorMessage = nil }
-                    resumeIfQuiet()
+                    if pausesIfEmpty {
+                        listensOnItsOwn = false
+                    } else {
+                        resumeIfQuiet()
+                    }
                     return
                 }
                 if handsFree { listensOnItsOwn = false }
@@ -251,7 +308,7 @@ final class VoiceModeController {
                 return
             }
             liveWords.clear()
-            await deliver(text)
+            await deliver(text, pausesIfEmpty: pausesIfEmpty)
         }
     }
 
@@ -260,12 +317,12 @@ final class VoiceModeController {
         await deliver(text)
     }
 
-    private func deliver(_ text: String) async {
+    private func deliver(_ text: String, pausesIfEmpty: Bool = false) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             if handsFree {
-                // The engine found no words in it: listen on.
-                resumeIfQuiet()
+                // The engine found no words in it: listen on (or stay paused, for a tap).
+                if pausesIfEmpty { listensOnItsOwn = false } else { resumeIfQuiet() }
                 return
             }
             notice = "No speech heard. Tap the mic and try again."
@@ -274,7 +331,10 @@ final class VoiceModeController {
         awaitingAnswer = true
         sawTurnSinceSend = false
         unsentText = nil
-        let sent = await withBackgroundTime("voice-send") { await send(trimmed) }
+        let sent = await withBackgroundTime("voice-send") {
+            await awaitPendingCut()
+            return await send(trimmed)
+        }
         if !sent {
             awaitingAnswer = false
             // Not sent: listening on would talk past words that are not there.
@@ -313,10 +373,22 @@ final class VoiceModeController {
     /// to read: its answer may land with that read. Ending the wait then opened the
     /// mic first, the take heard the person, and the answer that landed a moment
     /// later was taken as read and never spoken ("never over a take").
-    func observe(rows: [ChatMessage], streaming: Bool, turnRowsPending: Bool = false) {
+    ///
+    /// `turnEnds`: the page's count of turn ends, which tells a turn's end from the page
+    /// pausing in the background (nil: the end of `streaming` is the turn's end).
+    func observe(
+        rows: [ChatMessage], streaming: Bool, turnRowsPending: Bool = false,
+        liveText: String = "", liveTextTruncated: Bool = false, turnEnds: Int? = nil
+    ) {
         if streaming { sawTurnSinceSend = true }
+        let wasStreaming = latestStreaming
         latestRows = rows
         latestStreaming = streaming
+        latestLiveText = liveText
+        latestLiveTruncated = liveTextTruncated
+        latestTurnEnds = turnEnds
+        // While it is written, each finished sentence; when the turn ends, the rest.
+        observeStream(wasStreaming: wasStreaming)
         evaluate(now: Date())
         if awaitingAnswer, !streaming, !turnRowsPending, sawTurnSinceSend, provisionalSince == nil {
             awaitingAnswer = false
@@ -335,7 +407,7 @@ final class VoiceModeController {
         // the status line are on the page when the person is back.
         guard let first = fresh.first, isAppActive(), !speaker.isSpeaking, !startingTake else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
-        if handsFree, recorder.state == .recording, !detector.hasSpeech { dropTake() }
+        if handsFree, recorder.state == .recording, !detector.hasSpeech { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
         speakingSoon = true
         await speaker.speak(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
@@ -348,9 +420,16 @@ final class VoiceModeController {
 
     /// Stop the voice (the person tapped Stop).
     func stopSpeaking() {
+        let cutTheTurn = noteCut()
+        speakingSoon = false
         // Hands-free listens right after: the recorder takes the session, so the
         // speaker must not switch it off under the new take.
         speaker.stop(handoff: handsFree)
+        guard handsFree, recorder.state == .idle else { return }
+        // The person stopped the answer being written to say something: no more of it
+        // is awaited, so it listens now, as a tap of the mic would.
+        if cutTheTurn { awaitingAnswer = false }
+        listenNow()
     }
 
     /// Walnut is back in front of the person: an answer that became due while it
@@ -386,16 +465,46 @@ final class VoiceModeController {
             notifications.removeObserver(resignObserver)
             self.resignObserver = nil
         }
+        noteCut()
+        enqueueChain?.cancel()
         speaker.stop(handoff: false)
+        duplex?.stop()
         if recorder.state == .recording { recorder.preserveAndStop(reason: "view-dismissed") }
     }
 
     func evaluate(now: Date) {
+        // The rest of a turn that ended while Walnut was away or a take was opening.
+        readPendingStreamEnd()
         let decision = Self.nextToSpeak(
             rows: latestRows, streaming: latestStreaming, baseline: baseline,
             spokenIDs: spokenIDs, provisionalTexts: provisionalTexts,
             provisionalSince: provisionalSince, now: now, grace: Self.provisionalGrace
         )
+        // A turn counted as being written whose rows came in: it ended while the
+        // page was away. The rest is read from its rows.
+        switch decision {
+        case .speak, .replacesReadProvisional: finishStreamTurnFromRows()
+        case .nothing, .waitForCanonical: break
+        }
+        // The turn was read as it was written: its rows (provisional, then canonical)
+        // are taken as read when they land, never read again. Another turn's are read.
+        switch decision {
+        case .nothing: break
+        case .waitForCanonical(let id):
+            if let row = latestRows.first(where: { $0.id == id }), streamTurnClaims(row) {
+                provisionalSince = nil
+                spokenIDs.insert(id)
+                provisionalTexts.insert(Self.textKey(row.text))
+                return
+            }
+        case .replacesReadProvisional(let row), .speak(let row):
+            if streamTurnClaims(row) {
+                provisionalSince = nil
+                spokenIDs.insert(row.id)
+                lastAnswer = row
+                return
+            }
+        }
         switch decision {
         case .nothing:
             provisionalSince = nil
@@ -429,7 +538,7 @@ final class VoiceModeController {
             lastAnswer = row
             awaitingAnswer = false
             // A hands-free take nobody spoke into yet gives way to the answer.
-            if handsFree, recorder.state == .recording, !detector.hasSpeech { dropTake() }
+            if handsFree, recorder.state == .recording, !detector.hasSpeech { yieldTake(reason: "gave way to an answer") }
             // Never over a take: the person is talking. Replay reads it later.
             guard recorder.state == .idle else { return }
             speakingSoon = true
@@ -445,82 +554,14 @@ final class VoiceModeController {
             resumeIfQuiet()
             return
         }
-        if handsFree, recorder.state == .recording { dropTake() }
+        if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
         await speaker.speak(prepared.text, language: prepared.language, id: row.id)
         followSpeaking()
     }
 
-    // MARK: - The decision (pure, unit-tested)
-
-    enum Decision: Equatable {
-        case nothing
-        /// The newest answer is still the provisional row; wait for the
-        /// canonical one (same text, stable id) before reading.
-        case waitForCanonical(String)
-        /// The canonical row of a provisional row already read: not read again.
-        case replacesReadProvisional(ChatMessage)
-        case speak(ChatMessage)
-    }
-
-    nonisolated static func isProvisional(_ m: ChatMessage) -> Bool {
-        m.id.hasPrefix("provisional-")
-    }
-
-    /// A plain assistant text row: what a session SAYS (tool and reasoning rows
-    /// are not answers).
-    nonisolated static func isAnswer(_ m: ChatMessage) -> Bool {
-        m.role == "assistant" && m.kind == nil
-            && !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    nonisolated static func textKey(_ text: String) -> String {
-        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
-    }
-
-    nonisolated static func nextToSpeak(
-        rows: [ChatMessage], streaming: Bool, baseline: Set<String>,
-        spokenIDs: Set<String>, provisionalTexts: Set<String>,
-        provisionalSince: (id: String, at: Date)?, now: Date, grace: TimeInterval
-    ) -> Decision {
-        // Mid-turn text is a draft of the answer, not the answer.
-        guard !streaming else { return .nothing }
-        // Only the newest answer, and only if nothing the person said came after
-        // it: an answer older than their latest words is the previous turn's.
-        guard let index = rows.lastIndex(where: isAnswer) else { return .nothing }
-        if rows[(index + 1)...].contains(where: { $0.role == "user" && $0.kind == nil }) { return .nothing }
-        let row = rows[index]
-        if baseline.contains(row.id) || spokenIDs.contains(row.id) { return .nothing }
-        if isProvisional(row) {
-            if let since = provisionalSince, since.id == row.id, now.timeIntervalSince(since.at) >= grace {
-                return .speak(row)
-            }
-            return .waitForCanonical(row.id)
-        }
-        if provisionalTexts.contains(textKey(row.text)) { return .replacesReadProvisional(row) }
-        return .speak(row)
-    }
-}
-
-extension VoiceModeController {
-    /// The experiment that makes voice mode hands-free (src/core/experimental.ts),
-    /// the same switch as the web's voice conversation.
-    static let handsFreeExperiment = "voice_conversation"
-    static var handsFreeIsOn: Bool { ServerClientSettings.shared.isOn(handsFreeExperiment) }
-
-    /// Voice mode on a session page (`SessionConversationView`): the words go to
-    /// `store` as spoken sends, and a send that failed leaves its bubble there, with
-    /// Retry, as the one copy. The other arguments are the WalnutTests seams.
-    static func sessionPage(
-        _ store: SessionConversationStore, sessionID: String, awaitingAnswer: Bool,
-        speaker: (any VoiceSpeaker)? = nil, isAppActive: (() -> Bool)? = nil,
-        notifications: NotificationCenter = .default, handsFree: Bool? = nil
-    ) -> VoiceModeController {
-        VoiceModeController(
-            sessionID: sessionID, rows: store.messages, awaitingAnswer: awaitingAnswer,
-            ownerShowsUnsent: { store.showsFailedSend(of: $0) },
-            speaker: speaker, handsFree: handsFree ?? handsFreeIsOn, isAppActive: isAppActive, notifications: notifications
-        ) { text in
-            await store.send(text, voice: true)
-        }
+    /// The duplex engine would not start: read with `replacement` from now on.
+    func replaceSpeaker(with replacement: any VoiceSpeaker) {
+        speaker.stop(handoff: false)
+        speaker = replacement
     }
 }

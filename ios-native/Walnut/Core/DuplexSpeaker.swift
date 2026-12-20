@@ -1,0 +1,306 @@
+import AVFoundation
+import Observation
+import os
+
+/// Voice mode's speaker when the microphone stays open (`VoiceDuplex`): the same system
+/// voices as `SpeechOutput`, synthesized into buffers and played through the duplex
+/// engine, so the engine's echo cancellation can take them out of what the microphone
+/// hears. Pieces of one reading (`enqueue`) play one after the other; they are
+/// synthesized one at a time, so their sound never interleaves.
+///
+/// Where the voice is (`reading`) is estimated from the sound played so far: the share
+/// of a piece's samples that played, mapped onto its words. Close enough to mark the
+/// word on screen and to say what the person heard when they cut in.
+@Observable
+@MainActor
+final class DuplexSpeaker: VoiceSpeaker {
+    private(set) var speakingID: String?
+    var isSpeaking: Bool { speakingID != nil || (fellBack && fallback.isSpeaking) }
+    /// Where the voice is; the fallback's while it reads.
+    var reading: VoiceReading? { fellBack ? fallback.reading : ownReading }
+    private var ownReading: VoiceReading?
+    /// The engine would not run again (a call took the audio, the hardware went away):
+    /// this reading goes through the system speaker instead, so no answer goes unsaid.
+    private var fellBack = false
+    @ObservationIgnored private let fallback = SpeechOutput.shared
+
+    @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
+    @ObservationIgnored private let player = AVAudioPlayerNode()
+    @ObservationIgnored private let format = AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1)!
+    @ObservationIgnored private weak var engine: AVAudioEngine?
+    @ObservationIgnored private let played = PlayLedger()
+    /// Pieces not synthesized yet, in order.
+    @ObservationIgnored private var pending: [(text: String, language: String, start: Int)] = []
+    @ObservationIgnored private var synthesizing = false
+    @ObservationIgnored private var generation = 0
+    /// The reading the person stopped: pieces still on their way for it are not said.
+    @ObservationIgnored private var stoppedID: String?
+    /// Switches the duplex engine on again (it closes while Walnut is away).
+    @ObservationIgnored var ensureRunning: (() async -> Bool)?
+
+    func attach(to engine: AVAudioEngine) {
+        self.engine = engine
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+    }
+
+    func detach(from engine: AVAudioEngine) {
+        guard self.engine === engine else { return }
+        engine.detach(player)
+        self.engine = nil
+    }
+
+    func speak(_ text: String, language: String, id: String) async {
+        guard await running() else {
+            fellBack = true
+            await fallback.speak(text, language: language, id: id)
+            return
+        }
+        fellBack = false
+        say(text, language: language, id: id, replacing: true)
+    }
+
+    func enqueue(_ text: String, language: String, id: String) async {
+        guard id != stoppedID else { return }
+        if fellBack, fallback.reading?.id == id {
+            await fallback.enqueue(text, language: language, id: id)
+            return
+        }
+        guard await running(), id != stoppedID else {
+            guard id != stoppedID else { return }
+            fellBack = true
+            await fallback.enqueue(text, language: language, id: id)
+            return
+        }
+        fellBack = false
+        say(text, language: language, id: id, replacing: ownReading?.id != id)
+    }
+
+    private func running() async -> Bool {
+        if engine?.isRunning == true { return true }
+        return await ensureRunning?() ?? false
+    }
+
+    private func say(_ text: String, language: String, id: String, replacing: Bool) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !AudioSilence.isOn, let engine, engine.isRunning else { return }
+        if replacing {
+            stop(handoff: true)
+            stoppedID = nil
+            ownReading = VoiceReading(id: id, text: "", spoken: NSRange(location: 0, length: 0))
+        }
+        var current = ownReading ?? VoiceReading(id: id, text: "", spoken: NSRange(location: 0, length: 0))
+        let joiner = current.text.isEmpty ? "" : "\n"
+        let start = (current.text as NSString).length + (joiner as NSString).length
+        current.text += joiner + trimmed
+        ownReading = current
+        speakingID = id
+        pending.append((trimmed, language, start))
+        AppLog.info("voice-mode", replacing ? "speaking over the open mic" : "speaking on over the open mic", [
+            "id": id, "language": language, "chars": String(trimmed.count),
+        ])
+        if !player.isPlaying { player.play() }
+        synthesizeNext()
+    }
+
+    /// One piece at a time: its buffers go to the player as they come, then the next piece.
+    private func synthesizeNext() {
+        guard !synthesizing, !pending.isEmpty, !AudioSilence.isOn else { return }
+        synthesizing = true
+        let piece = pending.removeFirst()
+        let utterance = AVSpeechUtterance(string: piece.text)
+        utterance.voice = SpeechOutput.voice(for: piece.language)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        let mine = generation
+        let ledger = played
+        let player = self.player
+        let format = self.format
+        ledger.beginPiece(start: piece.start, length: (piece.text as NSString).length, generation: mine)
+        var converter: AVAudioConverter?
+        synthesizer.write(utterance) { [weak self] buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            if pcm.frameLength == 0 {
+                // The piece is synthesized whole.
+                ledger.endPiece(generation: mine)
+                Task { @MainActor in
+                    guard let self, self.generation == mine else { return }
+                    self.synthesizing = false
+                    self.synthesizeNext()
+                }
+                return
+            }
+            if converter == nil || converter?.inputFormat != pcm.format {
+                converter = AVAudioConverter(from: pcm.format, to: format)
+            }
+            guard let out = Self.convert(pcm, with: converter, to: format) else { return }
+            // Checked and scheduled under the ledger's lock: a stop resets the ledger
+            // before it stops the player, so a stopped reading's sound is never queued
+            // after the stop to play at the start of the next one.
+            ledger.scheduleIfCurrent(out.frameLength, generation: mine) {
+                player.scheduleBuffer(out) {
+                    // Off the caller's thread: a stop may run this while the lock is held.
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        ledger.playedBuffer(out.frameLength, generation: mine)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where the voice is, and whether it ended (the duplex engine's ticker, 20 times a second).
+    func updateProgress() {
+        guard speakingID != nil else { return }
+        let now = played.position(generation: generation)
+        if let now, var current = ownReading {
+            let word = Self.word(in: current.text, at: now.char, within: now.piece)
+            // Only a move redraws the box (this runs 20 times a second).
+            if word != current.spoken {
+                current.spoken = word
+                ownReading = current
+            }
+        }
+        if played.finished(generation: generation), pending.isEmpty, !synthesizing {
+            if var current = ownReading {
+                current.spoken = NSRange(location: (current.text as NSString).length, length: 0)
+                ownReading = current
+            }
+            speakingID = nil
+        }
+    }
+
+    func stop(handoff: Bool) {
+        stoppedID = reading?.id
+        if fellBack {
+            fallback.stop(handoff: handoff)
+            fellBack = false
+        }
+        generation += 1
+        pending = []
+        synthesizing = false
+        played.reset(generation: generation)
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        player.stop()
+        speakingID = nil
+    }
+
+    /// The word around UTF-16 offset `char`, inside `piece`.
+    nonisolated static func word(in text: String, at char: Int, within piece: NSRange) -> NSRange {
+        let ns = text as NSString
+        let location = min(max(char, piece.location), max(piece.location, NSMaxRange(piece) - 1))
+        guard ns.length > 0, location < ns.length else { return NSRange(location: min(location, ns.length), length: 0) }
+        var found = NSRange(location: location, length: 0)
+        ns.enumerateSubstrings(in: piece, options: [.byWords, .substringNotRequired]) { _, range, _, stop in
+            if NSMaxRange(range) > location {
+                found = range
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter?, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if buffer.format == format { return buffer }
+        guard let converter else { return nil }
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 16
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return error == nil && out.frameLength > 0 ? out : nil
+    }
+}
+
+/// What was handed to the player and what of it played, per piece, written from the
+/// synthesizer's and the player's own threads.
+final class PlayLedger: @unchecked Sendable {
+    private struct Piece {
+        let start: Int
+        let length: Int
+        var firstFrame: AVAudioFramePosition
+        var frames: AVAudioFramePosition = 0
+        var done = false
+    }
+
+    private let lock = OSAllocatedUnfairLock()
+    private var generation = 0
+    private var pieces: [Piece] = []
+    private var scheduledFrames: AVAudioFramePosition = 0
+    private var playedFrames: AVAudioFramePosition = 0
+
+    func reset(generation: Int) {
+        lock.withLock {
+            self.generation = generation
+            pieces = []
+            scheduledFrames = 0
+            playedFrames = 0
+        }
+    }
+
+    func isCurrent(_ generation: Int) -> Bool { lock.withLock { self.generation == generation } }
+
+    /// Note `frames` as handed to the player and run `schedule`, only for the current
+    /// generation, under the lock (`reset` takes it too).
+    func scheduleIfCurrent(_ frames: AVAudioFrameCount, generation: Int, _ schedule: () -> Void) {
+        lock.withLock {
+            guard self.generation == generation, !pieces.isEmpty else { return }
+            scheduledFrames += AVAudioFramePosition(frames)
+            pieces[pieces.count - 1].frames += AVAudioFramePosition(frames)
+            schedule()
+        }
+    }
+
+    func beginPiece(start: Int, length: Int, generation: Int) {
+        lock.withLock {
+            guard self.generation == generation else { return }
+            pieces.append(Piece(start: start, length: length, firstFrame: scheduledFrames))
+        }
+    }
+
+    func scheduled(_ frames: AVAudioFrameCount, generation: Int) {
+        lock.withLock {
+            guard self.generation == generation, !pieces.isEmpty else { return }
+            scheduledFrames += AVAudioFramePosition(frames)
+            pieces[pieces.count - 1].frames += AVAudioFramePosition(frames)
+        }
+    }
+
+    func endPiece(generation: Int) {
+        lock.withLock {
+            guard self.generation == generation, !pieces.isEmpty else { return }
+            pieces[pieces.count - 1].done = true
+        }
+    }
+
+    func playedBuffer(_ frames: AVAudioFrameCount, generation: Int) {
+        lock.withLock {
+            guard self.generation == generation else { return }
+            playedFrames += AVAudioFramePosition(frames)
+        }
+    }
+
+    /// The UTF-16 offset the voice is at, and the piece it is in.
+    func position(generation: Int) -> (char: Int, piece: NSRange)? {
+        lock.withLock {
+            guard self.generation == generation else { return nil }
+            guard let piece = pieces.last(where: { $0.firstFrame <= playedFrames }) ?? pieces.first else { return nil }
+            let into = max(0, playedFrames - piece.firstFrame)
+            let share = piece.frames > 0 ? min(1, Double(into) / Double(piece.frames)) : 0
+            return (piece.start + Int(share * Double(piece.length)), NSRange(location: piece.start, length: piece.length))
+        }
+    }
+
+    /// Everything synthesized so far has played, and every piece is whole.
+    func finished(generation: Int) -> Bool {
+        lock.withLock {
+            self.generation == generation && pieces.allSatisfy(\.done) && playedFrames >= scheduledFrames
+        }
+    }
+}
