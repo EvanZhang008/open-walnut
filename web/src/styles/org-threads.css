@@ -252,6 +252,8 @@
 .org-thread-closed { font-size: var(--font-size-sm); color: var(--fg-muted); margin-right: auto; }
 .org-thread-follow { display: flex; flex-direction: column; gap: 4px; }
 .org-thread-error { margin: 0 auto 0 0; font-size: var(--font-size-sm); color: var(--error); }
+/* The card field's quiet line while it has words: where they go (thread-card-field.tsx, card-field-target.ts). */
+.org-thread-field-target { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A write of his on the card that did not go (components/org/thread-write-failure.tsx): its line of
    its own at the top of the controls he pressed, so nothing beside it moves; in a box's foot, before
    that box's Acknowledge. The same readable red as a Follow up's "Not sent". */

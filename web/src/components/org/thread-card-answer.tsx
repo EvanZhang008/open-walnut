@@ -36,7 +36,7 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note }: {
   threadId: string; title: string;
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
@@ -60,6 +60,10 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   filesUnder?: string;
   /** A failed send that said its own "Not sent" where it went (an open decision's): this says none. */
   quietFailure?: () => boolean;
+  /** His typing in it, the field's words after each key (the card's one field locks where they go: card-field-target.ts). */
+  onWords?: (value: string) => void;
+  /** A quiet line under it (the card's one field: where its words go while it has words). */
+  note?: { text: string; hidden?: boolean } | null;
   /** Its own part of the card stays greyed in place (a box, a decision): with the card greyed whole, the box keeps its height at his send. */
   held?: boolean;
   /**
@@ -78,7 +82,8 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
+    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}
+      {...(onWords ? { onInput: (e: { target: EventTarget }) => { const el = e.target as HTMLTextAreaElement; if (el.tagName === 'TEXTAREA') onWords(el.value); } } : {})}>
       <ReplyComposer
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
@@ -96,6 +101,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
           return ok === true;
         }}
       />
+      {note && <span className="org-answer-note org-thread-field-target" data-testid="org-thread-field-target" {...(note.hidden ? { style: { visibility: 'hidden' }, 'aria-hidden': true } : {})}>{note.text}</span>}
       {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>
   );
@@ -270,7 +276,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
     if (ok) choice.markSent();
     return ok;
   };
-  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD } : null);
+  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id) } : null);
   if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (

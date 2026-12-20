@@ -400,6 +400,10 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   const words = (drawn as Partial<CardDrawn>).decisionWords;
   // The Description row under the head holds these whole: the head never says one of them again.
   const described = lineSentences((drawn as Partial<CardDrawn>).descriptionWords);
+  // A summary sentence a box still draws under a head that says it (review r2 finding 3): the box drops a
+  // head line only where it opens with it (bodyWithoutHead), so one inside its words would be read twice.
+  const boxWords = ((drawn as Partial<CardDrawn>).boxWords ?? []).filter((w): w is string => !!w);
+  const inBoxes = (x: string): boolean => wholeOf(x, boxWords) || boxWords.some((w) => lineSentences(bodyWithoutHead(w, x)).some((s) => sameWords(s, x)));
   const pool = [
     // What he decides, unless it is only the title again (then the decision box asks it).
     ...(asked && !sameWords(asked, t.title) ? [asked] : []),
@@ -407,7 +411,8 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
       ...lineSentences(words),
       // The summary, unless it is an answer or a part of a reply filed again: that is the conversation, drawn below;
       // never a sentence of it a box draws whole, shown or behind Load earlier (review r1 B3: the head and the box said it at once).
-      ...(summaryIsMessage(t) ? [] : lineSentences(descriptionOf(t)).filter((x) => !wholeOf(x, (drawn as Partial<CardDrawn>).boxWords ?? []))),
+      // Nor one a box draws under it, its opening sentence aside (that one the box leaves out under the head).
+      ...(summaryIsMessage(t) ? [] : lineSentences(descriptionOf(t)).filter((x) => !inBoxes(x))),
       // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
       ...lineSentences(ownDescriptionOf(t)),
       // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
@@ -463,7 +468,7 @@ interface OpenBoxes { decision?: OpenBox | null; open: readonly OpenBox[]; earli
 const boxTexts = (x: OpenBox | null | undefined): Drawn[] => (x ? [x.text, ...(x.messages ?? []).map((m) => m.text)] : []);
 const openBoxTexts = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [...boxTexts(b.decision), ...b.open.flatMap(boxTexts)] : []);
 /** Every box's own words, the decision's, the open ones' and those behind Load earlier, open or shut (CardDrawn boxWords). */
-const everyBoxText = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(b.earlier ?? []).map((x) => x.text)] : []);
+export const everyBoxText = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(b.earlier ?? []).map((x) => x.text)] : []);
 /** The boxes' own words, his messages in them aside (drawn as his bubbles, never through bodyWithoutHead). */
 const boxBodies = (b: OpenBoxes | null | undefined, earlierOpen = false): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(earlierOpen ? (b.earlier ?? []).map((x) => x.text) : [])] : []);
 
@@ -525,9 +530,10 @@ export function drawnOnPoppedCard(x: {
  * its latest or the fallback's first candidate (2026-12-18, QA: 45 of his cards drew the name and no words).
  * `description`: the Description its open card draws (thread-description.ts cardDescriptionOf), so the row
  * skips its sentences as the open card's head does and both say the same line (review of 2026-12-18).
+ * `boxWords`: the words of the boxes its open card draws (everyBoxText), skipped as there too (review r2 finding 4).
  */
-export function drawnOnFoldedRow(description?: Drawn): CardDrawn {
-  return cardDrawn([], { descriptionWords: description });
+export function drawnOnFoldedRow(description?: Drawn, boxWords?: readonly Drawn[]): CardDrawn {
+  return cardDrawn([], { descriptionWords: description, ...(boxWords ? { boxWords } : {}) });
 }
 
 /** What the chat card draws whole besides its title (sessions/chat-thread-card.tsx): its words, full or light (none while its fold is shut), and its Description row's words while it draws that row. */

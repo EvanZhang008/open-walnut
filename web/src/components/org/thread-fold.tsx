@@ -220,12 +220,12 @@ export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread 
  * on every folded row whatever folded it, never only what the open card happened to draw (`desc`: the
  * description the card draws, its time, for freshLatest). It is marked `data-tldr`. `description`: the
  * words of the open card's Description row (cardDescriptionOf), which its line never says, as the open
- * card's head never does: folded and open, the card says the same line.
+ * card's head never does, nor a sentence of its boxes' words (`boxWords`, the open card's everyBoxText): folded and open, the card says the same line.
  */
-export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
   const descAt = desc?.at;
-  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description]);
+  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
   const latest = names ? tldr : given;
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">

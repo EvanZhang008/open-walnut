@@ -12,6 +12,9 @@ import { clearDraft, draftKey, readDraft, shownDraft, writeDraft } from '@/utils
 /** The card's one reply field (thread-card-field.tsx CardField, thread-card-answer.tsx FollowUp). */
 export const cardDraftKey = (threadId: string): string => draftKey('thread-follow', threadId);
 
+/** What the card's field's words were begun for (card-field-target.ts FieldLock), beside its draft. */
+export const cardTargetKey = (threadId: string): string => draftKey('thread-follow', threadId, 'to');
+
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
 

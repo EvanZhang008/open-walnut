@@ -99,7 +99,7 @@ export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' 
  * The box a send from the card's one field files under when no open decision takes it (2026-12-20, the
  * task owner: the one field is the card's, at its end; his reply to the newest answer goes there, as on
  * 2026-12-07): the newest live box that takes words (drawsBoxField, newestBox). Read at his send, so a
- * newer box that came while he typed takes it. None: a plain Follow up of the card. Pure.
+ * newer box that came while he typed takes it (card-field-target.ts sendTargetOf). None: a plain Follow up of the card. Pure.
  */
 export function replyBoxOf<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M> | null {
   return newestBox(b.open.filter((x) => drawsBoxField(x))) ?? null;
@@ -115,11 +115,6 @@ export function newestBox<B extends { at: string } & OpenerShape>(xs: readonly B
   const last = xs[xs.length - 1];
   const head = xs[0];
   return head && last && head !== last && opensThread(head) && !!head.at && head.at > last.at ? head : last;
-}
-
-/** Where a send from the card's one field files: the decision on a card waiting on his decision (C3), else the box replyBoxOf names. Pure. */
-export function cardDraftBox<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): string | null {
-  return b.decision ? b.decision.key : replyBoxOf(b)?.key ?? null;
 }
 
 /**

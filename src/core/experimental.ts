@@ -978,9 +978,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_box_input',
-    name: 'Each box of a thread card has its own Follow up field',
-    summary: 'Every live box of a card gets a slim Follow up field: what you type there follows up that box alone.',
-    description: 'On a card drawn as boxes (threads_card_boxes), every live box gets a slim one-line Follow up field in its foot, and the card\'s single field at the bottom goes. What you send from a box is filed in the thread as before, names the box it follows, reads only that box (as its own Acknowledge would), and tells the node which question it follows. The box you wrote in reads "Followed up" and stays greyed like an acknowledged box; your new question shows as a new box at the bottom. Words are kept per box until sent. A card waiting on your decision has them too: what you send from a box is your question about it, never the decision\'s answer, and the decision and its options stay. Off: one Follow up field per card, as before.',
+    name: 'One reply field per thread card',
+    summary: 'A card drawn as boxes has one reply field at its end: your words answer its open question, or follow up its newest box.',
+    description: 'On a card drawn as boxes (threads_card_boxes) there is one reply field, at the card\'s end under its last box, and no box or decision draws one of its own. While the card asks you a decision your words answer it; else they follow up the newest box: filed in the thread as before, naming that box, reading only it (as its own Acknowledge would), and telling the node which message they follow; that box reads "Followed up" and stays greyed. Where your words go is fixed when you start typing, and a quiet line under the field says it ("Answers: ..." or "Reply to the newest message"); if the question is answered elsewhere meanwhile, the line says so and they go as a reply. The field stays where it is while new boxes come, the decision changes or the card is greyed, and keeps your words until sent. Words you began for the same question in the Inbox move into the card\'s field the first time it shows; after that the Inbox and the card keep their own words. Off: the card\'s Follow up field and each decision\'s own field, as before.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,

@@ -25,7 +25,8 @@ vi.hoisted(() => {
   Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
 })
 
-import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, cardDraftBox, replyBoxOf, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
+import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target'
 import { boxDraftKey, cardDraftKey, decisionDraftKey, gatherCardDraft } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
@@ -35,6 +36,8 @@ import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
 import { groupThreads } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
+// Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
+const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
 
 const T0 = Date.parse('2026-12-07T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -73,14 +76,14 @@ describe('which box a send from the card\'s one field files under (2026-12-19: e
     expect(b.earlier.length).toBe(2)
     expect(replyBoxOf(b)).toBeNull()
     // 2026-12-19, QA: a needs card drew an answer box's field and the decision's both; his reply files under the decision.
-    for (const open of [[box('answer')], [box('waiting')], [box('update')], [box('answer'), box('waiting')]]) expect(cardDraftBox({ decision: box('decision'), open })).toBe('k-decision')
+    for (const open of [[box('answer')], [box('waiting')], [box('update')], [box('answer'), box('waiting')]]) expect(routed({ decision: box('decision'), open })).toBe('decision')
     // In the stay after his choice (thread-card-field.tsx) his words follow up the newest box.
     expect(replyBoxOf({ open: [box('answer'), box('waiting', { key: 'k-newest' })] })?.key).toBe('k-newest')
     expect(typeof BOX_INPUT.decision).toBe('string')
   })
-  it('cardDraftBox: with no decision the box replyBoxOf names, with no box nothing', () => {
-    expect(cardDraftBox({ decision: null, open: [box('answer'), box('waiting', { key: 'k-newest' })] })).toBe('k-newest')
-    expect(cardDraftBox({ decision: null, open: [] })).toBeNull()
+  it('with no decision a send files under the box replyBoxOf names, with no box under the card', () => {
+    expect(routed({ decision: null, open: [box('answer'), box('waiting', { key: 'k-newest' })] })).toBe('k-newest')
+    expect(routed({ decision: null, open: [] })).toBe('card')
   })
 })
 

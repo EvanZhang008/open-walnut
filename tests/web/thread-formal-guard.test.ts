@@ -154,7 +154,7 @@ describe('a thread with its own description always has its Description row (2026
     expect(popped).toBe(card)
     expect(row).toBe(card)
     // The row's component hands the card's Description to its line; both card kinds give it theirs.
-    expect(read('web/src/components/org/thread-fold.tsx')).toContain('headTldrOf(t, { drawn: drawnOnFoldedRow(description), desc:')
+    expect(read('web/src/components/org/thread-fold.tsx')).toContain('headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc:')
     expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*description=\{description\?\.text\}/)
     expect(read('web/src/components/org/PoppedThreadCard.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*description=\{description\?\.text\}/)
   })

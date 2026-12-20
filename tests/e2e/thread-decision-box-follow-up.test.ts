@@ -53,8 +53,11 @@ import { oneCardNow } from '../../src/core/org/one-card.js'
 import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
 import { heldReplyHost } from '../../src/core/org/thread-reply-view.js'
 import { heldDecisionOf } from '../../web/src/components/org/thread-decision-words.js'
-import { boxesOfCard, cardDraftBox, replyBoxOf, storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model.js'
+import { boxesOfCard, replyBoxOf, storedOfHeld, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model.js'
+import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+// Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
+const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
 
 const SID = '77777777-6666-4777-8888-cccccccccccc'
 const SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
@@ -302,7 +305,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     const mine = t.messages.find((m) => m.text === 'Do the deep ones fit the shelf?')!
     expect(b.open.map((x) => x.ackId)).toContain(mine.id)
     // The card's one field files under the decision while it is open, then under his box (thread-card-field.tsx).
-    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(routed(b)).toBe('decision')
     expect(replyBoxOf(b)?.ackId).toBe(mine.id)
   }, 90_000)
 })

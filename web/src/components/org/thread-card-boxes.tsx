@@ -76,6 +76,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
+import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
@@ -361,6 +362,9 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const lastDrawn = useRef<Box[] | null>(null);
   const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
   lastDrawn.current = drawn;
+  // The card's one field files a reply under the box he sees (review r2 finding 5): the boxes as drawn, in a list, never compact.
+  const fieldSlot = useContext(CardFieldSlotContext);
+  if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const { hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };

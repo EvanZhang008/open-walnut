@@ -4,13 +4,15 @@
  * field is the CARD's, never a box's). The card provides a slot; the decision that is open in it (the
  * thread's own options and words: thread-card-answer.tsx DecisionChoices; a held ask's, a letter's or a
  * Board choice's words: OrgInlineAnswer.tsx WordsField) registers its words send there and draws no
- * field of its own. The card's field reads the slot at his send, so a decision that changes kind under
- * his typing (held, a step behind, the thread's own) only changes where the next send goes: the field
- * itself, its focus, caret and words never move. Outside a card with that slot (every other surface)
- * each one draws its own field as before.
+ * field of its own. A decision that changes kind under his typing (held, a step behind, the thread's
+ * own) never moves the field, its focus, caret or words; where his words go was fixed at his first
+ * keystroke (card-field-target.ts: a decision no longer open makes them a reply, never an answer).
+ * Outside a card with that slot (every other surface) each one draws its own field as before.
  */
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
+import type { OrgThreadMessage } from '@/api/org-threads';
+import type { CardBox } from './thread-card-boxes-model';
 
 /** Sends words from a field: true once taken, false keeps them (and their pictures) in it. */
 export type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
@@ -22,11 +24,21 @@ export interface DecisionSend {
   placeholder?: string;
   /** It says its own "Not sent" (OrgInlineAnswer Failed): the card's field says none of its own. */
   saysFailure?: boolean;
+  /**
+   * Its own field's draft key where it draws one (a held ask's, a letter's, a Board choice's, the thread's
+   * own decision's): words he began for it there (the Inbox) come into the card's field once.
+   */
+  id: string;
 }
 
 interface Entry { get: () => DecisionSend | null }
 
-export interface CardFieldSlot { set: (e: Entry, placeholder: string | null) => void; clear: (e: Entry) => void }
+export interface CardFieldSlot {
+  set: (e: Entry, placeholder: string | null, id: string) => void;
+  clear: (e: Entry) => void;
+  /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
+  drawn: { current: CardBox<OrgThreadMessage>[] | null };
+}
 
 /** Provided by a card that draws its one field (null: none, each decision draws its own). */
 export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
@@ -42,16 +54,17 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   latest.current = s;
   const on = !!slot && !!s;
   const placeholder = s?.placeholder ?? null;
+  const id = s?.id ?? '';
   useLayoutEffect(() => {
     if (!slot || !on) return undefined;
     const me: Entry = { get: () => latest.current };
-    slot.set(me, placeholder);
+    slot.set(me, placeholder, id);
     return () => slot.clear(me);
-  }, [slot, on, placeholder]);
+  }, [slot, on, placeholder, id]);
   return !!slot;
 }
 
-type Said = { open: boolean; placeholder: string | null };
+type Said = { open: boolean; placeholder: string | null; id: string | null };
 
 /**
  * The slot's two doors, made at module level so they hold only the entry box and the state setter,
@@ -59,23 +72,24 @@ type Said = { open: boolean; placeholder: string | null };
  */
 function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void): CardFieldSlot {
   return {
-    set: (e, placeholder) => {
+    set: (e, placeholder, id) => {
       entry.current = e;
-      setSaid((p) => (p.open && p.placeholder === placeholder ? p : { open: true, placeholder }));
+      setSaid((p) => (p.open && p.placeholder === placeholder && p.id === id ? p : { open: true, placeholder, id }));
     },
     // A kind that goes clears only its own entry: the one that takes its place in the same commit registered after it.
     clear: (e) => {
       if (entry.current !== e) return;
       entry.current = null;
-      setSaid((p) => (p.open ? { open: false, placeholder: null } : p));
+      setSaid((p) => (p.open ? { open: false, placeholder: null, id: null } : p));
     },
+    drawn: { current: null },
   };
 }
 
-/** The card's side: its slot, the decision registered now (read at his send), and whether one is open with its words while empty. */
-export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; open: boolean; placeholder: string | null } {
+/** The card's side: its slot, the decision registered now (read at his send), and whether one is open, with its words while empty and its id. */
+export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null } & Said {
   const entry = useRef<Entry | null>(null);
-  const [said, setSaid] = useState<Said>({ open: false, placeholder: null });
+  const [said, setSaid] = useState<Said>({ open: false, placeholder: null, id: null });
   const slot = useMemo(() => makeSlot(entry, setSaid), []);
   return { slot, decision: () => entry.current?.get() ?? null, ...said };
 }

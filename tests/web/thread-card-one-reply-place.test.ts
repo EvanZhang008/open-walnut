@@ -102,10 +102,11 @@ const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-
 const { NO_STAYS, stayAcked, stayBoxes, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { answersTakeCard } = await import('../../web/src/components/org/thread-left')
-const { boxDraftKey, cardDraftKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { boxDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { GONE_LINE, REPLY_LINE } = await import('../../web/src/components/org/card-field-target')
 const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 
-const { ID, NOW, SHAPES, BELOW, at, baseThread, fieldsIn, inside, mine, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
+const { ID, NOW, SHAPES, BELOW, SESSION, ASK_ID, at, baseThread, fieldsIn, inside, mine, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
 
 /** Each way a surface draws a card. */
 // `greyed`: greyed whole in its stay, as his Acknowledge leaves it (the `known` shape is the card after the stay);
@@ -252,7 +253,7 @@ describe('every thread card has one place to reply', () => {
 
   // 2026-12-19, QA on a needs card: an answer box's Follow up field and the decision's field both drew.
   // Every box mix has ONE field he can type in, the card's at its end: beside a decision its send files
-  // under the decision, else under the newest box (cardDraftBox's rule, thread-card-field.tsx).
+  // under the decision, else under the newest box (card-field-target.ts sendTargetOf, thread-card-field.tsx).
   it.each([
     ['needsAnswer', 'answer', true], ['needsWaiting', 'waiting', true], ['needsUpdate', 'update', true], ['needsSeveral', 'answer', true],
     ['answer', 'answer', false], ['several', 'answer', false], ['twoAnswers', 'answer', false],
@@ -377,6 +378,105 @@ describe('every thread card has one place to reply', () => {
     expect(readDraft(cardDraftKey(ID))).toBe('Three centimetres?')
     expect(readDraft(decisionDraftKey(ID))).toBe('Mulch the hedge too?')
     for (const k of [cardDraftKey(ID), boxDraftKey(ID, box), decisionDraftKey(ID)]) writeDraft(k, '')
+  })
+
+  // 2026-12-20, review r2 finding 1: where his words go is fixed at his first keystroke (card-field-target.ts), and a quiet line says it.
+  // The line as he reads it: after a send its room stays, hidden, so nothing below the field moves.
+  const targetLine = () => host.querySelector('[data-testid="org-thread-field-target"]:not([aria-hidden])')?.textContent ?? null
+  type Sent = { text: string; box?: { re: string; at?: string } }
+  const recorder = (sent: Sent[]): Follow => async (_id, text, _images, box) => { sent.push({ text, ...(box ? { box: box as Sent['box'] } : {}) }); return true }
+
+  it('a question opens while he types a follow-up: his words still go as a reply to the newest message, and the line says so', async () => {
+    allOn()
+    const sent: Sent[] = []
+    const t = threadOf('answer', 'list')
+    await render(t, 'answer', 'list', NO_STAYS, recorder(sent))
+    const field = cardField()!
+    expect(targetLine(), 'no line while the field is empty').toBeNull()
+    field.focus()
+    await typeIn(field, 'Pine bark around the hedge too?')
+    expect(targetLine()).toBe(REPLY_LINE)
+    // The node's turn ends with a question the thread holds: the decision opens on the card under his typing.
+    await render({ ...threadOf('needsAnswer', 'list'), updatedAt: at(1) }, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
+    expect(cardField(), 'the same field').toBe(field)
+    expect(host.querySelector('[data-testid="org-thread-decision-answer"]'), 'the decision is drawn').toBeTruthy()
+    expect(filesUnder(), 'still a reply, never the answer').not.toBe('decision')
+    expect(targetLine()).toBe(REPLY_LINE)
+    await send()
+    expect(sent.map((x) => x.text)).toEqual(['Pine bark around the hedge too?'])
+    expect(sent[0]!.box?.re, 'filed under the newest box, not as the decision\'s answer').toBeTruthy()
+    expect(targetLine(), 'sent: no words, no line to read').toBeNull()
+    expect(host.querySelector('[data-testid="org-thread-field-target"][aria-hidden]'), 'its room kept').toBeTruthy()
+    expect(readDraft(cardTargetKey(ID)), 'the lock goes with the words').toBe('')
+  })
+
+  it('the question he began answering is answered elsewhere while he types: the line says so and his words go as a reply', async () => {
+    allOn()
+    const sent: Sent[] = []
+    const t = threadOf('needsAnswer', 'list')
+    await render(t, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
+    const field = cardField()!
+    expect(filesUnder()).toBe('decision')
+    field.focus()
+    await typeIn(field, 'Mulch now, but keep it off the stems')
+    expect(targetLine()).toMatch(/^Answers: Mulch the roses now/)
+    expect(JSON.parse(readDraft(cardTargetKey(ID))), 'the lock beside his draft').toMatchObject({ to: 'decision' })
+    // He answers it in the Inbox meanwhile: the card holds no decision any more.
+    await render({ ...threadOf('answer', 'list'), updatedAt: at(1) }, 'answer', 'list', NO_STAYS, recorder(sent))
+    expect(cardField(), 'the same field').toBe(field)
+    expect(targetLine()).toBe(GONE_LINE)
+    await send()
+    expect(sent.map((x) => x.text)).toEqual(['Mulch now, but keep it off the stems'])
+    expect(sent[0]!.box?.re, 'a reply under the newest box').toBeTruthy()
+  })
+
+  it('a decision that opens anew in the same card with another question is not the one he began answering', async () => {
+    allOn()
+    const sent: Sent[] = []
+    const t = threadOf('needsAnswer', 'list')
+    await render(t, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
+    const field = cardField()!
+    field.focus()
+    await typeIn(field, 'After the rain')
+    await render({ ...t, ask: 'Prune the hedge now or in March?', updatedAt: at(1) }, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
+    expect(targetLine()).toBe(GONE_LINE)
+    await send()
+    expect(sent[0]!.box?.re, 'a reply, never an answer to the new question').toBeTruthy()
+  })
+
+  it('in the stay after his choice a reply files under the box as drawn (its picture held above), never the model\'s newer copy (review r2 finding 5)', async () => {
+    allOn()
+    const sent: Sent[] = []
+    const t = threadOf('needsAnswer', 'heldAbove')
+    const stays = stayChose(NO_STAYS, t as never, NOW, 'Chose Mulch now', false)
+    await render(t, 'needsAnswer', 'heldAbove', stays, recorder(sent))
+    const was = (t.messages as Array<{ answer?: { at: string } }>).find((m) => m.answer)!.answer!.at
+    // The answer above the decision is filed anew during the stay: new words and a new time.
+    const messages = (t.messages as Array<{ answer?: { text: string; at: string } }>).map((m) => (m.answer ? { ...m, answer: { ...m.answer, text: `${m.answer.text} Water it in after.`, at: at(1) } } : m))
+    await render({ ...t, messages, updatedAt: at(1) }, 'needsAnswer', 'heldAbove', stays, recorder(sent))
+    const field = cardField()!
+    field.focus()
+    await typeIn(field, 'How deep around the stems?')
+    await send()
+    expect(sent.map((x) => x.text)).toEqual(['How deep around the stems?'])
+    expect(sent[0]!.box?.at, 'read as the box he sees: its picture\'s answer').toBe(was)
+  })
+
+  it('a reply he began for the held ask in the Inbox comes into the card\'s one field once, aimed at that ask (review r2 finding 8)', async () => {
+    allOn()
+    const askKey = `draft:ask-reply:${SESSION}:${ASK_ID}`
+    writeDraft(askKey, 'Mulch now, the rain can wait')
+    await draw('held', 'list')
+    expect(readDraft(cardDraftKey(ID)), 'in the card\'s key').toBe('Mulch now, the rain can wait')
+    expect(readDraft(askKey), 'gone from the Inbox\'s, so it shows once').toBe('')
+    expect(JSON.parse(readDraft(cardTargetKey(ID))), 'aimed at the ask it was begun for').toMatchObject({ to: 'decision', id: `ask:${ASK_ID}` })
+    // The card's own words stay its own: nothing begun elsewhere is written over them.
+    await act(async () => { root!.render(null) })
+    writeDraft(askKey, 'After the rain')
+    await draw('held', 'list')
+    expect(readDraft(cardDraftKey(ID))).toBe('Mulch now, the rain can wait')
+    expect(readDraft(askKey)).toBe('After the rain')
+    for (const k of [cardDraftKey(ID), askKey, cardTargetKey(ID)]) writeDraft(k, '')
   })
 
   it('the stay\'s sheets still hide and bring back what the walk reads as hidden and shown (stayHides)', async () => {

@@ -27,7 +27,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { act, createElement } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, everyBoxText, headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
 
 // The head names its thread (threads_conversation_status) in the hold case below.
 vi.mock('@/hooks/useExperimental', async (orig) => ({ ...(await orig<object>()), useExperimental: () => true }))
@@ -276,5 +276,28 @@ describe('the summary fallback never says what a box draws whole', () => {
   it('a summary sentence no box draws stays the line', () => {
     const drawn = drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Five centimetres, clear of the stems.' }], earlier: [] } })
     expect(headTldrOf(t, { drawn })).toBe('The bark is delivered and spread.')
+  })
+  // Review r2 of 2026-12-20, finding 3: a summary of several sentences drawn as one box. A box leaves out a
+  // head line it opens with (bodyWithoutHead), so that one may be the line; one it says further in never is.
+  const many: HeadThread = { title: 'Mulch for the roses', state: 'answered', reply: 'The bark is delivered. It is spread five centimetres deep.' } as HeadThread
+  it.each([
+    ['drawn whole: the box opens with the line and leaves it out', 'The bark is delivered. It is spread five centimetres deep.', 'The bark is delivered.'],
+    ['its first sentence inside the box, not its opening', 'Spread it before the rain. The bark is delivered.', 'It is spread five centimetres deep.'],
+    ['every sentence inside the box', 'Good news. The bark is delivered. It is spread five centimetres deep.', null],
+  ] as const)('a multi-sentence summary, a box %s: the line is never read twice', (_name, text, line) => {
+    const boxes = { decision: null, open: [{ text }], earlier: [] }
+    const head = headTldrOf(many, { drawn: drawnOnNodeCard({ boxes }) })
+    expect(head).toBe(line)
+    if (head) expect(bodyWithoutHead(text, head).includes(head), `"${bodyWithoutHead(text, head)}" under "${head}"`).toBe(false)
+    expect(headTldrOf(many, { drawn: drawnOnPoppedCard({ boxes }) })).toBe(head)
+    // Review r2 finding 4: the folded row is handed the same box words, so folded and open say one line.
+    expect(headTldrOf(many, { drawn: drawnOnFoldedRow(undefined, everyBoxText(boxes)) })).toBe(head)
+  })
+  it('the folded rows hand their card\'s box words to their line (review r2 finding 4)', () => {
+    // Handed nothing, the row says the summary's first sentence, which the open card's box says inside its words.
+    expect(headTldrOf(many, { drawn: drawnOnFoldedRow() })).toBe('The bark is delivered.')
+    expect(read('web/src/components/org/thread-fold.tsx')).toContain('drawnOnFoldedRow(description, boxWords)')
+    expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*boxWords: headBoxWords/)
+    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*boxWords: everyBoxText\(boxes\)/)
   })
 })

@@ -173,7 +173,7 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   const mayHold = useHoldsPresses();
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   // Its own "Not sent" is said where it is (Failed beside it), never a second time on the card's field.
-  const carded = useDecisionSend({ send: onSend, placeholder: shown, saysFailure: true });
+  const carded = useDecisionSend({ send: onSend, placeholder: shown, saysFailure: true, id: draftKey });
   if (carded) return null;
   return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
 }

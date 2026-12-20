@@ -11,7 +11,7 @@
  *   in the same place; the decision is a box of its own, by when it was asked: after the boxes he
  *   had, before the follow-ups he typed after it (boxesInTimeOrder; 2026-12-08, round 2, B3).
  * - A decision box with no words of its own takes the card's summary (decisionTakesSummary, C4).
- * - The card has one field, at its end (thread-card-field.tsx, 2026-12-20): on a decision card its send files under the decision (cardDraftBox), else the newest box (replyBoxOf).
+ * - The card has one field, at its end (thread-card-field.tsx, 2026-12-20): on a decision card its send files under the decision (card-field-target.ts sendTargetOf), else the newest box (replyBoxOf).
  * - His bubble shows his words, never the frame a click on the card's answer field wrote around
  *   them (cardAnswerWordsOn).
  * - A word of his typed in one box keeps the held ask (repliedSinceAsk): his question about that
@@ -23,10 +23,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { askedAfterSummary, boxesInTimeOrder, boxesOfCard, boxesWithDecision, decisionTakesSummary, cardDraftBox, replyBoxOf, storedOfHeld, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { askedAfterSummary, boxesInTimeOrder, boxesOfCard, boxesWithDecision, decisionTakesSummary, replyBoxOf, storedOfHeld, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target'
 import { heldReplyHost } from '../../src/core/org/thread-reply-view'
 import { cardAnswerWordsOn } from '../../src/core/user-status'
 import { repliedSinceAsk } from '../../src/core/org/ask-threads'
+// Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
+const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -80,7 +83,7 @@ describe('turning into a decision changes no box (shape Z)', () => {
     expect(boxesInTimeOrder(later).at(-1)?.messages[0]?.id).toBe('tm-0000000000z2')
     // Both keep their own Follow up field.
     // A send from the card's one field files under the decision now (2026-12-19), no box's.
-    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(routed(b)).toBe('decision')
   })
 
   it('the task asks (a held ask): the stored thread draws the same boxes, the decision last by its place\'s time, and the summary is not drawn again', () => {
@@ -92,7 +95,7 @@ describe('turning into a decision changes no box (shape Z)', () => {
     expect(drawn(b).open).toEqual(before().open)
     expect(b.decision?.at).toBe(at(3))
     expect(order(b)).toEqual(['update', 'answer', 'decision'])
-    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(routed(b)).toBe('decision')
   })
 
   it('a decision written with its words keeps them as the decision box, as before', () => {
@@ -125,7 +128,7 @@ describe('a card holding its task\'s ask with two follow-ups typed in its decisi
     const b = boxesOf(storedOfHeld({ ...y, reportAsk: { id: 'as-2', at: at(4) } } as T), 'after')
     expect(drawn(b).open.map((x) => [x.kind, x.text, x.ack])).toEqual([['answer', BEANS, true]])
     expect(drawn(b).earlier).toEqual(['tm-0000000000y1'])
-    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(routed(b)).toBe('decision')
     expect(order(b)).toEqual(['answer', 'decision'])
   })
 
@@ -161,7 +164,7 @@ describe('a thread\'s own decision with a follow-up typed in its description box
     expect(drawn(b).decision).toEqual({ kind: 'decision', text: DESC })
     expect(drawn(b).open.map((x) => [x.kind, x.ackId])).toEqual([['answer', 'tm-00000000v5a0']])
     expect(drawn(b).earlier).toHaveLength(4)
-    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(routed(b)).toBe('decision')
     // Asked before his follow-up: the decision box first, his follow-up after it.
     expect(order(b)).toEqual(['decision', 'answer'])
   })
