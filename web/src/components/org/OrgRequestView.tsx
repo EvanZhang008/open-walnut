@@ -304,7 +304,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
         {bar}
         {organizeRun}
         <header className="org-request-page-head" data-thread-id={open.id}>
-          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>All threads</button>
+          <button type="button" className="btn btn-ghost btn-sm org-request-back" data-testid="org-request-back" onClick={() => go('')}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
           {/* Walnut put it under a parent the screen does not draw now: why it stands alone with no Branch out. */}

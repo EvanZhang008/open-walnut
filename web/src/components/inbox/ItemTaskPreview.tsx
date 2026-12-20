@@ -21,7 +21,7 @@ export function ItemTaskPreview({ letterId, itemId, task, onBack, onNavigate }: 
     return () => abort.abort();
   }, [letterId, itemId, task.id, attempt]);
   return <div className="hii-task-preview">
-    <button type="button" className="btn btn-sm hib-row-btn" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to tasks</button>
+    <button type="button" className="btn btn-ghost btn-sm hib-row-btn" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to tasks</button>
     <h3>{task.title}</h3>
     <p>{projectDisplayName(task.project)} · {PHASE_TEXT[detail?.phase ?? task.phase] ?? task.phase}</p>
     <details><summary>Task ID</summary><code>{task.id}</code></details>

@@ -265,9 +265,10 @@
 /* ── Detail page (PluginDetail.tsx, BuiltinAppsGrid's BuiltinDetail) ── */
 .apps-page-inner--detail { position: relative; }
 .apps-detail-saved { position: absolute; top: 28px; right: 32px; }
-/* Back to the cards: the family's link key (buttons.css), on a line of its own above the page's head.
-   The page's 21 px line and these margins keep its words and the head where the old 25 px key had them. */
-.btn-link.apps-back { display: flex; width: fit-content; margin: 2px 0 16px; line-height: 21px; }
+/* Back to the cards: the quiet key every back key of words is (buttons.css), on a line of its own
+   above the page's head. Hung by its own side padding, so its chevron stands on the page's edge;
+   these margins keep the head within a pixel of where the link key's 21 px line had it. */
+.apps-back { display: flex; width: fit-content; margin: -2px 0 12px -10px; }
 .apps-detail-head { display: flex; gap: 18px; align-items: flex-start; margin: 0 0 20px; }
 .apps-detail-title { min-width: 0; flex: 1; }
 /* .apps-detail-title h1 is a .page-title (page-head.css). */

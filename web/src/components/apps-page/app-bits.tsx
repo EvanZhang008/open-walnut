@@ -22,10 +22,10 @@ export function AppsGrid({ className, ...rest }: HTMLAttributes<HTMLDivElement>)
   return <div className={className ? `apps-grid ${className}` : 'apps-grid'} {...rest} />
 }
 
-/** The key above every detail page (a plugin's, a built-in app's) that goes back to the cards: the family's link key. */
+/** The key above every detail page (a plugin's, a built-in app's) that goes back to the cards: the quiet key every back key of words is. */
 export function BackToApps({ onBack }: { onBack: () => void }) {
   return (
-    <button type="button" className="btn btn-link apps-back" onClick={onBack} data-testid="plugin-detail-back">
+    <button type="button" className="btn btn-ghost btn-sm apps-back" onClick={onBack} data-testid="plugin-detail-back">
       <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Apps
     </button>
   )

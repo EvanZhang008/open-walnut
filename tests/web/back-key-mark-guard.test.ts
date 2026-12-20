@@ -26,6 +26,15 @@
  * What it cannot see: words held in a variable or built by a call; a back key that is neither
  * named so by its class nor says "Back to" (a test id alone names many keys that take something
  * back: Take it back, Split back); a key a component draws (BackToApps is read where it is written).
+ *
+ * And it is one key (2026-12-20, the UI audit): with the mark in place the back keys of words still
+ * came in three looks. Apps and a thread page's All threads were blue words (`btn-link`), the
+ * Threads bar's Threads and Results and a repository's Back grey words (`btn-ghost`), Letters and
+ * Back to tasks grey capsules (the plain `btn`). The icon keys that go back were the quiet key
+ * already.
+ * 5. A key that holds the lead mark and words is the quiet key (`btn btn-ghost`, never `btn-link`),
+ *    outside `KEEPS_ITS_ROW`, with its reason: a key that stands in a row of plain keys and is one
+ *    of them, and the jump rows (rows of a menu).
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -50,7 +59,18 @@ const ALLOWED: Record<string, string> = {
   'examples/plugins/walnut-demo/src/web.tsx: back to': "an example page's one link back to its app, drawn as the plain key",
 }
 
+/** Files whose back key of words keeps the look of the row it stands in, and why. */
+const KEEPS_ITS_ROW: Record<string, string> = {
+  'web/src/components/inbox/InboxPane.tsx': 'one key of the list head that says Archived or Back to inbox: a plain key among the plain keys of that line',
+  'web/src/components/common/FileContentView.tsx': "a notice's one action (Back to <file>): the plain key every notice's action is",
+  'web/src/components/sessions/SessionDiffView.tsx': 'beside Open in Files in the read-only file bar: two plain keys of one line',
+  'web/src/components/sessions/SessionPinnedToc.tsx': 'Back to where I was: a row of the outline menu (class 71)',
+  'web/src/components/sessions/ThreadMap.tsx': 'Back to where I was: a row of the question map (class 71)',
+}
+
 const MARK = /wn-dir-mark|<DirectionMark dir="left"/
+/** The lead mark of a back key: the left chevron seated before the words, or a plugin's own copy. */
+const LEAD_MARK = /<span\b[^>]*\bclassName="[^"]*\bwn-dir-mark\b[^"]*"[^>]*>\s*\{(?:ICONS\.)?ICON_CHEVRON_LEFT\}\s*<\/span>|<DirectionMark dir="left"[^>]*\/>/
 const SEATED = /<span className="wn-dir-mark[^"]*"[^>]*>[\s\S]*?<\/span>/g
 const BACK_NAME = /(?:^|-)back(?:-btn|-key)?$/
 const text = (inner: string) => inner.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -83,6 +103,21 @@ export function findBackKeys(source: string): { line: number; rule: string; word
   return out
 }
 
+/** `{ line, classes, words }` of every key that holds the lead mark and words and is not the quiet key. */
+export function findLoudBackKeys(source: string): { line: number; classes: string; words: string }[] {
+  const src = stripComments(source)
+  const out: { line: number; classes: string; words: string }[] = []
+  for (const el of elements(src)) {
+    if ((el.name !== 'button' && el.name !== 'a') || el.innerEnd < 0) continue
+    const inner = src.slice(el.innerStart, el.innerEnd)
+    if (!LEAD_MARK.test(inner) || !hasWords(inner.replace(LEAD_MARK, ' '))) continue
+    const cls = className(el.attrs)
+    if (has(cls, 'btn') && has(cls, 'btn-ghost') && !has(cls, 'btn-link')) continue
+    out.push({ line: el.line, classes: names(el.attrs).join(' '), words: text(inner).slice(0, 60) })
+  }
+  return out
+}
+
 describe('a back key of words draws the lead chevron', () => {
   const files = keyFiles().filter((file) => /Back|ICON_(?:CHEVRON|ARROW)_LEFT|back/.test(readFileSync(file, 'utf8')))
   const found = files.flatMap((file) => findBackKeys(readFileSync(file, 'utf8')).map((k) => ({ ...k, file: relative(ROOT, file), key: `${relative(ROOT, file)}: ${k.rule}` })))
@@ -108,6 +143,41 @@ describe('a back key of words draws the lead chevron', () => {
     expect(rules('<div><button className="tree-row">{name} <span className="renamed-from"><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> old</span></button></div>')).toEqual([])
     // Nor is a key a test id calls back (it takes something back).
     expect(rules('<div><button className="btn btn-sm" data-testid="organize-split-back">Split back</button></div>')).toEqual([])
+  })
+
+  it('a back key of words is the quiet key', () => {
+    const loud = files
+      .map((file) => ({ file, rel: relative(ROOT, file).split('\\').join('/') }))
+      .filter(({ rel }) => !(rel in KEEPS_ITS_ROW))
+      .flatMap(({ file, rel }) => findLoudBackKeys(readFileSync(file, 'utf8')).map((k) => `${rel}:${k.line} [${k.classes}] "${k.words}"`))
+    expect(loud, `A key that goes back to the list a page or pane came from is the quiet key: <button className="btn btn-ghost btn-sm ..."> with the lead chevron before its words (.claude/skills/walnut-ui-requirements/standard.md, the \`.btn-ghost\` row):\n${loud.join('\n')}`).toEqual([])
+  })
+
+  it('the files whose back key keeps its row only get fewer', () => {
+    const stale = Object.keys(KEEPS_ITS_ROW).filter((rel) => {
+      const file = files.find((f) => relative(ROOT, f).split('\\').join('/') === rel)
+      return !file || findLoudBackKeys(readFileSync(file, 'utf8')).length === 0
+    })
+    expect(stale, 'These files hold no back key of words that is not the quiet key: take them off KEEPS_ITS_ROW').toEqual([])
+    // An exact count: an entry that leaves lowers it by hand, so a new one cannot take its place.
+    expect(Object.keys(KEEPS_ITS_ROW).length).toBe(5)
+  })
+
+  it('finds a link, a plain and a hand-made back key of words, and passes the quiet one and an icon key', () => {
+    const loud = (src: string) => findLoudBackKeys(src).map((k) => k.classes)
+    const mark = '<span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>'
+    expect(loud(`<div><button className="btn btn-link apps-back">${mark}Apps</button></div>`)).toEqual(['btn btn-link apps-back'])
+    expect(loud(`<div><button className="btn btn-sm hib-row-btn hib-back-btn">${mark}Letters</button></div>`)).toEqual(['btn btn-sm hib-row-btn hib-back-btn'])
+    expect(loud(`<div><button className="jump-back-row">${mark}Back to where I was</button></div>`)).toEqual(['jump-back-row'])
+    expect(loud(`<div><button className="btn btn-ghost btn-link x-back">${mark}Back</button></div>`)).toEqual(['btn btn-ghost btn-link x-back'])
+    // The mark is read however its span's classes are written.
+    expect(loud('<div><button className="btn btn-link"><span aria-hidden="true" className="x wn-dir-mark">{ICONS.ICON_CHEVRON_LEFT}</span>Back</button></div>')).toEqual(['btn btn-link'])
+    expect(loud('<div><button className="btn" data-testid="time-task-back"><DirectionMark dir="left" />Back</button></div>')).toEqual(['btn'])
+    expect(loud(`<div><button className="btn btn-ghost btn-sm apps-back">${mark}Apps</button></div>`)).toEqual([])
+    expect(loud(`<div><button className="btn btn-ghost">${mark}Back</button></div>`)).toEqual([])
+    expect(loud('<div><button className="btn btn-ghost"><DirectionMark dir="left" />Back</button></div>')).toEqual([])
+    // An icon key holds no words: its label says where it goes.
+    expect(loud('<div><button className="btn btn-icon btn-sm" aria-label="Back to the org">{ICON_CHEVRON_LEFT}</button></div>')).toEqual([])
   })
 
   it('passes the seated chevron, a plugin mark, an icon key, a form step back and a main key', () => {

@@ -81,7 +81,7 @@ export function KanbanCardDetail({ card, laneName, readOnly, onBack, onOpenSessi
           actions held at its edges, so the chat keeps most of the pane (board-kanban.css). */}
       <div className="kanban-detail-block" data-testid="kanban-detail-head">
         <div className="kanban-detail-bar">
-          <button ref={backRef} type="button" className="btn btn-link kanban-detail-back" data-testid="kanban-detail-back" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back</button>
+          <button ref={backRef} type="button" className="btn btn-ghost btn-sm kanban-detail-back" data-testid="kanban-detail-back" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back</button>
           <span className="kanban-detail-lane">{laneName}</span>
         </div>
         <h3 className="kanban-detail-title wn-title">{card.title}</h3>

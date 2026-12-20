@@ -340,6 +340,10 @@ button.kanban-card-status { padding: 0; border: 0; background: none; font-family
 /* The card itself (Back to the actions), in the detail's own column rhythm. */
 .kanban-detail-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .kanban-card-detail .kanban-detail-bar { display: flex; align-items: center; gap: 10px; }
+/* Back: the quiet back key, hung toward the card's edge so its chevron stands near where the title
+   starts: 8 px, not its whole 10 px of padding, so the focus ring (4 px) stays inside the 12 px the
+   card's scroll box keeps at its sides. */
+.kanban-card-detail .kanban-detail-back { margin-left: -8px; }
 .kanban-card-detail .kanban-detail-lane { color: var(--fg-muted); font-size: var(--font-size-sm); }
 .kanban-card-detail .kanban-detail-title { margin: 0; font-size: var(--font-size-lg); font-weight: 600; }
 .kanban-card-detail .kanban-detail-summary { margin: 0; color: var(--fg-secondary); line-height: 19px; }

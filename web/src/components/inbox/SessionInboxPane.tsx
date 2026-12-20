@@ -136,7 +136,7 @@ export function SessionInboxPane({
           showOpenSession={false}
           headLeading={(
             <button
-              className="btn btn-sm hib-row-btn hib-back-btn"
+              className="btn btn-ghost btn-sm hib-row-btn hib-back-btn"
               onClick={() => onOpenLetter(null)}
             >
               <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Letters

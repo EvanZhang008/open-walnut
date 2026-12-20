@@ -160,7 +160,9 @@
   flex: 0 0 auto;
 }
 
-.hib-back-btn { flex: 0 0 auto; }
+/* Letters: the quiet back key, hung by its side padding so its chevron stands where the words
+   under it start (the letter head's 14 px of padding holds the fill and the focus ring). */
+.hib-back-btn { flex: 0 0 auto; margin-left: -10px; }
 
 .hib-reader-head {
   display: flex;
