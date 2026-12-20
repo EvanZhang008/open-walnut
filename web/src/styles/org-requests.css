@@ -148,12 +148,11 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-group.is-old > .org-request-group-head > .org-request-count { white-space: nowrap; }
 /* Its cards stand the screen's 8 px apart, as its groups' rows do (the old list's 6 px is its own packing). */
 .org-request-group.is-old > .org-thread-list { gap: 8px; }
-/* An old card's "From <task below>" there: the name gives way letter by letter, never whole (its key
-   is one piece, which an ellipsis on the line hid entirely: "From ..." at 390 and 800 px), and the
-   line wraps so the name keeps room beside the state and the id. */
+/* An old card's "From <task below>" there: its name gives way letter by letter as on every card head
+   (org-threads.css), and the line wraps so the name keeps room beside the state and the id ("From ..."
+   at 390 and 800 px). */
 .org-request-group.is-old .org-thread .ask-card-title:has(> .org-thread-from) { flex-wrap: wrap; row-gap: 2px; }
-.org-request-group.is-old .ask-card-title > .org-thread-from { display: inline-flex; align-items: baseline; gap: 0.3em; flex: 1 1 10em; max-width: 100%; justify-content: flex-end; }
-.org-request-group.is-old .org-thread-from > .org-thread-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-request-group.is-old .ask-card-title > .org-thread-from { flex: 1 1 10em; max-width: 100%; }
 
 /* Sub-threads (request-view-tree.tsx): the bar's List / Tree, a sub-thread's quiet parent line, a
    parent page's sub-threads, and the tree, one whole-row key per thread with its branches indented

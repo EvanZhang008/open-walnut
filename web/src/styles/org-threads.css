@@ -34,12 +34,17 @@
    task's: at the line's right end, in the meta text's size; the name gives way, never the state
    (thread-origin.ts; 2026-11-23, the user: own and from a child "must be clear"). */
 .org-thread .ask-card-title:has(> .org-thread-from) { display: flex; align-items: baseline; column-gap: 8px; }
-.ask-card-title > .org-thread-from { margin-left: auto; font-size: var(--font-size-xs); flex: 0 1 auto; max-width: 50%; }
+.ask-card-title > .org-thread-from { margin-left: auto; font-size: var(--font-size-xs); flex: 0 1 auto; max-width: 50%; display: inline-flex; align-items: baseline; gap: 0.3em; justify-content: flex-end; }
+/* The task's name gives way letter by letter inside its own key, never whole: the key is one piece,
+   which an ellipsis on the line replaced entirely ("From ..."), and WebKit then drew it under no
+   pointer, a live-looking key that took no press (2026-12-20, thread-reply-stays.spec.ts in WebKit).
+   Guard: tests/web/thread-owner-key-fit-guard.test.ts. */
+.ask-card-title > .org-thread-from > .org-thread-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With its id shown (ThreadIdMark, the developer switch): the id after the task's name, whole; where
    the line has no room for both beside a readable name, the id takes a line of its own, at the right. */
 .org-thread .ask-card-title:has(> .org-thread-id) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
 .org-thread .ask-card-title:has(> .org-thread-id) > .org-thread-state { margin-right: auto; }
-.org-thread .ask-card-title:has(> .org-thread-id) > .org-thread-from { margin-left: 0; flex: 1 1 0; min-width: 9em; text-align: right; }
+.org-thread .ask-card-title:has(> .org-thread-id) > .org-thread-from { margin-left: 0; flex: 1 1 0; min-width: 9em; }
 /* A long task title in the filter gives way with an ellipsis (its full name on hover). */
 .org-threads-origin .wn-chip { max-width: 240px; min-width: 0; }
 .org-threads-origin .wn-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
