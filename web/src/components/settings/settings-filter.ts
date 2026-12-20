@@ -7,7 +7,9 @@
  * then word-start hits before mid-word ones (`agent` in `coding agent` beats
  * `subagent`), then label > keyword > description, then an exact keyword,
  * then nav order (compareHits). A folded section's label and title count as its owner's
- * label level, its keywords and description as the owner's.
+ * label level, its keywords and description as the owner's. A pane's rows, by their names, rank at
+ * description level: a hit on one opens the pane at that row, and loses to a pane that has the word
+ * as a keyword at a word start.
  */
 import type { SettingsKeyword } from './core-settings-registry'
 
@@ -26,6 +28,14 @@ export interface FilterEntry {
   foldedNames?: readonly string[]
   descriptions?: readonly string[]
   keywords?: readonly SettingsKeyword[]
+  /** The pane's rows by their names, each with the element id a hit scrolls to (description level). */
+  rows?: readonly SettingsRowRef[]
+}
+
+/** One row of a pane: its label as drawn and the id of an element inside it. */
+export interface SettingsRowRef {
+  rowLabel: string
+  anchor: string
 }
 
 export interface FilterHit {
@@ -147,6 +157,10 @@ function fieldsOf(entry: FilterEntry): Field[] {
   for (const kw of entry.keywords ?? []) {
     fields.push({ lower: kwText(kw).toLowerCase(), raw: typeof kw === 'string' ? kw : kw.rowLabel, level: 2, own: false, kw })
   }
+  // Rows before descriptions: on a tie the hint names the row, and the hit opens at it.
+  for (const r of entry.rows ?? []) {
+    fields.push({ lower: r.rowLabel.toLowerCase(), raw: r.rowLabel, level: 3, own: false, kw: { word: r.rowLabel, rowLabel: r.rowLabel, anchor: r.anchor } })
+  }
   for (const d of entry.descriptions ?? []) fields.push({ lower: d.toLowerCase(), raw: d, level: 3, own: false })
   return fields
 }
@@ -255,7 +269,14 @@ export function filterEntries(entries: readonly FilterEntry[], query: string): F
   return hits.sort(compareHits)
 }
 
-/** What Enter opens: the best pane hit; a page link only when no pane matched. */
+/**
+ * What Enter opens: the best pane hit; a page link when no pane matched, or when the best pane only
+ * mentions the words in a row name or its description and the link's name holds them at a word start
+ * ("memory" opens Memory, not the Experimental row that says memory).
+ */
 export function primaryHit(hits: readonly FilterHit[]): FilterHit | null {
-  return hits.find((h) => h.kind === 'pane') ?? hits[0] ?? null
+  const pane = hits.find((h) => h.kind === 'pane')
+  const link = hits.find((h) => h.kind === 'link')
+  if (pane && link && pane.level === 3 && link.level <= 1 && link.wordStart) return link
+  return pane ?? hits[0] ?? null
 }

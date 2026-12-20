@@ -8,7 +8,7 @@ import { BugReportSection } from './sections/BugReportSection'
 import { CalendarSection } from './sections/CalendarSection'
 import { CloudSection } from './sections/CloudSection'
 import { DevicesSection } from './sections/DevicesSection'
-import { ExperimentalSection } from './sections/ExperimentalSection'
+import { EXPERIMENTAL_ROWS, ExperimentalSection } from './sections/ExperimentalSection'
 import { DevicesWaySection } from './sections/DevicesWaySection'
 import { PhonesCloudLanding } from './sections/PhonesCloudLanding'
 import { FocusTiersSection } from './sections/FocusTiersSection'
@@ -38,6 +38,7 @@ import { RealUseSection } from './sections/RealUseSection'
 import type { SettingsGlyphName } from './settings-icons'
 import { localHostLabel, localHostWords } from '@/utils/host-display-label'
 import { experimentGate, type SettingsPaneGate } from './settings-pane-gates'
+import type { SettingsRowRef } from './settings-filter'
 
 export interface SaveSectionOptions {
   /** Row that made the change: a failure is replayed on that row if its pane was hidden. */
@@ -97,6 +98,8 @@ export interface CoreSettingsContribution {
   description: string
   /** Extra lowercase words the Find a setting box matches. */
   keywords: readonly SettingsKeyword[]
+  /** The pane's rows by their names, below its keywords: a hit on one opens the pane at that row. */
+  rows?: readonly SettingsRowRef[]
   render(context: CoreSettingsContext): ReactNode
 }
 
@@ -405,7 +408,10 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     owner: 'walnut', id: 'experimental', label: 'Experimental', title: 'Experimental', group: 'configure',
     icon: 'bolt', tint: '#AF52DE',
     description: 'Optional behavior changes that stay off until you choose them.',
-    keywords: ['experimental', 'experiment', 'every experiment', 'developer', 'leader', 'worker', 'status', 'split', 'reading', 'threads', 'thread'],
+    keywords: ['experimental', 'experiment', 'developer'],
+    // Every switch by its name (Threads, Leader status follows workers, Reading split ...): a hit opens
+    // the page at that row, which a keyword of the same word would not.
+    rows: EXPERIMENTAL_ROWS,
     render: ({ config, saveSection }) => <ExperimentalSection config={config} onSave={saveSection} />,
   },
   // Diagnostics: read-mostly panels about what Walnut did, not knobs.

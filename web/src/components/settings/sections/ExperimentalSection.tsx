@@ -5,6 +5,11 @@ import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { setHiddenPartsEngine, useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
+import type { SettingsRowRef } from '../settings-filter';
+
+const EVERY_EXPERIMENT_LABEL = 'Every experiment on';
+const HIDDEN_PARTS_EXPERIMENT = 'chat_hidden_parts';
+const HIDDEN_PARTS_ENGINE_LABEL = "The engine's own lines too";
 
 /**
  * One switch: `key` is an experiment's id, or EVERY_EXPERIMENT for the switch over all of them.
@@ -37,7 +42,7 @@ function ThreadsPartsNote() {
  */
 function HiddenPartsEngineRow() {
   const on = useHiddenPartsEngine();
-  return <SettingsRow indent label="The engine's own lines too" htmlFor="hidden-parts-engine" data-testid="experimental-hidden-parts-engine"
+  return <SettingsRow indent label={HIDDEN_PARTS_ENGINE_LABEL} htmlFor="hidden-parts-engine" data-testid="experimental-hidden-parts-engine"
     help="On: the engine's own lines show too (a turn's duration, hook summaries). Off: only what Walnut hides."
     control={<ToggleSwitch id="hidden-parts-engine" checked={on} onChange={(v) => setHiddenPartsEngine(v)} />} />;
 }
@@ -49,6 +54,21 @@ function HiddenPartsEngineRow() {
  * tests/web/experimental-section-rows.test.ts.
  */
 export const SETTINGS_EXPERIMENTS = EXPERIMENTAL_FEATURES.filter((feature) => !needsThreads(feature.id));
+
+/**
+ * Find a setting's index of this page's rows, from the list it draws: a search for a row's name opens
+ * the page at that row and flashes it (2026-12-20 QA: "thread" opened the page at its top, 85
+ * switches down to look for one). The switch under Hidden parts is drawn only while that one is on,
+ * so its hit lands on the row above it. tests/web/experimental-section-rows.test.ts holds every
+ * switch the page draws to an entry here.
+ */
+export const EXPERIMENTAL_ROWS: readonly SettingsRowRef[] = [
+  { rowLabel: EVERY_EXPERIMENT_LABEL, anchor: `experimental-${EVERY_EXPERIMENT}` },
+  ...SETTINGS_EXPERIMENTS.flatMap((feature) => {
+    const row = { rowLabel: feature.name, anchor: `experimental-${feature.id}` };
+    return feature.id === HIDDEN_PARTS_EXPERIMENT ? [row, { rowLabel: HIDDEN_PARTS_ENGINE_LABEL, anchor: row.anchor }] : [row];
+  }),
+];
 
 export function ExperimentalSection({ config, onSave }: { config: Config; onSave: OnSave }) {
   const save = useSerialSave(config, onSave);
@@ -64,7 +84,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
   return <SettingsSection id="experimental" title="Experimental">
     {/* A builder's switch in a small group of its own, so the experiments stay the page (2026-11-22 audit). */}
     <SettingsGroup heading="For people who build or test Walnut" data-testid="experimental-builders">
-      <ExperimentalRow label="Every experiment on" flagKey={EVERY_EXPERIMENT}
+      <ExperimentalRow label={EVERY_EXPERIMENT_LABEL} flagKey={EVERY_EXPERIMENT}
         help="Turns on every experiment below, new ones too, except ones you switch off and ones that copy your data or move sessions."
         value={everyExperimentOn(config.experimental)} save={write} />
     </SettingsGroup>
@@ -75,7 +95,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
           help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
           flagKey={feature.id} value={on} save={write}
           note={feature.id === THREADS_EXPERIMENT && on ? <ThreadsPartsNote /> : undefined} />;
-        return feature.id === 'chat_hidden_parts' && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
+        return feature.id === HIDDEN_PARTS_EXPERIMENT && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
       })}
     </SettingsGroup>
   </SettingsSection>;

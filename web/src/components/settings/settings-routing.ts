@@ -214,5 +214,6 @@ export function corePaneFilterEntry(paneId: string): FilterEntry {
     // Read when matched: a pane's sentence may name the server's machine by its platform.
     get descriptions() { return [lead.description, ...folded.map((s) => s.description)] },
     keywords: [...lead.keywords, ...folded.flatMap((s) => s.keywords)],
+    rows: [...(lead.rows ?? []), ...folded.flatMap((s) => s.rows ?? [])],
   }
 }

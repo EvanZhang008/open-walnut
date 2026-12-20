@@ -9,6 +9,7 @@ import {
   type FilterEntry,
 } from '../../web/src/components/settings/settings-filter.js'
 import { CORE_PANE_IDS, corePaneFilterEntry } from '../../web/src/components/settings/settings-routing.js'
+import { EXPERIMENTAL_ROWS } from '../../web/src/components/settings/sections/ExperimentalSection.js'
 
 // Nav order: the Manage page links and the Apps link first, then every core pane in registry order.
 const PAGE_LINKS: FilterEntry[] = ['agents', 'skills', 'commands', 'memory'].map((id) => ({
@@ -130,5 +131,45 @@ describe('Find a setting matcher', () => {
     expect(snippet?.level).toBe(3)
     expect(snippet?.hint).toContain('Amazon S3')
     expect((snippet?.hint ?? '').length).toBeLessThanOrEqual(HINT_MAX)
+  })
+
+  it('2026-12-20 QA: "thread" finds one pane, Experimental, and its hit lands on the Threads row', () => {
+    expect(keys('thread')).toEqual(['experimental'])
+    expect(keys('threads')).toEqual(['experimental'])
+    expect(hit('thread', 'experimental')?.hint).toBe('Threads')
+    expect(hit('thread', 'experimental')?.anchor).toBe('experimental-threads')
+  })
+
+  it('every Experimental row: a search by its name lands on that row', () => {
+    expect(EXPERIMENTAL_ROWS.length).toBeGreaterThan(40)
+    for (const { rowLabel, anchor } of EXPERIMENTAL_ROWS) {
+      const found = hit(rowLabel, 'experimental')
+      expect(found?.anchor, rowLabel).toBe(anchor)
+      expect(found?.hint, rowLabel).toBeTruthy()
+    }
+  })
+
+  it('Enter opens a page link named by the word over a pane that only has it in a row or description', () => {
+    expect(primaryHit(filterEntries(ENTRIES, 'memory'))?.key).toBe('link:memory')
+    // A word inside a link's name ("and" in Commands) never takes Enter out of Settings.
+    expect(primaryHit(filterEntries(ENTRIES, 'and'))?.kind).toBe('pane')
+  })
+
+  it('a row name never takes a word from the pane that has it as a keyword', () => {
+    // Rows rank at description level: "calendars" stays Calendar's, "messages" Inbox Triage's.
+    for (const entry of ENTRIES.filter((e) => e.key !== 'experimental')) {
+      for (const kw of entry.keywords ?? []) {
+        const word = typeof kw === 'string' ? kw : kw.word
+        expect(primaryHit(filterEntries(ENTRIES, word))?.key, `${entry.key}: ${word}`).not.toBe('experimental')
+      }
+    }
+  })
+
+  it('a few words of a row name land on the row that holds them as written', () => {
+    expect(hit('glass edges', 'experimental')?.anchor).toBe('experimental-chat_glass_edges')
+    expect(hit('glass edges', 'experimental')?.hint).toBe('Glass edges in session chats')
+    expect(hit('reply language', 'experimental')?.anchor).toBe('experimental-reply_language_gate')
+    // The Sessions row of the same name still opens first.
+    expect(primaryHit(filterEntries(ENTRIES, 'reply language'))?.key).toBe('sessions')
   })
 })

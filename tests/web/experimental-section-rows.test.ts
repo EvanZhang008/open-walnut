@@ -5,11 +5,14 @@
  * brief_off and ack_means_known included) that comes back as a row fails here. On, the parts are
  * one set (`inThreadsSet` in the registry); a choice saved in config.yaml still wins.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createElement as h } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled, needsThreads, type Config } from '../../src/core/types.js'
-import { ExperimentalSection, SETTINGS_EXPERIMENTS } from '../../web/src/components/settings/sections/ExperimentalSection'
+import { EXPERIMENTAL_ROWS, ExperimentalSection, SETTINGS_EXPERIMENTS } from '../../web/src/components/settings/sections/ExperimentalSection'
+
+// The switch under Hidden parts reads a browser preference; drawn on the server it reads off.
+vi.mock('@/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngine: () => false, setHiddenPartsEngine: () => {} }))
 
 const draw = (experimental: Record<string, boolean>): string =>
   renderToStaticMarkup(h(ExperimentalSection, { config: { experimental } as unknown as Config, onSave: async () => {} }))
@@ -57,5 +60,24 @@ describe('Settings, Experimental: Threads is one switch', () => {
     expect(html).toContain('The parts of Threads have no switch here: each can still be set in config.yaml.')
     const every = html.slice(html.indexOf('Every experiment on'), html.indexOf('id="experimental-every_experiment"'))
     expect(every).not.toMatch(/thread/i)
+  })
+
+  it('Find a setting indexes every switch the page draws, by its label, and each entry lands on a drawn switch', () => {
+    // Every switch drawn, the conditional one under Hidden parts included: a row added by hand fails here.
+    const html = draw({ every_experiment: true, threads: true, chat_hidden_parts: true })
+    const switches = [...html.matchAll(/<button id="([^"]+)" type="button" role="switch"/g)].map((m) => m[1])
+    expect(switches).toContain('hidden-parts-engine')
+    expect(switches.length).toBe(SETTINGS_EXPERIMENTS.length + 2)
+    const anchors = new Set(EXPERIMENTAL_ROWS.map((r) => r.anchor))
+    for (const id of switches) {
+      // The sub-row comes and goes with its parent: its entry lands on the parent's switch.
+      const landsOn = id === 'hidden-parts-engine' ? 'experimental-chat_hidden_parts' : id
+      expect(anchors, id).toContain(landsOn)
+    }
+    for (const anchor of anchors) expect(switches, anchor).toContain(anchor)
+    // One entry per switch, each with the label the row shows.
+    expect(EXPERIMENTAL_ROWS).toHaveLength(switches.length)
+    const text = html.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
+    for (const { rowLabel } of EXPERIMENTAL_ROWS) expect(text, rowLabel).toContain(rowLabel)
   })
 })
