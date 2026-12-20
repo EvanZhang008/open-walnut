@@ -181,7 +181,7 @@ function AppsPageBody() {
           {detailPlugin && config ? (
             <PluginDetail store={store} pluginId={detailPlugin} config={config} onSave={paneSave} onBack={closeDetail} onOpen={openPlugin} focusPanel={params.get('panel')} onConfigureWithAi={aiConfigure ? () => setAsk(!askRow) : undefined} askOpen={!!askRow} />
           ) : detailPlugin ? (
-            <LoadingState title="Loading plugin…" />
+            <LoadingState title="Loading plugin..." />
           ) : (
             <BuiltinDetail entryKey={appKey!} onBack={closeDetail} />
           )}

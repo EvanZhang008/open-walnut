@@ -33,8 +33,8 @@ import { walk } from './css-scan';
 import { WEB_SRC } from './ui-standard-scan';
 import { decodeEscapes, stripComments } from './source-text-scan';
 
-/** The areas that write three periods: the Settings panes and the Apps page. */
-const PERIODS_AREA = /^(?:components\/settings\/|components\/apps-page\/)/;
+/** The areas that write three periods: the Settings panes and the Apps page, each with its page file. */
+const PERIODS_AREA = /^(?:components\/settings\/|components\/apps-page\/|pages\/(?:SettingsPage|AppsPage)\.tsx$)/;
 
 const AFTER_WORD = '(?<=[A-Za-z0-9)\\]%}])';
 const PERIODS = new RegExp(`${AFTER_WORD}\\.\\.\\.(?!\\.)`, 'g');
