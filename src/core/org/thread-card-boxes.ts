@@ -84,7 +84,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   waits?: false;
   /** Only the new words of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): none of his bubbles, no field, no Acknowledge, no menu. */
   part?: true;
-  /** The box of the thread's own first message, on a thread with no first post of the node's that took in older messages by a merge (ownFirstMarked). */
+  /** The box of the thread's own first message (his, at its creation), on a thread with no first post of the node's that took in older messages by a merge (ownFirstMarked). */
   opens?: true;
 }
 
@@ -114,6 +114,8 @@ export interface BoxesInput<M extends ViewMessage> {
    */
   history?: ReadonlyArray<EarlierUpdate>;
   closed: boolean;
+  /** When the thread was made: its own first message is one of his filed by then (ownFirstMarked); none, no such mark. */
+  createdAt?: string;
 }
 
 /** A summary newer words replaced (BoxesInput.history). */
@@ -151,17 +153,21 @@ export const opensThread = (b: OpenerShape): boolean => b.kind === 'opener' || (
 
 /**
  * A thread opened from his chat message has no first post of the node's: its own first post is the
- * box of its earliest message that did not come by a merge (no `mergedFrom`). When a merge brought in
- * messages older than that one, that box is marked `opens`, so the drawing heads the card with it as
- * with an opener (2026-12-19, QA on his data copy: a thread opened from his chat message took in 14
- * older merged messages and drew its own first message after them all). Nothing else changes: the
- * lists keep their time order and the same boxes. Pure.
+ * box of his message it was made with, the earliest one filed by its creation (`createdAt`) that did
+ * not come by a merge (no `mergedFrom`); a follow-up he typed after it opened never is (review r1 of
+ * 2026-12-20, B4: after a split took his first message out, the follow-up left was drawn as the first
+ * post above older merged messages; now that thread has none). When a merge brought in messages older
+ * than that one, that box is marked `opens`, so the drawing heads the card with it as with an opener
+ * (2026-12-19, QA on his data copy: a thread opened from his chat message took in 14 older merged
+ * messages and drew its own first message after them all). Nothing else changes: the lists keep their
+ * time order and the same boxes. Pure.
  */
-function ownFirstMarked<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
+function ownFirstMarked<M extends ViewMessage>(b: CardBoxes<M>, createdAt: string | undefined): CardBoxes<M> {
+  if (!createdAt) return b;
   const all = [...(b.decision ? [b.decision] : []), ...b.open, ...b.earlier];
   if (all.some(opensThread)) return b;
   const said = all.flatMap((x) => x.messages);
-  const own = said.filter((m) => !m.mergedFrom && !!m.at).sort((x, y) => x.at.localeCompare(y.at))[0];
+  const own = said.filter((m) => !m.mergedFrom && !!m.at && m.at <= createdAt).sort((x, y) => x.at.localeCompare(y.at))[0];
   if (!own || !said.some((m) => !!m.mergedFrom && !!m.at && m.at < own.at)) return b;
   const mark = (x: CardBox<M>): CardBox<M> => (x.messages.some((m) => m.id === own.id) ? { ...x, opens: true } : x);
   return { decision: b.decision && mark(b.decision), open: b.open.map(mark), earlier: b.earlier.map(mark) };
@@ -325,7 +331,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   const readHolds = holdingAckRead() && !x.closed && opened.some((b) => !!b.ack) ? opened.filter(readHold) : [];
   if (readHolds.length) opened = opened.filter((b) => !readHolds.includes(b));
   const held = readHolds.map((b): CardBox<M> => ({ ...b, heldRead: true }));
-  return ownFirstMarked({ decision, open: opened, earlier: [...byTime([...earlier, ...held]), ...folded.map((h) => box(h, null))] });
+  return ownFirstMarked({ decision, open: opened, earlier: [...byTime([...earlier, ...held]), ...folded.map((h) => box(h, null))] }, x.createdAt);
 }
 
 /**
@@ -379,7 +385,7 @@ export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts:
  * before, and its decision is a box of its own, by when it was asked (boxesInTimeOrder: last after
  * the boxes he had), its words the card's (its question, its description: thread-decision-box.tsx).
  */
-export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { closed?: unknown; reportAsk?: { at: string } }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
+export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { closed?: unknown; reportAsk?: { at: string }; createdAt?: string }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
   // A box of its own by the one rule the server's read of his choice asks (decisionApart: a held ask, a
   // live letter or Board choice, one asked after its summary); with threads_choice_reads_box off, by
   // the caller's kind and askedAfterSummary, as before.
@@ -401,7 +407,7 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   // A box's time line tells the later result by the server's mark (toldWaits: judged on the whole
   // thread, which this copy may not be); which boxes are drawn stays the server's (card.asks).
   const waits = (ex: ThreadExchange<M>) => ex.messages.some((m) => toldWaits(t, m));
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
+  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed, ...(t.createdAt ? { createdAt: t.createdAt } : {}) });
 }
 
 /** The key of the carried earlier note's entry behind Earlier (data-entry). */

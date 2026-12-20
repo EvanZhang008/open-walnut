@@ -135,7 +135,8 @@ describe('a thread opened from his chat message heads its card with its own firs
     merged(W3, 38, 'Can the old one be fixed?', { text: 'Only its thermostat is gone.', minAgo: 30 }),
   ]
   const chatOpened = (own: Partial<M>, extra: Partial<T> = {}, before: M[] = older): T => ({
-    id: CHAT_ID, title: 'Greenhouse heater', state: 'answered', replyIs: 'reply', from: 'chat',
+    // Made from his message a minute after he sent it (thread_create takes his messages of that turn).
+    id: CHAT_ID, title: 'Greenhouse heater', state: 'answered', replyIs: 'reply', from: 'chat', createdAt: at(8),
     messages: [...before, { id: OWN, at: at(9), text: 'Order the larger heater?', via: 'chat', readsNothing: true, ...own } as M], ...extra,
   } as T)
   // Each kind of box its own first message is drawn as.
@@ -180,6 +181,18 @@ describe('a thread opened from his chat message heads its card with its own firs
     const b = boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), 'after', NOW)
     expect(b.decision).toBeTruthy()
     expect(keys(boxesInTimeOrder(b))[0]).toBe(OWN)
+  })
+
+  // Review r1 of 2026-12-20, B4: a split took his first message out; the follow-up he typed after the thread
+  // opened is no first post, so nothing heads the card and the merged ones keep time order.
+  it('after a split took his first message out, a later follow-up of his is no first post: nothing is marked', () => {
+    const later = { id: 'tm-00000000b0a2', at: at(6), text: 'And the thermostat too?', via: 'follow-up', readsNothing: true } as M
+    const t = { ...chatOpened({}), messages: [...older, later] } as T
+    const b = boxesOf(t)
+    expect([...b.open, ...b.earlier].some((x) => x.opens)).toBe(false)
+    // His question waits, the merged answers before it behind Load earlier, all in time order.
+    expect(keys(boxesInTimeOrder(b))).toEqual(['tm-00000000b0a2'])
+    expect(keys(b.earlier)).toEqual([W1, W2, W3])
   })
 
   it('with no older merged message nothing is marked: the order is time order', () => {
