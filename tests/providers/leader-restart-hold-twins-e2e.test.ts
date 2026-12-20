@@ -40,6 +40,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
+import { STOP_LINE, stopWhyOfSignal } from '../../src/providers/daemon-command-drain.js'
 import { logLineLanded } from '../helpers/wall-clock-cures.js'
 import {
   BUN, REPLICA_SPEC_ENV, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession,
@@ -358,4 +359,25 @@ describe.skipIf(!BUN)('the daemon restarts itself, standalone daemon (bun)', () 
     await waitFor(() => { try { process.kill(d.pid, 0); return false } catch { return true } }, 30_000, 'the second daemon gone')
     expect(fs.existsSync(path.join(d.dir, 'leader-links.json'))).toBe(false)
   }, 180_000)
+
+  // 2026-12-20: a host's server replaced by an update closed its own leader link as it stopped and
+  // logged it as a drop with no notice; twelve a day were read as an outage (daemon-stop-why.test.ts).
+  it('6: a server that stops with the leader linked says why it stops, and logs no drop of its own making', async () => {
+    // The grace is on, so a drop with no notice would be marked and logged (tests 2 and 2b).
+    const env = { WALNUT_GATEWAY_TIMEOUT_MS: '60000', WALNUT_DAEMON_KEEP_SESSIONS: '1', WALNUT_DAEMON_SHUTDOWN_DRAIN_MS: '2000', WALNUT_LEADER_DROP_GRACE_MS: '80000' }
+    const d = await spawnFollowerTwin({ base, name: 'stops', takeoverMs: 4_000, beatMs: 1_000, started, env })
+    const mac = await macOn(d, 'run-u', true)
+    // The leader takes a call, as it had on the host: only a leader that took calls is marked at a drop.
+    const { reply } = await longCall(d, null)
+    expect(reply, JSON.stringify(reply)).toEqual({ ok: true, result: { run: 'run-u' } })
+    process.kill(d.pid, 'SIGTERM')
+    await waitFor(() => { try { process.kill(d.pid, 0); return false } catch { return true } }, 30_000, 'the server gone')
+    await mac.close()
+    // One reason, said at one moment. The exit's synchronous flush may land the batch in flight a second
+    // time (log-appender-core.ts flushSync), so rows are told apart by their time.
+    const said = logLines(d, STOP_LINE)
+    expect([...new Set(said.map((row) => `${row.ts} ${row.why}`))]).toHaveLength(1)
+    expect(said[0]!.why).toBe(stopWhyOfSignal('SIGTERM'))
+    expect(countIn(d, DROPPED)).toBe(0)
+  }, 120_000)
 })

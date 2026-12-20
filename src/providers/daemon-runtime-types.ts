@@ -188,14 +188,17 @@ export interface DaemonRuntime {
   /** Starts the daemon: lock, adopt sessions, listen. `existing`: another daemon already serves this dir. Once per runtime: a second call gets the first one's result. */
   start(): Promise<{ kind: 'started'; port: number } | { kind: 'existing'; port: string }>
   /** Stops it the way a SIGTERM always did (drain, save, release the lock) and ends its timers; the exit code a process would use. */
-  stop(): Promise<number>
+  stop(why?: string): Promise<number>
   /**
    * Saves now, synchronously, what a stop saves last (the registry, each session's fold checkpoint):
    * for a host process that must exit before stop() finished (its shutdown bail).
    */
   saveNow(): void
-  /** The stop a signal asks for: stop, then options.exit. False when start() is not far enough to stop yet. */
-  requestStop(): boolean
+  /**
+   * The stop a signal asks for: stop, then options.exit. False when start() is not far enough to stop yet.
+   * `why`: the reason its log says (daemon-command-drain.ts STOP_WHY, stopWhyOfSignal).
+   */
+  requestStop(why: string): boolean
   /**
    * A client inside this process: the same commands and events as a socket client, no socket and
    * no JSON: frames are objects both ways, shared, never mutated by either side. onClose runs

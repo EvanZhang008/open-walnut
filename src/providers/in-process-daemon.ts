@@ -350,7 +350,8 @@ export async function stopInProcessDaemon(reason: string, budgetMs?: number, opt
   held = null
   entry.ended = true
   log.session.info('in-process daemon stopping', { dir: entry.dir, reason })
-  const stopping = entry.runtime.stop()
+  // Its own log says the same reason (daemon-command-drain.ts STOP_LINE).
+  const stopping = entry.runtime.stop(reason)
   // Its exit flushes stay while the stop runs (a crash meanwhile still writes its last lines), and go once it ended.
   void stopping.then(() => dropExitFlushes(entry), () => dropExitFlushes(entry))
   if (budgetMs !== undefined) {

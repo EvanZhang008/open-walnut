@@ -1571,6 +1571,17 @@ per host for the server's life (`hostUpdateGap`), never on a connection object: 
 when the link came back on a new connection, and the gap held the asked build again
 (`tests/providers/daemon-update-gap-place.test.ts`).
 
+**A server that stops says why, once, in its own log**, before it drains: the line
+`the Walnut server here stops` with `why` (`src/providers/daemon-command-drain.ts` `STOP_WHY`: an update,
+a handover, its own restart, a trial's end, another server that took its dir, a parent or a lease that
+is gone; a signal names itself; a runtime inside a server says the reason that server gave; a crash
+says none, it writes its FATAL line), its uptime and how many sessions it held. 2026-12-20: a busy host got a new
+build at the end of every gap, twelve times that day, and each ended instance's log stopped with no
+reason, only refusals and the gateway's "the leader's link dropped with no notice", written as it closed
+its own sockets; that was read as an outage of the link. The gateway no longer writes that line for a
+link this server closes as it stops. Every ask to stop names a reason
+(`tests/providers/daemon-stop-why.test.ts` reads every module for one that does not).
+
 To have it now (a task that just fixed host-side code): `host_daemon_update <host>` (POST
 `/api/v1/hosts/:host/daemon-update`), for an SSH host and a host network machine alike. It goes past the
 gap, a shared daemon kept, the busy clock, the cooldown after a try and a build's day off, never past

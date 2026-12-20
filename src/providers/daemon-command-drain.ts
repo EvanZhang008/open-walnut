@@ -8,6 +8,35 @@ import { busyOpenWords } from './daemon-busy-words.js'
  */
 export const PASSING_GRACE_MS = 3_000
 
+/**
+ * The line a server writes in its own log when it is asked to stop, before it drains, with `why`
+ * (daemon-standalone.ts sayWhyItStops). 2026-12-20: a host's server was replaced by an update every
+ * two hours and its log ended with no reason; the stop was read as an outage.
+ */
+export const STOP_LINE = 'the Walnut server here stops'
+
+/**
+ * Every reason a healthy server stops for: an ask names one of these, or a signal
+ * (stopWhyOfSignal), or the reason of the server it runs inside (stopInProcessDaemon). A crash
+ * says none: it writes its own FATAL line and exit breadcrumb.
+ */
+export const STOP_WHY = {
+  update: 'an update: the next build takes over (service.update)',
+  updateFailed: 'an update whose preparation failed after it began (service.update)',
+  handover: 'a handover to the service of this host (service.handover)',
+  ownSpec: 'the service restarts itself: its own follower spec changed',
+  trial: 'its trial lifetime ended',
+  /** The heartbeat's own exits (daemon-standalone.ts endSelf). */
+  takenOver: 'another Walnut server took this dir: its pid file names another process',
+  parentGone: 'the process that started it is gone (an isolated dir: a test, a sandbox, a demo)',
+  leaseEnded: 'no server it works for reached it for its lease (an isolated dir on a remote host)',
+  /** stop() of a runtime inside another process, called with no reason. */
+  unnamed: 'the process it runs in stopped it, with no reason given',
+} as const
+
+/** A signal's reason: whoever sent it is not known here (a service manager, a deploy script, a person). */
+export const stopWhyOfSignal = (signal: 'SIGTERM' | 'SIGINT'): string => `the signal ${signal}`
+
 export interface DaemonCommandDrainOptions {
   /**
    * The commands an open request of does not refuse a pause: the leader's own reads, waits and

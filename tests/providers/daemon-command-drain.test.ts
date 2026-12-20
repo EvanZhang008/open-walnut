@@ -4,7 +4,7 @@ import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
+import { STOP_WHY, createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { createDemoDaemonQuiesce } from '../../src/providers/demo-daemon-quiesce-core.js'
 import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
 import { createRegistryWriter } from '../../src/providers/registry-writer-core.js'
@@ -172,7 +172,8 @@ const idleHostExec = () => ({ stuck: () => false, endForUpdate: vi.fn(), untilEn
  * so the compiled daemon gets them as runDaemonProcess wires them, over the injected process.
  */
 // The runtime exits through exitRuntime (options.exit, then in process what an exit gives back).
-const STANDALONE_SHUTDOWN = 'requestDaemonShutdown = () => { if (exitAsked) return; exitAsked = true; void stopDaemon().then((code) => exitRuntime(code)) }'
+// It says why it stops first (sayWhyItStops; tests/providers/daemon-stop-why.test.ts runs that line).
+const STANDALONE_SHUTDOWN = 'requestDaemonShutdown = (why) => { if (exitAsked) return; exitAsked = true; sayWhyItStops(why); void stopDaemon().then((code) => exitRuntime(code)) }'
 // A production dir's stop never reaps (tests/providers/in-process-stop-reap.test.ts covers the reap).
 const STOP_REAP_OFF = 'const shouldReapOnExit = () => false; const ownsDaemonDir = () => true; const reapAllSessionGroups = async () => {};'
 /**
@@ -193,7 +194,7 @@ const stopRunDefaults = () => ({
 const stopDaemonSource = (source: string) => {
   if (!source.includes(STANDALONE_SHUTDOWN)) throw new Error('standalone: requestDaemonShutdown no longer exits with stopDaemon\'s code')
   const options = "const options = { exit: (code) => process.exit(code), hardExit: () => process.kill(process.pid, 'SIGKILL') };"
-  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; ${STOP_REAP_OFF} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
+  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; const sayWhyItStops = () => {}; ${STOP_REAP_OFF} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
 }
 describe('daemon command drain', () => {
   const source = standalone
@@ -410,6 +411,8 @@ describe('daemon command drain', () => {
   function handoverFixture(fault?: 'persist' | 'prepare' | 'published' | 'reply', updating = false, cronDrain = Promise.resolve(), hostFix: { cancel: () => boolean; cancellable?: boolean } = { cancel: () => false }) {
     const daemonCommands = createDrain()
     const order: string[] = []
+    // The reason each stop was asked with (daemon-command-drain.ts STOP_WHY).
+    const whys: string[] = []
     const fixReplies: unknown[] = []
     // The restart mark (daemon-restart-mark.ts): down with the pause, off when a handover does not happen.
     const mark = { note: vi.fn(), clear: vi.fn() }
@@ -458,12 +461,13 @@ describe('daemon command drain', () => {
           order.push('reply'); if (fault === 'reply') throw new Error('socket closed')
         },
         waitForHandoverReceipt: async () => { order.push('receipt') },
-        requestDaemonShutdown: () => { order.push('shutdown'); hostFix.cancel(); closing = daemonCommands.close() },
+        STOP_WHY,
+        requestDaemonShutdown: (why: string) => { order.push('shutdown'); whys.push(why); hostFix.cancel(); closing = daemonCommands.close() },
       },
       { text: handover, declared: ['dispatchCommand'] },
     )
     return {
-      ...result, daemonCommands, order, prepare, fixReplies, mark, closing: () => closing,
+      ...result, daemonCommands, order, whys, prepare, fixReplies, mark, closing: () => closing,
       // As handleCommand sends every frame: admit(dispatchCommand).
       fixFrame: (action: string) => daemonCommands.admit(() => result.dispatch({}, 7, { cmd: 'host.fix', action })) as Promise<unknown>,
       request: () => daemonCommands.admit(() => daemonCommands.run(() => result.handle({}, 1, {
@@ -485,6 +489,7 @@ describe('daemon command drain', () => {
     await result
     await fixture.closing()
     expect(fixture.order).toEqual(['persist', 'prepare', 'reply', 'receipt', 'shutdown'])
+    expect(fixture.whys).toEqual([STOP_WHY.handover])
     expect(fixture.prepared()).toBe(true)
     expect(fixture.mark.clear).not.toHaveBeenCalled()
   })
@@ -578,6 +583,7 @@ describe('daemon command drain', () => {
     expect(fixture.daemonCommands.closed).toBe(true)
     expect(() => fixture.daemonCommands.admit(() => 'new input')).toThrow('shutting down')
     expect(fixture.order).toEqual(['persist', 'prepare', 'shutdown'])
+    expect(fixture.whys).toEqual([STOP_WHY.handover])
   })
 
   it('does not reopen admission when the confirmation reply fails after the snapshot is prepared', async () => {
@@ -597,6 +603,7 @@ describe('daemon command drain', () => {
     expect(fixture.daemonCommands.closed).toBe(true)
     expect(fixture.prepare).not.toHaveBeenCalled()
     expect(fixture.order).toEqual(['cronClose', 'persist', fails ? 'failedUpdateReply' : 'reply', 'receipt', 'shutdown'])
+    expect(fixture.whys).toEqual([fails ? STOP_WHY.updateFailed : STOP_WHY.update])
   })
 
   it.each(['native', 'cron'] as const)('abandons an update with stuck %s work without dropping it or keeping admission closed', async (kind) => {

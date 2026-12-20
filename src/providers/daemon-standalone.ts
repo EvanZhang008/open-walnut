@@ -231,7 +231,7 @@ import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from 
 import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
-import { createDaemonCommandDrain } from './daemon-command-drain.js'
+import { STOP_LINE, STOP_WHY, createDaemonCommandDrain, stopWhyOfSignal } from './daemon-command-drain.js'
 import { passesUpdatePause, yieldsToUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
 import { goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
@@ -330,7 +330,9 @@ const retryCheckVersions = new Map<string, number>()
 let cronRuntime: Awaited<ReturnType<typeof createDaemonCronRuntime>> | null = null
 let daemonInstanceLock: DaemonInstanceLockOwner | null = null
 let daemonBootId: string | undefined
-let requestDaemonShutdown: (() => void) | null = null
+let requestDaemonShutdown: ((why: string) => void) | null = null
+/** Why this server stops, once it was asked to (sayWhyItStops): null while it runs. */
+let stopWhy: string | null = null
 let handoverPrepared = false
 let serviceUpdateRequested = false
 
@@ -2485,20 +2487,20 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
       handoverPrepared = true
       await endUnadopted()
       try { sendError(ws, id, String(error), { updateStarted: true, instanceId: DAEMON_INSTANCE_ID }) }
-      finally { await waitForHandoverReceipt(ws); requestDaemonShutdown() }
+      finally { await waitForHandoverReceipt(ws); requestDaemonShutdown(STOP_WHY.updateFailed) }
       return
     }
     if ((error as NodeJS.ErrnoException).code === 'handover-published') {
       handoverPrepared = true
       await endUnadopted()
-      requestDaemonShutdown()
+      requestDaemonShutdown(STOP_WHY.handover)
     } else { pause.resume(); clearRestartMark() }
     throw error
   }
   handoverPrepared = true
   await endUnadopted()
   try { sendOk(ws, id, { prepared: true, instanceId: DAEMON_INSTANCE_ID }) }
-  finally { await waitForHandoverReceipt(ws); requestDaemonShutdown() }
+  finally { await waitForHandoverReceipt(ws); requestDaemonShutdown(updating ? STOP_WHY.update : STOP_WHY.handover) }
 }
 
 async function waitForHandoverReceipt(ws: ServerWebSocket<WsData>): Promise<void> {
@@ -3318,7 +3320,7 @@ const hostServers = createHostServerSupervisor({
     logMsg('info', 'host server: the service\'s own follower spec changed; restarting the service', { home: options.selfHome, why })
     // On purpose, for a successor of this build: an update's stay check follows it (daemon-self-restart.ts).
     try { fs.writeFileSync(path.join(DAEMON_DIR, SELF_RESTART_NOTE), selfRestartNoteText(DAEMON_INSTANCE_ID, Date.now()), { mode: 0o600 }) } catch { /* the stay check then reads it as before */ }
-    setTimeout(() => requestDaemonShutdown?.(), 0)
+    setTimeout(() => requestDaemonShutdown?.(STOP_WHY.ownSpec), 0)
   } } } : {}),
   // A leading service: no follower of the Walnut it leads runs here.
   ...(options.leadsWalnut ? { leads: options.leadsWalnut } : {}),
@@ -7209,6 +7211,18 @@ const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS,
 /** `registrySaved`: the stop wrote the registry just before (stopDaemon). */
 // cleanup() began: a pass over a directory still running stops before its next batch (eachInBatches).
 let daemonStopping = false
+/**
+ * A server that stops says why, once, in its own log, before it drains. 2026-12-20: a host's
+ * server was replaced by an update every two hours and its log ended with no reason, only the
+ * gateway's "the leader's link dropped with no notice" as it closed its own sockets, which was
+ * read as an outage. Every ask to stop names its reason (STOP_WHY, daemon-command-drain.ts).
+ */
+function sayWhyItStops(why: string): void {
+  // The first reason stands: a stop asked a second way (a signal while an update prepares) says nothing more.
+  if (stopWhy) return
+  stopWhy = why
+  logMsg('info', STOP_LINE, { why, uptimeSec: Math.floor((Date.now() - DAEMON_START_TS) / 1000), sessions: sessions.size, clients: wsClients.size })
+}
 function cleanup(opts: { registrySaved?: boolean } = {}) {
   // One-shot claude runs and the warm pool never outlive the daemon (oneshot-core.ts).
   try { oneShot.disposeAll() } catch {}
@@ -7360,7 +7374,8 @@ function handleDisconnect(ws: ServerWebSocket<WsData>) {
     const holdMs = linkDropHoldMs({ saidStops, tookCalls, leaderTakes: leaderTakesNow(leaderOf), windowMs: LEADER_RESTART_WINDOW_MS, graceMs: LEADER_DROP_GRACE_WINDOW_MS })
     if (holdMs !== null) {
       leaderStopMarks.note(leaderOf, Date.now(), holdMs)
-      if (!saidStops) logMsg('info', 'gateway: the leader\'s link dropped with no notice while it took calls; calls that need it wait for it to come back', { walnut: walnutScope.label(leaderOf), graceMs: holdMs })
+      // This server closing the link as it stops is no drop: its own stop line says why (sayWhyItStops).
+      if (!saidStops && !stopWhy) logMsg('info', 'gateway: the leader\'s link dropped with no notice while it took calls; calls that need it wait for it to come back', { walnut: walnutScope.label(leaderOf), graceMs: holdMs })
     }
   }
   acp.removeSubscriber(ws)
@@ -8071,6 +8086,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
         logMsg('warn', 'self-check: daemon.pid taken over by another instance — exiting', {
           ourPid: process.pid, ownerPid,
         })
+        sayWhyItStops(STOP_WHY.takenOver)
         cleanup()
         endSelf(0)
       }
@@ -8088,6 +8104,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
         logMsg('warn', 'parent-liveness watchdog: parent process gone — exiting', {
           parentPid: WATCHDOG_PARENT_PID,
         })
+        sayWhyItStops(STOP_WHY.parentGone)
         cleanup()
         endSelf(0)
       }
@@ -8101,6 +8118,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       if (now - isolatedServerSeenAt > ISOLATED_ORPHAN_EXIT_MS) {
         const root = isolatedOwnRoot()
         logMsg('warn', 'isolated daemon: no test server for the lease, exiting', { isolatedFor: ISOLATED_FOR, leaseMs: ISOLATED_ORPHAN_EXIT_MS, root })
+        sayWhyItStops(STOP_WHY.leaseEnded)
         cleanup()
         if (root) {
           try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* /tmp is swept anyway */ }
@@ -8204,7 +8222,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // A signal, a trial's end, a service update or handover: stop, then the process exits.
   // Asked twice (a second signal), it still exits once.
   let exitAsked = false
-  requestDaemonShutdown = () => { if (exitAsked) return; exitAsked = true; void stopDaemon().then((code) => exitRuntime(code)) }
+  requestDaemonShutdown = (why) => { if (exitAsked) return; exitAsked = true; sayWhyItStops(why); void stopDaemon().then((code) => exitRuntime(code)) }
   return { kind: 'started', port }
 }
 
@@ -8286,7 +8304,7 @@ const followerSeat: FollowerSeat = (() => {
 })()
 
 /** What start() made: stopped the way a SIGTERM always stopped it; before that, what creating it started. */
-async function stopRuntime(): Promise<number> {
+async function stopRuntime(why?: string): Promise<number> {
   // First, before this stop waits for anything or gives the dir's lock back: a pass over the
   // trigger state files nobody owns (asked for by the start, begun once that start ended, also in
   // an error) reads no further age and removes nothing from here on. The dir may be the next
@@ -8295,6 +8313,8 @@ async function stopRuntime(): Promise<number> {
   if (starting) await starting.catch(() => {})
   let code = 0
   if (stopStarted) {
+    // A runtime that ended itself (requestDaemonShutdown, endSelf) has said why already.
+    sayWhyItStops(why ?? STOP_WHY.unnamed)
     code = await stopStarted()
   } else {
     // Never started, or start() threw part way: give back what it got that far (the lock first
@@ -8362,9 +8382,9 @@ return {
     if (triggerWritesOurs && ownsDaemonDir()) { try { offlineHost.flushSlices() } catch { /* the gap's own write takes it */ } }
     logAppender?.flushSync()
   },
-  requestStop: () => {
+  requestStop: (why) => {
     if (!requestDaemonShutdown) return false
-    requestDaemonShutdown()
+    requestDaemonShutdown(why)
     return true
   },
   connect: inProcessClient,
@@ -8466,7 +8486,7 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
     globalThis.setTimeout(() => {
       try { runtime?.log('warn', 'trial lifetime reached; exiting', { lifetimeMs: TRIAL_LIFETIME_MS }) } catch { /* no logger yet */ }
       globalThis.setTimeout(() => process.exit(1), 15_000).unref()
-      if (!runtime?.requestStop()) process.exit(1)
+      if (!runtime?.requestStop(STOP_WHY.trial)) process.exit(1)
     }, TRIAL_LIFETIME_MS).unref()
   }
 
@@ -8516,9 +8536,8 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
     process.exit(0)
   }
   // Handle signals
-  const stop = () => { runtime!.requestStop() }
-  process.on('SIGTERM', stop)
-  process.on('SIGINT', stop)
+  process.on('SIGTERM', () => { runtime!.requestStop(stopWhyOfSignal('SIGTERM')) })
+  process.on('SIGINT', () => { runtime!.requestStop(stopWhyOfSignal('SIGINT')) })
 
   // Detach from terminal (close stdin so SSH doesn't hold)
   if (process.stdin.isTTY === false) {

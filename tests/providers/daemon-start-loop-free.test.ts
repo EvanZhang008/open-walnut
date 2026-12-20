@@ -35,6 +35,7 @@ import { createPluginJobSupervisor, type PluginJobDeps, type PluginJobSpec } fro
 import { createStateFileWriter } from '../../src/providers/state-file-writer-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 import { DIR_PASS_CONCURRENCY } from '../../src/providers/daemon-core.js'
+import { STOP_WHY } from '../../src/providers/daemon-command-drain.js'
 import { compileExtracted, extractNamed, missingNames, offPath } from '../helpers/extracted-free-names.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -739,6 +740,8 @@ describe('the prune of the trigger state files nobody owns', () => {
       // A start still on its way when the stop is called: the stop waits for it to end.
       starting: (async () => { await Promise.resolve(); order.push('start-ended'); if (!started) throw new Error('the start threw') })(),
       stopStarted: started ? async () => { order.push('stopped-as-started'); return 0 } : undefined,
+      // A runtime that ran says why it stops, before its stop (daemon-stop-why.test.ts); one that never started has nothing to say.
+      stopWhy: null, STOP_WHY, sayWhyItStops: (why: string) => { order.push(`said:${why}`) },
       listeningServer: { stop: () => { order.push('listener-closed') } },
       netSupervisor: { stop: async () => {} },
       daemonInstanceLock: { release: async () => { order.push('lock-released') } },
@@ -749,7 +752,7 @@ describe('the prune of the trigger state files nobody owns', () => {
     expect(await stopRuntime()).toBe(0)
     expect(stand.reached).toEqual([])
     expect(order).toEqual(started
-      ? ['prune-stopped', 'start-ended', 'stopped-as-started', 'rest-released']
+      ? ['prune-stopped', 'start-ended', `said:${STOP_WHY.unnamed}`, 'stopped-as-started', 'rest-released']
       : ['prune-stopped', 'start-ended', 'listener-closed', 'lock-released', 'rest-released'])
   })
 
