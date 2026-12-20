@@ -95,17 +95,30 @@ function splitTop(text: string, isSep: (c: string) => boolean): string[] {
   return parts;
 }
 
-/** Every style rule's selector list, with its line. */
+/**
+ * Every style rule's selector list, with its line. One pass over the file: a rule's line is counted
+ * on from the rule before it, never from the top of the file again (the largest sheet holds
+ * thousands of rules in over 20,000 lines, and counting each one's line from the top took the
+ * whole file four seconds on a busy host, 2026-12-20).
+ */
 function selectorsOf(css: string): Array<{ selector: string; line: number }> {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
   const out: Array<{ selector: string; line: number }> = [];
   let start = 0;
+  // The line of the character at `counted`: `lineOf` is only ever asked for a place further on.
+  let counted = 0;
+  let lineAtCounted = 1;
+  const lineOf = (at: number): number => {
+    for (; counted < at; counted++) if (text[counted] === '\n') lineAtCounted++;
+    return lineAtCounted;
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === '{') {
-      const prelude = text.slice(start, i).trim();
+      const raw = text.slice(start, i);
+      const prelude = raw.trim();
       if (prelude && !prelude.startsWith('@') && !/^(from|to|\d+(\.\d+)?%)(\s*,\s*(from|to|\d+(\.\d+)?%))*$/.test(prelude)) {
-        const line = text.slice(0, start + (text.slice(start, i).length - text.slice(start, i).trimStart().length)).split('\n').length;
+        const line = lineOf(start + (raw.length - raw.trimStart().length));
         for (const sel of splitTop(prelude, (ch) => ch === ',')) out.push({ selector: sel.trim(), line });
       }
       start = i + 1;
@@ -226,6 +239,13 @@ describe('no :has() before a last compound that names no element', () => {
     const all = appSelectors();
     expect(all.length).toBeGreaterThan(1000);
     expect(all.filter((s) => s.selector.includes(':has(')).length).toBeGreaterThan(20);
+  });
+
+  it('reads each rule with the line its selector list starts on, comments, at-rules and keyframes passed over', () => {
+    const css = '/* a\n comment */\n.a,\n.b { x: y }\n\n@media (x) {\n  .c > .d { }\n}\n@keyframes k { from { } 50% { } }\n\n\n.e { }\n';
+    expect(selectorsOf(css)).toEqual([
+      { selector: '.a', line: 3 }, { selector: '.b', line: 3 }, { selector: '.c > .d', line: 7 }, { selector: '.e', line: 12 },
+    ]);
   });
 
   it('flags the two shapes that restyled the whole page, and not their fixed forms', () => {
