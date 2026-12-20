@@ -15,6 +15,11 @@ export interface CompanionFacts {
   leaderReplays: readonly string[]
   /** The ops whose call about a task the Mac keeps local a host may hold or refuse (never the companion's to answer with task content). */
   keptLocalOps: readonly string[]
+  /**
+   * The ops whose call naming a task kept off the hosts the companion itself takes nothing for
+   * (core/leader/companion-field-calls.ts): their answer may carry the content of the tasks they name.
+   */
+  companionRefusesKept: readonly string[]
   /** The ops the host answers itself and never relays (away-host-answers-core.ts HOST_ACTS_OPS). */
   hostActs: readonly string[]
   /** The commands a host's bridge lets the companion send (daemon-standalone.ts BRIDGE_ALLOWED_COMMANDS). */
@@ -51,7 +56,7 @@ export function companionClassProblems(table: Readonly<Record<string, AwayOpDeci
     // 5. an answer about a kept-local task never carries task content back
     if (c.answer === 'answers') {
       if (typeof c.taskContent !== 'boolean') out.push(`${op}: companion answers, without saying whether its answer carries task content`)
-      else if (c.taskContent && facts.keptLocalOps.includes(op)) out.push(`${op}: companion answers with task content, for an op a kept-local task's call reaches`)
+      else if (c.taskContent && facts.keptLocalOps.includes(op) && !facts.companionRefusesKept.includes(op)) out.push(`${op}: companion answers with task content, for an op a kept-local task's call reaches`)
     }
     // the host-only refusals are exactly the host's never-relayed list
     if (c.onHost && (c.answer !== 'refused' || !facts.hostActs.includes(op))) out.push(`${op}: refused on the host, but not in HOST_ACTS_OPS (or not a refusal)`)

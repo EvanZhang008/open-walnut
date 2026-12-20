@@ -25,7 +25,9 @@
  *     keeps it when this box takes nothing), with its reason the caller can act on;
  *   - the fleet (host_list, host_get): this box's own view, each host's link to it, said as that view;
  *   - an approval a session asks for, on a box that keeps led asks (led-asks-gateway.ts): made in
- *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here.
+ *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here;
+ *   - a task's watch and a node's Brief (task_watch, brief_write: companion-field-calls.ts), on this
+ *     box's copy, while the primary said it merges them (offline-merge/companion-task-fields.ts).
  * Everything else needs the primary and says so.
  */
 
@@ -41,6 +43,8 @@ import { relayedCallerUnproven } from '../../lib/caller-unproven.js'
 // Which calls close which task, read as the op executor reads them: one rule with the host and the primary.
 import { closesOfCall } from '../../ops/close-call.js'
 import { askAgainRefusal, isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
+import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
+import { planCompanionFieldCall } from './companion-field-calls.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -96,6 +100,18 @@ export interface BackupGatewayDeps {
    * the hold its plan made, which the op's own calls carry.
    */
   ledAsks?: LedAskDeps
+  /**
+   * Whether the primary said it merges the fields only this box writes (companion-journal.ts
+   * macMergesCompanionFields). Absent, or false (an older primary): task_watch and brief_write take
+   * nothing here, and the host holds them for the primary as before.
+   */
+  macMergesFields?: () => Promise<boolean>
+  /**
+   * Whether any of these tasks is kept off every host's copies (replication/host-private.ts): a call
+   * that names one takes nothing here. Absent: every such call takes nothing (no answer about a task
+   * this box cannot tell is not kept).
+   */
+  keptFromHosts?: (taskIds: readonly string[]) => Promise<boolean>
 }
 
 /**
@@ -108,7 +124,10 @@ export const LEADER_OPS = [
   'task_create', 'task_update', 'task_complete', 'task_update_bulk', 'task_complete_bulk',
   'note_read', 'note_search', 'memory_read', 'skill_read',
   'host_list', 'host_get',
+  // On this box's copy while the primary merges them (companion-field-calls.ts); else they take nothing.
+  'task_watch', 'brief_write',
 ] as const
+
 
 /** The ops answer() routes itself: a message to a session elsewhere (routeSend), a start (startWhileAway). */
 export const ROUTED_OPS = ['task_send', 'session_send', 'task_start'] as const
@@ -390,7 +409,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
     if (frame.capability !== 'tools.call') return needsPrimary(`"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''
-    const args = asRecord(payload.args)
+    let args = asRecord(payload.args)
     if (typeof payload.argsFile === 'string') return needsPrimary('A call whose arguments ride in a file')
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
     if (name === 'task_start') return startWhileAway(host, frame, args)
@@ -412,6 +431,11 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       }
       ledProof = plan.callerProof
     } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
+    if (name in COMPANION_FIELD_OPS) {
+      const planned = await planCompanionFieldCall(deps, name, args, frame)
+      if ('notTaken' in planned) return needsPrimary(planned.notTaken)
+      args = planned.args
+    }
     if (frame.holdsOwnCloses === true) {
       const refused = await ownCloseRefusal(name, args, frame)
       if (refused) return refused
@@ -531,6 +555,12 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       }
     },
     ledAsks: await ledAskDeps(),
+    macMergesFields: async () => (await import('../companion-journal.js')).macMergesCompanionFields(),
+    keptFromHosts: async (ids) => {
+      const { hostPrivacyNow } = await import('../replication/host-private.js')
+      const privacy = await hostPrivacyNow()
+      return ids.some((id) => privacy.tasks.has(id))
+    },
     executeOp: async (name, args, ctx) => {
       const [{ executeOp }, { hostOrigin }, { withAnswerBy }, { gatewayHubTimeoutMs }] = await Promise.all([
         import('../../ops/index.js'), import('../../lib/caller-origin.js'), import('../../lib/answer-by.js'), import('../../providers/gateway-core.js'),

@@ -17,10 +17,17 @@
  * work by section from the live statuses, the lists the letter is written from, and `rules` how to
  * write it (brief.ts briefRules). Any session may
  * write it, as may a person (2026-10-27, the user: "all human action can be done by agent also").
+ *
+ * On the cloud companion while the Mac is away, a PUT writes its copy and goes to the Mac by field,
+ * only while the Mac said it merges the field (offline-merge/companion-task-fields.ts); else 501 as on
+ * any replica. What it reads of the Mac's settings it reads from its copy of them (the switch
+ * brief_off); with no such copy it takes nothing (503 needs_leader: a host holds the call for the
+ * Mac). Walnut's own lines follow the letter's language there: the user's language setting is not copied.
  */
 import { Router, type Request, type Response } from 'express'
 import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { role } from '../../core/server-role.js'
+import { macMergesCompanionFields } from '../../core/companion-journal.js'
 import { BRIEF_MAX_CHARS } from '../../core/user-status.js'
 import { briefFreshness, freshnessWords, liveWords } from '../../core/sessions/brief-fresh.js'
 import { briefRules, briefSectionLines } from '../../core/sessions/brief.js'
@@ -144,11 +151,21 @@ function wantsCompact(q: unknown): boolean {
   return q === '1' || q === 'true'
 }
 
+/** The switch brief_off as the Mac has it: its own config, or on a replica its copy of the Mac's settings. */
+async function briefOffAtMac(): Promise<boolean> {
+  if (role() !== 'replica') return briefOffOn()
+  const [{ readConfigCopy }, { experimentalEnabled }] = await Promise.all([import('../../core/replication/kinds/config.js'), import('../../core/experimental.js')])
+  const mac = await readConfigCopy().catch(() => null)
+  if (!mac) throw new RouteError(503, 'needs_leader', 'This box keeps no copy of the Walnut server\'s settings, so it cannot tell whether the Brief is on there: the Brief is written once the Walnut server answers.')
+  return experimentalEnabled(mac.experimental as Parameters<typeof experimentalEnabled>[0], 'brief_off')
+}
+
 briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
-  if (role() === 'replica') throw new RouteError(501, 'not_supported_cloud', 'A Brief is written on the primary box')
+  const replica = role() === 'replica'
+  if (replica && !macMergesCompanionFields()) throw new RouteError(501, 'not_supported_cloud', 'A Brief is written on the primary box')
   const task = await resolveTask(param(req.params.id))
   // Off: a success that writes nothing, so a session on an older prompt moves on instead of retrying.
-  if (await briefOffOn()) {
+  if (await briefOffAtMac()) {
     log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human' })
     res.json({ task_id: task.id, title: task.title, off: true, written: false, note: briefOffNote() })
     return
@@ -157,9 +174,10 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   const edits = Array.isArray(b.edits) ? (b.edits as BriefEdit[]) : undefined
   const content = typeof b.content === 'string' ? b.content : undefined
   if (content === undefined && !edits) throw new RouteError(400, 'bad_request', 'content (string) or edits ([{ old, new }]) is required')
-  const lang = await uiLanguage()
+  // A replica's own settings are not the Mac's: there the letter's own words decide Walnut's lines.
+  const lang = replica ? undefined : await uiLanguage()
   const writer = await briefWriter(req)
-  const out = await writeNodeBrief(task.id, { ...(content !== undefined ? { content } : {}), ...(edits ? { edits } : {}), ...(lang ? { language: lang } : {}) }, writer)
+  const out = await writeNodeBrief(task.id, { ...(content !== undefined ? { content } : {}), ...(edits ? { edits } : {}), ...(lang ? { language: lang } : {}), ...(replica ? { languageFromText: true } : {}) }, writer)
   log.task.info('brief written', { taskId: task.id, by: writer.by, chars: out.brief.text.length, issues: out.issues.length })
   res.json({ task_id: task.id, title: task.title, brief: briefOut(out.brief), issues: formatBriefIssues(out.issues), chars: out.brief.text.length, own_chars: briefOwnChars(out.brief.text, out.brief.added), limit: BRIEF_MAX_CHARS })
 }))

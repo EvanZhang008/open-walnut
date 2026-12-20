@@ -15,6 +15,7 @@ import { taskPatchRefusal, type TaskPatchRules } from './patch-rules-core.js';
 import { isRepeatRefusal } from '../peers/peer-throttle.js';
 import { PIN_TIER_POLICY, VALID_PRIORITIES, type Task } from '../types.js';
 import type { FieldWrite } from './task-fields.js';
+import { companionFieldRefusal } from './companion-task-fields.js';
 
 /** A queued write the server answered with a refusal (validation, a guard), not a Walnut failure. */
 export class RefusedWrite extends Error {}
@@ -111,4 +112,7 @@ export function checkResolvedPatch(current: Readonly<Task>, patch: Record<string
     ...(ctx.validateContent ? { validateContent: ctx.validateContent as unknown as (task: Record<string, unknown>, field: string, value: string) => void } : {}),
   });
   if (refused) throw new RefusedWrite(`${refused}; nothing of this write was applied`);
+  // A watch or a Brief the companion wrote (companion-task-fields.ts): the online routes' own refusals.
+  const companion = companionFieldRefusal(current, patch);
+  if (companion) throw new RefusedWrite(`${companion}; nothing of this write was applied`);
 }

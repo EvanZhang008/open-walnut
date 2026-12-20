@@ -43,6 +43,7 @@ import { log } from '../logging/index.js'
 import { createOfflineJournal, type AppendOpts, type AppendResult, type JournalRecord, type OfflineJournal } from '../providers/offline-journal-core.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { followerKind } from './server-role.js'
+import { COMPANION_FIELDS_KIND } from './offline-merge/companion-task-fields.js'
 
 /** The one home this journal keeps (its files are named by it). */
 export const COMPANION_JOURNAL_HOME = 'mac'
@@ -97,6 +98,16 @@ function readDrains(): Set<string> {
 /** True when the Mac said it drains `kind` (its last drain named it). */
 export function macDrains(kind: string): boolean {
   return onCompanion() && readDrains().has(kind)
+}
+
+/**
+ * True when the Mac said it merges the fields only this box writes (offline-merge/companion-task-fields.ts:
+ * a watch, a Brief): its last drain named the word, and it drains `task-fields`, which carries them.
+ * False on an older Mac: the routes that write them, and the gateway that answers a host's call of
+ * them, take nothing, and the host holds the call for the Mac as before.
+ */
+export function macMergesCompanionFields(): boolean {
+  return macDrains('task-fields') && macDrains(COMPANION_FIELDS_KIND)
 }
 
 /** Records the Mac has not acked yet (handed out or not). */

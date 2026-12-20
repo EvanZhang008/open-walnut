@@ -21,11 +21,12 @@
  * (a folder of another project) keeps the Mac's pair and is listed.
  */
 
-import { fieldTimeOf, sameFieldValue } from '../task-field-times.js';
+import { fieldTimeOf, sameFieldValue, sameTaskFieldValue } from '../task-field-times.js';
 import { projectOrInbox } from '../inbox-project.js';
 import { mergeText, mergeTextOffLoop, type TextMergeResult } from './text-merge.js';
 import { QUEUEABLE_TASK_FIELDS } from '../../providers/offline-host-core.js';
 import { joinNote, splitNote } from '../note-sections.js';
+import { isCompanionTaskField } from './companion-task-fields.js';
 
 export const TEXT_TASK_FIELDS = new Set(['description', 'note', 'summary']);
 export const UNKNOWN_BASE = 'unknown';
@@ -107,9 +108,13 @@ export interface ResolveInput {
 /** Fields a host may queue (the task-outbox whitelist plus phase, parent_task_id, pinned, focus_tier). */
 const QUEUEABLE = new Set<string>(QUEUEABLE_TASK_FIELDS);
 
-/** The fields of a write that cannot be queued; a write naming any of them is refused whole. */
-export function unqueueableFields(fields: Record<string, unknown>): string[] {
-  return Object.keys(fields).filter((f) => !QUEUEABLE.has(f));
+/**
+ * The fields of a write that cannot be queued; a write naming any of them is refused whole.
+ * `companion`: the write is the cloud companion's (its journal, its live op), which may also carry
+ * the fields only it writes (companion-task-fields.ts); a host's journal never does.
+ */
+export function unqueueableFields(fields: Record<string, unknown>, opts: { companion?: boolean } = {}): string[] {
+  return Object.keys(fields).filter((f) => !QUEUEABLE.has(f) && !(opts.companion && isCompanionTaskField(f)));
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
@@ -204,7 +209,7 @@ function resolveOne(
 ): { take?: unknown; at?: number; bump?: true } | null {
   // Already the value: nothing to write. A write made later than the Mac's still moves the
   // field's time to it, or a third write between the two would win in one drain order only.
-  if (sameFieldValue(mac, w.value)) return at > macAt ? { bump: true, at } : null;
+  if (sameTaskFieldValue(field, mac, w.value)) return at > macAt ? { bump: true, at } : null;
   const conflict = (kept: 'mac' | 'replica', why: ConflictWhy, extra: Partial<FieldConflict> = {}): void => {
     out.conflicts.push({ field, base: w.base, mac, replica: w.value, kept, why, macAt, replicaAt: at, ...extra });
   };
@@ -218,7 +223,7 @@ function resolveOne(
   }
   // The Mac's value is the one the writer saw: it did not change it, so the write is the
   // only change, stamped at its own time (never the Mac's, or drain order would matter).
-  if (sameFieldValue(mac, w.base)) return { take: w.value, at };
+  if (sameTaskFieldValue(field, mac, w.base)) return { take: w.value, at };
   if (TEXT_TASK_FIELDS.has(field)) {
     const made = texts?.[field];
     const fresh = made && made.base === str(w.base) && made.mac === str(mac) && made.replica === str(w.value);

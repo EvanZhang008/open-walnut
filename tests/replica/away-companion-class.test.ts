@@ -24,6 +24,7 @@ import { listOps } from '../../src/ops/index.js'
 import { AWAY_OP_DECISIONS, type AwayOpDecision } from '../../src/replica/away-op-decisions.js'
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { gatewayTakes, LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
+import { COMPANION_FIELD_OPS } from '../../src/core/offline-merge/companion-task-fields.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
 import { HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
@@ -72,6 +73,8 @@ const facts = (): CompanionFacts => ({
   // A kept-local task's call is held (HELD_WHEN kept_local) or refused (OWN_TASK_OPS) on the host;
   // an approval's ask leaves that check with led asks on and reaches the companion.
   keptLocalOps: [...keptLocalHeldOps(), ...Object.keys(OWN_TASK_OPS), ...LED_ASK_OPS],
+  // The ops the gateway checks for a task kept off the hosts before it runs them (companion-field-calls.ts).
+  companionRefusesKept: Object.keys(COMPANION_FIELD_OPS),
   hostActs: HOST_ACTS_OPS,
   bridgeAllowed: bridgeAllowed(),
 })
@@ -89,6 +92,7 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(f.bridgeAllowed.length).toBeGreaterThan(20)
     for (const op of ['host_list', 'host_get', ...LEADER_OPS, 'task_send', 'task_start', 'approval_request']) expect(gatewayTakes(op), op).toBe(true)
     for (const op of ['host_exec', 'host_load', 'op_card_record', 'thread_update']) expect(gatewayTakes(op), op).toBe(false)
+    expect(f.companionRefusesKept).toEqual(['task_watch', 'brief_write'])
     expect(holdsWhenNothingTook('thread_update')).toBe(true)
     expect(holdsWhenNothingTook('host_exec')).toBe(false)
     expect(f.keptLocalOps).toEqual(expect.arrayContaining(['board_set', 'thread_update', 'approval_request']))
@@ -102,6 +106,8 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(AWAY_OP_DECISIONS.op_card_record).toMatchObject({ answer: 'host' })
     expect(AWAY_OP_DECISIONS.op_card_record!.companion).toBeUndefined()
     for (const op of ['thread_update', 'usage_watch', 'board_card_set']) expect(AWAY_OP_DECISIONS[op]!.companion, op).toMatchObject({ answer: 'held' })
+    // 2026-12-20: a watch and a Brief, held for the Mac before, answered on the companion's copy.
+    for (const op of ['task_watch', 'brief_write']) expect(AWAY_OP_DECISIONS[op]!.companion, op).toMatchObject({ answer: 'answers', taskContent: true })
   })
 
   it('the bridge lets the companion send exactly these commands: a new one is a security review, made here on purpose', () => {
@@ -160,6 +166,9 @@ describe('the checker fails on each rule (doctored tables and facts)', () => {
       .toEqual(['thread_update: companion answers with task content, for an op a kept-local task\'s call reaches'])
     expect(companionClassProblems(withRow('host_list', { answer: 'leader', why, companion: { answer: 'answers', why } }), f))
       .toEqual(['host_list: companion answers, without saying whether its answer carries task content'])
+    // A watch's answer carries its task's title only because the companion takes nothing for a kept task itself.
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, companionRefusesKept: [] }))
+      .toEqual(['task_watch: companion answers with task content, for an op a kept-local task\'s call reaches', 'brief_write: companion answers with task content, for an op a kept-local task\'s call reaches'])
   })
 
   it('6. a bridge command that runs or writes on a host', () => {

@@ -231,7 +231,8 @@ export async function applyCompanionFields(op: UpdateOp, raw: Record<string, Fie
     const times = opTimes(op, raw, offset, Date.now());
     if ('refused' in times) throw new m.RefusedWrite(times.refused);
     const fields = times.fields;
-    const bad = m.unqueueableFields(fields);
+    // The companion's own op: the fields only it writes are merged too (companion-task-fields.ts).
+    const bad = m.unqueueableFields(fields, { companion: true });
     if (bad.length) throw new m.RefusedWrite(`the companion wrote fields the Mac does not merge: ${bad.join(', ')}`);
     // person: the op names a person as its writer, so a park of theirs applies (user-ask-park.ts).
     const record = { seq: 0, at: times.at, kind: 'task-fields', opId: op.opId, rev: 1, op: 'task_update', taskId, fields, ...(opByPerson(op.by) ? { person: true } : {}) };

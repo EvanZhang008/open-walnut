@@ -31,6 +31,7 @@ import { applyFields, entryBase, exactTask, opKeyOf, pairValidator, resolveTaskI
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
+import { COMPANION_FIELDS_KIND } from './companion-task-fields.js';
 
 export { RefusedWrite, replayFailure };
 
@@ -156,7 +157,9 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   const confirmed = (k: string) => journal !== COMPANION_HANDOVER_HOST || companionWrites.has(k);
   const kinds: string[] = APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || ((on(SWITCHED_V2_KINDS[k]) || (k === LED_STATE_KIND && closing)) && confirmed(k)));
   if (closing && kinds.includes(LED_STATE_KIND)) kinds.push((await import('../approvals/led-asks.js')).LED_ASKS_CLOSING);
-  return kinds;
+  // The companion's journal alone: this Mac merges the fields only the companion writes
+  // (companion-task-fields.ts). A word, not a record kind; no host is told it.
+  return journal === COMPANION_HANDOVER_HOST ? [...kinds, COMPANION_FIELDS_KIND] : kinds;
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
@@ -234,7 +237,7 @@ export function v2TaskIdOf(record: V2Record, remap?: Map<string, string>, hostKe
 async function applyTaskFields(ctx: V2Context, record: V2Record): Promise<void> {
   const raw = (record.fields ?? {}) as Record<string, FieldWrite>;
   const taskId = v2TaskIdOf(record, ctx.remap, ctx.hostKey) ?? '';
-  const bad = unqueueableFields(raw);
+  const bad = unqueueableFields(raw, { companion: ctx.hostKey === COMPANION_HANDOVER_HOST });
   // All or nothing (section 7): the daemon refuses such a write, so this is a record from elsewhere.
   if (bad.length) throw new RefusedWrite(`${bad.join(', ')} can only be changed while the Mac answers; nothing of this write was applied`);
   const fields = await opWriteFields(record, raw);

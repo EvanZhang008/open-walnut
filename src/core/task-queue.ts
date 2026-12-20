@@ -53,6 +53,8 @@ import { personWrote, type TaskWriter } from './user-ask-park.js';
 import { QUEUEABLE_TASK_FIELDS } from '../providers/offline-host-core.js';
 import type { CarriedReport } from './offline-merge/carried-report.js';
 import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases } from './companion-bases.js';
+import { COMPANION_TASK_FIELDS } from './offline-merge/companion-task-fields.js';
+import { macMergesCompanionFields } from './companion-journal.js';
 
 /** Placeholder sessionId for box-level `server.*` relay actions (routines-v1 uses the same). */
 const SERVER_RELAY_SID = '__server__';
@@ -118,6 +120,13 @@ export type TaskFieldWrites = Record<string, { base: unknown; value: unknown; at
 
 /** Fields the Mac merges (offline-host-core.ts QUEUEABLE_TASK_FIELDS). */
 const MERGEABLE = new Set<string>(QUEUEABLE_TASK_FIELDS);
+/**
+ * The fields only this box writes for the Mac (offline-merge/companion-task-fields.ts: a watch, a
+ * Brief): their bases are kept like the rest, and a write of one goes by field only while the Mac
+ * said it merges them (macMergesCompanionFields); else it is left out of the bases, as any field the
+ * Mac does not take from an update (the routes that write them refuse first: they ask the same).
+ */
+const COMPANION_ONLY = new Set<string>(COMPANION_TASK_FIELDS);
 /** Derived by the write that sets the phase, never written on their own. */
 const DERIVED = new Set(['completed_at', 'updated_at']);
 /** A field this box has no value for: the Mac takes the newer write (task-fields.ts UNKNOWN_BASE). */
@@ -130,7 +139,7 @@ const UNKNOWN_BASE = 'unknown';
  */
 function baseRowOf(task: Task): Record<string, unknown> {
   const row: Record<string, unknown> = {};
-  for (const f of MERGEABLE) row[f] = (task as unknown as Record<string, unknown>)[f] ?? null;
+  for (const f of [...MERGEABLE, ...COMPANION_ONLY]) row[f] = (task as unknown as Record<string, unknown>)[f] ?? null;
   return row;
 }
 
@@ -215,7 +224,8 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
     // copied, then every write made here), so it is merged by field too, never sent as a whole row the
     // Mac's gate drops once its row moved on (2026-12-16: a cleared focus tier, every session-link write).
     const named = touched ?? (known ? changedFromBase(task, known) : []);
-    const fields = named.filter((f) => !DERIVED.has(f) && MERGEABLE.has(f));
+    const companion = named.some((f) => COMPANION_ONLY.has(f)) && macMergesCompanionFields();
+    const fields = named.filter((f) => !DERIVED.has(f) && (MERGEABLE.has(f) || (companion && COMPANION_ONLY.has(f))));
     if (fields.length === 0) return undefined;
     const row = task as unknown as Record<string, unknown>;
     const fallback = Date.parse(task.updated_at) || Date.now();
@@ -236,7 +246,7 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
  * fields, which a projection import may hold as a preview (task-outbox.ts LEGACY_NEVER_APPLY): a
  * derived preview would replace the Mac's whole text. They stay a named write's.
  */
-const NEVER_DERIVED = new Set(['pinned', 'focus_tier', 'pin_order', 'summary', 'description', 'note']);
+const NEVER_DERIVED = new Set(['pinned', 'focus_tier', 'pin_order', 'summary', 'description', 'note', ...COMPANION_TASK_FIELDS]);
 
 /** The fields the Mac merges whose value on `task` is not the base's. */
 function changedFromBase(task: Task, base: Record<string, unknown>): string[] {

@@ -468,7 +468,11 @@ take). Three kinds of hold (a session's close of its own task is held its own wa
   away rows are `held`); held only as a kept-local refusal, since the host answers them for any other
   task: `board_set`, `board_edit`, `board_post`, `board_project_set`, and an `agent_memory_write`
   append or `file` note (their rows stay `host`). A held Board write is no overlay on the host's Board
-  copy, and a new thread's id is known once the Mac is back (thread_list).
+  copy, and a new thread's id is known once the Mac is back (thread_list). While the cloud companion
+  leads the host, it answers `task_watch` and `brief_write` itself on its copy of the tasks, sent to the
+  Mac by field (core/leader/companion-field-calls.ts, core/offline-merge/companion-task-fields.ts), once
+  the Mac said it merges them; they are held only when it takes nothing (an older Mac, a task kept off
+  the hosts, a caller whose own task it cannot tell, no copy of the Mac's settings for a Brief).
 
 Never held, and refused as before: `task_create` and `folder_create` (the caller needs the new id now:
 `cannotHold: 'answer_needed'` on their rows), a MEMORY.md replace refused as kept local (run hours later

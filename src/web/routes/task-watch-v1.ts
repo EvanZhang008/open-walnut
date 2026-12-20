@@ -9,9 +9,15 @@
  * task. Anyone may set one, a person or any task (2026-10-27, the user: "all human action can be
  * done by agent also"). A completed task takes none (409 task_complete: the write would announce
  * the completion again).
+ *
+ * On the cloud companion while the Mac is away (a host's session through its gateway, or the phone):
+ * set on its copy and sent to the Mac by field, only while the Mac said it merges the field
+ * (offline-merge/companion-task-fields.ts); else 501 as on any replica. The clock runs on the Mac
+ * alone (status-reconcile.ts), so the answer says it starts once the Mac is back (`waits_for_server`).
  */
 import { Router, type Request, type Response } from 'express'
 import { role } from '../../core/server-role.js'
+import { macMergesCompanionFields } from '../../core/companion-journal.js'
 import { parseWatchEvery, watchDueAt, type TaskWatch } from '../../core/sessions/task-watch.js'
 import { resolveCaller } from '../../core/sessions/session-send-core.js'
 import { getTask, listTasks, updateTaskRaw } from '../../core/task-manager.js'
@@ -42,7 +48,7 @@ taskWatchV1Router.get('/tasks/:id/watch', route(async (req, res) => {
 }))
 
 taskWatchV1Router.put('/tasks/:id/watch', route(async (req, res) => {
-  if (role() === 'replica') throw new RouteError(501, 'not_supported_cloud', 'A watch is set on the primary box')
+  if (role() === 'replica' && !macMergesCompanionFields()) throw new RouteError(501, 'not_supported_cloud', 'A watch is set on the primary box')
   const task = await resolveTask(param(req.params.id))
   const b = body(req)
   let next: TaskWatch | null = null
@@ -72,5 +78,5 @@ taskWatchV1Router.put('/tasks/:id/watch', route(async (req, res) => {
   if (complete) throw new RouteError(409, 'task_complete', `"${task.title}" is complete: a watch ends with a completion.`)
   log.task.info(next ? 'task watch set' : 'task watch ended', { taskId: task.id, by: next?.by, everyMs: next?.every_ms })
   const row = await getTask(task.id).catch(() => ({ ...task, watch: next }))
-  res.json(view(row, watchDueAt(row)))
+  res.json({ ...view(row, watchDueAt(row)), ...(next && role() === 'replica' ? { waits_for_server: true } : {}) })
 }))

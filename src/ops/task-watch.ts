@@ -30,12 +30,16 @@ defineOp({
     const body = await call('PUT', `/tasks/${encodeURIComponent(String(args.id))}/watch`, args.off
       ? { off: true }
       : { every: args.every, ...(args.for ? { for: args.for } : {}) }) as
-      { title?: string; watch?: { by_name?: string; every_ms?: number } | null; due_at?: string | null };
+      { title?: string; watch?: { by_name?: string; every_ms?: number } | null; due_at?: string | null; waits_for_server?: boolean };
     const mins = body.watch?.every_ms ? Math.round(body.watch.every_ms / 60_000) : 0;
+    // Set on the cloud companion while the Walnut server is away (task-watch-v1.ts): its clock runs there alone.
+    const waits = body.waits_for_server === true
+      ? ' The Walnut server is away: the cloud companion saved the watch, and its clock starts only once the Walnut server is back, so no word comes before that.'
+      : '';
     return withOutcome(
       body,
       body.watch
-        ? `Watching "${body.title}" every ${mins >= 60 ? `${+(mins / 60).toFixed(1)} h` : `${mins} min`} for "${body.watch.by_name ?? 'its follower'}"; next due ${body.due_at}.`
+        ? `Watching "${body.title}" every ${mins >= 60 ? `${+(mins / 60).toFixed(1)} h` : `${mins} min`} for "${body.watch.by_name ?? 'its follower'}"; ${waits ? 'due' : 'next due'} ${body.due_at}.${waits}`
         : `No watch on "${body.title}" now.`,
       'No further action is required: the answer rides your next message.',
     );

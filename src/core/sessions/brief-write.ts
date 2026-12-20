@@ -95,7 +95,10 @@ function walnutLinesKept(text: string, written: readonly string[], prior: readon
  * without one the words are an unknown writer's, never guessed as a person's.
  */
 export async function writeNodeBrief(
-  taskId: string, input: { content?: string; edits?: readonly BriefEdit[]; language?: string }, writer: BriefWriter = UNKNOWN_WRITER,
+  taskId: string,
+  /** `languageFromText`: Walnut's lines follow the letter's own language, not the configured one (a replica, whose settings are not the Mac's). */
+  input: { content?: string; edits?: readonly BriefEdit[]; language?: string; languageFromText?: boolean },
+  writer: BriefWriter = UNKNOWN_WRITER,
 ): Promise<{ task: Task; brief: TaskBrief; issues: BriefIssue[] }> {
   const { getTask, listTasks, updateTaskRaw } = await import('../task-manager.js');
   const task = await getTask(taskId);
@@ -126,7 +129,7 @@ export async function writeNodeBrief(
   // Walnut's own lines follow the user's reply language when it is one Walnut writes; else the
   // letter's own (briefLangOf).
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js');
-  const letterLang = await walnutLetterLanguage();
+  const letterLang = input.languageFromText ? null : await walnutLetterLanguage();
   const lang: BriefLang = letterLang === 'zh' ? 'zh' : briefLangOf(input.language, first);
   // Every status it names is derived now (user-status-sync.ts debounces 1.5 s): a phase set right
   // before the write would otherwise be stored as its old mark and read as a move a moment later.

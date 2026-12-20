@@ -45,7 +45,8 @@ export type AwayCannotHold = keyof typeof AWAY_CANNOT_HOLD
  *
  *   answers   its gateway takes the op (core/leader/backup-gateway.ts gatewayTakes) and answers it.
  *             `taskContent`: whether that answer carries a task's content back to the host; never
- *             for an op whose call about a task the Mac keeps local can reach the companion
+ *             for an op whose call about a task the Mac keeps local can reach the companion, unless
+ *             the companion itself takes nothing for such a call (core/leader/companion-field-calls.ts)
  *   held      its gateway takes nothing; its "took nothing" ends in this host's hold for the Mac
  *             (offline-host-core.ts HELD_WHEN `nothing_took`), which the Mac replays (offline-handover.ts
  *             HELD_OPS). A call about a kept-local task is held without ever reaching the companion
@@ -66,6 +67,16 @@ const companionRefuses = (why: string): AwayCompanionDecision => ({ answer: 'ref
 const C_FLEET = companionAnswers('its own view of the fleet (core/hosts/companion-fleet.ts): whether each host is linked to it now, each card marked as that view, nothing it cannot read said as a fact, the Mac left out', false)
 /** An approval's ask, wait, consume and cancel (LED_ASK below). */
 const C_LED_ASK = companionAnswers('a companion that keeps led asks makes the ask in its own store and serves its wait, consume and cancel (core/leader/led-asks-gateway.ts); its answer is the ask\'s id and state, never a task\'s content; one that takes nothing leaves this host\'s answer', false)
+/**
+ * A task's watch or a node's Brief, written on the companion's exact copy of the tasks with the route's
+ * own checks, while the Mac said it merges the field (core/leader/companion-field-calls.ts).
+ */
+const companionTaskField = (what: string): AwayCompanionDecision => companionAnswers(
+  `a companion whose Mac said it merges the field (offline-merge/companion-task-fields.ts) writes ${what} on its exact copy of the tasks `
+  + 'with the route\'s own checks, and the Mac merges it by field once it is back, a change it made meanwhile winning when newer. '
+  + 'Its answer is the route\'s receipt for the tasks the call names (task content); a call naming a task kept off the hosts, or '
+  + 'from a session whose own task it cannot tell, takes nothing (core/leader/companion-field-calls.ts), and so does every call '
+  + 'with an older Mac: this host then holds it for the Mac as before', true)
 const C_HOLDS: AwayCompanionDecision = { answer: 'held', why: 'the companion takes none of it (core/leader/backup-gateway.ts gatewayTakes): its "took nothing" ends in this host\'s hold for the Mac (offline-host-core.ts HELD_WHEN nothing_took), which the Mac replays once it is back; a call about a task the Mac keeps local is held without reaching the companion' }
 const C_MAC_STORE = companionRefuses('the Mac\'s alone: the companion keeps no copy it answers or writes this from, so it takes nothing and this host\'s answer stands')
 const C_TASK_SHAPE = companionRefuses('the companion writes only new tasks and task fields (task_create, task_update, task_complete): this changes the shape of the Mac\'s tasks, folders or projects, which only the Mac judges against what it holds')
@@ -144,7 +155,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_session_set: macWrite('Changing a running session\'s model or effort', C_SESSIONS),
   task_transfer: macWrite('A transfer to another Walnut', C_TASK_SHAPE),
   transfer_get: read('this server\'s own transfer jobs; a transfer starts only on the leader (task_transfer), so one it runs reads transfer_not_found here until it is back'),
-  task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD, C_HOLDS),
+  task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD, companionTaskField('the watch (its clock runs on the Mac alone, so it acts once the Mac is back, as its answer says)')),
   task_make_local: macWrite('Making a synced task local', C_TASK_SHAPE),
   task_sync_to_project: macWrite('Syncing a task to its project\'s provider', C_TASK_SHAPE),
   task_history: read('the task\'s conversation: a session on this host is read here (self-host.ts, host-history.ts), one elsewhere needs the leader'),
@@ -180,7 +191,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   agent_skill_read: read(),
   agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD, C_HOLDS),
   brief_read: read(),
-  brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD, C_HOLDS),
+  brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD, companionTaskField('the Brief (the Mac\'s brief_off switch read from its copy of the Mac\'s settings; with no such copy it takes nothing)')),
   note_read: read('the notes this host keeps (notes-source.ts)'),
   note_write: host('journaled as a note record (note-write rows)', NOTES),
   note_edit: host('journaled as a note record (note-write rows)', NOTES),

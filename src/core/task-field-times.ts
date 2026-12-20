@@ -16,10 +16,16 @@
 
 import type { Task } from './types.js';
 
-/** The fields a host may queue while the Mac is away; their change times are kept. */
+/**
+ * The fields a replica may write while the Mac is away; their change times are kept. A host's
+ * queueable fields, and the two only the cloud companion writes (offline-merge/companion-task-fields.ts:
+ * a watch, a Brief), so the drain judges a companion's watch or Brief against the Mac's own change of
+ * that field, never against an unrelated edit of the row.
+ */
 export const TIMED_TASK_FIELDS = [
   'title', 'phase', 'priority', 'project', 'group_id', 'due_date', 'start_date', 'end_date', 'pinned', 'tags',
   'summary', 'description', 'note', 'sprint', 'unread', 'focus_tier', 'pin_order', 'depends_on', 'wait_until', 'parent_task_id', 'watched_at', 'background_at',
+  'watch', 'brief',
 ] as const;
 
 /** The time one replayed row write stamps: `at`, or `fields[f]` for a field named there. */
@@ -37,6 +43,21 @@ export function sameFieldValue(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * `sameFieldValue` for field `f`: a watch is the same watch whatever its clock last noted
+ * (`polled_at`, written by the Mac's watch pass, sessions/task-watch.ts), so that bookkeeping never
+ * reads as the Mac changing the watch, neither in its field time nor in the drain's merge.
+ */
+export function sameTaskFieldValue(f: string, a: unknown, b: unknown): boolean {
+  if (f !== 'watch') return sameFieldValue(a, b);
+  const bare = (v: unknown): unknown => {
+    if (!v || typeof v !== 'object' || Array.isArray(v) || !('polled_at' in v)) return v;
+    const { polled_at: _clock, ...rest } = v as Record<string, unknown>;
+    return rest;
+  };
+  return sameFieldValue(bare(a), bare(b));
+}
+
+/**
  * The field_at `after` should store: `before`'s times, with every timed field that
  * differs stamped now (or at `stamp`, a replay's time). Returns null when nothing changed.
  * `project` and `group_id` are one compound field (section 7): both move together.
@@ -51,7 +72,7 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
   const b = before as Record<string, unknown>;
   const a = after as Record<string, unknown>;
   for (const f of TIMED_TASK_FIELDS) {
-    if (sameFieldValue(b[f], a[f])) continue;
+    if (sameTaskFieldValue(f, b[f], a[f])) continue;
     next ??= { ...prev };
     next[f] = timeOf(f);
     if (f === 'project' || f === 'group_id') { next.project = timeOf('project'); next.group_id = timeOf('group_id'); }
