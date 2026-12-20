@@ -58,6 +58,8 @@ export function useWritingHold(deadline: number | null, latest: { readonly curre
       frame = requestAnimationFrame(() => { frame = 0; const still = cardsWriting(held); go([...held].filter((id) => !still.has(id))); });
     };
     document.addEventListener('focusout', left, true);
+    // The focus may have left between the timer's hold and this listener: look once now, as a focusout would.
+    left();
     return () => { if (frame) cancelAnimationFrame(frame); document.removeEventListener('focusout', left, true); };
   }, [held, go]);
   return useLeanCallback((ids: readonly string[]) => { if (ids.length) setHeld(new Set(ids)); }, []);

@@ -150,6 +150,24 @@ describe('a greyed card he is writing in stays past the timer', () => {
     expect(cardGreyed(out!.greyed, PEAR.id), 'he left the field empty: it goes').toBe(false)
   })
 
+  // 2026-12-20 (the card's one field keeps the focus after his send): the focus left between the timer's
+  // hold and its listener, so no focusout reached it. The hold looks once as it starts: the card goes.
+  it('the focus gone before the hold listens: it lets the card go at once, no input elsewhere needed', async () => {
+    const c = cardsOf(PEAR.id)
+    await draw()
+    await followUp(PEAR.id)
+    // The timer reads the focus in its field; every read after it finds the page.
+    let reads = 0
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (reads++ === 0 ? c[PEAR.id]!.field : document.body) })
+    try {
+      await timerEnds()
+      await run(flush)
+      expect(cardGreyed(out!.greyed, PEAR.id), 'the focus left before the hold listened: it goes').toBe(false)
+    } finally {
+      Object.defineProperty(document, 'activeElement', { configurable: true, get: () => focused ?? document.body })
+    }
+  })
+
   it('his send from it is a new press: its own stay and timer, then it leaves at that timer', async () => {
     const c = cardsOf(PEAR.id)
     await draw()

@@ -296,13 +296,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // Judged on the rows the stay draws from (`live`: a held card's row the list no longer holds included), as his Acknowledge is.
     const row = seen ? (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
     const now = live?.find((t) => t.id === threadId);
+    // His focus stays in a text field after any send filed under a box, never on the Send a click focused:
+    // a box with nothing to read too (his question still waiting, which the card's one field files under:
+    // thread-card-field.tsx). Never onward to a button (focusOnward is his Acknowledge's).
+    if (box) focusAfterWords(threadId, press);
     if (seen && row && now) {
       // The boxes greyed on it count as read there too, as for his Acknowledge (update above).
       const stay = latest.current.stays.get(threadId);
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
       const last = patchLeaves(ackAnswersPatch([...before, seen]), now, live ?? undefined) === 'ack';
-      // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
-      focusAfterWords(threadId, press);
       boxSeen.current.set(threadId, [...before, seen]);
       setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last, words ?? '') }));
     }
