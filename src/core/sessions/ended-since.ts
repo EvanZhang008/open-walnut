@@ -33,6 +33,13 @@ import type { SessionRecord } from '../types.js'
 export interface RowAtDecision {
   /** The row was stopped or failed then. No row (a session's first init) is not ended. */
   readonly endedThen: boolean
+  /**
+   * A start's: the stop its spawn was sent under (the stop fence it read, sessions/session-stop.ts).
+   * Only a stop request other than this one is an end made since: a machine verdict that the row has
+   * no process (the health monitor's orphan drain while the daemon spawns) sets none, and the pid the
+   * daemon confirmed outranks it. Unset: any end counts.
+   */
+  readonly stopFence?: string | null
 }
 
 /** A status that names no live process. */
@@ -40,8 +47,9 @@ export function isEndedStatus(status: SessionRecord['process_status'] | undefine
   return status === 'stopped' || status === 'error'
 }
 
-export function endedSince(row: Pick<SessionRecord, 'process_status'>, decision: RowAtDecision): boolean {
+export function endedSince(row: Pick<SessionRecord, 'process_status' | 'stopRequest'>, decision: RowAtDecision): boolean {
   return isEndedStatus(row.process_status) && !decision.endedThen
+    && (decision.stopFence === undefined || (row.stopRequest?.id ?? null) !== decision.stopFence)
 }
 
 /**

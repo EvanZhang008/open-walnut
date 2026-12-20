@@ -3654,16 +3654,15 @@ export class ClaudeCodeSession {
     // (the reinitialize/restart path owns its own status).
     const initOnly = !message && (!resumeSessionId || !!forkSession)
     let preassignedId: string | null = null
-    // What the start's row says as this runner decides to spawn: its record persist and status write
-    // once the daemon confirms the pid are judged by it (ended-since.ts), so a stop that lands while
-    // the spawn runs keeps its end.
+    // What the start's row says when its spawn reads its stop fence (set below, in the spawn's
+    // preparation): its record persist and status write once the daemon confirms the pid are judged
+    // by it (ended-since.ts), so a person's stop that lands while the spawn runs keeps its end.
     let spawnDecision: RowAtDecision | undefined
     if (!resumeSessionId || forkSession) {
       preassignedId = opts?.preassignedSessionId ?? crypto.randomUUID()
       sessionArgs.push('--session-id', preassignedId)
       this.claudeSessionId = preassignedId
       this._expectedSessionId = preassignedId
-      spawnDecision = this.rowAtDecision(preassignedId)
     }
 
     // ── Profile expansion (see core/types.ts SessionProfile) ──
@@ -3970,6 +3969,12 @@ export class ClaudeCodeSession {
       }
       const { sessionStops } = await sessionPort().recovery.loadSessionStop()
       const stopFence = opts?.stopFence !== undefined ? opts.stopFence : await sessionStops.fence(tmpId)
+      // The start commits to the stops it has seen here: one confirmed before this read is its fence
+      // and does not cancel it, one after it does (the dispatch) or the daemon ends the CLI.
+      if (preassignedId) {
+        const row = this.rowAtDecision(preassignedId)
+        spawnDecision = row ? { ...row, stopFence } : undefined
+      }
       stepDone('fenceMs')
       // Never a Claude CLI under an ACP session's id, whichever path asked for it (acp-native-guard.ts).
       await refuseNativeSpawnOnAcpRecord(resumeSessionId ?? preassignedId)
