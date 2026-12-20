@@ -69,6 +69,20 @@ describe('a write that comes in while the runner\'s turn-end write waits for the
         ? done.then((rec) => landed!.then(() => rec, () => rec))
         : done
     }) as never)
+    // The init's status commit is a conditional write whose patch is a function of the row (it leaves
+    // a row another writer ended since the init line: core/sessions/ended-since.ts).
+    const updateConditionally = tracker.updateSessionRecordConditionally
+    vi.spyOn(tracker, 'updateSessionRecordConditionally').mockImplementation(((sid: string, updates: unknown, ...rest: unknown[]) => {
+      if (sid !== sessionId || typeof updates !== 'function') return (updateConditionally as (...a: unknown[]) => Promise<unknown>)(sid, updates, ...rest)
+      let isInit = false
+      const done = (updateConditionally as (...a: unknown[]) => Promise<unknown>)(sid, (row: unknown) => {
+        const patch = (updates as (r: unknown) => Record<string, unknown>)(row)
+        isInit = isInitCommit({ fn: 'updateSessionRecordConditionally', patch, ofRow: true })
+        return patch
+      }, ...rest)
+      void done.then(() => { if (isInit) initCommit = done.catch(() => {}) }, () => {})
+      return done
+    }) as never)
     const { gate, message } = gated(taskId)
     await sendAndTurn(ws, sessionId, opts.fails ? `snapshot-error-turn:1500 until:${gate}` : message, {
       gate,

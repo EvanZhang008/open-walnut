@@ -109,8 +109,9 @@ export function watchBus(name: string, interest: string, handler: (data: Record<
   }, { global: true, interest: [interest] })
 }
 
-/** One write of the session's row: the tracker function and the fields its patch names. */
-export interface RowWrite { fn: string; fields: string; patch: Record<string, unknown>; done: Promise<unknown> }
+/** One write of the session's row: the tracker function and the fields its patch names. `ofRow`:
+ *  a conditional write whose patch is a function of the row (recorded once the store called it). */
+export interface RowWrite { fn: string; fields: string; patch: Record<string, unknown>; done: Promise<unknown>; ofRow?: true }
 
 const WRITERS = ['updateSessionRecord', 'updateSessionRecordConditionally', 'createSessionRecord', 'batchUpdateSessionRecords', 'renameSessionId'] as const
 
@@ -120,7 +121,9 @@ const WRITERS = ['updateSessionRecord', 'updateSessionRecordConditionally', 'cre
  * row, a batch, a rename), calling through to the real store. `sections` keeps the label of every
  * write section the store ran for those calls (session-db.ts transactionWhenFree): another row's
  * background write meanwhile (a later promptCache, a liveness check of an earlier test's session)
- * is not this session's.
+ * is not this session's. A conditional update whose patch is a function of the row (the init's
+ * status commit, which leaves a row another writer ended since: core/sessions/ended-since.ts) is
+ * recorded with the patch that function returns, once the store called it under the lock.
  */
 export function recordRowWrites(sid: string): { writes: RowWrite[]; sections: string[] } {
   const writes: RowWrite[] = []
@@ -130,11 +133,21 @@ export function recordRowWrites(sid: string): { writes: RowWrite[]; sections: st
     vi.spyOn(tracker, fn).mockImplementation(((...args: unknown[]) => {
       const ids = fn === 'batchUpdateSessionRecords' ? args[0] as string[] : [args[0]]
       const mine = ids.includes(sid)
-      const done = mine ? ofThisRow.run(true, () => real(...args)) : real(...args)
+      const ofRow = mine && fn === 'updateSessionRecordConditionally' && typeof args[1] === 'function' ? args[1] as (row: unknown) => Record<string, unknown> : null
+      let entry: RowWrite | undefined
+      const callArgs = ofRow
+        ? [args[0], (row: unknown) => {
+          const patch = ofRow(row)
+          if (entry) Object.assign(entry, { fields: Object.keys(patch).sort().join(','), patch: { ...patch } })
+          return patch
+        }, ...args.slice(2)]
+        : args
+      const done = mine ? ofThisRow.run(true, () => real(...callArgs)) : real(...callArgs)
       if (mine) {
         // A copy: a conditional write's predicate may still take fields out of the patch it got.
-        const patch = { ...(fn === 'createSessionRecord' || fn === 'renameSessionId' ? {} : args[1] ?? {}) } as Record<string, unknown>
-        writes.push({ fn, fields: Object.keys(patch).sort().join(','), patch, done: done.catch(() => {}) })
+        const patch = { ...(fn === 'createSessionRecord' || fn === 'renameSessionId' || ofRow ? {} : args[1] ?? {}) } as Record<string, unknown>
+        entry = { fn, fields: Object.keys(patch).sort().join(','), patch, done: done.catch(() => {}), ...(ofRow ? { ofRow: true as const } : {}) }
+        writes.push(entry)
       }
       return done
     }) as never)
@@ -216,7 +229,9 @@ export const STATUS_COMMIT_FIELDS = 'activity,errorMessage,mode,planCompleted,pr
 export const isSendCommit = (w: { patch: Record<string, unknown> }): boolean => 'mode' in w.patch && 'outputFile' in w.patch && w.patch.process_status === 'running' && !('status_reason' in w.patch)
 /** The turn's init status commit: each turn opens with its own init (Claude Code prints one per
  *  line it runs), whose handler saves the record and model, then commits IN_PROGRESS with the status
- *  the session has by then. In a gated turn that is 'running'; the send's commit names its output file. */
-export const isInitCommit = (w: { fn?: string; patch: Record<string, unknown> }): boolean => (w.fn ?? 'updateSessionRecord') === 'updateSessionRecord'
+ *  the session has by then. In a gated turn that is 'running'; the send's commit names its output file.
+ *  It is a conditional write judged on the row (it leaves a row another writer ended since the init
+ *  line: core/sessions/ended-since.ts), or a plain one when the init had no row to judge by. */
+export const isInitCommit = (w: { fn?: string; patch: Record<string, unknown>; ofRow?: true }): boolean => ((w.fn ?? 'updateSessionRecord') === 'updateSessionRecord' || (w.fn === 'updateSessionRecordConditionally' && w.ofRow === true))
   && Object.keys(w.patch).sort().join(',') === STATUS_COMMIT_FIELDS && w.patch.process_status === 'running'
 export const isStatusCommit = (w: RowWrite, status: string): boolean => w.fields.startsWith('activity,errorMessage,mode,') && !w.fields.includes('status_reason') && w.patch.process_status === status

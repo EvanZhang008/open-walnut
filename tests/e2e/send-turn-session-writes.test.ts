@@ -256,13 +256,15 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   'createSessionRecord()',
   'updateSessionRecord(activity,errorMessage,last_status_change,process_status,status_changed_by,status_reason)',
   'updateSessionRecord(activity,errorMessage,mode,outputFile,pid,planCompleted,process_status)',
-  'updateSessionRecord(activity,errorMessage,mode,planCompleted,process_status)',
   'updateSessionRecord(chatInputAt,humanInputAt)',
   'updateSessionRecord(consumedOffset,costWatermark,costWatermarkPid,lastTurnSpeed)',
   'updateSessionRecord(lineQueuedPid)',
   'updateSessionRecord(mcpMountStatus)',
   'updateSessionRecord(model)',
   'updateSessionRecord(turnEnds)',
+  // The init's IN_PROGRESS status commit: judged on the row, it leaves a row another writer ended
+  // since the init line (core/sessions/ended-since.ts).
+  'updateSessionRecordConditionally(activity,errorMessage,mode,planCompleted,process_status)',
   'updateSessionRecordConditionally(hintState)',
   'updateSessionRecordConditionally(promptCache)',
   'updateSessionRecordConditionally(startRefused)',
@@ -278,9 +280,10 @@ const EXPECTED_WRITES_ENFORCE: string[] = EXPECTED_WRITES_SHADOW
 const EXPECTED_ROW_SECTIONS: string[] = [
   'tracker.create-record', 'tracker.create-record',
   'tracker.update-conditionally', 'tracker.update-conditionally', 'tracker.update-conditionally',
+  'tracker.update-conditionally',
   'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
   'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
-  'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
+  'tracker.update-record', 'tracker.update-record',
 ]
 
 /** What trunk (597f0ac7fe) stored in the fields these writes and the status path write, after
