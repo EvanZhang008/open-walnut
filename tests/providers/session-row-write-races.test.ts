@@ -810,14 +810,22 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     handleStreamLine(line: string): void
   }
 
+  /** A reconcile that found the CLI gone: a machine's verdict. */
+  const reconcilerEnd = { status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler' }
+  /** A person's Stop the host confirmed (session-stop.ts confirm): the CLI has the signal, has not exited. */
+  const personStopEnd = {
+    status_reason: 'user_terminated', status_changed_by: 'user',
+    stopRequest: { id: 'stop-person-1', requestedAt: new Date().toISOString(), state: 'confirmed' },
+  }
+
   /**
-   * A reconcile that found the CLI gone ends the row and clears its pid; the runner stays attached
-   * and still holds that pid, its turn's result line still in the stream it reads. `hasPipe`: what
-   * the daemon says of the CLI's pipe when the runner reads that line (its own liveness check).
-   * Answers the pid the turn end's record persist named, the row it left, and the row once every
-   * write settled.
+   * An outside end (`end`: a reconcile's verdict by default) ends the row and clears its pid; the
+   * runner stays attached and still holds that pid, its turn's result line still in the stream it
+   * reads. `hasPipe`: what the daemon says of the CLI's pipe when the runner reads that line (its own
+   * liveness check). Answers the pid the turn end's record persist named, the row it left, and the
+   * row once every write settled.
    */
-  async function turnEndAfterOutsideEnd(hasPipe: boolean): Promise<{ named: number | undefined; persisted: SessionRecord; row: SessionRecord | null }> {
+  async function turnEndAfterOutsideEnd(hasPipe: boolean, end: Record<string, unknown> = reconcilerEnd): Promise<{ named: number | undefined; persisted: SessionRecord; row: SessionRecord | null }> {
     await createRow({ pid: 4242 })
     const live = session as unknown as TurnInternals
     const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
@@ -829,8 +837,7 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     await session.sessionReady
     await live._statusCommit
     const ended = await tracker.updateSessionRecordConditionally(SID, {
-      process_status: 'stopped', activity: undefined, pid: undefined,
-      status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
+      process_status: 'stopped', activity: undefined, pid: undefined, ...end,
     } as never, () => true)
     expect(ended).toMatchObject({ process_status: 'stopped' })
     live._transport = {
@@ -862,6 +869,20 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     expect(persisted.pid).toBeUndefined()
     expect(row?.process_status).toBe('stopped')
     expect(row?.pid).toBeUndefined()
+  })
+
+  it('a person\'s Stop confirmed while the CLI still lives: the turn end\'s persist keeps the row stopped and writes no pid back', async () => {
+    // The host confirmed the Stop and the row ended; the CLI has the signal but has not exited, so
+    // the runner's own check still finds it alive when the stopped turn's result arrives. A person's
+    // end is no wrong verdict: the live CLI is the one they stopped, and it is about to exit. The
+    // turn end's record persist neither writes that pid back nor turns the row running.
+    const { named, persisted, row } = await turnEndAfterOutsideEnd(true, personStopEnd)
+    expect(named).toBe(4242)
+    expect(persisted.process_status).toBe('stopped')
+    expect(persisted.pid).toBeUndefined()
+    expect(row?.pid).toBeUndefined()
+    // Not pinned here: the turn end's own status write ('idle' for a CLI found alive) is not judged
+    // on the row's end, before or after this change (f4-design.txt, round 4).
   })
 })
 
