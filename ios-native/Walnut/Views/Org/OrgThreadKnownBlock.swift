@@ -13,7 +13,7 @@ struct OrgThreadKnownBlock: View {
     private var waits: [OrgThread.Awaits.Waiting] {
         // An older server sends no `awaits`: the thread's own task list says what it went to.
         thread.awaits.map { $0.tasks ?? [] } ?? (thread.tasks ?? []).map { id in
-            OrgThread.Awaits.Waiting(id: id, title: tasks.tasks.first { $0.id == id }?.title ?? id)
+            OrgThread.Awaits.Waiting(id: id, title: tasks.taskRows.row(id)?.title ?? id)
         }
     }
 

@@ -37,6 +37,7 @@ final class TasksStore {
     var tasks: [WalnutTask] = [] {
         didSet {
             tasksGen &+= 1
+            taskRows.update(tasks)
             scheduleTaskMentionSync()
             // Only in a focus space: with none (and always with the experiment off) a write
             // costs what it always did.
@@ -222,8 +223,14 @@ final class TasksStore {
 
     // Sessions ride the same panel as a smart-list tab (read-only projection).
     var sessions: [WalnutSession] = [] {
-        didSet { sessionsGen &+= 1; scheduleTaskMentionSync() }
+        didSet { sessionsGen &+= 1; sessionRows.update(sessions); scheduleTaskMentionSync() }
     }
+
+    /// One task or session by id for a view that names it (a thread card's chip): reading
+    /// `taskRows.row(id)` redraws that view only when that row changes, where `tasks.first { }`
+    /// redraws it on every change to any task (`RowWatches`).
+    let taskRows = RowWatches<WalnutTask>(id: \.id)
+    let sessionRows = RowWatches<WalnutSession>(id: \.id)
     var sessionsSyncedAt: Date?
     var sessionsNotSyncedYet = false
 
@@ -425,6 +432,8 @@ final class TasksStore {
         postsToAppSignals = transport == nil
         LifecycleHub.shared.register(self)
         Self.shared = self
+        taskRows.source = { [weak self] in self?.tasks ?? [] }
+        sessionRows.source = { [weak self] in self?.sessions ?? [] }
     }
 
     private func connectFeed() {
@@ -687,8 +696,12 @@ final class TasksStore {
         // Live feed + one REST refresh in parallel: the feed's snapshot frame
         // usually lands first, and the REST answers are then no-ops.
         connectFeed()
+        #if DEBUG
+        startDebugFeedTicks()
+        #endif
         await refreshBoard(origin: .coldStart)
     }
+
 
     /// Fetch the folder hierarchy. Best-effort, exactly like `loadFocusTiers`: an old
     /// server (404), a replica hiccup or an offline phone leaves the last known tree in

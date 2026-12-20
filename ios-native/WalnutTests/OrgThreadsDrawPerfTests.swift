@@ -88,9 +88,12 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
         let start = try XCTUnwrap(src.range(of: "private func content(now: Date)")).upperBound
         let end = src.range(of: "\n    private func ", range: start..<src.endIndex)?.lowerBound ?? src.endIndex
         let body = String(src[start..<end])
-        XCTAssertEqual(body.components(separatedBy: "sharedAnswers(").count - 1, 1, "content(now:) works the shared replies out once")
-        let sections = try XCTUnwrap(body.range(of: "OrgThreadModel.sections(")).upperBound
-        let call = body[sections...].prefix { $0 != "\n" }
+        // What each draw runs is the body up to its first `.onChange`: the change handlers below it
+        // run once per read of the list (the press path works its own shared replies there).
+        let draw = body.range(of: ".onChange(").map { String(body[..<$0.lowerBound]) } ?? body
+        XCTAssertEqual(draw.components(separatedBy: "sharedAnswers(").count - 1, 1, "content(now:) works the shared replies out once a draw")
+        let sections = try XCTUnwrap(draw.range(of: "OrgThreadModel.sections(")).upperBound
+        let call = draw[sections...].prefix { $0 != "\n" }
         XCTAssertTrue(call.contains("shared:"), "sections gets the draw's shared replies: \(call)")
     }
 }

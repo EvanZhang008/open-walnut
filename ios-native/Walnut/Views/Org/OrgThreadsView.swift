@@ -186,7 +186,7 @@ struct OrgThreadsView: View {
     /// the approval on the card is in sight (the web's useRevealApprovalThreads).
     private func approvalFolds(_ sections: OrgThreadModel.Sections, all: [OrgThread]) -> [String: Fold] {
         OrgThreadApprovalsModel.folds(sections, all: all, approvals: ApprovalCenter.shared.pending) { id in
-            tasks.tasks.first { $0.id == id }?.parentTaskId
+            tasks.taskRows.row(id)?.parentTaskId
         }
     }
 
@@ -283,13 +283,13 @@ struct OrgThreadsView: View {
         let sections = feedOn ? arrangeFeed(byServer, now: now, live: !hides && store.lastRead != nil) : byServer
         let folded = approvalFolds(sections, all: all)
         let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
-            tasks.tasks.first { $0.id == id }?.parentTaskId
+            tasks.taskRows.row(id)?.parentTaskId
         }
         // Worked out once for every card of this draw: each card's own approvals (a card compares
         // only its own, never the whole list) and where the node's chat runs.
         let _ = drawn.set(
             approvals: OrgThreadApprovalsModel.byThread(store.threads ?? [], approvals: ApprovalCenter.shared.pending) { id in
-                tasks.tasks.first { $0.id == id }?.parentTaskId
+                tasks.taskRows.row(id)?.parentTaskId
             },
             place: nodeSessionPlace)
         ScrollViewReader { proxy in
@@ -641,7 +641,7 @@ struct OrgThreadsView: View {
 
     /// Where the node's chat runs, for the cards' `/` lists (read once a draw: `drawn`).
     private var nodeSessionPlace: OrgThreadSessionPlace {
-        let session = sessionId.flatMap { id in tasks.sessions.first { $0.id == id } }
+        let session = sessionId.flatMap { id in tasks.sessionRows.row(id) }
         return OrgThreadSessionPlace(cwd: session?.cwd, host: session?.host)
     }
 
@@ -1956,7 +1956,7 @@ struct OrgThreadCard: View {
 
     /// A task a holding row says has his question: its title and whether it reads Working now.
     private func handedTask(_ id: String) -> (title: String, working: Bool)? {
-        tasks.tasks.first { $0.id == id }.map {
+        tasks.taskRows.row(id).map {
             (AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole), TeamStatusModel.state(of: $0) == .working)
         }
     }
@@ -1969,13 +1969,13 @@ struct OrgThreadCard: View {
         let ids = (t.tasks ?? []).filter { !named.contains($0) }
         if !ids.isEmpty {
             let titles = ids.map { id in
-                tasks.tasks.first { $0.id == id }.map {
+                tasks.taskRows.row(id).map {
                     AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole)
                 } ?? id
             }
             OrgChipFlow(spacing: Self.chipGap) {
                 ForEach(ids, id: \.self) { id in
-                    let task = tasks.tasks.first { $0.id == id }
+                    let task = tasks.taskRows.row(id)
                     let title = task.map { AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole) } ?? id
                     // Two chips with one title say their state, so they can be told apart.
                     let twin = titles.filter { $0 == title }.count > 1

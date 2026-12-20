@@ -291,6 +291,10 @@ struct SessionConversationView: View {
 
     var body: some View {
         threadsHooks(orgNodeHooks(pageStack))
+        #if DEBUG
+        // The frame probe on the chat too (a UI test of typing and scrolling here reads it).
+        .background(alignment: .topLeading) { if OrgThreadsPerf.on { OrgThreadsPerf.Probe().frame(width: 1, height: 1) } }
+        #endif
         // Same keyboard-safety rule as ChatView: any sibling that overflows the
         // keyboard-shrunk proposal pushes the inset composer down by half that
         // overflow, straight under the predictive bar. See
@@ -998,7 +1002,7 @@ struct SessionConversationView: View {
     /// placeholder — its controller fetches the full record by id).
     private var linkedTask: WalnutTask? {
         guard let taskId = session.taskId else { return nil }
-        return tasksStore?.tasks.first { $0.id == taskId }
+        return tasksStore?.taskRows.row(taskId)
     }
 
     /// The linked task when its menu offers Threads (additive, 2026-11-18; server

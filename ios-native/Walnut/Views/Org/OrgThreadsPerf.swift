@@ -101,7 +101,8 @@ enum OrgThreadsPerf {
         let c = Counter.allCases.map { "\($0.rawValue)=\(now[$0] ?? 0)" }
         let t = ["frames=\(f.frames)", "hitches=\(f.hitches)", "hitchMs=\(Int(f.hitchMs))", "over50=\(f.over50)",
                  "over100=\(f.over100)", "over250=\(f.over250)", "worstMs=\(Int(f.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
-                 "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)"]
+                 "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)",
+                 "typed=\(Typer.shared.stats)"]
         return (c + t).joined(separator: " ")
     }
 
@@ -109,6 +110,9 @@ enum OrgThreadsPerf {
     /// 0 for never: a scroll with no test query in it, as on his phone, where none snapshots the
     /// screen (an XCTest drag snapshots the whole accessibility tree around every gesture).
     static let autoScrollSeconds = UserDefaults.standard.double(forKey: "walnut.debugThreadsAutoScroll")
+    /// Seconds from that first read to the scroll (`-walnut.debugThreadsAutoScrollDelay`, at least 8):
+    /// any snapshot reads the probe, the launch's too, so a test that first walks to its page asks for more.
+    static let autoScrollDelay = max(UserDefaults.standard.double(forKey: "walnut.debugThreadsAutoScrollDelay"), 8)
 
     /// Scrolls the tallest scroll view in the window down and up at a fling's speed, one step a frame.
     @MainActor final class Driver: NSObject {
@@ -132,7 +136,7 @@ enum OrgThreadsPerf {
             guard !armed else { return }
             armed = true
             Task { @MainActor [weak self, weak window] in
-                try? await Task.sleep(for: .seconds(8))
+                try? await Task.sleep(for: .seconds(OrgThreadsPerf.autoScrollDelay))
                 guard let self, let window, let s = Self.tallest(in: window) else { return }
                 self.scroll = s
                 self.startAt = CACurrentMediaTime()
@@ -183,6 +187,87 @@ enum OrgThreadsPerf {
         }
     }
 
+    /// Words the focused text box types to itself once the probe is first read
+    /// (`-walnut.debugThreadsAutoType "<words>"`), one character every `typeGap` seconds, starting
+    /// `typeDelay` seconds later: typing with no test query in it, as on his phone (an XCTest
+    /// `typeText` snapshots the whole accessibility tree for every key, which on a heavy page holds
+    /// the main thread far longer than the key does).
+    static let autoTypeWords = UserDefaults.standard.string(forKey: "walnut.debugThreadsAutoType") ?? ""
+    static let typeDelay = max(UserDefaults.standard.double(forKey: "walnut.debugThreadsAutoTypeDelay"), 8)
+    static let typeGap = 0.15
+
+    /// Types `autoTypeWords` into the first responder, a character a step, and times each frame
+    /// from the first key to a second after the last.
+    @MainActor final class Typer: NSObject {
+        static let shared = Typer()
+        private var armed = false
+        private var link: CADisplayLink?
+        private var last: CFTimeInterval = 0
+        private var endAt: CFTimeInterval = .infinity
+        /// "keys/frames/hitches/hitchMs/over50/over100/over250/worstMs/keyWorstMs"; "none" before it ran.
+        private(set) var stats = "none"
+        private var keys = 0, frames = 0, hitches = 0, over50 = 0, over100 = 0, over250 = 0
+        private var hitchMs = 0.0, worstMs = 0.0, keyWorstMs = 0.0
+
+        func arm(in window: UIWindow) {
+            guard !armed, !OrgThreadsPerf.autoTypeWords.isEmpty else { return }
+            armed = true
+            Task { @MainActor [weak self, weak window] in
+                // Any snapshot reads the probe, the launch's too: wait for a field in focus (the
+                // test taps the chat box), then `typeDelay` more so its tap and keyboard have settled.
+                var field: UIKeyInput?
+                for _ in 0..<240 {
+                    try? await Task.sleep(for: .seconds(0.5))
+                    guard let window else { return }
+                    if let f = Self.firstResponder(in: window) { field = f; break }
+                }
+                try? await Task.sleep(for: .seconds(OrgThreadsPerf.typeDelay))
+                guard let self, let field else { self?.stats = "no-field"; return }
+                let l = CADisplayLink(target: self, selector: #selector(self.tick(_:)))
+                l.add(to: .main, forMode: .common)
+                self.link = l
+                for ch in OrgThreadsPerf.autoTypeWords {
+                    let t = CACurrentMediaTime()
+                    field.insertText(String(ch))
+                    self.keys += 1
+                    self.keyWorstMs = max(self.keyWorstMs, (CACurrentMediaTime() - t) * 1000)
+                    try? await Task.sleep(for: .seconds(OrgThreadsPerf.typeGap))
+                }
+                self.endAt = CACurrentMediaTime() + 1
+            }
+        }
+
+        /// The first responder wherever it is (a field in another window too): it answers an action
+        /// sent to nil.
+        private static func firstResponder(in view: UIView) -> UIKeyInput? {
+            Responder.found = nil
+            UIApplication.shared.sendAction(#selector(UIResponder.walnutPerfFindFirstResponder), to: nil, from: nil, for: nil)
+            return Responder.found as? UIKeyInput
+        }
+
+        @objc private func tick(_ l: CADisplayLink) {
+            let now = CACurrentMediaTime()
+            defer { last = now }
+            guard last > 0 else { return }
+            if now > endAt { l.invalidate(); link = nil }
+            let gap = now - last
+            let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120)
+            frames += 1
+            if gap > expected * 1.5 {
+                let ms = gap * 1000
+                hitches += 1
+                hitchMs += ms - expected * 1000
+                if ms > 50 { over50 += 1 }
+                if ms > 100 { over100 += 1 }
+                if ms > 250 { over250 += 1 }
+                worstMs = max(worstMs, ms)
+            }
+            stats = "\(keys)/\(frames)/\(hitches)/\(Int(hitchMs))/\(over50)/\(over100)/\(over250)/\(Int(worstMs))/\(Int(keyWorstMs))"
+        }
+    }
+
+    @MainActor enum Responder { static weak var found: UIResponder? }
+
     /// The element a UI test reads (`debug.threadsPerf`); it starts the frame timer.
     struct Probe: UIViewRepresentable {
         final class Element: UIView {
@@ -190,6 +275,7 @@ enum OrgThreadsPerf {
                 get {
                     Frames.shared.readAt = CACurrentMediaTime()
                     if autoScrollSeconds > 0, let w = window { Driver.shared.arm(in: w) }
+                    if !autoTypeWords.isEmpty, let w = window { Typer.shared.arm(in: w) }
                     return OrgThreadsPerf.summary
                 }
                 set {}
@@ -206,3 +292,10 @@ enum OrgThreadsPerf {
     }
     #endif
 }
+
+#if DEBUG
+extension UIResponder {
+    /// `OrgThreadsPerf.Typer`'s way to the first responder.
+    @MainActor @objc func walnutPerfFindFirstResponder() { OrgThreadsPerf.Responder.found = self }
+}
+#endif

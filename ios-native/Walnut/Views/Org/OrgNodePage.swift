@@ -238,7 +238,7 @@ struct OrgNodePage: View {
         _threads = State(initialValue: OrgThreadsStore.forNode(route.nodeId))
     }
 
-    private var node: WalnutTask? { tasks.tasks.first { $0.id == route.nodeId } }
+    private var node: WalnutTask? { tasks.taskRows.row(route.nodeId) }
 
     var body: some View {
         VStack(spacing: 0) {
