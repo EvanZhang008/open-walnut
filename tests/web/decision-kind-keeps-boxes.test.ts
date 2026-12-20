@@ -176,8 +176,6 @@ async function type(field: HTMLTextAreaElement, words: string) {
     field.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('input', { bubbles: true }))
   })
 }
-/** The composer's debounced save (ChatInput saveDraft, 300 ms) has run. */
-const saved = () => act(async () => { await new Promise((r) => setTimeout(r, 350)) })
 const KIND_LIST = Object.keys(KINDS) as Kind[]
 
 describe('a boxed card keeps every box and its field while its decision kind changes in place', () => {
@@ -219,8 +217,7 @@ describe('a boxed card keeps every box and its field while its decision kind cha
       words = `${words} ${kind}`
       await type(field, words)
     }
-    await saved()
-    expect(readDraft(cardDraftKey(ID)), 'his words in the card\'s key, through React').toBe(words)
+    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID)), 'his words in the card\'s key, through React').toBe(words))
     // Never under a kind's own key (the decision's, the ask's): one place for his words.
     expect(readDraft(decisionDraftKey(ID))).toBe('')
     const others = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k !== cardDraftKey(ID) && (localStorage.getItem(k) ?? '').includes(TYPED))

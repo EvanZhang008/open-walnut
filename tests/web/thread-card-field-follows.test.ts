@@ -134,7 +134,6 @@ async function typeIn(el: HTMLTextAreaElement, text: string) {
   while (proto && !set) { set = Object.getOwnPropertyDescriptor(proto, 'value')?.set; proto = Object.getPrototypeOf(proto) }
   await act(async () => { set!.call(el, text); el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('input', { bubbles: true })) })
 }
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 350)) })
 async function pressSend() {
   const key = host.querySelector<HTMLElement>('.org-thread-follow.is-card-field [data-testid="org-thread-follow-send"]')!
   await act(async () => { key.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
@@ -209,13 +208,13 @@ describe('the card field follows words that come any way (review r3 finding 1)',
     await render('answer', follow)
     field()!.focus()
     await typeIn(field()!, 'How deep around the stems?')
-    await settle()
+    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID))).toBe('How deep around the stems?'))
     await pressSend()
     expect(sent).toEqual(['How deep around the stems?'])
     // He types again before the server answers.
     await typeIn(field()!, 'And the hedge?')
     await act(async () => { release(true) })
-    await settle()
+    await vi.waitFor(() => expect(lockStored(), 'the new words take a lock').toEqual({ to: 'reply' }))
     expect(field()!.value, 'his new words stay in the field').toBe('And the hedge?')
     expect(targetLine(), 'with a line').toBe(REPLY_LINE)
     expect(lockStored(), 'and a lock').toEqual({ to: 'reply' })
@@ -231,8 +230,7 @@ describe('a reply begun in the Inbox moves into the card once per decision (revi
     // He empties the card's field, goes to the Inbox and types there, then comes back.
     field()!.focus()
     await typeIn(field()!, '')
-    await settle()
-    expect(readDraft(cardDraftKey(ID))).toBe('')
+    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID))).toBe(''))
     await act(async () => { root!.render(null) })
     focused = null
     writeDraft(ASK_KEY, 'After the rain, then')

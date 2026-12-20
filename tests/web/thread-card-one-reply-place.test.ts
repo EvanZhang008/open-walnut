@@ -293,8 +293,6 @@ describe('every thread card has one place to reply', () => {
     const w = window as unknown as { Event: typeof Event }
     await act(async () => { set!.call(el, text); el.dispatchEvent(new w.Event('input', { bubbles: true })) })
   }
-  /** The composer's debounced save (ChatInput saveDraft, 300 ms) has run. */
-  const saved = () => act(async () => { await new Promise((r) => setTimeout(r, 350)) })
   const cardField = () => host.querySelector<HTMLTextAreaElement>('.org-thread-follow.is-card-field textarea')
   const filesUnder = () => host.querySelector('.org-thread-follow.is-card-field')?.getAttribute('data-files-under')
   const send = async () => {
@@ -333,8 +331,7 @@ describe('every thread card has one place to reply', () => {
     expect(newest.getAttribute('data-entry'), 'the newer box is drawn').not.toBe(first)
     expect(filesUnder(), 'its send now files under the newer box').toBe(newest.getAttribute('data-entry'))
     await typeIn(field, 'Pine bark or cedar chips?')
-    await saved()
-    expect(readDraft(cardDraftKey(ID)), 'his words in the drafts store, through React').toBe('Pine bark or cedar chips?')
+    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID)), 'his words in the drafts store, through React').toBe('Pine bark or cedar chips?'))
     await send()
     expect(sent.map((x) => x.text)).toEqual(['Pine bark or cedar chips?'])
     expect(sent[0]!.re, 'under the newest box').toBe(newest.getAttribute('data-ack-id'))
