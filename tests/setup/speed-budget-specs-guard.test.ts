@@ -71,6 +71,7 @@ const SPEED_BUDGET_SPECS = [
   'session-thread-perf.spec.ts', // no long task on a thread push or pop
   'thread-leaves-at-once.spec.ts', // a thread card leaves within one frame budget of the action
   'threads-open-heavy.spec.ts', // a task's Threads view opens within the paint budget
+  'todo-panel-draws.spec.ts', // the task panel and its project rows draw only for what changes them: a node open, a task renamed elsewhere
   'typing-holds-list.spec.ts', // a key runs neither Home's body nor the task list's
   'working-dots-idle.spec.ts', // a working dot costs the main thread nothing at rest
 ] as const
