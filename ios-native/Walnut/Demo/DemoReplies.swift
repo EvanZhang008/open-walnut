@@ -22,6 +22,16 @@ enum DemoReplies {
         let text: String
     }
 
+    /// `reply`, opened by where the person cut voice mode's reading short: the last
+    /// words they heard, or that they heard none of it.
+    static func afterCut(_ reply: Session, heard: String) -> Session {
+        let words = heard.split(whereSeparator: \.isWhitespace).suffix(6).joined(separator: " ")
+        let opening = words.isEmpty
+            ? "You stopped me before you heard any of my answer."
+            : "You stopped me after \u{201C}\(words)\u{201D}."
+        return Session(thinking: reply.thinking, tool: reply.tool, text: opening + "\n\n" + reply.text)
+    }
+
     /// `clock` is the demo's: the plan names the same times as the calendar.
     /// `images`: how many photos came with the message.
     static func chat(for message: String, images: Int = 0, clock: DemoClock = DemoClock()) -> Chat {

@@ -133,6 +133,9 @@ struct DemoState {
     var chatMode = "bypass"
     /// Channels with a scripted turn in flight, and the text streamed so far.
     var liveTurns: [String: String] = [:]
+    /// Where the person cut voice mode's reading short, by session (`POST voice/cut`):
+    /// the words they heard, told to the session with their next message.
+    var voiceCuts: [String: String] = [:]
     /// The turn id of each chat turn in flight, by channel key.
     var liveTurnIDs: [String: String] = [:]
     /// Messages sent to a session while its turn runs, delivered in order after.

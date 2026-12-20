@@ -66,4 +66,75 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         attach(app, "hands-free-glass-composer")
         element(app, "voiceAsk.close").tap()
     }
+    /// Voice mode as the Claude app's (the user, 2026-12-20): the answer is read from its
+    /// first sentence while the session still writes it, the screen shows the words being
+    /// said, a tap of the mic cuts the reading and listens, the session hears where the
+    /// person cut in, and the words said after that tap are sent by the tap that ends the
+    /// take, never lost. The demo's turns run slowly (`demoTurnScale`) so the answer is
+    /// still being written while its first sentence is read; the demo's answer opens with
+    /// where it was cut (`DemoReplies.afterCut`), as the real server tells the session.
+    @MainActor
+    func testReadsFromTheFirstWordsAndATapCutsInWithoutLosingWords() throws {
+        let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
+        let app = UITestLaunch.launch([
+            UITestLaunch.serverURLArgument, Self.demoURL,
+            "-walnut.deviceToken", Self.demoToken,
+            "-walnut.debug.demoExperiments", "voice_conversation,chat_glass_edges",
+            "-walnut.debug.talkReplayFile", audio,
+            "-walnut.demoTurnScale", "10",
+        ])
+        let chatTab = app.tab(.chat)
+        XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
+        chatTab.tap()
+        let voiceButton = element(app, "chat.voiceMode")
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 20), "no voice mode button on an empty chat composer")
+        sleep(2)
+        voiceButton.tap()
+        let status = element(app, "voiceMode.status")
+        XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
+                        "voice mode did not start listening on its own: \(status.label)")
+        XCTAssertTrue(element(app, "voiceAsk.page").waitForNonExistence(timeout: 60), "the pause did not send the take")
+
+        // 1. Read from the first words: the reading shows while the answer's last
+        // sentence is not written yet.
+        let reading = element(app, "voiceMode.reading")
+        XCTAssertTrue(reading.waitForExistence(timeout: 120), "the answer was never read")
+        let lastSentence = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "earlier in this session")
+        ).firstMatch
+        XCTAssertFalse(lastSentence.exists, "the reading waited for the whole answer to be written")
+        attach(app, "reads-from-the-first-words")
+
+        // 2. The screen shows where the voice is: the words being said now.
+        let saying = (reading.value as? String) ?? ""
+        XCTAssertTrue(saying.contains("oriented") || saying.contains("Walnut demo"),
+                      "the words being said are not shown: \(saying)")
+        XCTAssertTrue(lastSentence.waitForExistence(timeout: 60), "the rest of the answer was never written")
+
+        // 3. A tap of the mic cuts the reading and listens at once.
+        element(app, "voiceMode.mic").tap()
+        XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
+                        "a tap during the reading did not listen: \(status.label)")
+        XCTAssertTrue(reading.waitForNonExistence(timeout: 5), "the reading went on over the take")
+        attach(app, "cut-in-listening")
+
+        // 4. He talks, then taps to end the take: the words go out (or the pause sent
+        // them first), never lost.
+        sleep(2)
+        if status.label.contains("Listening") { element(app, "voiceMode.mic").tap() }
+        let answer = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "You stopped me after")
+        ).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 120),
+                      "the words after the tap were not sent, or the session never heard where he cut in")
+        XCTAssertFalse(element(app, "voiceMode.sendAgain").exists, "the take was kept unsent instead of sent")
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "before you heard any")).firstMatch.exists,
+            "the session was told he heard none of the answer"
+        )
+        attach(app, "cut-reported-words-sent")
+
+        element(app, "voiceMode.exit").tap()
+        element(app, "voiceAsk.close").tap()
+    }
 }

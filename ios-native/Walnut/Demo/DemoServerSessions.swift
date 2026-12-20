@@ -53,6 +53,11 @@ extension DemoServer {
             if r.bool("interrupt") == true { interruptSessionTurn(id, parkQueue: false) }
             sendToSession(id, text: withPhotoPaths(text, r.usableImages), messageID: messageID)
             return .object(["messageId": messageID], status: 202)
+        case ("POST", "voice") where s.count == 4 && s[3] == "cut":
+            // As the real server: the words heard wait for the person's next message.
+            let heard = (r.string("heard") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            withState { state in state.voiceCuts[id] = heard }
+            return .object(["ok": true])
         case ("POST", "interrupt"):
             let wasRunning = interruptSessionTurn(id, parkQueue: true)
             return .encoded(SessionInterruptResult(status: "interrupted", sessionId: id, wasRunning: wasRunning))

@@ -127,11 +127,14 @@ extension DemoServer {
         // A message with photos names them in an "[Images attached]" header
         // (`withPhotoPaths`); the reply answers its words and its photos.
         let parts = Self.photoParts(text)
-        let reply = withState { state in
-            DemoReplies.session(
+        let (answer, cut) = withState { state in
+            (DemoReplies.session(
                 for: parts.words, images: parts.photos, cwd: state.sessions[state.sessionIndex(id)!].cwd
-            )
+            ), state.voiceCuts.removeValue(forKey: id))
         }
+        // The session was told where the person stopped listening (the real server puts
+        // it in the agent's prompt); the demo's answer says so, so it can be seen.
+        let reply = cut.map { DemoReplies.afterCut(answer, heard: $0) } ?? answer
         playSessionTurn(id, reply: reply)
     }
 

@@ -167,6 +167,10 @@ final class DemoServer: @unchecked Sendable {
         // the screen while a request is still in flight. Debug builds only.
         let requested = UserDefaults.standard.double(forKey: "walnut.demoLatencyScale")
         if requested > 0 { latencyScale = requested }
+        // A voice mode test slows the turns down (`-walnut.demoTurnScale 8`) so an answer
+        // is still being written while its first sentence is read.
+        let turn = UserDefaults.standard.double(forKey: "walnut.demoTurnScale")
+        if turn > 0 { turnScale = turn }
         #endif
     }
 

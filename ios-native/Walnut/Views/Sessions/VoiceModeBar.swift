@@ -168,6 +168,8 @@ struct VoiceModeBar: View {
             // would read them over the voice.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Reading the answer")
+            // Where the voice is: the words being said now (read only when focused).
+            .accessibilityValue(window.saying.trimmingCharacters(in: .whitespacesAndNewlines))
             .accessibilityIdentifier("voiceMode.reading")
     }
 
