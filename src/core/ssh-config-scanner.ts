@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../logging/index.js';
 import { sshDir, sshHome } from '../lib/ssh-home.js';
+import { fileStamp, sameStamp, stampSettled, type FileStampRead } from './file-stamp.js';
+import { forgetInRead, onceInRead } from './read-scope.js';
 
 export interface DiscoveredHost {
   alias: string;
@@ -35,26 +37,30 @@ export function shortLabelForFqdn(hostname: string): string {
   return `${first.slice(0, 12)}…${first.slice(-8)}`;
 }
 
-// ── mtime cache ──
+// ── stamp cache ──
 // scanSshConfig is called from getConfig(), which sits on the request hot path —
 // without a cache every API call re-reads + re-parses ~/.ssh/config and spams an
-// INFO log line. Cache by the mtime of every file (and Include glob directory) the
-// last parse read: those changing is the ONLY thing that can change the result.
-interface ScanCacheEntry { stamps: Array<{ path: string; mtimeMs: number }>; result: Map<string, DiscoveredHost> }
+// INFO log line. Cache by the stamp (file-stamp.ts: device, inode, size, mtime,
+// ctime) of every file (and Include glob directory) the last parse read: those
+// changing is the ONLY thing that can change the result, and the stamp moves on an
+// edit, a replace or a delete even when the mtime was kept. A parse is kept only
+// when every stamp was settled before it began. One cache entry per config path
+// (~/.ssh/config, or the demo account's).
+interface ScanCacheEntry { stamps: Array<{ path: string; stamp: FileStampRead }>; result: Map<string, DiscoveredHost> }
 const scanCache = new Map<string, ScanCacheEntry>();
+/** Moves with a reset: a read scope's shared scan is of the cache as it is. */
+let scanGen = 0;
 
 /** Reset the scan cache (tests only). */
 export function _resetScanCacheForTest(): void {
   scanCache.clear();
+  scanGen++;
 }
 
-async function mtimeOf(p: string): Promise<number | null> {
-  try { return (await fs.stat(p)).mtimeMs; } catch { return null; }
-}
-
+/** Every file the entry's parse read is still that file: their stats together, one trip. */
 async function cacheStillValid(entry: ScanCacheEntry): Promise<boolean> {
-  for (const s of entry.stamps) if ((await mtimeOf(s.path)) !== s.mtimeMs) return false;
-  return true;
+  const now = await Promise.all(entry.stamps.map((s) => fileStamp(s.path)));
+  return entry.stamps.every((s, i) => sameStamp(s.stamp, now[i]));
 }
 
 /**
@@ -79,18 +85,29 @@ async function cacheStillValid(entry: ScanCacheEntry): Promise<boolean> {
  *    build-box-…) over the raw FQDN. Two aliases of one HostName with another
  *    port or user are two targets (containers, forwards) and both stay.
  */
-export async function scanSshConfig(configPath?: string): Promise<Map<string, DiscoveredHost>> {
+export function scanSshConfig(configPath?: string): Promise<Map<string, DiscoveredHost>> {
   // The home is sshHome(): $HOME, or the account's in Walnut Demo after "Use my SSH hosts".
   const sshConfigPath = configPath ?? path.join(sshDir(), 'config');
+  // In one read scope (a send's hints make five getConfig calls) its scans share one check of
+  // the files; the next scope checks them again. A scan that failed is not shared.
+  const key = `ssh-config-scan\u0000${sshConfigPath}`;
+  const scan = onceInRead(key, scanGen, () => scanNow(sshConfigPath));
+  scan.catch(() => forgetInRead(key, scan));
+  return scan;
+}
 
-  // No file → no discovered hosts (a single stat, cheap to repeat).
-  if ((await mtimeOf(sshConfigPath)) === null) return new Map();
+async function scanNow(sshConfigPath: string): Promise<Map<string, DiscoveredHost>> {
+  // The parse's first stamp is the config file itself: a deleted file fails the check.
   const cached = scanCache.get(sshConfigPath);
   if (cached && await cacheStillValid(cached)) return cached.result;
+  scanCache.delete(sshConfigPath);
 
+  const readAt = Date.now();
+  // No file → no discovered hosts (a single stat, cheap to repeat).
+  if ((await fileStamp(sshConfigPath)) === null) return new Map();
   const stamps: ScanCacheEntry['stamps'] = [];
   const result = await parseSshConfigFile(sshConfigPath, stamps);
-  scanCache.set(sshConfigPath, { stamps, result });
+  if (stamps.length && stamps.every((s) => stampSettled(s.stamp, readAt))) scanCache.set(sshConfigPath, { stamps, result });
   return result;
 }
 
@@ -145,12 +162,12 @@ async function includeFiles(arg: string, baseDir: string, stamps: ScanCacheEntry
   const dir = path.dirname(full);
   const base = path.basename(full);
   if (!isPattern(base) || base.startsWith('!')) {
-    const m = await mtimeOf(full);
-    stamps.push({ path: full, mtimeMs: m ?? -1 });
-    return m === null ? [] : [full];
+    const stamp = await fileStamp(full);
+    stamps.push({ path: full, stamp });
+    return stamp === null ? [] : [full];
   }
-  // A glob in the last part: the directory's mtime changes when a file comes or goes.
-  stamps.push({ path: dir, mtimeMs: (await mtimeOf(dir)) ?? -1 });
+  // A glob in the last part: the directory's stamp changes when a file comes or goes.
+  stamps.push({ path: dir, stamp: await fileStamp(dir) });
   let names: string[];
   try { names = await fs.readdir(dir); } catch { return []; }
   return names.filter((n) => !n.startsWith('.') && globMatch(base, n)).sort().map((n) => path.join(dir, n));
@@ -164,7 +181,7 @@ async function readInto(
   // Stamp BEFORE reading: an edit between the two then leaves a stamp older than the
   // file, so the next scan reads it again. Stamped after, the cache would hold the old
   // content under the new mtime and never notice the edit.
-  if (!ctx.stamps.some((s) => s.path === file)) ctx.stamps.push({ path: file, mtimeMs: (await mtimeOf(file)) ?? -1 });
+  if (!ctx.stamps.some((s) => s.path === file)) ctx.stamps.push({ path: file, stamp: await fileStamp(file) });
   let content: string;
   try {
     content = await fs.readFile(file, 'utf-8');
