@@ -63,12 +63,23 @@ const ECHO_MIN_RMS = 0.003;
 export const ECHO_LEARN_MS = 500;
 /** The leak expected is taken this much larger than measured, then added to the level for speech as power. */
 const ECHO_MARGIN = 1.25;
-/**
- * The leak measured is never taken above this. Someone talking through the half
- * second it is measured in reads as a leak this high, and only a voice louder
- * than the output then counts for the rest of that answer (a tap still stops it).
- */
+/** The leak measured is never taken above this (a mic that hears more than the output holds is someone talking). */
 const MAX_LEAK = 1;
+/**
+ * Someone talking through the half second the leak is measured in reads as a
+ * leak, and a leak that high let nobody talk over the rest of that answer. Two
+ * signs say the measure is theirs and not the room's: they were already talking
+ * when the sound began (this much loud time before it), or it reads far over
+ * what earlier answers in this room measured. The earlier measure is used then.
+ */
+const ONSET_TALK_MS = 100;
+/** "Far over": more than this many times the room's leak, plus a little for a room that leaks next to nothing. */
+const LEAK_JUMP = 2.5;
+const LEAK_JUMP_MIN = 0.1;
+/** With an earlier measure: this much over it is allowed for. With none (the first answer): this leak is assumed. */
+const EARLIER_LEAK_MARGIN = 1.1;
+const EARLIER_LEAK_MIN = 0.02;
+const UNKNOWN_LEAK = 0.15;
 /**
  * A voice this loud always counts (a raised voice near the mic), unless the leak
  * itself is louder: a speaker that loud beside the mic interrupted itself.
@@ -92,6 +103,11 @@ export class VoiceActivity {
   /** How much of the output reaches the mic (mic RMS / output RMS), measured per answer. */
   private leak = 0;
   private echoSince: number | null = null;
+  /** What answers nobody talked over measured in this room; kept for the life of the conversation. */
+  private roomLeak: number | null = null;
+  private talkAtOnset = false;
+  private leakSettled = false;
+  private leakFromEarlier = false;
   /** The output's recent peak: the room's echo trails the sound that made it. */
   private echoEnv = 0;
   /** The steady level under the answer being read (the room plus what leaks), for this answer only. */
@@ -127,12 +143,13 @@ export class VoiceActivity {
 
   /**
    * The numbers behind the last answer's barge-in decisions, rounded for a log line:
-   * the leak measured, the room's floor, the loudest the mic and the output were under
+   * the leak used (`leakFromEarlier`: the measure was someone's voice, so an earlier
+   * answer's stood in), the room's floor, the loudest the mic and the output were under
    * the answer, and the level a voice had to pass at the end.
    */
-  levels(): { leak: number; room: number; micPeak: number; outPeak: number; level: number } {
+  levels(): { leak: number; leakFromEarlier: boolean; room: number; micPeak: number; outPeak: number; level: number } {
     const r = (x: number) => Math.round(x * 1000) / 1000;
-    return { leak: r(this.leak), room: r(this.floor ?? 0), micPeak: r(this.heard.micPeak), outPeak: r(this.heard.outPeak), level: r(this.heard.level) };
+    return { leak: r(this.leak), leakFromEarlier: this.leakFromEarlier, room: r(this.floor ?? 0), micPeak: r(this.heard.micPeak), outPeak: r(this.heard.outPeak), level: r(this.heard.level) };
   }
 
   /**
@@ -146,13 +163,17 @@ export class VoiceActivity {
     else if (echo !== undefined) {
       this.echoEnv = Math.max(echo, this.echoEnv * 0.85);
       if (this.echoEnv > ECHO_MIN_RMS) {
-        this.echoSince ??= nowMs;
+        if (this.echoSince === null) {
+          this.echoSince = nowMs;
+          this.talkAtOnset = (this.loudMs ?? 0) >= ONSET_TALK_MS;
+        }
         if (nowMs - this.echoSince < ECHO_LEARN_MS) {
           this.leak = Math.min(MAX_LEAK, Math.max(this.leak, rms / this.echoEnv));
           this.loudMs = null;
           this.lastAt = nowMs;
           return null;
         }
+        if (!this.leakSettled) this.settleLeak();
         // The voice and the leak add as power, so the level for speech rises by the leak expected
         // instead of jumping to a multiple of it: a normal voice over a soft speaker still counts.
         const base = this.threshold(this.opts.measuredMinRms);
@@ -207,6 +228,24 @@ export class VoiceActivity {
     return null;
   }
 
+  /** The half second is over: keep the leak measured, or the room's earlier one when the measure is someone's voice. */
+  private settleLeak(): void {
+    this.leakSettled = true;
+    const measured = this.leak;
+    const room = this.roomLeak;
+    const jumped = room !== null && measured > room * LEAK_JUMP + LEAK_JUMP_MIN;
+    if (this.talkAtOnset || jumped) {
+      this.leak = Math.min(measured, room === null ? UNKNOWN_LEAK : room * EARLIER_LEAK_MARGIN + EARLIER_LEAK_MIN);
+      this.leakFromEarlier = true;
+      // No words before the sound: it may be the speaker turned up instead. The room's leak
+      // follows half way, so the answer after this one measures right either way.
+      if (!this.talkAtOnset && room !== null) this.roomLeak = (room + measured) / 2;
+      return;
+    }
+    // A voice only ever adds to the measure, so the room's leak comes down fast and goes up slowly.
+    this.roomLeak = room === null ? measured : measured < room ? room * 0.3 + measured * 0.7 : room * 0.7 + measured * 0.3;
+  }
+
   /**
    * A new take or a new answer: forget the speech state and the leak, keep the room's floor.
    * What `levels()` reports is kept while the options stay the same (more of one answer
@@ -220,6 +259,9 @@ export class VoiceActivity {
     this.loudMs = null;
     this.lastAt = null;
     this.leak = 0;
+    this.talkAtOnset = false;
+    this.leakSettled = false;
+    this.leakFromEarlier = false;
     this.echoSince = null;
     this.echoEnv = 0;
     this.echoFloor = null;

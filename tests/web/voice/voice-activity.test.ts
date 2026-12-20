@@ -183,6 +183,54 @@ describe('voice activity', () => {
     expect(v.levels()).toMatchObject({ leak: 0, micPeak: 0, outPeak: 0, level: 0 })
   })
 
+  /** A conversation in a room whose speaker leaks `leak`: `answers` read to the end with nobody talking, then a new one about to load. */
+  function afterAnswers(answers: number, leak: number): { v: VoiceActivity; t: number } {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    let t = feed(v, 0.003, 1000, 0).t
+    for (let i = 0; i < answers; i++) {
+      v.reset(BARGE_IN_OPTIONS)
+      t = feedEcho(v, 0.2, leak, 0, 1500, t).t
+      v.reset(LISTEN_OPTIONS)
+      t = feed(v, 0.003, 500, t).t
+    }
+    v.reset(BARGE_IN_OPTIONS)
+    return { v, t }
+  }
+
+  it('someone already talking when the answer starts does not pass for the speaker: they are heard right after', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.2)
+    // They talk while the answer loads (the output is measured and silent) and through the half second its leak is measured in.
+    let t = t0
+    for (; t < t0 + 200; t += 50) expect(v.push(0.1, t, 0)).toBeNull()
+    const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
+    expect(start.events).toEqual([])
+    // Still talking, in the same voice: heard. Measured as the room's leak, that voice read as 0.7 of the output and never passed.
+    expect(feedEcho(v, 0.2, 0.2, 0.1, 600, start.t).events.length).toBe(1)
+    expect(v.levels().leakFromEarlier).toBe(true)
+  })
+
+  it('a voice that begins inside that half second reads far over the room\'s leak, and is heard too', () => {
+    const { v, t } = afterAnswers(2, 0.2)
+    const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
+    expect(feedEcho(v, 0.2, 0.2, 0.1, 600, start.t).events.length).toBe(1)
+    expect(v.levels().leakFromEarlier).toBe(true)
+  })
+
+  it('on the first answer, with no earlier measure, a voice at its start is still heard', () => {
+    const { v, t: t0 } = afterAnswers(0, 0.2)
+    let t = t0
+    for (; t < t0 + 200; t += 50) v.push(0.1, t, 0)
+    const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
+    expect(feedEcho(v, 0.2, 0.2, 0.1, 600, start.t).events.length).toBe(1)
+  })
+
+  it('a speaker turned up twice as loud between two answers is the room, not a voice: the answer does not cut itself', () => {
+    const { v, t } = afterAnswers(2, 0.2)
+    expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: false })
+    expect(v.levels().leak).toBeCloseTo(0.4, 2)
+  })
+
   it('with headphones (no leak) a normal voice interrupts', () => {
     const v = new VoiceActivity(BARGE_IN_OPTIONS)
     const r = feedEcho(v, 0.2, 0, 0, 1000, 0)
