@@ -64,7 +64,7 @@ test('the row reads Loading until the engine settings arrive, then the saved mod
   await page.locator('.sidebar-nav a[href^="/settings"]').click()
   await page.getByTestId('settings-nav-sessions').click()
   await expect(picker).toBeDisabled()
-  await expect(picker.locator('option').first()).toHaveText('Loading…')
+  await expect(picker.locator('option').first()).toHaveText('Loading...')
   release()
   await expect(picker).toBeEnabled()
   await expect(picker).toHaveValue('bypassPermissions')

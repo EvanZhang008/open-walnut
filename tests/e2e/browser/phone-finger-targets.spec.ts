@@ -72,7 +72,7 @@ async function boot(page: Page, url: string): Promise<void> {
   await expect(page.locator('.phone-topbar')).toBeVisible({ timeout: 30_000 })
   // The page's data, then one frame for its layout.
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {})
-  await expect(page.locator('body')).not.toContainText(/Loading( \w+)?…/, { timeout: 15_000 }).catch(() => {})
+  await expect(page.locator('body')).not.toContainText(/Loading( \w+)*(?:…|\.\.\.)/, { timeout: 15_000 }).catch(() => {})
   await settled(page)
 }
 

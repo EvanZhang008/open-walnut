@@ -134,7 +134,7 @@ test.describe('the Ask slot and drawer', () => {
     const status = pending.locator('.ask-walnut-pending-status')
     const progress = status.locator('.setup-progress[data-progress="unknown"]')
     await expect(progress).toBeVisible()
-    await expect(progress.locator('.setup-progress-label')).toHaveText(/^Starting .+\.\.\.$/)
+    await expect(progress.locator('.setup-progress-label')).toHaveText(/^Starting .+…$/)
     await expect(status.locator('.spinner')).toHaveCount(0)
     const bar = await progress.locator('.setup-progress-track').evaluate((el) => (el as HTMLElement).offsetHeight)
     const box = (await pending.boundingBox())!
