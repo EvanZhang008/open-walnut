@@ -23,7 +23,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { blankComments, sourceLiterals } from '../helpers/source-literals'
+import { blankComments, blankLiterals, sourceLiterals } from '../helpers/source-literals'
 import { THREAD_LIST_PLACES, groupsByState, type ThreadListPlace } from '../../web/src/components/org/thread-list-place'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -41,11 +41,7 @@ const FILES = walk('web/src')
 type Read = (f: string) => string
 const disk: Read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** The code with its strings blanked too, so a mount is a mount and not words. */
-const bare = (code: string) => {
-  let out = code
-  for (const l of sourceLiterals(code)) if (l.quote !== '`') out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
-}
+const bare = (code: string) => blankLiterals(code, (l) => l.quote !== '`')
 /** White space out: what a reformat changes. */
 const squash = (s: string) => s.replace(/\s+/g, '')
 

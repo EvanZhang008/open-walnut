@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { blankCommentsAndLiterals } from '../helpers/source-literals.js'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { answerExcerpt, withLiveAnswers } from '../../web/src/components/sessions/ThreadReviewSidebar'
 
@@ -22,9 +22,7 @@ const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 function codeAlone(src: string): string {
-  let out = blankComments(src)
-  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankCommentsAndLiterals(src)
 }
 function webFiles(dir = path.join(ROOT, 'web/src'), out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -66,7 +64,12 @@ describe('live words never show a line of Walnut\'s half written', () => {
   })
 
   it('every keeper of streamed words is listed, and its view draws them through the streaming strip', () => {
-    const keepers = webFiles().filter((f) => /\b\w*(?:reply|answer|content|text|Text|Buffer|buffer|Thinking)\w*(?:\.current)?\s*(?:\+=|\+)\s*(?:line\.|ev\.)?delta\b/.test(codeAlone(read(f))))
+    // Only a file whose text holds `delta` is read as code: the others cannot add it (2026-12-20: reading
+    // all of web/src as code took 6 s of this test's 15, past them on a loaded host).
+    const keepers = webFiles().filter((f) => {
+      const text = read(f)
+      return text.includes('delta') && /\b\w*(?:reply|answer|content|text|Text|Buffer|buffer|Thinking)\w*(?:\.current)?\s*(?:\+=|\+)\s*(?:line\.|ev\.)?delta\b/.test(codeAlone(text))
+    })
     expect(keepers).toEqual(Object.keys(LIVE).sort())
     for (const [f, how] of Object.entries(LIVE)) {
       if ('why' in how) continue

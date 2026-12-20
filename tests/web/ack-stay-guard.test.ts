@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { blankComments, sourceLiterals } from '../helpers/source-literals'
+import { blankComments, blankLiterals, sourceLiterals } from '../helpers/source-literals'
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -151,9 +151,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
 
 /** `code` with its strings, templates and patterns blanked too: what is left is the code alone. */
 function codeAlone(code: string): string {
-  let out = code
-  for (const l of sourceLiterals(code)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankLiterals(code)
 }
 
 /** The opening tag around each `data-ack-id=` in `code`. */

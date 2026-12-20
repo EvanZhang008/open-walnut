@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import { parseHTML } from 'linkedom'
 import { createElement, act, useContext } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { blankComments, sourceLiterals } from '../helpers/source-literals'
+import { blankCommentsAndLiterals } from '../helpers/source-literals'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
@@ -39,10 +39,7 @@ const CALLERS: Record<string, { list: true } | { list: false; why: string }> = {
 
 /** `src` as code only: comments and every string, template and pattern blanked, each index kept. */
 function codeOnly(src: string): string {
-  const text = blankComments(src)
-  let out = text
-  for (const l of sourceLiterals(text)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankCommentsAndLiterals(src)
 }
 /** The text between the `(` at `open` and its matching `)`. */
 function argsAt(code: string, open: number): string {

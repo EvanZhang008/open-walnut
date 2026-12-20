@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { blankCommentsAndLiterals, sourceLiterals } from '../helpers/source-literals.js'
 import { BOX_INPUT, boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { cardView, type ViewThread } from '../../src/core/org/thread-view'
 
@@ -23,9 +23,7 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 /** `src` with comments and every string, template and pattern blanked: the code alone, indexes kept. */
 function codeAlone(src: string): string {
-  let out = blankComments(src)
-  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankCommentsAndLiterals(src)
 }
 
 function webFiles(dir = path.join(ROOT, 'web/src'), out: string[] = []): string[] {

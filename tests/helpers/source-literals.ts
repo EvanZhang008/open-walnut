@@ -75,6 +75,8 @@ function template(src: string, i: number, out: Literal[] | null): number {
   return end
 }
 
+const FLAGS = /[a-z]*/y
+
 /** A regular expression at `i`: the index past its flags, or -1 when the line never closes it. */
 function pattern(src: string, i: number, out: Literal[] | null): number {
   let j = i + 1
@@ -88,7 +90,9 @@ function pattern(src: string, i: number, out: Literal[] | null): number {
     j++
   }
   if (src[j] !== '/') return -1
-  const flags = /^[a-z]*/.exec(src.slice(j + 1))![0]
+  // Sticky at the closing slash: a copy of the rest of the text per pattern made the walk quadratic.
+  FLAGS.lastIndex = j + 1
+  const flags = FLAGS.exec(src)![0]
   const body = src.slice(i + 1, j)
   out?.push({ quote: '/', body, value: body, flags, start: i, end: j + 1 + flags.length })
   return j + 1 + flags.length
@@ -142,9 +146,13 @@ export function quotedStrings(text: string, match?: RegExp): string[] {
   return sourceLiterals(text).filter((l) => l.quote === "'" && (!keep || keep.test(l.value))).map((l) => l.value)
 }
 
-/** Comments become spaces, so every index still points at the same place; strings and patterns stay. */
+/**
+ * Comments become spaces, so every index still points at the same place; strings and patterns stay.
+ * Linear: the text between comments goes out in runs, never a character at a time.
+ */
 export function blankComments(src: string): string {
   const out: string[] = []
+  let from = 0
   let i = 0
   while (i < src.length) {
     const c = src[i]!
@@ -152,14 +160,46 @@ export function blankComments(src: string): string {
     if (c === '/' && (n === '/' || n === '*')) {
       const e = n === '/' ? src.indexOf('\n', i) : src.indexOf('*/', i + 2)
       const stop = e < 0 ? src.length : n === '/' ? e : e + 2
-      out.push(src.slice(i, stop).replace(/[^\n]/g, ' '))
-      i = stop
+      out.push(src.slice(from, i), src.slice(i, stop).replace(/[^\n]/g, ' '))
+      i = from = stop
       continue
     }
     const end = literalEnd(src, i)
-    if (end > 0) { out.push(src.slice(i, end)); i = end; continue }
-    out.push(c)
-    i++
+    i = end > 0 ? end : i + 1
   }
+  out.push(src.slice(from))
   return out.join('')
+}
+
+/**
+ * The literals of `src` (those `which` picks; all by default) become spaces of the same length, so
+ * every index still points at the same place. A literal inside one already blanked (a string in a
+ * template's `${...}`) goes with it. One pass: rebuilding the whole text once per literal was
+ * quadratic, and a guard walking web/src that way took 3 s of its 15 (2026-12-20,
+ * live-text-partial-lines-guard.test.ts timed out under load). tests/unit/quoted-literal-scanner-guard.test.ts
+ * keeps every test on this one.
+ */
+export function blankLiterals(src: string, which: (l: Literal) => boolean = () => true): string {
+  return blankSpans(src, sourceLiterals(src).filter(which))
+}
+
+/**
+ * `spans` of `src` (each `{ start, end }`, in the order they start) become spaces of the same length,
+ * in one pass; a span inside one already blanked goes with it.
+ */
+export function blankSpans(src: string, spans: ReadonlyArray<{ start: number; end: number }>): string {
+  const out: string[] = []
+  let at = 0
+  for (const s of spans) {
+    if (s.start < at) continue
+    out.push(src.slice(at, s.start), ' '.repeat(s.end - s.start))
+    at = s.end
+  }
+  out.push(src.slice(at))
+  return out.join('')
+}
+
+/** Code alone: comments and literals both become spaces (indexes kept). */
+export function blankCommentsAndLiterals(src: string): string {
+  return blankLiterals(blankComments(src))
 }

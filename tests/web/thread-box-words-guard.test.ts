@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { blankCommentsAndLiterals } from '../helpers/source-literals.js'
 import { NO_STAYS, boxFollowed, cardGreyed, stayFollowed } from '../../web/src/components/org/ack-stay'
 import { drawStays } from '../../web/src/components/org/ack-stay-draw'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -29,9 +29,7 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 /** `src` with comments and every string, template and pattern blanked: the code alone, indexes kept. */
 function codeAlone(src: string): string {
-  let out = blankComments(src)
-  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankCommentsAndLiterals(src)
 }
 
 function webFiles(dir = path.join(ROOT, 'web/src'), out: string[] = []): string[] {

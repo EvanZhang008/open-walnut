@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { ACK_LINE_ONLY, NO_ACTION_TAG, THREADS_WRITE_END, WRITE_STILL_FAILS } from '../../src/lib/turn-end-marker.js'
-import { blankComments, quotedStrings, sourceLiterals } from '../helpers/source-literals.js'
+import { blankComments, blankLiterals, quotedStrings } from '../helpers/source-literals.js'
 
 type Entry =
   /** In the family: the files whose notes under this source must use the constant. */
@@ -55,7 +55,7 @@ function setLiteral(file: string, name: string): string[] {
   const body = blankComments(src.slice(at, src.indexOf('])', at)))
   const list = body.slice(body.indexOf('[') + 1)
   // Its quoted sources, and the constants it names (read with the shared reader: a comment is no entry).
-  const names = sourceLiterals(list).reduceRight((t, l) => `${t.slice(0, l.start)}${' '.repeat(l.end - l.start)}${t.slice(l.end)}`, list).match(/\b[A-Z_][A-Z0-9_]+\b/g) ?? []
+  const names = blankLiterals(list).match(/\b[A-Z_][A-Z0-9_]+\b/g) ?? []
   return [...quotedStrings(list), ...names]
 }
 

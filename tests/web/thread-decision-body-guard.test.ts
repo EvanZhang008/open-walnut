@@ -24,7 +24,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { blankComments, blankCommentsAndLiterals } from '../helpers/source-literals.js'
 import { THREAD_STATES } from '../../src/core/org/threads-model'
 import { takesBoxInput } from '../../src/core/org/thread-box-follow-up'
 
@@ -33,9 +33,7 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 /** `src` with comments and every string, template and pattern blanked: the code alone, indexes kept. */
 function codeAlone(src: string): string {
-  let out = blankComments(src)
-  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
-  return out
+  return blankCommentsAndLiterals(src)
 }
 
 /** The text of `function <name>(` up to its closing brace at the start of a line. */

@@ -14,15 +14,24 @@
  * that only blanks strings out (`'(?:...)'`) are other kinds and pass. A scanner of a narrow class
  * (`'([a-z_]+)'`) is not flagged: it cannot pair across prose, though it still reads a word quoted
  * in a comment.
+ *
+ * The same walker blanks literals out (blankLiterals, blankCommentsAndLiterals): a test that
+ * rebuilds the whole text once per literal (`out = out.slice(0, l.start) + ' '.repeat(...) +
+ * out.slice(l.end)`) is quadratic in the file, and a guard walking web/src that way spent 3 s of its
+ * 15 s timeout on it (2026-12-20, tests/web/live-text-partial-lines-guard.test.ts timed out under
+ * load; eight copies of the loop, and one over Swift methods). This guard names any such rebuild,
+ * of literals or of any spans (blankSpans).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { sourceLiterals } from '../helpers/source-literals'
+import { blankComments, blankLiterals, sourceLiterals } from '../helpers/source-literals'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const TESTS = path.join(ROOT, 'tests')
 const HELPER = 'tests/helpers/source-literals.ts'
+/** This file: its planted rebuilds are its cases. */
+const SELF = 'tests/unit/quoted-literal-scanner-guard.test.ts'
 const SOURCE = /\.(?:[cm]?[jt]s|tsx|jsx)$/
 
 /** A regular expression that scans single-quoted strings: `/'([^']+)'/g`, `/'(src\/[^']+\.ts)'/g`, ... */
@@ -36,6 +45,14 @@ function rawScanners(text: string): string[] {
   return sourceLiterals(text)
     .filter((l) => l.quote === '/' && scansQuotes(l.body, l.flags ?? ''))
     .map((l) => `${text.slice(0, l.start).split('\n').length}: /${l.body}/${l.flags}`)
+}
+
+/** Rebuilds of a text around one literal's span (`x.slice(0, l.start)` ... `x.slice(l.end)`): `line: code`. */
+const REBUILD = /\.slice\(0,\s*(\w+)\.start\)[^\n]*?\.slice\(\1\.end\)/g
+function perLiteralRebuilds(text: string): string[] {
+  if (!text.includes('.start)')) return []
+  const code = blankComments(text)
+  return [...code.matchAll(REBUILD)].map((m) => `${code.slice(0, m.index).split('\n').length}: ${m[0]}`)
 }
 
 function files(dir: string, out: string[] = []): string[] {
@@ -76,5 +93,35 @@ describe('tests read source literals with the shared walker, never a raw quote s
       "const one = /'([^']+)'/.exec(script)",
     ].join('\n')
     expect(rawScanners(other)).toEqual([])
+  })
+
+  it('no file under tests/ blanks literals by rebuilding the text once per literal', () => {
+    const found: string[] = []
+    for (const file of files(TESTS)) {
+      const rel = path.relative(ROOT, file)
+      if (rel === HELPER || rel === SELF) continue
+      for (const hit of perLiteralRebuilds(fs.readFileSync(file, 'utf8'))) found.push(`${rel}:${hit}`)
+    }
+    expect(found, 'blank them with blankLiterals, blankCommentsAndLiterals or blankSpans (tests/helpers/source-literals.ts): one pass').toEqual([])
+  })
+
+  it('catches the per-literal rebuild in each form it was written, and blankLiterals gives the same text', () => {
+    const planted = [
+      "for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)",
+      "const n = sourceLiterals(list).reduceRight((t, l) => `${t.slice(0, l.start)}${' '.repeat(l.end - l.start)}${t.slice(l.end)}`, list)",
+      "for (const s of lits) if (s.quote !== '`') text = text.slice(0, s.start) + '_'.repeat(s.end - s.start) + text.slice(s.end)",
+    ].join('\n')
+    expect(perLiteralRebuilds(planted).map((h) => h.split(':')[0])).toEqual(['1', '2', '3'])
+    expect(perLiteralRebuilds("// out.slice(0, l.start) + out.slice(l.end) in prose\nconst head = s.slice(0, m.start)")).toEqual([])
+
+    const src = "const a = 'x' + `t ${\"in\" + y} /re/` // 'note'\nconst r = /a'b/g, s = \"q\"\n"
+    const slow = (text: string, which: (q: string) => boolean): string => {
+      const chars = text.split('')
+      for (const l of sourceLiterals(text)) if (which(l.quote)) chars.fill(' ', l.start, l.end)
+      return chars.join('')
+    }
+    expect(blankLiterals(src)).toBe(slow(src, () => true))
+    expect(blankLiterals(src, (l) => l.quote !== '`')).toBe(slow(src, (q) => q !== '`'))
+    expect(blankLiterals(src)).toHaveLength(src.length)
   })
 })

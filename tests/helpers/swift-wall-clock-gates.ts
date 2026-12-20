@@ -41,6 +41,7 @@
  * assertion helper in another file. A gate written that way is not caught here, so a new
  * timing helper belongs in PerfGate.
  */
+import { blankSpans } from './source-literals.js'
 
 export type WallClockGate = { method: string; line: number; assert: string }
 
@@ -395,8 +396,7 @@ export function wallClockGates(body: string): WallClockGate[] {
   const callsTimedFn = (text: string) => [...timedFns].some((f) => new RegExp(`\\b${f}\\s*\\(`).test(text))
   const fns = methods(src)
   // The class's own stored properties: what is declared outside every function.
-  let outside = src
-  for (const fn of fns) outside = outside.slice(0, fn.start) + ' '.repeat(fn.end - fn.start) + outside.slice(fn.end)
+  const outside = blankSpans(src, fns)
   const declared = new Set([...outside.matchAll(/\b(?:let|var)\s+(\w+)/g)].map((m) => m[1]!))
   // Properties holding a duration (`self.x = ms { }`, or a bare `x = ms { }` on a declared
   // property, in any function of the class).
