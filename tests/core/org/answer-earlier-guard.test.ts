@@ -18,6 +18,7 @@ import { partAnswers, byMessage, type PartSkip } from '../../../src/core/org/rep
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
 import { mergeThreads, moveThreadIn, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { owedPlain } from '../../../src/core/org/thread-answer-earlier.js'
+import { answerInReply } from '../../../src/core/sessions/status-thread-line.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
@@ -116,8 +117,9 @@ describe('a full answer leaves no earlier message of his owed one', () => {
 
   it('a message older than the thread\'s last full reply is never owed (review round 2, M2 repro C)', () => {
     const turn = { after: at(10), upTo: at(25) }
-    // Answered by the description (at 2), or by a full answer under a later message of his (at 3).
-    const byDescription = fileOf([his('tm-o1', 1, 'How tall should the fence be?')], { reply: 'Two metres, welded mesh.', replyAt: at(2), reply_by: 'task:bean' } as Partial<OrgThread>)
+    // Answered by the description (at 2), or by a full answer under a later message of his (at 3). A newer question of
+    // his (tm-o9) follows the first in the description's case: his newest one is owed whatever came after it (the next case).
+    const byDescription = fileOf([his('tm-o1', 1, 'How tall should the fence be?'), his('tm-o9', 1.5, 'And which gate?')], { reply: 'Two metres, welded mesh.', replyAt: at(2), reply_by: 'task:bean' } as Partial<OrgThread>)
     const byAnswer = fileOf([his('tm-o1', 1, 'How tall should the fence be?'), his('tm-o2', 2, 'Which mesh?', { answer: { text: 'Welded mesh, two metres.', at: at(3), part: true } })])
     for (const file of [byDescription, byAnswer]) {
       expect(owedPlain(file.threads[0], file.threads[0].messages[0])).toBe(false)
@@ -126,6 +128,7 @@ describe('a full answer leaves no earlier message of his owed one', () => {
       const u = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
       expect(u.thread.messages[0].answer).toBeUndefined()
     }
+    expect(byDescription.threads[0].messages[1].id).toBe('tm-o9')
     // A description he wrote himself answers nothing: the message stays owed.
     const his_ = fileOf([his('tm-o1', 1, 'How tall should the fence be?')], { reply: 'Two metres, welded mesh.', replyAt: at(2), reply_by: 'human' } as Partial<OrgThread>)
     expect(owedPlain(his_.threads[0], his_.threads[0].messages[0])).toBe(true)
@@ -219,5 +222,66 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     const told: PartSkip[] = []
     partAnswers(fileOf([his('tm-n2', 1, 'How tall?')]), line, () => true, turn, turn.upTo, undefined, undefined, undefined, told)
     expect(told).toEqual([{ thread: 'th-bean00000001', why: 'no_message' }])
+  })
+
+  // 2026-12-20: a working line's words, the reply itself as the card's description (replyIs), were read as the thread's last
+  // full reply, so his messages before them were owed nothing for good and every later full answer went under none of them.
+  it('a description that is a reply\'s own part is no full reply: the messages before it stay owed, at both doors', () => {
+    const held = 'The frame rebuild is stopped: the change stays on a local branch. The soil readings came back at pH 6.5; the crop timing is next.'
+    const file = fileOf([his('tm-r1', 1, 'Stop the frame rebuild for now.'), his('tm-r2', 1.4, 'I mean one frame per bed.'), his('tm-r3', 1.8, 'Fine if it crops in the end.')], { reply: held, replyAt: at(3), reply_by: 'task:bean', replyIs: 'reply' } as Partial<OrgThread>)
+    const t = file.threads[0]
+    for (const m of t.messages) expect(owedPlain(t, m), m.id).toBe(true)
+    const turn = { after: at(10), upTo: at(25) }
+    const parts = setAnswers(file, byMessage(partAnswers(file, [{ thread: t.id, part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
+    const summary = updateThread(file, t.id, { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
+    for (const after of [parts.file.threads[0], summary.thread]) expect(owedLeft(t, after, at(10))).toEqual([])
+    // The same words written by the node's own thread_update (no replyIs) still answer them (repro C above).
+    const own = { ...t, replyIs: undefined }
+    expect(owedPlain(own, own.messages[0])).toBe(false)
+  })
+
+  // 2026-12-20: continues="#1" on the reply that answered #1 to #3 left #1 with its holding words, as #2 and #3 waited before the write.
+  it('turn part: holding words under a message the line\'s continues names are filled, a newer message waiting or not', () => {
+    const later = { text: 'Still measuring the rows.', at: at(4), part: true as const, interim: true as const }
+    const file = fileOf([his('tm-h1', 1, 'Stop the net rebuild for now.', { answer: HOLD, req: 1 } as Partial<ThreadMessage>), his('tm-h2', 1.4, 'I mean one net per row.', { answer: later, req: 2 } as Partial<ThreadMessage>), his('tm-h3', 1.8, 'Fine if they climb in the end.', { answer: later, req: 3 } as Partial<ThreadMessage>)])
+    const turn = { after: at(10), upTo: at(25) }
+    const line = (continues?: number[]) => [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' as const, ...(continues ? { continues } : {}) }]
+    const fill = (continues?: number[]) => {
+      const parts = partAnswers(file, line(continues), () => true, turn, turn.upTo)
+      return setAnswers(file, byMessage(parts), { upTo: turn.upTo, continued: new Set(parts.flatMap((p) => p.continued ?? [])) }).file.threads[0]
+    }
+    // Without the agent's word, the old rule (M1/S1): the newer messages waited, so #1 keeps its holding words.
+    const plain = fill()
+    expect(plain.messages.find((m) => m.id === 'tm-h1')?.answer).toEqual(HOLD)
+    expect(plain.messages.find((m) => m.id === 'tm-h3')?.answer?.text).toBe(FULL_WORDS)
+    // Named by continues: all three hold the answer.
+    for (const m of fill([1]).messages) expect(m.answer, m.id).toMatchObject({ text: FULL_WORDS, part: true })
+    expect(fill([1]).messages.every((m) => !m.answer?.interim)).toBe(true)
+    // A number that is no request there names nothing.
+    expect(fill([9]).messages.find((m) => m.id === 'tm-h1')?.answer).toEqual(HOLD)
+    // One number that is no request there drops the whole attribute, as the server's check does (validateSaid): nothing is named.
+    expect(fill([1, 9]).messages.find((m) => m.id === 'tm-h1')?.answer).toEqual(HOLD)
+  })
+
+  // 2026-12-20: his newest message, older than the node's own full thread_update summary, was owed nothing by the filing
+  // (owedPlain) yet waited for the status answer's reminder, so the node was told to answer it after every turn and no
+  // answer could ever go under it.
+  it('his newest message the reminder names is owed a full answer, whatever full reply came after it, at both doors', () => {
+    const file = fileOf([his('tm-w1', 1, 'Who owns the hedge?', { answer: HOLD }), his('tm-w2', 1.1, 'Explain that to me clearly.'), his('tm-w0', 0.5, 'And the old fence?')].sort((a, b) => a.at.localeCompare(b.at)), { reply: 'The hedge belongs to the allotment board, which trims it twice a year in spring and autumn.', replyAt: at(5), reply_by: 'task:bean' } as Partial<OrgThread>)
+    const t = { ...file.threads[0], state: 'answered' } as OrgThread
+    const f = { ...file, threads: [t] }
+    // The reminder names it, and the rule of what is owed alone no longer would.
+    expect(answerInReply(t, { state: 'answered' })).toBe(true)
+    expect(owedPlain(t, t.messages.find((m) => m.id === 'tm-w2')!)).toBe(false)
+    const turn = { after: at(10), upTo: at(25) }
+    const parts = setAnswers(f, byMessage(partAnswers(f, [{ thread: t.id, part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo }).file.threads[0]
+    const summary = updateThread(f, t.id, { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) }).thread
+    for (const after of [parts, summary]) {
+      expect(after.messages.find((m) => m.id === 'tm-w2')?.answer?.text ?? '', 'his newest gets the answer').toContain(FULL_WORDS)
+      expect(answerInReply(after, { state: 'answered' }), 'and the reminder ends').toBe(false)
+      // An older one the summary came after keeps repro C; holding words keep M1/S1.
+      expect(after.messages.find((m) => m.id === 'tm-w0')?.answer).toBeUndefined()
+      expect(after.messages.find((m) => m.id === 'tm-w1')?.answer).toEqual(HOLD)
+    }
   })
 })

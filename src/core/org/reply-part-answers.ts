@@ -54,10 +54,11 @@ import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { actMarked, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { continuedMessageIds } from './thread-requests-said.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { endsMatter, heldFills, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
-import { fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
+import { asksOwnAnswer, fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
 import { mergeWordsLand } from './reply-card-merged.js';
 import { HANDED_TO_MAX, handedAsksOf, handedByStatelessLine, handedThisTurn } from './thread-handed-on.js';
@@ -70,12 +71,29 @@ import type { SaidRefusal } from './thread-requests-said.js';
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
 
-/** A part filed under the messages of one thread. */
-export interface PartAnswer { thread: string; messages: string[]; answer: ThreadAnswer }
+/** A part filed under the messages of one thread; `continued`: those of them its line's continues named (continuedOf). */
+export interface PartAnswer { thread: string; messages: string[]; answer: ThreadAnswer; continued?: string[] }
 /** A line's words filed under no message of his, and why (logged by filePartAnswers: ids only). */
 export interface PartSkip { thread: string; messages?: string[]; why: 'no_message' | 'earlier_turn_answer' | 'no_thread' | 'closed' | 'moved' }
 
-type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words' | 'carriedState'>;
+type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words' | 'carriedState' | 'continues'>;
+
+/**
+ * The messages of his on `t` that line `c`'s continues names (thread-requests-said.ts continuedMessageIds) and that still
+ * wait for their answer: no answer, or holding words (waitsForAnswer), not a hand-off's row (its task's result fills it),
+ * one the reply saw, up to the turn's end, that asks an answer of its own. The agent's own word that its reply is for
+ * them, and the requests layer files the reply under the newest of them: so they take its words whatever the turn's window
+ * read, and their holding words are filled though a newer message of his waited (setAnswers `continued`). 2026-12-20:
+ * continues="#79" on a reply that answered #79 to #81 left #79 with its holding words, and the reminder never ended.
+ * Only an answered or done line's (a result): a holding line's words fill nothing they would not fill anyway, and a
+ * decision line names none (validateSaid refuses its continues). The live card does not read continues: a message
+ * it names outside the turn's window takes the words at the swap to the stored card (web card-live-thread.ts). Pure.
+ */
+function continuedOf(t: OrgThread, c: PartLine, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): Set<string> {
+  if (!turn || !c.continues?.length || !endsMatter(c.state) || c.carriedState) return new Set();
+  const ids = new Set(continuedMessageIds(t, c.continues));
+  return new Set(t.messages.filter((m) => ids.has(m.id) && m.via !== 'letter' && m.at <= turn.upTo && saw(m) && asksOwnAnswer(m) && waitsForAnswer(t, m) && !m.answer?.handedTo).map((m) => m.id));
+}
 
 /**
  * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
@@ -210,7 +228,10 @@ export function partAnswers(
     // A part on a thread where the turn answered none of his messages, while one of his still owed an answer waits elsewhere with
     // no line of its own, is that message's answer spoken on this card: it fills no holding words here (reply-part.ts heldFills,
     // the store's only; the live card keeps the fill while it streams).
-    const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined, full, heldFills(t, file.threads, lined, hisOf));
+    // The messages the line's continues names, whatever the window (continuedOf).
+    const named = continuedOf(t, c, turn, (m) => saw(t, m));
+    const also = again || named.size ? (m: ThreadMessage) => (!!again && !!m.answer?.part && m.answer.at === again) || named.has(m.id) : undefined;
+    const messages = partMessageIds(t, turn, (m) => saw(t, m), also, full, heldFills(t, file.threads, lined, hisOf));
     // Logged only while the thread still owes a message of his an answer (thread-answer-earlier.ts owedPlain, the one rule of
     // what is owed, never a second reading of m.answer: thread-reply-standing-guard): a line on a thread that owes him nothing
     // is the normal case (review r1, m3).
@@ -235,7 +256,10 @@ export function partAnswers(
         const key = hand ? JSON.stringify(hand) : '';
         rows.set(key, { ids: [...(rows.get(key)?.ids ?? []), id], ...(hand ? { hand } : {}) });
       }
-      for (const { ids: group, hand } of rows.values()) out.push({ thread: t.id, messages: group, answer: partAnswer(s, kept, words, at, hand, false, doneHeldLine(file.taskId, t.id, words), actsOn(t, group)) });
+      for (const { ids: group, hand } of rows.values()) {
+        const continued = group.filter((id) => named.has(id));
+        out.push({ thread: t.id, messages: group, answer: partAnswer(s, kept, words, at, hand, false, doneHeldLine(file.taskId, t.id, words), actsOn(t, group)), ...(continued.length ? { continued } : {}) });
+      }
     }
   }
   return out;
@@ -310,7 +334,8 @@ export async function filePartAnswers(x: {
   const all = [...parts, ...held];
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  const continued = new Set(all.flatMap((p) => p.continued ?? []));
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(continued.size ? { continued } : {}), ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
   // threads_settle_seen_own: a card whose act just got a reply that adds nothing new (forAct) settles now, its turn
   // over: the settle pass of the turn's end held it while that reply was not filed yet (thread-settle.ts actAwaitsReply).

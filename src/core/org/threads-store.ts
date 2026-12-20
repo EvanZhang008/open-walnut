@@ -1657,8 +1657,9 @@ export async function noteThreadsUnseenTold(taskId: string, marks: ReadonlyMap<s
  * are from ended: the hand-off requests held on the node's threads are read from their records then
  * (thread-handed-result.ts handOffLinks), so a result of one fills the question it held. A hand-off
  * whose requests were all settled before is read the same way (thread-handed-settle.ts readSettles).
+ * `continued`: setAnswers' (the messages a line's continues named).
  */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; said?: readonly SaidLine[]; saidOut?: SaidRefusal[] } = {}): Promise<number> {
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; continued?: ReadonlySet<string>; said?: readonly SaidLine[]; saidOut?: SaidRefusal[] } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   const { said, saidOut, ...answerOpts } = opts;
   let joined: OneReplyMerge[] = [];

@@ -10,7 +10,13 @@
  *  - owedPlain: his message is owed what such words give: it has no answer at all, and reached the
  *    thread (or had its wrong answer taken off) after the thread's last full reply before this write
  *    (lastFullAt), so a message a description already answered never takes an answer meant for
- *    another (review round 2, M2 repro C). A message holding holding words is NOT owed here: it keeps
+ *    another (review round 2, M2 repro C). A description that is a reply's own part (replyIs, the
+ *    reply as the card) is no such reply: its turn filed its words under the messages it answered,
+ *    which lastFullAt reads there, and its words may only hold the work (a working line's). Read as
+ *    the thread's last full reply, it left every message of his before it owed nothing for good, so a
+ *    later turn's answer, the node's own thread_update too, went under none of them and the "still
+ *    waits" reminder never ended (2026-12-20: three messages of one minute, merged in, held by a
+ *    working line, answered item by item two days later). A message holding holding words is NOT owed here: it keeps
  *    the old rule (thread-answer-facts.ts mayFillHeld; review round 3, M1/S1: answering q2 does not
  *    fill q1's promise). A letter keeps its letter's answer, and neither a plain reaction nor his
  *    choice on a decision asks for an answer (only a choice or a close answers a decision).
@@ -39,16 +45,19 @@ interface OwedAnswer { text?: string; at?: string; interim?: boolean; handedTo?:
 /** A message of his as the rule reads it. */
 interface OwedMessage { at: string; arrivedAt?: string; via?: string; text?: string; answers?: unknown; chose?: true; reactsTo?: unknown; delivery?: { state?: string }; answer?: OwedAnswer; answerOff?: { at: string } }
 /** A thread as the rule reads it: its description and his messages. */
-export interface OwedThread { reply?: string; replyAt?: string; reply_by?: string; messages: ReadonlyArray<OwedMessage> }
+export interface OwedThread { reply?: string; replyAt?: string; reply_by?: string; replyIs?: string; messages: ReadonlyArray<OwedMessage> }
 
 /** Words that read on their own (see the header). Pure. */
 export function fullAnswer(a: OwedAnswer | undefined): boolean {
   return !!a && a.interim !== true && a.handedTo === undefined && !!a.text?.trim() && !onlyHoldsWork(a.text);
 }
 
-/** When the thread last held a full reply: its description (the node's, not his) or a full answer under a message of his; '' when never. Pure. */
+/**
+ * When the thread last held a full reply: its description (the node's, not his, and not a reply's own
+ * part: see the header) or a full answer under a message of his; '' when never. Pure.
+ */
 export function lastFullAt(t: OwedThread): string {
-  let at = t.replyAt && t.reply_by !== 'human' && fullAnswer({ text: t.reply }) ? t.replyAt : '';
+  let at = t.replyAt && t.reply_by !== 'human' && t.replyIs !== 'reply' && fullAnswer({ text: t.reply }) ? t.replyAt : '';
   for (const m of t.messages) if (m.answer?.at && m.answer.at > at && fullAnswer(m.answer)) at = m.answer.at;
   return at;
 }

@@ -180,8 +180,9 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * when the turn the answers are from began reading (the session's turn before it ended): a result
  * written in the turn that took the answer of a hand-off's request says so, and fills the question
  * that hand-off held (thread-handed-result.ts). Without both, nothing is linked.
+ * `continued`: the messages a line's continues named (reply-part-answers.ts continuedOf): their holding words are filled.
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string; links?: HandOffLinks; since?: string } = {}): { file: ThreadsFile; changed: string[]; skipped: AnswerSkip[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string; links?: HandOffLinks; since?: string; continued?: ReadonlySet<string> } = {}): { file: ThreadsFile; changed: string[]; skipped: AnswerSkip[] } {
   const skipped: AnswerSkip[] = [];
   if (!answers.size) return { file, changed: [], skipped };
   const changed: string[] = [];
@@ -192,14 +193,15 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     // The questions handed to the task whose result it is, in a row up to it: one exchange.
     const runs = handedFills(t.messages, given);
     // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read
-    // from the thread), or by the result of the task it was handed to (resultOfHandOff).
+    // from the thread), by the result of the task it was handed to (resultOfHandOff), or by a reply whose
+    // line's continues named it (`continued`: the agent's own word, reply-part-answers.ts continuedOf).
     const messages = t.messages.map((m) => {
       const a = given.get(m.id) ?? runs.get(m.id);
       // One end's words already filed under another of his messages here: that end heard again (a restart forgot it), never a second
       // copy; a hand-off's result still fills every question handed with it.
       if (a && !resultOfHandOff(m.answer, a) && t.messages.some((o) => o.id !== m.id && !!o.answer && sameEndPart(o.answer, a))) { skipped.push({ thread: t.id, message: m.id, why: 'heard_again' }); return m; }
       if (!a) return m;
-      const out = fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && (mayFillHeld(t, m) || resultOfHandOff(m.answer, a)), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) });
+      const out = fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && (mayFillHeld(t, m) || resultOfHandOff(m.answer, a) || !!opts.continued?.has(m.id)), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) });
       if (out === m) skipped.push({ thread: t.id, message: m.id, why: whyKept(m, a, t) });
       return out;
     });

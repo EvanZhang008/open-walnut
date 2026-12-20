@@ -72,7 +72,7 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
  * the reply saw. His only open message is the turn's even when filed after the words began (a chat
  * send is filed as its turn runs: card-stream-onscreen.spec.ts). Pure.
  */
-export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'queued' | 'state'>, sid: string | undefined, since?: string, full = false): OrgThreadMessage[] {
+export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs' | 'queued' | 'state'>, sid: string | undefined, since?: string, full = false): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
   // What the last ended turn saw, as near as a page knows it (the store reads the session's read mark):
   // his newest message with any answer, holding words included. None: the store's own rule for a turn
@@ -88,7 +88,9 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' 
   // `full`: the reply holds the thread's answered or done line and its words read on their own (card-stream-model.ts LiveCard.ends),
   // the turn's end rule: then also under each earlier message of his still owed one (reply-part.ts owedBefore), as the store files
   // them (live equals reload). Before that line, the set of every working turn: the words' top edge never moves on such a turn,
-  // and moves once, when the answered line comes (review r1, M3; counted in card-stream-onscreen.spec.ts).
+  // and moves once, when the answered line comes (review r1, M3; counted in card-stream-onscreen.spec.ts). A line's
+  // continues is not read here: a message it names outside this set takes the words at the swap to the stored card
+  // (reply-part-answers.ts continuedOf), the one place live and stored differ.
   const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full));
   return t.messages.filter((m) => ids.has(m.id));
 }

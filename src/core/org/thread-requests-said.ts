@@ -81,6 +81,22 @@ function keyOf(e: Edit, n: number): string | null {
   return keys.find((k) => splitRequestKey(k).req === n) ?? null;
 }
 
+/**
+ * The ids of his messages on `t` that belong to the requests a line's continues names (`reqs`), as
+ * validateSaid takes the attribute: each number read by keyOf, and none at all when one of them is no
+ * request there (the whole attribute is refused and told), or the thread is closed, moved or a pointer.
+ * The messages that line says its reply is for, read by the turn's end so the reply goes under the
+ * message the requests layer files it for (reply-part-answers.ts partAnswers). Pure.
+ */
+export function continuedMessageIds(t: OrgThread, reqs: readonly number[] | undefined): string[] {
+  if (!reqs?.length || isPointerThread(t) || t.movedTo || t.closed) return [];
+  const e = new Edit(t);
+  const keys = reqs.map((n) => keyOf(e, n));
+  if (keys.some((k) => !k)) return [];
+  const named = new Set(keys as string[]);
+  return t.messages.filter((m) => m.req !== undefined && named.has(requestKey(m.req, m.reqNode))).map((m) => m.id);
+}
+
 /** Why `n` is not a request of this thread: on another thread (a sub-thread of it, or any), or none. Pure. */
 function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRefusalCode; why: string } {
   const where = homes().get(n);

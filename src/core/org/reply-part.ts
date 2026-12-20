@@ -31,7 +31,7 @@ import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
-import { bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
@@ -121,7 +121,7 @@ export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: Re
  * the live card passes none), so they fill no holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
-export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
+export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
   const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
   const owed = new Set(full ? owedBefore(t, turn, saw).map((m) => m.id) : []);
   return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (held && m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) || owed.has(m.id)).map((m) => m.id);
@@ -138,14 +138,21 @@ export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'repl
  * after its own turn, or one outside every later turn's window, kept no answer, and the overdue
  * recheck kept sending the node back to a thread it had answered. Pure.
  */
-export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
   // No start of the turn known (a new session's first turn): what it read is not known either, and a loss is
   // acceptable where a wrong filing is not (review round 2, M2).
   if (!turn?.after) return [];
   let readTo = turn.after;
   for (const m of turnMessages(t, turn, saw)) if (m.at > readTo) readTo = m.at;
   const full = lastFullAt(t);
-  return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && owedPlain(t, m, full));
+  // His newest message that asks an answer, the one the status answer's reminder names (sessions/status-thread-line.ts
+  // answerInReply), is owed while it has no answer at all, whatever full reply came after it: it waits for the reminder,
+  // so a reply that was not filed under it (a node's summary before a fix of 2026-12-20, one written while it sat in the
+  // queue) left the reminder told after every turn while no answer could ever go under it. No newer question of his is
+  // there for these words to be meant for. An older one keeps repro C (owedPlain).
+  const newest = [...t.messages].reverse().find(asksAnswer);
+  const last = newest && !newest.answer && asksOwnAnswer(newest) ? newest : undefined;
+  return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && (m === last || owedPlain(t, m, full)));
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */
