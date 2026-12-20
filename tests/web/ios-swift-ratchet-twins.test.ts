@@ -29,7 +29,8 @@ const cutComments = (text: string) => text.split('\n').map((l) => (l.includes('/
 /** The Swift tests that read sources as text, by how they find them. */
 const walksSources = (src: string) => /enumerator\(at|contentsOfDirectory\(at/.test(src)
 
-const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift', 'PreviewDockFloorGuardTests.swift', 'ChatSendOnceTests.swift']
+const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift', 'PreviewDockFloorGuardTests.swift', 'ChatSendOnceTests.swift',
+  'RowWatchesTests.swift']
 
 /** Swift source ratchets with no twin yet (2026-12-02). Only shrinks: a new one comes with its twin. */
 const WITHOUT_TWIN = [
@@ -60,6 +61,7 @@ const COVERED: Record<string, string[]> = {
   'LeaderUnreachableTests.swift': ['testNoRefusalPathNamesALeaderCodeByHand'],
   'PreviewDockFloorGuardTests.swift': ['testOnlyAFloorWithAProbeReportsAHeightToTheDock', 'testEveryBarAtTheBottomOfAPageIsAFloorOrNeverUnderTheSeat'],
   'ChatSendOnceTests.swift': ['testNoTestEndsATurnBeforeTheRecordedPOSTIsAnswered'],
+  'RowWatchesTests.swift': ['testThreadViewsNeverSearchTheWholeTaskList'],
 }
 
 describe('a twinned file has a twin for each of its tests that reads sources', () => {
@@ -259,5 +261,26 @@ describe('ChatSendOnceTests: no test ends a turn before the POST it saw recorded
       }
     }
     expect(offenders, 'wait on the POST\'s answer (awaitQueueDrainForTesting) before ending the turn').toEqual([])
+  })
+})
+
+describe('RowWatchesTests: the Threads views never read the task store\'s whole list', () => {
+  const swift = read('WalnutTests/RowWatchesTests.swift')
+  // The Swift test's own pattern (a raw string `#"..."#`), so the two never disagree.
+  const pattern = /NSRegularExpression\(pattern: #"(.+?)"#\)/.exec(swift)?.[1]
+
+  it('reads the same pattern as the Swift test', () => {
+    expect(pattern, 'RowWatchesTests no longer names its pattern as a raw string').toBeTruthy()
+    expect(swift).toContain('$0.hasPrefix("OrgThread") || $0 == "OrgNodePage.swift"')
+  })
+
+  it('no Threads view finds a task or session by reading the whole list', () => {
+    const files = fs.readdirSync(path.join(IOS, 'Walnut/Views/Org'))
+      .filter((f) => (f.startsWith('OrgThread') || f === 'OrgNodePage.swift') && f.endsWith('.swift'))
+    expect(files.length).toBeGreaterThan(5)
+    const re = new RegExp(pattern!)
+    const hits = files.flatMap((f) => read(`Walnut/Views/Org/${f}`).split('\n').map((line, i) => ({ f, i, line }))
+      .filter(({ line }) => !line.trim().startsWith('//') && re.test(line)).map(({ f, i, line }) => `${f}:${i + 1}: ${line.trim()}`))
+    expect(hits, 'use taskRows.row(id) / sessionRows.row(id)').toEqual([])
   })
 })
