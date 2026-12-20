@@ -877,4 +877,34 @@ describe('a preassigned start whose record persist waits while a person stops it
       starting.kill()
     }
   })
+
+  it('a machine verdict of no process written while the spawn\'s persist waits does not beat the pid the daemon confirmed', async () => {
+    await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
+    const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
+    const starting = new ClaudeCodeSession('task-write-races', 'proj', MOCK_CLI)
+    ;(starting as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${daemon.port}`
+    const persist = holdTrackerCall((name, args) => name === 'createSessionRecord' && args[0] === SID)
+    try {
+      try {
+        starting.send('hello', dir, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, { preassignedSessionId: SID })
+        await callAfter(0, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+        // The health monitor's orphan drain, as it writes a row with no pid and no host
+        // (session-health-monitor.ts isOrphanNoPid): stopped, no stop request.
+        expect(await tracker.batchUpdateSessionRecords([SID], {
+          process_status: 'stopped', activity: undefined, last_status_change: new Date().toISOString(),
+          status_reason: 'orphan_no_pid', status_changed_by: 'health-monitor',
+        } as never)).toEqual([SID])
+      } finally {
+        persist.release()
+      }
+      await starting.sessionReady
+      await (starting as unknown as { _statusCommit: Promise<void> })._statusCommit
+      const pid = (starting as unknown as { pid: number | null }).pid
+      expect(pid).toEqual(expect.any(Number))
+      expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running', pid })
+    } finally {
+      starting.kill()
+    }
+  })
 })
