@@ -50,8 +50,6 @@ export async function fetchLocalArchive(dir: unknown, sid: unknown, deps?: { con
   const setting = await currentSetting(deps?.config)
   const r = resolveRemote(setting)
   const { fetchRemoteArchive } = await import('../../providers/transcript-offload.js')
-  // An open of the session (resume, start) asks the credential source again (credential-failure.ts).
-  ;(await import('./credential-failure.js')).forgetCredentialFailures()
   const started = Date.now()
   try {
     const got = await fetchRemoteArchive(dir, sid, await remoteStore(r))

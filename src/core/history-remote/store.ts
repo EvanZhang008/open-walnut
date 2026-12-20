@@ -126,8 +126,12 @@ async function makeClient(r: Pick<ResolvedRemote, 'region' | 'endpoint' | 'force
   const { fromNodeProviderChain } = await import('@aws-sdk/credential-providers')
   const { namedProfileCredentials } = await import('../aws-named-profile.js')
   const { failFastCredentials } = await import('./credential-failure.js')
-  // A source that fails is not run again for every request (credential-failure.ts).
-  const credentials = failFastCredentials(r.auth.method === 'profile' ? namedProfileCredentials(r.auth.profile) : fromNodeProviderChain())
+  const { REMOTE_STORAGE_CAUSE, releaseOutageRepeats } = await import('../../logging/outage-repeat.js')
+  // A source that fails is not run again for every request (credential-failure.ts); once it
+  // works again, its next failure is a new outage and is told at once.
+  const credentials = failFastCredentials(r.auth.method === 'profile' ? namedProfileCredentials(r.auth.profile) : fromNodeProviderChain(), {
+    onRecover: () => releaseOutageRepeats([REMOTE_STORAGE_CAUSE]),
+  })
   const c = new s3.S3Client({
     region: r.region,
     credentials,

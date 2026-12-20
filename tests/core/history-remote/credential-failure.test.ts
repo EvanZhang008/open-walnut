@@ -16,7 +16,7 @@ import { CREDENTIAL_RETRY_MS, REMOTE_CREDENTIALS_FAILED, failFastCredentials, fo
 import { remoteStore, resolveRemote } from '../../../src/core/history-remote/store.js'
 import { createSubsystemLogger, setLogLevelTap } from '../../../src/logging/subsystem.js'
 import { writeLogEntry } from '../../../src/logging/logger.js'
-import { REMOTE_STORAGE_CAUSE, resetOutageRepeatsForTests } from '../../../src/logging/outage-repeat.js'
+import { REMOTE_STORAGE_CAUSE, releaseOutageRepeats, resetOutageRepeatsForTests } from '../../../src/logging/outage-repeat.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 
@@ -25,7 +25,7 @@ describe('a credential source that fails', () => {
     let t = 1_000_000
     class CredentialsProviderError extends Error { name = 'CredentialsProviderError' }
     const inner = vi.fn(async () => { throw new CredentialsProviderError('Command failed: cred-helper print') })
-    const p = failFastCredentials(inner, () => t)
+    const p = failFastCredentials(inner, { now: () => t })
     for (let i = 0; i < 10; i++) {
       const e = await p().catch((x) => x)
       expect(e).toBeInstanceOf(CredentialsProviderError)
@@ -37,7 +37,7 @@ describe('a credential source that fails', () => {
     expect(inner).toHaveBeenCalledTimes(2)
     // The marker is put once, however often the same error is answered.
     expect((await p().catch((x) => x)).message.split(REMOTE_CREDENTIALS_FAILED)).toHaveLength(2)
-    // A person's own act (Test, resume) asks again at once.
+    // A person's own act (the setting's Test) asks again at once.
     forgetCredentialFailures()
     await p().catch(() => {})
     expect(inner).toHaveBeenCalledTimes(3)
@@ -47,14 +47,17 @@ describe('a credential source that fails', () => {
     let t = 0
     let ok = false
     const inner = vi.fn(async () => { if (!ok) throw new Error('expired'); return { accessKeyId: 'a', secretAccessKey: 'b' } })
-    const p = failFastCredentials(inner, () => t)
+    const onRecover = vi.fn()
+    const p = failFastCredentials(inner, { now: () => t, onRecover })
     await p().catch(() => {})
     ok = true
     t += CREDENTIAL_RETRY_MS
     expect(await p()).toEqual({ accessKeyId: 'a', secretAccessKey: 'b' })
+    expect(await p()).toEqual({ accessKeyId: 'a', secretAccessKey: 'b' })
+    expect(onRecover).toHaveBeenCalledTimes(1)
     ok = false
     await p().catch(() => {})
-    expect(inner).toHaveBeenCalledTimes(3)
+    expect(inner).toHaveBeenCalledTimes(4)
   })
 })
 
@@ -132,6 +135,16 @@ describe('the warns a credential failure causes', () => {
     const calls = vi.mocked(writeLogEntry).mock.calls.map((c) => c[0])
     expect(calls).toHaveLength(65 * 3)
     expect(calls.slice(3).every((c) => c.level === 'info' && c.outageRepeat === REMOTE_STORAGE_CAUSE)).toBe(true)
+  })
+
+  it('a failure after the storage recovered is told again at once', () => {
+    const log = createSubsystemLogger('session')
+    const error = `could not read k from remote storage: ${REMOTE_CREDENTIALS_FAILED}: expired`
+    log.warn('JSONL read via daemon failed', { sessionId: 'a', error })
+    log.warn('JSONL read via daemon failed', { sessionId: 'b', error })
+    releaseOutageRepeats([REMOTE_STORAGE_CAUSE])
+    log.warn('JSONL read via daemon failed', { sessionId: 'c', error })
+    expect(tapped).toHaveLength(2)
   })
 
   it('leaves another read failure a warn every time', () => {

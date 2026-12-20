@@ -12,8 +12,10 @@
  * failure, and its message starts with REMOTE_CREDENTIALS_FAILED: every warn that carries it,
  * whichever reader wrote it and in whichever process (the words cross a process manager's
  * fs.read as text), repeats one outage, and the logger tells it once per window
- * (src/logging/outage-repeat.ts). A source that works again is asked within the window, and a
- * person's own act (the setting's Test, a resume) asks it at once (forgetCredentialFailures).
+ * (src/logging/outage-repeat.ts). A source that works again is asked within the window (and
+ * `onRecover` lets the logger tell its next failure at once); the setting's Test asks it at
+ * once (forgetCredentialFailures). Restores do not: the archive sweep's restores run per
+ * session, and each asking again would run the failing command once per session again.
  *
  * Zero imports: the logger reads the marker.
  */
@@ -26,7 +28,7 @@ export const CREDENTIAL_RETRY_MS = 30_000
 
 let epoch = 0
 
-/** A person acted (Test, resume): the next call of every credential source asks it again. */
+/** A person acted (the setting's Test): the next call of every credential source asks it again. */
 export function forgetCredentialFailures(): void { epoch++ }
 
 /** `err` with the marker at the head of its message, its class and fields kept (the SDK's CredentialsProviderError stays one). */
@@ -41,14 +43,15 @@ function marked(err: unknown): Error {
 /** `inner` (an AWS credential provider), answering with its last failure for CREDENTIAL_RETRY_MS after it fails. */
 export function failFastCredentials<A extends unknown[], T>(
   inner: (...args: A) => Promise<T>,
-  now: () => number = Date.now,
+  opts: { now?: () => number; onRecover?: () => void } = {},
 ): (...args: A) => Promise<T> {
+  const now = opts.now ?? Date.now
   let failed: { at: number; epoch: number; err: Error } | undefined
   return async (...args: A) => {
     if (failed && failed.epoch === epoch && now() - failed.at < CREDENTIAL_RETRY_MS) throw failed.err
     try {
       const v = await inner(...args)
-      failed = undefined
+      if (failed) { failed = undefined; opts.onRecover?.() }
       return v
     } catch (e) {
       const err = marked(e)
