@@ -1,28 +1,35 @@
 /**
- * The status a turn's end writes, judged by the row: who ended it, and whether this runner holds the
- * session (src/providers/claude-code-session.ts, SessionRunner's SESSION_RESULT handler and the
- * session's own turn-end commit).
+ * The status a turn's end writes, judged by the row: who ended it, and who holds the session
+ * (src/providers/claude-code-session.ts, SessionRunner's SESSION_RESULT handler, the session's own
+ * turn-end commit and its other stream-driven status writes).
  *
- * Two root causes this pins:
- * - A person's Stop the stop coordinator confirmed, then the stopped turn's result line while the
- *   CLI still lives (it has the signal and has not exited): the runner wrote 'idle' over the stop,
- *   and the session's turn-end commit wrote it again. The row read idle for a CLI about to exit,
- *   until the orphan drain ended it minutes later.
- * - A turn end of a session this runner does not hold: the runner wrote 'stopped' (it has no
- *   process to read, so `?? 'stopped'`) over a session whose CLI lives, and released its task's slot.
+ * Root causes this pins:
+ * - A person's Stop the stop coordinator confirmed, then the stopped turn's lines while the CLI still
+ *   lives (it has the signal and has not exited): the runner wrote 'idle' over the stop, and so did
+ *   the session's own status writes (the turn-end commit, the withheld turn's end, a mid-turn
+ *   running). The row read live for a CLI about to exit, until the orphan drain ended it.
+ * - A turn end of a session this runner's map does not hold: the runner wrote 'stopped' (it has no
+ *   process to read, so `?? 'stopped'`) over a CLI that lives. Who holds it decides now: an SDK
+ *   session keeps its mapping (stopped; error with its text), an object that reads its stream here
+ *   writes its own end, and with neither the row's process is probed: alive or unknown, nothing is
+ *   written; dead, stopped and the slot released.
  *
  * Each case ends with the row as every write left it, read at once: no timer is advanced and no
  * orphan drain or reconcile is run, so no later healer can make a wrong row right.
  *
- * What's real: a SessionRunner subscribed to the bus (its init), a ClaudeCodeSession fed production
- * init and result lines through handleStreamLine, the tracker and its SQLite store, the stop
- * coordinator's confirm. Stood in: the transport (no process; `hasPipe` is the daemon's word on the
- * CLI's pipe), processNext (counted only).
+ * What's real: a SessionRunner subscribed to the bus (its init), ClaudeCodeSession objects fed
+ * production lines through handleStreamLine, the tracker and its SQLite store, the task store, the
+ * stop coordinator's confirm, the session-manager registry. Stood in: the transport (no process;
+ * `hasPipe` is the daemon's word on the CLI's pipe), processNext (counted only), and the daemon's
+ * answer to a status probe of a host's session (probeDaemonSession; by default the real one).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+/** The daemon's answer to a status probe, when a case decides it (null: the real probe). */
+const probe = vi.hoisted(() => ({ answer: null as null | ((host: string, sid: string) => Promise<{ alive: boolean } | null>), asked: 0 }))
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-turn-end-status-write'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -30,21 +37,33 @@ vi.mock('../../src/providers/session-manager.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/providers/session-manager.js')>()),
   ensureLocalDaemon: async () => {},
 }))
+vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/providers/daemon-connection.js')>()
+  return {
+    ...real,
+    probeDaemonSession: async (host: string, sid: string, timeoutMs?: number) => {
+      probe.asked += 1
+      return probe.answer ? probe.answer(host, sid) : real.probeDaemonSession(host, sid, timeoutMs)
+    },
+  }
+})
 
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import * as tracker from '../../src/core/session-tracker.js'
 import { closeDb } from '../../src/core/session-db.js'
+import { closeDb as closeTaskDb } from '../../src/core/task-db.js'
+import { addTask, getTask, linkSessionSlot, updateTaskRaw, _resetForTesting as resetTaskStore } from '../../src/core/task-manager.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
+import { registerSessionManager, unregisterSessionManager } from '../../src/providers/session-manager.js'
 import { installSessionPort, type SessionPort } from '../../src/core/sessions/session-port.js'
 import { leaderSessionPort } from '../../src/core/sessions/session-port-leader.js'
 import { resetCache } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
-import { bus } from '../../src/core/event-bus.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 import type { SessionRecord } from '../../src/core/types.js'
 
 const SID = '7b000000-0000-4000-8000-0000000000e1'
-const TASK = 'task-turn-end-write'
 const PID = 4242
 
 interface Live {
@@ -62,13 +81,19 @@ interface Live {
 let runner: SessionRunner
 let session: ClaudeCodeSession
 let live: Live
+let taskId: string
+let handedOn: ReturnType<typeof vi.fn>
 
 beforeEach(async () => {
   await endKeptWork()
   bus.clear()
+  probe.answer = null
+  probe.asked = 0
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   closeDb()
+  closeTaskDb()
+  resetTaskStore()
   tracker._resetSessionTrackerForTesting()
   resetLineConsumption()
   resetCache()
@@ -80,17 +105,20 @@ beforeEach(async () => {
     },
   } as SessionPort)
   runner = new SessionRunner('/bin/true')
-  vi.spyOn(runner as unknown as { processNext(sid: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  handedOn = vi.fn(async () => {})
+  vi.spyOn(runner as unknown as { processNext(sid: string): Promise<void> }, 'processNext').mockImplementation(handedOn as never)
   runner.init([])
   // Init's own startup recovery writes the queue: settled before the case runs.
   await runner.startupRecoveryDone
-  session = new ClaudeCodeSession(TASK, 'proj', 'unused-cli')
+  taskId = (await addTask({ title: 'Mend the orchard fence', project: 'proj' })).task.id
+  session = new ClaudeCodeSession(taskId, 'proj', 'unused-cli')
   live = session as unknown as Live
   live.claudeSessionId = SID
   live._active = true
 })
 
 afterEach(async () => {
+  unregisterSessionManager(SID)
   runner.destroyAndKill()
   await endKeptWork()
   bus.clear()
@@ -98,6 +126,8 @@ afterEach(async () => {
   resetLineConsumption()
   resetCache()
   closeDb()
+  closeTaskDb()
+  resetTaskStore()
   tracker._resetSessionTrackerForTesting()
   vi.restoreAllMocks()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
@@ -105,15 +135,26 @@ afterEach(async () => {
 
 /** The runner holds `session` under its task, as a start or an attach leaves it. */
 function hold(): void {
-  ;(runner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions.set(TASK, session)
+  ;(runner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions.set(taskId, session)
   expect(runner.findSessionByClaudeId(SID)).toBe(session)
 }
 
 const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
 
-/** The session's row, running with the CLI's pid, and the turn's init line read. */
+/** The session's row, running (with the CLI's pid unless `pid` is null), linked to the task as its exec slot. */
+async function rowRuns(opts: { pid?: number | null; host?: string } = {}): Promise<void> {
+  const pid = opts.pid === undefined ? PID : opts.pid
+  await tracker.createSessionRecord(SID, taskId, 'proj', '/repo/walnut', {
+    initialProcessStatus: 'running', ...(pid != null ? { pid } : {}), ...(opts.host ? { host: opts.host } : {}),
+  })
+  await updateTaskRaw(taskId, { session_id: SID }, { source: 'test' })
+  await linkSessionSlot(taskId, SID, 'exec')
+  expect((await getTask(taskId)).exec_session_id).toBe(SID)
+}
+
+/** The row runs and the turn's init line is read by `session`. */
 async function turnRuns(): Promise<void> {
-  await tracker.createSessionRecord(SID, TASK, 'proj', '/repo/walnut', { initialProcessStatus: 'running', pid: PID })
+  await rowRuns()
   live._processStatus = 'running'
   live._initEffortRead = true
   live._modelCatalog = { models: [], fetchedAt: Date.now() }
@@ -124,21 +165,41 @@ async function turnRuns(): Promise<void> {
   await endKeptWork()
 }
 
-/** What the daemon says of the CLI when the result line is read: `hasPipe` true is a CLI still alive. */
-function transport(hasPipe: boolean, extra: Record<string, unknown> = {}): void {
-  live._transport = {
+/** What the daemon says of the CLI when the next lines are read: `hasPipe` true is a CLI still alive. */
+function transport(hasPipe: boolean, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const t = {
     isRemote: true, hasPipe, processName: 'claude', pid: null, outputFile: null, host: null,
     fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {}, kill() {},
     processInbound: (text: string) => text, ...extra,
   }
+  live._transport = t
+  return t
 }
 
-/** The turn's result line, then every write it set off settled; the row as they left it. */
-async function turnEnds(): Promise<SessionRecord | null> {
-  feed({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: SID, num_turns: 1, duration_ms: 5 })
+/** Every write the lines set off, settled; the row as they left it. */
+async function settled(): Promise<SessionRecord | null> {
   await live._statusCommit
   await endKeptWork()
   await live._statusCommit
+  await endKeptWork()
+  return tracker.getSessionByClaudeId(SID)
+}
+
+/** The turn's result line (`isError`: a failed turn), then every write it set off settled. */
+async function turnEnds(isError = false): Promise<SessionRecord | null> {
+  feed({
+    type: 'result', subtype: isError ? 'error_during_execution' : 'success', is_error: isError,
+    result: isError ? 'The turn failed.' : 'done', session_id: SID, num_turns: 1, duration_ms: 5,
+  })
+  return settled()
+}
+
+/** A turn end no session object of this server read (replayed, or a worker's): straight to the runner. */
+async function bareTurnEnd(opts: { error?: string; source?: string } = {}): Promise<SessionRecord | null> {
+  if (opts.error) bus.emit(EventNames.SESSION_ERROR, { sessionId: SID, taskId, error: opts.error }, ['session-runner'], { source: opts.source ?? 'test' })
+  else bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: opts.source ?? 'test' })
+  await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID))
+  await endKeptWork()
   return tracker.getSessionByClaudeId(SID)
 }
 
@@ -158,6 +219,8 @@ const stoppedNoPid = (row: SessionRecord | null) => {
   expect(row?.process_status).toBe('stopped')
   expect(row?.pid).toBeUndefined()
 }
+const slotReleased = async () => expect((await getTask(taskId)).exec_session_id).toBeFalsy()
+const statusesOf = (row: SessionRecord | null) => (row?.status_history ?? []).map((m) => m.process_status)
 
 describe('a turn end over a row a person stopped', () => {
   it('the stop coordinator confirmed a person\'s Stop and the CLI still lives at the turn end: the row stays stopped with no pid', async () => {
@@ -177,25 +240,176 @@ describe('a turn end over a row a person stopped', () => {
     await turnRuns()
     transport(true, { interrupt: async () => {} })
     await session.stopProcess()
-    await live._statusCommit
-    await endKeptWork()
-    stoppedNoPid(await tracker.getSessionByClaudeId(SID))
+    stoppedNoPid(await settled())
     const row = await turnEnds()
     stoppedNoPid(row)
     expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', changed_by: 'user' })
   })
-})
 
-describe('a turn end of a session this runner does not hold', () => {
-  it('writes no status of the runner\'s: a CLI that lives ends its turn idle with its pid, never stopped on the way', async () => {
-    // The under-gate shape: a session object the runner's map does not hold reads its result line.
-    expect(runner.findSessionByClaudeId(SID)).toBeUndefined()
+  it('a failed turn\'s result after the Stop, its pipe still open: stopped, no pid, no error text over the stop', async () => {
+    hold()
+    await turnRuns()
+    await personStopConfirmed()
+    transport(true)
+    const row = await turnEnds(true)
+    stoppedNoPid(row)
+    expect(row?.errorMessage).toBeUndefined()
+    expect(row?.status_reason).toBe('user_terminated')
+  })
+
+  it('the task\'s slot follows the row\'s final status: a turn end that leaves it stopped releases it, the CLI alive', async () => {
+    hold()
+    await turnRuns()
+    await personStopConfirmed()
+    transport(true)
+    stoppedNoPid(await turnEnds())
+    await slotReleased()
+  })
+
+  it('the same once the CLI has exited: stopped, and the slot released', async () => {
+    hold()
+    await turnRuns()
+    await personStopConfirmed()
+    transport(false)
+    stoppedNoPid(await turnEnds())
+    await slotReleased()
+  })
+
+  it('a withheld turn that ends on its idle line after the Stop (its helper done): the row stays stopped with no pid', async () => {
+    hold()
     await turnRuns()
     transport(true)
+    // A helper runs: the turn's result is withheld until it ends.
+    feed({ type: 'system', subtype: 'task_started', session_id: SID, task_id: 'agent-a', task_type: 'local_agent' })
+    feed({ type: 'result', subtype: 'success', is_error: false, result: 'done for now', session_id: SID, num_turns: 1, duration_ms: 5 })
+    await settled()
+    await personStopConfirmed()
+    // The helper ends and the CLI goes idle: _completeTurnOnIdle ends the withheld turn.
+    feed({ type: 'system', subtype: 'task_notification', session_id: SID, task_id: 'agent-a', status: 'completed' })
+    feed({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+    stoppedNoPid(await settled())
+  })
+
+  it('a late mid-turn running line after the Stop (the CLI takes a line before it exits): the row stays stopped', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle', pid: PID })
+    await personStopConfirmed()
+    feed({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+    stoppedNoPid(await settled())
+  })
+})
+
+describe('after a person\'s Stop, new work still makes the row live', () => {
+  it('a message delivered to the live CLI writes running with its pid', async () => {
+    hold()
+    await turnRuns()
+    transport(true, {
+      writeMessage: (_message: string, opts?: { onDispatch?: () => void }) => { opts?.onDispatch?.(); return true },
+      writeRaw: () => true, writeSyntheticUserEvent: () => {}, deletePipe: () => {}, renameForSession: () => {},
+    })
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle' })
+    await personStopConfirmed()
+    // The person writes again; the CLI took the line.
+    expect(await session.writeMessage('One more thing.', { stopFence: null })).toBe(true)
+    expect(await settled()).toMatchObject({ process_status: 'running', pid: PID })
+  })
+
+  it('a start whose decision read the stopped row (a resume, a trigger) writes its turn running', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    // A resume decides on the row it reads at send() (ended then), as every start does (ended-since.ts).
+    ;(session as unknown as { emitStatusChanged(p: string, e?: string, s?: unknown, o?: unknown): void }).emitStatusChanged(
+      'IN_PROGRESS', undefined, undefined, { decidedOn: { endedThen: true } })
+    expect((await settled())?.process_status).toBe('running')
+  })
+})
+
+describe('a turn end of a session this runner\'s map does not hold', () => {
+  it('an SDK session\'s result: stopped, as Walnut records an SDK session between turns, and its slot released', async () => {
+    await rowRuns({ pid: null })
+    ;(runner as unknown as { sdkSessionMap: Map<string, string> }).sdkSessionMap.set(SID, taskId)
+    const row = await bareTurnEnd({ source: 'session-server' })
+    expect(row?.process_status).toBe('stopped')
+    await slotReleased()
+  })
+
+  it('an SDK session\'s error: error with its text, and its slot released', async () => {
+    await rowRuns({ pid: null })
+    ;(runner as unknown as { sdkSessionMap: Map<string, string> }).sdkSessionMap.set(SID, taskId)
+    const row = await bareTurnEnd({ error: 'The SDK worker crashed.', source: 'session-server' })
+    expect(row).toMatchObject({ process_status: 'error', errorMessage: 'The SDK worker crashed.', status_reason: 'api_error' })
+    await slotReleased()
+  })
+
+  it('an object of this server that reads its stream (attached, not in the map): its own end lands, idle with its pid, never stopped', async () => {
+    expect(runner.findSessionByClaudeId(SID)).toBeUndefined()
+    await turnRuns()
+    // As attachToExisting leaves it: its transport registered for the sid.
+    registerSessionManager(SID, transport(true) as never)
     const row = await turnEnds()
     expect(row).toMatchObject({ process_status: 'idle', pid: PID })
-    // No 'stopped' was written for it at any point of the turn end.
-    expect((row?.status_history ?? []).map((m) => m.process_status)).not.toContain('stopped')
+    expect(statusesOf(row)).not.toContain('stopped')
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('the same object after a person\'s Stop: its own end keeps the stop, no pid', async () => {
+    await turnRuns()
+    registerSessionManager(SID, transport(true) as never)
+    await personStopConfirmed()
+    stoppedNoPid(await turnEnds())
+  })
+
+  it('nobody holds it and its process is gone (a local row with no pid): stopped, and its slot released', async () => {
+    await rowRuns({ pid: null })
+    const row = await bareTurnEnd()
+    expect(row?.process_status).toBe('stopped')
+    await slotReleased()
+  })
+
+  it('nobody holds it and its host says the process is gone: stopped, and its slot released', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    probe.answer = async () => ({ alive: false })
+    const row = await bareTurnEnd()
+    expect(probe.asked).toBeGreaterThan(0)
+    expect(row?.process_status).toBe('stopped')
+    await slotReleased()
+  })
+
+  it('nobody holds it and its process lives on this machine: nothing written, the row stays running', async () => {
+    // A pid that lives: this test's own process.
+    await rowRuns({ pid: process.pid })
+    const row = await bareTurnEnd()
+    expect(row).toMatchObject({ process_status: 'running', pid: process.pid })
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('nobody holds it and its host cannot be asked (the link down): never read as gone, the row stays running', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    probe.answer = async () => null
+    const row = await bareTurnEnd()
+    expect(probe.asked).toBeGreaterThan(0)
+    expect(row?.process_status).toBe('running')
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('a slow probe holds up neither the queue\'s hand-on nor a new turn: one that starts while it waits stays running', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    let answer!: (a: { alive: boolean }) => void
+    probe.answer = () => new Promise((resolve) => { answer = resolve })
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: 'test' })
+    // The queue is handed on while the probe still waits.
+    await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID))
+    await vi.waitFor(() => expect(probe.asked).toBeGreaterThan(0))
+    // A resume starts the next turn meanwhile.
+    await tracker.updateSessionRecord(SID, { process_status: 'running', last_status_change: new Date(Date.now() + 1).toISOString(), status_reason: 'message_sent', status_changed_by: 'session-runner' })
+    answer({ alive: false })
+    await endKeptWork()
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ process_status: 'running', status_reason: 'message_sent' })
   })
 })
 
