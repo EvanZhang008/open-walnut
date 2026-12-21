@@ -26,6 +26,7 @@ const OWN_503_CODES: Record<string, string> = {
   check_failed: "the host check's own failure",
   ai_failed: "a plugin's model call failed",
   pairings_busy: 'the pairing store is busy',
+  undo_busy: "the sweep's kept batches could not be read just now (the file's lock held, a passing read failure)",
   primary_needs_upgrade: 'the Mac answers but runs an older Walnut',
   source_unavailable: "a router source's own state",
   stop_pending: 'a stop still waits for its acknowledgement',

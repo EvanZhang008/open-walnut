@@ -209,8 +209,7 @@ async function land(page: Page, r: Row, how: 'Enter' | 'click'): Promise<void> {
     expect(await page.locator(sel).evaluate((el) => getComputedStyle(el).boxShadow), `${what}: the mark is drawn`).not.toBe('none')
   }
   // Still there once the list stood still: a card that opens for the jump takes what had the focus off the page.
-  await page.waitForTimeout(1500)
-  expect(await focusInCard(page, sel), `${what}: the focus stays in its card`).toBe(true)
+  await focusStaysIn(page, sel, `${what}: the focus stays in its card`)
   // Never on the card's own × (a second Enter would fold what he just opened).
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), `${what}: not on the card's close key`).not.toBe('org-thread-close')
   await expect(page.locator(sel), `${what}: its card is in view`).toBeInViewport()
@@ -261,6 +260,19 @@ test('the Tree folds the threads of tasks below that are over, and has one row p
   await expect(pointer, 'the pointer card is drawn').toHaveCount(1)
   await expect(pointer).not.toHaveAttribute('data-focused', 'true')
 })
+
+/** The focus is in `sel`'s card and has been for 1.5 s without a break, by the page's own clock: what a card that opens for the jump, or a title that becomes its card, would have taken off the page. */
+async function focusStaysIn(page: Page, sel: string, message: string): Promise<void> {
+  await page.evaluate(() => { (window as unknown as { __focusSince?: number }).__focusSince = undefined })
+  await expect(page.waitForFunction(({ sel, ms }) => {
+    const w = window as unknown as { __focusSince?: number }
+    const card = document.querySelector(sel)
+    const active = document.activeElement
+    if (!card || !active || !(card === active || card.contains(active))) { w.__focusSince = undefined; return false }
+    w.__focusSince ??= performance.now()
+    return performance.now() - w.__focusSince >= ms
+  }, { sel, ms: 1500 }, { timeout: 15_000, polling: 100 }).then(() => true, () => false), message).resolves.toBe(true)
+}
 
 for (const how of ['Enter', 'click'] as const) {
   test(`a Tree row picked with ${how} leaves the focus in its card, in every state of a thread`, async ({ page }) => {

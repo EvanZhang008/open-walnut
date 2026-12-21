@@ -469,10 +469,12 @@ describe('the batches kept for their Undo', () => {
   it('a lock held on the file is no answer about a batch: the Undo throws, the batch is still there for the next try', async () => {
     await keepSweepBatch({ ...batch('sb-busy', NOW), read: [row('task-a')] }, NOW)
     let free!: () => void
-    const held = withFileLock(sweepBatchesFile(), () => new Promise<void>((done) => { free = done }))
+    let got!: () => void
+    const has = new Promise<void>((r) => { got = r })
+    const held = withFileLock(sweepBatchesFile(), () => { got(); return new Promise<void>((done) => { free = done }) })
     try {
-      // Give the holder its lock, then ask with a short wait.
-      await new Promise((r) => setTimeout(r, 50))
+      // Once the holder has its lock, ask with a short wait.
+      await has
       await expect(findSweepBatch('sb-busy', NOW + 1000, 60)).rejects.toThrow()
     } finally { free(); await held }
     expect(await take('sb-busy', NOW + 2000)).toMatchObject({ batch: { id: 'sb-busy' } })

@@ -173,6 +173,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/components/approvals/approvals.css :: .approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock)': CONTROL,
   // A card greyed by his choice: its group's old state word, generated content that only sizes the box his choice's word takes (ThreadState.tsx).
   // Clear all's room in a Threads list's bar while it may come (ThreadListBar.tsx): the key drawn unseen, aria-hidden, only to keep its width.
+  // Clear all's widest label, unseen under its words (thread-list-bar-model.ts clearKeyRoom): only its width is kept.
+  'web/src/styles/thread-list-bar.css :: .thread-list-clear-words::before': SLOT,
   'web/src/styles/thread-list-bar.css :: .thread-list-bar-keys > [data-clear-room]': 'an unseen copy of a key that only keeps its room (aria-hidden): no words in the page a painter marks',
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The sweep's key hint on the card it holds (thread-sweep-frame.tsx SweepKeys), its room kept by the frame's mark, seen only with the focus.
