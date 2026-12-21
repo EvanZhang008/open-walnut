@@ -185,7 +185,7 @@ hx() { # $1 = op, $2 = JSON args; as op
     here_op "$1" "$2"; return
   fi
   if out=$(op "$1" "$2" 2>"$e"); then cat "$e" >&2; rm -f "$e"; printf '%s' "$out"; return 0; fi
-  if [ "$1" = host_exec ] && grep -q same_host "$e" && printf '%s' "$2" | grep -q '"host": *"__local__"'; then
+  if [ "$1" = host_exec ] && grep -q same_host "$e" && grep -q '"host": *"__local__"' <<<"$2"; then
     rm -f "$e"; here_op "$1" "$2"; return
   fi
   cat "$e" >&2; rm -f "$e"; return 1
