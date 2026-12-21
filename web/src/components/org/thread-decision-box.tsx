@@ -15,7 +15,7 @@ import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
-import { useCardIds } from './card-id-words';
+import { useCardIds } from './card-ids';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and

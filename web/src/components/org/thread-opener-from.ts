@@ -12,7 +12,7 @@
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskToken } from '@/stores/entity-label-store';
 import { isTaskLookupToken } from '@/utils/task-id-shape';
-import { useCardIds } from './card-id-words';
+import { useCardIds } from './card-ids';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
 const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };

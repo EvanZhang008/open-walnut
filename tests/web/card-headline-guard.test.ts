@@ -131,7 +131,9 @@ describe('every folded row draws its line from the thread\'s data (amendment 05:
     const src = read('web/src/components/org/thread-fold.tsx')
     // It draws nothing but skips the open card's Description sentences, as that card's head does (review of 2026-12-18).
     expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(description, boxWords\), desc: /)
-    expect(src).toContain('const latest = names ? tldr : given;')
+    expect(src).toMatch(/const tldr = useMemo\(\(\) => \(names \? headTldrOf\(t, /)
+    // Drawn with its thread ids out first (card-ids.ts, review r1 of QA round 2): a pointer-only line draws the title alone.
+    expect(src).toMatch(/const shown = ids\(\(names \? tldr : given\) \?\? ''\);\s*const latest = shown\.trim\(\) \? shown : null;/)
     expect(src).toContain("{...(names ? { 'data-tldr': '' } : {})}")
     // Its callers with a description hand its time (freshLatest): the node's own card and a thread of a task below.
     expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<ThreadFoldedItem [^\n]*desc=\{desc\}/)

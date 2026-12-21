@@ -35,7 +35,7 @@ export const useSessionRunning = (sid: string | null | undefined): boolean => us
 import { AckFoldContext } from './useAckStay';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld } from './ack-stay';
-import { useCardIds } from './card-id-words';
+import { useCardIds } from './card-ids';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open

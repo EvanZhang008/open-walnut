@@ -15,7 +15,7 @@ import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
-import { useCardIds } from './card-id-words';
+import { useCardIds } from './card-ids';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
