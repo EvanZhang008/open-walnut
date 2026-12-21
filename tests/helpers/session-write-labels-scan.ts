@@ -2,7 +2,9 @@
  * The session write label scan, shared by the label ratchet (tests/core/session-write-labels.test.ts)
  * and the two-pass guard (tests/core/session-section-rerun.test.ts): one list of the functions whose
  * first argument is a section's label (NAMES), one reader of their calls. A new wrapper that takes a
- * label goes in NAMES (and in the ratchet's PASS_ON), and both guards then read its callers.
+ * label goes in NAMES (and in the ratchet's PASS_ON), and both guards then read its callers: a call
+ * that passes its caller's label on must sit in a function named in NAMES (or one of session-db's
+ * own: whenFree, inLabelledSection), so a wrapper counted in PASS_ON alone is refused.
  *
  * It reads every file under src/ that names one of these functions, tracked or not, with its comments
  * and the insides of its strings blanked; a call with type arguments reads as any other call.
@@ -10,6 +12,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 
 /** A label: lowercase words joined by dots and dashes, short enough for a log field. */
 export const LABEL = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/
@@ -20,8 +23,29 @@ export const NAMES = ['transactionWhenFree', 'runLockedSessionRowJob', 'enterCal
 export const SESSION_DB = 'src/core/session-db.ts'
 /** The one place enterCallLabel is called: session-db's labelled section, with the label it was given. */
 const ENTER_ALLOWED = new Set([SESSION_DB])
+/** session-db's own functions that take a label and pass it on (not in NAMES: no other file calls them). */
+const SESSION_DB_PASSERS = ['whenFree', 'inLabelledSection']
 
-export interface Call { file: string; line: number; fn: string; arg: string }
+/** `around`: for a call that passes its caller's `label` on, the innermost named function it sits in. */
+export interface Call { file: string; line: number; fn: string; arg: string; around?: string }
+
+/** The innermost named function (a declaration, a method, a const holding one) around offset `at` of `text`. */
+function namedFunctionAround(file: string, text: string, at: number): string | undefined {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+  let found: string | undefined
+  const visit = (n: ts.Node): void => {
+    if (at < n.getStart(source) || at >= n.getEnd()) return
+    const fn = ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n)
+    if (fn) {
+      const name = (n as ts.FunctionLikeDeclaration).name?.getText(source)
+        ?? (ts.isVariableDeclaration(n.parent) ? n.parent.name.getText(source) : undefined)
+      if (name) found = name
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(source)
+  return found
+}
 export interface Scan { calls: Call[]; problems: string[] }
 
 /**
@@ -112,7 +136,7 @@ export function scanSource(file: string, text: string): Scan {
       problems.push(`${file}:${line} ${fn}(${arg}, ...) builds its label: pass a literal, ${fn}('area.what', ...)`)
       continue
     }
-    calls.push({ file, line, fn, arg })
+    calls.push({ file, line, fn, arg, ...(arg === 'label' ? { around: namedFunctionAround(file, text, at) ?? '(none)' } : {}) })
   }
   return { calls, problems }
 }
@@ -127,6 +151,12 @@ export function judgeCalls(calls: Call[], passOn: Record<string, number>): strin
     if (!LABEL.test(label) || label.length > LABEL_MAX) problems.push(`${c.file}:${c.line} ${c.arg} is not a label ('area.what', at most ${LABEL_MAX})`)
   }
   for (const c of passed) if (c.arg !== 'label') problems.push(`${c.file}:${c.line} ${c.fn}(${c.arg}, ...) needs a literal label first: ${c.fn}('area.what', ...)`)
+  // A pass-on sits in a function that takes a label itself, and that function's callers are read: it is in NAMES.
+  for (const c of passed) {
+    if (c.arg !== 'label' || c.around === undefined) continue
+    const known = NAMES.includes(c.around) || (c.file === SESSION_DB && SESSION_DB_PASSERS.includes(c.around))
+    if (!known) problems.push(`${c.file}:${c.line} ${c.fn}(label, ...) passes on the label ${c.around} takes: add ${c.around} to NAMES, so its callers are read`)
+  }
   const counts: Record<string, number> = {}
   for (const c of passed) if (c.arg === 'label') counts[c.file] = (counts[c.file] ?? 0) + 1
   for (const file of new Set([...Object.keys(counts), ...Object.keys(passOn)])) {

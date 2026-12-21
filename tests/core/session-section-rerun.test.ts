@@ -165,7 +165,8 @@ async function observe(drive: () => unknown, twice: boolean): Promise<Seen> {
   const labels = new Set<string>()
   if (twice) sdb._setSectionRerunForTesting({ between: (label) => { labels.add(label) } })
   try {
-    // A drive that throws answers its error's words, compared as any answer.
+    // A drive that throws answers its error's words, compared as any answer (only a drive marked
+    // `throws` may: any other that throws is red, in the loop below).
     const answer = await Promise.resolve().then(drive).then(
       (a) => JSON.parse(JSON.stringify(a ?? null)) as unknown,
       (err: unknown) => ({ threw: err instanceof Error ? err.message : String(err) }),
@@ -178,6 +179,9 @@ async function observe(drive: () => unknown, twice: boolean): Promise<Seen> {
     bus.unsubscribe('section-rerun-watch')
   }
 }
+
+/** Did observe() catch a throw of the drive (its answer is the error's words)? */
+const threw = (answer: unknown): boolean => !!answer && typeof answer === 'object' && 'threw' in answer
 
 /** A prompt pass's answer without its timings, which no two runs share. */
 const timeless = (r: { ms: number; longestBatchMs: number }) => ({ ...r, ms: undefined, longestBatchMs: undefined })
@@ -205,9 +209,10 @@ const bornHostRow = (extra: Record<string, unknown> = {}) => ({
 /**
  * One drive per section, and one per risky branch of a section: its label, the public write that
  * reaches it, and `expect`, what the one-pass run must show (a positive control: the branch was
- * reached, so a compare of empty against empty proves nothing).
+ * reached, so a compare of empty against empty proves nothing). `throws`: the drive's write throws,
+ * on both runs; every other drive must not.
  */
-const DRIVES: Array<{ name: string; label: string; run: () => unknown; expect?: (once: Seen) => void }> = [
+const DRIVES: Array<{ name: string; label: string; run: () => unknown; expect?: (once: Seen) => void; throws?: true }> = [
   { name: 'create a session', label: 'tracker.create-record', run: () => st.createSessionRecord(SID(200), 'task-new', 'proj', '/tmp', { appliedAppendSystemPrompt: 'a new spawn prompt' }) },
   { name: 'a session\'s new process', label: 'tracker.create-record', run: () => st.createSessionRecord(SID(1), 'task-1', 'proj', '/tmp/other', { pid: 4242 } as never) },
   { name: 'a status write', label: 'tracker.update-record', run: () => st.updateSessionRecord(SID(1), { activity: 'Reading files', title: 'Bread plan' }) },
@@ -245,12 +250,15 @@ const DRIVES: Array<{ name: string; label: string; run: () => unknown; expect?: 
   { name: 'a conditional stop', label: 'tracker.update-conditionally', run: () => st.updateSessionRecordConditionally(SID(9), (row) => ({ process_status: 'stopped', summary: `${row.summary} (stopped)` }), () => true) },
   { name: 'an import', label: 'tracker.import-record', run: () => st.importSessionRecord({ claudeSessionId: SID(201), taskId: 'task-import', project: 'proj', cwd: '/tmp', title: 'imported', startedAt: iso(), lastActiveAt: iso(), messageCount: 4 }) },
   {
-    name: 'an import over a row there (refused)', label: 'tracker.import-record',
+    // Coverage, not proof: green on the base sections too (no earlier version of this branch had a
+    // rerun bug to go back to). So are the two ACP drives after the next one.
+    name: 'an import over a row there (refused)', label: 'tracker.import-record', throws: true,
     run: () => st.importSessionRecord({ claudeSessionId: SID(3), taskId: 'task-3', project: 'proj', cwd: '/tmp', title: 'imported again', startedAt: iso(), lastActiveAt: iso(), messageCount: 9 }),
     expect: (once) => expect(once.answer).toEqual({ threw: expect.stringContaining('is already tracked') }),
   },
   { name: 'an ACP prompt accepted', label: 'tracker.accept-acp-prompt', run: () => st.acceptAcpPrompt(SID(7), 'acp-prompt:qm-1') },
   {
+    // Coverage, not proof (see the import over a row): its red on the base is its positive control only.
     name: 'an ACP prompt accepted over a person\'s Stop (their end kept)', label: 'tracker.accept-acp-prompt',
     run: async () => {
       await st.updateSessionRecord(SID(7), { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
@@ -259,6 +267,7 @@ const DRIVES: Array<{ name: string; label: string; run: () => unknown; expect?: 
     expect: (once) => expect(once.answer).toMatchObject({ accepted: true, keptPersonEnd: true }),
   },
   {
+    // Coverage, not proof (see the import over a row).
     name: 'an ACP prompt accepted twice (the second a duplicate)', label: 'tracker.accept-acp-prompt',
     run: async () => { await st.acceptAcpPrompt(SID(7), 'acp-prompt:qm-1'); return st.acceptAcpPrompt(SID(7), 'acp-prompt:qm-1') },
     expect: (once) => expect(once.answer).toMatchObject({ accepted: false }),
@@ -388,8 +397,10 @@ describe('every session write section gives the same result run again', () => {
   for (const d of DRIVES) {
     it(`${d.name} (${d.label}): two passes leave and send what one does`, async () => {
       const once = await observe(d.run, false)
+      expect(threw(once.answer), 'the one-pass run threw').toBe(d.throws === true)
       d.expect?.(once)
       const twice = await observe(d.run, true)
+      expect(threw(twice.answer), 'the two-pass run threw').toBe(d.throws === true)
       // The drive reached its section, with the second pass on.
       expect(twice.labels).toContain(d.label)
       expect(comparable(twice)).toEqual(comparable(once))

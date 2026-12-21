@@ -111,6 +111,17 @@ describe('the label ratchet reads what it must', () => {
     expect(of(`const { runLockedSessionRowJob } = await import('./session-tracker.js')\nawait runLockedSessionRowJob('writer.job', fn)`)).toEqual([])
   })
 
+  it('a wrapper that passes its label on must be in NAMES, or its callers would go unread', () => {
+    const wrapper = 'export function writeWhenFree(label: string, fn: () => void) {\n  return transactionWhenFree(label, fn)\n}'
+    // Counted in PASS_ON alone (what the count's own message asks for) is not enough.
+    expect(judgeCalls(scanSource(F, wrapper).calls, { [F]: 1 })).toEqual([
+      `${F}:2 transactionWhenFree(label, ...) passes on the label writeWhenFree takes: add writeWhenFree to NAMES, so its callers are read`,
+    ])
+    // A pass-on in no named function is refused too; one in a function of NAMES passes.
+    expect(judgeCalls(scanSource(F, 'export const jobs = { run: (label: string) => transactionWhenFree(label, fn) }').calls, { [F]: 1 })).toHaveLength(1)
+    expect(judgeCalls(scanSource(F, 'export async function runLockedSessionRowJob(label: string, fn: () => void) {\n  return withWriteLock(async () => transactionWhenFree(label, fn))\n}').calls, { [F]: 1 })).toEqual([])
+  })
+
   it('a call through a namespace is read as a call', () => {
     expect(of(`await sessionDb.transactionWhenFree(made, fn)`)).toEqual([`${F}:1 transactionWhenFree(made, ...) needs a literal label first: transactionWhenFree('area.what', ...)`])
   })

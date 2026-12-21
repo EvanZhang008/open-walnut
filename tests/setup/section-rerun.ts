@@ -10,9 +10,10 @@
  * pass and with two ("every label a section passes in src/ is driven here, or listed in NOT_DRIVEN").
  *
  * The switch is a global (SECTION_RERUN_KEY, read by session-db.ts runsTwiceWhenAsked), set in each
- * file's beforeAll and cleared in its afterAll, so every copy of the store module sees it: a file that
- * resets its modules (vi.resetModules) and imports the store again runs two passes too. A file that
- * mocks the store whole runs no section. Off when unset: nothing is set.
+ * file's beforeAll and again before each case, and cleared in its afterAll, so every copy of the store
+ * module sees it: a file that resets its modules (vi.resetModules) and imports the store again runs two
+ * passes too. A case that sets its own (or none) changes only itself: the next case starts with two
+ * passes again. A file that mocks the store whole runs no section. Off when unset: nothing is set.
  *
  * WALNUT_TEST_SECTION_RERUN_SAY=1 as well: each file's afterAll says on stdout how many second passes
  * its sections ran ("[section-rerun] on passes=<n> <file>"), or that the file is in MEASURES_WORK
@@ -22,7 +23,7 @@
  * calls of a hook, the loop time it takes) or plant a one-time change inside one: two passes do that
  * work twice by design.
  */
-import { afterAll, beforeAll, expect } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect } from 'vitest'
 
 export const MEASURES_WORK: Record<string, string> = {
   'tests/core/session-tracker.test.ts': 'counts the survivor checks a retask slice makes (one per pass)',
@@ -45,11 +46,11 @@ if (process.env.WALNUT_TEST_SECTION_RERUN === '1') {
   }
   // Second passes this file ran (a case that sets its own `between` counts its own).
   let passes = 0
-  beforeAll(() => {
-    passes = 0
-    if (!on()) return
-    ;(globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = { between: () => { passes++ } }
-  })
+  const counting = { between: () => { passes++ } }
+  const set = (): void => { if (on()) (globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = counting }
+  beforeAll(() => { passes = 0; set() })
+  // Each case starts with two passes: a case before it that set its own switch (or none) set it for itself only.
+  beforeEach(set)
   afterAll(() => {
     if (!on()) { say('measures'); return }
     ;(globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = null
