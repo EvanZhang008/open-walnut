@@ -133,7 +133,7 @@ describe('a card face drawn with real markdown names no thread by id but in his 
     // His words as he wrote them.
     expect(all.filter((l) => l.his).map((l) => l.text).join(' ')).toContain(HIS)
     // Code kept whole: the span and the fenced block.
-    const code = all.filter((l) => l.code).map((l) => l.text).join('\n')
+    const code = Array.from(el.querySelectorAll('pre, code')).map((c) => c.textContent ?? '').join('\n')
     expect(code).toContain(CODE)
     expect(code).toContain(FENCED)
     const text = el.textContent ?? ''

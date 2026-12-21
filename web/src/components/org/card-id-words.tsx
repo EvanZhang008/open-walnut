@@ -31,6 +31,11 @@ export function useCardIds(): (text: string) => string {
   return useMemo(() => (ids ? (text: string) => withoutThreadIds(text, ids.own) : asWritten), [ids]);
 }
 
+/** A card's title as its face draws it (its ids out under the switch). */
+export function TitleWords({ text }: { text: string }) {
+  return <>{useCardIds()(text)}</>;
+}
+
 /** His own words on a card: drawn as he wrote them. */
 export function HisOwnWords({ children }: { children: ReactNode }) {
   return <AgentTextWords.Provider value={null}>{children}</AgentTextWords.Provider>;

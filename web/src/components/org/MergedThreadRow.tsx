@@ -20,6 +20,7 @@ import { ThreadIdMark } from './ThreadIdMark';
 import { CardHeadName } from './ConversationStatus';
 import { drawnOnFoldedRow, sameWords } from './thread-tldr';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { TitleWords } from './card-id-words';
 
 export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = true, foldable = true }: {
   /** `backing`: the node that may back its own threads (backingNode), as every list passes it. */
@@ -37,7 +38,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
   return (
     <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-peek-row="" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
       {foldable && <NoticeClose onClose={fold.fold} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
-      <span className="org-thread-title wn-title" data-testid="org-thread-title">{t.title}</span>
+      <span className="org-thread-title wn-title" data-testid="org-thread-title"><TitleWords text={t.title} /></span>
       {/* Its head line, from the words of the thread it went into (`went`): a record keeps none of its own. */}
       <CardHeadName t={t} drawn={drawnOnFoldedRow()} />
       <ThreadIdMark id={t.id} node={node} />

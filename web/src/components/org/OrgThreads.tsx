@@ -144,7 +144,7 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
-import { CardIdWordsOf } from './card-id-words';
+import { CardIdWordsOf, TitleWords } from './card-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -479,7 +479,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
         </span>
-        <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
+        <span className="org-thread-title" data-testid="org-thread-title"><TitleWords text={t.title} /></span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
         <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />
         {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it).
@@ -671,7 +671,6 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   const drawn = useDrawnSoon(`card:${t.id}`, !!copy || !!(t.closed && t.mergedInto), focused);
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
-  // A merged record's one quiet line (MergedThreadRow.tsx) or a card; its words without thread ids under the one-card switch (card-id-words.tsx).
   return (
     <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}>

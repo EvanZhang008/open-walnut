@@ -311,8 +311,8 @@ describe('every decision is one box: its question, description, choices and own 
     // The box's order: question, description, answer (the choices and own field), then status.
     const box = read(`${ORG_DIR}/thread-decision-box.tsx`)
     const at = (s: string) => box.indexOf(s)
-    expect(at('parts.question &&')).toBeGreaterThan(0)
-    expect(at('parts.question &&')).toBeLessThan(at('{description}'))
+    expect(at('{question &&')).toBeGreaterThan(0)
+    expect(at('{question &&')).toBeLessThan(at('{description}'))
     expect(at('{description}')).toBeLessThan(at('{controls &&'))
     // Its own kind wins over what it keeps (a held ask's card names its item's kind: the spec found X's box unmarked).
     expect(at('{...parts.data}')).toBeGreaterThan(0)

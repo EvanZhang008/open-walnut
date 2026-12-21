@@ -91,6 +91,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     FollowUp: card('the Follow up box'),
     CardField: card('the card\'s one Follow up field at its end (threads_box_input, thread-card-field.tsx): drawn with the boxed card, never by an acknowledge; a greyed card keeps it in place and usable'),
     NoSessionReply: card('where the Follow up box would be, while its task has no session to take words: why, and the task to open'),
+    CardIdWordsOf: cards('every kind of card (ThreadItem) inside it, its words without thread ids under the one-card switch (card-id-words.tsx): drawn with the card, never by an acknowledge'),
     MergedThreadRow: cards('a merged record, a kind of card (ThreadItem)'),
     'ThreadCardId.Provider': cards('a kind of card (ThreadItem)'),
     PoppedThreadCard: cards('a thread of a task below, a kind of card (ThreadItem)'),
