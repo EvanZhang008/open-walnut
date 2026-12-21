@@ -29,8 +29,8 @@
  */
 import { log } from '../../logging/index.js'
 import type { ApprovalRequester } from '../approvals/types.js'
-import { askGoneSince, openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
-import { tabOwner } from './hub.js'
+import { askGoneSince, openAsk, openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
+import { BrowserError, tabOwner } from './hub.js'
 import { siteKey } from '../vault/url-match.js'
 import { END_SAID, END_STEP, READY_MS, readyNote, siteOfAsk } from './sign-in-end-words.js'
 
@@ -190,6 +190,50 @@ export const GONE_BY_STEP = {
 
 const agoOf = (ms: number) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`)
 
+/** What the ask asked of the person, in Walnut's own words (the site only as a host name). `had`: told of the past. */
+function whatWasAsked(a: Pick<SignInAsk, 'kind' | 'site' | 'page'>, had: boolean): string {
+  const site = siteOfAsk(a)
+  const where = site ? ` on ${site}` : ''
+  return a.kind === 'passkey'
+    ? `the page${where} ${had ? 'had asked' : 'asked'} for a passkey (Touch ID, a security key or the person's phone), which only the person can give`
+    : `the person ${had ? 'had been' : 'was'} asked to sign in${where} themselves`
+}
+
+/**
+ * What a step of the agent's is told while the person has the tab for an open ask of the agent's:
+ * why they have it and the ask to wait on. The browser's own refusal says only that they took the
+ * tab over, which reads as their own doing. (2026-12-21: a page asked for a passkey again mid-run,
+ * the person approved Walnut's card within 30 s, and the agent, told only "the person took this tab
+ * over", wrote to them that no sign-in was asked and that they had taken the tab themselves.)
+ */
+export function drivingForAskNote(a: Pick<SignInAsk, 'id' | 'tab' | 'kind' | 'still' | 'doneSaid' | 'at' | 'heldAt' | 'site' | 'page'>, since: number, now = Date.now()): string {
+  const askedAt = a.heldAt ?? a.at
+  const asked = `${agoOf(now - askedAt)} ago ${whatWasAsked(a, false)}`
+  // The browser says since when they have the tab: before the ask, they had it already and were not brought to it.
+  const why = since < askedAt - 1000
+    ? `The person has tab ${a.tab} since ${agoOf(now - since)} ago (they took it over themselves), and Walnut asks them something there: ${asked}.`
+    : `The person has tab ${a.tab} because Walnut asked them to: ${asked}, and they took the tab over ${agoOf(now - since)} ago to do it (their Approve on Walnut's card, or Take over).`
+  const wait = `request_sign_in on this tab with request "${a.id}" and wait_ms 25000, again until it answers done (as a command: walnut browser request-sign-in --tab ${a.tab} --request ${a.id})`
+  if (a.doneSaid) return `${why} They said they are finished, and the browser has not taken the tab back yet: do not act in it for a moment, and read their Done with ${wait}.`
+  return `${why} They have not said they are finished yet. Do not act in this tab until they hand it back: wait for their Done with ${wait}. `
+    + `If you write to them, say which site asked and to ${howToAct({ driving: true, still: !!a.still })}.`
+}
+
+/**
+ * A step the browser refused because the person has the tab (`person_driving`, with since when),
+ * on a tab with an open ask of that owner's: the same refusal in the words above, with the ask to
+ * wait on. Any other error, a tab with no ask, and the refusal for another tab of the window (no
+ * `since`: agent-shot.ts) come back as they are. Both paths that send a step to the browser use it
+ * (routes/browser-v1.ts: the act and the vault's fill).
+ */
+export function drivingForAsk(err: unknown, device: string, tab: number | undefined, owner: string): unknown {
+  if (!(err instanceof BrowserError) || err.code !== 'person_driving' || tab === undefined || typeof err.extra.since !== 'string') return err
+  const since = Date.parse(err.extra.since)
+  const a = Number.isFinite(since) ? openAsk(device, tab, owner) : undefined
+  if (!a) return err
+  return new BrowserError(drivingForAskNote(a, since), err.status, err.code, { ...err.extra, request: a.id, ...(a.kind ? { kind: a.kind } : {}) })
+}
+
 /**
  * What happened, when an ask that was still open ended while a step of its owner's ran (the step
  * closed the tab, also by accepting its "Leave site?", or the tab is off the site that asked). Every
@@ -201,11 +245,7 @@ const agoOf = (ms: number) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000
  * a notification that was not sent.
  */
 export function goneByStepSaid(a: Pick<SignInAsk, 'tab' | 'kind' | 'rung' | 'quiet' | 'lapsed' | 'at' | 'heldAt' | 'site' | 'page'>, how: keyof typeof GONE_BY_STEP, now = Date.now()): string {
-  const site = siteOfAsk(a)
-  const where = site ? ` on ${site}` : ''
-  const what = a.kind === 'passkey'
-    ? `the page${where} had asked for a passkey (Touch ID, a security key or the person's phone), which only the person can give`
-    : `the person had been asked to sign in${where} themselves`
+  const what = whatWasAsked(a, true)
   const asked = !a.rung ? 'Walnut had asked them in the task\'s Browser view only'
     : a.lapsed ? 'Walnut had asked them with a card in Walnut to say when they are ready (the page had stopped waiting)'
       : a.quiet ? 'Walnut had asked them with a card in Walnut only (their Focus or quiet mode held the notification)'

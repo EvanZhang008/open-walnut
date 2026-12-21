@@ -710,12 +710,16 @@ browserV1Router.post('/browser/act', (req, res, next) => {
     let result: unknown
     // In use from the moment it is sent, so the tidy-up never takes a tab a command is on its way to.
     if (typeof tab === 'number') h.noteActed(c.device, tab)
+    // The person has the tab for an open ask of this agent's: the refusal says why they have it and the
+    // ask to wait on, not only that they took it over (sign-in-late.ts drivingForAsk).
+    const { drivingForAsk } = await import('../../core/browser-control/sign-in-late.js')
+    const forAsk = (err: unknown) => drivingForAsk(err, c.device, tab, owner)
     try {
       result = await go()
     } catch (err) {
       const ask = await askIfHeld(err)
       if (ask === 'go') {
-        try { result = await go() } catch (again) { undoEnd?.(); throw again }
+        try { result = await go() } catch (again) { undoEnd?.(); throw forAsk(again) }
       } else if (ask) { res.status(202).json(ask); return undefined }
       // The page went to a site not allowed yet (a link, a redirect): ask, as for an open.
       else if (err instanceof h.BrowserError && err.code === 'site_not_allowed' && typeof err.extra.url === 'string') {
@@ -726,9 +730,9 @@ browserV1Router.post('/browser/act', (req, res, next) => {
           const ask2 = await askIfHeld(again)
           if (ask2 === 'go') result = await go()
           else if (ask2) { res.status(202).json(ask2); return undefined }
-          else throw again
+          else throw forAsk(again)
         }
-      } else { undoEnd?.(); throw err }
+      } else { undoEnd?.(); throw forAsk(err) }
     }
     const r = (result ?? {}) as { tab?: number; url?: string; title?: string; window?: 'agent' | 'person'; windowState?: string; tabs?: Array<{ id: number; owner?: string; url?: string; title?: string }>; released?: boolean; closed?: boolean; opened?: { tab?: unknown; url?: unknown } }
     const facts = { url: r.url, title: r.title, window: r.window, windowState: r.windowState }
@@ -1026,7 +1030,8 @@ async function fillLoginAct(req: Request, res: Response, b: Record<string, unkno
     return { browser: at.label, ...out.body }
   } catch (err) {
     if (err instanceof VaultError || err instanceof ApprovalError) throw new h.BrowserError(err.message, err.status, err.code)
-    throw err
+    // The person has the tab for an open ask: said as for any other step (sign-in-late.ts drivingForAsk).
+    throw (await import('../../core/browser-control/sign-in-late.js')).drivingForAsk(err, at.device, at.tab, at.owner)
   }
 }
 
