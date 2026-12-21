@@ -18,6 +18,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
+import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
@@ -28,7 +29,11 @@ let NODE = ''
 const BY = () => `task:${NODE}` as const
 const one = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(iso)), { interval: 1 })
-function on(x: boolean) { setAgentFiles(x); setChatFirst(x); setExplicitOpen(x) }
+/** The three switches of explicit open, set and as the config reads them: the decision path reads the config again (thread-agent-files-switch.ts explicitOpenOn). */
+function on(x: boolean) {
+  setExperimentConfigReader(async () => ({ experimental: { threads_agent_files: x, threads_chat_first: x, threads_explicit_open: x } }))
+  setAgentFiles(x); setChatFirst(x); setExplicitOpen(x)
+}
 
 /** The node's card asked him the pot decision, with a description; he wrote in it since. */
 async function asked(): Promise<string> {
@@ -72,6 +77,8 @@ describe('a new thread keeps its description', () => {
     expect((await one(opened)).description).toBe(WHY)
 
     on(false)
+    // A node of its own: the first node still asks its open decision, and one matter is asked in one place.
+    NODE = (await addTask({ title: `Balcony basil helper ${++n}`, project: 'Garden' })).task.id
     const old2 = await asked()
     const opened2 = (await applyNeedsCard(NODE, 'sess-garden-desc', spotCard(old2))).opened!
     expect(opened2).toBeTruthy()
