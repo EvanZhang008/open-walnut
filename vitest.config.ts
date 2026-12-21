@@ -123,6 +123,8 @@ export default defineConfig({
       'tests/setup/file-time-budget.ts', 'tests/setup/load-timeout-scale.ts',
       // No serve of a local witness file outlives a test's cleanup: see the file.
       'tests/setup/witness-serves-end.ts',
+      // WALNUT_TEST_SECTION_RERUN=1 runs every session write section twice: see the file.
+      'tests/setup/section-rerun.ts',
       // No store opened while its folder goes, and nothing a test set off runs after it: see the files.
       'tests/setup/store-open-late.ts', 'tests/setup/kept-work-end.ts',
     ],

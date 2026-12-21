@@ -6,16 +6,15 @@
  * and writes the row stopped, 'user'. The stopped turn's own end (turn-interrupted, or a turn-ended the
  * worker had already written) is read from the journal after it when the read lags: the commit wrote
  * 'idle' over the stop, a row live for a worker the person ended. A person's end keeps its status now;
- * the read position still moves.
+ * the read position still moves. The stopped turn's own prompt acceptance read after the Stop keeps
+ * it too: the tracker's acceptAcpPrompt judges the row in its own section and writes no running over
+ * a person's end the prompt was not sent over.
  *
  * New work after the Stop is not held back: a message this object sends after a person's Stop is new
  * work over that Stop (the Stop it was sent over is remembered at the send), so its turn's end is
  * written in every order its lines are read in. A later Stop of the person during that turn holds again.
  *
  * Not covered here, and not held today (the next change):
- * - the stopped turn's own prompt acceptance read after the Stop. The tracker's acceptAcpPrompt
- *   (session-tracker.ts) writes that turn running over the Stop, and its end then writes idle. Holding
- *   it needs the tracker's acceptance write to judge the row;
  * - a message sent after a person's Stop, then a server restart before its accept is read: the object
  *   the restart attaches (claude-code-session.ts, new AcpSession on attach) has no record of that send,
  *   so an accept and end read in one batch (the accept then writes no status) leave the row stopped;
@@ -148,6 +147,32 @@ describe('an ACP turn end over a row a person stopped', () => {
     const t = await turnRuns()
     ended(t.line, 300, t.commandId)
     expect(await t.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 300 })
+  })
+})
+
+describe('the stopped turn\'s own acceptance, read after the Stop', () => {
+  it('a turn the worker had taken: its accept and start read after the Stop keep it, and so does its end', async () => {
+    const s = await session()
+    const commandId = 'acp-prompt:qm-taken-before-stop'
+    await personStopped(s.sessionId)
+    accepted(s.line, 100, commandId)
+    started(s.line, 200, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', lastAcceptedAcpCommandId: commandId })
+    s.line(300, { kind: 'meta', ts: 3, event: { type: 'turn-interrupted', reason: 'cancelled', commandId } })
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 300 })
+  })
+
+  it('a turn this object sent before the Stop: the same', async () => {
+    const s = await session()
+    s.link()
+    await s.acp.sendAccepted('Prune the hedge.', 'qm-sent-before-stop')
+    const commandId = 'acp-prompt:qm-sent-before-stop'
+    await personStopped(s.sessionId)
+    accepted(s.line, 100, commandId)
+    started(s.line, 200, commandId)
+    expect((await s.settled())?.process_status).toBe('stopped')
+    ended(s.line, 300, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 300 })
   })
 })
 

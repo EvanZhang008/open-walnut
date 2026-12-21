@@ -707,3 +707,38 @@ describe('controls: a turn end the row does not refuse', () => {
     expect(row).toMatchObject({ process_status: 'idle', pid: PID })
   })
 })
+
+describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemoteProcessExit)', () => {
+  const exits = (code: number, stderr: string) =>
+    (session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void }).handleRemoteProcessExit(code, stderr)
+
+  it('the stop coordinator confirmed a person\'s Stop and the CLI then exits with code 1: the row ends as error over the person\'s stop (known debt, fixed later)', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    exits(1, 'The CLI was killed.')
+    const row = await settled()
+    // Today: the exit's plain write (daemon_reported_exit, by 'system') replaces the person's end,
+    // and the runner's turn-end write of the error that follows says api_error.
+    expect(row).toMatchObject({ process_status: 'error', status_reason: 'api_error', status_changed_by: 'session-runner', errorMessage: 'Session process exited with code 1 — The CLI was killed.' })
+    expect(row?.status_history?.slice(0, 2)).toMatchObject([
+      { process_status: 'error', reason: 'daemon_reported_exit', changed_by: 'system' },
+      { process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' },
+    ])
+  })
+
+  it('a person\'s Stop through terminate, which marks the teardown as asked, then the exit with code 1: the row stays stopped, as an expected teardown', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    session.markExpectedTeardown('user_terminated')
+    await personStopConfirmed()
+    exits(1, 'The CLI was killed.')
+    const row = await settled()
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown', status_changed_by: 'system' })
+    expect(row?.errorMessage).toBeUndefined()
+    // No status move: the newest is still the person's Stop.
+    expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' })
+  })
+})

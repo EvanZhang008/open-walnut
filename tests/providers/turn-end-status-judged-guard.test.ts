@@ -37,8 +37,10 @@
  * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
  *   connection's ACP recovery).
  * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
- * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that can replace a
- * person's Stop with an error; it is outside this rule and is the next change's first step.
+ * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that replaces a
+ * person's Stop with an error (pinned as it is today, a known debt, in
+ * tests/providers/turn-end-status-write.test.ts); it is outside this rule and is the next change's
+ * first step.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -168,6 +170,42 @@ function identifiersIn(n: ts.Node): string[] {
   return [...out].sort()
 }
 
+/** `arg` as a function: itself, or the local const function of emitStatusChanged it names. */
+function fnOf(scope: ts.Node, arg: ts.Node | undefined): Fn | null {
+  if (!arg) return null
+  if (isFn(arg)) return arg
+  if (!ts.isIdentifier(arg)) return null
+  let found: Fn | null = null
+  walk(scope, (n) => {
+    if (ts.isVariableDeclaration(n) && n.name.getText() === arg.text && n.initializer && isFn(n.initializer)) found = n.initializer
+  })
+  return found
+}
+
+/** Deletes and assignments in `fn` whose target is a name it did not declare (a parameter or a local). */
+function writesOutside(fn: Fn): string[] {
+  const own = new Set<string>()
+  walk(fn, (n) => {
+    if ((ts.isVariableDeclaration(n) || ts.isParameter(n)) && ts.isIdentifier(n.name)) own.add(n.name.text)
+  })
+  const rootOf = (e: ts.Expression): string | null => {
+    let x: ts.Expression = e
+    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isParenthesizedExpression(x)) x = x.expression
+    return ts.isIdentifier(x) ? x.text : x.kind === ts.SyntaxKind.ThisKeyword ? 'this' : null
+  }
+  const out: string[] = []
+  walk(fn, (n) => {
+    const target = ts.isDeleteExpression(n) ? n.expression
+      : ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment ? n.left
+      : (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) ? n.operand
+      : null
+    if (!target) return
+    const root = rootOf(target)
+    if (!root || !own.has(root)) out.push(squash(n))
+  })
+  return out
+}
+
 const mentions = (n: ts.Node, names: string[]): boolean => identifiersIn(n).some((id) => names.includes(id))
 const squash = (n: ts.Node): string => n.getText().replace(/\s+/g, '')
 
@@ -205,7 +243,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
     // The merge path after the runner's write: a person's end drops every field it keeps.
     const merges: string[] = []
     walk(emit, (n) => { if (ts.isIfStatement(n) && squash(n.expression) === 'endedByPerson(current)') merges.push(squash(n)) })
-    expect(merges).toEqual(['if(endedByPerson(current))for(constkeyofPERSON_END_KEEPS)deletepatch[key]'])
+    expect(merges).toEqual(['if(endedByPerson(current))for(constkeyofPERSON_END_KEEPS)deleteleft[key]'])
   })
 
   it('every conditional write in the status commit is judged by the row', () => {
@@ -213,11 +251,18 @@ describe('a session\'s status writes judge a row a person ended', () => {
     const conditional = calls(emit, 'updateSessionRecordConditionally')
     expect(conditional.length).toBeGreaterThan(0)
     for (const call of conditional) {
-      const [, updates, predicate] = call.arguments
+      const [, updatesArg, predicateArg] = call.arguments
+      const updates = fnOf(emit, updatesArg)
+      const predicate = fnOf(emit, predicateArg)
       // The updates judge the row they are built on, or the predicate reads a person's end on it.
-      const judgedUpdates = !!updates && isFn(updates) && (calls(updates, 'keepPersonEnd').length > 0 || calls(updates, 'endedSince').length > 0)
-      const judgedPredicate = !!predicate && isFn(predicate) && mentions(predicate, ['endedByPerson'])
+      const judgedUpdates = !!updates && (calls(updates, 'keepPersonEnd').length > 0 || calls(updates, 'endedSince').length > 0 || mentions(updates, ['endedByPerson']))
+      const judgedPredicate = !!predicate && mentions(predicate, ['endedByPerson'])
       expect(judgedUpdates || judgedPredicate, `line ${line(call)}: a conditional write in emitStatusChanged that judges no row`).toBe(true)
+      // A section may run again (the session writer's conflict): its updates and predicate change
+      // nothing but what they declare, so a second pass judges the whole patch on the row it finds.
+      for (const fn of [updates, predicate]) {
+        if (fn) expect(writesOutside(fn), `line ${line(call)}: a conditional write's function changes what it did not declare`).toEqual([])
+      }
     }
   })
 
