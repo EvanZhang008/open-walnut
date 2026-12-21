@@ -6,6 +6,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
 import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
+import { armKept, keptWork } from '../../lib/kept-work.js'
 import { VALID_PHASES, phaseWriteFields } from '../../core/phase.js'
 import { OrgNodeDirectorError, parseDirectorInput } from '../../core/task-director.js'
 import {
@@ -1144,7 +1145,24 @@ tasksRouter.post('/batch/phase', async (req: Request, res: Response, next: NextF
  *  tasks stay (the safe side). Each id maps to the request that scheduled it; one timer per
  *  request deletes what is still its own in one store write. */
 const scheduledDeletes = new Map<string, { token: symbol; heldAt?: number }>()
-const scheduleTimers = new Map<symbol, ReturnType<typeof setTimeout>>()
+/** Each schedule's cancel while it waits. Its wait and its run are kept work (src/lib/kept-work.ts):
+ *  a test's end cancels one still waiting and waits out one running, so its store work (the task
+ *  write, then the session links it clears) never reads a store a teardown removes (2026-12-20:
+ *  tasks-batch.test.ts ended once the tasks were gone while unlinkSessionsFromTasks still opened
+ *  sessions.sqlite, "disk I/O error"). */
+const scheduleTimers = new Map<symbol, () => void>()
+/** Each schedule's end (its run settled, or it was cancelled), for a test to wait on. */
+const scheduleEnds = new Map<symbol, Promise<void>>()
+const scheduledDeleteWork = keptWork('scheduledTaskDelete')
+
+/** Resolves once every held delete scheduled so far has run to its end or been cancelled (tests). */
+export async function _scheduledDeletesEndedForTesting(): Promise<void> {
+  while (scheduleEnds.size > 0) await Promise.all([...scheduleEnds.values()])
+}
+/** How many held deletes still wait for their delay (tests). */
+export function _scheduledDeletesPendingForTesting(): number {
+  return scheduleTimers.size
+}
 /** The longest delay a page may ask for (its window plus the time a reload may take). */
 const MAX_DELETE_DELAY_MS = 60_000
 /** Most ids one scheduled delete may carry. */
@@ -1164,10 +1182,7 @@ function unscheduleDeletes(ids: readonly string[], upTo?: number): string[] {
     const { token } = entry
     scheduledDeletes.delete(id)
     cancelled.push(id)
-    if (![...scheduledDeletes.values()].some((e) => e.token === token)) {
-      clearTimeout(scheduleTimers.get(token))
-      scheduleTimers.delete(token)
-    }
+    if (![...scheduledDeletes.values()].some((e) => e.token === token)) scheduleTimers.get(token)?.()
   }
   return cancelled
 }
@@ -1209,18 +1224,32 @@ tasksRouter.post('/batch/delete', async (req: Request, res: Response, next: Next
       if (ids.length) {
         const token = Symbol('scheduled-delete')
         for (const id of ids) scheduledDeletes.set(id, { token, ...(heldAt !== undefined ? { heldAt } : {}) })
-        const timer = setTimeout(() => {
+        let ended!: () => void
+        scheduleEnds.set(token, new Promise<void>((r) => { ended = r }))
+        const end = (): void => { scheduleEnds.delete(token); ended() }
+        const cancel = armKept(scheduledDeleteWork, delay, async () => {
           scheduleTimers.delete(token)
-          const due = ids.filter((id) => scheduledDeletes.get(id)?.token === token)
-          for (const id of due) scheduledDeletes.delete(id)
-          if (!due.length) return
-          void deleteTasksByIds(due, { force }).then(({ deleted, failed }) => {
-            for (const task of deleted) bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'api' })
-            log.web.info('scheduled task delete ran', { count: due.length, deleted: deleted.length, failed: failed.length })
-          }, (err) => log.web.warn('scheduled task delete failed', { count: due.length, error: err instanceof Error ? err.message : String(err) }))
-        }, delay)
-        timer.unref?.()
-        scheduleTimers.set(token, timer)
+          try {
+            const due = ids.filter((id) => scheduledDeletes.get(id)?.token === token)
+            for (const id of due) scheduledDeletes.delete(id)
+            if (!due.length) return
+            try {
+              const { deleted, failed } = await deleteTasksByIds(due, { force })
+              for (const task of deleted) bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'api' })
+              log.web.info('scheduled task delete ran', { count: due.length, deleted: deleted.length, failed: failed.length })
+            } catch (err) {
+              log.web.warn('scheduled task delete failed', { count: due.length, error: err instanceof Error ? err.message : String(err) })
+            }
+          } finally {
+            end()
+          }
+        }, () => {
+          // Cancelled while it waited (a cancel, a delete sent now, a test's end): it never runs.
+          scheduleTimers.delete(token)
+          for (const id of ids) if (scheduledDeletes.get(id)?.token === token) scheduledDeletes.delete(id)
+          end()
+        })
+        scheduleTimers.set(token, cancel)
       }
       log.web.info('tasks delete scheduled via REST', { count: ids.length, skipped: taskIds.length - ids.length, delayMs: delay, force })
       res.status(202).json({ scheduled: ids })

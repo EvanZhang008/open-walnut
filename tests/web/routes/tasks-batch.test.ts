@@ -21,13 +21,14 @@ vi.mock('../../../src/constants.js', () => createMockConstants());
 
 import express from 'express';
 import request from 'supertest';
-import { tasksRouter } from '../../../src/web/routes/tasks.js';
+import { tasksRouter, _scheduledDeletesEndedForTesting as schedulesEnded, _scheduledDeletesPendingForTesting as schedulesPending } from '../../../src/web/routes/tasks.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { addTask, getTask, listTasks, linkSession, _resetForTesting } from '../../../src/core/task-manager.js';
 import { closeDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 
 function createApp() {
   const app = express();
@@ -46,6 +47,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // A held delete still waiting is cancelled and one running is waited out before the store goes
+  // (its run clears session links after the tasks are gone; 2026-12-20 it opened sessions.sqlite
+  // as this hook removed it).
+  await endKeptWork();
   closeDb();
   closeSessionDb();
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -158,7 +163,6 @@ describe('POST /api/tasks/batch/phase', () => {
 });
 
 describe('POST /api/tasks/batch/delete with delay_ms (a held delete a page hands over as it goes)', () => {
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   // A cancel that must reach the server inside the delay gets 2 s of it: on a loaded host one
   // request can take longer than 150 ms, and the schedule would end before the cancel lands.
 
@@ -168,7 +172,8 @@ describe('POST /api/tasks/batch/delete with delay_ms (a held delete a page hands
     expect(res.status).toBe(202);
     expect(res.body.scheduled).toEqual([a]);
     expect((await listTasks()).map((t) => t.id).sort()).toEqual([a, b].sort());
-    await expect.poll(async () => (await listTasks()).map((t) => t.id), { timeout: 10_000 }).toEqual([b]);
+    await schedulesEnded();
+    expect((await listTasks()).map((t) => t.id)).toEqual([b]);
   });
 
   it('a cancel inside the delay keeps them, and says which it took back', async () => {
@@ -177,7 +182,9 @@ describe('POST /api/tasks/batch/delete with delay_ms (a held delete a page hands
     const res = await request(createApp()).post('/api/tasks/batch/delete/cancel').send({ task_ids: [a, 'no-such-task'] });
     expect(res.status).toBe(200);
     expect(res.body.cancelled).toEqual([a]);
-    await wait(2_500);
+    // Its timer is gone, so its delay ends with nothing to run; the schedule ended without deleting.
+    expect(schedulesPending()).toBe(0);
+    await schedulesEnded();
     expect((await listTasks()).map((t) => t.id)).toEqual([a]);
   });
 
@@ -199,12 +206,15 @@ describe('POST /api/tasks/batch/delete with delay_ms (a held delete a page hands
     const late = await request(createApp()).post('/api/tasks/batch/delete').send({ task_ids: [a], delay_ms: 150, held_at: heldAt });
     expect(late.status).toBe(202);
     expect(late.body.scheduled).toEqual([]);
-    await wait(400);
+    // Nothing was scheduled, so nothing can delete it later.
+    expect(schedulesPending()).toBe(0);
+    await schedulesEnded();
     expect((await listTasks()).map((t) => t.id)).toEqual([a]);
     // Deleted again later: a newer hold is not the one taken back.
     const again = await request(createApp()).post('/api/tasks/batch/delete').send({ task_ids: [a], delay_ms: 150, held_at: heldAt + 5_000 });
     expect(again.body.scheduled).toEqual([a]);
-    await expect.poll(listTasks, { timeout: 10_000 }).toEqual([]);
+    await schedulesEnded();
+    expect(await listTasks()).toEqual([]);
   });
 
   it('a late cancel of an older hold leaves a newer delete of the same task scheduled', async () => {
@@ -214,14 +224,17 @@ describe('POST /api/tasks/batch/delete with delay_ms (a held delete a page hands
     await request(createApp()).post('/api/tasks/batch/delete').send({ task_ids: [a], delay_ms: 150, held_at: first + 500 });
     const late = await request(createApp()).post('/api/tasks/batch/delete/cancel').send({ task_ids: [a], held_at: first });
     expect(late.body.cancelled).toEqual([]);
-    await expect.poll(listTasks, { timeout: 10_000 }).toEqual([]);
+    await schedulesEnded();
+    expect(await listTasks()).toEqual([]);
   });
 
   it('a cancel of one keeps the rest of the same schedule, deleted together when it ends', async () => {
     const [a, b, c] = await makeTasks(['A', 'B', 'C']);
     await request(createApp()).post('/api/tasks/batch/delete').send({ task_ids: [a, b], delay_ms: 2_000 });
     await request(createApp()).post('/api/tasks/batch/delete/cancel').send({ task_ids: [a] });
-    await expect.poll(async () => (await listTasks()).map((t) => t.id).sort(), { timeout: 10_000 }).toEqual([a, c].sort());
+    expect(schedulesPending()).toBe(1);
+    await schedulesEnded();
+    expect((await listTasks()).map((t) => t.id).sort()).toEqual([a, c].sort());
   });
 
   it('refuses more ids than a schedule may carry', async () => {

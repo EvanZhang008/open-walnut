@@ -330,3 +330,29 @@ export function removesInTeardown(source: string): boolean {
   const blocks = teardownBlocks(src)
   return [...src.matchAll(/\b(?:rm|rmSync)\(/g)].some((m) => blocks.some((b) => b.open < m.index! && m.index! < b.end))
 }
+
+/** What starts its callback later, on a timer or the next turn. */
+const TIMER_CALL = /(?<![\w$.])(?:setTimeout|setInterval|setImmediate|queueMicrotask)\(/g
+/** A keep inside the callback: its work is held (src/lib/kept-work.ts). */
+const KEPT_IN = /(?<![\w$.])(?:keepStoreWork|keepRunning|armKept|armWait)\(/
+
+/**
+ * Store work a timer starts and nobody holds, in one source file: a setTimeout, setInterval,
+ * setImmediate or queueMicrotask whose callback calls one of `storeCalls` (the task store's and the
+ * session store's exported async functions) with no keep in it. It runs after the test that set it
+ * off and opens a store that test's teardown removes (2026-12-20: a held task delete's timer in
+ * src/web/routes/tasks.ts ran deleteTasksByIds, whose session links opened sessions.sqlite as
+ * tasks-batch.test.ts removed it). Arm it with armKept instead. Each as `line N: name`.
+ */
+export function timerStoreWork(source: string, storeCalls: ReadonlySet<string>): string[] {
+  if (storeCalls.size === 0) return []
+  const src = stripComments(source)
+  const call = new RegExp(String.raw`(?<![\w$])(${[...storeCalls].join('|')})\(`)
+  const out: string[] = []
+  for (const m of src.matchAll(TIMER_CALL)) {
+    const body = balanced(src, m.index! + m[0].length - 1)
+    const hit = call.exec(body)
+    if (hit && !KEPT_IN.test(body)) out.push(`line ${lineOf(src, m.index!)}: ${hit[1]}`)
+  }
+  return out
+}
