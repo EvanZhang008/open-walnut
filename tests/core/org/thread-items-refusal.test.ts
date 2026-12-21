@@ -93,8 +93,10 @@ describe('the answer is 200 only for what was stored', () => {
     expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeGreaterThan(0)
     expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeLessThan(route.indexOf('res.json({ thread })'))
     expect(src).not.toMatch(/readThreads\(task\.id\)\)\.threads\.find\(\(x\) => x\.id === id\)/)
-    // The thread PATCH writes a snooze through the same helper, never a write of its own.
+    // The thread PATCH writes a snooze alone through the same helper, never a write of its own (with other fields: patchThread's `items`).
     const patch = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')
-    expect(patch).toMatch(/itemsDoor!\.writeItemStamps\(node, \{ thread: id, by, replies: snoozes \}\)/)
+    expect(patch).toMatch(/itemsDoor!\.writeItemStamps\(there\.node, snoozes!\)/)
+    expect(patch).toMatch(/itemsDoor!\.writeItemStamps\(task\.id, snoozes!\)/)
+    expect(patch).not.toMatch(/writeThreadsFor\(/)
   })
 })

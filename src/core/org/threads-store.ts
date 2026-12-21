@@ -37,7 +37,7 @@ import {
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
-import type { ItemStamps } from './thread-message-fields.js';
+import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { replyBox } from './thread-requests.js';
 import { judgedJoin } from './thread-matter-home.js';
 import { noteThreadsWritten } from './threads-written.js';
@@ -720,6 +720,12 @@ export interface ThreadDoor {
   apartWhy?: string;
   /** His message holding the close's quoted words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
   hisWords?: Pick<ThreadMessage, 'at' | 'text' | 'via'>;
+  /**
+   * Message fields set by id in the same write (the thread PATCH's `snooze_replies`, threads_conversation_status):
+   * refused under the lock as the items door refuses them (thread-message-fields.ts itemsRefusal), so a
+   * refused call stores nothing of the patch either.
+   */
+  items?: ItemStamps;
 }
 
 /**
@@ -1024,7 +1030,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // Acknowledge of the card, through that path below (and a node's, through every close check).
   // The write carries more than its Acknowledge (a state, a reply, a place...): what it may not read is skipped, the rest goes on.
   // Replies named beside it are marked whatever the old entries say.
-  const carriesMore = () => patchCarriesMore(rest) || !!named?.replies.length || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
+  const carriesMore = () => patchCarriesMore(rest) || !!named?.replies.length || !!door.items || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
   let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at, by, carriesMore()) : null;
   const told = [...(named?.skipped ?? []), ...(ackPlan?.skipped ?? [])];
   if (told.length) door.told?.(told);
@@ -1111,6 +1117,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     branchOpened.parent = null;
     const before = cur.threads.find((t) => t.id === id);
     if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
+    const itemsNo = door.items ? itemsRefusal(cur.threads, door.items) : null;
+    if (itemsNo) throw new ThreadError(itemsNo.code, itemsNo.status, itemsNo.message);
     // His answers read, or his Acknowledge of the whole card, decided again from the card as it is
     // now (thread-answer-ack.ts ackPatchNow, cardCloseNow): a question of his filed since keeps it open.
     const acking = ackPlan ? ackPatchNow(before, sharedAnswers(cur.threads), rest, ackPlan, at, replyIsCardNow())
@@ -1154,7 +1162,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const placed = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     const out = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}) });
+  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });

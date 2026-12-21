@@ -43,8 +43,8 @@ function listOf(v: unknown, field: string): unknown[] | undefined {
   return v
 }
 
-/** The call's fields as the requests layer takes them; a malformed one is refused, naming it. */
-function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by'], at: string): ItemStamps {
+/** The call's fields as the requests layer takes them; a malformed one is refused, naming it (`field`: what the caller called its replies). */
+function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by'], at: string, field = 'replies'): ItemStamps {
   const out: ItemStamps = { thread, by }
   if (b.artifacts !== undefined) {
     const list = b.artifacts === null ? null : artifactsOf(b.artifacts)
@@ -53,13 +53,13 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     }
     out.artifacts = list
   }
-  const replies = listOf(b.replies, 'replies')
+  const replies = listOf(b.replies, field)
   if (replies) out.replies = replies.map((r, i) => {
     const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
-    if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `replies[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
-    if (x.tldr !== undefined && x.tldr !== null && !validTldr(x.tldr)) throw new RouteError(400, 'bad_request', `replies[${i}].tldr must be one line (no line break) of at most ${ITEM_TLDR_MAX} characters, or null to take it off.`)
-    if (x.snooze !== undefined && x.snooze !== null && typeof x.snooze !== 'string') throw new RouteError(400, 'bad_request', `replies[${i}].snooze must be an ISO time or a duration ("10m", "4h"), or null.`)
-    const replyTo = refOf(x.reply_to, `replies[${i}].reply_to`)
+    if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `${field}[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
+    if (x.tldr !== undefined && x.tldr !== null && !validTldr(x.tldr)) throw new RouteError(400, 'bad_request', `${field}[${i}].tldr must be one line (no line break) of at most ${ITEM_TLDR_MAX} characters, or null to take it off.`)
+    if (x.snooze !== undefined && x.snooze !== null && typeof x.snooze !== 'string') throw new RouteError(400, 'bad_request', `${field}[${i}].snooze must be an ISO time or a duration ("10m", "4h"), or null.`)
+    const replyTo = refOf(x.reply_to, `${field}[${i}].reply_to`)
     return {
       id: x.id,
       ...(x.tldr !== undefined ? { tldr: x.tldr as string | null } : {}),
@@ -75,7 +75,7 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     return { id: x.id, ...(replyTo !== undefined ? { replyTo } : {}) }
   })
   if (out.artifacts === undefined && !out.replies && !out.messages) throw new RouteError(400, 'bad_request', 'Name at least one of artifacts, replies, messages.')
-  onceEach('replies', out.replies)
+  onceEach(field, out.replies)
   onceEach('messages', out.messages)
   return out
 }
@@ -91,20 +91,23 @@ function onceEach(key: string, list: ReadonlyArray<{ id: string }> | undefined):
 
 /**
  * The thread PATCH's `snooze_replies` (threads_conversation_status: his Snooze of the node's messages,
- * thread-status5.ts reads each as Wait until then): 1 to ITEMS_MAX items, each `{ id: 'rp-...', for }`,
- * `for` a duration ("10m", "4h", "3d") or an ISO time from `at`, or null to take the snooze off. As
- * this door's `replies[].snooze` takes it; a malformed one is refused, naming it.
+ * thread-status5.ts reads each as Wait until then) as this door's stamps of thread `thread`: 1 to
+ * ITEMS_MAX items, each `{ id: 'rp-...', for }`, `for` a duration ("10m", "4h", "3d") or an ISO time, or
+ * null to take the snooze off: read as `replies[].snooze` is (stampsOf), so both doors refuse alike.
  */
-export function snoozeRepliesOf(v: unknown, at: string): NonNullable<ItemStamps['replies']> {
-  const out = listOf(v, 'snooze_replies')!.map((r, i) => {
+export function snoozeStampsOf(v: unknown, thread: string, by: ItemStamps['by'], at: string): ItemStamps & { replies: NonNullable<ItemStamps['replies']> } {
+  const replies = listOf(v, 'snooze_replies')!.map((r, i) => {
     const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
-    if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `snooze_replies[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
-    if (x.for === null) return { id: x.id, snooze: null }
-    if (typeof x.for !== 'string') throw new RouteError(400, 'bad_request', `snooze_replies[${i}].for must be a duration ("10m", "4h") or an ISO time, or null to take the snooze off.`)
-    return { id: x.id, snooze: { until: parseSnoozeUntil(x.for, at) } }
+    if (!('for' in x)) throw new RouteError(400, 'bad_request', `snooze_replies[${i}].for is required: a duration ("10m", "4h") or an ISO time, or null to take the snooze off.`)
+    return { id: x.id, snooze: x.for }
   })
-  onceEach('snooze_replies', out)
-  return out
+  return stampsOf({ replies }, thread, by, at, 'snooze_replies') as ItemStamps & { replies: NonNullable<ItemStamps['replies']> }
+}
+
+/** Refuse `stamps` on `threads` (a node's file, read now or under its lock) as both doors refuse them: 409 naming where the thread went, 404 for a message it does not hold. */
+export function refuseItems(threads: readonly OrgThread[], stamps: ItemStamps): void {
+  const r = itemsRefusal(threads, stamps)
+  if (r) throw new ThreadError(r.code, r.status, r.message)
 }
 
 /** The node a call names, as the threads routes resolve one (a task that keeps Threads, else their refusal). */
@@ -126,13 +129,18 @@ export async function itemsWritable(): Promise<void> {
  * this route and the thread PATCH's `snooze_replies` (org-threads-v1.ts).
  */
 export async function writeItemStamps(taskId: string, stamps: ItemStamps): Promise<OrgThread> {
-  const refuse = (threads: readonly OrgThread[]) => { const r = itemsRefusal(threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message) }
+  const refuse = (threads: readonly OrgThread[]) => refuseItems(threads, stamps)
   const thread = await writeThreadsFor(taskId, (cur) => {
     refuse(cur.threads)
     return { file: cur, out: cur.threads.find((x) => x.id === stamps.thread) as OrgThread, changed: { kind: 'updated', threadId: stamps.thread } }
   }, { items: stamps })
-  if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${stamps.thread} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
+  heldOrRefused(thread, stamps)
   return thread
+}
+
+/** The answer is 200 only when the stored thread holds what was set (stampsHeld): else 409, naming the thread. */
+export function heldOrRefused(thread: OrgThread | undefined, stamps: ItemStamps): void {
+  if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${stamps.thread} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
 }
 
 threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
@@ -144,7 +152,7 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const id = threadIdNow(await readThreads(task.id), b.thread)
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
-  if (b.check === true) { const r = itemsRefusal((await readThreads(task.id)).threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message); res.json({ ok: true }); return }
+  if (b.check === true) { refuseItems((await readThreads(task.id)).threads, stamps); res.json({ ok: true }); return }
   const thread = await writeItemStamps(task.id, stamps)
   log.task.info('org thread items set', { taskId: task.id, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
   res.json({ thread })
