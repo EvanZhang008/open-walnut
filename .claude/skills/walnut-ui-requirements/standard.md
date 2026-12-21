@@ -672,8 +672,11 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   its own (2026-12-21: twenty rings in ten sizes, and a 32 px ring beside small words where the
   inline size was forgotten). Under Reduce Motion the ring turns three times slower; a place
   with a still form of its own stops it, in a rule that names the family too
-  (`.wn-spinner.fr-spinner`). A ring the class cannot reach (a pseudo-element) takes the
-  family's sizes by hand and is listed in `tests/web/spinner-guard.test.ts`. A wait is this
+  (`.wn-spinner.fr-spinner`). Where a rule colours every border in its reach (a card greyed
+  after an Acknowledge), the family answers it in `spinner.css`, so the ring keeps its gap
+  (2026-12-21: it drew a flat faint circle there). A ring the class cannot reach (a
+  pseudo-element) takes the family's sizes by hand and is listed in
+  `tests/web/spinner-guard.test.ts`. A wait is this
   ring, never an arc an SVG draws nor a refresh arrow that turns beside words (2026-12-21:
   Settings' `SpinnerGlyph`, the mic, the voice key and the plugin chip each drew an arc of their
   own; the diff toolbars, the notes palette and the session banners turned a refresh arrow).

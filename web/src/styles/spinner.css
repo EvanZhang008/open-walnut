@@ -45,6 +45,17 @@
 .wn-spinner-lg { width: 20px; height: 20px; }
 .wn-spinner-fill { display: block; width: 100%; height: 100%; }
 .wn-spinner-own { border-color: currentColor; border-top-color: transparent; }
+/* A card greyed in place after an Acknowledge sets the colour of every border inside it
+   (thread-ack-stay.css: the stay's faint line), which drew the ring as one flat circle nobody
+   could see turning. There the ring takes the stay's words colour with a gap. The family is
+   named twice: more weight than that rule, whatever order the stylesheets load in
+   (tests/web/spinner-guard.test.ts holds every such rule to an answer here). One border-color
+   of four values, the top one clear: a rule on a greyed card sets colours only, never a side
+   of its own (tests/web/ack-stay-overlay-guard.test.ts). */
+.org-thread[data-ack-stay] .wn-spinner.wn-spinner,
+[data-ack-stay-box] .wn-spinner.wn-spinner {
+  border-color: transparent var(--ack-stay-words) var(--ack-stay-words) !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .wn-spinner { animation-duration: 2.4s; }
 }

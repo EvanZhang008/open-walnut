@@ -25,7 +25,10 @@
  *   - nothing wears the old bare `spinner` class;
  *   - whatever else turns (a rule outside spinner.css that starts the turn) is listed with why:
  *     a ring drawn by hand, the icon of a key that turns while its press works, or a glyph of a
- *     set. A new rule that turns fails here until it is the ring or is listed.
+ *     set. A new rule that turns fails here until it is the ring or is listed;
+ *   - a rule that colours every border in its reach (`* { border-color: … !important }`, as a card
+ *     greyed after an Acknowledge does) is answered in spinner.css by a rule of more weight, so
+ *     the ring keeps its gap there (2026-12-21: it drew one flat faint circle nobody saw turn).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -73,6 +76,49 @@ const TURNING_ICONS: Record<string, string> = {
   'styles/globals.css | .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-working .stale-build-pill-icon': 'on the collapsed rail the update pill is its icon alone, which turns while the update installs',
   'styles/thread-stack.css | .thread-status-word-spin': 'one glyph of the thread status word\'s set (a circle, a dashed circle, a dot, a check), in the words\' colour; a ring drawn by a border would lose its gap in a card that stays after an Acknowledge (thread-ack-stay.css sets every border\'s colour there)',
 };
+
+/** A selector cut at its top-level spaces: its compounds and combinators, what stands in () or [] kept whole. */
+function parts(selector: string): string[] {
+  const out: string[] = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const c = selector[i]!;
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ' ' && depth === 0) { if (i > from) out.push(selector.slice(from, i)); from = i + 1; }
+  }
+  if (from < selector.length) out.push(selector.slice(from));
+  return out;
+}
+
+/** What `:where(...)` holds weighs nothing: the selector without it. */
+function withoutWhere(selector: string): string {
+  let out = '';
+  for (let i = 0; i < selector.length; i++) {
+    if (!selector.startsWith(':where(', i)) { out += selector[i]; continue; }
+    let depth = 0;
+    for (i += 6; i < selector.length; i++) {
+      if (selector[i] === '(') depth++;
+      else if (selector[i] === ')' && --depth === 0) break;
+    }
+  }
+  return out;
+}
+
+/** The classes and attributes a selector counts in the cascade (the arguments of :not() and :is() too). */
+const weight = (selector: string) => (withoutWhere(selector).match(/\.[\w-]+|\[[^\]]*\]/g) ?? []).length;
+
+/** The selectors, outside spinner.css, that set the colour of every border in their reach: subject `*`, `!important`. */
+function blankets(decls: Decl[]): { file: string; selector: string; reach: string }[] {
+  return decls
+    .filter((d) => d.file !== HOME && /^border(?:-color)?$/.test(d.prop) && d.value.includes('!important'))
+    .flatMap((d) => d.selectors.map((selector) => ({ file: d.file, selector, cut: parts(selector) })))
+    .filter((s) => s.cut.at(-1)!.startsWith('*'))
+    .map((s) => ({ file: s.file, selector: s.selector, reach: s.cut.slice(0, -1).join(' ') }));
+}
+
+/** The family's answer to each of them: the ring, named twice, in that reach. */
+const answerTo = (reach: string) => `${reach} .${FAMILY}.${FAMILY}`;
 
 const rel = (f: string) => path.relative(WEB_SRC, f).split(path.sep).join('/');
 const reduced = (d: Decl) => d.atRules.some((a) => a.includes('prefers-reduced-motion'));
@@ -227,7 +273,8 @@ describe('the ring that turns is one ring', () => {
 
   it('the family is these words and these sizes, and slows under Reduce Motion', () => {
     const home = decls.filter((d) => d.file === HOME);
-    expect([...new Set(home.flatMap((d) => d.selectors))].sort()).toEqual([...WORDS].map((w) => `.${w}`).sort());
+    const answers = [...new Set(blankets(decls).map((b) => answerTo(b.reach)))];
+    expect([...new Set(home.flatMap((d) => d.selectors))].sort()).toEqual([...[...WORDS].map((w) => `.${w}`), ...answers].sort());
     const of = (word: string, prop: string) => home.find((d) => !reduced(d) && d.selectors.includes(`.${word}`) && d.prop === prop)?.value;
     expect(home.filter(reduced).map((d) => [d.selectors.join(), d.prop, d.value])).toEqual([[`.${FAMILY}`, 'animation-duration', '2.4s']]);
     // The Settings page stops every animation of its own under Reduce Motion (settings-panes.spec.ts C45): the ring too, by a rule that names it.
@@ -265,6 +312,26 @@ describe('the ring that turns is one ring', () => {
     expect(strays(css('.x-row.is-busy .x-arrow, .x-key svg { animation-name: spin; }'))).toEqual(['styles/x.css | .x-key svg', 'styles/x.css | .x-row.is-busy .x-arrow']);
     expect(strays(css('@media (prefers-reduced-motion: reduce) { .x-arc { animation: none; } }\n.x-dot { animation: x-pulse 1s infinite; }'))).toEqual([]);
     expect(strays(scanCss(HOME, '.wn-spinner { animation: spin var(--spin-time) linear infinite; }'))).toEqual([]);
+  });
+
+  it('where a rule colours every border in its reach, the ring keeps its gap', () => {
+    const found = blankets(decls);
+    // Today one place does: a card, or a box of it, greyed in place after an Acknowledge.
+    expect([...new Set(found.map((b) => `${b.file} | ${b.reach}`))].sort()).toEqual(['styles/thread-ack-stay.css | .org-thread[data-ack-stay]', 'styles/thread-ack-stay.css | [data-ack-stay-box]']);
+    const home = decls.filter((d) => d.file === HOME);
+    for (const b of found) {
+      const answer = answerTo(b.reach);
+      const mine = home.filter((d) => d.selectors.includes(answer)).map((d) => [d.prop, d.value]);
+      expect(mine, `${b.file} ${b.selector.slice(0, 60)} colours every border: ${HOME} answers it with "${answer}"`).toEqual([['border-color', 'transparent var(--ack-stay-words) var(--ack-stay-words) !important']]);
+      expect(weight(answer), `${answer} outweighs ${b.selector.slice(0, 60)}`).toBeGreaterThan(weight(b.selector));
+    }
+    // The scan itself.
+    const css = (text: string) => blankets(scanCss('styles/x.css', text));
+    expect(css('.x-card[data-off] *:not(.x-key):not(:where(.btn:disabled *)) { border-color: red !important; }')).toEqual([{ file: 'styles/x.css', selector: '.x-card[data-off] *:not(.x-key):not(:where(.btn:disabled *))', reach: '.x-card[data-off]' }]);
+    expect(css('.x-card * { border: 0 !important; }').map((b) => b.reach)).toEqual(['.x-card']);
+    expect(css('.x-card .x-row { border-color: red !important; }\n.x-card * { border-color: red; }\n.x-card * { color: red !important; }')).toEqual([]);
+    expect(weight('.x-card[data-off] *:not(.x-key):not(:where(.btn:disabled *))')).toBe(3);
+    expect(weight('.x-card[data-off] .wn-spinner.wn-spinner')).toBe(4);
   });
 
   it('a listed turn stays with the one component that wears it', () => {
