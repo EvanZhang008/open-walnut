@@ -237,6 +237,12 @@ const undecidedRefs = new Set<string>();
 /** A token whose lookup failed: not asked again before this time. */
 const retryAt = new Map<string, number>();
 const RETRY_MS = 30_000;
+/**
+ * How many lookups of a token have failed in a row. Each failure doubles its pause, from
+ * RETRY_MS up to MISSING_TTL_MS, so a server that stays down is asked ten times an hour for an
+ * id on show and not a hundred and twenty; any answer for the token ends the count.
+ */
+const failures = new Map<string, number>();
 /** The timers that ask again (askAgainLater): one a batch of answers, ended by a test's reset. */
 const askAgainTimers = new Set<ReturnType<typeof setTimeout>>();
 const LOOKUP_BATCH = 50;
@@ -467,6 +473,7 @@ function runLookups(): void {
   if (tokens.length === 0) return;
   for (const t of tokens) inFlight.add(t);
   void fetch(tokens).then((answers) => {
+    for (const t of tokens) failures.delete(t);
     const changed: Changed = { keys: null };
     const answered = new Set<string>();
     /** The tokens this answer leaves with no task, each with the time it was said. */
@@ -510,10 +517,21 @@ function runLookups(): void {
     if (changed.keys) emit(changed.keys);
   }, () => {
     // Offline or an older server: the tokens stay undecided (a prefix keeps the list's
-    // answer) and are asked again only after a pause, never on every render.
-    const at = Date.now() + RETRY_MS;
-    for (const t of tokens) retryAt.set(t, at);
-    askAgainLater(tokens, RETRY_MS, (token) => { if (retryAt.get(token) === at) retryAt.delete(token); });
+    // answer) and are asked again only after a pause, never on every render. The pause is each
+    // token's own (`failures`); the tokens that share one share a timer.
+    const now = Date.now();
+    const byPause = new Map<number, string[]>();
+    for (const t of tokens) {
+      const failed = (failures.get(t) ?? 0) + 1;
+      failures.set(t, failed);
+      const pause = Math.min(RETRY_MS * 2 ** (failed - 1), MISSING_TTL_MS);
+      retryAt.set(t, now + pause);
+      byPause.set(pause, [...(byPause.get(pause) ?? []), t]);
+    }
+    for (const [pause, group] of byPause) {
+      const at = now + pause;
+      askAgainLater(group, pause, (token) => { if (retryAt.get(token) === at) retryAt.delete(token); });
+    }
   }).finally(() => { for (const t of tokens) inFlight.delete(t); });
 }
 
@@ -737,6 +755,7 @@ export function resetEntityLabelsForTesting(): void {
   prefixChecked.clear();
   undecidedRefs.clear();
   retryAt.clear();
+  failures.clear();
   for (const timer of askAgainTimers) clearTimeout(timer);
   askAgainTimers.clear();
   queued.clear();

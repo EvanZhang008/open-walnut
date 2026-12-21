@@ -273,13 +273,68 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(asked).toHaveLength(2)
     expect(still).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
 
+    // The second failure doubled the pause: nothing in the next half minute, then asked.
     offline = false
-    const read = await change(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    expect(asked).toHaveLength(2)
+    const read = await change(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(asked).toHaveLength(3)
     expect(shown('words-outside')).toBe('Then Fix the shed roof.')
     expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
     expect(shown('pill-outside')).toBe('Fix the shed roof')
     expect(read.drew).toEqual(['pill-outside', 'words-bare', 'words-outside'])
+  })
+
+  it('a lookup that keeps failing is asked again after a pause that doubles, up to ten minutes: ten requests in an hour', async () => {
+    // Asked every 30 s it was 120 requests an hour for one id on show while the server stayed down.
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const start = Date.now()
+    const at: number[] = []
+    let offline = true
+    labels.setTaskLabelFetcher(async (tokens) => {
+      at.push(Math.round((Date.now() - start) / 1000))
+      if (offline) throw new Error('offline')
+      return tokens.map((token) => ({ token, task: { id: token, title: 'Fix the shed roof' } }))
+    })
+    labels.syncTasks(tasks())
+    await mount(createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60_000) })
+    // The second each request went out at: pauses of 30 s, 1, 2, 4 and 8 minutes, then ten minutes each.
+    expect(at).toEqual([0, 30, 90, 210, 450, 930, 1530, 2130, 2730, 3330])
+    // The server is back: the next request is answered, and the row shows its task.
+    offline = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000) })
+    expect(at).toEqual([0, 30, 90, 210, 450, 930, 1530, 2130, 2730, 3330, 3930])
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+  })
+
+  it('any answer ends an id\'s run of failures: the next failure waits the short pause again', async () => {
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const start = Date.now()
+    const at: number[] = []
+    let offline = true
+    labels.setTaskLabelFetcher(async (tokens) => {
+      at.push(Math.round((Date.now() - start) / 1000))
+      if (offline) throw new Error('offline')
+      return tokens.map((token) => ({ token }))
+    })
+    labels.syncTasks(tasks())
+    await mount(createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }))
+    // Three failures: the pause stands at two minutes.
+    await act(async () => { await vi.advanceTimersByTimeAsync(95_000) })
+    expect(at).toEqual([0, 30, 90])
+    // The server answers, with no task by that id: asked again ten minutes on.
+    offline = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(at).toEqual([0, 30, 90, 210])
+    // That request fails: its pause is the short one, not the four minutes the run had reached.
+    offline = true
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000) })
+    expect(at).toEqual([0, 30, 90, 210, 810])
+    await act(async () => { await vi.advanceTimersByTimeAsync(35_000) })
+    expect(at).toEqual([0, 30, 90, 210, 810, 840])
   })
 
   it('a lookup that failed for a row that left the page: back after the pause, the row is rendered again, asked for and named', async () => {
