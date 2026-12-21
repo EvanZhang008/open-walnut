@@ -160,7 +160,7 @@ export function ComposerPanel({ composer, mailboxes, drafts, narrow, canSend, ca
   return (
     <section className="mail-composer-pane" data-testid="mail-composer" data-mode={showing}>
       {narrow && (
-        <div className="mail-pane-head mail-composer-back-bar">
+        <div className="mail-pane-head pane-head is-lined mail-composer-back-bar">
           <button
             type="button"
             className="btn btn-icon mail-icon-btn"

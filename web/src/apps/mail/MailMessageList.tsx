@@ -41,6 +41,7 @@ import { FolderIcon } from './mail-icons';
 import { MailGroupedList, MailGroupsFallback, useGroupedMode } from './MailGroupedList';
 import { MailViewMenu } from './MailGroupedHeader';
 import { SearchField } from '@/components/common/SearchField';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { Chip } from '@/components/controls';
@@ -53,6 +54,9 @@ interface Props {
 }
 
 export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
+  // A wide window's head is the shell's header row (.pane-head): the search is the small field
+  // there, as the Tasks toolbar's. A phone keeps its own search row.
+  const phone = usePhoneLayout();
   const skipWarning = usePreviewSkipsWarning();
   const [draft, setDraft] = useState('');
   const accountId = snapshot.selected?.accountId ?? '';
@@ -170,7 +174,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
 
   return (
     <section className="mail-list-pane" data-testid="mail-message-list">
-      <div className="mail-pane-head page-search-row">
+      <div className="mail-pane-head pane-head is-lined page-search-row">
         {narrow && (
           <button
             type="button"
@@ -188,7 +192,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
           className="mail-search"
           onSubmit={(event) => { event.preventDefault(); void runMailSearch(draft); }}
         >
-          <SearchField fieldClassName="mail-search-field"
+          <SearchField small={!phone} fieldClassName="mail-search-field"
             data-no-draft="search"
             className="mail-search-input"
             data-testid="mail-search-input"

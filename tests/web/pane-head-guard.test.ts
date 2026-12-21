@@ -10,7 +10,9 @@
  * not aligned"; 2026-11-21: "why the ui still not consistent".
  *
  * The Tasks page's toolbar stood 49 px tall beside the shell's 42 (its line 7 px lower) and its
- * Projects label 12 px down: a column's top bar with no pane title wears the class too.
+ * Projects label 12 px down: a column's top bar with no pane title wears the class too. Mail's two
+ * bars stood 53 px tall around a 34 px main key and a 34 px search: in a pane head both are the
+ * small ones (28 px), as the Tasks toolbar's.
  *
  * One class holds the head's height and its row; every member is found in the source, so a new
  * list column that sizes its own head fails here. Where the column itself starts is not a
@@ -90,7 +92,7 @@ const headNames = [...new Set(tsx.flatMap(({ code }) => besideIn(code, FAMILY, N
 describe('the head of a list column stands on the shell row', () => {
   it('finds the list columns (the scan is not blind)', () => {
     expect(titles.length).toBeGreaterThanOrEqual(5);
-    expect(headNames.length).toBeGreaterThanOrEqual(8);
+    expect(headNames.length).toBeGreaterThanOrEqual(11);
     for (const file of Object.keys(NOT_A_COLUMN)) expect(titles.some((t) => t.file === file), `${file} is listed but writes no such title`).toBe(true);
   });
 
@@ -134,10 +136,18 @@ describe('the head of a list column stands on the shell row', () => {
     expect(shell.some((d) => d.value === 'var(--shell-head)'), 'the sidebar header is as tall as --shell-head').toBe(true);
   });
 
+  /** A head name whose own rule makes it a flex row. */
+  const flexByRule = (name: string) => sheets.some((s) => s.decls.some((d) => d.prop === 'display' && d.value === 'flex' && !narrow(d) && d.selectors.some((sel) => classesOf(subjectOf(sel)).includes(name))));
+
   it.each(headNames.map((name) => [name] as const))('.%s: is a flex row, so the family can centre what stands in it', (name) => {
-    const byHeaderRule = tsx.some(({ code }) => wearers(code, name).some((w) => /\bdata-fit-header\b/.test(w.whole)));
-    const byOwnRule = sheets.some((s) => s.decls.some((d) => d.prop === 'display' && d.value === 'flex' && !narrow(d) && d.selectors.some((sel) => classesOf(subjectOf(sel)).includes(name))));
-    expect(byHeaderRule || byOwnRule, `.${name}: a pane head is a flex row by its own rule (\`display: flex\`) or the header rule (\`data-fit-header\`); the family sets none, so a view can still hide its head`).toBe(true);
+    // Each tag that wears the name: by the header rule, or by the rule of a head name it wears (a
+    // modifier such as Mail's back bar is a flex row by `.mail-pane-head` beside it).
+    const tags = tsx.flatMap(({ file, code }) => wearers(code, name).filter((w) => w.words.includes(FAMILY)).map((w) => ({ file, w })));
+    expect(tags.length, `.${name}: no tag wears it beside the family`).toBeGreaterThan(0);
+    for (const { file, w } of tags) {
+      const ok = /\bdata-fit-header\b/.test(w.whole) || w.words.some((c) => headNames.includes(c) && flexByRule(c));
+      expect(ok, `${file}: .${name}: a pane head is a flex row by its own rule (\`display: flex\`) or the header rule (\`data-fit-header\`); the family sets none, so a view can still hide its head`).toBe(true);
+    }
   });
 
   it.each(headNames.map((name) => [name] as const))('.%s: no rule that outranks or ties the family sizes the head', (name) => {

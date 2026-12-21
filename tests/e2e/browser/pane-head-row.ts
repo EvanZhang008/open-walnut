@@ -15,9 +15,9 @@ export interface PaneHeadRow {
   /** The shell's header: its top, its bottom, and the centre of the row above its 1 px line. */
   row: { top: number; bottom: number; centre: number }
   head: { top: number; bottom: number; topAligned: boolean }
-  /** The centre of the first drawn line of the head's title. */
-  title: number
-  /** The centre of every key that stands in the head, beside the title. */
+  /** The centre of the first drawn line of the head's words; null for a head with none (a search bar, a back bar). */
+  title: number | null
+  /** The centre of every key and every field box that stands in the head, beside the title. */
   keys: { name: string; cy: number }[]
 }
 
@@ -38,10 +38,10 @@ export async function paneHeadRow(head: Locator): Promise<PaneHeadRow> {
       range.selectNodeContents(n)
       first = Array.from(range.getClientRects()).find((r) => r.width > 0 && r.height > 0)
     }
-    if (!first) throw new Error('the head shows no words')
     const title = el.matches('.pane-title') ? el : el.querySelector('.pane-title')
-    const keys = Array.from(el.querySelectorAll('button, a.btn'))
-      .filter((k) => shown(k) && !(title && title.contains(k)))
+    // A key inside a field box (its mic, its clear) is the field's: the box is what stands in the row.
+    const keys = Array.from(el.querySelectorAll('button, a.btn, .wn-field'))
+      .filter((k) => shown(k) && !(title && title.contains(k)) && !(k.parentElement?.closest('.wn-field')))
       .map((k) => {
         const r = k.getBoundingClientRect()
         return { name: k.getAttribute('data-testid') || k.getAttribute('aria-label') || String(k.className).split(' ').pop() || k.tagName, cy: r.top + r.height / 2 }
@@ -49,7 +49,7 @@ export async function paneHeadRow(head: Locator): Promise<PaneHeadRow> {
     return {
       row: { top: s.top, bottom: s.bottom, centre: s.top + (s.height - line) / 2 },
       head: { top: h.top, bottom: h.bottom, topAligned: el.hasAttribute('data-fit-top') },
-      title: first.top + first.height / 2,
+      title: first ? first.top + first.height / 2 : null,
       keys,
     }
   })
@@ -58,7 +58,8 @@ export async function paneHeadRow(head: Locator): Promise<PaneHeadRow> {
 /**
  * The head starts where the shell's header starts and, unless its title has a line under it
  * (`data-fit-top`), ends where it ends; its title's first line and its keys stand on the centre of
- * that row. A line of words is centred to within a pixel (its box is the font's, not a whole pixel).
+ * that row, and so does a field box (Mail's search). A line of words is centred to within a pixel
+ * (its box is the font's, not a whole pixel).
  */
 export async function expectPaneHeadOnShellRow(head: Locator, what: string): Promise<void> {
   await expect(head, `${what}: the head shows`).toBeVisible()
@@ -68,7 +69,8 @@ export async function expectPaneHeadOnShellRow(head: Locator, what: string): Pro
   if (!m.head.topAligned) {
     expect(Math.abs(m.head.bottom - m.row.bottom), `${what}: the head ends ${m.head.bottom} px down, the shell's header ${m.row.bottom}`).toBeLessThanOrEqual(0.5)
   }
-  expect(Math.abs(m.title - m.row.centre), `${what}: the title's line is centred ${m.title} px down, the shell's row ${m.row.centre}`).toBeLessThanOrEqual(1)
+  expect(m.title !== null || m.keys.length > 0, `${what}: the head shows words, a key or a field`).toBe(true)
+  if (m.title !== null) expect(Math.abs(m.title - m.row.centre), `${what}: the title's line is centred ${m.title} px down, the shell's row ${m.row.centre}`).toBeLessThanOrEqual(1)
   for (const k of m.keys) {
     expect(Math.abs(k.cy - m.row.centre), `${what}: the key ${k.name} is centred ${k.cy} px down, the shell's row ${m.row.centre}`).toBeLessThanOrEqual(0.5)
   }

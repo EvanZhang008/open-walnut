@@ -60,6 +60,7 @@ import { MailSmartRows } from './MailSmartRows';
 import { MailAccountFolders } from './MailAccountFolders';
 import { ComposeIcon, RefreshIcon } from './mail-icons';
 import { NewKey } from '@/components/common/PageHeader';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { ICON_MORE, ICON_PLUS } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 
@@ -294,6 +295,7 @@ export function MailAccountsPane({
   accounts, mailboxes, drafts, providers, selected, refreshing, refreshNote, onAddAccount, onPicked,
 }: Props) {
   const navigate = useNavigate();
+  const phone = usePhoneLayout();
   const aim = useAim();
   // `arrivals` is session churn nothing else in the console renders, so it is read from the store here
   // rather than threaded through the app shell.
@@ -421,12 +423,14 @@ export function MailAccountsPane({
   return (
     <aside className="mail-accounts-pane" data-testid="mail-accounts-pane" {...aim.handlers}>
       {/* No pane title: the folders are directly below and name themselves, and the 232px head has
-          three controls to fit. The primary action gets the room instead. */}
-      <div className="mail-pane-head">
+          three controls to fit. The primary action gets the room instead. On a wide window the
+          head is the shell's header row (.pane-head), so the key is the family's small key, as
+          the Tasks toolbar's; a phone keeps the full key. */}
+      <div className="mail-pane-head pane-head is-lined">
         <NewKey
           label="New message"
           icon={<ComposeIcon />}
-          className="btn-tight mail-compose-new"
+          className={phone ? 'mail-compose-new' : 'btn-sm btn-tight mail-compose-new'}
           labelClassName="mail-compose-new-label"
           data-testid="mail-compose-new"
           title={composeTitle}

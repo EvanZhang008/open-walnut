@@ -149,15 +149,12 @@
   line-height: 16px;
 }
 /* A small key in a row that must give up room before a control leaves it (the composer's
-   condensed row: the model key keeps its place beside Bypass): the sides narrow to 4 px. */
+   condensed row: the model key keeps its place beside Bypass; Mail's New message, which fills
+   the head of a 204 px folder column): the sides narrow to 4 px. */
 .btn-sm.btn-tight { padding-inline: 4px; }
 /* A small text key on a dense line of 24 px icon keys (the Agenda header: Today, the zoom, 24h):
    as tall as the keys beside it, so the line keeps one height whichever keys it shows. */
 .btn-sm.btn-dense { min-height: 24px; }
-/* A key of the default size that fills a narrow line (Mail's New message in its folder column's
-   head): 6 px sides and a 4 px gap, so its words stay whole in a 204 px column. Filling its line,
-   it looks the same as the plain key wherever there is room. */
-.btn-tight:not(.btn-sm) { gap: 4px; padding-inline: 6px; }
 /* A small count key: a number that opens its list, on a header's line (the Org node's "5 threads",
    "51 working": 2026-11-23, the user's pick of the header's layouts). 24 px tall, round as every
    key is; the plain key's fill with the quiet tool's label. */

@@ -5,6 +5,7 @@ import { expect, test } from './shortcut-test-fixture'
 import { type FrameLocator, type Locator, type Page } from '@playwright/test'
 import { showAllMail } from './mail-review-helpers'
 import { reservePort } from './fixture-port'
+import { expectPaneHeadOnShellRow } from './pane-head-row'
 
 /**
  * The Mail console's DESIGN, against a dense inbox, in both themes and both engines.
@@ -218,6 +219,10 @@ async function onePass(page: Page, theme: string): Promise<string[]> {
   await noSideScroll(list, 'the message list')
   await noSideScroll(page.locator('.mail-rows'), 'the message rows')
   await noSideScroll(page.locator('.mail-accounts-pane'), 'the mailbox pane')
+  // The two column bars continue the shell's header row (.pane-head): 42 px, one line across the
+  // page, the main key and the search at the small size (they stood 53 px, 2026-12-21).
+  await expectPaneHeadOnShellRow(page.locator('.mail-accounts-pane > .mail-pane-head'), "Mail's folder column head")
+  await expectPaneHeadOnShellRow(list.locator('.mail-pane-head'), "Mail's list head")
   shots.push(await shoot(consolePane, theme, 'list'))
 
   // ── (f) a newsletter's row: at most two lines of preview, however much it holds ──
@@ -381,6 +386,7 @@ async function onePass(page: Page, theme: string): Promise<string[]> {
   await expect(narrowReader).toBeVisible()
   await noPageSideScroll(page, 'the page at 900 with the newsletter open')
   await noSideScroll(narrowReader, 'the reader pane at 900')
+  await expectPaneHeadOnShellRow(narrowReader.locator('.mail-reader-back-bar'), "Mail's reader back bar at 900")
   shots.push(await shoot(consolePane, theme, 'narrow-900-reader'))
 
   await page.getByTestId('mail-reader-back').click()

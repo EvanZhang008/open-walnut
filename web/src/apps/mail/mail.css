@@ -163,6 +163,9 @@
 
 /* ── shared pane furniture ── */
 
+/* A column's top bar. On a wide window it is a pane head (.pane-head is-lined, page-head.css):
+   the shell's header row continued, 42 px with 28 px keys and a small search. The block padding
+   and the height below are a phone's, where the family does not apply. */
 .mail-pane-head {
   display: flex;
   align-items: center;
