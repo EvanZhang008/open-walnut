@@ -179,6 +179,9 @@ interface SettingsNavProps {
   activePane: string
   /** Open a pane: `anchor` scrolls to a row, `focusTitle` moves focus to the pane title. */
   onOpenPane: (paneId: string, opts?: { anchor?: string | null; focusTitle?: boolean }) => void
+  /** The Find a setting words: the page owns them, so the open pane draws only the rows they name. */
+  query: string
+  setQuery: (query: string) => void
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -187,11 +190,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return el.isContentEditable || !!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
 }
 
-export function SettingsNav({ model, activePane, onOpenPane }: SettingsNavProps) {
+export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: SettingsNavProps) {
   const navigate = useNavigate()
   const failedPanes = useFailedPanes()
   const platform = useServerPlatform()
-  const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<string | null>(null)
   const [overlay, setOverlay] = useState(false)
   // A scrolled list gets a hairline under the pinned filter (N3-14).

@@ -1,6 +1,8 @@
 /**
  * Find a setting lands on the row it found (2026-12-20 QA, at 1256x775: "thread" listed Experimental,
- * and a click opened the pane at its top with nothing marked, 85 switches down to search by eye).
+ * and a click opened the pane at its top with nothing marked, 85 switches down to search by eye),
+ * and while the words are set the pane draws only the rows they name (2026-12-21 QA: the 86 others
+ * were still drawn around it).
  * A hit that came from one row of a pane opens that pane scrolled to the row and flashes it, for any
  * row of Experimental (its rows are indexed from the list it draws, ExperimentalSection.tsx), the
  * Threads row the user asked about first. Real typing and real clicks only; nothing is saved.
@@ -67,7 +69,20 @@ async function expectRowLanded(page: Page, controlId: string) {
   return row
 }
 
-test('"thread" opens Experimental at the Threads row and flashes it', async ({ page }) => {
+/** Switches drawn in the open pane and visible (a row the search left out is not drawn at all). */
+const visibleSwitches = (page: Page) => page.locator('.settings-pane [role="switch"]:visible').count()
+
+/** The row holding `controlId` sits inside the pane's visible box. */
+async function expectInPane(page: Page, controlId: string) {
+  const row = page.locator('.settings-pane .settings-row').filter({ has: page.locator(`#${controlId}`) })
+  await expect.poll(async () => row.evaluate((el) => {
+    const pane = el.closest('.settings-pane')!.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return r.top >= pane.top && r.bottom <= pane.bottom
+  }), { timeout: 5_000 }).toBe(true)
+}
+
+test('"thread" opens Experimental with only the Threads row, flashed; Clear search brings every row back', async ({ page }) => {
   await openSettings(page)
   const filter = page.getByTestId('settings-filter')
   await filter.click()
@@ -80,12 +95,35 @@ test('"thread" opens Experimental at the Threads row and flashes it', async ({ p
   // The proof shot as soon as the row flashes (the flash fades after 1.3 s), then the checks.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __flashed: string[] }).__flashed), { timeout: 5_000 })
     .toContain('experimental-threads')
-  await page.screenshot({ scale: 'css', path: `${SHOTS}/thread-hit-lands-on-row.png` })
+  await page.screenshot({ scale: 'css', path: `${SHOTS}/filtered.png` })
   await expect(page.getByTestId('settings-nav-experimental')).toHaveAttribute('aria-current', 'page')
   const row = await expectRowLanded(page, 'experimental-threads')
   await expect(row).toContainText('Threads')
-  // The pane was scrolled to reach it: Threads is not among the first rows.
-  expect(await page.locator('.settings-pane').evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
+  // 2026-12-21 QA: only what the search names is left, at most 2 switches, with the rest counted.
+  expect(await visibleSwitches(page)).toBeLessThanOrEqual(2)
+  const note = page.getByTestId('settings-row-filter-note')
+  await expect(note).toHaveText(/^\d+ more settings hidden by the search\. Clear search$/)
+  const left = Number((await note.textContent())!.match(/^\d+/)![0])
+  expect(left).toBeGreaterThan(80)
+
+  // Clear search: every row is back, Threads stays in view and has the keys, the nav box is empty.
+  await page.getByTestId('settings-row-filter-clear').click()
+  await expect(note).toHaveCount(0)
+  await expect.poll(() => visibleSwitches(page)).toBe(left + 1)
+  await expectInPane(page, 'experimental-threads')
+  await expect(page.locator('#experimental-threads')).toBeFocused()
+  await expect(filter).toHaveValue('')
+
+  // Again from the open pane, cleared with Escape in the box this time.
+  await filter.click()
+  await filter.pressSequentially('thread', { delay: 30 })
+  await expect.poll(() => visibleSwitches(page)).toBeLessThanOrEqual(2)
+  await expect(note).toBeVisible()
+  await filter.press('Escape')
+  await expect(filter).toHaveValue('')
+  await expect.poll(() => visibleSwitches(page)).toBe(left + 1)
+  await expectInPane(page, 'experimental-threads')
+  await expect(filter).toBeFocused()
 })
 
 test('any Experimental row: a search by its name lands on it, again from the same pane', async ({ page }) => {
@@ -98,4 +136,30 @@ test('any Experimental row: a search by its name lands on it, again from the sam
   // And back to Threads, the third search in a row.
   await findAndOpen(page, 'thread')
   await expectRowLanded(page, 'experimental-threads')
+})
+
+test('words that name no row of the open pane leave it whole and in place, typed and cleared', async ({ page }) => {
+  await openSettings(page)
+  await page.getByTestId('settings-nav-sessions').click()
+  await expect(page.getByTestId('settings-nav-sessions')).toHaveAttribute('aria-current', 'page')
+  const pane = page.locator('.settings-pane')
+  await pane.evaluate((el) => { el.scrollTop = 300 })
+  const before = await pane.evaluate((el) => el.scrollTop)
+  expect(before).toBeGreaterThan(100)
+  const filter = page.getByTestId('settings-filter')
+  await filter.click()
+  await filter.pressSequentially('model', { delay: 30 })
+  await filter.press('Escape')
+  await expect(filter).toHaveValue('')
+  await expect(page.getByTestId('settings-row-filter-note')).toHaveCount(0)
+  // Nothing was narrowed, so nothing is held: the pane stays where the person left it.
+  await page.waitForTimeout(600)
+  expect(Math.abs((await pane.evaluate((el) => el.scrollTop)) - before)).toBeLessThanOrEqual(2)
+
+  // On the way to Experimental by its own name, its rows all stay.
+  await filter.pressSequentially('exper', { delay: 30 })
+  await page.getByTestId('settings-nav-experimental').click()
+  await expect(page.locator('#experimental.settings-section')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('settings-row-filter-note')).toHaveCount(0)
+  expect(await visibleSwitches(page)).toBeGreaterThan(80)
 })

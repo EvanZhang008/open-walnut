@@ -10,6 +10,7 @@ import { createElement as h } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled, needsThreads, type Config } from '../../src/core/types.js'
 import { EXPERIMENTAL_ROWS, ExperimentalSection, SETTINGS_EXPERIMENTS } from '../../web/src/components/settings/sections/ExperimentalSection'
+import { SettingsRowFilterNote, SettingsRowFilterProvider } from '../../web/src/components/settings/settings-row-filter'
 
 // The switches under Hidden parts read a browser preference; drawn on the server the first reads
 // on (the one under it is drawn only then) and the second off.
@@ -82,6 +83,52 @@ describe('Settings, Experimental: Threads is one switch', () => {
     expect(EXPERIMENTAL_ROWS).toHaveLength(switches.length)
     const text = html.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
     for (const { rowLabel } of EXPERIMENTAL_ROWS) expect(text, rowLabel).toContain(rowLabel)
+  })
+
+  describe('while Find a setting names rows here, only those are drawn', () => {
+    // The page's Find a setting entry, its name and the rows it indexes (corePaneFilterEntry).
+    const entry = { key: 'experimental', kind: 'pane' as const, label: 'Experimental', rows: EXPERIMENTAL_ROWS }
+    const drawFound = (query: string, experimental: Record<string, boolean>) => renderToStaticMarkup(
+      h(SettingsRowFilterProvider, { value: { query, entry, clear: () => {} } },
+        h(ExperimentalSection, { config: { experimental } as unknown as Config, onSave: async () => {} })))
+    const switchIds = (html: string) => [...html.matchAll(/<button id="([^"]+)" type="button" role="switch"/g)].map((m) => m[1])
+    const off = { threads: true, chat_hidden_parts: false }
+
+    it('"thread": the Threads switch alone, and a line counting the rest with a way to clear', () => {
+      const html = drawFound('thread', off)
+      expect(switchIds(html)).toEqual(['experimental-threads'])
+      // Every switch but Threads: the experiments and Every experiment on.
+      expect(html).toContain(`${SETTINGS_EXPERIMENTS.length} more settings hidden by the search.`)
+      expect(html).toContain('data-testid="settings-row-filter-clear"')
+      expect(html).toContain('>Clear search<')
+      // The builders group lost its one row, so it is not drawn.
+      expect(html).not.toContain('For people who build or test Walnut')
+    })
+
+    it('a query naming only Every experiment on draws its group and no empty box of experiments', () => {
+      const html = drawFound('every experiment', off)
+      expect(switchIds(html)).toEqual(['experimental-every_experiment'])
+      expect(html.match(/class="settings-group settings-subcard"/g)).toHaveLength(1)
+      expect(html).toContain(`${SETTINGS_EXPERIMENTS.length} more settings hidden by the search.`)
+    })
+
+    it.each([["engine's own"], ['hidden parts'], ['model does not see']])('%j: the switches under Hidden parts and the row they sit under, the rest counted', (query) => {
+      const html = drawFound(query, { threads: true, chat_hidden_parts: true })
+      expect(switchIds(html)).toEqual(['experimental-chat_hidden_parts', 'hidden-parts-engine', 'hidden-parts-unseen'])
+      // Drawn: Every experiment on, each experiment, the two sub-rows; three are left.
+      expect(html).toContain(`${SETTINGS_EXPERIMENTS.length} more settings hidden by the search.`)
+    })
+
+    it('the line counts in words: "1 more setting", and none when nothing is left out', () => {
+      expect(renderToStaticMarkup(h(SettingsRowFilterNote, { hidden: 1, onClear: () => {} }))).toContain('1 more setting hidden by the search.')
+      expect(renderToStaticMarkup(h(SettingsRowFilterNote, { hidden: 0, onClear: () => {} }))).toBe('')
+    })
+
+    it.each([['', 'empty'], ['   ', 'blank'], ['zzzq', 'naming no row'], ['experimental', 'naming the pane'], ['exper', 'on the way to the pane']])('a query %j (%s) draws every switch and no line', (query) => {
+      const html = drawFound(query, off)
+      expect(switchIds(html)).toHaveLength(SETTINGS_EXPERIMENTS.length + 1)
+      expect(html).not.toContain('settings-row-filter-note')
+    })
   })
   it('draws one titled box per category, each switch once and in its own box', () => {
     const html = draw({ threads: true, chat_hidden_parts: false })

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/components/common/AgentText', () => ({ AgentText: () => null }))
 import {
   filterEntries,
+  rowsShown,
   PAGE_LINK_KEYWORDS,
   primaryHit,
   truncateHint,
@@ -171,5 +172,47 @@ describe('Find a setting matcher', () => {
     expect(hit('reply language', 'experimental')?.anchor).toBe('experimental-reply_language_gate')
     // The Sessions row of the same name still opens first.
     expect(primaryHit(filterEntries(ENTRIES, 'reply language'))?.key).toBe('sessions')
+  })
+
+  describe('rowsShown: the rows a query leaves drawn in a pane, by the nav\'s rules', () => {
+    const experimental = ENTRIES.find((e) => e.key === 'experimental')!
+    const ids = (q: string) => { const shown = rowsShown(experimental, q); return shown && [...shown].sort() }
+
+    it('2026-12-21 QA: "thread" leaves only the Threads row of Experimental', () => {
+      expect(ids('thread')).toEqual(['experimental-threads'])
+      expect(ids('  THREADS ')).toEqual(['experimental-threads'])
+      // A word the pane's name holds next to a row's word: still the row.
+      expect(ids('experimental threads')).toEqual(['experimental-threads'])
+    })
+
+    it.each(['', '   ', 'zzzq', 'glass zzzq', 'exper', 'experiment', 'experimental', 'developer'])(
+      'draws every row for %j: no words, words the nav finds nothing for, or the pane by its own name or keyword', (q) => {
+        expect(rowsShown(experimental, q)).toBeNull()
+      })
+
+    it('the rows holding the most of the words, a row drawn under another coming with it', () => {
+      expect(ids('every experiment')).toEqual(['experimental-every_experiment'])
+      expect(ids('glass edges')).toEqual(['experimental-chat_glass_edges'])
+      // The parent matches: the switch under it comes too.
+      expect(ids('hidden parts')).toEqual(['experimental-chat_hidden_parts', 'hidden-parts-engine', 'hidden-parts-unseen'])
+      // The switch under it matches: it is drawn with the row it sits under.
+      expect(ids("engine's own")).toEqual(['experimental-chat_hidden_parts', 'hidden-parts-engine', 'hidden-parts-unseen'])
+      expect(ids('model does not see')).toEqual(['experimental-chat_hidden_parts', 'hidden-parts-engine', 'hidden-parts-unseen'])
+    })
+
+    it('needs a pane with rows', () => {
+      expect(rowsShown(null, 'thread')).toBeNull()
+      expect(rowsShown(ENTRIES.find((e) => e.key === 'sessions'), 'reply language')).toBeNull()
+      const rows = [
+        { rowLabel: 'Glass edges in session chats', anchor: 'a' },
+        { rowLabel: 'Session chats keep the line you read', anchor: 'b' },
+        { rowLabel: 'Glass toolbar', anchor: 'c' },
+        { rowLabel: 'Lines under it', anchor: 'c', rowId: 'c-sub' },
+      ]
+      const pane: FilterEntry = { key: 'p', kind: 'pane', label: 'Pane', rows }
+      expect([...rowsShown(pane, 'session chats')!].sort()).toEqual(['a', 'b'])
+      expect([...rowsShown(pane, 'glass chats')!]).toEqual(['a'])
+      expect([...rowsShown(pane, 'glass toolbar')!].sort()).toEqual(['c', 'c-sub'])
+    })
   })
 })

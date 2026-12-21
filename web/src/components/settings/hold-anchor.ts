@@ -16,7 +16,7 @@ import { announceSettingsAnchor } from './settings-anchor-event'
 const USER_TAKEOVER_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const
 
 /** Under the 44px compact header, matching `scroll-margin-top: 52px`. */
-const ANCHOR_MARGIN = 52
+export const ANCHOR_MARGIN = 52
 
 /**
  * Anchor hold: it ends once the content above the target has been still for
@@ -37,8 +37,9 @@ const HOLD_FIND_MS = 10_000
 /** Which element the pane should hold in view. */
 export interface AnchorRequest {
   id: string
-  /** `start`: under the compact header; `third`: a Find a setting row hit, a third down. */
-  mode: 'start' | 'third'
+  /** `start`: under the compact header; `third`: a Find a setting row hit, a third down; a number:
+   *  that many px from the pane's top (a row kept where it was while rows come back above it). */
+  mode: 'start' | 'third' | number
   /** `strong`: a deep link from another page, where the person has not seen the
    *  pane yet, so the row pulses longer than a Find a setting hit flashes. */
   flash: boolean | 'strong'
@@ -80,7 +81,7 @@ export function holdAnchor(scroller: HTMLElement, req: AnchorRequest): () => voi
     }
     return el
   }
-  const offset = () => (req.mode === 'start' ? ANCHOR_MARGIN : Math.round(scroller.clientHeight / 3))
+  const offset = () => (typeof req.mode === 'number' ? req.mode : req.mode === 'start' ? ANCHOR_MARGIN : Math.round(scroller.clientHeight / 3))
   const viewTop = (row: HTMLElement) => row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   const correct = () => {
     const row = current()

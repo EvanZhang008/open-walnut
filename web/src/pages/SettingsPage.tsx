@@ -55,7 +55,8 @@ import '@/plugins/dev-test-hooks'
 import { log } from '@/utils/log'
 import { usePhoneSettingsPane } from '@/components/settings/usePhoneSettingsPane'
 import '@/styles/phone-settings.css'
-import { holdAnchor } from '@/components/settings/hold-anchor'
+import { ANCHOR_MARGIN, holdAnchor } from '@/components/settings/hold-anchor'
+import { rowKeptOnClear, SettingsRowFilterProvider } from '@/components/settings/settings-row-filter'
 import { recordVisit, settingsVisitKey } from '@/api/page-visits'
 import { rememberLocation } from '@/utils/last-location'
 import { useSettingsGutter } from '@/components/settings/useSettingsGutter'
@@ -300,6 +301,37 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
       : { id: targetId, mode: 'start', flash: false })
   }, [scroller, paneReady, targetId, rowTarget, hash])
 
+  // Find a setting's words: the nav lists the panes they match, and the open pane draws only the rows
+  // they name (settings-row-filter.tsx). When they are cleared (the nav's clear, Escape, or the pane's
+  // Clear search) while the pane is narrowed, its top row stays where it is as the others come back.
+  const [query, setQueryState] = useState('')
+  const queryNow = useRef('')
+  const keepHold = useRef<(() => void) | null>(null)
+  useEffect(() => () => keepHold.current?.(), [])
+  const setQuery = useCallback((next: string): string | null => {
+    const clearing = queryNow.current.trim() !== '' && next.trim() === ''
+    const kept = clearing && scroller ? rowKeptOnClear(scroller, ANCHOR_MARGIN) : null
+    queryNow.current = next
+    setQueryState(next)
+    if (!kept || !scroller) return null
+    keepHold.current?.()
+    keepHold.current = holdAnchor(scroller, { id: kept.id, mode: kept.top, flash: false })
+    return kept.id
+  }, [scroller])
+  const paneEntry = useMemo(() => model.rows.find((r) => r.key === paneId)?.filter ?? null, [model.rows, paneId])
+  const rowFilter = useMemo(() => ({
+    query,
+    entry: paneEntry,
+    clear: () => {
+      // The pane's button goes with the note: the keys go to the row kept in place, else the pane title.
+      const keepId = setQuery('')
+      requestAnimationFrame(() => {
+        const to = (keepId && document.getElementById(keepId)) || document.getElementById(`${paneId}-title`)
+        to?.focus({ preventScroll: true })
+      })
+    },
+  }), [query, paneEntry, setQuery, paneId])
+
   // After a nav open: focus the pane title (Enter in Find a setting) and scroll to a row hit.
   useEffect(() => {
     const pending = pendingOpen.current
@@ -311,21 +343,18 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
     if (pending.anchor) return holdAnchor(scroller, { id: pending.anchor, mode: 'third', flash: true })
   }, [openSeq, paneId, scroller, paneReady])
 
-  let body: ReactNode = null
-  let labelled = false
-  if (!config && loading) {
-    body = slow ? <SettingsPaneSkeleton meta={meta} /> : null
-  } else if (!config) {
-    body = error ? <ConfigErrorPane message={error} onRetry={() => { void reload() }} /> : null
-  } else {
-    labelled = true
-    body = sectionsForPane(paneId).map((entry) => (
+  // Kept across keystrokes in Find a setting: only the sections reading its words draw again.
+  const labelled = !!config
+  const body = useMemo<ReactNode>(() => {
+    if (!config && loading) return slow ? <SettingsPaneSkeleton meta={meta} /> : null
+    if (!config) return error ? <ConfigErrorPane message={error} onRetry={() => { void reload() }} /> : null
+    return sectionsForPane(paneId).map((entry) => (
       <SectionErrorBoundary key={`${entry.owner}:${entry.id}`} sectionId={entry.id} title={entry.title}>
         <CrashProbe sectionId={entry.id} />
         {entry.render({ config, saveSection: paneSave, reload })}
       </SectionErrorBoundary>
     ))
-  }
+  }, [config, loading, slow, meta, error, reload, paneId, paneSave])
 
   return (
     <div className="settings-container" ref={containerRef}>
@@ -334,7 +363,7 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
         ref={layoutRef}
         data-phone-settings={phonePane.layer}
       >
-        <SettingsNav model={model} activePane={paneId} onOpenPane={onOpenPane} />
+        <SettingsNav model={model} activePane={paneId} onOpenPane={onOpenPane} query={query} setQuery={setQuery} />
         <div
           ref={setScroller}
           className="settings-pane settings-content"
@@ -350,7 +379,9 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
           <div className="settings-pane-inner" key={paneId}>
             <SettingsPaneBack paneId={paneId} metaFor={model.metaFor} />
             {/* A layer the pane opens (its rules file) sits on the pane's own layer (phone-layer-scope.ts). */}
-            <PhoneLayerScope id={phonePane.layer === 'pane' ? `settings-pane:${paneId}` : null}>{body}</PhoneLayerScope>
+            <PhoneLayerScope id={phonePane.layer === 'pane' ? `settings-pane:${paneId}` : null}>
+              <SettingsRowFilterProvider value={rowFilter}>{body}</SettingsRowFilterProvider>
+            </PhoneLayerScope>
             {/* On Remote Hosts, while it has a host to report, its Copy diagnostics copies the hosts. */}
             {labelled && <SettingsBuildLine section={paneId === 'remote-hosts' && config && hasStatusHosts(config) ? 'hosts' : 'all'} />}
             {anchorRoom > 0 && <div className="settings-pane-anchor-room" aria-hidden="true" style={{ height: anchorRoom }} />}

@@ -36,6 +36,8 @@ export interface FilterEntry {
 export interface SettingsRowRef {
   rowLabel: string
   anchor: string
+  /** The row's own id when a hit lands elsewhere (a row drawn only under another lands on that one). */
+  rowId?: string
 }
 
 export interface FilterHit {
@@ -267,6 +269,32 @@ export function filterEntries(entries: readonly FilterEntry[], query: string): F
     if (hit) hits.push(hit)
   })
   return hits.sort(compareHits)
+}
+
+/**
+ * The rows a query leaves drawn in a pane that indexes its rows (2026-12-21 QA: "thread" left the
+ * Threads row among 86 others), by the nav's own rules: only while the nav finds the pane for the
+ * words, and not by its own name ("exper" is on the way to Experimental, not a row). The rows drawn
+ * are those holding the most of the words; a row drawn under another (rowId) comes with it. The ids
+ * are each row's anchor and own id. null: every row is drawn.
+ */
+export function rowsShown(entry: FilterEntry | null | undefined, query: string): ReadonlySet<string> | null {
+  const rows = entry?.rows ?? []
+  const terms = tokenize(query)
+  if (!entry || rows.length === 0 || terms.length === 0 || !matchEntry(entry, terms, 0)) return null
+  const names = [entry.label, ...(entry.names ?? [])].map((n) => n.toLowerCase())
+  if (names.some((n) => terms.every((t) => n.includes(t)))) return null
+  const held = rows.map((row) => terms.filter((t) => row.rowLabel.toLowerCase().includes(t)).length)
+  const most = Math.max(...held)
+  if (most === 0) return null
+  const shown = new Set<string>()
+  rows.forEach((row, i) => {
+    if (held[i] < most) return
+    shown.add(row.anchor)
+    if (row.rowId) shown.add(row.rowId)
+  })
+  for (const row of rows) if (row.rowId && shown.has(row.anchor)) shown.add(row.rowId)
+  return shown
 }
 
 /**
