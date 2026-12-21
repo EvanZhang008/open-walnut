@@ -214,7 +214,13 @@ describe('every system-prompt site is accounted for', () => {
  */
 describe('review round cap and wrong-chat forwarding', () => {
   it('the charter caps review at 3 rounds that no brief can raise', () => {
-    expect(TEAM_CHARTER).toMatch(/Review stops after 3 rounds on one change, then fix what it found once and land; no brief or lead's rule raises that cap, only the user's own words\./)
+    expect(TEAM_CHARTER).toMatch(/3 rounds is a cap, never a target, then fix once and land; no brief or lead's rule raises it, only the user's own words\./)
+  })
+
+  it('the charter ends review at a round with no blocker and runs long tests once on the final version', () => {
+    // 2026-12-21: tasks treated the cap as the goal: 3 rounds, 4 reviewers a round, the whole test layer after each.
+    expect(TEAM_CHARTER).toMatch(/Review ends at the first round with no blocker; later rounds are one reviewer on the fix;/)
+    expect(TEAM_CHARTER).toMatch(/Long tests run once, on the final version\./)
   })
 
   it('the charter forwards a misplaced message instead of asking the user to resend it (tests/core/misplaced-message-rule.test.ts)', () => {
