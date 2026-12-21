@@ -112,14 +112,15 @@ describe('a browser fixture is ready only once its boot is done', () => {
 })
 
 /**
- * Each setTimeout( in startServer()'s body (its source line), by the marker nearest above it: a
- * `bootPolicy('<job>')` gate or a `// -- <section> --` header.
+ * Each setTimeout( or armKept( (a one-shot timer kept for a test's end, src/lib/kept-work.ts) in
+ * startServer()'s body (its source line), by the marker nearest above it: a `bootPolicy('<job>')`
+ * gate or a `// -- <section> --` header.
  */
 function delayedStartupTimers(server: string): Record<string, string[]> {
   const start = server.indexOf('export async function startServer(')
   const body = server.slice(start, server.indexOf('\n}\n', start))
   const out: Record<string, string[]> = {}
-  for (const m of body.matchAll(/\bsetTimeout\(/g)) {
+  for (const m of body.matchAll(/\b(?:setTimeout|armKept)\(/g)) {
     const before = body.slice(0, m.index)
     const marks = [
       ...[...before.matchAll(/bootPolicy\('([\w-]+)'\)/g)].map((x) => [x.index!, `bootPolicy:${x[1]}`] as const),

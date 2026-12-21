@@ -49,6 +49,7 @@ import { log } from '../../logging/index.js'
 import type { Task } from '../../core/types.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { marksOnly } from '../../lib/threads-change.js'
+import { armKept, keptWork } from '../../lib/kept-work.js'
 
 export const eventsV1Router = Router()
 
@@ -236,7 +237,11 @@ async function hasFeedConsumers(): Promise<boolean> {
 // definition the latest state, so "keep only the last" comes for free. The
 // bridge forward shares the same coalesced emit.
 const SESSION_UPSERT_COALESCE_MS = 250
-const pendingSessionUpserts = new Map<string, NodeJS.Timeout>()
+/** Each session's coalesced upsert, by what cancels it while it waits. Kept work (src/lib/kept-work.ts):
+ *  its projection reads the session and task stores, so a test's end cancels one still waiting and
+ *  waits out one running. */
+const pendingSessionUpserts = new Map<string, () => void>()
+const sessionUpsertWork = keptWork('feedSessionUpsert')
 
 /** A projected session row whose task a plugin keeps to its own view. */
 function hiddenSessionRow(row: unknown, hidden: ReadonlySet<string>): boolean {
@@ -246,26 +251,22 @@ function hiddenSessionRow(row: unknown, hidden: ReadonlySet<string>): boolean {
 
 function scheduleSessionUpsert(sessionId: string): void {
   if (pendingSessionUpserts.has(sessionId)) return
-  const timer = setTimeout(() => {
+  pendingSessionUpserts.set(sessionId, armKept(sessionUpsertWork, SESSION_UPSERT_COALESCE_MS, async () => {
     pendingSessionUpserts.delete(sessionId)
-    void (async () => {
-      // No local subscribers and no bridge relay → skip the read entirely.
-      if (!(await hasFeedConsumers())) return
-      const row = await projectSessionRow(sessionId)
-      if (!row) return
-      // A plugin's own task's session (Task.plugin_only) never reaches the phone's list; a test
-      // task's reaches a test run's own phone only.
-      const { pluginOnlyTaskIds } = await import('../../core/task-manager.js')
-      if (!hiddenSessionRow(row, await pluginOnlyTaskIds())) emitFeedEvent('session-upsert', row)
-      else if (!hiddenSessionRow(row, await pluginOnlyTaskIds({ testViewer: true }))) emitFeedEvent('session-upsert', row, 'test-viewers')
-    })().catch(() => {})
-  }, SESSION_UPSERT_COALESCE_MS)
-  timer.unref?.()
-  pendingSessionUpserts.set(sessionId, timer)
+    // No local subscribers and no bridge relay → skip the read entirely.
+    if (!(await hasFeedConsumers())) return
+    const row = await projectSessionRow(sessionId)
+    if (!row) return
+    // A plugin's own task's session (Task.plugin_only) never reaches the phone's list; a test
+    // task's reaches a test run's own phone only.
+    const { pluginOnlyTaskIds } = await import('../../core/task-manager.js')
+    if (!hiddenSessionRow(row, await pluginOnlyTaskIds())) emitFeedEvent('session-upsert', row)
+    else if (!hiddenSessionRow(row, await pluginOnlyTaskIds({ testViewer: true }))) emitFeedEvent('session-upsert', row, 'test-viewers')
+  }, () => pendingSessionUpserts.delete(sessionId)))
 }
 
 function clearPendingSessionUpserts(): void {
-  for (const timer of pendingSessionUpserts.values()) clearTimeout(timer)
+  for (const cancel of [...pendingSessionUpserts.values()]) cancel()
   pendingSessionUpserts.clear()
 }
 

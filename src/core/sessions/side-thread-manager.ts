@@ -29,8 +29,11 @@ import {
 } from './side-thread-fork.js';
 import { SessionControlError } from './session-controls.js';
 import type { SideQuestion } from '../side-questions.js';
+import { armKept, keptWork } from '../../lib/kept-work.js';
 
 const STANDBY_TTL_MS = 120_000;
+/** A standby's expiry reads its record and retires it: kept work (src/lib/kept-work.ts), so a test's end cancels one still waiting and waits out one running. */
+const standbyTtlWork = keptWork('sideThreadStandbyTtl');
 const MAX_LIVE_THREADS = 3;
 const IDLE_SWEEP_INTERVAL_MS = 5 * 60_000;
 const THREAD_IDLE_MS = 30 * 60_000;
@@ -55,7 +58,8 @@ export interface SideThread {
 
 class SideThreadManager {
   /** parentSid → TTL timer for its unconsumed standby. */
-  private standbyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Each standby's expiry, by what cancels it while it waits. */
+  private standbyTimers = new Map<string, () => void>();
   /** parentSid → the parent's consumedOffset when its standby was forked.
    *  In-memory only: a server restart loses it, but the boot sweep archives
    *  every standby anyway, so a record can never outlive its map entry. */
@@ -94,7 +98,7 @@ class SideThreadManager {
     this.started = false;
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.sweepTimer = null;
-    for (const timer of this.standbyTimers.values()) clearTimeout(timer);
+    for (const cancel of [...this.standbyTimers.values()]) cancel();
     this.standbyTimers.clear();
     this.standbyParentOffsets.clear();
     // NOTE: clears without draining — an op chained before stop() and one issued
@@ -157,25 +161,22 @@ class SideThreadManager {
   }
 
   private armStandbyTtl(parentSid: string, sessionId: string, ttlMs = STANDBY_TTL_MS): void {
-    const prev = this.standbyTimers.get(parentSid);
-    if (prev) clearTimeout(prev);
-    const timer = setTimeout(() => {
+    this.standbyTimers.get(parentSid)?.();
+    this.standbyTimers.set(parentSid, armKept(standbyTtlWork, ttlMs, () => {
       this.standbyTimers.delete(parentSid);
       // Through serialize + a lane re-read: `clearTimeout` cannot cancel a
       // callback that already FIRED, so a consume landing inside this callback's
       // async window would otherwise send the question into a session that is
       // being terminated + archived. The rename is the commit point — once the
       // lane is no longer `:standby`, this expiry has nothing to retire.
-      void this.serialize(parentSid, async () => {
+      return this.serialize(parentSid, async () => {
         const { getSessionByClaudeId } = await import('../session-tracker.js');
         const record = await getSessionByClaudeId(sessionId).catch(() => null);
         if (!record || parseSideLaneKey(record.lane)?.threadId !== STANDBY_THREAD_ID) return;
         this.standbyParentOffsets.delete(parentSid);
         await this.retireSession(sessionId, 'side_thread_standby_ttl');
       }).catch(() => {});
-    }, ttlMs);
-    timer.unref?.();
-    this.standbyTimers.set(parentSid, timer);
+    }, () => this.standbyTimers.delete(parentSid)));
   }
 
   /**
@@ -367,11 +368,7 @@ class SideThreadManager {
       });
       return null;
     }
-    const timer = this.standbyTimers.get(parentSid);
-    if (timer) {
-      clearTimeout(timer);
-      this.standbyTimers.delete(parentSid);
-    }
+    this.standbyTimers.get(parentSid)?.();
     this.standbyParentOffsets.delete(parentSid);
     const lane = sideThreadLaneKey(parentSid, threadId);
     const { updateSessionRecord } = await import('../session-tracker.js');

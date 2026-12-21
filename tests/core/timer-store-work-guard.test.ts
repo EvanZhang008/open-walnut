@@ -10,8 +10,12 @@
  *
  * The class: in src, a setTimeout, setInterval, setImmediate or queueMicrotask whose callback calls
  * an exported async function of src/core/task-manager.ts or src/core/session-tracker.ts, with no
- * keep in it (tests/helpers/kept-work-scan.ts timerStoreWork). The ones found when this guard came
- * are listed in LEFT_BARE with what they do; a new one fails here, and a listed one that is gone
+ * keep in it (tests/helpers/kept-work-scan.ts timerStoreWork). The seven found when this guard came
+ * (2026-12-20) are kept work now: the held batch delete, a host's task-complete stop retry, a
+ * standby side thread's expiry, the phone feed's coalesced session upsert, and the two deferred
+ * markDone checks in server.ts. The permission re-emit interval in claude-code-session.ts already
+ * read through trackerLater (keepStoreWork), which the scan now counts as a keep. NO_KEEP_NEEDED
+ * may list only a true negative, with the reason read from its code; a listed one that is gone
  * must leave the list.
  */
 import { describe, expect, it } from 'vitest'
@@ -22,14 +26,8 @@ import { timerStoreWork } from '../helpers/kept-work-scan.js'
 const ROOT = path.resolve(__dirname, '../..')
 const STORE_MODULES = ['src/core/task-manager.ts', 'src/core/session-tracker.ts']
 
-/** `file: the store call` -> how many such timers it has, and what they do (found 2026-12-20, not yet kept). */
-const LEFT_BARE: Record<string, { count: number; why: string }> = {
-  'src/core/sessions/host-judged-complete.ts: getSessionByClaudeId': { count: 1, why: 'a task-complete stop\'s retry reads the record after the turn-end poll' },
-  'src/core/sessions/side-thread-manager.ts: getSessionByClaudeId': { count: 1, why: 'a standby side thread\'s expiry reads its record before it retires it' },
-  'src/providers/claude-code-session.ts: getSessionByClaudeId': { count: 1, why: 'the permission re-emit interval reads the record to settle an archived session\'s asks' },
-  'src/web/routes/events-v1.ts: pluginOnlyTaskIds': { count: 1, why: 'a session row upsert for the phone\'s feed, debounced' },
-  'src/web/server.ts: getSessionByClaudeId': { count: 2, why: 'the deferred markDone re-reads the record after its window' },
-}
+/** `file: the store call` -> how many such timers it has, and why its store work needs no keep (true negatives only). */
+const NO_KEEP_NEEDED: Record<string, { count: number; why: string }> = {}
 
 function storeCalls(): Set<string> {
   const names = new Set<string>()
@@ -64,12 +62,12 @@ describe('store work a timer starts is kept work', () => {
   })
 
   it('no timer in src starts store work nobody holds, past the ones listed', () => {
-    const over = [...found].filter(([k, n]) => n > (LEFT_BARE[k]?.count ?? 0)).map(([k, n]) => `${k} x${n}`)
+    const over = [...found].filter(([k, n]) => n > (NO_KEEP_NEEDED[k]?.count ?? 0)).map(([k, n]) => `${k} x${n}`)
     expect(over, 'arm it with armKept (src/lib/kept-work.ts), so a test\'s end cancels or waits it out').toEqual([])
   })
 
   it('every listed one is still there (one made kept leaves the list)', () => {
-    const gone = Object.entries(LEFT_BARE).filter(([k, v]) => (found.get(k) ?? 0) < v.count).map(([k]) => k)
+    const gone = Object.entries(NO_KEEP_NEEDED).filter(([k, v]) => (found.get(k) ?? 0) < v.count).map(([k]) => k)
     expect(gone).toEqual([])
   })
 
@@ -85,6 +83,7 @@ describe('store work a timer starts is kept work', () => {
     const kept = [
       'const t = setTimeout(() => { void keepStoreWork(deleteTasksByIds(due)) }, 5)',
       'armKept(work, delay, async () => { await deleteTasksByIds(due) })',
+      'setInterval(() => { trackerLater(({ getSessionByClaudeId }) => getSessionByClaudeId(sid)) }, 60_000)',
       '// setTimeout(() => deleteTasksByIds(due), 5)',
     ].join('\n')
     expect(timerStoreWork(kept, calls)).toEqual([])

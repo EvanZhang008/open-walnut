@@ -36,6 +36,7 @@ import { log } from '../../logging/index.js'
 import type { SessionRecord, Task } from '../types.js'
 import { judgedByHost, rowOwnedHere, thisHostKey } from './session-row-owner.js'
 import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
+import { armKept, keptWork } from '../../lib/kept-work.js'
 
 export interface HostCompletionAsk {
   /** Leader time of the decision (the turn-end wait's deadline counts from it). */
@@ -250,8 +251,11 @@ const summaryWaiters = new Map<string, (heard: boolean) => void>()
 /** When this host took the `turn_end` ask (its clock): a word before it is of an earlier completion. */
 const takenAt = new Map<string, number>()
 const stopTries = new Map<string, number>()
-/** Sessions whose failed stop is to be tried again after a poll. */
-const retryArmed = new Map<string, ReturnType<typeof setTimeout>>()
+/** Sessions whose failed stop is to be tried again after a poll, each with what cancels it. Kept work
+ *  (src/lib/kept-work.ts): its retry reads the session store, so a test's end cancels it while it
+ *  waits and waits it out while it runs. */
+const retryArmed = new Map<string, () => void>()
+const stopRetryWork = keptWork('hostCompleteStopRetry')
 
 /** Is this one of this host's own rows (the host runs and judges it here)? */
 export async function ownRowHere(rec: Pick<SessionRecord, 'judge' | 'host'> | null | undefined): Promise<boolean> {
@@ -403,17 +407,14 @@ export async function stopOwnCompleted(sid: string): Promise<void> {
     })
     if (last) { stopTries.delete(sid); return }
     const { TURN_END_POLL_MS } = await import('./turn-end-wait.js')
-    const t = setTimeout(() => {
+    retryArmed.get(sid)?.()
+    retryArmed.set(sid, armKept(stopRetryWork, TURN_END_POLL_MS, async () => {
       retryArmed.delete(sid)
-      void (async () => {
-        const rec = await getSessionByClaudeId(sid)
-        if (rec?.taskCompleteStop?.state !== 'turn_end') return
-        const { stopWhenTurnEnds } = await import('./self-complete-stop.js')
-        stopWhenTurnEnds(sid, Date.parse(rec.taskCompleteStop.at) || Date.now())
-      })().catch(() => {})
-    }, TURN_END_POLL_MS)
-    t.unref?.()
-    retryArmed.set(sid, t)
+      const rec = await getSessionByClaudeId(sid)
+      if (rec?.taskCompleteStop?.state !== 'turn_end') return
+      const { stopWhenTurnEnds } = await import('./self-complete-stop.js')
+      stopWhenTurnEnds(sid, Date.parse(rec.taskCompleteStop.at) || Date.now())
+    }, () => retryArmed.delete(sid)))
   }
 }
 
@@ -450,6 +451,6 @@ export function _resetHostJudgedCompleteForTesting(): void {
   summaryWaiters.clear()
   takenAt.clear()
   stopTries.clear()
-  for (const t of retryArmed.values()) clearTimeout(t)
+  for (const cancel of [...retryArmed.values()]) cancel()
   retryArmed.clear()
 }

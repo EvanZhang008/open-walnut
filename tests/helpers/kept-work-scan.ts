@@ -333,8 +333,9 @@ export function removesInTeardown(source: string): boolean {
 
 /** What starts its callback later, on a timer or the next turn. */
 const TIMER_CALL = /(?<![\w$.])(?:setTimeout|setInterval|setImmediate|queueMicrotask)\(/g
-/** A keep inside the callback: its work is held (src/lib/kept-work.ts). */
-const KEPT_IN = /(?<![\w$.])(?:keepStoreWork|keepRunning|armKept|armWait)\(/
+/** A keep inside the callback: its work is held (src/lib/kept-work.ts; trackerLater in
+ *  claude-code-session.ts is keepStoreWork over the tracker's load, as KEEPS above says). */
+const KEPT_IN = /(?<![\w$.])(?:keepStoreWork|keepRunning|armKept|armWait|trackerLater)\(/
 
 /**
  * Store work a timer starts and nobody holds, in one source file: a setTimeout, setInterval,

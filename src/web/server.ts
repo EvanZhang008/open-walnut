@@ -97,6 +97,7 @@ import { CronService } from '../core/cron/index.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, KEPT_LOG_DIR, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
 import { keptExitTrace } from '../lib/kept-log-dir.js'
+import { armKept, keptWork } from '../lib/kept-work.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
 import { isCompanion, isFollower, isHostReplica, leaderPresence, onLeaderPresence, placement, role, serviceRuntime } from '../core/server-role.js'
@@ -991,7 +992,10 @@ let localProviderTimer: ReturnType<typeof setInterval> | null = null
 // Hoisted to module scope so stopServer() can cancel them before teardown,
 // otherwise a late-firing timer could mutate sessionStreamBuffer after the
 // server has already stopped serving.
-const deferredMarkDoneTimers: Set<ReturnType<typeof setTimeout>> = new Set()
+// Each by what cancels it while it waits. Kept work (src/lib/kept-work.ts): its check reads the
+// session record, so a test's end also cancels one still waiting and waits out one running.
+const deferredMarkDoneTimers: Set<() => void> = new Set()
+const deferredMarkDoneWork = keptWork('deferredMarkDone')
 
 // ── Fatal-signal ownership ──
 //
@@ -6975,32 +6979,30 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             // Re-read the DB after the window, not the in-memory map: the map
             // only tracks WHEN markStreaming fired, not WHETHER the session
             // truly recovered. The session record is authoritative.
-            const timer = setTimeout(() => {
-              deferredMarkDoneTimers.delete(timer)
-              void (async () => {
-                try {
-                  const { getSessionByClaudeId } = await import('../core/session-tracker.js')
-                  const rec = await getSessionByClaudeId(sid)
-                  if (rec?.process_status === 'stopped' || rec?.process_status === 'error') {
-                    sessionStreamBuffer.markDone(sid)
-                    sessionStreamBuffer.clear(sid)
-                    lastMarkStreamingAt.delete(sid)
-                    log.ws.info('markDone applied after deferral (session is truly terminal)', {
-                      sessionId: sid, process_status: rec.process_status,
-                    })
-                  } else {
-                    log.ws.info('markDone skipped after deferral (session recovered)', {
-                      sessionId: sid, process_status: rec?.process_status,
-                    })
-                  }
-                } catch (err) {
-                  log.ws.warn('deferred markDone check failed', {
-                    sessionId: sid, error: err instanceof Error ? err.message : String(err),
+            const cancel: () => void = armKept(deferredMarkDoneWork, MARK_DONE_DEDUP_MS, async () => {
+              deferredMarkDoneTimers.delete(cancel)
+              try {
+                const { getSessionByClaudeId } = await import('../core/session-tracker.js')
+                const rec = await getSessionByClaudeId(sid)
+                if (rec?.process_status === 'stopped' || rec?.process_status === 'error') {
+                  sessionStreamBuffer.markDone(sid)
+                  sessionStreamBuffer.clear(sid)
+                  lastMarkStreamingAt.delete(sid)
+                  log.ws.info('markDone applied after deferral (session is truly terminal)', {
+                    sessionId: sid, process_status: rec.process_status,
+                  })
+                } else {
+                  log.ws.info('markDone skipped after deferral (session recovered)', {
+                    sessionId: sid, process_status: rec?.process_status,
                   })
                 }
-              })()
-            }, MARK_DONE_DEDUP_MS)
-            deferredMarkDoneTimers.add(timer)
+              } catch (err) {
+                log.ws.warn('deferred markDone check failed', {
+                  sessionId: sid, error: err instanceof Error ? err.message : String(err),
+                })
+              }
+            }, () => { deferredMarkDoneTimers.delete(cancel) })
+            deferredMarkDoneTimers.add(cancel)
           } else {
             sessionStreamBuffer.markDone(sid)
             sessionStreamBuffer.clear(sid)
@@ -7019,39 +7021,37 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             // A genuine instantaneous turn can also reach idle inside this
             // window. Re-check durable state after the window so suppression
             // delays markDone instead of permanently dropping it.
-            const timer = setTimeout(() => {
-              deferredMarkDoneTimers.delete(timer)
-              void (async () => {
-                try {
-                  const { getSessionByClaudeId } = await import('../core/session-tracker.js')
-                  const rec = await getSessionByClaudeId(sid)
-                  const isStillDone = rec?.process_status === 'idle'
-                    || rec?.process_status === 'stopped'
-                    || rec?.process_status === 'error'
-                  if (isStillDone && sessionStreamBuffer.getSnapshot(sid).isStreaming) {
-                    sessionStreamBuffer.markDone(sid)
-                    if (rec.process_status === 'stopped' || rec.process_status === 'error') {
-                      sessionStreamBuffer.clear(sid)
-                      lastMarkStreamingAt.delete(sid)
-                    }
-                    log.ws.info('markDone applied after idle deferral (session is still done)', {
-                      sessionId: sid, process_status: rec.process_status,
-                    })
-                  } else {
-                    log.ws.info('markDone skipped after idle deferral (session recovered or buffer done)', {
-                      sessionId: sid,
-                      process_status: rec?.process_status,
-                      isStreaming: sessionStreamBuffer.getSnapshot(sid).isStreaming,
-                    })
+            const cancel: () => void = armKept(deferredMarkDoneWork, MARK_DONE_DEDUP_MS + 100, async () => {
+              deferredMarkDoneTimers.delete(cancel)
+              try {
+                const { getSessionByClaudeId } = await import('../core/session-tracker.js')
+                const rec = await getSessionByClaudeId(sid)
+                const isStillDone = rec?.process_status === 'idle'
+                  || rec?.process_status === 'stopped'
+                  || rec?.process_status === 'error'
+                if (isStillDone && sessionStreamBuffer.getSnapshot(sid).isStreaming) {
+                  sessionStreamBuffer.markDone(sid)
+                  if (rec.process_status === 'stopped' || rec.process_status === 'error') {
+                    sessionStreamBuffer.clear(sid)
+                    lastMarkStreamingAt.delete(sid)
                   }
-                } catch (err) {
-                  log.ws.warn('deferred idle markDone check failed', {
-                    sessionId: sid, error: err instanceof Error ? err.message : String(err),
+                  log.ws.info('markDone applied after idle deferral (session is still done)', {
+                    sessionId: sid, process_status: rec.process_status,
+                  })
+                } else {
+                  log.ws.info('markDone skipped after idle deferral (session recovered or buffer done)', {
+                    sessionId: sid,
+                    process_status: rec?.process_status,
+                    isStreaming: sessionStreamBuffer.getSnapshot(sid).isStreaming,
                   })
                 }
-              })()
-            }, MARK_DONE_DEDUP_MS + 100)
-            deferredMarkDoneTimers.add(timer)
+              } catch (err) {
+                log.ws.warn('deferred idle markDone check failed', {
+                  sessionId: sid, error: err instanceof Error ? err.message : String(err),
+                })
+              }
+            }, () => { deferredMarkDoneTimers.delete(cancel) })
+            deferredMarkDoneTimers.add(cancel)
           } else {
             sessionStreamBuffer.markDone(sid)
           }
@@ -9128,9 +9128,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   } catch { /* best-effort */ }
   // Cancel pending deferred-markDone callbacks so they don't mutate
   // sessionStreamBuffer after shutdown.
-  for (const timer of deferredMarkDoneTimers) {
-    clearTimeout(timer)
-  }
+  for (const cancelMarkDone of [...deferredMarkDoneTimers]) cancelMarkDone()
   deferredMarkDoneTimers.clear()
   // Await each stop() so any in-flight plugin tick completes before we tear down
   // the registry and other dependencies. Otherwise a mid-tick ctx.updateTask /
