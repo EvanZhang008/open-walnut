@@ -72,17 +72,31 @@ describe('a tag is taken whole', () => {
   })
 
   it('a type written right after a name is no tag; an element of HTML there is', () => {
-    for (const text of ['Option<String>', 'List<int>', 'Promise<void>', 'parse<T>(x)', 'Foo<Div>', 'x<y z>']) {
+    // A type or a comparison: a name in mixed case, of one letter, or that is no element.
+    for (const text of ['Option<String>', 'List<int>', 'Promise<void>', 'parse<T>(x)', 'Foo<Div>', 'x<y z>', 'Box<a>', 'a<b and c>d', 'i<p>', 'Array<object>', 'Foo<T = string>', 'Vec<u8>']) {
       expect(tagAt(text, text.indexOf('<')), text).toBeNull()
     }
-    for (const text of ['x<sup>2', 'line<br>', 'Total<div>5', 'word<span class="a">', 'word<walnut-card open="th-1"/>', 'bold</b>', 'End</String>']) {
+    for (const text of ['x<sup>2', 'line<br>', 'Total<div>5', 'word<span class="a">', 'word<walnut-card open="th-1"/>', 'word<walnut-mark>', 'word<x-chart data="1"/>', 'x<var>n', 'Text<STYLE>', 'bold</b>', 'End</String>']) {
       expect(tagAt(text, text.indexOf('<')), text).toMatchObject({ end: text.indexOf('>') + 1 })
     }
-    // With a space before it, it is a tag as before.
-    expect(tagAt('a <String> b', 2)).toMatchObject({ name: 'string' })
-    // A name that may still grow is not known yet: "<s" of "<sup>" or of "<string>".
+    // A name that may still grow is not known yet: "<s" of "<sup>" or of "<string>", "<S" of "<STYLE>" or of "<String>".
     expect(tagAt('x<s', 1)).toBe('partial')
-    expect(tagAt('x<S', 1)).toBeNull()
+    expect(tagAt('x<S', 1)).toBe('partial')
+    expect(tagAt('x<String ', 1)).toBeNull()
+  })
+
+  it('a name that is no element of HTML is a word between angle brackets, unless it is written like markup', () => {
+    for (const text of ['<branch> is new', '<your-token>', '<Enter> key', '<T> values', '<String> b', '<y and z> w', '<thinking>I think', '<T = string> is', '<y and z == 3> w', '<object>']) {
+      expect(tagAt(text, 0), text).toBeNull()
+    }
+    // An attribute, a tag that closes itself, one of Walnut's own, a closing tag.
+    for (const text of ['<x-chart data="1,2">', '<path d="M0 0"/>', '<Chart data={rows} />', '<my-el/>', '<walnut-choice>', '<walnut-card open="th-1"/>', '</thinking>', '<object data="a.pdf">']) {
+      expect(tagAt(text, 0), text).toMatchObject({ end: text.length })
+    }
+    // Told only where it ends: until then more may come.
+    expect(tagAt('<branch', 0)).toBe('partial')
+    expect(tagAt('<branch ', 0)).toBe('partial')
+    expect(tagAt('<x-chart data=', 0)).toBe('partial')
   })
 
   it('a text that grows never changes its mind: each shared case, cut anywhere, is partial or what the whole says', () => {

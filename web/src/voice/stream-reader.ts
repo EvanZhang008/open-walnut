@@ -75,6 +75,13 @@ interface Message {
   /** The sentence being built (fenced text left out). */
   seg: string;
   lineStart: number;
+  /**
+   * Only white space stands before `pos` on its line, counted the way the server counts it
+   * (withoutMarkup): a tag that is only taken out leaves it as it was, and what follows an
+   * element skipped whole begins a line. So two widgets side by side are both skipped, and a
+   * style block after an empty `<span></span>` is still one.
+   */
+  bol: boolean;
   fence: string | null;
   /** Index just after the `---` line that ended its spoken part, or -1. */
   ruleEnd: number;
@@ -123,7 +130,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, bol: true, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -231,6 +238,7 @@ export class StreamReader {
         if (end < 0) { if (final) i = t.length; break; }
         i = end;
         m.skip = null;
+        m.bol = true;
         if (t[i - 1] === '\n') m.lineStart = i;
         continue;
       }
@@ -244,11 +252,12 @@ export class StreamReader {
         i = close + m.fence.length;
         m.fence = null;
         m.lineStart = i;
+        m.bol = true;
         continue;
       }
       const c = t[i]!;
       if (c === '<') {
-        const lineStart = t.slice(m.lineStart, i).trim() === '';
+        const lineStart = m.bol;
         const tag = tagAt(t, i, lineStart);
         // A tag still being written: wait for its end, so nothing inside it is taken for a sentence.
         if (tag === 'partial' && !final) break;
@@ -268,12 +277,13 @@ export class StreamReader {
         if (c === '`') {
           // An inline code span is words, never markup: `<div>` in backticks names a tag.
           const close = codeSpanEnd(t, i);
-          if (close > 0) { seg += t.slice(i, close); i = close; continue; }
+          if (close > 0) { seg += t.slice(i, close); i = close; m.bol = false; continue; }
           // Still open on a line that has not ended: where it closes decides what a `<` after it is.
           if (!final && t.indexOf('\n', i) < 0) break;
         }
       }
       if (c === '\n') {
+        m.bol = true;
         if (t.slice(m.lineStart, i).trim() === '---') {
           seg = '';
           // With nothing sayable above it, the words are below: read on.
@@ -287,6 +297,7 @@ export class StreamReader {
         m.lineStart = i;
         continue;
       }
+      if (c !== ' ' && c !== '\t') m.bol = false;
       if (CJK_ENDS.has(c)) { seg += c; i++; push(); continue; }
       if (ASCII_ENDS.has(c)) {
         let j = i + 1;

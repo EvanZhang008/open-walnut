@@ -86,6 +86,8 @@ export function prepareSpokenPiece(raw: string): SpokenText | null {
 
 /** Fenced code, closed or running to the end: what `plain` leaves out. */
 const FENCED = /```[\s\S]*?(```|$)|~~~[\s\S]*?(~~~|$)/g;
+/** One name between angle brackets, not glued to a name before it; the second group is a letter or digit right after it. */
+const PLACEHOLDER = /(?<!\w)<([A-Za-z][\w-]*)>(?=([\p{L}\p{N}])?)/gu;
 
 /**
  * The text before the first line that holds only `---`, when there is any; front matter at the
@@ -118,11 +120,14 @@ export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
 export function plain(text: string, widgets = true): string {
   let s = text;
   // Blocks that have no spoken form at all.
-  s = s.replace(/```[\s\S]*?(```|$)/g, '\n');
-  s = s.replace(/~~~[\s\S]*?(~~~|$)/g, '\n');
+  s = s.replace(FENCED, '\n');
   // Tags, drawings, styles and widgets: the one rule the web's stream reader uses too.
   s = withoutMarkup(s, widgets);
   s = s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  // A word someone wrote between angle brackets is said as the word: "git push origin
+  // <branch>" is heard as "git push origin branch", a tag named in backticks as its name.
+  // What is glued to a name before it stays as written (a type: "Option<String>").
+  s = s.replace(PLACEHOLDER, (_all, name: string, next?: string) => (next ? `${name} ` : name));
   // Links keep their words; images and bare URLs go.
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
   s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');

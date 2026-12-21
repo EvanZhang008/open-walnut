@@ -17,8 +17,11 @@
  *     out: its words stay, since an answer is sometimes written inside one;
  *   - what only looks like a tag takes no words with it: a `<` in prose never reaches a `>`
  *     on a later line (only a widget's tag that begins its line, or whose next line is an
- *     indented attribute, runs over lines, and none over a blank line), and a type written
- *     after a name (`Option<String>`, `List<int>`) is words;
+ *     indented attribute, runs over lines, and none over a blank line); a name that is no
+ *     element of HTML is a word between angle brackets (`<branch>`, `<your-token>`, `<Enter>`,
+ *     `<y and z>`) unless it is written like markup, with an attribute or closing itself; and
+ *     a type or a comparison written right after a name (`Option<String>`, `List<int>`,
+ *     `Box<a>`, `a<b`) is words;
  *   - front matter at the very top (`---`, lines YAML is written in, the first a `key: value`
  *     with a lower case key, `---`) is not the answer; a sentence between two dividers is.
  *
@@ -43,18 +46,23 @@ export interface Tag {
 }
 
 /**
- * The other elements of HTML. Right after a word, with no space before the `<`, only one of
- * these (or a raw or block element, or a custom element with a hyphen in its name) opens a
- * tag, and never with a capital first letter: "H<sub>2</sub>O" is markup, "List<int>" and
- * "Option<String>" are types.
+ * The other elements of HTML. A name that is none of them (nor a raw or block element, nor one
+ * of Walnut's own, `walnut-...`) is a word someone wrote between angle brackets: `<branch>`,
+ * `<your-token>`, `<Enter>`, `<T>`. `object` is left out: it is written with attributes, which
+ * make any name markup, and `Array<object>` is a type.
  */
 const TEXT_ELEMENTS: ReadonlySet<string> = new Set([
-  'a', 'abbr', 'audio', 'b', 'bdi', 'bdo', 'blockquote', 'br', 'button', 'caption', 'center', 'cite', 'code', 'col',
-  'colgroup', 'dd', 'del', 'dfn', 'dl', 'dt', 'em', 'figcaption', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
-  'i', 'img', 'input', 'ins', 'kbd', 'label', 'li', 'mark', 'ol', 'p', 'picture', 'q', 's', 'samp', 'small', 'source',
-  'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul',
-  'video', 'wbr',
+  'a', 'abbr', 'address', 'area', 'audio', 'b', 'base', 'bdi', 'bdo', 'big', 'blockquote', 'body', 'br', 'button',
+  'caption', 'center', 'cite', 'code', 'col', 'colgroup', 'data', 'datalist', 'dd', 'del', 'dfn', 'dialog', 'dl', 'dt',
+  'em', 'embed', 'fieldset', 'figcaption', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hgroup', 'hr', 'html',
+  'i', 'img', 'input', 'ins', 'kbd', 'label', 'legend', 'li', 'link', 'map', 'mark', 'math', 'menu', 'meta', 'meter',
+  'noscript', 'ol', 'optgroup', 'option', 'output', 'p', 'param', 'picture', 'progress', 'q', 'rp', 'rt', 'ruby', 's',
+  'samp', 'search', 'select', 'slot', 'small', 'source', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'tbody',
+  'td', 'template', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'tt', 'u', 'ul', 'var', 'video',
+  'wbr',
 ]);
+/** Walnut's own elements (`<walnut-card>`, `<walnut-choice>`): markup wherever they stand. */
+const OWN_ELEMENT = 'walnut-';
 
 const TAG_HEAD = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|$)/;
 /** A tag longer than this is not one (an unbalanced quote, a stray `<word`). */
@@ -103,13 +111,23 @@ export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)):
   if (!head) return text.length - i < 2 || text.slice(i) === '</' ? 'partial' : null;
   const name = head[2]!.toLowerCase();
   const widget = RAW_ELEMENTS.has(name) || BLOCK_ELEMENTS.has(name);
-  // A type written right after a name is words: "Option<String>", "List<int>".
-  if (!head[1] && i > 0 && /\w/.test(text[i - 1]!)) {
-    if (/[A-Z]/.test(head[2]![0]!)) return null;
+  // A name that is no element is markup only when it is written like markup: with an attribute
+  // (`<x-chart data="1">`, `<path d="M0 0"/>`) or closing itself. `<branch>` and `<y and z>` are words.
+  let mustShow = false;
+  if (!head[1]) {
     // Its name may still be growing ("<s" of "<sup>" or of "<string>").
     if (i + head[0].length >= text.length) return 'partial';
-    if (!widget && !name.includes('-') && !TEXT_ELEMENTS.has(name)) return null;
+    const element = widget || TEXT_ELEMENTS.has(name) || name.startsWith(OWN_ELEMENT);
+    if (i > 0 && /\w/.test(text[i - 1]!)) {
+      // Right after a word, with no space before the `<`, a type or a comparison is more likely
+      // than markup: "Option<String>", "List<int>", "Foo<Div>", "Box<a>", "a<b and c>d". An
+      // element there has a name of two letters or more, written in one case: "H<sub>2</sub>O".
+      if (element) { if (name.length < 2 || (head[2] !== name && head[2] !== head[2]!.toUpperCase())) return null; }
+      else if (!name.includes('-')) return null;
+      else mustShow = true;
+    } else mustShow = !element;
   }
+  let attribute = false;
   // Only an element written as markup (a widget, a drawing) runs over lines, and only when it
   // begins its line or its next line is an indented attribute: "if a <b and c" on one line
   // and "d > e" on the next is prose, and so is "wrap it in a <div" with a list below it.
@@ -134,8 +152,14 @@ export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)):
     }
     if (quote) { if (ch === quote) quote = ''; continue; }
     if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '>') return { name, closing: head[1] === '/', selfClosing: text[j - 1] === '/', end: j + 1 };
+    else if (ch === '>') {
+      const selfClosing = text[j - 1] === '/';
+      if (mustShow && !attribute && !selfClosing) return null;
+      return { name, closing: head[1] === '/', selfClosing, end: j + 1 };
+    }
     else if (ch === '<') return null;
+    // An attribute is written `name=value` with no space around the `=`: "T = string" and "z == 3" are none.
+    else if (ch === '=') { if (/[\w-]/.test(text[j - 1]!) && /["'\w{]/.test(text[j + 1] ?? '')) attribute = true; }
     // A sentence ends before any `>`: "if x <y then stop. Otherwise" is prose, and a reader of a
     // stream must not hold its words back waiting for the tag to end.
     else if (ch === '\u3002' || (ch === '.' && /\s/.test(text[j + 1] ?? ''))) return null;

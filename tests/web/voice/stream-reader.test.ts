@@ -70,6 +70,15 @@ describe('stream reader', () => {
     expect(feedChars(front, 'm', '---\ntitle: Plan\ntags:\n- a\n---\nHere is the plan. Step')).toEqual(['Here is the plan.'])
   })
 
+  it('counts the start of a line as the server does: two widgets side by side, a style block after an empty pair of tags', () => {
+    expect(feedChars(new StreamReader(), 'm', '<div>a</div><div>b</div>\nThe build passed.\n')).toEqual(['The build passed.'])
+    expect(feedChars(new StreamReader(), 'm', '<span></span><style>.a{color:red}</style>Done now.\n')).toEqual(['Done now.'])
+    // A widget's tag after words on its line is still only taken out: a sentence about a tag.
+    expect(feedChars(new StreamReader(), 'm', 'Use a <pre> block for logs.\n')).toEqual(['Use a block for logs.'])
+    // A word between angle brackets is handed on with the sentence it is in.
+    expect(feedChars(new StreamReader(), 'm', 'Run git push origin <branch> now.\n')).toEqual(['Run git push origin <branch> now.'])
+  })
+
   it('stops at a line holding only ---, records the cut, reads nothing after it', () => {
     const r = new StreamReader()
     const out = feedChars(r, 'm', 'All done. Two fixes.\n\n---\n\n## Detail\nMore text here. And more.')

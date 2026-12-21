@@ -119,12 +119,12 @@
     {
       "name": "a tag named in backticks in the middle of a sentence",
       "raw": "Wrap it in a `<div>` and it lines up.\nThe build passed.",
-      "spoken": "Wrap it in a <div> and it lines up. The build passed."
+      "spoken": "Wrap it in a div and it lines up. The build passed."
     },
     {
       "name": "a script tag named in backticks",
       "raw": "The bug is in the `<script>` tag; I moved it.\n\nThe build passed.",
-      "spoken": "The bug is in the <script> tag; I moved it. The build passed."
+      "spoken": "The bug is in the script tag; I moved it. The build passed."
     },
     {
       "name": "a block tag named in the middle of a line",
@@ -360,6 +360,126 @@
       "name": "half a tag in prose, an indented sentence with an arrow below it",
       "raw": "Wrap it in a <div\n  and keep going -> done.",
       "spoken": "Wrap it in a <div. and keep going -> done."
+    },
+    {
+      "name": "a placeholder in a shell command",
+      "raw": "Run git push origin <branch> to publish it.",
+      "spoken": "Run git push origin branch to publish it."
+    },
+    {
+      "name": "a placeholder with a hyphen",
+      "raw": "Replace <your-token> with the key you got.",
+      "spoken": "Replace your-token with the key you got."
+    },
+    {
+      "name": "the name of a key between angle brackets",
+      "raw": "Press <Enter> to continue.",
+      "spoken": "Press Enter to continue."
+    },
+    {
+      "name": "a type parameter with a space before it",
+      "raw": "A list of <T> values.",
+      "spoken": "A list of T values."
+    },
+    {
+      "name": "a type parameter between Chinese words",
+      "raw": "\u7c7b\u578b\u662f<T>\u7684\u5217\u8868\u3002",
+      "spoken": "\u7c7b\u578b\u662fT \u7684\u5217\u8868\u3002"
+    },
+    {
+      "name": "a placeholder inside backticks, and one that ends the sentence",
+      "raw": "Run `git checkout <branch>` first. Then run cd <dir>.",
+      "spoken": "Run git checkout branch first. Then run cd dir."
+    },
+    {
+      "name": "a less-than sign, an apostrophe and an arrow on one line",
+      "raw": "Keep x <y so it's fast. Don't use -> here.",
+      "spoken": "Keep x <y so it's fast. Don't use -> here."
+    },
+    {
+      "name": "two comparisons with no spaces",
+      "raw": "If a<b and c>d then stop.",
+      "spoken": "If a<b and c>d then stop."
+    },
+    {
+      "name": "two comparisons with no spaces between Chinese words",
+      "raw": "\u5982\u679c a<b \u5e76\u4e14 c>d\uff0c\u5c31\u505c\u4e0b\u3002",
+      "spoken": "\u5982\u679c a<b \u5e76\u4e14 c>d\uff0c\u5c31\u505c\u4e0b\u3002"
+    },
+    {
+      "name": "two comparisons, a space before the first",
+      "raw": "Keep x <y and z> w as is.",
+      "spoken": "Keep x <y and z> w as is."
+    },
+    {
+      "name": "a type argument of one lower case letter",
+      "raw": "It returns Box<a> here.",
+      "spoken": "It returns Box<a> here."
+    },
+    {
+      "name": "a type argument with a digit",
+      "raw": "It takes a Vec<u8> buffer.",
+      "spoken": "It takes a Vec<u8> buffer."
+    },
+    {
+      "name": "a type argument named like an element, in mixed case or as object",
+      "raw": "It takes Props<Button> and returns Array<object> now.",
+      "spoken": "It takes Props<Button> and returns Array<object> now."
+    },
+    {
+      "name": "a type parameter with a default",
+      "raw": "Declare it as Foo<T = string> there. The type <T = string> is the default.",
+      "spoken": "Declare it as Foo<T = string> there. The type <T = string> is the default."
+    },
+    {
+      "name": "a type, then a real tag",
+      "raw": "Use List<int> and <b>bold</b> text.",
+      "spoken": "Use List<int> and bold text."
+    },
+    {
+      "name": "a tag that is no element of HTML around words",
+      "raw": "<thinking>I think</thinking>The answer is 4.",
+      "spoken": "thinking I think The answer is 4."
+    },
+    {
+      "name": "a variable element right after a word",
+      "raw": "Set x<var>n</var> now.",
+      "spoken": "Set x n now."
+    },
+    {
+      "name": "an upper case style tag right after a word",
+      "raw": "Text<STYLE>.a{color:red}</STYLE>Done.",
+      "spoken": "Text .a{color:red} Done."
+    },
+    {
+      "name": "Walnut's own elements, with and without attributes",
+      "raw": "<walnut-ask id=\"a1\">\n<walnut-choice>Yes</walnut-choice>\n</walnut-ask>\nPick one.",
+      "spoken": "Yes. Pick one."
+    },
+    {
+      "name": "a drawing in the middle of a line, its parts written with attributes",
+      "raw": "Chart: <svg viewBox=\"0 0 10 10\"><path d=\"M0 0L1 1\"/><circle cx=\"5\" cy=\"5\" r=\"2\"/></svg> The build passed.",
+      "spoken": "Chart: The build passed."
+    },
+    {
+      "name": "a custom element and a component written with attributes",
+      "raw": "<x-chart data=\"1,2,3\"></x-chart>\n<Chart data=\"x\" />\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a custom element written with no attribute: its name is read",
+      "raw": "<my-widget>42</my-widget> passed.",
+      "spoken": "my-widget 42 passed."
+    },
+    {
+      "name": "two widgets side by side on one line",
+      "raw": "<div>a</div><div>b</div>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a style block after an empty pair of tags on its line",
+      "raw": "<span></span><style>.a{color:red}</style>Done now.",
+      "spoken": "Done now."
     }
   ]
 }
