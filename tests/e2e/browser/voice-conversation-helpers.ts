@@ -443,6 +443,8 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     // A piece of the running turn that comes now is not read over them.
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'Here is the first part. ', msgId: 'msg-voice-w', taskId: '' })
+    // The take heard them (a pause before that is a take with no words, which gives way again).
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     await micGain(page, QUIET)
     await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
