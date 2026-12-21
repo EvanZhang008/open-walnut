@@ -483,7 +483,7 @@ export class VoiceSpeaker {
     if (this.playing && at !== undefined) this.playing.chars = at;
     const pieces = this.current ? [this.current, ...this.queue] : this.queue;
     // Audio already fetched is not kept: a decoded piece cannot be decoded again, and a stream cannot be rewound.
-    this.held = pieces.map((piece) => ({ text: piece.text, language: piece.language, ...(piece.previous ? { previous: piece.previous } : {}) }));
+    this.held = pieces.map((piece) => ({ text: piece.text, language: piece.language, turn: piece.turn, ...(piece.previous ? { previous: piece.previous } : {}) }));
     this.queue = [];
     this.silence();
     return true;

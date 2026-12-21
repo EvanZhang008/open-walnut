@@ -309,6 +309,22 @@ describe('one reply, one voice', () => {
     row.also?.()
   })
 
+  // A talk-over holds the answer and a take with no words lets it go on: the piece read again and the rest keep the turn's voice.
+  it('an answer held and gone on with is still read by its one voice, named on every piece asked again', async () => {
+    server = { ...healthy, localReady: (call) => call >= 2 }
+    open()
+    const done = speaker.enqueue(zh(1, 1, 2, 3))
+    // Held before its first piece sounds (the fetch is on its way), then let go.
+    expect(speaker.hold()).toBe(true)
+    expect(speaker.resume()).toBe(true)
+    expect(await done).toBe('done')
+    // The piece asked before the hold was never played (the usual engine had it while the local voice loaded); asked
+    // again, the local voice reads it, and every piece after it names that voice. Each piece read is still of turn 1
+    // (a held piece that lost its turn was a turn of nobody).
+    expectOneVoice(1, 3, [LOCAL])
+    expect(calls.at(-1)).toMatchObject({ engine: 'qwen', voice: 'voice-local' })
+  })
+
   it('a reply that names no turn is a turn of its own', async () => {
     server = { ...healthy, localReady: (call) => call >= 2 }
     open()
