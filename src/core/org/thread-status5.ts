@@ -10,18 +10,20 @@
  *   thread    decide > read > WIP > wait > done
  *
  * Inputs are only what is stored as acts: a reply's `acted`, its `snoozed`, its kind, whether its
- * decision stands (thread-requests.ts askStands) and where the node says the thread stands (any open
- * state is WIP, closed is Done). Only seeing changes nothing: no read or seen mark of the old layer
- * (`readAt`, `known`, `entriesRead`, card seen marks) is read here
+ * decision stands (thread-requests.ts standingAsk) and where the node says the thread stands (any open
+ * state is WIP, closed is Done). Only seeing changes nothing: on a numbered thread no read or seen mark
+ * of the old layer (`readAt`, `known`, `entriesRead`, card seen marks) is read here
  * (tests/core/org/thread-status5-seen-guard.test.ts). A snoozed thread (thread-view.ts snoozedNow) is
  * Wait for itself and everything below it until its time: nothing reads above Wait.
  *
  * A thread written before numbers reads through its derived requests (requestsOf), as every reader of
- * the requests does; their read state is what its next write will store as the replies' `legacy` act.
+ * the requests does: there a reply's act is derived from the old layer's marks of his acts (`known`
+ * among them: thread-requests.ts answerReply's `legacy`), exactly what its next write stores as that
+ * reply's `acted`, so the thread reads the same before and after it is numbered.
  * Nesting (a parent's status from its children) is stage 4: `threadStatus` takes the children's
  * statuses as given and walks no tree. Browser-safe and pure.
  */
-import { askStands, isPointerThread, requestsOf, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { isPointerThread, requestsOf, standingAsk, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { snoozedNow } from './thread-view.js';
 
@@ -76,20 +78,14 @@ export type Status5Thread = RequestThread & { state: string };
 /** A message's status keyed by its id (his tm-, the node's rp-, the first post's own id, DECISION_KEY), with the thread's. */
 export interface Status5 { thread: ThreadStatus5; messages: Record<string, MessageStatus5> }
 
-/** Whether the node's decision `r` offers him choices: its own, or the thread's for the same decision. */
-function hasChoices(r: ThreadReply, t: Status5Thread): boolean {
+/** Whether the node's decision `r` offers him choices: its own, or the thread's for the same decision. Pure. */
+export function askHasChoices(r: Pick<ThreadReply, 'options' | 'askId'>, t: { options?: ReadonlyArray<unknown>; askId?: string }): boolean {
   if (r.options?.length) return true;
   return !!t.options?.length && (!r.askId || !t.askId || r.askId === t.askId);
 }
 
-/** The newest decision of a request after its last result: the only one that can stand (thread-requests.ts standingAsk). */
-function newestAsk(replies: readonly ThreadReply[]): ThreadReply | null {
-  for (let i = replies.length - 1; i >= 0; i--) {
-    if (replies[i]!.kind === 'answer') return null;
-    if (replies[i]!.kind === 'ask') return replies[i]!;
-  }
-  return null;
-}
+/** A question of the node's in words (an ask with no choices): his to read, so his Acknowledge reads it like any reply (thread-requests-ack.ts). Pure. */
+export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t: { options?: ReadonlyArray<unknown>; askId?: string }): boolean => r.kind === 'ask' && !askHasChoices(r, t);
 
 /** Every message of `t` with the key it is served under (none for a reply written before ids). Pure. */
 export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: StatusItem }> {
@@ -99,28 +95,46 @@ export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: Sta
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
   let standing = false;
   for (const v of requestsOf(t)) {
-    const newest = newestAsk(v.replies);
+    const stood = standingAsk(v.replies, t);
     for (const r of v.replies) {
       // The first post's copy among its replies is the first post: its id and its snooze are on the post.
       const copy = isOpenerCopy(r);
       const key = r.id ?? (copy ? opener?.id : undefined);
       const snoozed = r.snoozed ?? (copy ? opener?.snoozed : undefined);
       if (r.kind === 'ask') {
-        const stands = r === newest && askStands(r, t);
+        const stands = r === stood;
         if (stands) standing = true;
         // A question in words that stands is for him to read; one that no longer stands is history.
-        out.push({ key, item: { author: 'node', kind: r.kind, decision: stands && hasChoices(r, t), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) } });
+        out.push({ key, item: { author: 'node', kind: r.kind, decision: stands && askHasChoices(r, t), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) } });
         continue;
       }
       out.push({ key, item: { author: 'node', kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) } });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older
-  // writer's choices): the node waits on his choice. One asked in a task is answered there.
-  if (!standing && !t.closed && t.state === 'needs' && t.options?.length && !(t.askedIn && !t.askedIn.answered)) {
-    out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true } });
+  // writer's choices): with choices the node waits on his choice; a task's held ask in words is his to
+  // read. One asked in a task is answered there.
+  if (!standing && !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) {
+    if (t.options?.length) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true } });
+    else if (t.heldAsk) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask' } });
   }
   return out;
+}
+
+/**
+ * The soonest time after `now` (ms) a message of `t` comes back from its snooze, or null: when its
+ * status (and maybe its thread's) changes with no write at all, so a reader reads again then. Pure.
+ */
+export function nextWaitEnd(t: { messages?: ReadonlyArray<{ replies?: ReadonlyArray<{ snoozed?: { until: string } }> }>; opener?: { snoozed?: { until: string }; replies?: ReadonlyArray<{ snoozed?: { until: string } }> } }, now: number): number | null {
+  let soonest: number | null = null;
+  const see = (s: { until: string } | undefined) => {
+    const end = s ? Date.parse(s.until) : NaN;
+    if (end > now && (soonest === null || end < soonest)) soonest = end;
+  };
+  see(t.opener?.snoozed);
+  for (const r of t.opener?.replies ?? []) see(r.snoozed);
+  for (const m of t.messages ?? []) for (const r of m.replies ?? []) see(r.snoozed);
+  return soonest;
 }
 
 const RANK: Record<ThreadStatus5, number> = Object.fromEntries(THREAD_STATUSES5.map((s, i) => [s, i])) as Record<ThreadStatus5, number>;

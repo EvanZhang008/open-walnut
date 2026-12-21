@@ -5,6 +5,8 @@
  * cases the table does not reach: a decision without choices, the first post, a decision held on the
  * thread, a snoozed thread, a pointer, a thread before numbers, the children seam. Invented garden data.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
@@ -128,6 +130,20 @@ describe('beyond the table', () => {
     const inTask = status5Of(thread([his([])], { state: 'needs', options, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW)
     expect(inTask.thread).toBe('wip')
     expect(inTask.messages[DECISION_KEY]).toBeUndefined()
+  })
+
+  it('a task\'s held ask in words (needs, heldAsk, no choices, no reply of its own) is his to read, under the decision key (review r1, 1)', () => {
+    const heldAsk = { id: 'ask-shed', ask: 'Is the shed roof still leaking?', was: 'working' }
+    const held = status5Of(thread([his([])], { state: 'needs', heldAsk } as Partial<OrgThread>), NOW)
+    expect(held).toEqual({ thread: 'read', messages: { 'tm-aaaaaa000001': 'acknowledged', [DECISION_KEY]: 'read' } })
+    expect(status5Of(thread([his([])], { state: 'needs', heldAsk, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW).thread, 'asked in a task: answered there').toBe('wip')
+    expect(status5Of(thread([his([])], { state: 'working', heldAsk } as Partial<OrgThread>), NOW).thread, 'only while it waits on him').toBe('wip')
+  })
+
+  it('which decision stands is the requests\' one rule (standingAsk), never a walk of its own (review r1, 8)', () => {
+    const rule = readFileSync(join(__dirname, '..', '..', '..', 'src/core/org/thread-status5.ts'), 'utf8')
+    expect(rule).toMatch(/standingAsk\(v\.replies, t\)/)
+    expect(rule).not.toMatch(/function newestAsk|askStands\(/)
   })
 
   it('a Done thread with words he has not acted on reads Need you to read: the most urgent wins', () => {
