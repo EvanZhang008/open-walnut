@@ -15,7 +15,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf, barFit, BAR_TIGHT_BELOW, BAR_FIT_BAND } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, clearKeyRoom, CLEAR_ROOM_DIGITS, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf, barFit, BAR_TIGHT_BELOW, BAR_FIT_BAND } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -42,6 +42,15 @@ describe('barRow: how the row is drawn', () => {
   it('the key\'s words are the stay\'s word and the number', () => {
     expect(clearKeyWords(1)).toBe('Clear all (1)')
     expect(clearKeyWords(12)).toBe('Clear all (12)')
+  })
+  it('the key keeps the room of its widest label: the same for every count up to three digits, so a digit more moves nothing', () => {
+    // 9 -> 10 and 99 -> 100 (2026-12-20, QA: the keys beside it moved 7 px a digit).
+    const rooms = [1, 9, 10, 99, 100, 999].map((n) => clearKeyRoom(n))
+    expect(new Set(rooms).size).toBe(1)
+    expect(rooms[0]).toBe('Clear all (000)')
+    expect(CLEAR_ROOM_DIGITS).toBeGreaterThanOrEqual(3)
+    // The room is never narrower than the words drawn over it, whatever the count.
+    for (const n of [0, 1, 9, 10, 99, 100, 999, 1000, 12345]) expect(clearKeyRoom(n).length).toBeGreaterThanOrEqual(clearKeyWords(n).length)
   })
 })
 

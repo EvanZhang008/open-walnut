@@ -24,6 +24,13 @@
 /* Clear all's room while it may come and is not there (ThreadListBar.tsx): the key drawn unseen, so the
    keys' column, and what stands beside it, keep their width as it comes and goes. */
 .thread-list-bar-keys > [data-clear-room] { visibility: hidden; pointer-events: none; }
+/* Clear all's words with its number (ThreadListBar.tsx ClearWords): drawn over the unseen room of its
+   widest label (`data-room`, thread-list-bar-model.ts clearKeyRoom), in tabular figures, so the key and
+   its room are as wide at 9 as at 10 and at 99 as at 100: nothing in the row moves when only the number
+   changes. */
+.thread-list-clear-words { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.thread-list-clear-words::before { content: attr(data-room); grid-area: 1 / 1; visibility: hidden; }
+.thread-list-clear-words > span { grid-area: 1 / 1; }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
    thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,

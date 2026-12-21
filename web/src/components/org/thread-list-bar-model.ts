@@ -101,6 +101,17 @@ export function barFit(m: BarRoom, was: BarFit): BarFit {
 /** The key's words: the stay's own "Clear all" (stay-words.ts) and how many cards it lets go. Pure. */
 export const clearKeyWords = (n: number): string => `${CLEAR_ALL_WORD} (${n})`;
 
+/** How many digits of its number the key always keeps room for: a count up to 999 never changes its width. */
+export const CLEAR_ROOM_DIGITS = 3;
+
+/**
+ * The words the key keeps room for, whatever its number says now: its widest label, the number as
+ * CLEAR_ROOM_DIGITS digits at least (drawn in tabular figures, every digit one width). So the key, its
+ * unseen room while it is not there, and the keys' column are as wide at 9 as at 10 and at 99 as at
+ * 100, and nothing beside them moves when only the number changes (2026-12-20, QA: 7 px a digit). Pure.
+ */
+export const clearKeyRoom = (n: number): string => `${CLEAR_ALL_WORD} (${'0'.repeat(Math.max(CLEAR_ROOM_DIGITS, String(Math.max(0, Math.trunc(n))).length))})`;
+
 /** Where the focus goes after a press on the bar's Clear all (focusAfterClear). */
 export type AfterClear = { to: 'key' } | { to: 'card'; at: number } | { to: 'none' };
 

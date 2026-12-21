@@ -30,7 +30,7 @@ import type { StayClear } from './ack-stay-release';
 import { CLEAR_ALL_WORD, clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
+import { BAR_ROW, barKeptAtTop, barRow, clearKeyRoom, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { BarKeysTight, CLEAR_ROOM, useBarFit } from './useBarFit';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
@@ -55,6 +55,15 @@ export interface ThreadListBarProps {
   door?: ClearDoor;
   /** More keys of the list, after Clear all (a key that is not there is passed as null, never as an empty element). */
   children?: ReactNode;
+}
+
+/**
+ * The key's words with its number, over the room of its widest label (thread-list-bar-model.ts
+ * clearKeyRoom; thread-list-bar.css): a count that gains a digit changes no width. A tight key says no number.
+ */
+function ClearWords({ n, tight }: { n: number; tight: boolean }) {
+  if (tight) return <>{CLEAR_ALL_WORD}</>;
+  return <span className="thread-list-clear-words" data-room={clearKeyRoom(n)}><span>{clearKeyWords(n)}</span></span>;
 }
 
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
@@ -138,9 +147,9 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear || slotKept) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
-          {clear && <button ref={keyRef} type="button" className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{tight ? CLEAR_ALL_WORD : clearKeyWords(clear.n)}</button>}
+          {clear && <button ref={keyRef} type="button" className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}><ClearWords n={clear.n} tight={tight} /></button>}
           {/* Its room while it is not there: the same key drawn unseen (thread-list-bar.css), so the keys' column keeps its width. */}
-          {!clear && slotKept && <span className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} {...{ [CLEAR_ROOM]: '' }} aria-hidden="true">{tight ? CLEAR_ALL_WORD : clearKeyWords(lastN.current)}</span>}
+          {!clear && slotKept && <span className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} {...{ [CLEAR_ROOM]: '' }} aria-hidden="true"><ClearWords n={lastN.current} tight={tight} /></span>}
           <BarKeysTight.Provider value={tight}>{more}</BarKeysTight.Provider>
         </div>
       )}
