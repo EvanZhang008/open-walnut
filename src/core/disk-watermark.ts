@@ -34,6 +34,11 @@
  * filesystem that reports no inode count (files 0: btrfs, some network disks) is judged by
  * bytes alone.
  *
+ * A Mac's wake from hibernation reads nearly full for a minute or two: macOS's hibernation image
+ * borrowed the free space and gives it back after the wake. That space counts as free meanwhile,
+ * over a floor of real free space, while git sync and pushes stay paused (isDiskBulkWriteBlocked;
+ * src/core/disk-hibernation-image.ts). The monitor looks at once when the machine wakes.
+ *
  * Fail-open by design: if statfs itself errors, the previous state is kept and
  * writes are never blocked because of a monitoring failure.
  */
@@ -42,6 +47,10 @@ import fsp from 'node:fs/promises';
 import { WALNUT_HOME } from '../constants.js';
 import { setDiskPullOnly } from '../integrations/git-sync.js';
 import { log } from '../logging/index.js';
+import { lastWokeAt } from '../lib/sleep-ledger.js';
+import {
+  EMPTY_IMAGE_TRACKER, IMAGE_CREDIT_WINDOW_MS, readHibernationImage, stepImageCredit, type ImageReader, type ImageTracker,
+} from './disk-hibernation-image.js';
 
 export type WatermarkLevel = 'ok' | 'warn' | 'critical';
 
@@ -77,6 +86,8 @@ const DEFAULT_POLL_INTERVAL_MS = 60_000;
  * were refused 507 meanwhile. One statfs every 5 s, only while critical.
  */
 export const CRITICAL_POLL_INTERVAL_MS = 5_000;
+/** How often the monitor asks the sleep ledger whether the machine woke (a clock read, no syscall). */
+const WAKE_WATCH_MS = 2_000;
 
 export interface DiskWatermarkState {
   level: WatermarkLevel;
@@ -88,6 +99,8 @@ export interface DiskWatermarkState {
   inodeUsedPct: number | null;
   /** Free inodes (statfs ffree); null when the filesystem reports none. */
   freeInodes: number | null;
+  /** Bytes counted as free because macOS's hibernation image holds them after a wake (0 most of the time). */
+  imageCreditBytes: number;
   /** Path whose filesystem is being watched. */
   path: string;
   /** ISO timestamp of the last successful statfs. */
@@ -100,6 +113,7 @@ let state: DiskWatermarkState = {
   availBytes: Number.MAX_SAFE_INTEGER,
   inodeUsedPct: null,
   freeInodes: null,
+  imageCreditBytes: 0,
   path: WALNUT_HOME,
   checkedAt: null,
 };
@@ -135,9 +149,22 @@ export function _setStatfsForTest(fn: StatfsFn | null): void {
   statfsImpl = fn ?? ((dir) => fsp.statfs(dir));
 }
 
+let imageReader: ImageReader = readHibernationImage;
+let imageTracker: ImageTracker = EMPTY_IMAGE_TRACKER;
+
+const NO_IMAGE: ImageReader = async () => null;
+
+/** Test hook: swap the hibernation image's size reader (null: none, as on Linux). */
+export function _setHibernationImageReaderForTest(fn: ImageReader | null): void {
+  imageReader = fn ?? NO_IMAGE;
+}
+
 /** Test hook: reset to a clean 'ok' state (and release any pull-only latch). */
 export function resetDiskWatermarkForTest(): void {
-  state = { level: 'ok', usedPct: 0, availBytes: Number.MAX_SAFE_INTEGER, inodeUsedPct: null, freeInodes: null, path: WALNUT_HOME, checkedAt: null };
+  state = { level: 'ok', usedPct: 0, availBytes: Number.MAX_SAFE_INTEGER, inodeUsedPct: null, freeInodes: null, imageCreditBytes: 0, path: WALNUT_HOME, checkedAt: null };
+  imageTracker = EMPTY_IMAGE_TRACKER;
+  // A test that stubs only statfs must not read the machine's real hibernation image.
+  imageReader = NO_IMAGE;
   statfsFailureLogged = false;
   measured = false;
   inodeLevel = 'ok';
@@ -220,6 +247,15 @@ export function isDiskWriteBlocked(): boolean {
   return state.level === 'critical';
 }
 
+/**
+ * True while writes of unbounded size (git sync, git pushes, bundle uploads) must wait: the disk is
+ * critical, or only the hibernation image's credit keeps it out of critical (the space is still
+ * coming back; the small writes the 507 guards may go, a pack of hundreds of MB may not).
+ */
+export function isDiskBulkWriteBlocked(): boolean {
+  return state.level === 'critical' || (state.imageCreditBytes > 0 && state.availBytes <= CRITICAL_MIN_AVAIL_BYTES);
+}
+
 export type WatermarkNotify = (title: string, body: string, dedupScope: string) => void;
 
 /**
@@ -250,11 +286,12 @@ export async function pollDiskWatermarkOnce(
   let usedPct: number;
   let availBytes: number;
   let inodes: { usedPct: number; free: number } | null;
+  let fs: StatfsLike;
   try {
-    const f = await statfsImpl(dir);
-    usedPct = usedPercent(f);
-    availBytes = Number(f.bavail) * Number(f.bsize);
-    inodes = inodeUsage(f);
+    fs = await statfsImpl(dir);
+    usedPct = usedPercent(fs);
+    availBytes = Number(fs.bavail) * Number(fs.bsize);
+    inodes = inodeUsage(fs);
   } catch (err) {
     // Fail open: keep the previous state, never block writes on monitor failure.
     if (!statfsFailureLogged) {
@@ -268,13 +305,31 @@ export async function pollDiskWatermarkOnce(
   }
   statfsFailureLogged = false;
 
+  // The space macOS's hibernation image borrowed and is giving back after a wake counts as free,
+  // over a floor of real free space (disk-hibernation-image.ts).
+  const image = await imageReader({ blocks: Number(fs.blocks), bsize: Number(fs.bsize) }).catch(() => null);
+  const step = stepImageCredit(imageTracker, image, availBytes, Date.now(), lastWokeAt());
+  imageTracker = step.tracker;
+  const imageCreditBytes = step.credit;
+  if (step.started) {
+    log.web.info('disk-watermark: macOS\'s hibernation image grew since the last look; its space counts as free until macOS gives it back', {
+      imageCreditBytes, imageBytes: image, availBytes, windowMs: IMAGE_CREDIT_WINDOW_MS, dir,
+    });
+  } else if (step.ended) {
+    log.web.info('disk-watermark: the hibernation image\'s space is back (or its window ended); free space is counted as statfs reads it', { availBytes, dir });
+  }
+  const creditBlocks = imageCreditBytes / Number(fs.bsize);
+  const judgedPct = imageCreditBytes > 0
+    ? usedPercent({ ...fs, bfree: Number(fs.bfree) + creditBlocks, bavail: Number(fs.bavail) + creditBlocks })
+    : usedPct;
+
   const prev = state.level;
   const byInodes = inodes ? nextInodeLevel(inodes.usedPct, inodes.free, inodeLevel) : 'ok';
   inodeLevel = byInodes;
-  const level = worse(nextLevel(usedPct, availBytes, prev), byInodes);
+  const level = worse(nextLevel(judgedPct, availBytes + imageCreditBytes, prev), byInodes);
   const inodeUsedPct = inodes?.usedPct ?? null;
   const freeInodes = inodes?.free ?? null;
-  state = { level, usedPct, availBytes, inodeUsedPct, freeInodes, path: dir, checkedAt: new Date().toISOString() };
+  state = { level, usedPct, availBytes, inodeUsedPct, freeInodes, imageCreditBytes, path: dir, checkedAt: new Date().toISOString() };
   // How full it is, in the words of whichever count drove the level.
   const fullness = byInodes === level && level !== 'ok' && inodes
     ? `${inodes.usedPct}% of its file slots (inodes) are used, ${inodes.free.toLocaleString('en-US')} left (${usedPct}% of the space, ${fmtGiB(availBytes)} free)`
@@ -334,7 +389,7 @@ export async function pollDiskWatermarkOnce(
 
   // Idempotent (setDiskPullOnly no-ops on same value) — asserting it every poll
   // keeps git-sync honest even if some other code path cleared the flag.
-  setDiskPullOnly(level === 'critical', { usedPct, availBytes, inodeUsedPct, freeInodes, dir });
+  setDiskPullOnly(isDiskBulkWriteBlocked(), { usedPct, availBytes, inodeUsedPct, freeInodes, imageCreditBytes, dir });
 
   return { ...state };
 }
@@ -367,12 +422,20 @@ export function startDiskWatermarkMonitor(opts: {
   // First check shortly after boot (not instantly — let startup I/O settle).
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let polling = false;
   const tick = async (): Promise<void> => {
+    if (polling) return;
+    polling = true;
+    if (timer) clearTimeout(timer);
     try {
       await pollDiskWatermarkOnce(opts.notify, dir, opts.onRecovered, opts.onWritesResumed);
     } finally {
+      polling = false;
       if (!stopped) {
-        const next = state.level === 'critical' ? Math.min(intervalMs, Math.max(1_000, opts.criticalIntervalMs ?? CRITICAL_POLL_INTERVAL_MS)) : intervalMs;
+        // While critical, or while only the image's credit keeps it out of critical (real free can be
+        // a few hundred MB), the disk is looked at every few seconds.
+        const close = state.level === 'critical' || state.imageCreditBytes > 0;
+        const next = close ? Math.min(intervalMs, Math.max(1_000, opts.criticalIntervalMs ?? CRITICAL_POLL_INTERVAL_MS)) : intervalMs;
         timer = setTimeout(() => { void tick(); }, next);
         timer.unref?.();
       }
@@ -380,6 +443,19 @@ export function startDiskWatermarkMonitor(opts: {
   };
   timer = setTimeout(() => { void tick(); }, Math.min(5_000, intervalMs));
   timer.unref?.();
+
+  // Look at once when the machine wakes: the minute timer runs on a clock that stops in sleep
+  // (Bun on macOS), so its next look could come after macOS trimmed its hibernation image, and a
+  // look then cannot tell the image's space from a full disk (disk-hibernation-image.ts).
+  let seenWake = lastWokeAt();
+  const wakeWatch = setInterval(() => {
+    const woke = lastWokeAt();
+    // A poll still running began before the wake: look again once it ends.
+    if (woke === undefined || woke === seenWake || polling) return;
+    seenWake = woke;
+    void tick();
+  }, WAKE_WATCH_MS);
+  wakeWatch.unref?.();
 
   log.web.info('disk-watermark monitor started', {
     dir,
@@ -393,6 +469,7 @@ export function startDiskWatermarkMonitor(opts: {
   return {
     stop() {
       stopped = true;
+      clearInterval(wakeWatch);
       if (timer) clearTimeout(timer);
     },
     poll: () => pollDiskWatermarkOnce(opts.notify, dir, opts.onRecovered, opts.onWritesResumed),

@@ -63,7 +63,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { gitChildEnv } from '../../lib/git-env.js'
 import { Router, type Request, type Response } from 'express'
-import { isDiskWriteBlocked } from '../../core/disk-watermark.js'
+import { isDiskBulkWriteBlocked } from '../../core/disk-watermark.js'
 import { log } from '../../logging/index.js'
 
 /** Fixed repo name inside the hub dir — one data repo per companion box. */
@@ -392,7 +392,7 @@ function declaredIdentity(req: Request): { sha256: string; totalBytes: number; c
 
 // ── start: allocate (or re-adopt) an upload lease ─────────────────────────────
 gitBundlePushRouter.post('/bundle/start', async (req: Request, res: Response) => {
-  if (isDiskWriteBlocked()) {
+  if (isDiskBulkWriteBlocked()) {
     res.status(503).type('text/plain').send('data hub disk critically full — upload refused')
     return
   }
@@ -540,7 +540,7 @@ gitBundlePushRouter.post('/bundle/chunk', async (req: Request, res: Response) =>
   }
   // A chunk is the biggest single write on the box; racing the filesystem to 0%
   // is the ENOSPC outage. 503 is retryable and the lease survives for a resume.
-  if (isDiskWriteBlocked()) {
+  if (isDiskBulkWriteBlocked()) {
     res.status(503).type('text/plain').send('data hub disk critically full — upload paused')
     return
   }

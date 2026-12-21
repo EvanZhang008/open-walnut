@@ -34,7 +34,7 @@ import { gitChildEnv } from '../../lib/git-env.js'
 import zlib from 'node:zlib'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { isSafeGroupPid } from '../../core/process-group-kill.js'
-import { isDiskWriteBlocked } from '../../core/disk-watermark.js'
+import { isDiskBulkWriteBlocked } from '../../core/disk-watermark.js'
 import { validateBearerCredential } from '../middleware/auth.js'
 import { recordAuthFailure, isAuthRateLimited } from '../middleware/auth-rate-limit.js'
 import { gitBundlePushRouter } from './git-bundle-push.js'
@@ -395,7 +395,7 @@ gitHttpRouter.post('/git-upload-pack', (req, res) => runHttpBackend(req, res, '/
 // ended. 503 (not 507) so the git client prints a clean retryable error; the
 // pushing side's sync tick just tries again next cycle. Fetches stay allowed.
 gitHttpRouter.post('/git-receive-pack', (req, res) => {
-  if (isDiskWriteBlocked()) {
+  if (isDiskBulkWriteBlocked()) {
     log.web.warn('git-http: refusing push — disk watermark critical')
     res.status(503).type('text/plain').send('data hub disk critically full — push refused until space is freed')
     return
