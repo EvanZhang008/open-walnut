@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -27,7 +28,7 @@ import { LEADER_READ_ON_MAX_BYTES } from '../../src/providers/attach-evidence.js
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, livenessOfAll, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
@@ -40,6 +41,13 @@ const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs
 const streams = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-read-on-'))
 const savedStreamsDir = process.env.WALNUT_STREAMS_DIR
 let daemon: MockDaemon
+/** The sessions' CLIs, stood in by processes that live on this machine (freshTask). */
+const clis: ChildProcess[] = []
+function liveCli(): number {
+  const cli = spawn('sleep', ['600'], { stdio: 'ignore' })
+  clis.push(cli)
+  return cli.pid!
+}
 let sidSeq = 0
 
 const VENT = 'The vent opener works again: the wax cylinder was replaced and it opens at 22 degrees.'
@@ -56,6 +64,7 @@ beforeAll(async () => {
 }, 40_000)
 
 afterAll(async () => {
+  for (const cli of clis) cli.kill('SIGKILL')
   await daemon.stop().catch(() => {})
   await stopFlow()
   if (savedStreamsDir === undefined) delete process.env.WALNUT_STREAMS_DIR
@@ -73,18 +82,21 @@ async function readOn(on: boolean): Promise<void> {
 async function freshTask(): Promise<{ sid: string; pid: number }> {
   sidSeq += 1
   const sid = `5e55104a-0000-4000-8000-0000000f02${String(sidSeq).padStart(2, '0')}`
-  const pid = 6200 + sidSeq
+  const pid = liveCli()
   const old = (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions
   const fake = old.get(flow.sid)
   old.delete(flow.sid)
   flow.sid = sid
   flow.taskId = (await addTask({ title: `Greenhouse helper ${sidSeq}`, project: 'Garden' })).task.id
   // The daemon holds the CLI before its row says it runs, as a real start's row is written after the
-  // daemon spawned it: a liveness read in between (the fleet reads a host when its link connects)
-  // finds the process, never a running row with no process (writeStream writes its stream later).
+  // daemon spawned it (writeStream writes its stream later). A local row's process is judged on this
+  // machine (src/utils/session-liveness.ts isSessionProcessAlive: kill(pid, 0)), not by the daemon,
+  // so its pid is a process that lives here: a liveness read at any time (the fleet reads a host when
+  // its link connects) finds it, as it finds a real CLI, and repairs nothing.
   daemon.seedSession(sid, { pid, alive: true })
   await createSessionRecord(sid, flow.taskId, 'Garden', WALNUT_HOME, { pid, outputFile: `remote://__local__/${sid}` })
   await updateSessionRecord(sid, { process_status: 'running' })
+  expect(await livenessOfAll([(await getSessionByClaudeId(sid))!]), 'a liveness read finds the CLI').toEqual([true])
   await updateTaskRaw(flow.taskId, { phase: 'IN_PROGRESS', session_id: sid }, { source: 'test' })
   const on = await fetch(`${flow.base}/api/tasks/${flow.taskId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true }) })
   expect(on.status).toBe(200)
