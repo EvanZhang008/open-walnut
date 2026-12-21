@@ -49,10 +49,11 @@ const NOTE_EDITOR = {
 }
 
 /**
- * The units that read the store outside any reader's scope, as they stood on 2026-12-21. One that
- * shows a name and is told by nobody says so in `drawnAgainBy` (NOBODY); none of those had a label
- * hook before readers either (2b23e26542), so none is worse for the scope rule. Each is given a
- * reader in its turn and leaves this list (tests/web/entity-label-surfaces.test.ts).
+ * The units that read the store outside any reader's scope, as they stood on 2026-12-21. None of
+ * them shows a name that nobody tells it of: the two that did (a compaction row's first line, a
+ * popped-out chat's window title) have a reader now and left this list
+ * (tests/web/entity-label-surfaces.test.ts, tests/web/popout-session-title.test.ts). A new entry
+ * says the same of itself in `drawnAgainBy`, or is given a reader.
  */
 const HELD: Record<string, Held> = {
   'components/board/TaskBoardPane.tsx: TaskBoardPane': {
@@ -90,11 +91,6 @@ const HELD: Record<string, Held> = {
     reads: ['stripEntityRefsToText'],
     why: 'Save as task (a click): the new task\'s title is the draft\'s first line as it reads then',
     drawnAgainBy: 'nothing to draw: the title is sent to the server',
-  },
-  'popout/PopoutSession.tsx: PopoutSessionPanel': {
-    reads: ['sessionRecordTitle'],
-    why: 'the popout window\'s title, set in an effect when its session is fetched',
-    drawnAgainBy: 'NOBODY: the window\'s title is set once for a session. The same before readers (an effect on the session id alone on 2b23e26542)',
   },
   'utils/markdown.ts: <module>': {
     reads: ['idAnchor', 'idHref', 'taskRefAnchor'],

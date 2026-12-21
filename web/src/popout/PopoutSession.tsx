@@ -18,6 +18,8 @@ import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
 import { fetchSession, forkSessionInWalnut } from '@/api/sessions';
 import { sessionRecordTitle } from '@/stores/entity-label-store';
+import { useLabelReader } from '@/hooks/useEntityLabels';
+import type { SessionRecord } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import { openPopout, openTaskInApp, popoutPath } from './openPopout';
 import './popout-session.css';
@@ -32,6 +34,29 @@ export function PopoutSession() {
   </FocusBarProvider></NotificationProvider></TasksProvider>;
 }
 
+/**
+ * The window's title: the session's name, as the label store names it (a lead's session by its
+ * task). A part of its own that draws nothing: the name is read through a label reader, so a task
+ * list that comes after the session's record, or a rename, sets the title again, and the chat
+ * panel beside it is not drawn for it. The desktop app's window shows `document.title` as its own.
+ */
+function PopoutSessionTitle({ id }: { id: string }) {
+  const [fetched, setFetched] = useState<{ id: string; session: SessionRecord | null } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchSession(id).then(session => { if (!cancelled) setFetched({ id, session }); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [id]);
+  const labels = useLabelReader();
+  // Another session's record names nothing here: the title stays until this one's has come.
+  const session = fetched?.id === id ? fetched.session : undefined;
+  const title = session === undefined
+    ? undefined
+    : `${(session && labels.read(() => sessionRecordTitle(session))) || session?.description || 'Session'} · Walnut`;
+  useEffect(() => { if (title !== undefined) document.title = title; }, [title]);
+  return null;
+}
+
 function PopoutSessionPanel() {
   const keptChat = useKeptChatScrollers();
   const [params, setParams] = useSearchParamsNow();
@@ -42,15 +67,6 @@ function PopoutSessionPanel() {
   const { notify } = useNotificationActions();
   const confirm = useConfirm();
   const { isKnownProject } = useProjectRegistry();
-
-  useEffect(() => {
-    if (!id) return;
-    let cancelled = false;
-    fetchSession(id).then(session => {
-      if (!cancelled) document.title = `${(session && sessionRecordTitle(session)) || session?.description || 'Session'} · Walnut`;
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [id]);
 
   const replaceSession = useCallback((_oldId: string, newId: string) => {
     setParams(previous => {
@@ -90,6 +106,7 @@ function PopoutSessionPanel() {
   if (!id) return <EmptyState size="pane" icon={ICON_CHAT} title="No session to show" hint="This window was opened without a session id." />;
 
   return <div className="popout-session popout-session-interactive">
+    <PopoutSessionTitle id={id} />
     <SessionPanel
       key={keptChatKey(keptChat, id)}
       sessionId={id}
