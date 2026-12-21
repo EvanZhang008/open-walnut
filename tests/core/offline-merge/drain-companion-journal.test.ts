@@ -50,7 +50,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Server } from 'node:http'
 import express from 'express'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 const constantsBase = createMockConstants('walnut-drain-companion-journal')
@@ -132,6 +132,14 @@ beforeAll(async () => {
   await mac.drain.drainCompanionJournalNow()
   expect(companion.journal.macDrains('task-fields')).toBe(true)
 }, 60_000)
+
+// Each case measures the companion's clock afresh, as a new link does. A reading left by an earlier
+// case stays: one measured while the Date was faked (the pairing read case moves it 10 s on) compares
+// the faked Date with the companion journal's own clock (companion-journal.ts `now: Date.now`, the
+// real one), so it holds an offset of about 10 s with a round trip of 0 ms, and a reading that tight
+// wins over every later one for 5 minutes (host-clock.ts measureHostClock). A replay then shifts a
+// record's time by it in one drain and not in the next.
+beforeEach(() => { mac.hostClock._resetHostClocksForTesting() })
 
 afterAll(async () => {
   mac?.handover._setHandoverBackoffForTesting(null)
@@ -626,6 +634,8 @@ describe('the Mac drains the companion\'s journal', () => {
 
   it('a drain that stopped between a close and its report finishes it on the replay; a newer close of the Mac\'s keeps its own', async () => {
     const id = (await mac.tm.addTask({ title: 'Acme replayed review', project: 'Acme' } as never)).task.id
+    // The close's time and the replay's are compared on one measured clock: no earlier case's reading is here.
+    expect(mac.hostClock.hostClockOffset('companion')).toBeNull()
     // The same record handed again, as a Mac that stopped before its ack gets it (same seq, same time).
     const rec = {
       v: 2, seq: 1, at: Date.now() - 60_000, kind: 'task-fields', opId: opId(), rev: 1, op: 'task_complete', taskId: id,
