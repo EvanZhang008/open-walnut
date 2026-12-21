@@ -8,7 +8,8 @@
  * The rule (web/src/styles/motion.css holds the turn):
  *   - one keyframe, `spin`, and one pace, `--spin-time`, both set there and nowhere else;
  *   - a rule that turns reads `animation: spin var(--spin-time) linear infinite`, whole.
- * A keyframe that turns from a start of its own is listed with why. What a turn does under Reduce
+ * A keyframe that turns from a start of its own, or on a page that may stand without motion.css,
+ * is listed with why. What a turn does under Reduce
  * Motion is not held here: each rule still decides (most stop it, the loading state slows it).
  */
 import { describe, expect, it } from 'vitest';
@@ -23,6 +24,7 @@ const TURN = 'spin var(--spin-time) linear infinite';
 /** Keyframes that turn from a start of their own, each with why it is not `spin`. */
 const OWN_TURN: Record<string, string> = {
   'attachment-ring-wait': 'the upload ring rests a quarter turn back (its fill starts at twelve o\'clock), so its turn starts and ends there; it turns slowly on purpose while the connection is away',
+  'unpaired-notice-spin': 'the sign-in page is drawn even when the global stylesheets did not load (main.tsx renders it alone), so motion.css may not be there: it brings the same turn at the same pace with it',
 };
 
 const rel = (f: string) => path.relative(WEB_SRC, f).split(path.sep).join('/');
@@ -82,8 +84,14 @@ describe('everything that turns, turns one way', () => {
   it('the pace is set once', () => {
     const pace = decls.filter((d) => d.prop === '--spin-time');
     expect(pace.map((d) => [d.file, d.selectors.join(), d.value, d.atRules.length])).toEqual([[HOME, ':root', '0.8s', 0]]);
-    // At least the rings and icons counted on 2026-12-21 turn by it.
-    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(32);
+    // At least the rings and icons counted on 2026-12-21 turn by it (32, less the sign-in page's).
+    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(31);
+  });
+
+  it('the sign-in page\'s own turn keeps the family\'s pace', () => {
+    const pace = decls.find((d) => d.prop === '--spin-time')!.value;
+    const own = decls.filter((d) => names(d).includes('unpaired-notice-spin'));
+    expect(own.map((d) => [d.file, d.prop, d.value])).toEqual([['styles/unpaired-notice.css', 'animation', `unpaired-notice-spin ${pace} linear infinite`]]);
   });
 
   it('each listed keyframe is still there and still a turn', () => {
