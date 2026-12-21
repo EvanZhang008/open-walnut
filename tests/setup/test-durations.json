@@ -10,6 +10,7 @@
    "tests/setup/land-guards-first-guard.test.ts": "2026-12-20, the higher of two runs alone (1324 and 1438), 1-min load 49 to 62",
    "tests/setup/speed-budget-specs-guard.test.ts": "2026-12-20, the higher of two runs alone (1223 and 929), 1-min load 49 to 62",
    "tests/web/css-has-invalidation-ratchet.test.ts": "2026-12-20, the higher of two runs alone (2755 and 1186), 1-min load 49 to 62; before the ratchet found each rule's line in one pass it was 5239 alone and 13880 in the whole run",
+   "tests/web/entity-label-read-scope-guard.test.ts": "2026-12-21, the higher of two runs alone (12469 and 11169), 1-min load 103 to 111; 17152 and 13524 earlier that day at a 1-min load of 147 to 154",
    "tests/web/row-fanout-draws-ratchet.test.ts": "2026-12-20, the higher of two runs alone (15649 and 15323), 1-min load 49 to 62",
    "tests/web/tunnel-name.test.ts": "added by hand in 3cd867b72f (2026-11-18); how it was measured is not recorded"
   }
@@ -2197,6 +2198,7 @@
   "tests/web/engine-settings-model.test.ts": 304,
   "tests/web/engine-settings-scope-memory.test.ts": 200,
   "tests/web/engine-switch-retry.test.ts": 304,
+  "tests/web/entity-label-read-scope-guard.test.ts": 12469,
   "tests/web/entity-label-store.test.ts": 312,
   "tests/web/entity-ref-tags.test.ts": 212,
   "tests/web/envelope-segments-stable-dom.test.ts": 564,
