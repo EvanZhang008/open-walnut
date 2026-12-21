@@ -77,9 +77,11 @@ const newTurn = (): Turn => ({ id: nextTurnId(), reader: new StreamReader(), sai
 function joined(said: SpokenReply[]): SpokenReply | null {
   if (!said.length) return null;
   const text = said.map((r) => r.text).reduce(joinSpoken);
-  const turn = said[0]!.turn;
+  // Words said before their turn showed its language name no turn: the run is of the first piece that does.
+  const first = said.find((r) => r.turn !== undefined) ?? said[0]!;
+  const turn = first.turn;
   return {
-    text, language: said[0]!.language, truncated: said.some((r) => r.truncated), chunks: said.flatMap((r) => (r.chunks.length ? r.chunks : [r.text])),
+    text, language: first.language, truncated: said.some((r) => r.truncated), chunks: said.flatMap((r) => (r.chunks.length ? r.chunks : [r.text])),
     ...(turn !== undefined ? { turn } : {}),
   };
 }
@@ -130,6 +132,9 @@ export class VoiceAnswer {
 
   /** Nothing more of the running turn is read, nor of one still finishing. */
   mute(): void {
+    // Held first words go with the answer they began: never said in front of the next one.
+    if (this.turn) this.turn.lead = null;
+    if (this.ending) this.ending.lead = null;
     this.turn?.reader.mute();
     this.ending?.reader.mute();
   }
@@ -311,10 +316,13 @@ export class VoiceAnswer {
       // few to tell ("OK.") wait for the next ones and are said with them, so the first piece a
       // turn asks a voice for is already in the turn's language: asked alone, "OK." got the
       // English voice and pinned the whole Chinese answer after it to that voice. They wait no
-      // longer than the message they are in (`last`: a tool call, the turn's end).
+      // longer than the message they are in (`last`: a tool call, the turn's end). Said alone
+      // then, they name no turn (the speaker reads them as a turn of their own), so the voice
+      // they got pins nothing: "OK.", a tool call, then the answer in Chinese is read by the
+      // Chinese voice.
       turn.language ??= clearLanguage([...turn.said.map((r) => r.text), piece.text].join(' '));
       if (!turn.language && !turn.said.length && !last) { turn.lead = text; return; }
-      piece = { ...piece, language: turn.language ?? clearLanguage(piece.text) ?? piece.language, turn: turn.id };
+      piece = { ...piece, language: turn.language ?? piece.language, ...(turn.language ? { turn: turn.id } : {}) };
       turn.said.push(piece);
       this.keep(piece);
       this.host.dispatch({ type: 'piece', spoken: piece.text });

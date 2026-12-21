@@ -103,12 +103,32 @@ describe('voice answer', () => {
     step.answer.onToolUse({ sessionId: SID })
     await settle()
     expect(step.events).toEqual([{ type: 'piece', spoken: 'OK.' }])
+    // Said alone, they name no turn, so the voice they got pins nothing; the answer after them does.
+    expect(step.answer.wordsFor('OK.')?.turn).toBeUndefined()
+    const zh = '\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002'
+    step.delta(zh, 'm2')
+    await settle()
+    expect(step.answer.wordsFor(zh)).toMatchObject({ language: 'zh-CN', turn: expect.any(Number) })
+    expect(step.answer.last()).toMatchObject({ language: 'zh-CN', turn: step.answer.wordsFor(zh)!.turn })
     const end = setup()
     end.answer.sent()
     end.delta('Done.')
     end.result('Done.')
     await settle()
     expect(end.events[0]).toEqual({ type: 'piece', spoken: 'Done.' })
+  })
+
+  it('held first words go with the answer they began: after a barge-in they are not said in front of the next one', async () => {
+    const zh = '\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002'
+    const cut = setup()
+    cut.answer.sent()
+    cut.delta('OK. Sure. ')
+    await settle()
+    cut.answer.mute()
+    cut.answer.sent()
+    cut.delta(zh, 'm2')
+    await settle()
+    expect(cut.events).toEqual([{ type: 'piece', spoken: zh }])
   })
 
   it('a streamed result is not read again; a cut adds the rest line in the language that was said', async () => {

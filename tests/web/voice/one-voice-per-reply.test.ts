@@ -401,6 +401,31 @@ describe('the answer reader names the turn on everything it hands out', () => {
     expectOneVoice(turns[1]!, 4, [LOCAL])
   })
 
+  // "OK." alone has no clear language: asked for alone it got the English voice, and as the
+  // turn's first piece it pinned the Chinese answer after the tool call to that voice.
+  it.each([
+    ['the local voice', {}, LOCAL],
+    ['a Chinese voice of its own', { local: false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) }, ZH_VOICE],
+  ] as [string, Partial<FakeServer>, string][])('"OK.", a tool call, then the answer in Chinese: the answer is read by %s, whatever said "OK."', async (_name, set, voice) => {
+    server = { ...healthy, ...set }
+    open()
+    const { answer, handed, delta, result } = conversation()
+    answer.sent()
+    delta('OK. ', 'm1')
+    answer.onToolUse({ sessionId: SID })
+    await quiet()
+    for (const n of [1, 2, 3]) delta(Z(n), 'm2')
+    result([1, 2, 3].map(Z).join(''))
+    await quiet()
+    expect(handed[0]).toMatchObject({ text: 'OK.', language: 'en-US' })
+    expect(handed[0]!.turn).toBeUndefined()
+    const turns = [...new Set(handed.slice(1).map((r) => r.turn))]
+    expect(turns).toHaveLength(1)
+    expectOneVoice(turns[0]!, handed.length - 1, [voice])
+    // Replay is the answer's turn too.
+    expect(answer.last()).toMatchObject({ language: 'zh-CN', turn: turns[0] })
+  })
+
   it('pieces, the rest line, a run of kept pieces, Replay and a result read whole all carry their turn', async () => {
     const { answer, handed, delta, result } = conversation(false)
     // A streamed turn that was cut at a rule: two pieces and the rest line.
