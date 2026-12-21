@@ -80,7 +80,7 @@ import {
   snapshotAcpModels,
 } from './acp-worker/protocol.js'
 import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
-import { endedByPerson } from '../core/sessions/ended-since.js'
+import { acpPromptOverPersonEnd, endedByPerson } from '../core/sessions/ended-since.js'
 
 /** The person's end `row` holds: the time of that Stop (status_history's newest move), or null. */
 function personEndOf(row: SessionRecord | null | undefined): string | null {
@@ -835,6 +835,11 @@ export class AcpSession {
    *  Stop's time, null when the row was not a person's end): its turn's end is new work over that
    *  Stop, and is held only by a later one (commitTerminal). */
   private _sentOverPersonEnd = new Map<string, string | null>()
+  /** When the worker took each prompt this object read (its journal's prompt-intent record, else its
+   *  prompt-accepted one; the record's own time, ms): which side of a person's Stop the prompt came
+   *  in on, for a prompt this object did not send (acpPromptOverPersonEnd). The intent is written as
+   *  the worker takes it; a crash repair writes a missing prompt-accepted later, so it comes second. */
+  private _promptTakenAt = new Map<string, number>()
   private _lastActivityTs = Date.now()
   private _journalPath: string | undefined
   private _capabilities: AcpCapabilitySnapshot | undefined
@@ -1075,6 +1080,11 @@ export class AcpSession {
       const t = record.event.type
       if (t === 'background-work') this.noteBackgroundWork(record.event, v)
       if (t === 'prompt-accepted' || t === 'steer-accepted') this.noteTaken(record.event.walnutMessageId)
+      if ((t === 'prompt-intent' || t === 'prompt-accepted') && typeof record.ts === 'number'
+        && !this._promptTakenAt.has(record.event.commandId)) {
+        if (this._promptTakenAt.size >= 256) this._promptTakenAt.clear()
+        this._promptTakenAt.set(record.event.commandId, record.ts)
+      }
       if (t === 'prompt-accepted') {
         const terminalAlreadyObserved = this._terminalCommands.has(record.event.commandId)
         if (!terminalAlreadyObserved) this._turnActive = true
@@ -2342,7 +2352,9 @@ export class AcpSession {
     const lead = [prefix, cut ? renderHintBlock(CONTROL_CUT_HINT_KIND, CONTROL_CUT_NOTE) : ''].filter(Boolean).join('\n\n')
     // The person's end this message goes out over, read last before it goes: its turn is new work
     // over that Stop, so the Stop does not hold back its end (commitTerminal).
-    this._sentOverPersonEnd.set(commandId, personEndOf(await getSessionByClaudeId(this.trackingId()).catch(() => null)))
+    // A read that fails knows nothing: no entry, and the worker's record of when it took the prompt decides.
+    const sentOverRow = await getSessionByClaudeId(this.trackingId()).then((row) => ({ row }), () => null)
+    if (sentOverRow) this._sentOverPersonEnd.set(commandId, personEndOf(sentOverRow.row))
     const sendResp = await this.ask(conn, 'acpSend', {
       sid: this.runtimeId,
       commandId,
@@ -3046,7 +3058,8 @@ export class AcpSession {
     const commandId = event.commandId
     // Undefined: a command this object did not send (before a restart, or another server's).
     const sentOver = commandId ? this._sentOverPersonEnd.get(commandId) : undefined
-    if (commandId) this._sentOverPersonEnd.delete(commandId)
+    const takenAt = commandId ? this._promptTakenAt.get(commandId) : undefined
+    if (commandId) { this._sentOverPersonEnd.delete(commandId); this._promptTakenAt.delete(commandId) }
     this._cursorCommit = this._cursorCommit.then(async () => {
       if (v <= this._committedV) return
       const sessionId = this.trackingId()
@@ -3063,11 +3076,12 @@ export class AcpSession {
       }
       // A row a person ended (terminate's Stop, written while this turn's end was still unread) keeps
       // their end: the stopped turn's own end is no new work. The read position still moves. A turn
-      // this object sent over that same Stop (a message after it) is new work: its end is written.
-      // Judged on the row inside the write's own section.
+      // sent over that same Stop (a message after it) is new work: its end is written
+      // (acpPromptOverPersonEnd). Judged on the row inside the write's own section.
       const updated = await updateSessionRecordConditionally(sessionId, (row) => {
         if (!endedByPerson(row)) return patch
-        if (sentOver !== undefined && personEndOf(row) === sentOver) return patch
+        const endAt = personEndOf(row)
+        if (endAt !== null && acpPromptOverPersonEnd(endAt, sentOver, takenAt)) return patch
         log.session.info('acp: turn end over a row a person ended; its status is kept', {
           sessionId, rowStatus: row.process_status, held: processStatus,
         })
@@ -3096,6 +3110,7 @@ export class AcpSession {
     // The person's end this object sent the prompt over, read now: the turn's end, read in the same
     // batch, forgets it before this step runs (commitTerminal). Undefined: a prompt it did not send.
     const sentOverPersonEnd = this._sentOverPersonEnd.get(commandId)
+    const takenAt = this._promptTakenAt.get(commandId)
     const commit = this._cursorCommit.then(async () => {
       // Acceptance can commit after the turn's terminal state on instantaneous
       // turns. A late 'running' write would cancel the stream buffer's deferred
@@ -3107,6 +3122,7 @@ export class AcpSession {
       const acceptance = await acceptAcpPrompt(sessionId, commandId, {
         preserveTerminalState: terminalAlreadyObserved,
         sentOverPersonEnd,
+        takenAt,
       })
       if (!acceptance.accepted) return
       if (terminalAlreadyObserved || acceptance.keptPersonEnd) return

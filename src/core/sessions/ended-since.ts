@@ -83,3 +83,18 @@ export function endedByPerson(row: Pick<SessionRecord, 'process_status' | 'statu
   return isEndedStatus(row.process_status) && move?.process_status === row.process_status && move.changed_by === 'user'
     && (!row.last_status_change || move.timestamp >= row.last_status_change)
 }
+
+/**
+ * Is an ACP prompt new work over the person's end `endAt` (the time of their Stop), and not the
+ * stopped turn's own? The object that sent it knows which end it went out over (`sentOver`: that
+ * end's time, null for none): exactly then. Else (`sentOver` undefined: sent before a restart, by an
+ * object since replaced, or the row's read at the send failed) the worker's journal says when it
+ * took the prompt (`takenAt`, ms): after the Stop is a prompt sent over it, at or before is the
+ * stopped turn's. The two times come from the clocks of the worker's machine and the Stop's writer,
+ * the same machine for a session that runs where its row is judged. Neither known: the stopped turn's.
+ */
+export function acpPromptOverPersonEnd(endAt: string, sentOver: string | null | undefined, takenAt: number | undefined): boolean {
+  if (sentOver !== undefined) return sentOver === endAt
+  const end = Date.parse(endAt)
+  return takenAt !== undefined && Number.isFinite(end) && takenAt > end
+}

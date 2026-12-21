@@ -6,7 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
-import { endedByPerson, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
+import { acpPromptOverPersonEnd, endedByPerson, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -2687,14 +2687,17 @@ function personEndAt(row: SessionRecord): string | null {
  * Atomically commit one durable ACP prompt acceptance. Duplicate command IDs
  * are no-ops, so a lost ACK/retry cannot increment the user-turn count twice.
  * `sentOverPersonEnd`: the person's end the row held when this object sent the prompt (the time of
- * that Stop, null for none), undefined for a prompt it did not send. A row a person ended keeps that
- * end, judged here in the write's own section, unless the prompt was sent over that same end (new
- * work after it): the stopped turn's own acceptance, read after the Stop, writes no running.
+ * that Stop, null for none), undefined when it does not know (a prompt it did not send: sent before a
+ * restart, or by the object this one replaced; or its read of the row at the send failed).
+ * `takenAt`: when the worker took the prompt (its journal record's time, ms: AcpSession._promptTakenAt).
+ * A row a person ended keeps that end, judged here in the write's own section, unless the prompt is
+ * new work after it (acpPromptOverPersonEnd): the stopped turn's own acceptance, read after the Stop,
+ * writes no running.
  */
 export async function acceptAcpPrompt(
   claudeSessionId: string,
   commandId: string,
-  options?: { preserveTerminalState?: boolean; sentOverPersonEnd?: string | null },
+  options?: { preserveTerminalState?: boolean; sentOverPersonEnd?: string | null; takenAt?: number },
 ): Promise<AcpPromptAcceptanceResult> {
   await ensureSessionInit();
   const afterCommit: Array<() => void> = [];
@@ -2712,7 +2715,7 @@ export async function acceptAcpPrompt(
       }
 
       const endAt = personEndAt(record);
-      const keptPersonEnd = endAt !== null && !(options?.sentOverPersonEnd !== undefined && options.sentOverPersonEnd === endAt);
+      const keptPersonEnd = endAt !== null && !acpPromptOverPersonEnd(endAt, options?.sentOverPersonEnd, options?.takenAt);
       if (keptPersonEnd) {
         log.session.info('ACP prompt acceptance over a row a person ended: the row keeps their end', {
           sessionId: claudeSessionId, commandId, rowStatus: record.process_status,

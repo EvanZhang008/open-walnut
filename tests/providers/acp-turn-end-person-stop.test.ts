@@ -13,11 +13,12 @@
  * New work after the Stop is not held back: a message this object sends after a person's Stop is new
  * work over that Stop (the Stop it was sent over is remembered at the send), so its turn's end is
  * written in every order its lines are read in. A later Stop of the person during that turn holds again.
+ * A prompt this object did not send (sent before a restart, or by the object this one replaced), or
+ * one whose row read at the send failed, is judged by the worker's journal: the time on its record of
+ * taking the prompt (prompt-intent, else prompt-accepted) after the Stop is new work, at or before it
+ * is the stopped turn's (src/core/sessions/ended-since.ts acpPromptOverPersonEnd).
  *
- * Not covered here, and not held today (the next change):
- * - a message sent after a person's Stop, then a server restart before its accept is read: the object
- *   the restart attaches (claude-code-session.ts, new AcpSession on attach) has no record of that send,
- *   so an accept and end read in one batch (the accept then writes no status) leave the row stopped;
+ * Not covered here, and not held today:
  * - Stop pressed again on a row already stopped (the new message's accept not yet read): terminate's
  *   write of an unchanged status adds no status_history move (session-tracker.ts applyUpdateToSession).
  *   Its conditional write leaves the row on the first Stop, so the message sent over it has its end
@@ -26,7 +27,8 @@
  *   branches (the last cases here, through the real terminate). This is the only gap of a second Stop.
  *
  * Real: the AcpSession object, its journal line reader, its send (sendAccepted) and its commit chain,
- * the tracker and its SQLite store. Stood in: the worker (its journal lines are fed in by hand) and its
+ * the tracker and its SQLite store. In one case the session port's tracker read is wrapped, to fail at
+ * the send. Stood in: the worker (its journal lines are fed in by hand) and its
  * link (establish, ensureConn and ask answer at once; ask's acpSend can feed the turn's lines before it
  * answers, as a journal read can beat the RPC answer), and, except in the last cases, the terminate's
  * own call chain (its stopped write is made here as terminate makes it). The last cases call the real
@@ -39,19 +41,22 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-acp-turn-end-person-stop'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import * as tracker from '../../src/core/session-tracker.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecordConditionally } from '../../src/core/session-tracker.js'
+import { installSessionPort, type SessionPort } from '../../src/core/sessions/session-port.js'
+import { leaderSessionPort } from '../../src/core/sessions/session-port-leader.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { AcpSession } from '../../src/providers/acp-session.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { terminateSession } from '../../src/core/sessions/session-lifecycle.js'
-import { endedByPerson } from '../../src/core/sessions/ended-since.js'
+import { acpPromptOverPersonEnd, endedByPerson } from '../../src/core/sessions/ended-since.js'
 
 beforeEach(async () => {
   _resetSessionTrackerForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
 })
-afterEach(() => { bus.unsubscribe('acp-person-stop-test') })
+afterEach(() => { bus.unsubscribe('acp-person-stop-test'); installSessionPort(null) })
 
 type Line = (v: number, rec: unknown) => void
 interface Inner {
@@ -94,9 +99,11 @@ async function session() {
   return { acp, sessionId, line, settled, link }
 }
 
-/** The worker's lines of one turn. */
-const accepted = (line: Line, v: number, commandId: string) =>
-  line(v, { kind: 'meta', ts: v, event: { type: 'prompt-accepted', commandId, walnutMessageId: commandId.replace('acp-prompt:', ''), text: 'Prune the hedge.' } })
+/** The worker's lines of one turn. `ts`: the record's own time (ms), by default its offset (long before any Stop). */
+const accepted = (line: Line, v: number, commandId: string, ts = v) =>
+  line(v, { kind: 'meta', ts, event: { type: 'prompt-accepted', commandId, walnutMessageId: commandId.replace('acp-prompt:', ''), text: 'Prune the hedge.' } })
+const intent = (line: Line, v: number, commandId: string, ts: number) =>
+  line(v, { kind: 'meta', ts, event: { type: 'prompt-intent', commandId, walnutMessageId: commandId.replace('acp-prompt:', ''), text: 'Prune the hedge.' } })
 const started = (line: Line, v: number, commandId: string) => line(v, { kind: 'meta', ts: v, event: { type: 'turn-started', commandId } })
 const ended = (line: Line, v: number, commandId: string) => line(v, { kind: 'meta', ts: v, event: { type: 'turn-ended', stopReason: 'end_turn', commandId } })
 const failed = (line: Line, v: number, commandId: string, message: string) => {
@@ -162,7 +169,9 @@ describe('the stopped turn\'s own acceptance, read after the Stop', () => {
     expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 300 })
   })
 
-  it('a turn this object sent before the Stop: the same', async () => {
+  // A control, not proof of the hold: the send's own acceptance commit recorded the command before the
+  // Stop, so the accept read after it is a duplicate and writes nothing.
+  it('control: a turn this object sent before the Stop (its accept read after the Stop is a duplicate): the same', async () => {
     const s = await session()
     s.link()
     await s.acp.sendAccepted('Prune the hedge.', 'qm-sent-before-stop')
@@ -276,4 +285,86 @@ describe('a person\'s Stop through terminate (sessions/session-lifecycle.ts term
       } finally { runner.acpSessions.delete(t.sessionId) }
     })
   }
+})
+
+describe('a prompt this object did not send, or sent with no read of the row: the worker\'s journal decides', () => {
+  // Each object here sends nothing: as the object a restart attaches, its journal read from the row's position.
+  it('a message sent after the Stop, then a restart: the new object reads its accept (taken after the Stop), then its end: running, then idle', async () => {
+    const s = await session()
+    await personStopped(s.sessionId)
+    await new Promise((r) => setTimeout(r, 2))
+    const commandId = 'acp-prompt:qm-after-restart'
+    const takenAt = Date.now()
+    intent(s.line, 100, commandId, takenAt)
+    accepted(s.line, 110, commandId, takenAt)
+    started(s.line, 200, commandId)
+    expect((await s.settled())?.process_status).toBe('running')
+    ended(s.line, 300, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 300 })
+  })
+
+  it('after a restart, an accept and its end read in one batch (taken after the Stop): the turn ends idle', async () => {
+    const s = await session()
+    await personStopped(s.sessionId)
+    await new Promise((r) => setTimeout(r, 2))
+    const commandId = 'acp-prompt:qm-restart-one-batch'
+    const takenAt = Date.now()
+    intent(s.line, 100, commandId, takenAt)
+    accepted(s.line, 110, commandId, takenAt)
+    started(s.line, 200, commandId)
+    ended(s.line, 300, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 300 })
+  })
+
+  it('after a restart, the stopped turn (taken before the Stop) read after it: the row stays stopped', async () => {
+    const s = await session()
+    const commandId = 'acp-prompt:qm-restart-stopped-turn'
+    const takenAt = Date.now()
+    await personStopped(s.sessionId)
+    // A crash repair writes the missing accept later: the intent's time still says when it was taken.
+    intent(s.line, 100, commandId, takenAt)
+    accepted(s.line, 110, commandId, Date.now() + 1)
+    started(s.line, 200, commandId)
+    ended(s.line, 300, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 300 })
+  })
+
+  it('the row read at the send fails: no mark of a Stop, and the journal\'s time (after the Stop) makes its turn new work', async () => {
+    const t = await turnRuns()
+    ended(t.line, 300, t.commandId)
+    await t.settled()
+    await personStopped(t.sessionId)
+    let failReads = true
+    installSessionPort({
+      ...leaderSessionPort,
+      records: {
+        ...leaderSessionPort.records,
+        tracker: { ...tracker, getSessionByClaudeId: async (sid: string) => { if (failReads) throw new Error('the store read failed'); return tracker.getSessionByClaudeId(sid) } },
+      },
+    } as SessionPort)
+    const marks = () => (t.acp as unknown as { _sentOverPersonEnd: Map<string, unknown> })._sentOverPersonEnd.size
+    await new Promise((r) => setTimeout(r, 2))
+    t.link((commandId) => {
+      failReads = false
+      expect(marks()).toBe(0)
+      const takenAt = Date.now()
+      intent(t.line, 400, commandId, takenAt)
+      accepted(t.line, 410, commandId, takenAt)
+      started(t.line, 500, commandId)
+      ended(t.line, 600, commandId)
+    })
+    await t.acp.sendAccepted('One more row of the hedge.', 'qm-read-failed')
+    expect(await t.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 600 })
+  })
+
+  it('acpPromptOverPersonEnd: the sender\'s mark is exact; with none, the journal\'s time against the Stop\'s', () => {
+    const end = '2026-11-20T09:30:00.000Z'
+    const endMs = Date.parse(end)
+    expect(acpPromptOverPersonEnd(end, end, endMs - 5)).toBe(true)
+    expect(acpPromptOverPersonEnd(end, '2026-11-20T09:00:00.000Z', endMs + 5)).toBe(false)
+    expect(acpPromptOverPersonEnd(end, null, endMs + 5)).toBe(false)
+    expect(acpPromptOverPersonEnd(end, undefined, endMs + 1)).toBe(true)
+    expect(acpPromptOverPersonEnd(end, undefined, endMs)).toBe(false)
+    expect(acpPromptOverPersonEnd(end, undefined, undefined)).toBe(false)
+  })
 })
