@@ -50,7 +50,11 @@ describe('a task note\'s append while the Mac is away is held on this host', () 
     const first = r.ask(APPEND, 'oc-noteappend01_0001')
     expect(r.s.relayed.map((x) => x.call.payload.name)).toEqual(['task_note_write'])
     expect(first).toMatchObject({ ok: true, result: { held: true, op: 'task_note_write' } })
-    expect(r.ops()).toEqual([expect.objectContaining({ op: 'task_note_write', args: APPEND, held: true, callId: 'oc-noteappend01_0001', callerSid: SID_A })])
+    // Kept as the call said, with when the session wrote it: the leader dates the entry at its replay.
+    expect(r.ops()).toEqual([expect.objectContaining({ op: 'task_note_write', held: true, callId: 'oc-noteappend01_0001', callerSid: SID_A })])
+    const kept = r.ops()[0]!.args
+    expect(kept).toMatchObject({ id: TASK_B, mode: 'append' })
+    expect(String(kept.content)).toMatch(/^- \[DONE\] the release notes shipped\n\n\(written \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z on this host while the Walnut server was away\)$/)
     // The CLI sends the call again (its answer was lost): answered from the first record, not written twice.
     expect(r.ask(APPEND, 'oc-noteappend01_0001')).toMatchObject({ ok: true, result: { held: true } })
     expect(r.ops()).toHaveLength(1)

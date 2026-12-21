@@ -168,7 +168,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_update_bulk: host(`each row as task_update: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES, P_TASK_FIELDS),
   task_complete: host(`journaled as task-fields (phase COMPLETE)${OWN_CLOSE_HELD}`, WRITES, P_TASK_FIELDS),
   task_complete_bulk: host(`each row as task_complete: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES, P_TASK_FIELDS),
-  task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac): held whole on this host and run by the leader once it is back, as the session that made it (an added entry changes nothing the session could not read)', WRITES, {
+  task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac): held whole on this host and run by the leader once it is back, as the session that made it (an added entry overwrites nothing; it says when the session wrote it, as the leader dates it at its replay)', WRITES, {
     answer: 'held',
     why: 'an append this host refuses goes to the companion, which takes none of it (core/leader/backup-gateway.ts gatewayTakes); its "took nothing", like nobody leading, ends in this host\'s hold for the Mac (offline-host-core.ts HELD_WHEN held-own-task), which replays it once as the session that made it. A replace this host refuses (its content carries the kept entries\' header) is not held: run later it would replace words the session could not read meanwhile',
   }),

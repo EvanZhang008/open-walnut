@@ -194,10 +194,14 @@ const STEPS: Step[] = [
     check: async () => { expect((await getTask(childId)) as unknown as { watch?: { every_ms?: number } }).toMatchObject({ watch: { every_ms: 3_600_000 } }) } },
   // The companion took nothing (2026-12-21: the one call refused in the first away window after its fix).
   { name: 'task_note_write', about: undefined, args: () => ({ id: leadId, mode: 'append', content: NOTE_ENTRY }),
+    // The entry says when the session wrote it: the server dates it at its replay.
+    asHeld: (made) => ({ id: leadId, mode: 'append', content: writtenAt(NOTE_ENTRY, made) }),
     check: async () => { expect(entriesIn((await getTask(leadId)).note)).toBe(1) } },
 ]
 /** How often `NOTE_ENTRY` stands in a note. */
 const NOTE_ENTRY = '- [DONE] the release notes shipped (held while away)'
+/** A held note append as the host keeps it: the entry, then when it was written (offline-host-core.ts atCallTime). */
+const writtenAt = (entry: string, made: number): string => `${entry}\n\n(written ${new Date(made).toISOString()} on this host while the Walnut server was away)`
 const entriesIn = (note: unknown): number => String(note ?? '').split(NOTE_ENTRY).length - 1
 
 beforeAll(async () => {
@@ -244,7 +248,8 @@ describe('own-task writes held on a host, replayed by the real server as that ho
 
   it('a held note append drained again (its ack lost) is applied once: the entry stands once', async () => {
     const entry = '- [DONE] the changelog was updated (drained twice)'
-    const rec = heldRecord('task_note_write', { id: leadId, mode: 'append', content: entry }, 'nobody_leads')
+    const made = Date.now()
+    const rec = heldRecord('task_note_write', { id: leadId, mode: 'append', content: entry }, 'nobody_leads', { madeAt: made, asHeld: { id: leadId, mode: 'append', content: writtenAt(entry, made) } })
     for (let i = 0; i < 2; i++) {
       const r = await replay(rec)
       expect(r.refused, `drain ${i + 1}`).toBeNull()

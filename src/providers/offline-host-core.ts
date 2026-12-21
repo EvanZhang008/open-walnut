@@ -680,8 +680,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     thread_parent: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     org_report: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     task_watch: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
-    // An append adds one entry under its time, so run later it changes nothing it could not read (2026-12-21:
-    // refused in the first away window after the companion fix, the only call that was).
+    // An append adds one entry, so run later it overwrites nothing (2026-12-21: refused in the first away
+    // window after the companion fix, the only call that was). The leader dates the entry at its replay;
+    // the entry itself says when it was written (atCallTime). A Mac that drains held-own-task but predates
+    // this row runs it through its queued-write path (newer change wins): never the case in practice, as a
+    // host's Walnut server comes from its Mac's own build.
     task_note_write: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     board_set: { kept_local: OWN },
     board_edit: { kept_local: OWN },
@@ -802,6 +805,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (name === 'thread_file' && !text(args.at)) args.at = iso(now)
     // A snooze for a while: from the call (parseSnoozeUntil takes an ISO time too).
     if (name === 'thread_update' && durationMs(args.snooze) !== null) args.snooze = iso(now + durationMs(args.snooze)!)
+    // A note append is dated when the leader replays it (task-manager addNote): the entry says when
+    // the session wrote it, so a reader of the note by date is not told the replay time alone.
+    if (name === 'task_note_write' && args.mode === 'append' && typeof args.content === 'string' && args.content.trim()) {
+      args.content = `${args.content.replace(/\s+$/, '')}\n\n(written ${iso(now)} on this host while the Walnut server was away)`
+    }
     if (name === 'org_report') {
       if (text(args.at) && /^\d{1,2}:\d{2}$/.test(String(args.at).trim())) return false
       if (durationMs(args.at) !== null) args.at = iso(now + durationMs(args.at)!)
