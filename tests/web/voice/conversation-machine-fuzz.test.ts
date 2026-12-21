@@ -11,6 +11,9 @@
  *  - the voice never starts over the person's words, nor into a take they asked for
  *    (until that take has stayed quiet);
  *  - one take at a time, open exactly while listening;
+ *  - an answer the speaker holds (a sound over it) is resumed once or cut once, never
+ *    both and never neither: the state says it is held exactly while the speaker holds it,
+ *    and only inside the take that decides;
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
  */
@@ -28,8 +31,8 @@ function seeded(seed: number): () => number {
   }
 }
 
-/** What the hook's side would hold: the open take and whether speech was heard in it. */
-interface World { openTake: number | null; heard: boolean; trail: string[] }
+/** What the hook's side would hold: the open take, whether speech was heard in it, and whether the speaker holds an answer. */
+interface World { openTake: number | null; heard: boolean; held: boolean; trail: string[] }
 
 function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
   const pick = <T,>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!
@@ -88,8 +91,23 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         expect(event.type === 'transcribed' && event.take === state.take && state.phase === 'transcribing', `a send nobody's take asked for, ${where()}`).toBe(true)
         expect(state.pauseIfEmpty, `a take the tap meant to pause on was sent, ${where()}`).toBeFalsy()
         break
+      case 'hold-speaking':
+        expect(state.phase, `held an answer that was not being read, ${where()}`).toBe('speaking')
+        expect(world.held, `held an answer over a held one, ${where()}`).toBe(false)
+        world.held = true
+        break
+      case 'resume-speaking':
+        expect(world.held, `resumed with nothing held, ${where()}`).toBe(true)
+        expect(event.type === 'take-quiet' || (event.type === 'transcribed' && !event.text.trim()), `resumed on ${event.type}, ${where()}`).toBe(true)
+        expect(next.phase, `resumed with no speaking phase, ${where()}`).toBe('speaking')
+        world.held = false
+        break
+      case 'stop-speaking':
+        world.held = false
+        break
       case 'speak':
       case 'enqueue':
+        expect(world.held, `a voice started over an answer still held, ${where()}`).toBe(false)
         // Replay is the person's own ask, so it may start in a take they asked for, and so may an answer once
         // that take stayed quiet (take-quiet: nobody spoke into it); never over words already heard.
         expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay' && event.type !== 'take-quiet')), `the voice started over the person, ${where()}`).toBe(false)
@@ -109,6 +127,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
   }
   expect(next.phase === 'listening', `the mic and the phase disagree (${next.phase}, take ${world.openTake}), ${where()}`).toBe(world.openTake !== null)
   if (next.phase !== 'transcribing') expect(next.pauseIfEmpty, `pauseIfEmpty outside transcribing, ${where()}`).toBeFalsy()
+  expect(!!next.hold, `the state and the speaker disagree on a held answer, ${where()}`).toBe(world.held)
+  if (next.hold) expect(next.phase === 'listening' || next.phase === 'transcribing', `an answer held outside its take (${next.phase}), ${where()}`).toBe(true)
   expect(next.take, `the take number went back, ${where()}`).toBeGreaterThanOrEqual(state.take)
   return next
 }
@@ -129,7 +149,7 @@ describe('voice conversation machine under random use', () => {
     const r = seeded(seed)
     for (let run = 0; run < 400; run++) {
       const opened = openVoice()
-      const world: World = { openTake: null, heard: false, trail: [] }
+      const world: World = { openTake: null, heard: false, held: false, trail: [] }
       for (const e of opened.effects) if (e.type === 'start-take') world.openTake = e.take
       let state = opened.state
       for (let i = 0; i < 80; i++) state = step(state, randomEvent(r, state), world)

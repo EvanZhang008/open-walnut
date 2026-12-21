@@ -3,7 +3,8 @@
  * Talk opens it listening, a pause sends what was heard with the voice-reply hint,
  * the turn's answer is read aloud piece by piece from /api/v1/voice/speak (as it
  * streams, sentence by sentence, when the text arrives as it is written), talking
- * over it stops it, and Keyboard brings the composer back. A server with no voice
+ * over it stops it (words cut it and are sent; a noise only holds it, and it is read
+ * on), and Keyboard brings the composer back. A server with no voice
  * falls back to the device's own (speechSynthesis, a no-op in an automated page).
  *
  * Registered by voice-conversation.spec.ts (Chromium) and its .webkit twin (the Mac
@@ -37,7 +38,7 @@ function silentL16(ms: number): Buffer {
   return Buffer.alloc(Math.round(24 * ms) * 2)
 }
 
-interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; cuts: { path: string; heard: unknown }[] }
+interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
 async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], cuts: [] }
@@ -79,7 +80,8 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
   })
   // The reading cut short: what the person heard of it goes to the server (the session is told with its next message).
   await page.route('**/api/v1/sessions/*/voice/cut', async (route) => {
-    captured.cuts.push({ path: new URL(route.request().url()).pathname, heard: JSON.parse(route.request().postData() ?? '{}').heard })
+    // How many messages had gone out when the cut came: the one the cut belongs with must not be among them.
+    captured.cuts.push({ path: new URL(route.request().url()).pathname, heard: JSON.parse(route.request().postData() ?? '{}').heard, sendsBefore: (await sends(page)).length })
     await route.fulfill({ json: { ok: true } })
   })
   await mockSession(page, [], 'idle')
@@ -119,6 +121,42 @@ async function talkSoftly(page: Page) {
 async function answer(page: Page, text: string) {
   await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: text })
 }
+
+/** From now on a take transcribes to nothing: what the mic picks up is a noise, not words. */
+async function takesHoldNoWords(page: Page) {
+  await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: '', durationMs: 400, recordingId: 'rec-voice-noise' } }))
+}
+
+/** The mic goes quiet the moment a take opens: a noise just long enough to pass for the start of words. */
+async function quietOnceListening(page: Page) {
+  await page.evaluate((quiet) => {
+    const w = window as unknown as { __micGain?: (g: number) => void }
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase') !== 'listening') return
+      w.__micGain?.(quiet)
+      seen.disconnect()
+    })
+    seen.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-phase'] })
+  }, QUIET)
+}
+
+/** Keeps the piece shown as being read, so a test can ask which one a sound stopped (the line leaves with the voice). */
+async function trackReading(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __lastReading?: string }
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="voice-reading"]')?.textContent?.replace(/\s+/g, ' ').trim()
+      if (text) w.__lastReading = text
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+}
+const lastReading = (page: Page) => page.evaluate(() => (window as unknown as { __lastReading?: string }).__lastReading ?? '')
+
+/** Four sentences the voice reads as pieces: long enough that a sound lands inside one of them. */
+const LONG_ANSWER = 'The first point is about the build. The second point is about the tests. The third point is about the review. The fourth point is about the release.'
+
+/** The pieces asked of the server voice, each once, in the order they were first asked. */
+const piecesOf = (speaks: string[]) => [...new Set(speaks)]
 
 /** Every scenario, for the Chromium spec and its WebKit twin. */
 export function registerVoiceConversationScenarios(): void {
@@ -181,17 +219,97 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     await expect(line).toHaveCount(0)
-    // Told once, for this session, with words of the answer and not the whole of it.
-    await expect.poll(() => captured.cuts.length).toBe(1)
-    expect(captured.cuts[0]!.path).toBe(`/api/v1/sessions/${MOCK_SESSION_ID}/voice/cut`)
-    const heard = String(captured.cuts[0]!.heard)
-    expect('This is a long answer. '.repeat(8)).toContain(heard)
-    expect(heard.length).toBeLessThan('This is a long answer. '.repeat(8).length)
-    // Still talking: the new take is heard and goes out after the pause.
-    await page.waitForTimeout(500)
+    // The voice stopped, and the answer is only held: whether it is cut is for the take to say.
+    const askedBefore = captured.speaks.length
+    expect(captured.cuts).toHaveLength(0)
+    // Still talking: the take hears it, and its words go out after the pause.
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(await sends(page)).toHaveLength(2)
+    // Words: now it is a cut. Told once, for this session, with words of the answer and not the whole of
+    // it, and before the message it belongs with went out.
+    await expect.poll(() => captured.cuts.length).toBe(1)
+    expect(captured.cuts[0]!.path).toBe(`/api/v1/sessions/${MOCK_SESSION_ID}/voice/cut`)
+    expect(captured.cuts[0]!.sendsBefore).toBe(1)
+    const heard = String(captured.cuts[0]!.heard)
+    expect('This is a long answer. '.repeat(8)).toContain(heard)
+    expect(heard.length).toBeLessThan('This is a long answer. '.repeat(8).length)
+    // The rest of the cut answer is never read: the next thing asked of the voice is the new turn's.
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'A fresh reply now. ', msgId: 'msg-voice-fresh', taskId: '' })
+    await expect.poll(() => captured.speaks.at(-1), { timeout: 20_000 }).toBe('A fresh reply now.')
+    expect(captured.speaks.slice(askedBefore)).toEqual(['A fresh reply now.'])
+    expect(captured.cuts).toHaveLength(1)
+  })
+
+  // 2026-12-21: with the softer levels for a mic the browser cancels, typing or a cough stops the voice. It must not lose the answer.
+  test('a noise over the answer only holds it: the take holds no words, and the answer is read on from the piece it was in, nothing sent, no cut told', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await takesHoldNoWords(page)
+    await trackReading(page)
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+
+    // A short noise (a key press run, a click): the voice stops, and nobody speaks into the take.
+    await quietOnceListening(page)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    const askedBefore = captured.speaks.length
+    const interrupted = await lastReading(page)
+    expect(interrupted.length).toBeGreaterThan(0)
+    expect(LONG_ANSWER).toContain(interrupted)
+    // The take gives way after a moment, not after the six seconds of a take the person asked for.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 4_000 })
+    // The piece it was in is asked for again, from its start.
+    await expect.poll(() => captured.speaks[askedBefore], { timeout: 10_000 }).toBe(interrupted)
+
+    // A longer one (a cough): the take hears something, and transcribes to nothing.
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    const askedBeforeCough = captured.speaks.length
+    await micGain(page, QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(() => captured.speaks.length, { timeout: 10_000 }).toBeGreaterThan(askedBeforeCough)
+
+    // Read to its end, then it listens: every piece of the answer was asked for, and after the last
+    // noise each remaining one exactly once, in order.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
+    const pieces = piecesOf(captured.speaks)
+    expect(pieces.join(' ')).toBe(LONG_ANSWER)
+    const afterCough = captured.speaks.slice(askedBeforeCough)
+    expect(afterCough).toEqual(pieces.slice(pieces.indexOf(afterCough[0]!)))
+    // A noise is no cut and no message.
+    expect(captured.cuts).toEqual([])
+    expect(await sends(page)).toHaveLength(1)
+  })
+
+  test('a noise over a streaming answer: the pieces that came meanwhile are read after the held one, and the turn\'s end still listens', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await takesHoldNoWords(page)
+    const delta = (text: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: text, msgId: 'msg-voice-h', taskId: '' })
+    await delta('The first point is about the build. ')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await quietOnceListening(page)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    // More of the turn, and its end, while the answer is held.
+    await delta('The second point is about the tests. ')
+    await answer(page, 'The first point is about the build. The second point is about the tests. ')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 4_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
+    // The held piece again, then the one that waited: the second point is asked for once only.
+    expect(captured.speaks).toEqual(['The first point is about the build.', 'The first point is about the build.', 'The second point is about the tests.'])
+    expect(captured.cuts).toEqual([])
+    expect(await sends(page)).toHaveLength(1)
   })
 
   test('a tap on soft words the voice activity did not call speech keeps them in the box, unsent; a tap on silence pauses', async ({ page }) => {
@@ -334,15 +452,7 @@ export function registerVoiceConversationScenarios(): void {
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     // A noise just long enough to pass for the start of words: the mic goes quiet the moment the take opens.
-    await page.evaluate((quiet) => {
-      const w = window as unknown as { __micGain?: (g: number) => void }
-      const seen = new MutationObserver(() => {
-        if (document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase') !== 'listening') return
-        w.__micGain?.(quiet)
-        seen.disconnect()
-      })
-      seen.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-phase'] })
-    }, QUIET)
+    await quietOnceListening(page)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     // The whole answer streams and its turn ends while that take is open.
@@ -356,7 +466,7 @@ export function registerVoiceConversationScenarios(): void {
     expect(await sends(page)).toHaveLength(1)
   })
 
-  test('talking over a streaming answer mutes the rest of that turn', async ({ page }) => {
+  test('words over a streaming answer mute the rest of that turn', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)
@@ -366,13 +476,18 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     const heardBefore = captured.speaks.length
-    // More of the same turn, and its end: nothing of it is read now.
+    // More of the same turn, and its end, while they talk: it waits, and their words then drop it.
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'Later words. ', msgId: 'msg-voice-c', taskId: '' })
     await answer(page, 'This is a long first part of the answer. '.repeat(3) + 'Later words. ')
-    await page.waitForTimeout(800)
-    expect(captured.speaks.slice(heardBefore).join(' ')).not.toContain('Later words')
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(2)
+    await expect.poll(() => captured.cuts.length).toBe(1)
+    // Nothing of that turn is read now: the next thing asked of the voice is the new turn's answer.
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'A fresh reply now. ', msgId: 'msg-voice-d', taskId: '' })
+    await expect.poll(() => captured.speaks.at(-1), { timeout: 20_000 }).toBe('A fresh reply now.')
+    expect(captured.speaks.slice(heardBefore)).toEqual(['A fresh reply now.'])
   })
 
   test('the words said show in the input box while they are heard, and leave it once sent by voice', async ({ page }) => {

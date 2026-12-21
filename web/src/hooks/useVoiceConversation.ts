@@ -12,6 +12,8 @@
  * and plays the waiting cue while the turn works). It shows how far the voice has
  * read (`reading`), and when the person cuts the reading short it tells the server
  * what they heard (api/voice.ts voiceCut), so the session knows with its next message.
+ * A sound heard over the answer holds it (the speaker keeps it); the take that follows
+ * says whether it was words (a cut) or a noise (the answer goes on).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +21,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
-import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, VoiceActivity, WAITING_OPTIONS } from '../voice/voice-activity';
+import { CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { VoiceAnswer } from '../voice/voice-answer';
@@ -33,6 +35,22 @@ const SAMPLE_MS = 50;
 const TAKE_REFRESH_MS = 60_000;
 /** A take the person asked for by talking or tapping while an answer came, with nothing said this long: the answer may be read again. */
 const LISTEN_FIRST_MS = 6_000;
+/**
+ * The same for a take opened by a sound over the answer, which holds that answer: with no speech
+ * start this long, it was a noise and the answer goes on. Someone who talked over the answer is
+ * still talking when the take opens (the rules give them a second, CUT_TALK_MS in voice-activity.ts),
+ * and a speech start needs 150 ms of it; half a second on top covers a breath between two words and
+ * a timer that ran late. Loud time still being counted holds it open past this (`rising`).
+ */
+const HOLD_QUIET_MS = 1_500;
+/**
+ * A noise that keeps coming (someone typing) would hold a cancelled mic's answer again and again, each
+ * time back at the start of the same piece. After this many holds in a row in one answer whose take
+ * held no words, the rest of that answer is heard with the stricter levels, which such a noise does not pass.
+ */
+const NOISE_HOLDS_MAX = 2;
+/** A send waits this long at most for a cut reported just before it, so the session reads the cut with that message. */
+const CUT_REPORT_WAIT_MS = 2_000;
 
 export interface VoiceConversation {
   /** Shown: opening the mic, or running. */
@@ -100,6 +118,10 @@ export function useVoiceConversation(
   const micOpeningRef = useRef<Promise<VoiceMic | null> | null>(null);
   /** The speaker's queue this conversation listens to, so its end is reported once. */
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
+  /** Holds of the answer being read whose take held no words (see NOISE_HOLDS_MAX); a new answer starts at none. */
+  const noiseHoldsRef = useRef(0);
+  /** A cut report on its way to the server; null once it is there (or failed). */
+  const cutReportRef = useRef<Promise<void> | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
   const liveRef = useRef<LiveWords | null>(null);
   /** One round's clock, from the end of the person's words to the first sound of the answer (logged once per round). */
@@ -122,12 +144,13 @@ export function useVoiceConversation(
       const under = current.phase === 'speaking' ? { echo: activityRef.current.levels() } : {};
       log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under });
       // Before the effects reset it: what was read to its end says what the room leaks, an answer the mic cut may have been
-      // a voice. A streamed answer says so once per stretch read out (it waits for more in between); an answer that follows
-      // another with no take between is one stretch with it.
+      // a voice (the take after it says: a hold that turns out to be a noise has no speech start in it, and the answer's
+      // measure when it goes on is taken for the room's). A streamed answer says so once per stretch read out (it waits
+      // for more in between); an answer that follows another with no take between is one stretch with it.
       if (current.phase === 'speaking') activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped');
       // While the session works the mic is heard the way it is under an answer; the only output then is the
-      // waiting cue, which says nothing about what the room leaks of a voice (WAITING_OPTIONS).
-      if (step.state.phase === 'waiting') activityRef.current.reset(WAITING_OPTIONS);
+      // waiting cue, which says nothing about what the room leaks of a voice (the options with `cue`).
+      if (step.state.phase === 'waiting') activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled, true));
     }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
     if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };
@@ -216,21 +239,34 @@ export function useVoiceConversation(
         })();
         return;
       }
-      case 'send':
+      case 'send': {
         speakerRef.current?.forget();
         answer().sent();
-        void sendRef.current(effect.text).then((ok) => {
+        // Words over a held answer cut it in this same step: the cut is with the server before the message is.
+        const cut = cutReportRef.current;
+        const sending = cut
+          ? Promise.race([cut, new Promise<void>((resolve) => setTimeout(resolve, CUT_REPORT_WAIT_MS))]).then(() => sendRef.current(effect.text))
+          : sendRef.current(effect.text);
+        void sending.then((ok) => {
           if (ok) mark('sentMs');
           if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
         }, (err) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
         return;
+      }
       case 'speak':
-      case 'enqueue': {
-        const reply = answer().wordsFor(effect.text);
+      case 'enqueue':
+        say(effect.type, effect.text, gen);
+        return;
+      case 'hold-speaking':
+        speakerRef.current?.hold();
+        return;
+      case 'resume-speaking': {
         const speaker = speakerRef.current;
-        if (!reply || !speaker) { if (effect.type === 'speak' || speaker?.idle) dispatch({ type: 'speech-done' }); return; }
-        if (effect.type === 'speak' || speaker.idle) activityRef.current.reset(BARGE_IN_OPTIONS);
-        watchDrain(effect.type === 'speak' ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
+        // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.
+        if (speaker?.resume()) activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
+        if (effect.more) say('enqueue', effect.more, gen);
+        // Nothing was held after all and nothing waited: the answer is over.
+        else if (!speaker || speaker.idle) dispatch({ type: 'speech-done' });
         return;
       }
       case 'stop-speaking': {
@@ -249,12 +285,26 @@ export function useVoiceConversation(
     }
   };
 
+  /** Say the words of a `speak` (now, instead of anything being said) or an `enqueue` (after it). */
+  const say = (type: 'speak' | 'enqueue', text: string, gen: number) => {
+    const reply = answer().wordsFor(text);
+    const speaker = speakerRef.current;
+    if (!reply || !speaker) { if (type === 'speak' || speaker?.idle) dispatch({ type: 'speech-done' }); return; }
+    if (type === 'speak' || speaker.idle) {
+      noiseHoldsRef.current = 0;
+      activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled));
+    }
+    watchDrain(type === 'speak' ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
+  };
+
   /** The person cut the reading short: the session learns what they heard of it (with its next message). */
   const reportCut = () => {
     const sessionId = sessionRef.current;
     const heard = speakerRef.current?.heard() ?? '';
     log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
-    void voiceCut(sessionId, heard).catch((err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+    const report = voiceCut(sessionId, heard).then(() => {}, (err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+    cutReportRef.current = report;
+    void report.then(() => { if (cutReportRef.current === report) cutReportRef.current = null; });
   };
 
   /** The speaker's queue ran out: report it once (a piece added while it played joins the same queue). */
@@ -407,9 +457,10 @@ export function useVoiceConversation(
         else if (ev === 'end-of-speech') dispatch({ type: 'end-of-speech' });
         else if (!s.heard && !activityRef.current.rising) {
           // Silence never pauses the conversation. A take they asked for and said nothing into gives way
-          // again; a take that only waits is started afresh now and then, so it never holds minutes of a room.
+          // again (sooner when it holds an answer: a noise set it off); a take that only waits is started
+          // afresh now and then, so it never holds minutes of a room.
           const quietMs = now - listenSinceRef.current;
-          if (s.listenFirst && quietMs > LISTEN_FIRST_MS) dispatch({ type: 'take-quiet' });
+          if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' });
           else if (quietMs > TAKE_REFRESH_MS) {
             mic.startTake();
             activityRef.current.reset(LISTEN_OPTIONS);

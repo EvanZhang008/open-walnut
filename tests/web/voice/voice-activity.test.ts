@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
+import { BARGE_IN_OPTIONS, CANCELLED_BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, CANCELLED_WAITING_OPTIONS, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, talkOverOptions, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
 
 /** Feed `ms` of a constant loudness at 50 ms a sample; returns the events. */
 function feed(v: VoiceActivity, rms: number, ms: number, t0: number): { events: string[]; t: number } {
@@ -606,15 +606,85 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   // 2026-12-21, the user: "why did it become paused after I said nothing for a while? Only the user says so."
   it('silence never pauses the conversation: a take that only waits is started afresh, and one they asked for gives way', () => {
     expect(hook).not.toContain('idle-timeout')
-    expect(hook).toContain("if (s.listenFirst && quietMs > LISTEN_FIRST_MS) dispatch({ type: 'take-quiet' })")
+    // A take that holds an answer (a sound over it) gives way much sooner: a noise must not leave it silent for six seconds.
+    expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' })")
+    expect(hook).toContain('const HOLD_QUIET_MS = 1_500;')
+    expect(hook).toContain('const LISTEN_FIRST_MS = 6_000;')
     expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*mic\.startTake\(\);/)
   })
 
   it('while the session works the mic is heard as under an answer, with the cue\'s own options: it teaches nothing about the room', () => {
-    expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(WAITING_OPTIONS)")
+    expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled, true))")
     expect(hook).not.toContain("if (current.phase === 'waiting') activityRef.current.answerOver")
     expect(WAITING_OPTIONS).toEqual({ ...BARGE_IN_OPTIONS, cue: true })
+    expect(CANCELLED_WAITING_OPTIONS).toEqual({ ...CANCELLED_BARGE_IN_OPTIONS, cue: true })
     expect(hook).toContain("} else if (s.phase === 'speaking' || s.phase === 'waiting') {")
+  })
+
+  it('under an answer the options are the mic\'s: picked where the answer starts and where a held one goes on, nowhere by name', () => {
+    // A new answer, and pieces after a gap.
+    expect(hook).toMatch(/if \(type === 'speak' \|\| speaker\.idle\) \{\s*noiseHoldsRef\.current = 0;\s*activityRef\.current\.reset\(talkOverOptions\(!!micRef\.current\?\.echoCancelled\)\);/)
+    // A held answer going on is heard under the way a new one is. Two holds in a row in one answer that held no
+    // words (someone typing) and the rest of it gets the stricter levels: a steady noise must not stall the answer.
+    expect(hook).toContain('if (speaker?.resume()) activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled))')
+    expect(hook).toContain('const NOISE_HOLDS_MAX = 2;')
+    expect(hook.match(/noiseHoldsRef\.current/g)?.length).toBe(2)
+    expect(hook.match(/talkOverOptions\(/g)?.length).toBe(3)
+    expect(hook).not.toMatch(/\b(CANCELLED_)?(BARGE_IN|WAITING)_OPTIONS\b/)
+  })
+
+  it('a sound over the answer holds it: the cut is told only when the answer is let go, and the message waits for it', () => {
+    expect(hook).toContain("case 'hold-speaking':\n        speakerRef.current?.hold();")
+    // The one place a cut is reported for the voice stopping: a held answer is not idle, so it is reported there too.
+    expect(hook).toContain('if (speaker && !speaker.idle) reportCut();')
+    expect(hook).toContain('const cut = cutReportRef.current;')
+  })
+})
+
+describe('the options for talking over an answer, by the mic', () => {
+  it('a mic the browser cancels the output from gets the softer ones, over an answer and over the waiting cue', () => {
+    expect(talkOverOptions(false)).toBe(BARGE_IN_OPTIONS)
+    expect(talkOverOptions(false, true)).toBe(WAITING_OPTIONS)
+    expect(talkOverOptions(true)).toBe(CANCELLED_BARGE_IN_OPTIONS)
+    expect(talkOverOptions(true, true)).toBe(CANCELLED_WAITING_OPTIONS)
+    // Softer where the cancelling takes the voice away, the same everywhere else.
+    expect(CANCELLED_BARGE_IN_OPTIONS).toEqual({ ...BARGE_IN_OPTIONS, minSpeechRms: 0.012, measuredMinRms: 0.006, startMs: 250, quietCost: 0.5 })
+  })
+
+  /** An answer at 0.1 of which next to nothing reaches the mic, then `voice`: one sample of mic loudness every 50 ms. */
+  function under(opts: typeof BARGE_IN_OPTIONS, voice: number[]): number | null {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    v.forgetRoom(CANCELLED_ROOM_LEAK)
+    let t = feed(v, 0.001, 2000, 0).t
+    v.reset(opts)
+    for (let i = 0; i < 40; i++) { t += 50; v.push(0.001, t, 0.1) }
+    const from = t
+    for (const rms of voice) { t += 50; if (v.push(rms, t, 0.1) === 'speech-start') return t - from }
+    return null
+  }
+  /** `ms` of a pattern of samples, repeated. */
+  const repeat = (pattern: number[], ms: number) => Array.from({ length: ms / 50 }, (_, i) => pattern[i % pattern.length]!)
+
+  it('a voice of which half the samples come through, in bursts, is heard with the softer options and missed with the others', () => {
+    const broken = repeat([0.03, 0.03, 0.03, 0.001, 0.001, 0.001], 3000)
+    expect(under(CANCELLED_BARGE_IN_OPTIONS, broken)).toBe(750)
+    expect(under(BARGE_IN_OPTIONS, broken)).toBeNull()
+    // Loud a quarter of the time is not a voice with either: the softer options still ask for more than a third.
+    const sparse = repeat([0.03, 0.03, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001], 4000)
+    expect(under(CANCELLED_BARGE_IN_OPTIONS, sparse)).toBeNull()
+  })
+
+  it('a soft voice (0.01) is heard with the softer options only', () => {
+    const soft = repeat([0.01], 1000)
+    expect(under(CANCELLED_BARGE_IN_OPTIONS, soft)).toBe(300)
+    expect(under(BARGE_IN_OPTIONS, soft)).toBeNull()
+  })
+
+  it('a single click, and a key press every half second, start nothing with either', () => {
+    for (const opts of [CANCELLED_BARGE_IN_OPTIONS, BARGE_IN_OPTIONS]) {
+      expect(under(opts, [0.3, ...repeat([0.001], 2000)])).toBeNull()
+      expect(under(opts, repeat([0.2, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001], 5000))).toBeNull()
+    }
   })
 })
 

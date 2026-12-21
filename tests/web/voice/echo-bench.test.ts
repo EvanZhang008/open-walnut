@@ -7,9 +7,23 @@
  *
  * To tune: change the rules, print the table (ECHO_BENCH_PRINT=1), compare, and
  * only then move a limit. A limit moves with the reason in the commit.
+ *
+ * A row's seed is its place in ROOMS: a new room goes at the end, or every row after
+ * it gets other numbers.
+ *
+ * The two rooms of a mic whose browser cancels the output run on the softer options
+ * the hook picks for it (`talkOverOptions(true)`), and their noise columns are high on
+ * purpose: typing, two coughs, a cleared throat or a laugh stop the voice in every
+ * made-up answer, and so does someone else talking before it sounds. That is the
+ * price of hearing a voice the cancelling took most of (see
+ * cancelled-mic-recordings.test.ts, which these made-up rooms cannot show), and it
+ * is paid by the hold: a sound over the answer no longer loses it. The voice stops,
+ * the take that follows holds no words, and the answer goes on
+ * (conversation-machine.ts). What these two rows hold is the other side: no
+ * talk-over is missed.
  */
 import { describe, expect, it } from 'vitest';
-import { BARGE_IN_OPTIONS, LISTEN_OPTIONS } from '../../../web/src/voice/voice-activity';
+import { LISTEN_OPTIONS, talkOverOptions } from '../../../web/src/voice/voice-activity';
 import { HEADER, measure, type Room } from './echo-sim';
 
 const RUNS = 120;
@@ -42,12 +56,15 @@ const ROOMS: Array<[Room, Limits]> = [
   [{ name: 'a loud speaker beside the mic', gain: 1, delayMs: 200, noise: 0.004 }, { noise: 0.16, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.88, startMissed: 0.9, insideMissed: 0.92, roomChangeCut: 1, untoldChangeCut: 1 }],
   [{ name: 'a noisy room', gain: 0.15, delayMs: 100, noise: 0.015 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.9, missedRaised: 0.12, startMissed: 0.53, insideMissed: 1, roomChangeCut: 0.02, untoldChangeCut: 0.03 }],
   [{ name: 'the device voice', gain: 0.15, delayMs: 100, noise: 0.004, blind: true }, { noise: 0.03, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.93, startMissed: 0.9, insideMissed: 0.95, roomChangeCut: 0.02, untoldChangeCut: 0.12 }],
+  [{ name: 'a cancelled mic, speaker', gain: 0.012, delayMs: 50, noise: 0.001, cancelled: true }, { noise: 1, beforeSound: 1, missedNormal: 0.03, missedRaised: 0.03, startMissed: 0.03, insideMissed: 0.03, roomChangeCut: 0.03, untoldChangeCut: 0.03 }],
+  [{ name: 'a cancelled mic, a room that echoes', gain: 0.04, delayMs: 100, noise: 0.002, cancelled: true }, { noise: 1, beforeSound: 1, missedNormal: 0.03, missedRaised: 0.03, startMissed: 0.03, insideMissed: 0.03, roomChangeCut: 0.03, untoldChangeCut: 0.2 }],
 ];
 
-const RULES = { listen: LISTEN_OPTIONS, bargeIn: BARGE_IN_OPTIONS };
+/** The rules the hook picks for a room: softer ones where the browser cancels the output from the mic. */
+const rulesFor = (room: Room) => ({ listen: LISTEN_OPTIONS, bargeIn: talkOverOptions(!!room.cancelled) });
 
 describe('echo bench: the voice activity rules on made-up rooms', () => {
-  const measured = ROOMS.map(([room], i) => measure(room, RULES, RUNS, i + 1));
+  const measured = ROOMS.map(([room], i) => measure(room, rulesFor(room), RUNS, i + 1));
 
   it.each(ROOMS.map(([room, limits], i) => [room.name, limits, measured[i]!] as const))('%s: the answer does not interrupt itself, and a talk-over is heard', (_name, limits, got) => {
     expect(got.noise, 'answers cut by a noise').toBeLessThanOrEqual(limits.noise);

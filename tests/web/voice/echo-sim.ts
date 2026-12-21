@@ -14,7 +14,7 @@
  * may move the mic's level in the middle of an answer. The log line the hook
  * writes on leaving an answer (`echo`) is what real use corrects these rooms by.
  */
-import { VoiceActivity, type VoiceActivityOptions } from '../../../web/src/voice/voice-activity';
+import { CANCELLED_ROOM_LEAK, VoiceActivity, type VoiceActivityOptions } from '../../../web/src/voice/voice-activity';
 
 export const STEP_MS = 50;
 
@@ -64,6 +64,8 @@ export interface Room {
   noise: number;
   /** The device's own voice: the output cannot be measured. */
   blind?: boolean;
+  /** The browser cancels the output from the mic: next to nothing of it is left, and the hook says so to the rules. */
+  cancelled?: boolean;
 }
 
 /** What the mic hears of the output. */
@@ -162,6 +164,7 @@ export interface RoomResult {
 /** The hook listens before the first answer, so the room is known when it starts. */
 function listenThenAnswer(r: () => number, room: Room, rules: Rules): { act: VoiceActivity; now: number } {
   const act = new VoiceActivity(rules.listen);
+  if (room.cancelled) act.forgetRoom(CANCELLED_ROOM_LEAK);
   let now = 0;
   for (; now < 3000; now += STEP_MS) act.push(room.noise * (0.7 + r() * 0.6), now);
   act.reset(rules.bargeIn);
@@ -235,7 +238,7 @@ export function simulate(room: Room, talk: number, rules: Rules, runs: number, s
       const at = { now: from };
       let cuts = 0;
       for (const a of [...earlier, now]) {
-        if (a.forget) act.forgetRoom();
+        if (a.forget) act.forgetRoom(room.cancelled ? CANCELLED_ROOM_LEAK : null);
         act.reset(rules.bargeIn);
         const last = a === now;
         const sound = last ? out : voice(r2, 8000, 0.08 + r2() * 0.17, [250, 600]);

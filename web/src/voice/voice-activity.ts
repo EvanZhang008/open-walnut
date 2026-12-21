@@ -63,8 +63,27 @@ export interface VoiceActivityOptions {
 export const LISTEN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.012, floorFactor: 3, startMs: 150, endSilenceMs: 1200 };
 /** Talking over the answer: louder than what leaks from the speaker, and held longer. */
 export const BARGE_IN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.035, measuredMinRms: 0.02, floorFactor: 2.5, startMs: 350, endSilenceMs: 1200, blindMinRms: 0.08, quietCost: 2.5 };
+/**
+ * Talking over the answer through a mic whose browser cancels the output. Next to nothing of the
+ * answer is left at such a mic (under a hundredth of the output on a silent sound card, in
+ * bursts of 100 ms at most), so a much softer voice counts, also with nothing playing. The
+ * cancelling takes most of a voice away as well while the answer sounds, most of all in the
+ * first seconds of a conversation's first answer: a half to a quarter of its samples come
+ * through, the rest read as silence. So a third of a stretch being loud is enough here (key
+ * presses and clicks are loud for less), where the other mics ask for most of it. Measured
+ * 2026-12-21 on recordings of Chromium with its cancelling on: with the levels above, a voice
+ * as loud as the answer was heard under it in 0 of 14 takes; with these in 12, after 1.1 s in
+ * the middle, and no answer of 46 cut itself.
+ */
+export const CANCELLED_BARGE_IN_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, minSpeechRms: 0.012, measuredMinRms: 0.006, startMs: 250, quietCost: 0.5 };
 /** Talking while the session works: heard the way talking over an answer is, with the waiting cue as the only output. */
 export const WAITING_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, cue: true };
+export const CANCELLED_WAITING_OPTIONS: VoiceActivityOptions = { ...CANCELLED_BARGE_IN_OPTIONS, cue: true };
+/** The levels for talking over an answer (`cue`: over the waiting cue), by whether the browser cancels the output from the mic. */
+export function talkOverOptions(cancelled: boolean, cue = false): VoiceActivityOptions {
+  if (cancelled) return cue ? CANCELLED_WAITING_OPTIONS : CANCELLED_BARGE_IN_OPTIONS;
+  return cue ? WAITING_OPTIONS : BARGE_IN_OPTIONS;
+}
 
 /** Output this quiet is no sound (a pause between pieces). */
 const ECHO_MIN_RMS = 0.003;

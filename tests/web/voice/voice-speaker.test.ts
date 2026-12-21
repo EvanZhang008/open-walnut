@@ -596,3 +596,251 @@ describe('a piece that broke off counts only as far as it got', () => {
     expect(device.heard()).toBe('')
   })
 })
+
+describe('a held answer (a sound over it): kept, then read on or dropped', () => {
+  /** The newest fetch's audio comes and its piece starts to play. */
+  const play = async () => { fetches.at(-1)!.resolve(); await settle() }
+
+  it('hold stops the sound at once and keeps the answer; resume reads the interrupted piece again from its start, then the rest, once', async () => {
+    const outcome = vi.fn()
+    void speaker.enqueue(reply('One two three four.', 'Two.', 'Three.')).then(outcome)
+    await play()
+    // One plays, Two's audio is on its way.
+    expect(fetches.map((f) => f.text)).toEqual(['One two three four.', 'Two.'])
+    ctx.currentTime = 12
+    expect(speaker.hold()).toBe(true)
+    expect(ctx.sources[0]!.stopped).toBe(true)
+    expect(speaker.outputLevel()).toBe(0)
+    // Nothing is fetched or played for a held answer, and its queue has not ended.
+    expect(fetches[1]!.signal!.aborted).toBe(true)
+    expect(speaker.idle).toBe(false)
+    await settle()
+    expect(outcome).not.toHaveBeenCalled()
+    expect(fetches).toHaveLength(2)
+    expect(ctx.sources).toHaveLength(1)
+    // It still says how far it read, and the place stays where the hold found it whatever time passes.
+    ctx.currentTime = 500
+    expect(speaker.reading()).toEqual({ text: 'One two three four.', at: 4 })
+    expect(speaker.heard()).toBe('One')
+
+    expect(speaker.resume()).toBe(true)
+    // The interrupted piece is asked for again, not the one after it.
+    expect(fetches.map((f) => f.text)).toEqual(['One two three four.', 'Two.', 'One two three four.'])
+    expect(speaker.reading()).toBeNull()
+    await play()
+    expect(ctx.sources).toHaveLength(2)
+    expect(ctx.sources[1]!.started).toBe(true)
+    // From its start: the place is the new sound's, not where the hold was.
+    expect(speaker.reading()).toEqual({ text: 'One two three four.', at: 0 })
+    endPlaying()
+    await play()
+    endPlaying()
+    await play()
+    endPlaying()
+    await settle()
+    expect(fetches.map((f) => f.text)).toEqual(['One two three four.', 'Two.', 'One two three four.', 'Two.', 'Three.'])
+    // Each piece names the one before it, as if nothing had happened.
+    expect(fetches.slice(2).map((f) => f.previousText)).toEqual([undefined, 'One two three four.', 'Two.'])
+    expect(outcome).toHaveBeenCalledTimes(1)
+    expect(outcome).toHaveBeenCalledWith('done')
+    expect(speaker.heard()).toBe('One two three four. Two. Three.')
+    expect(speaker.idle).toBe(true)
+  })
+
+  it('pieces said to their end before the hold are not read again, and stay heard', async () => {
+    void speaker.enqueue(reply('First.', 'Second.'))
+    await play()
+    endPlaying()
+    await play()
+    speaker.hold()
+    expect(speaker.heard()).toBe('First.')
+    speaker.resume()
+    expect(fetches.at(-1)!.text).toBe('Second.')
+    await play()
+    endPlaying()
+    await settle()
+    expect(speaker.heard()).toBe('First. Second.')
+    expect(fetches.map((f) => f.text)).toEqual(['First.', 'Second.', 'Second.'])
+  })
+
+  it('hold then stop drops it: the queue ends stopped, and a resume after it does nothing', async () => {
+    const said = speaker.enqueue(reply('One.', 'Two.'))
+    await play()
+    speaker.hold()
+    speaker.stop()
+    expect(await said).toBe('stopped')
+    expect(speaker.idle).toBe(true)
+    expect(speaker.heard()).toBe('')
+    const before = fetches.length
+    expect(speaker.resume()).toBe(false)
+    await settle()
+    expect(fetches).toHaveLength(before)
+    expect(ctx.sources.filter((s) => s.started && !s.stopped)).toHaveLength(0)
+  })
+
+  it('say over a held answer replaces it', async () => {
+    const first = speaker.enqueue(reply('Old one.', 'Old two.'))
+    await play()
+    speaker.hold()
+    const said = speaker.say(reply('New.'))
+    expect(await first).toBe('stopped')
+    expect(speaker.resume()).toBe(false)
+    await play()
+    endPlaying()
+    expect(await said).toBe('done')
+    expect(fetches.at(-1)!.text).toBe('New.')
+  })
+
+  it('a second hold during the resume, before the piece sounds again: still read once', async () => {
+    const outcome = vi.fn()
+    void speaker.enqueue(reply('One.', 'Two.')).then(outcome)
+    await play()
+    speaker.hold()
+    speaker.resume()
+    // Its audio is on its way again when the second sound comes.
+    const again = fetches.at(-1)!
+    expect(again.text).toBe('One.')
+    expect(speaker.hold()).toBe(true)
+    expect(again.signal!.aborted).toBe(true)
+    // A hold of an answer already held changes nothing.
+    expect(speaker.hold()).toBe(true)
+    // The audio of the aborted fetch coming late plays nothing.
+    again.resolve()
+    await settle()
+    expect(ctx.sources).toHaveLength(1)
+    speaker.resume()
+    await play()
+    expect(ctx.sources).toHaveLength(2)
+    endPlaying()
+    await play()
+    endPlaying()
+    await settle()
+    expect(outcome).toHaveBeenCalledTimes(1)
+    expect(outcome).toHaveBeenCalledWith('done')
+    expect(speaker.heard()).toBe('One. Two.')
+    // One played once before the first hold and once after the second resume; Two once.
+    expect(ctx.sources).toHaveLength(3)
+  })
+
+  it('resume with nothing held does nothing: idle, and while a piece plays', async () => {
+    expect(speaker.resume()).toBe(false)
+    expect(speaker.hold()).toBe(false)
+    expect(fetches).toHaveLength(0)
+    void speaker.enqueue(reply('One.'))
+    await play()
+    expect(speaker.resume()).toBe(false)
+    expect(ctx.sources[0]!.stopped).toBeFalsy()
+    expect(fetches).toHaveLength(1)
+  })
+
+  it('pieces queued while it is held are said after it, in order', async () => {
+    const first = speaker.enqueue(reply('One.'))
+    await play()
+    speaker.hold()
+    expect(speaker.enqueue(reply('Late.'))).toBe(first)
+    // Nothing sounds, and nothing is fetched, until it goes on.
+    await settle()
+    expect(fetches).toHaveLength(1)
+    speaker.resume()
+    await play()
+    endPlaying()
+    await play()
+    endPlaying()
+    expect(await first).toBe('done')
+    expect(fetches.map((f) => f.text)).toEqual(['One.', 'One.', 'Late.'])
+  })
+
+  it('the waiting cue does not play over a held answer', () => {
+    vi.useFakeTimers()
+    void speaker.enqueue(reply('One.'))
+    speaker.hold()
+    speaker.waitingCue(true)
+    vi.advanceTimersByTime(5_000)
+    expect(ctx.oscillators).toBe(0)
+  })
+
+  it('a streamed piece: every scheduled buffer stops and its stream ends; resume asks for it again and plays it from its start', async () => {
+    const said = speaker.enqueue(reply('Aaaa bbbb cccc dddd.', 'Next.'))
+    const s = pcmStream()
+    s.push(800)
+    const feed = await answerStream(0, s)
+    s.push(100)
+    await settle()
+    expect(ctx.sources).toHaveLength(2)
+    ctx.currentTime = 0.2 + 0.8
+    speaker.hold()
+    expect(ctx.sources.every((x) => x.stopped)).toBe(true)
+    expect(feed.failed).toBeTruthy()
+    expect(fetches[0]!.signal!.aborted).toBe(true)
+    expect(speaker.outputLevel()).toBe(0)
+    // Half of its 1.6 s had played.
+    ctx.currentTime = 50
+    expect(speaker.heard()).toBe('Aaaa bbbb')
+    await settle()
+    expect(speaker.idle).toBe(false)
+
+    speaker.resume()
+    expect(fetches.map((f) => f.text)).toEqual(['Aaaa bbbb cccc dddd.', 'Aaaa bbbb cccc dddd.'])
+    const again = pcmStream()
+    again.push(1600)
+    await answerStream(1, again)
+    expect(ctx.sources).toHaveLength(3)
+    expect(ctx.sources[2]!.stopped).toBeFalsy()
+    // Scheduled from now, not from where the old stream was.
+    expect(ctx.sources[2]!.at).toBeGreaterThanOrEqual(50)
+    again.end()
+    await settle()
+    ctx.sources[2]!.onended?.()
+    await settle()
+    // The next piece follows, as it would have.
+    expect(fetches.at(-1)!.text).toBe('Next.')
+    await play()
+    endPlaying()
+    expect(await said).toBe('done')
+    expect(speaker.heard()).toBe('Aaaa bbbb cccc dddd. Next.')
+  })
+
+  it('the device voice: its utterance is cancelled and the place it reported stays; resume says the piece again', async () => {
+    const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
+    let cancelled = 0
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() { cancelled++ }, getVoices: () => [] })
+    try {
+      const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+      const outcome = vi.fn()
+      void device.enqueue(reply('One two three four.', 'Five.')).then(outcome)
+      await settle()
+      utterances[0]!.onstart!()
+      utterances[0]!.onboundary!({ charIndex: 8 })
+      expect(device.outputLevel()).toBeNull()
+      const before = cancelled
+      expect(device.hold()).toBe(true)
+      expect(cancelled).toBe(before + 1)
+      // Not speaking any more: the output is silent, not "cannot be measured".
+      expect(device.outputLevel()).toBe(0)
+      await settle()
+      // The cancelled utterance's late marks and end move nothing, and the next piece is not said.
+      utterances[0]!.onboundary!({ charIndex: 14 })
+      utterances[0]!.onend!()
+      await settle()
+      expect(utterances).toHaveLength(1)
+      expect(device.heard()).toBe('One two')
+      expect(outcome).not.toHaveBeenCalled()
+
+      expect(device.resume()).toBe(true)
+      await settle()
+      expect(utterances.map((u) => u.text)).toEqual(['One two three four.', 'One two three four.'])
+      utterances[1]!.onstart!()
+      expect(device.heard()).toBe('')
+      utterances[1]!.onend!()
+      await settle()
+      utterances[2]!.onstart!()
+      utterances[2]!.onend!()
+      await settle()
+      expect(utterances.map((u) => u.text)).toEqual(['One two three four.', 'One two three four.', 'Five.'])
+      expect(outcome).toHaveBeenCalledTimes(1)
+      expect(outcome).toHaveBeenCalledWith('done')
+      expect(device.heard()).toBe('One two three four. Five.')
+    } finally { vi.unstubAllGlobals() }
+  })
+})

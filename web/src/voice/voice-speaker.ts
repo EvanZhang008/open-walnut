@@ -35,6 +35,12 @@
  * the voice: it counts only sound that played (a stream waiting for its next
  * chunk does not move it), stops at the start of the word it falls in, and never
  * goes back within a piece.
+ *
+ * A talk-over holds the answer (`hold()`): the sound stops at once, and the piece
+ * that was being read and the ones queued behind it are kept, with the place it
+ * had reached. `resume()` reads that piece again from its start, then the rest
+ * (a noise set the hold off); `stop()` drops it (the person said something). The
+ * audio context is never suspended for it: the mic's analyser runs on the same one.
  */
 
 import { speakPiece, SpeakError, type ReadBy, type SpokenPiece, type SpokenReply, type TtsEngineId } from '../api/voice';
@@ -171,24 +177,28 @@ export class VoiceSpeaker {
   private voices = new Map<number, TurnVoice>();
   /** Ids (below zero) for replies that name no turn: each is a turn of its own. */
   private ownTurn = 0;
+  /** The piece the pump is on (its audio on its way, or sounding), so `hold()` can keep it. */
+  private current: Queued | null = null;
+  /** The answer `hold()` keeps: the piece that was being read, then the ones queued behind it. */
+  private held: Queued[] | null = null;
 
   constructor(
-    private readonly ctx: AudioContext,
-    engine: TtsEngineId,
-    private readonly onEngineChange?: (engine: TtsEngineId, why: string) => void,
-    byLanguage: Record<string, TtsEngineId> = {},
-    /** A piece's sound starts, `inSeconds` from now (a streamed piece is scheduled a moment ahead). */
-    private readonly onSound?: (inSeconds: number) => void,
-    private readonly opts: SpeakerOptions = {},
-  ) {
-    this.engine = engine;
-    this.byLanguage = { ...byLanguage };
-    this.out = ctx.createAnalyser();
-    this.out.fftSize = 2048;
-    this.out.connect(ctx.destination);
-    this.outBuf = new Float32Array(new ArrayBuffer(this.out.fftSize * 4));
-    this.cue = new WaitingCue(ctx, this.out);
-  }
+  private readonly ctx: AudioContext,
+  engine: TtsEngineId,
+  private readonly onEngineChange?: (engine: TtsEngineId, why: string) => void,
+  byLanguage: Record<string, TtsEngineId> = {},
+  /** A piece's sound starts, `inSeconds` from now (a streamed piece is scheduled a moment ahead). */
+  private readonly onSound?: (inSeconds: number) => void,
+  private readonly opts: SpeakerOptions = {},
+) {
+  this.engine = engine;
+  this.byLanguage = { ...byLanguage };
+  this.out = ctx.createAnalyser();
+  this.out.fftSize = 2048;
+  this.out.connect(ctx.destination);
+  this.outBuf = new Float32Array(new ArrayBuffer(this.out.fftSize * 4));
+  this.cue = new WaitingCue(ctx, this.out);
+}
 
   /** The output's loudness now: 0 when silent, null while the device's voice speaks (not measurable). */
   outputLevel(): number | null {
@@ -215,7 +225,7 @@ export class VoiceSpeaker {
     return !!own && own !== 'device';
   }
 
-  /** Nothing is being said or waits to be. */
+  /** Nothing is being said or waits to be (a held answer waits). */
   get idle(): boolean {
     return this.drain === null;
   }
@@ -314,6 +324,7 @@ export class VoiceSpeaker {
     for (let i = 0; run === this.run; i++) {
       const item = this.queue.shift();
       if (!item) break;
+      this.current = item;
       this.playing = { text: item.text, startedAt: null, seconds: estimatedSeconds(item.text), until: null, gap: 0, chars: null, reached: 0 };
       this.prefetchOpen = !this.served(item);
       if (this.served(item)) {
@@ -365,6 +376,7 @@ export class VoiceSpeaker {
       this.pieceSaid(run, item.text, await this.sayOnDevice(item, run));
     }
     if (run !== this.run || this.drain !== drain) return;
+    this.current = null;
     this.drain = null;
     this.abort = null;
     drain.resolve('done');
@@ -446,15 +458,61 @@ export class VoiceSpeaker {
   }
 
   stop(): void {
-    this.run++;
-    this.abort?.abort();
-    this.abort = null;
+    this.silence();
     this.queue = [];
+    this.held = null;
     this.lastText = undefined;
-    this.prefetchOpen = true;
     this.playing = null;
     this.said = [];
     this.cue.stop();
+    const drain = this.drain;
+    this.drain = null;
+    drain?.resolve('stopped');
+  }
+
+  /**
+   * The sound stops at once and the answer is kept: the piece being read (its place stays where
+   * it was, for `reading()` and `heard()`) and the ones queued behind it. The queue's promise
+   * stays open: `resume()` goes on with it, `stop()` ends it. Answers whether anything is held.
+   */
+  hold(): boolean {
+    if (this.held) return true;
+    if (!this.drain) return false;
+    // Where the voice is now, before its clock is lost: the place is fixed there.
+    const at = this.reading()?.at;
+    if (this.playing && at !== undefined) this.playing.chars = at;
+    const pieces = this.current ? [this.current, ...this.queue] : this.queue;
+    // Audio already fetched is not kept: a decoded piece cannot be decoded again, and a stream cannot be rewound.
+    this.held = pieces.map((piece) => ({ text: piece.text, language: piece.language, ...(piece.previous ? { previous: piece.previous } : {}) }));
+    this.queue = [];
+    this.silence();
+    return true;
+  }
+
+  /**
+   * The held answer goes on: the piece that was being read from its start, the rest, then
+   * anything queued meanwhile. Answers false, and does nothing, when nothing is held.
+   */
+  resume(): boolean {
+    const held = this.held;
+    const drain = this.drain;
+    this.held = null;
+    if (!held || !drain) return false;
+    this.playing = null;
+    this.queue = [...held, ...this.queue];
+    const abort = new AbortController();
+    this.abort = abort;
+    void this.pump(this.run, drain, abort.signal);
+    return true;
+  }
+
+  /** Every sound and every fetch of this run ends; what is queued, held or was said is left to the caller. */
+  private silence(): void {
+    this.run++;
+    this.abort?.abort();
+    this.abort = null;
+    this.current = null;
+    this.prefetchOpen = true;
     for (const source of this.sources) {
       try { source.stop(); } catch { /* already stopped */ }
     }
@@ -465,9 +523,6 @@ export class VoiceSpeaker {
     this.deviceSpeaking = false;
     this.wake?.();
     this.wake = null;
-    const drain = this.drain;
-    this.drain = null;
-    drain?.resolve('stopped');
   }
 
   private async playBytes(bytes: ArrayBuffer, run: number, decoded: () => void): Promise<void> {
