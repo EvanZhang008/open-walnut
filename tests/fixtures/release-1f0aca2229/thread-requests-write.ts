@@ -1,0 +1,662 @@
+/**
+ * FIXTURE, not product code: src/core/org/thread-requests-write.ts as the published release left it
+ * (main 1f0aca2229, before per-thread message numbers), verbatim but for its import paths, which
+ * point at today's modules. Today's threads-model.ts and thread-requests.ts differ from that release
+ * only in types and one new id helper, so with this file a test runs the release's whole write
+ * layer (its normalizers and its requests layer) on data this build wrote
+ * (tests/core/org/thread-message-numbers-going-back.test.ts). Never edit it but to follow a moved import.
+ */
+/**
+ * The write side of requests and replies (experiment threads_requests, thread-requests.ts): one pure
+ * layer every write of a node's threads goes through (threads-store.ts mutateThreads), so no door is
+ * missed. It reads what the write left (and the file before it) and:
+ *
+ * 1. numbers: a thread without a number gets T<n>, every message or first post not in a request yet
+ *    joins the request before it (his lines sent in a row before any reply) or starts a new one
+ *    (#<n>, the next round letter of its thread); his plain "ok, thanks" after a reply and his choice
+ *    on a decision are no request: they act on one (`reactsTo`). A thread written before the switch is
+ *    numbered whole at its node's first write, oldest first, its answers becoming its replies. Numbers
+ *    are per node and never given twice (the marks: thread-numbers.ts).
+ * 2. replies (thread-requests-replies.ts), on any write that is no move, each of the kind its card
+ *    line said when the door hands the lines' words (`said`, threads_reply_said: reply-said.ts), and
+ *    under the request it named once the server checked that place (thread-requests-said.ts): a place
+ *    refused is answered in `refused`, and the reply filed by the rule as before.
+ * 3. acts: his reply typed in a box, his choice, his reaction, and (named by the door, `acts`) his
+ *    Acknowledge or close mark the replies he acted on. Only a choice or a close answers a decision.
+ *
+ * A write that only moves things (a move between nodes, a merge, a split: `move`) files no reply and
+ * no act: a message that arrives there is not new words. A message that arrives from another node
+ * keeps its number, marked as that node's (`reqNode`), and its thread gets a number here.
+ * Pure: the caller hands the marks it holds and keeps the ones returned.
+ */
+import { actMarked, movedAway, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js';
+import { exchangesOf, heldForHisAct } from '../../../src/core/org/thread-view.js';
+import { descriptionOf } from '../../../src/core/org/thread-reply-view.js';
+import { readsAsPlainReaction } from '../../../src/core/org/plain-reaction.js';
+import { optionNamedBy } from '../../../src/core/ask-options.js';
+import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from '../../../src/core/org/thread-requests.js';
+import { Edit, type Msg } from '../../../src/core/org/thread-requests-edit.js';
+import { fileReplies } from '../../../src/core/org/thread-requests-replies.js';
+import { saidFor, type SaidLine } from '../../../src/core/org/reply-said.js';
+import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from '../../../src/core/org/thread-requests-said.js';
+
+/** The next numbers a node gives: a request's and a thread's. */
+export interface NumberMarks { req: number; thread: number }
+export const FIRST_MARKS: NumberMarks = { req: 1, thread: 1 };
+
+/** One reply he acknowledged by its name (`ack_replies`): its request's number, the node that gave it, the name. */
+export interface NamedReply { req: number; node?: string; name: string }
+
+/**
+ * His press on a card the door knows (an Acknowledge of some replies, or of the whole card). `replies`:
+ * the replies he acknowledged by name on the retired request view, each marked alone, whatever the old
+ * read marks say (his later message reads an answer there; a request keeps its own status).
+ */
+export interface RequestActs {
+  thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all'; replies?: readonly NamedReply[];
+  /** A session's press on his word: it marks no holding words he must read himself (heldReply), as the old rules let it read none. */
+  agent?: true;
+}
+
+export interface WithRequestsOpts {
+  /** The node whose file this is. */
+  node: string;
+  /** The marks the node holds (thread-numbers.ts). */
+  marks: NumberMarks;
+  /** The write's time. */
+  at: string;
+  acts?: RequestActs | null;
+  /** The write only moves things; `from`: the node a thread or its messages came from. */
+  move?: { from?: string } | null;
+  /** What the card lines of the turn this write is for said of their replies, one per thread (threads_reply_said; the caller reads the switch). */
+  said?: readonly SaidLine[] | null;
+}
+
+/** `next` with its numbers, replies and acts (see the header), the marks it leaves, and the places of the lines' words it refused. Pure. */
+export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[] } {
+  const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
+  // Where each message was before the write, and where it is after, among the live threads (a closed
+  // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
+  // by this write (a merge or split inside any write, not only the doors that say `move`).
+  const liveRecord = (t: OrgThread) => !isPointerThread(t) && !movedAway(t);
+  const curThreadOf = new Map<string, string>();
+  for (const t of cur.threads) if (liveRecord(t)) for (const m of t.messages) curThreadOf.set(m.id, t.id);
+  const curMsgs = new Set<string>();
+  for (const t of cur.threads) for (const m of t.messages) curMsgs.add(m.id);
+  const nextThreadOf = new Map<string, string>();
+  for (const t of next.threads) if (liveRecord(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
+  const edits = next.threads.map((t) => new Edit(t));
+  const live = edits.filter((e) => !isPointerThread(e.t));
+  /**
+   * The node a thread came from in this write, or null. Only a live thread moves in (a closed copy a
+   * move left here never does: R3-3), and only one that is new here, came back over its pointer or
+   * closed copy, or gained messages this file never held: the door's `move.from`, else a `movedFrom`
+   * whose time is new here.
+   */
+  const fromOf = (e: Edit): string | null => {
+    if (movedAway(e.t)) return null;
+    const was = curThreads.get(e.t.id);
+    const back = !was || isPointerThread(was) || movedAway(was);
+    if (o.move?.from && o.move.from !== o.node) return back || e.msgs.some((m) => !curMsgs.has(m.id)) ? o.move.from : null;
+    const mf = e.t.movedFrom;
+    if (!mf?.task || mf.task === o.node) return null;
+    return back || was!.movedFrom?.at !== mf.at ? mf.task : null;
+  };
+  const movedIn = new Set<Edit>();
+  /** Threads a merge or split in this write moved messages into or out of, with the summaries of the threads on the other side. */
+  const reshaped = new Map<Edit, string[]>();
+  const curById = new Map(cur.threads.map((t) => [t.id, t]));
+
+  for (const e of live) {
+    // A malformed field (a hand edit, a bad sync) is taken off, never thrown on.
+    e.msgs.forEach((m, i) => { const n = normalizeRequestFields(m); if (n !== m) e.replaceMessage(i, n); });
+    if (e.opener) { const n = normalizeRequestFields(e.opener); if (n !== e.opener) e.replaceOpener(n); }
+    if (e.t.tno !== undefined && !validTno(e.t.tno)) e.setThread({ tno: undefined });
+    const was = curThreads.get(e.t.id);
+    const others = new Set<string>();
+    for (const m of e.msgs) { const c = curThreadOf.get(m.id); if (c !== undefined && c !== e.t.id) others.add(c); }
+    if (was && liveRecord(was)) for (const m of was.messages) { const n = nextThreadOf.get(m.id); if (n !== undefined && n !== e.t.id) others.add(n); }
+    if (others.size) {
+      const sources = [...others, e.t.id].map((id) => curById.get(id)).filter((t): t is OrgThread => !!t).map((t) => descriptionOf(t) ?? '').filter(Boolean);
+      reshaped.set(e, sources);
+    }
+    const from = fromOf(e);
+    if (from) {
+      movedIn.add(e);
+      // From another node: its numbers stay that node's; the thread takes back its number here when it
+      // had one (it comes back over its own pointer or closed copy), else gets a new one.
+      e.msgs.forEach((m, i) => { if (!curMsgs.has(m.id) && m.req !== undefined && !m.reqNode) e.setMessage(i, { reqNode: from }); });
+      const back = !was || isPointerThread(was) || movedAway(was);
+      if (back && e.opener?.req !== undefined && !e.opener.reqNode) e.setOpener({ reqNode: from });
+      if (back) {
+        const own = was && validTno(was.tno) ? was.tno : undefined;
+        if (e.t.tno !== own) e.setThread({ tno: own });
+      }
+    }
+    // Back home: a number this node gave is its own again, never a foreign one of the same node (round 2, N8).
+    e.msgs.forEach((m, i) => {
+      if (m.reqNode === o.node) e.setMessage(i, { reqNode: undefined });
+      if (m.reactsTo?.reqNode === o.node) e.setMessage(i, { reactsTo: { req: m.reactsTo.req } });
+    });
+    if (e.opener?.reqNode === o.node) e.setOpener({ reqNode: undefined });
+  }
+
+  const marks = { ...o.marks };
+  for (const e of live) {
+    if (e.t.tno !== undefined) marks.thread = Math.max(marks.thread, e.t.tno + 1);
+    for (const x of [e.opener, ...e.msgs]) if (x?.req !== undefined && (!x.reqNode || x.reqNode === o.node)) marks.req = Math.max(marks.req, x.req + 1);
+  }
+  for (const e of [...live].filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
+
+  const reactions = numberRequests(live, marks, curThreads);
+  // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
+  const acting = (e: Edit) => !o.move && !movedIn.has(e);
+  placeReactions(reactions, curMsgs, acting);
+  const refused: SaidRefusal[] = [];
+  if (!o.move) {
+    // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
+    let homes: RequestHomes | null = null;
+    const homesNow = () => (homes ??= requestHomes(live.map((x) => x.t)));
+    for (const e of live) {
+      if (!acting(e)) continue;
+      const before = curThreads.get(e.t.id);
+      const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
+      const line = saidFor(o.said, e.t.id);
+      const checked = line ? validateSaid(e, line, before, homesNow) : null;
+      if (checked) refused.push(...checked.refused);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null);
+    }
+    for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
+    if (o.acts) {
+      const e = live.find((x) => x.t.id === o.acts!.thread);
+      const before = curThreads.get(o.acts.thread);
+      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent);
+    }
+    for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
+  }
+
+  if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
+  return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
+}
+
+/**
+ * A decision's standing across a write that moves its thread out of needs (askStands): his words on
+ * another request (a write of his) keep each decision he has not answered open on its reply
+ * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
+ * or one that takes the question off, or a result it filed in this write while the thread waits on
+ * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
+ * off, so the decision asks nothing any more.
+ */
+function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
+  if (!before || isPointerThread(before) || e.t.closed) return;
+  const his = e.t.by === 'human';
+  const leftNeeds = before.state === 'needs' && !before.closed && e.t.state !== 'needs';
+  // A result the node wrote in this write (round 4, D3): an answer new on a message, not one stored
+  // before and only filed now by a write of his, which leaves his other decisions kept open.
+  const answered = e.t.state !== 'needs' && answerWritten(e, before) && e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'answer' && r.filedAt === at && r.from !== 'opener'));
+  const nodeMoved = (!his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask))) || answered;
+  if (!(his && leftNeeds) && !nodeMoved) return;
+  for (const key of e.keys()) {
+    const head = e.head(key);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    let changed = false;
+    const next = replies.map((r) => {
+      if (r.kind !== 'ask') return r;
+      if (nodeMoved) {
+        if (!r.keptOpen) return r;
+        changed = true;
+        const { keptOpen: _taken, ...rest } = r;
+        return rest;
+      }
+      // Standing on the thread before his write, and not answered by it.
+      if (r.keptOpen || !askStands(r, before) || actSettlesDecision(r.acted?.how)) return r;
+      changed = true;
+      return { ...r, keptOpen: at };
+    });
+    if (changed) head.set({ replies: next });
+  }
+}
+
+/** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */
+function answerWritten(e: Edit, before: OrgThread): boolean {
+  const was = new Map(before.messages.map((m) => [m.id, m.answer] as const));
+  return e.msgs.some((m) => !!m.answer && !sameAnswer(m.answer, was.get(m.id)));
+}
+
+/** A group of items that will be one new request. */
+interface NewGroup { e: Edit; at: string; msgs: number[]; opener: boolean }
+
+/**
+ * His message that acts on a request instead of being one (reactsTo): placed once the requests have
+ * their numbers. `ask`: for a choice in words (no ask_id), the decision reply his words picked, when
+ * one is stored (its request and name).
+ */
+interface Reaction { e: Edit; id: string; how: 'choice' | 'reaction'; ask?: { key: string; name: string; askId?: string } | { askId?: string }; again?: true }
+
+/** A decision open on a thread: its choices' labels, from when it was asked, and the reply that keeps it (none: the thread's own, not filed yet). */
+interface OpenAsk { labels: string[]; at: string; reply?: { key: string; name: string }; askId?: string }
+
+/**
+ * The decisions open on a thread as this write finds them: each request's stored decision that still
+ * stands (thread-requests.ts standingAsk, the rule the status reads: never a decision answered, replaced
+ * or taken back, whose labels would swallow a new request), on the thread before the write or after
+ * it, and the thread's own choices while it waits on him (a decision not filed as a reply yet: a
+ * thread numbered now, or asked while the switch was off). Pure.
+ */
+function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
+  const out: OpenAsk[] = [];
+  for (const key of e.keys()) {
+    const replies = e.head(key)?.replies() ?? [];
+    const r = (before ? standingAsk(replies, before) : null) ?? standingAsk(replies, e.t);
+    if (!r?.options?.length) continue;
+    out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}) });
+  }
+  // The thread's own decision, unless a request holds it already (stored once: standing, it is above;
+  // answered there, by his words in its own box, it asks nothing any more).
+  const stored = e.keys().flatMap((key) => e.head(key)?.replies() ?? []).filter((r) => r.kind === 'ask');
+  for (const t of [before, e.t]) {
+    if (!t || t.state !== 'needs' || t.closed || !t.options?.length) continue;
+    if (stored.some((r) => (t.askId ? r.askId === t.askId : !r.askId && actSettlesDecision(r.acted?.how)))) continue;
+    out.push({ labels: t.options.map((o) => o.label), at: t.needsAt ?? t.createdAt, ...(t.askId ? { askId: t.askId } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The open decision his words pick: words that are, whole, the label of one of its choices (the click
+ * on a choice sends its label; typed words that name it; an agent's answer in his place), asked
+ * before he wrote them. A stored decision reply first, the newest first. Words typed in a box
+ * (`inBox`, its box kept or refused) pick nothing here: the old layer reads them as a question on
+ * that box and keeps the decision waiting (threads-model.ts fileMessage keepsDecision), so only the
+ * decision's own field (boxAsk) answers it (round 4, D1: a refused box drops `re`, and "Yes" typed in
+ * #1's box would otherwise answer #2). Pure.
+ */
+function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
+  if (m.inBox || m.answer || m.images?.length || !m.text?.trim()) return null;
+  let hit: OpenAsk | null = null;
+  for (const a of asks) {
+    if (a.at > m.at || !optionNamedBy(m.text, a.labels.map((label) => ({ value: label, label })))) continue;
+    if (!hit || (!!a.reply && !hit.reply) || (!!a.reply === !!hit.reply && a.at > hit.at)) hit = a;
+  }
+  return hit;
+}
+
+/**
+ * His words sent to a decision's own box (`re` with `reReplies` naming that request's decision reply:
+ * the decision card's field, its Change answer): his answer to it, an option's label or his own
+ * words, the first or a change of an earlier one (round 3, N2, N3). Pure.
+ */
+function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
+  if (!m.re || !m.reReplies?.length || m.answer || (!m.text?.trim() && !m.images?.length)) return null;
+  const key = boxKey(e, m.re);
+  const r = key ? e.head(key)?.replies().find((x) => x.kind === 'ask' && m.reReplies!.includes(x.name)) : undefined;
+  return key && r ? { key, name: r.name } : null;
+}
+
+/**
+ * His message `m` may join the request of `prev` right before it: a plain line, or a line typed in the
+ * same card's box as `prev` (same `re` and the same reply names). Pure.
+ */
+function joinsAfter(prev: Pick<Msg, 're' | 'reReplies'>, m: Pick<Msg, 're' | 'reReplies'>): boolean {
+  if (!m.reReplies?.length) return true;
+  const a = prev.reReplies ?? [];
+  return !!m.re && prev.re === m.re && a.length === m.reReplies.length && m.reReplies.every((n) => a.includes(n));
+}
+
+function sameAnswer(a: Msg['answer'], b: Msg['answer']): boolean {
+  if (!a || !b) return !a && !b;
+  return a.at === b.at && a.text === b.text;
+}
+
+function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMap<string, OrgThread>): Reaction[] {
+  const groups: NewGroup[] = [];
+  const reactions: Reaction[] = [];
+  for (const e of live) {
+    const op = e.opener;
+    if (op && op.req === undefined) groups.push({ e, at: op.at, msgs: [], opener: true });
+    // The requests that hold a reply, and whether an answer or a first post came before (a reaction needs one).
+    const replied = new Set<string>();
+    if (op?.req !== undefined && op.replies?.length) replied.add(requestKey(op.req, op.reqNode));
+    for (const m of e.msgs) if (m.req !== undefined && m.replies?.length) replied.add(requestKey(m.req, m.reqNode));
+    let spoke = !!op;
+    let pending: NewGroup | null = null;
+    let asks: OpenAsk[] | null = null;
+    e.msgs.forEach((m, i) => {
+      const earlierSpoke = spoke;
+      if (m.answer || m.replies?.length) spoke = true;
+      if (m.req !== undefined || m.reactsTo) { pending = null; return; }
+      // His words that name a choice of an open decision are his choice, whichever door filed them,
+      // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
+      const own = m.answers?.ask_id ? null : boxAsk(e, m);
+      if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
+      const named = m.answers?.ask_id ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
+      if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
+      const how = reactionOf(m, earlierSpoke);
+      if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
+      const prev = e.msgs[i - 1];
+      // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)
+      // are a request of their own, never the tail of another request before them (it may be one he has
+      // no answer to yet): they say which request they follow up. His lines in a row on the same card
+      // (the same box and replies) are one request, as his lines in a row always are.
+      if (prev && prev.req !== undefined && joinsAfter(prev, m) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
+        e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
+        return;
+      }
+      const last = pending ? e.msgs[pending.msgs[pending.msgs.length - 1]!]! : null;
+      if (pending && last && joinsAfter(last, m) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
+      pending = { e, at: m.at, msgs: [i], opener: false };
+      groups.push(pending);
+    });
+  }
+  if (!groups.length) return reactions;
+  // Oldest first, across the node: a thread written before the switch is numbered in the order he lived it.
+  // Each thread's exchanges read once, found by message id (a long old thread stays linear).
+  type Ex = ReturnType<typeof exchangesOf>[number];
+  const xsOf = new Map<Edit, { opener?: Ex; byMsg: Map<string, Ex> }>();
+  const exchanges = (e: Edit) => {
+    let x = xsOf.get(e);
+    if (!x) {
+      x = { byMsg: new Map() };
+      for (const y of exchangesOf(e.t)) { if (y.opener) x.opener = y; for (const m of y.messages) x.byMsg.set(m.id, y); }
+      xsOf.set(e, x);
+    }
+    return x;
+  };
+  const roundsOf = new Map<Edit, { used: Set<string>; count: number }>();
+  for (const g of [...groups].sort((a, b) => a.at.localeCompare(b.at))) {
+    const no = marks.req++;
+    const round = nextRound(g, roundsOf);
+    const xs = exchanges(g.e);
+    if (g.opener) {
+      g.e.setOpener({ req: no, round, replies: [openerReply(g.e.opener!, round, !!xs.opener?.known)] });
+      continue;
+    }
+    g.msgs.forEach((i, k) => {
+      const m = g.e.msgs[i]!;
+      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
+      // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
+      const x = xs.byMsg.get(m.id);
+      const replies = m.answer ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
+      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
+    });
+  }
+  return reactions;
+}
+
+/**
+ * The round letter a new request takes in its thread: its place among the thread's requests (a first
+ * post first), moved past any letter the thread already uses. Counted once per thread per write.
+ */
+function nextRound(g: NewGroup, roundsOf: Map<Edit, { used: Set<string>; count: number }>): string {
+  let r = roundsOf.get(g.e);
+  if (!r) {
+    const used = new Set<string>();
+    const keys = new Set<string>();
+    const op = g.e.opener;
+    if (op?.round) used.add(op.round);
+    if (op?.req !== undefined) keys.add(requestKey(op.req, op.reqNode));
+    for (const m of g.e.msgs) { if (m.round) used.add(m.round); if (m.req !== undefined) keys.add(requestKey(m.req, m.reqNode)); }
+    r = { used, count: keys.size };
+    roundsOf.set(g.e, r);
+  }
+  let k = g.opener ? 0 : r.count;
+  while (r.used.has(roundLetter(k))) k++;
+  const letter = roundLetter(k);
+  r.used.add(letter);
+  r.count++;
+  return letter;
+}
+
+/**
+ * His message is no request when it only acts on what the node said: a choice on a decision, or a
+ * plain "ok, thanks" (plain-reaction.ts) after the node said something, with no picture. One the node
+ * answered is a request (it was taken as one), but his act on an answered card (ThreadMessage.act, filed so
+ * with threads_settle_seen_own: actMarked): a reaction, answered or not (review r31 r1, M1).
+ */
+function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
+  if (actMarked(m)) return 'reaction';
+  if (m.answer) return null;
+  if (m.answers?.ask_id) return 'choice';
+  if (m.images?.length || !readsAsPlainReaction(m.text)) return null;
+  return spoke ? 'reaction' : null;
+}
+
+/**
+ * Each reaction names the request it acts on: a choice the request whose decision it answers (else the
+ * newest before it), an "ok, thanks" the request of the box it was typed in, else the newest before it
+ * that holds a reply. A new one (`acting`) acts on that request's replies; one read from before the
+ * switch, or brought by a move, only names it.
+ */
+function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean): void {
+  const byEdit = new Map<Edit, Reaction[]>();
+  for (const r of reactions) (byEdit.get(r.e) ?? byEdit.set(r.e, []).get(r.e)!).push(r);
+  for (const [e, list] of byEdit) {
+    const ids = new Map(list.map((r) => [r.id, r] as const));
+    const op = e.opener;
+    const replied = new Set<string>();
+    for (const m of e.msgs) if (m.req !== undefined && m.replies?.length) replied.add(requestKey(m.req, m.reqNode));
+    let newest: string | null = op?.req !== undefined ? requestKey(op.req, op.reqNode) : null;
+    let newestReplied: string | null = newest && op?.replies?.length ? newest : null;
+    e.msgs.forEach((m, i) => {
+      if (m.req !== undefined) {
+        const key = requestKey(m.req, m.reqNode);
+        newest = key;
+        if (replied.has(key)) newestReplied = key;
+        return;
+      }
+      if (!ids.has(m.id)) return;
+      const r = ids.get(m.id)!;
+      let key: string | null = null;
+      const askId = m.answers?.ask_id ?? (r.ask && 'askId' in r.ask ? r.ask.askId : undefined);
+      if (r.ask && 'key' in r.ask) key = r.ask.key;
+      else if (askId) key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === askId)) ?? null;
+      if (!key && m.re) key = boxKey(e, m.re);
+      if (!key) key = r.how === 'reaction' ? newestReplied ?? newest : newest;
+      if (!key) return;
+      const at = key.lastIndexOf('#');
+      const node = key.slice(0, at);
+      e.setMessage(i, { reactsTo: { req: Number(key.slice(at + 1)), ...(node ? { reqNode: node } : {}) } });
+      if (!acting(e) || curMsgs.has(m.id)) return;
+      if (r.how === 'choice') {
+        if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m.at, !!r.again);
+        else actOnAsk(e, askId, m.at);
+      }
+      // His "ok, thanks" typed in that box acts on it; one anywhere else never acts on holding words
+      // with real words, which only his own act on their box reads (heldReply; the read mark: recordReaction).
+      else stampRequest(e, key, m.at, m.at, 'reaction', m.re && boxKey(e, m.re) === key ? undefined : (x) => !heldReply(x));
+    });
+  }
+}
+
+/** The request of a box his card drew: a message of his (its request), or the first post. */
+function boxKey(e: Edit, box: string): string | null {
+  if (box === 'description') return null;
+  if (box === 'opener') return e.opener?.req !== undefined ? requestKey(e.opener.req, e.opener.reqNode) : null;
+  const m = e.msgs.find((x) => x.id === box);
+  return m?.req !== undefined ? requestKey(m.req, m.reqNode) : m?.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
+}
+
+/**
+ * His new words typed in a box: each reads that box. A Reply from one card of the retired request view
+ * (`reReplies`) reads those replies of the box's request and nothing else (a newer reply of the same
+ * request stays his to read); any other box every reply of its request said by then.
+ */
+function boxReplies(e: Edit, curMsgs: ReadonlySet<string>): void {
+  for (const m of e.msgs) {
+    if (curMsgs.has(m.id) || m.reactsTo || !m.re) continue;
+    if (!m.reReplies?.length) { actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply'); continue; }
+    const key = boxKey(e, m.re);
+    if (key) actOnNamedKey(e, key, new Set(m.reReplies), m.at, 'reply');
+  }
+}
+
+/**
+ * His choice in words picked this stored decision reply: it is answered. `again`: his words sent to
+ * the decision's own box answer it even when answered before (Change answer): his newest answer is
+ * the one it holds (`acted.at`, the time of his message); the earlier one stays in the thread.
+ */
+function actOnAskReply(e: Edit, key: string, name: string, at: string, again = false): void {
+  const head = e.head(key);
+  const replies = head?.replies() ?? [];
+  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && (again ? !(r.acted && r.acted.at >= at) : !actSettlesDecision(r.acted?.how)));
+  if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
+}
+
+function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
+  let done = false;
+  if (askId) for (const key of e.keys()) {
+    const head = e.head(key);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    const hit = replies.findIndex((r) => r.kind === 'ask' && r.askId === askId && !actSettlesDecision(r.acted?.how));
+    if (hit < 0) continue;
+    replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } };
+    head.set({ replies });
+    done = true;
+  }
+  if (done) return;
+  // A decision stored with no id: the newest one he has not answered.
+  const key = e.latest();
+  const head = key ? e.head(key) : null;
+  const replies = head?.replies() ?? [];
+  let hit = -1;
+  for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === 'ask' && !replies[i]!.askId && !actSettlesDecision(replies[i]!.acted?.how)) { hit = i; break; }
+  if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
+}
+
+/**
+ * His press reached the thread: the write changed what a press changes (a read mark on a message, a
+ * first post or summary read, his Acknowledge or close). A press refused or that read nothing marks nothing.
+ */
+function pressWritten(before: OrgThread, after: OrgThread): boolean {
+  if (!!before.closed !== !!after.closed || before.ackedAt !== after.ackedAt) return true;
+  if (before.entriesRead?.opener !== after.entriesRead?.opener || before.entriesRead?.description !== after.entriesRead?.description) return true;
+  const was = new Map(before.messages.map((m) => [m.id, m.readAt]));
+  return after.messages.some((m) => was.has(m.id) && was.get(m.id) !== m.readAt);
+}
+
+/**
+ * His press on a card, as the requests layer keeps it: where the write changed what a press changes
+ * (pressWritten), the replies he acted on are marked (actOn), a close of his as a close, else as an
+ * Acknowledge. A session's press (`agent`) marks no holding words he must read himself (heldReply)
+ * and its close reads as an Acknowledge. The ONE rule for a press the store names (`acts.seen`,
+ * withRequests) and for one a write of Walnut's own makes on his word (pressActsOn).
+ */
+function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean): void {
+  if (!pressWritten(before, e.t)) return;
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', agent ? (r) => !heldReply(r) : undefined);
+}
+
+/**
+ * `after` (a thread as a press at `at` left its read marks, `before` as it was) with the replies that
+ * press read marked acted on, exactly as the store's own write marks them for `acts.seen`
+ * (actOnPress): for a write that reads words outside the store's press door (the sweep's
+ * "Acknowledge all before", thread-sweep-batch.ts readOlder), so a request's status
+ * (thread-requests.ts requestStatus) and the read marks say the same. A thread with no numbers yet
+ * gets none here: its replies are filed, read marks and all, by the write's own numbering
+ * (withRequests). `after` itself when no reply was marked. Pure but for the switch heldReply reads.
+ */
+export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent = false): OrgThread {
+  const e = new Edit(after);
+  actOnPress(e, before, seen, at, agent);
+  return e.changed ? e.t : after;
+}
+
+/**
+ * Whether this write's numbering would give `t` a number (numberRequests): its first post or a
+ * message of it is in no request yet and is no act on one (`reactsTo`). A thread written while the
+ * switch was off, until its node's first write. Pure.
+ */
+export function numbersDue(t: OrgThread): boolean {
+  if (isPointerThread(t) || movedAway(t)) return false;
+  const opener = t.opener as RequestFields | undefined;
+  return (!!opener && opener.req === undefined) || (t.messages as Msg[]).some((m) => m.req === undefined && !m.reactsTo);
+}
+
+/**
+ * Mark the replies he acted on: `all` (the whole card), or each box he named: a message of his (its
+ * request), `opener` (the first post's request), `description` (the summary's replies); only replies
+ * said by the time he saw (`at`).
+ */
+function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean): void {
+  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only); return; }
+  for (const s of seen) {
+    const upTo = s.at || undefined;
+    if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary' && (!only || only(r))); continue; }
+    for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, only);
+  }
+}
+
+/**
+ * Mark the replies he named acted on (his Acknowledge on the retired request view): exactly those, by
+ * request and name. A decision is never read by an Acknowledge; a name no request holds, or one read
+ * already, changes nothing.
+ */
+function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
+  const byKey = new Map<string, Set<string>>();
+  for (const n of named) { const k = requestKey(n.req, n.node); (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(n.name); }
+  for (const [key, names] of byKey) actOnNamedKey(e, key, names, at, 'ack');
+}
+
+/** Mark the replies of request `key` named `names` acted on (`how`), each one not acted on yet; never a decision. */
+function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply'): void {
+  const head = e.head(key);
+  const replies = head?.replies();
+  if (!head || !replies?.length) return;
+  let changed = false;
+  const next = replies.map((r) => {
+    if (!names.has(r.name) || r.acted || r.kind === 'ask') return r;
+    changed = true;
+    return { ...r, acted: { at, how } };
+  });
+  if (changed) head.set({ replies: next });
+}
+
+/**
+ * The requests of the box `box` names: a box is one exchange (thread-view.ts exchangesOf), his messages
+ * one answer covers, so an act on it stamps the request of every message there, as its read mark marks
+ * every one of them (thread-answer-ack.ts ackAnswerOn), never only the named message's.
+ */
+export function exchangeKeys(e: Edit, box: string): string[] {
+  // The one grouping (exchangesOf), so a message of his it folds into the exchange is stamped too; a
+  // box with no answer yet is its own message.
+  const x = exchangesOf(e.t).find((y) => y.answer && y.messages.some((m) => m.id === box));
+  const ids = x ? x.messages.map((m) => m.id) : [box];
+  const keys = new Set<string>();
+  for (const id of ids) { const key = boxKey(e, id); if (key) keys.add(key); }
+  return [...keys];
+}
+
+/** A reply of holding words with real words (thread-answer-facts.ts heldForHisAct), read from what the reply keeps. Pure but for the switch. */
+function heldReply(r: ThreadReply): boolean {
+  return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'working' || r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
+}
+
+/**
+ * Mark a request's replies acted on: those said by `upTo` (all when absent) that `only` keeps, the
+ * replies stored under another request that answer this one too (ThreadReply.for) included. A
+ * decision is read only by an act that answers it (a choice, a close): an Acknowledge, a reaction or a
+ * box reply leaves it waiting on him (review 2026-12-08, finding 2).
+ */
+function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean): void {
+  const k = key.lastIndexOf('#');
+  const node = key.slice(0, k);
+  const no = Number(key.slice(k + 1));
+  for (const other of e.keys()) {
+    const head = e.head(other);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    const mine = other === key;
+    if (!mine && (other.slice(0, other.lastIndexOf('#')) !== node || !replies.some((r) => r.for?.includes(no)))) continue;
+    let changed = false;
+    const next = replies.map((r) => {
+      if (r.acted || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
+      if (r.kind === 'ask' && !actSettlesDecision(how)) return r;
+      changed = true;
+      return { ...r, acted: { at, how } };
+    });
+    if (changed) head.set({ replies: next });
+  }
+}
