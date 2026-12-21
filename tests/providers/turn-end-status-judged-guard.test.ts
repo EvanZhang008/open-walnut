@@ -31,7 +31,7 @@ const OPT_OUTS = new Map<string, { count: number; reason: string }>([
   ['ClaudeCodeSession > send [decidedOn]', { count: 2,
     reason: 'a start: judged by endedSince on the row it read when it decided, so a resume writes its turn running over yesterday\'s stop' }],
   ['ClaudeCodeSession > _handleStreamLine [decidedOn]', { count: 1,
-    reason: 'the init line of a new process: judged by endedSince on the row read at the line' }],
+    reason: 'the init line: judged by endedSince on the row read at the line, so a new process\'s first init writes its turn running over an end made before it; an init of a process already read (a new turn of the same CLI) also keeps a person\'s end (personEndHolds, the fourth test)' }],
   ['ClaudeCodeSession > writeMessage [delivery]', { count: 1,
     reason: 'the CLI took a new line: its running is that CLI\'s own, over any end (a Stop the CLI outlived, then a message to it)' }],
   ['ClaudeCodeSession > send [stamp]', { count: 2,
@@ -176,6 +176,26 @@ describe('a session\'s status writes judge a row a person ended', () => {
     const counts = Object.fromEntries([...seen].map(([key, lines]) => [key, lines.length]))
     expect(counts, `opt-outs at: ${JSON.stringify(Object.fromEntries(seen))}`).toEqual(
       Object.fromEntries([...OPT_OUTS].map(([key, { count }]) => [key, count])))
+  })
+
+  it('the init line\'s status write keeps a person\'s end when the same process opens a new turn', () => {
+    const inits = calls(method('ClaudeCodeSession', '_handleStreamLine'), 'emitStatusChanged').filter((call) => {
+      const opts = call.arguments[3]
+      return !!opts && ts.isObjectLiteralExpression(opts) && !!propNamed(opts, 'decidedOn')
+    })
+    expect(inits.length).toBe(1)
+    for (const call of inits) {
+      const opts = call.arguments[3] as ts.ObjectLiteralExpression
+      expect(!!propNamed(opts, 'personEndHolds'), `line ${line(call)}: the init's write says whether a person's end holds`).toBe(true)
+    }
+    // The decidedOn side of the status commit reads it, and judges a person's end with it.
+    const emit = method('ClaudeCodeSession', 'emitStatusChanged')
+    const judged = calls(emit, 'endedSince').map((c) => {
+      let fn: ts.Node = c
+      while (!isFn(fn)) fn = fn.parent
+      return fn
+    })
+    expect(judged.some((fn) => mentions(fn, ['personEndHolds']) && mentions(fn, ['endedByPerson'])), 'the decidedOn write judges a person\'s end when asked').toBe(true)
   })
 
   it('every process_status write is judged by the row, an end, or reviewed', () => {

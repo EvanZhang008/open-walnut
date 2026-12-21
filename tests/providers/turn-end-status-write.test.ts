@@ -30,6 +30,8 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 /** The daemon's answer to a status probe, when a case decides it (null: the real probe). */
 const probe = vi.hoisted(() => ({ answer: null as null | ((host: string, sid: string) => Promise<{ alive: boolean } | null>), asked: 0 }))
+/** This server is a host replica (its session rows are copies of the Mac's), when a case says so. */
+const role = vi.hoisted(() => ({ replica: false }))
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-turn-end-status-write'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -37,6 +39,10 @@ vi.mock('../../src/providers/session-manager.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/providers/session-manager.js')>()),
   ensureLocalDaemon: async () => {},
 }))
+vi.mock('../../src/core/server-role.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/server-role.js')>()
+  return { ...real, isHostReplica: () => role.replica || real.isHostReplica() }
+})
 vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/providers/daemon-connection.js')>()
   return {
@@ -89,6 +95,7 @@ beforeEach(async () => {
   bus.clear()
   probe.answer = null
   probe.asked = 0
+  role.replica = false
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   closeDb()
@@ -118,6 +125,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  role.replica = false
   unregisterSessionManager(SID)
   runner.destroyAndKill()
   await endKeptWork()
@@ -169,7 +177,7 @@ async function turnRuns(): Promise<void> {
 function transport(hasPipe: boolean, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const t = {
     isRemote: true, hasPipe, processName: 'claude', pid: null, outputFile: null, host: null,
-    fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {}, kill() {},
+    fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {}, kill() {}, renameForSession() {},
     processInbound: (text: string) => text, ...extra,
   }
   live._transport = t
@@ -290,6 +298,19 @@ describe('a turn end over a row a person stopped', () => {
     stoppedNoPid(await settled())
   })
 
+  it('the stopped CLI opens a new turn (its init line for a line it already had) after the Stop: the row stays stopped with no pid', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle', pid: PID })
+    await personStopConfirmed()
+    // The same process starts a turn for a queued line it took before the kill landed: its init line comes.
+    feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
+    const row = await settled()
+    stoppedNoPid(row)
+    expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', changed_by: 'user' })
+  })
+
   it('a late mid-turn running line after the Stop (the CLI takes a line before it exits): the row stays stopped', async () => {
     hold()
     await turnRuns()
@@ -314,6 +335,18 @@ describe('after a person\'s Stop, new work still makes the row live', () => {
     // The person writes again; the CLI took the line.
     expect(await session.writeMessage('One more thing.', { stopFence: null })).toBe(true)
     expect(await settled()).toMatchObject({ process_status: 'running', pid: PID })
+  })
+
+  it('a new process\'s first init after the Stop (a resume spawned it) writes its turn running', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle' })
+    await personStopConfirmed()
+    // A spawn starts a new transport generation (ClaudeCodeSession's spawn): the next init is a new process's.
+    ;(session as unknown as { _transportGeneration: number })._transportGeneration += 1
+    feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
+    expect((await settled())?.process_status).toBe('running')
   })
 
   it('a start whose decision read the stopped row (a resume, a trigger) writes its turn running', async () => {
@@ -410,6 +443,32 @@ describe('a turn end of a session this runner\'s map does not hold', () => {
     await endKeptWork()
     const row = await tracker.getSessionByClaudeId(SID)
     expect(row).toMatchObject({ process_status: 'running', status_reason: 'message_sent' })
+  })
+})
+
+describe('the probe of a session nobody holds, at its edges', () => {
+  it('a session an object took while the probe waited (a send resumed it, the row unchanged) is left as it is: running, its slot kept', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    let answer!: (a: { alive: boolean }) => void
+    probe.answer = () => new Promise((resolve) => { answer = resolve })
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: 'test' })
+    await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID))
+    await vi.waitFor(() => expect(probe.asked).toBeGreaterThan(0))
+    // A send resumes it: the runner holds a new object; its first writes leave status, pid and time as they were.
+    hold()
+    // The daemon answered before that spawn reached it.
+    answer({ alive: false })
+    await endKeptWork()
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running' })
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('on a host replica, a copied row (no pid, its process the Mac\'s) is not known gone: nothing written, its slot kept', async () => {
+    await rowRuns({ pid: null })
+    role.replica = true
+    const row = await bareTurnEnd()
+    expect(row?.process_status).toBe('running')
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
   })
 })
 
