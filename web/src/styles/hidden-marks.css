@@ -54,7 +54,7 @@
   line-height: 18px;
 }
 .chat-hidden-mark + .chat-hidden-group { margin-top: 4px; }
-/* A hidden line the model does not see (hidden-line-reach.ts) is the grey, not the hidden colour:
+/* A hidden line the model does not see (hidden-line-reach.ts) is the duller colour, not the hidden colour:
    the line itself, that group's names on the line of a mixed count, and its heading and lines once
    opened. The two tokens are set again there, so every rule above and below draws it. */
 .chat-hidden-asides [data-reach="unseen"] {

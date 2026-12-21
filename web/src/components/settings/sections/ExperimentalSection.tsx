@@ -54,13 +54,14 @@ function HiddenPartsEngineRow() {
 
 /**
  * Under the engine's switch, while it is on (only the engine writes a line the model does not
- * see): those lines too, in grey, or left out (2026-12-21, the user: "a sub option to turn the
+ * see): those lines too, in the duller colour, or left out (2026-12-21, the user: "a sub option to turn the
  * modelnot see one hideen"). Its own write (`ui.hidden_parts_unseen`), read by every chat row.
  */
 function HiddenPartsUnseenRow() {
   const on = useHiddenPartsUnseen();
-  return <SettingsRow indent label={HIDDEN_PARTS_UNSEEN_LABEL} htmlFor="hidden-parts-unseen" data-testid="experimental-hidden-parts-unseen"
-    help="On: the lines the model does not see show too, in grey (request copies, a turn's duration). Off: they are left out."
+  return <SettingsRow indent={2} label={HIDDEN_PARTS_UNSEEN_LABEL} htmlFor="hidden-parts-unseen" data-testid="experimental-hidden-parts-unseen"
+    title="The lines the model does not see: copies of its requests, a turn's duration, hook summaries, a hook's output that was not sent, its own records of the session (title, mode, costs), and a branch you rewound."
+    help="On: the lines the model does not see show too, in a duller colour (request copies, a turn's duration). Off: they are left out."
     control={<ToggleSwitch id="hidden-parts-unseen" checked={on} onChange={(v) => setHiddenPartsUnseen(v)} />} />;
 }
 

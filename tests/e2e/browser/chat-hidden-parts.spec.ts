@@ -545,11 +545,11 @@ const ASIDES: Record<string, unknown[]> = {
   'hp-2': [{ who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":2000}', after: true }],
 };
 /** What stands beside a row, in order: each line's who, name and words after it. */
-/** The hidden colour and its tint, and the grey of a hidden line the model does not see and its tint (globals.css, the light theme). */
+/** The hidden colour and its tint, and the duller colour of a hidden line the model does not see and its tint (globals.css, the light theme). */
 const HIDDEN = 'rgb(166, 43, 145)';
 const HIDDEN_TINT = 'rgba(214, 58, 184, 0.08)';
-const UNSEEN = 'rgb(83, 99, 120)';
-const UNSEEN_TINT = 'rgba(83, 99, 120, 0.09)';
+const UNSEEN = 'rgb(115, 86, 112)';
+const UNSEEN_TINT = 'rgba(115, 86, 112, 0.09)';
 const asideWords = (asides: ReturnType<Page['locator']>) => asides.getByTestId('hidden-aside').evaluateAll((els) => els.map((el) => {
   const fold = el.querySelector('[data-testid="hidden-aside-fold"]');
   const words = fold ? `${fold.querySelector('.tool-run-label')?.textContent} | ${fold.querySelector('.process-fold-after')?.textContent ?? ''}` : el.textContent;
@@ -733,7 +733,7 @@ test('on: a fold of bookkeeping lines tells the ones the model sees from the one
   expect(await asideWords(first)).toEqual(['engine | Claude Code: 6 bookkeeping lines | \u00b7 model sees 2, 1 not known \u00b7 seen: attachment:output_style, attachment:hook_success \u00b7 not seen: api-request-blob, api-request, attachment:hook_success \u00b7 not known: type-of-a-later-version']);
   const fold = first.getByTestId('hidden-aside-fold');
   // 2026-12-21, the user: "can we make the mode see and not see different color". A mixed count keeps the hidden colour
-  // on its name; the names of the lines the model does not see are grey, the others the hidden colour.
+  // on its name; the names of the lines the model does not see are duller, the others the hidden colour.
   const colorOf = (el: Element) => getComputedStyle(el).color;
   expect(await fold.locator('.tool-run-label').evaluate(colorOf)).toBe(HIDDEN);
   expect(await fold.locator('.process-fold-after-part').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-reach') ?? 'count'} ${getComputedStyle(el).color}`)))
@@ -762,7 +762,7 @@ test('on: a fold of bookkeeping lines tells the ones the model sees from the one
   expect(head.font).not.toContain('monospace');
   expect(head.background).toBe('rgba(0, 0, 0, 0)');
   expect(head.above).toBe(true);
-  // The group the model does not see is grey: its heading, and each of its lines with its tint; the others keep the hidden colour.
+  // The group the model does not see is duller: its heading, and each of its lines with its tint; the others keep the hidden colour.
   expect(await fold.getByTestId('hidden-group').evaluateAll((els) => els.map((el) => getComputedStyle(el).color))).toEqual([HIDDEN, UNSEEN, HIDDEN]);
   const tones = await marks.evaluateAll((els) => els.map((el) => { const cs = getComputedStyle(el); return `${el.getAttribute('data-reach')} ${cs.color} ${cs.backgroundColor}`; }));
   expect(tones).toEqual([
@@ -772,6 +772,7 @@ test('on: a fold of bookkeeping lines tells the ones the model sees from the one
   ]);
   // Nothing in the fold is wider than the chat.
   expect(await hist.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await settled(page);
   await page.screenshot({ path: `${SHOTS}/hidden-lines-reach.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });
@@ -791,6 +792,8 @@ const REACH_ASIDES: Record<string, unknown[]> = {
     { who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":19000}', after: true },
   ],
 };
+/** For a picture: the pointer off the chat and a fold's opening over, so no row is drawn hovered or half open. */
+const settled = async (page: Page) => { await page.mouse.move(0, 0); await page.waitForTimeout(350); };
 /** Every hidden aside drawn in the chat: its words (asideWords), then the colour of its name. */
 const asideTones = (hist: ReturnType<Page['locator']>) => hist.getByTestId('hidden-aside').evaluateAll((els) => els.map((el) => {
   const fold = el.querySelector('[data-testid="hidden-aside-fold"]');
@@ -799,7 +802,7 @@ const asideTones = (hist: ReturnType<Page['locator']>) => hist.getByTestId('hidd
   return `${words} | ${getComputedStyle(name).color}`;
 }));
 
-test('on: a hidden line the model does not see is grey, one it sees keeps the hidden colour', async ({ page }) => {
+test('on: a hidden line the model does not see is duller, one it sees keeps the hidden colour', async ({ page }) => {
   // 2026-12-21, the user, on a chat whose hidden lines were all one colour: "can we make the mode see and not see different color".
   await pinExperiment(page, true);
   const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, REACH_ASIDES);
@@ -810,7 +813,7 @@ test('on: a hidden line the model does not see is grey, one it sees keeps the hi
     `Claude Code: 3 bookkeeping lines | \u00b7 model sees 1 \u00b7 seen: attachment:output_style \u00b7 not seen: api-request-blob, api-request | ${HIDDEN}`,
     `Walnut: note for the agent only | \u00b7 seen by the model | ${HIDDEN}`,
     `Claude Code: stop hook summary | \u00b7 2 hooks \u00b7 not seen by the model | ${UNSEEN}`,
-    // None of its lines reaches the model: the whole line is grey, closed and opened.
+    // None of its lines reaches the model: the whole line is duller, closed and opened.
     `Claude Code: 2 bookkeeping lines | \u00b7 model sees none \u00b7 not seen: api-request-blob, api-request | ${UNSEEN}`,
     `Claude Code: turn duration | \u00b7 19s \u00b7 not seen by the model | ${UNSEEN}`,
   ]);
@@ -820,6 +823,7 @@ test('on: a hidden line the model does not see is grey, one it sees keeps the hi
   expect(opened.length).toBeGreaterThanOrEqual(6);
   expect([...new Set(opened)]).toEqual([UNSEEN]);
   expect(await none.getByTestId('hidden-mark').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(UNSEEN_TINT);
+  await settled(page);
   await page.screenshot({ path: `${SHOTS}/hidden-lines-two-colours.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });
@@ -841,6 +845,7 @@ test('on, with "Lines the model does not see too" off: only the lines the model 
   await fold.getByRole('button').click();
   expect(await fold.locator('[data-testid="hidden-group"], .chat-hidden-mark-name').evaluateAll((els) => els.map((el) => el.textContent))).toEqual(['Seen by the model (1)', 'attachment:output_style']);
   await expect(hist).not.toContainText('HP_REQ');
+  await settled(page);
   await page.screenshot({ path: `${SHOTS}/hidden-lines-unseen-off.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });

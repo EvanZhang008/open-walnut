@@ -196,7 +196,10 @@ test('"Hidden parts shown in session chats" follows "Every experiment on", and i
     const [engineBox, unseenBox] = [await engineRow.boundingBox(), await unseenRow.boundingBox()];
     expect(unseenBox!.y).toBeGreaterThan(engineBox!.y);
     expect(unseenBox!.y - engineBox!.y).toBeLessThan(140);
-    expect(unseenBox!.x).toBe(engineBox!.x);
+    // It depends on the engine's row, so it stands one more step in than that row does.
+    await expect(unseenRow).toHaveAttribute('data-indent', '2');
+    const labelX = async (id: string) => (await page.locator(`label[for="${id}"]`).first().boundingBox())!.x;
+    expect(await labelX('hidden-parts-unseen') - await labelX('hidden-parts-engine')).toBe(22);
     await page.screenshot({ scale: 'css', path: `${SHOTS}/experimental-hidden-parts-unseen.png` });
     await unseen.click();
     await expect(unseen).toHaveAttribute('aria-checked', 'false');

@@ -311,8 +311,8 @@ export interface SettingsRowProps extends Omit<HTMLAttributes<HTMLElement>, 'chi
   /** The control, right-aligned at the group edge. */
   control?: ReactNode
   htmlFor?: string
-  /** Child row (36px left inset, hairline from 36px). */
-  indent?: boolean
+  /** Child row (36px left inset, hairline from 36px); 2: the child of a child row, one more step in. */
+  indent?: boolean | 2
   /** Wide control (380px input, editor): wraps below the label under 600px. */
   wide?: boolean
   state?: 'warning' | 'error'
@@ -366,7 +366,7 @@ export function SettingsRow({
       data-state={rowState}
       // A warning keeps its tone when an error joins it (N3-16).
       data-warning={state === 'warning' && hasError ? 'true' : undefined}
-      data-indent={indent ? 'true' : undefined}
+      data-indent={indent === 2 ? '2' : indent ? 'true' : undefined}
       aria-disabled={disabled ? true : undefined}
       {...rest}
     >

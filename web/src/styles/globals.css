@@ -110,11 +110,13 @@
   --session-ref-subtle-hover: rgba(88, 86, 214, 0.16);
   /* What Walnut hides in a chat, shown in place (experiment chat_hidden_parts, hidden-marks.css):
      one colour with that one meaning. 6.2:1 on --bg, 5.6:1 on its own tint. A hidden line the
-     model does not see is the grey beside it (6.1:1 on --bg, 5.4:1 on its own tint). */
+     model does not see is the same hue with its colour taken out (6.4:1 on --bg, 5.6:1 on its
+     own tint): told from the hidden colour by its dullness, and from the chat's own grey words
+     by its hue. */
   --hidden-mark: #A62B91;
   --hidden-mark-subtle: rgba(214, 58, 184, 0.08);
-  --hidden-unseen: #536378;
-  --hidden-unseen-subtle: rgba(83, 99, 120, 0.09);
+  --hidden-unseen: #735670;
+  --hidden-unseen-subtle: rgba(115, 86, 112, 0.09);
 
   /* Focus-tier colors (crosshair / satellite / hourglass icons) */
   --tier-focus: var(--accent);
@@ -205,8 +207,8 @@
   --session-ref-subtle-hover: rgba(94, 92, 230, 0.24);
   --hidden-mark: #F08CDC;
   --hidden-mark-subtle: rgba(240, 110, 215, 0.14);
-  --hidden-unseen: #9FB0C4;
-  --hidden-unseen-subtle: rgba(159, 176, 196, 0.14);
+  --hidden-unseen: #C7A9C1;
+  --hidden-unseen-subtle: rgba(199, 169, 193, 0.14);
   --tier-satellite: #5E5CE6;
   --tier-backlog: #40C8E0;
   --tier-wait: #FFB340;
@@ -251,8 +253,8 @@
     --session-ref-subtle-hover: rgba(94, 92, 230, 0.24);
     --hidden-mark: #F08CDC;
     --hidden-mark-subtle: rgba(240, 110, 215, 0.14);
-    --hidden-unseen: #9FB0C4;
-    --hidden-unseen-subtle: rgba(159, 176, 196, 0.14);
+    --hidden-unseen: #C7A9C1;
+    --hidden-unseen-subtle: rgba(199, 169, 193, 0.14);
     --tier-satellite: #5E5CE6;
     --tier-backlog: #40C8E0;
     --tier-wait: #FFB340;
