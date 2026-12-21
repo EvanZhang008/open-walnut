@@ -69,7 +69,8 @@ describe('his reply on a closed card opens that card again', () => {
 
   it('a card moved to another node is never opened here', () => {
     const moved = bed('th-ab05', { how: 'dropped', at: AT, by: 'task:garden' }, { movedTo: { task: 'orchard', title: 'Orchard', at: AT } } as Partial<OrgThread>)
-    const r = fileMessage(file(moved), reply('th-ab05'))
+    // An hour after the move, so the moved record is still kept (a closed record goes after its week).
+    const r = fileMessage(file(moved), { ...reply('th-ab05'), at: '2026-12-01T09:00:00.000Z' })
     expect(r.joined).toBeUndefined()
     expect(r.file.threads.find((t) => t.id === 'th-ab05' && !t.closed)).toBeUndefined()
     // Where his words went here (review 2026-12-20 C16): a thread of their own that follows the moved one,
