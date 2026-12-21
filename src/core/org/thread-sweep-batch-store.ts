@@ -77,7 +77,7 @@ export type SweepBatchGone = 'expired' | 'unknown';
  * not (`gone`). An expired batch is dropped by this call, so a second ask reads `unknown`.
  */
 export async function takeSweepBatch(id: string, now: number = Date.now()): Promise<{ batch: SweepBatch } | { gone: SweepBatchGone }> {
-  return changeBatches((cur) => {
+  return changeBatches<{ batch: SweepBatch } | { gone: SweepBatchGone }>((cur) => {
     const found = cur.find((b) => b.id === id);
     const keep = cur.filter((b) => b.id !== id && inReach(b, now));
     const changed = keep.length !== cur.length;
