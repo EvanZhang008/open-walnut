@@ -6,7 +6,8 @@
 //! shuts down, so each restart of the server (a deploy) dropped every host link for about 8 s
 //! (2026-12-11: 15 restarts that day, walnut-net "stopping SIGTERM" 0.1 to 0.2 s after each). A
 //! server of the next step starts it with `--lease-secs N` instead: it then outlives the server,
-//! and ends by itself once no `hold` came for N seconds (counted while the machine is awake), so
+//! and ends by itself once no `hold` came for N seconds (counted while the machine is awake; a lease
+//! that runs out across a sleep or while it could not run gets one more length, `Lease::expired`), so
 //! one that no server takes over again is never left behind. The next server finds it by its
 //! control socket, asks `hello`, and keeps it when it runs the same binary.
 //!
@@ -27,23 +28,37 @@ use crate::invites::now_ms;
 /// The longest lease a server may ask for.
 pub(crate) const LEASE_MAX: Duration = Duration::from_secs(3600);
 
+/// A lease that ran out this much after its end was not watched as it ran out: the process could
+/// not run then (stopped, or the machine was waking), so no server could have held it either.
+const LATE: Duration = Duration::from_secs(2);
+
 /// Ends the process unless held: `expired` returns once `secs` passed with no `hold`.
 pub(crate) struct Lease {
     secs: Duration,
-    last: Mutex<Instant>,
+    /// The last hold (or grace), on tokio's clock and on the clock that runs while asleep.
+    last: Mutex<(Instant, Duration)>,
+}
+
+/// Whether a lease that ran out gets one more length from now instead of ending the process: it
+/// ran out `late` past its end, or the machine slept since the last hold. tokio's clock mostly stops
+/// while the machine sleeps, but not all of a hibernation: 2026-12-21 a 935 s Low Power Sleep on
+/// the Mac counted about 98 s on it, so the 45 s lease ran out at the wake while the server that
+/// held it every 5 s was alive, and every host link waited about 50 s for a new walnut-net.
+pub(crate) fn grace(late: Duration, with_sleep_ran: Duration, awake_ran: Duration) -> bool {
+    late >= LATE || crate::node::slept(with_sleep_ran, awake_ran)
 }
 
 impl Lease {
     pub(crate) fn new(secs: Duration) -> Self {
-        Lease { secs, last: Mutex::new(Instant::now()) }
+        Lease { secs, last: Mutex::new((Instant::now(), crate::node::clock_with_sleep())) }
     }
 
     fn last(&self) -> Instant {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner())
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).0
     }
 
     pub(crate) fn hold(&self) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = (Instant::now(), crate::node::clock_with_sleep());
     }
 
     pub(crate) fn secs(&self) -> Duration {
@@ -55,14 +70,33 @@ impl Lease {
         (self.last() + self.secs).saturating_duration_since(Instant::now())
     }
 
-    /// Returns once the lease ran out (tokio's clock, which stops while the machine sleeps, so a
-    /// sleep never uses it up).
+    /// Returns once the lease ran out while this process watched it (tokio's clock). Each time it
+    /// runs out while the process could not run, or across a sleep, it starts over from then
+    /// (`grace`): a server that is still there holds again within its 5 s. With no server it ends at
+    /// the first run-out that was watched, so after at most one length of awake time with no sleep
+    /// and no stall; until then it lives only while the machine keeps sleeping or stalling, and a
+    /// count cap would bring back the 2026-12-21 failure (a wake, then sleep again before a hold).
     pub(crate) async fn expired(&self) {
         loop {
             let end = self.last() + self.secs;
             tokio::time::sleep_until(end).await;
-            if self.last() + self.secs <= Instant::now() {
+            let (now, with_sleep) = (Instant::now(), crate::node::clock_with_sleep());
+            let (held, held_with_sleep) = *self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if held + self.secs > now {
+                continue;
+            }
+            let late = now.saturating_duration_since(held + self.secs);
+            let (with_sleep_ran, awake_ran) = (with_sleep.saturating_sub(held_with_sleep), now.saturating_duration_since(held));
+            if !grace(late, with_sleep_ran, awake_ran) {
                 return;
+            }
+            crate::log::info(
+                "the lease ran out while this process could not watch it (a sleep, or it was stopped): it waits one more lease for a hold",
+                serde_json::json!({"lateMs": late.as_millis() as u64, "sleptSecs": with_sleep_ran.saturating_sub(awake_ran).as_secs(), "leaseSecs": self.secs.as_secs()}),
+            );
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if last.0 == held {
+                *last = (now, with_sleep);
             }
         }
     }
@@ -234,6 +268,20 @@ mod tests {
         tokio::join!(held, l.expired());
         assert_eq!(t0.elapsed(), Duration::from_secs(22));
         assert_eq!(l.left(), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_lease_that_ran_out_unwatched_or_across_a_sleep_gets_one_more_length() {
+        let s = Duration::from_secs;
+        // Watched as it ran out, the machine awake all along: it ends.
+        assert!(!grace(Duration::from_millis(30), s(45), s(45)));
+        assert!(!grace(Duration::ZERO, s(49), s(45)));
+        // The process could not run when it ran out (stopped, or the machine waking).
+        assert!(grace(s(2), s(47), s(47)));
+        // 2026-12-21 on the Mac: 935 s asleep, 98 s of it on tokio's clock, the timer 53 s late.
+        assert!(grace(s(53), s(935), s(98)));
+        // A sleep since the last hold even when the timer was on time.
+        assert!(grace(Duration::ZERO, s(60), s(45)));
     }
 
     #[test]

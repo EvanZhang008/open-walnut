@@ -192,6 +192,72 @@ fn holds_keep_a_leased_walnut_net_running_past_its_lease() {
     assert!(log.contains("its lease ran out"), "{log}");
 }
 
+/// Sends a signal to a process by pid (SIGSTOP and SIGCONT here).
+fn signal(pid: u32, sig: i32) {
+    // SAFETY: kill(2) with a pid this test started and still holds as a child.
+    assert_eq!(unsafe { libc::kill(pid as i32, sig) }, 0, "kill {sig} {pid}");
+}
+
+/// Waits up to `within` for a log line with one of these `msg`s; the first one seen.
+fn first_logged(net: &Net, msgs: &[&str], within: Duration) -> Option<String> {
+    let end = Instant::now() + within;
+    loop {
+        let log = net.log();
+        let seen = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find_map(|v| msgs.iter().find(|m| v["msg"] == json!(m)).map(|m| m.to_string()));
+        if seen.is_some() || Instant::now() >= end {
+            return seen;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+const GRACE: &str = "the lease ran out while this process could not watch it (a sleep, or it was stopped): it waits one more lease for a hold";
+
+#[test]
+fn a_lease_that_ran_out_while_the_process_could_not_run_waits_one_more_lease_for_a_hold() {
+    // 2026-12-21: a hibernation counted 98 s on tokio's clock, the 45 s lease ran out at the wake
+    // while its server was alive, and every host link waited about 50 s. A stopped process is the
+    // same to the lease: its time ran, nobody could hold it, and the timer fires late.
+    // A 5 s lease stopped for 10 s: the test thread has 5 s to stop it after its hold, and the
+    // timer is at least 5 s late at the resume, both wide margins on a loaded host.
+    let dir = Dir::new();
+    let mut net = Net::start(&dir, &["--lease-secs", "5"]);
+    net.ready();
+    assert_eq!(op(&dir.control(), json!({"op": "hold"}))["ok"], json!(true));
+    signal(net.pid(), libc::SIGSTOP);
+    std::thread::sleep(Duration::from_secs(10));
+    signal(net.pid(), libc::SIGCONT);
+    // At the resume it does not stop: it waits one more lease.
+    let seen = first_logged(&net, &[GRACE, "stopping"], Duration::from_secs(20));
+    assert_eq!(seen.as_deref(), Some(GRACE), "{}", net.log());
+    // A server that is still there holds again, and it keeps running.
+    assert_eq!(net.log().matches(GRACE).count(), 1, "one grace for one stop: {}", net.log());
+    let held = op(&dir.control(), json!({"op": "hold"}));
+    assert_eq!(held["ok"], json!(true), "{held}");
+    assert!(held["lease"]["leftMs"].as_u64().unwrap() > 4000, "{held}");
+    assert_eq!(net.exited_within(Duration::ZERO), None, "{}", net.log());
+    // No server holds after that: it ends one lease later, as before.
+    assert_eq!(net.exited_within(Duration::from_secs(30)), Some(0), "{}", net.log());
+    let log = net.final_log();
+    assert!(log.contains("its lease ran out"), "{log}");
+}
+
+#[test]
+fn a_lease_that_ran_out_while_stopped_and_is_never_held_again_still_ends() {
+    let dir = Dir::new();
+    let mut net = Net::start(&dir, &["--lease-secs", "5"]);
+    net.ready();
+    signal(net.pid(), libc::SIGSTOP);
+    std::thread::sleep(Duration::from_secs(10));
+    signal(net.pid(), libc::SIGCONT);
+    assert_eq!(first_logged(&net, &[GRACE, "stopping"], Duration::from_secs(20)).as_deref(), Some(GRACE), "{}", net.log());
+    // Nobody holds: it ends one lease after the grace began, never sooner.
+    assert_eq!(net.exited_within(Duration::from_secs(30)), Some(0), "{}", net.log());
+    let log = net.final_log();
+    let (grace, down) = (logged_at(&log, GRACE).unwrap(), logged_at(&log, "stopping").unwrap());
+    assert!(down - grace >= 4500, "ended {} ms after the grace on a 5 s lease: {log}", down - grace);
+}
+
 #[test]
 fn hello_says_its_version_protocol_binary_config_and_lease() {
     let dir = Dir::new();

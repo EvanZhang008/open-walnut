@@ -163,7 +163,9 @@ pub(crate) fn slept(with_sleep_ran: Duration, awake_ran: Duration) -> bool {
 
 /// A clock that runs while the machine sleeps: Linux CLOCK_BOOTTIME, macOS CLOCK_MONOTONIC. std's
 /// Instant stops then (CLOCK_MONOTONIC on Linux, CLOCK_UPTIME_RAW on macOS). Neither moves when the
-/// wall clock is set, so a time step (NTP, by hand) is never read as a sleep.
+/// wall clock is set, so a time step (NTP, by hand) is never read as a sleep, except on the
+/// SystemTime fallback (other systems, or a failed clock_gettime): there a forward step of 5 s or more
+/// reads as one sleep (watch_sleep redials once; a lease run-out then gets one more length).
 pub(crate) fn clock_with_sleep() -> Duration {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

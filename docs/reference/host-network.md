@@ -636,7 +636,12 @@ none of it is on until a server asks:
 
 - `run --lease-secs N` (1 to 3600): no stdin watch unless `--exit-on-stdin-eof` is also given,
   and it ends by itself once no `hold` came for N seconds (counted while the machine is awake),
-  so one that no server takes over is never left behind.
+  so one that no server takes over is never left behind. Each time the lease runs out across a
+  sleep, or 2 s or more after its end (the process could not run), it starts over from then
+  (0.4.3), so with no server it ends after one N of awake time with no sleep or stall: the
+  awake clock is not all awake time, as a hibernation counts on it too (2026-12-21 on the Mac: a
+  935 s Low Power Sleep counted 98 s, the 45 s lease ran out at the wake while the server held it
+  every 5 s, and every host link waited about 50 s for a new walnut-net).
 - `{"op":"hold"}` starts the lease over; `{"op":"hello"}` says its pid, version, protocol, the
   path and SHA-256 of the binary it runs (hashed at start, with a lease only, so today's start reads
   nothing more), the SHA-256 of the config text it runs, and its lease. Without a lease both only
