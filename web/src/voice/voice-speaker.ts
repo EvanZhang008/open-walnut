@@ -337,7 +337,7 @@ export class VoiceSpeaker {
             }
             if (ownVoice) this.ownMisses.delete(VoiceSpeaker.lang(item.language));
             // Noted once its sound is certain: a feed has its first audio, bytes must decode first.
-            const read = () => this.noteRead(item, readBy?.engine ?? null, readBy?.voice ?? '');
+            const read = () => this.pieceRead(item, readBy?.engine ?? null, readBy?.voice ?? '');
             if (audio instanceof PcmFeed) read();
             const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run, i) : (await this.playBytes(audio, run, read), true);
             this.pieceSaid(run, item.text, whole);
@@ -412,7 +412,7 @@ export class VoiceSpeaker {
   }
 
   /** A piece's reading starts: one log line each, so real use shows a voice that changed. No words. */
-  private noteRead(item: Queued, engine: TtsEngineId | null, voice: string): void {
+  private pieceRead(item: Queued, engine: TtsEngineId | null, voice: string): void {
     const read: PieceRead = { turn: item.turn, engine, voice, chars: item.text.length };
     const sessionId = this.opts.sessionId?.();
     log.info('voice', 'piece read', { ...(sessionId ? { sessionId } : {}), ...read });
@@ -552,7 +552,7 @@ export class VoiceSpeaker {
       utterance.lang = language;
       const voice = pickVoice(language);
       if (voice) utterance.voice = voice;
-      this.noteRead(item, 'device', voice?.name ?? '');
+      this.pieceRead(item, 'device', voice?.name ?? '');
       const end = (whole: boolean) => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(whole); };
       const done = () => end(false);
       // Chrome drops long utterances without an end event, and a muted test page never speaks.
