@@ -19,7 +19,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
-import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, VoiceActivity } from '../voice/voice-activity';
+import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, VoiceActivity, WAITING_OPTIONS } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { VoiceAnswer } from '../voice/voice-answer';
@@ -125,10 +125,9 @@ export function useVoiceConversation(
       // a voice. A streamed answer says so once per stretch read out (it waits for more in between); an answer that follows
       // another with no take between is one stretch with it.
       if (current.phase === 'speaking') activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped');
-      // While the session works the mic is heard the way it is under an answer (the waiting cue sounds too);
-      // what it picked up there is no part of the answer that follows.
-      if (current.phase === 'waiting') activityRef.current.answerOver('stopped');
-      if (step.state.phase === 'waiting') activityRef.current.reset(BARGE_IN_OPTIONS);
+      // While the session works the mic is heard the way it is under an answer; the only output then is the
+      // waiting cue, which says nothing about what the room leaks of a voice (WAITING_OPTIONS).
+      if (step.state.phase === 'waiting') activityRef.current.reset(WAITING_OPTIONS);
     }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
     if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };

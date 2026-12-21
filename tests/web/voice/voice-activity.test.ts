@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity } from '../../../web/src/voice/voice-activity'
+import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
 
 /** Feed `ms` of a constant loudness at 50 ms a sample; returns the events. */
 function feed(v: VoiceActivity, rms: number, ms: number, t0: number): { events: string[]; t: number } {
@@ -425,6 +425,51 @@ describe('voice activity', () => {
       expect(roomLeak(v)).toBeCloseTo(0.9, 2)
     })
 
+    // Review of 2026-12-21: the person asking "why did it stop" cleared the cut, and every answer after it cut itself.
+    it('where the cancelling does not work and the person asks why it stopped, the next answer is still taken for the room', () => {
+      const { v, t: t0 } = opened()
+      const cut = feedEcho(v, 0.2, 0.9, 0, 1200, t0)
+      expect(cut.events.length).toBe(1)
+      v.answerOver('cut')
+      // Two seconds of nothing, then they speak: speech this long after the cut is no talk-over.
+      v.reset(LISTEN_OPTIONS)
+      let t = feed(v, 0.003, 2000, cut.t).t
+      const said = feed(v, 0.1, 800, t)
+      expect(said.events.length).toBe(1)
+      // Their words go out, the session works (the cue sounds), and the next answer comes.
+      t = waitWithCue(v, 0.9, 2000, feed(v, 0.003, 1500, said.t).t)
+      v.reset(BARGE_IN_OPTIONS)
+      expect(feedEcho(v, 0.2, 0.9, 0, 5000, t).events).toEqual([])
+      expect(roomLeak(v)).toBeCloseTo(0.9, 2)
+    })
+
+    it('someone who talked over the answer and goes on talking in the take is a voice: the cut is taken back', () => {
+      const { v, t: t0 } = opened()
+      const cut = feedEcho(v, 0.2, 0.02, 0.1, 1200, t0)
+      expect(cut.events.length).toBe(1)
+      v.answerOver('cut')
+      const t = takeThenAnswer(v, 0.1, cut.t)
+      // The next answer, talked through from its start as well, is no "room that changed": they are heard again.
+      expect(feedEcho(v, 0.2, 0.02, 0.1, 1200, t).events.length).toBe(1)
+      expect(v.levels().roomLeak).toBe(CANCELLED_ROOM_LEAK)
+    })
+
+    // Review of 2026-12-21: the cue, which the browser's cancelling takes down far more than a voice,
+    // halved the room's leak at every wait until each answer read as a jump and cut itself.
+    it('the waiting cue between answers teaches nothing: four answers in a row are read to their end', () => {
+      const { v, t: t0 } = opened()
+      let t = t0
+      for (let i = 0; i < 4; i++) {
+        t = waitWithCue(v, 0.05, 3000, t)
+        expect(roomLeak(v), `wait ${i}`).toBeGreaterThanOrEqual(CANCELLED_ROOM_LEAK)
+        v.reset(BARGE_IN_OPTIONS)
+        const answer = feedEcho(v, 0.2, 0.3, 0, 5000, t)
+        expect(answer.events, `answer ${i}`).toEqual([])
+        v.answerOver('read')
+        t = answer.t
+      }
+    })
+
     it('a change of audio device goes back to what a cancelled mic is taken to leak', () => {
       const { v } = opened()
       v.forgetRoom(CANCELLED_ROOM_LEAK)
@@ -434,20 +479,49 @@ describe('voice activity', () => {
     })
   })
 
-  it('a cut is taken back only by speech in the take after it or by the next answer\'s measure, never by an answer stopped in between', () => {
+  /** The session works for `ms` and the waiting cue sounds, `leak` of it in the mic; returns the time after it. */
+  function waitWithCue(v: VoiceActivity, leak: number, ms: number, t0: number): number {
+    v.reset(WAITING_OPTIONS)
+    let t = t0
+    for (const end = t + ms; t < end; t += 50) expect(v.push(0.003 + 0.03 * leak, t, 0.03)).toBeNull()
+    return t
+  }
+
+  it('a cut is taken back only by speech right after it or by the next answer\'s measure, never by the wait in between', () => {
     const { v, t: t0 } = afterAnswers(2, 0.05)
     const cut = feedEcho(v, 0.2, 0.4, 0, 1000, t0)
     expect(cut.events.length).toBe(1)
     v.answerOver('cut')
-    // The session worked for a while in between (the hook reports that stretch as stopped).
+    // The session worked for a while in between, its cue in the mic as loud as the answer was.
     v.reset(LISTEN_OPTIONS)
     let t = feed(v, 0.003, 500, cut.t).t
-    v.reset(BARGE_IN_OPTIONS)
-    for (const end = t + 1000; t < end; t += 50) v.push(0.003, t, 0)
-    v.answerOver('stopped')
+    t = waitWithCue(v, 0.4, 2000, t)
     v.reset(BARGE_IN_OPTIONS)
     expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
     expect(roomLeak(v)).toBeCloseTo(0.4, 2)
+  })
+
+  it('the waiting cue never cuts in by itself and never moves what the room is taken to leak', () => {
+    // A room nothing is known of, the cue as loud in the mic as it is played.
+    const fresh = new VoiceActivity(LISTEN_OPTIONS)
+    waitWithCue(fresh, 1, 5000, feed(fresh, 0.003, 1000, 0).t)
+    expect(fresh.levels().roomLeak).toBeNull()
+    // A room learned from two answers, the cue next to silent in the mic.
+    const { v, t } = afterAnswers(2, 0.3)
+    const room = roomLeak(v)
+    waitWithCue(v, 0.02, 5000, t)
+    expect(roomLeak(v)).toBe(room)
+    // A piece with no words ends "read" with no answer played: the cue is not its body.
+    v.answerOver('read')
+    expect(roomLeak(v)).toBe(room)
+  })
+
+  it('a voice while the session works is heard over the cue', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.3)
+    const t = waitWithCue(v, 0.3, 2000, t0)
+    const events: string[] = []
+    for (let at = t; at < t + 800; at += 50) { const ev = v.push(0.1, at, 0.03); if (ev) events.push(ev) }
+    expect(events).toEqual(['speech-start'])
   })
 
   it('forgetRoom() (a new conversation, another device) takes the next measure as it is', () => {
@@ -536,9 +610,10 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*mic\.startTake\(\);/)
   })
 
-  it('while the session works the mic is heard as under an answer, and what it picked up is no part of the next answer', () => {
-    expect(hook).toContain("if (current.phase === 'waiting') activityRef.current.answerOver('stopped')")
-    expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(BARGE_IN_OPTIONS)")
+  it('while the session works the mic is heard as under an answer, with the cue\'s own options: it teaches nothing about the room', () => {
+    expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(WAITING_OPTIONS)")
+    expect(hook).not.toContain("if (current.phase === 'waiting') activityRef.current.answerOver")
+    expect(WAITING_OPTIONS).toEqual({ ...BARGE_IN_OPTIONS, cue: true })
     expect(hook).toContain("} else if (s.phase === 'speaking' || s.phase === 'waiting') {")
   })
 })

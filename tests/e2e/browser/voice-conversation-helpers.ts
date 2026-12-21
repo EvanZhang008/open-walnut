@@ -327,6 +327,35 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
   })
 
+  // Review of 2026-12-21: a noise that opened a take while the session worked left the streamed answer unread.
+  test('a noise while the session works loses nothing: the answer that streamed into the quiet take is read once it gives way', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    // A noise just long enough to pass for the start of words: the mic goes quiet the moment the take opens.
+    await page.evaluate((quiet) => {
+      const w = window as unknown as { __micGain?: (g: number) => void }
+      const seen = new MutationObserver(() => {
+        if (document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase') !== 'listening') return
+        w.__micGain?.(quiet)
+        seen.disconnect()
+      })
+      seen.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-phase'] })
+    }, QUIET)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    // The whole answer streams and its turn ends while that take is open.
+    const final = 'Here is the first part. And here is the second.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-n', taskId: '' })
+    await answer(page, final)
+    // Nobody spoke: the take gives way after a few seconds, and the answer is read, all of it, once.
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 30_000 }).toBe(final)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    expect(captured.speaks.join(' ')).toBe(final)
+    expect(await sends(page)).toHaveLength(1)
+  })
+
   test('talking over a streaming answer mutes the rest of that turn', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)

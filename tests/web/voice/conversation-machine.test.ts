@@ -168,6 +168,51 @@ describe('voice conversation', () => {
     expect(run([{ type: 'piece', spoken: 'Working.' }], talked.state).effects).toEqual([])
   })
 
+  // Review of 2026-12-21: a noise that opened a take while the session worked left its whole streamed answer unread.
+  describe('pieces that come while a take the person asked for is open', () => {
+    const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'do it' }]).state
+    const taken = run([{ type: 'barge-in' }], waiting).state
+
+    it('are read when nobody spoke after all, the last line with them: nothing of the answer is lost', () => {
+      const ended = run([{ type: 'piece', spoken: 'First part.' }, { type: 'piece', spoken: 'Second part.' }, { type: 'reply', spoken: 'The rest is on screen.', streamed: true }], taken)
+      expect(ended.effects).toEqual([])
+      expect(ended.state).toMatchObject({ phase: 'listening', turn: false, pending: 'First part. Second part. The rest is on screen.' })
+      const read = run([{ type: 'take-quiet' }], ended.state)
+      expect(read.effects).toEqual(['discard-take', 'speak'])
+      expect(read.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part. The rest is on screen.', pending: null })
+      // Then it listens, as after any answer.
+      expect(run([{ type: 'speech-done' }], read.state).state.phase).toBe('listening')
+    })
+
+    it('are read while the turn still works, and its later pieces join them', () => {
+      const read = run([{ type: 'piece', spoken: 'First part.' }, { type: 'take-quiet' }], taken)
+      expect(read.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part.', turn: true, streamed: true })
+      const more = run([{ type: 'piece', spoken: 'Second part.' }], read.state)
+      expect(more.effects).toEqual(['enqueue'])
+      expect(more.state.lastSpoken).toBe('First part. Second part.')
+      expect(run([{ type: 'speech-done' }], more.state).state.phase).toBe('waiting')
+    })
+
+    it('are read when the take held a noise and no words', () => {
+      const noise = run([{ type: 'piece', spoken: 'First part.' }, { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'piece', spoken: 'Second part.' }, { type: 'transcribed', take: taken.take, text: '' }], taken)
+      expect(noise.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part.' })
+    })
+
+    it('are dropped when the person said something new, or stopped the turn', () => {
+      const said = run([{ type: 'piece', spoken: 'First part.' }, { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: taken.take, text: 'wait, something else' }], taken)
+      expect(said.state).toMatchObject({ phase: 'waiting', pending: null })
+      const stopped = run([{ type: 'piece', spoken: 'First part.' }, { type: 'run-stopped' }, { type: 'take-quiet' }], taken)
+      expect(stopped.state).toMatchObject({ phase: 'listening', pending: null })
+      expect(stopped.effects).not.toContain('speak')
+    })
+
+    it('a last line alone is not worth cutting in', () => {
+      const line = run([{ type: 'reply', spoken: 'The rest is on screen.', streamed: true }, { type: 'take-quiet' }], taken)
+      expect(line.state.phase).toBe('listening')
+      expect(line.effects).toEqual([])
+    })
+  })
+
   it('a take they asked for and said nothing into gives way: the turn\'s answer is read again', () => {
     const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'do it' }]).state
     // A cough while it worked opened a take; nobody spoke.

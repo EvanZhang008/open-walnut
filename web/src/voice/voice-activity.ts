@@ -51,11 +51,20 @@ export interface VoiceActivityOptions {
    * must not stop an answer.
    */
   measuredMinRms?: number;
+  /**
+   * The sound playing is the waiting cue, not an answer. Its measure sets the level for speech
+   * while it plays and teaches nothing about the room: the browser's echo cancelling and noise
+   * suppression take a steady tone down far more than a voice, so a room learned from it read
+   * as quiet and every answer after it cut itself.
+   */
+  cue?: boolean;
 }
 
 export const LISTEN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.012, floorFactor: 3, startMs: 150, endSilenceMs: 1200 };
 /** Talking over the answer: louder than what leaks from the speaker, and held longer. */
 export const BARGE_IN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.035, measuredMinRms: 0.02, floorFactor: 2.5, startMs: 350, endSilenceMs: 1200, blindMinRms: 0.08, quietCost: 2.5 };
+/** Talking while the session works: heard the way talking over an answer is, with the waiting cue as the only output. */
+export const WAITING_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, cue: true };
 
 /** Output this quiet is no sound (a pause between pieces). */
 const ECHO_MIN_RMS = 0.003;
@@ -98,6 +107,12 @@ const UNKNOWN_LEAK = 0.15;
 export const CANCELLED_ROOM_LEAK = 0.1;
 /** A first measure this high may be a voice (nothing says which): it is used, and not kept as the room's. */
 const FIRST_LEAK_MAX = 0.6;
+/**
+ * Someone who talked over an answer is still talking when the take after it opens. Speech that
+ * starts later than this after the cut says nothing about what cut it: an answer that cut itself
+ * (the room leaks more than assumed) is followed by silence, then by "why did it stop".
+ */
+const CUT_TALK_MS = 1000;
 /**
  * What the room leaks is read from the body of an answer that was read to its end: the middle
  * (median) of mic over output across the samples where the output is well over the room, once
@@ -149,6 +164,8 @@ export class VoiceActivity {
    */
   private jumped = false;
   private cutOnJump = false;
+  /** When the answer that set `cutOnJump` was cut (the time of its last sample). */
+  private cutAt: number | null = null;
   /** The output's recent peak: the room's echo trails the sound that made it. */
   private echoEnv = 0;
   /** The steady level under the answer being read (the room plus what leaks), for this answer only. */
@@ -205,8 +222,8 @@ export class VoiceActivity {
    */
   push(rms: number, nowMs: number, echo?: number | null): ActivityEvent {
     const event = this.judge(rms, nowMs, echo);
-    // Speech in the take after an answer that was cut on a jump in the leak: it was their voice.
-    if (event === 'speech-start' && echo === undefined) this.cutOnJump = false;
+    // Speech going on in the take right after an answer that was cut on a jump in the leak: it was their voice.
+    if (event === 'speech-start' && echo === undefined && this.cutAt !== null && nowMs - this.cutAt <= CUT_TALK_MS) this.cutOnJump = false;
     return event;
   }
 
@@ -242,7 +259,7 @@ export class VoiceActivity {
     const loud = rms > threshold;
     // The half second returned above, so this is the answer's body. Only while the output is
     // measured: the device's voice taking over mid answer leaves the last level standing.
-    if (typeof echo === 'number' && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
+    if (typeof echo === 'number' && !this.opts.cue && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
       this.body.push(this.overRoom(rms) / this.echoEnv);
     }
     // The floor drops fast to the quiet between words and climbs slowly under a steady
@@ -294,6 +311,8 @@ export class VoiceActivity {
   /** The half second is over: keep the leak measured, or the room's earlier one when the measure is someone's voice. */
   private settleLeak(): void {
     this.leakSettled = true;
+    // The waiting cue: its own measure stands while it plays; the room and a cut waiting to be judged are left alone.
+    if (this.opts.cue) return;
     const measured = this.leak;
     const room = this.roomLeak;
     const jumped = room !== null && room <= QUIET_ROOM_LEAK && measured > room * LEAK_JUMP + LEAK_JUMP_MIN;
@@ -329,7 +348,10 @@ export class VoiceActivity {
       this.roomLeak = Math.min(MAX_LEAK, sorted[Math.floor(sorted.length / 2)]! * BODY_TO_MEASURE);
     }
     // Only the take after it, or the next answer's measure, takes this back.
-    if (how === 'cut') this.cutOnJump = this.jumped;
+    if (how === 'cut') {
+      this.cutOnJump = this.jumped;
+      this.cutAt = this.lastAt;
+    }
     this.body = [];
     this.jumped = false;
   }
@@ -343,6 +365,7 @@ export class VoiceActivity {
     this.roomLeak = assumed;
     this.jumped = false;
     this.cutOnJump = false;
+    this.cutAt = null;
   }
 
   /**

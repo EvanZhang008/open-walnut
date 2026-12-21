@@ -64,6 +64,21 @@ describe('voice answer', () => {
     expect(calls.every((c) => c.opts.piece)).toBe(true)
   })
 
+  it('pieces kept while the person had the floor are said as one run, and nothing said before them is said again', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta('First part. ')
+    delta('Second part. ')
+    delta('Third part. ')
+    await settle()
+    expect(events).toHaveLength(3)
+    // The machine kept the last two and now speaks them as one text.
+    const run = answer.wordsFor('Second part. Third part.')
+    expect(run?.text).toBe('Second part. Third part.')
+    expect(run?.chunks).toEqual(['Second part.', 'Third part.'])
+    expect(answer.wordsFor('Third part.')?.chunks).toEqual(['Third part.'])
+  })
+
   it('a streamed result is not read again; a cut adds the rest line in the language that was said', async () => {
     const { answer, events, delta, result } = setup()
     answer.sent()

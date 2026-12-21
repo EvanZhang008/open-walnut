@@ -134,7 +134,21 @@ export class VoiceAnswer {
 
   /** The words to say for a `speak` or `enqueue` effect. */
   wordsFor(text: string): SpokenReply | null {
-    return this.words.get(text) ?? this.last();
+    return this.words.get(text) ?? this.runFor(text) ?? this.last();
+  }
+
+  /** Pieces kept while the person had the floor are said as one: the run of kept pieces these words are. */
+  private runFor(text: string): SpokenReply | null {
+    const kept = [...this.words.values()];
+    for (let end = kept.length - 1; end >= 0; end--) {
+      if (!text.endsWith(kept[end]!.text)) continue;
+      for (let start = end - 1; start >= 0; start--) {
+        const run = joined(kept.slice(start, end + 1))!;
+        if (run.text === text) return run;
+        if (run.text.length >= text.length) break;
+      }
+    }
+    return null;
   }
 
   /** Everything said in the last turn, for Replay. */

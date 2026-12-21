@@ -48,7 +48,8 @@ export interface VoiceState {
   error: string | null;
   /** Bumps on every new take, so a late transcription of an old take is dropped. */
   take: number;
-  /** An answer that came while another was read or the person talked: read once it is quiet again. */
+  /** An answer, or the pieces of one still streaming, that came while another was read or the
+   *  person talked: read once it is quiet again, dropped when they say something new. */
   pending?: string | null;
   /** A turn of the session is running (set by a send or a piece, cleared by its reply). */
   turn?: boolean;
@@ -146,6 +147,15 @@ function said(state: VoiceState, text: string): string {
   return before ? joinSpoken(before, text) : text;
 }
 
+/** `text` kept for later, after what is already kept. */
+const held = (state: VoiceState, text: string): string => (state.pending ? joinSpoken(state.pending, text) : text);
+
+/** Read what was kept. A turn still running goes on after it, so its later pieces join what is said. */
+function speakHeld(state: VoiceState): Step {
+  const step = speak(state, state.pending!);
+  return state.turn ? { ...step, state: { ...step.state, streamed: true } } : step;
+}
+
 /** Start saying `text` after what is queued, or now. */
 function enqueue(state: VoiceState, text: string, patch: Partial<VoiceState> = {}): Step {
   const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'discard-take' }] : [];
@@ -173,8 +183,9 @@ function streamedReply(state: VoiceState, line: string | null, continues: boolea
       if (line) return enqueue(ended, line, { streamed: false });
       return continues ? same({ ...ended, streamed: false }) : listen({ ...ended, streamed: false });
     default:
-      // The person is talking, or listening after talking over it: the last line is not worth cutting in.
-      return same({ ...ended, streamed: false });
+      // The person is talking, or a take they asked for is open: the last line alone is not worth
+      // cutting in, but it ends an answer whose pieces were kept for when the take turns out quiet.
+      return same({ ...ended, streamed: false, pending: line && state.pending ? held(state, line) : state.pending });
   }
 }
 
@@ -201,7 +212,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
         return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
       // Noise, a cough: nothing to send; an answer that came meanwhile is read, else keep listening.
-      if (!text) return state.pending ? speak(state, state.pending) : listen(state);
+      if (!text) return state.pending ? speakHeld(state) : listen(state);
       // They said something new: an answer that came while they talked is stale now.
       return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, streamed: false, listenFirst: false, pauseIfEmpty: false }, effects: [{ type: 'send', text }] };
     }
@@ -241,10 +252,10 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
           return enqueue(running, event.spoken);
         case 'listening':
           // A turn the session runs while the person is quiet is read; never over their words,
-          // nor into a take they asked for.
-          return quietListening(state) ? enqueue(running, event.spoken, { pending: null }) : same(running);
+          // nor into a take they asked for: there it is kept, and read if the take holds no words.
+          return quietListening(state) ? enqueue(running, event.spoken, { pending: null }) : same({ ...running, pending: held(state, event.spoken) });
         case 'transcribing':
-          return same(running);
+          return same({ ...running, pending: held(state, event.spoken) });
       }
       return same(running);
     }
@@ -255,7 +266,8 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
         return { ...step, state: { ...step.state, turn: false, streamed: false } };
       }
       if (state.phase === 'waiting') return listen({ ...state, turn: false, streamed: false });
-      return same({ ...state, turn: false, streamed: false });
+      // Pieces of it kept for later are not read either.
+      return same({ ...state, turn: false, streamed: false, pending: state.turn ? null : state.pending });
 
     case 'replay': {
       const idle = state.phase === 'waiting' || state.phase === 'paused' || (state.phase === 'listening' && !state.heard);
@@ -272,7 +284,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
       // Nobody spoke after all. An answer that waited is read; a turn still working is waited for
       // again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
-      if (state.pending) return speak(state, state.pending);
+      if (state.pending) return speakHeld(state);
       if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'discard-take' }] };
       return same({ ...state, listenFirst: false });
 
