@@ -77,7 +77,6 @@ const NOT_MARKED: Record<string, string> = {
   'web/src/components/org/OrgTaskRail.tsx#org-alert-link': 'an alert row of the task rail, no thread card',
   'web/src/components/org/OrgTaskRail.tsx#org-ask-via': 'an ask row of the task rail, no thread card (the thread card it may hold is ThreadAskCard\'s)',
   'web/src/components/org/OrgTaskRail.tsx#<AskRow>': 'an ask row of the task rail, no thread card',
-  'web/src/components/org/TopThread.tsx#<FoldedLine>': 'the top\'s own folded line above the chat, never inside a card',
   'web/src/components/sessions/chat-thread-card.tsx#<FootLine>': 'hands its opener to FootLine, whose links (chat-thread-card-line-link, chat-thread-card-foot.tsx) are marked',
 }
 
