@@ -1233,12 +1233,20 @@ tasksRouter.post('/batch/delete', async (req: Request, res: Response, next: Next
             const due = ids.filter((id) => scheduledDeletes.get(id)?.token === token)
             for (const id of due) scheduledDeletes.delete(id)
             if (!due.length) return
+            let result: Awaited<ReturnType<typeof deleteTasksByIds>>
             try {
-              const { deleted, failed } = await deleteTasksByIds(due, { force })
+              result = await deleteTasksByIds(due, { force })
+            } catch (err) {
+              log.web.warn('scheduled task delete failed', { count: due.length, error: err instanceof Error ? err.message : String(err) })
+              return
+            }
+            // The delete is done here: a throw after it is the event or the log, not the delete.
+            const { deleted, failed } = result
+            try {
               for (const task of deleted) bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'api' })
               log.web.info('scheduled task delete ran', { count: due.length, deleted: deleted.length, failed: failed.length })
             } catch (err) {
-              log.web.warn('scheduled task delete failed', { count: due.length, error: err instanceof Error ? err.message : String(err) })
+              log.web.warn('scheduled task delete ran, but telling it failed', { deleted: deleted.length, error: err instanceof Error ? err.message : String(err) })
             }
           } finally {
             end()

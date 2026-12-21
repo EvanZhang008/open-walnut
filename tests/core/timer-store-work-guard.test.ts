@@ -8,15 +8,26 @@
  * held delete's timer in src/web/routes/tasks.ts). Armed with armKept (src/lib/kept-work.ts), a
  * test's end cancels it while it waits and waits it out while it runs, in every file.
  *
- * The class: in src, a setTimeout, setInterval, setImmediate or queueMicrotask whose callback calls
- * an exported async function of src/core/task-manager.ts or src/core/session-tracker.ts, with no
- * keep in it (tests/helpers/kept-work-scan.ts timerStoreWork). The seven found when this guard came
- * (2026-12-20) are kept work now: the held batch delete, a host's task-complete stop retry, a
- * standby side thread's expiry, the phone feed's coalesced session upsert, and the two deferred
- * markDone checks in server.ts. The permission re-emit interval in claude-code-session.ts already
- * read through trackerLater (keepStoreWork), which the scan now counts as a keep. NO_KEEP_NEEDED
- * may list only a true negative, with the reason read from its code; a listed one that is gone
- * must leave the list.
+ * What it scans: in src, a setTimeout, setInterval, setImmediate or queueMicrotask whose callback
+ * text calls an exported async function of src/core/task-manager.ts or src/core/session-tracker.ts,
+ * with no keep in it (tests/helpers/kept-work-scan.ts timerStoreWork). It found seven timers when it
+ * came (2026-12-20). Six are kept work now: the held batch delete, a host's task-complete stop
+ * retry, a standby side thread's expiry, the phone feed's coalesced session upsert, and the two
+ * deferred markDone checks in server.ts. The seventh, the permission re-emit interval in
+ * claude-code-session.ts, was a true negative: it already read through trackerLater
+ * (keepStoreWork), which the scan now counts as a keep. NO_KEEP_NEEDED may list only a true
+ * negative, with the reason read from its code; a listed one that is gone must leave the list.
+ *
+ * What it does not see, so a pass here does not clear the whole class:
+ * - store work one call or more away: a callback that calls a function or method that does it,
+ *   e.g. src/core/sessions/side-thread-manager.ts `setInterval(() => this.sweepIdleThreads())`,
+ *   whose store reads sit in this.threadRecords(), two calls down. A probe one level of same-file
+ *   calls deep (2026-12-20) found 37 such timers across src; they need their own change, case by
+ *   case, and are not covered here.
+ * - a function reference passed to a timer (`setTimeout(flush, ms)`): there is no callback text.
+ * - a store function imported under another name (`import { getTask as readTask }`), or reached
+ *   through a namespace or a dynamic import's destructured result under another name.
+ * - stores outside the two modules (notifications, the queue, plugin stores, raw sqlite).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

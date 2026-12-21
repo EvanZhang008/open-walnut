@@ -42,8 +42,10 @@ import * as sessionDb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
 import {
   __setHostSummaryWaitMs, _awaitingLeaderSummaryForTest, _stopRetriesArmedForTest, _resetHostJudgedCompleteForTesting,
-  completionSummaryDone, takeCompletionStop,
+  completionSummaryDone, stopOwnCompleted, takeCompletionStop,
 } from '../../../src/core/sessions/host-judged-complete.js'
+import { TURN_END_POLL_MS } from '../../../src/core/sessions/turn-end-wait.js'
+import { keptWork } from '../../../src/lib/kept-work.js'
 import {
   __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest, _selfCompleteStoppingForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
@@ -303,6 +305,32 @@ describe('a host stops its own completed session', () => {
     await takeCompletionStop(again, ask('turn_end'))
     await turnEnds(again)
     await vi.waitFor(() => expect(_stopRetriesArmedForTest()).toEqual([again]), { timeout: 5_000 })
+  })
+
+  it('a stop that fails twice for one session arms one retry, and one retry runs', async () => {
+    sid = await ownRow('running')
+    await takeCompletionStop(sid, ask('turn_end'))
+    refuse.status = 500
+    const retry = keptWork('hostCompleteStopRetry')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await stopOwnCompleted(sid)
+      await stopOwnCompleted(sid)
+      expect(stops.map((s) => s.sid)).toEqual([sid, sid])
+      // The second arm cancels the first: one retry waits, not two.
+      expect(_stopRetriesArmedForTest()).toEqual([sid])
+      expect(retry.armed.size).toBe(1)
+      // Each retry that starts runs as kept work: count those starts.
+      const started = vi.spyOn(retry.running, 'add')
+      await vi.advanceTimersByTimeAsync(TURN_END_POLL_MS)
+      expect(started, 'one retry ran').toHaveBeenCalledTimes(1)
+      started.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+    while (retry.running.size > 0) await Promise.all([...retry.running])
+    expect(retry.armed.size).toBe(0)
+    expect(_stopRetriesArmedForTest()).toEqual([])
   })
 
   it('a row this host does not own is not taken', async () => {
