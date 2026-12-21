@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { OPTIONAL_VALUE_FLAGS, VALUE_FLAGS } from './mock-claude-flags.mjs';
 import { noteUserMessage, sideQuestionAnswer } from './mock-claude-side-answer.mjs';
 import { atStep, takeTurnGates } from './mock-claude-turn-gates.mjs';
@@ -322,6 +323,8 @@ const queuedUserLines = [];
 // Hands the lines the first stdin read took beyond its first user message to the stdin listener
 // now (set where that read is; a no-op once they are replayed or where there is none).
 let replayUnreadLines = () => {};
+// Takes every line already waiting for this process (set where stdin is read; a no-op where there is none).
+let takeWaitingLines = () => {};
 // Set once a plain turn has its result and decides whether to exit: a user line no turn hook takes
 // from then on is queued and run next on this process, as the real CLI (alive between turns) does.
 let plainTurnEnding = false;
@@ -419,7 +422,7 @@ if (inputFormat === 'stream-json') {
   process.stdin.resume();
   process.stdin.on('error', () => {});
   let ctlBuf = firstTail;
-  process.stdin.on('data', (chunk) => {
+  const takeChunk = (chunk) => {
     ctlBuf += chunk;
     let nl;
     while ((nl = ctlBuf.indexOf('\n')) !== -1) {
@@ -427,13 +430,40 @@ if (inputFormat === 'stream-json') {
       ctlBuf = ctlBuf.slice(nl + 1);
       handleStdinLine(line);
     }
-  });
+  };
+  process.stdin.on('data', takeChunk);
   // Replay what the first read swallowed, once the mode dispatcher below has had
   // a tick to register its hooks (same ordering a late FIFO write would get).
   // A turn that ends before that tick (a plain turn runs in one go) replays them first, through
   // replayUnreadLines, so a second user line of the first chunk is queued, not lost at the exit.
   replayUnreadLines = () => { for (const line of leftoverLines.splice(0)) handleStdinLine(line); };
   if (leftoverLines.length > 0) setTimeout(() => replayUnreadLines(), 0);
+  // A line Walnut wrote while a turn ran with no tick to spare (a plain turn runs in one go, from its
+  // first read to its result) is still in the pipe at the turn's end: no 'data' came for it, and an
+  // exit left it unread although Claude Code, alive between turns, takes every line it is given
+  // (2026-12-21, tests/e2e/thread-reply-sender-frame.test.ts: a reply written mid-turn was given back
+  // to the queue at the exit and written again into the next process). Taken here at once: what the
+  // stream holds (read() hands it to the 'data' listener), then what the pipe holds, read through a
+  // second, non-blocking open of it, as stdin may be blocking (Bun makes it so) and a read of an
+  // empty one would never return. A stdin that is not a FIFO (a socket) or no /proc: nothing more.
+  takeWaitingLines = () => {
+    replayUnreadLines();
+    while (process.stdin.read() !== null) { /* the 'data' listener took it */ }
+    let fd;
+    try { fd = fs.openSync('/proc/self/fd/0', fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } catch { return; }
+    try {
+      const buf = Buffer.alloc(65536);
+      const decoder = new StringDecoder('utf8');
+      for (;;) {
+        let n = 0;
+        try { n = fs.readSync(fd, buf, 0, buf.length, null); } catch { break; /* EAGAIN: the pipe is empty */ }
+        if (n <= 0) break;
+        takeChunk(decoder.write(buf.subarray(0, n)));
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
   // A line read while no turn runs enters the CLI's command queue and drains into a
   // turn at once. A CLI that declares msg_lifecycle_v1 (the init below) names it by
   // its uuid, `queued` then `started` (command_lifecycle, CLI 2.1.284), as a line
@@ -1127,6 +1157,26 @@ if (outputFormat === 'stream-json') {
       queuedTurnPending = true;
       setTimeout(() => onUserLine?.(typeof c === 'string' ? c : JSON.stringify(c)), 0);
     }
+  }
+  // The one way a turn's end exits this process (tests/providers/mock-claude-line-at-turn-end.test.ts
+  // holds every other exit to a reason): only once no line waits for it. A line already given to it
+  // is its next turn here, as Claude Code, which never exits between turns, would run it.
+  function exitAfterTurn() {
+    plainTurnEnding = true;
+    takeWaitingLines();
+    if (queuedUserLines.length === 0) process.exit(0);
+    plainTurnEnding = false;
+    process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
+    armSnapshotNextTurn();
+  }
+  // MOCK_CLAUDE_HOLD_TURN_END=<file>: a plain turn's end waits, without a tick, until <file> exists
+  // (it writes <file>.held first, at most 10 s), so a test can write a line into that gap every time.
+  function holdTurnEnd() {
+    const gate = process.env.MOCK_CLAUDE_HOLD_TURN_END;
+    if (!gate) return;
+    fs.writeFileSync(`${gate}.held`, '');
+    const until = Date.now() + 10_000;
+    while (!fs.existsSync(gate) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
   }
   // The aborted-turn tail of CLI 2.1.258 (live probe 2026-09-11; 2.1.280 on
   // 2026-09-25), emitted AFTER the stdin listener's ACK: the streamed partial as a
@@ -2142,7 +2192,7 @@ if (outputFormat === 'stream-json') {
         session_id: outputSessionId, total_cost_usd: 0.001,
         usage: { input_tokens: 10, output_tokens: 3 },
       };
-      process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+      process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
       return;
     }
 
@@ -2173,7 +2223,7 @@ if (outputFormat === 'stream-json') {
         session_id: outputSessionId, total_cost_usd: 0.0,
         usage: { input_tokens: 0, output_tokens: 0 },
       };
-      process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+      process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
       return;
     }
     // 2a.0d. "limit-error[:<reset epoch seconds>]" — the subscription's usage limit refused the turn,
@@ -2204,7 +2254,7 @@ if (outputFormat === 'stream-json') {
         { type: 'result', subtype: 'success', is_error: true, api_error_status: 429, duration_ms: 20, num_turns: 1,
           result: text, session_id: outputSessionId, total_cost_usd: 0.0, usage: { input_tokens: 0, output_tokens: 0 } },
       ];
-      process.stdout.write(lines.map((l) => JSON.stringify(l)).join('\n') + '\n', () => process.exit(0));
+      process.stdout.write(lines.map((l) => JSON.stringify(l)).join('\n') + '\n', exitAfterTurn);
       return;
     }
     const continueAlwaysTimesOut = process.env.WALNUT_MOCK_CONTINUE_TIMEOUT === '1'
@@ -2218,7 +2268,7 @@ if (outputFormat === 'stream-json') {
         session_id: outputSessionId, total_cost_usd: 0.0,
         usage: { input_tokens: 10, output_tokens: 0 },
       };
-      process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+      process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
       return;
     }
 
@@ -2268,7 +2318,7 @@ if (outputFormat === 'stream-json') {
         session_id: outputSessionId, total_cost_usd: 0,
         usage: { input_tokens: 12, output_tokens: 0 },
       };
-      process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+      process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
       return;
     }
 
@@ -2520,7 +2570,7 @@ if (outputFormat === 'stream-json') {
               type: 'result', subtype: 'success', is_error: false,
               duration_ms: gap * 50, num_turns: 3, result: answer, session_id: outputSessionId,
               total_cost_usd: 0.002, usage: { input_tokens: 30, output_tokens: 60 },
-            }) + '\n', () => process.exit(0));
+            }) + '\n', exitAfterTurn);
           }
         })();
         return;
@@ -2591,7 +2641,7 @@ if (outputFormat === 'stream-json') {
             type: 'result', subtype: 'success', is_error: false,
             duration_ms: gap * 60, num_turns: 2, result: answer, session_id: outputSessionId,
             total_cost_usd: 0.002, usage: { input_tokens: 20, output_tokens: 420 },
-          }) + '\n', () => process.exit(0));
+          }) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2684,7 +2734,7 @@ if (outputFormat === 'stream-json') {
             duration_ms: gap * 30, duration_api_ms: gap * 10, num_turns: 2,
             result: second.join(''), session_id: outputSessionId, total_cost_usd: 0.0123,
             usage: { input_tokens: 26, cache_read_input_tokens: 1612, cache_creation_input_tokens: 0, output_tokens: 50 },
-          }) + '\n', () => process.exit(0));
+          }) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2763,7 +2813,7 @@ if (outputFormat === 'stream-json') {
           process.stdout.write(JSON.stringify({
             type: 'result', subtype: 'success', is_error: false, duration_ms: 50, num_turns: 1, result: lastWords,
             session_id: outputSessionId, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 10, output_tokens: 20 },
-          }) + '\n', () => process.exit(0));
+          }) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2804,7 +2854,7 @@ if (outputFormat === 'stream-json') {
             // flat cost reads as a replayed turn and Walnut drops its result ("stale result detected").
             type: 'result', subtype: 'success', is_error: false, duration_ms: 50, num_turns: 1, result: words,
             session_id: outputSessionId, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 10, output_tokens: 20 },
-          }) + '\n', () => process.exit(0));
+          }) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2846,7 +2896,7 @@ if (outputFormat === 'stream-json') {
             duration_ms: 50, num_turns: 1, result: sentences.join(''),
             session_id: outputSessionId, total_cost_usd: 0.001,
             usage: { input_tokens: 10, output_tokens: 40 },
-          }) + '\n', () => process.exit(0));
+          }) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2900,7 +2950,7 @@ if (outputFormat === 'stream-json') {
             session_id: outputSessionId, total_cost_usd: 0.001,
             usage: { input_tokens: 10, output_tokens: 5 },
           };
-          process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+          process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
         })();
         return;
       }
@@ -2981,7 +3031,7 @@ if (outputFormat === 'stream-json') {
       };
       const tail = JSON.stringify(resultEvent) + '\n'
         + (mode === 'command-lifecycle' ? JSON.stringify(lifecycle('completed')) + '\n' : '');
-      process.stdout.write(tail, () => process.exit(0));
+      process.stdout.write(tail, exitAfterTurn);
       return; // skip default assistant+result tail
     }
 
@@ -3297,7 +3347,7 @@ if (outputFormat === 'stream-json') {
         emitFu({ type: 'system', subtype: 'session_state_changed', state: 'idle' });
         // Exit like a plain turn does, so the next send starts a fresh process
         // (this one never reads stdin again).
-        setTimeout(() => process.exit(0), 300);
+        setTimeout(exitAfterTurn, 300);
       }, followAt + 1500);
       return;
     }
@@ -3432,7 +3482,8 @@ if (outputFormat === 'stream-json') {
     // A second line of the chunk the first read took is such a line too, and so is one that comes
     // while the result flushes (2026-12-18).
     plainTurnEnding = true;
-    replayUnreadLines();
+    holdTurnEnd();
+    takeWaitingLines();
     if (plainStaysAlive || queuedUserLines.length > 0) {
       plainStaysAlive = false;
       plainTurnEnding = false;
@@ -3443,12 +3494,7 @@ if (outputFormat === 'stream-json') {
     }
     // Flush stdout before exiting to prevent truncated output. A line that came while it flushed is
     // this process's next turn, as above.
-    process.stdout.write(JSON.stringify(resultEvent) + '\n', () => {
-      if (queuedUserLines.length === 0) process.exit(0);
-      plainTurnEnding = false;
-      process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
-      armSnapshotNextTurn();
-    });
+    process.stdout.write(JSON.stringify(resultEvent) + '\n', exitAfterTurn);
   }
 
   // Init-only spawn (empty first message, FIFO mode): the real CLI idles on

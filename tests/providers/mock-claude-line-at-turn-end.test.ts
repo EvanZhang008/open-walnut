@@ -15,10 +15,19 @@
  * turn's result; `/compact` prints its one init after its compacting status. A later turn without
  * its init reads to Walnut as a replay of the turn before, and its result is dropped
  * (2026-12-18, claude-missing-retry-e2e.test.ts: "ignoring duplicate result event").
+ *
+ * 2026-12-21, the same e2e test again (red 2 of 13): the second reply reached the pipe after the
+ * first read had taken the first, while the plain turn ran in one go with no tick to read it; the
+ * mock exited with it still in the pipe. A line in a stdin FIFO (as both mock daemons and the real
+ * one give it) when a turn ends is now taken first, and every exit of the mock is either that turn
+ * end (exitAfterTurn) or one named below with its reason.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { writeFifoLine } from '../helpers/mock-fifo-write.mjs'
 
 const MOCK = path.join(import.meta.dirname, 'mock-claude.mjs')
 const SID = '22222222-3333-4444-8555-666666666666'
@@ -64,7 +73,48 @@ const ways: Array<[string, (stdin: NodeJS.WritableStream) => void]> = [
   }],
 ]
 
+/**
+ * As the daemons start it: stdin a FIFO opened read-write, non-blocking, each line written by
+ * writeFifoLine; the plain turn's end held (MOCK_CLAUDE_HOLD_TURN_END) while `during` writes.
+ */
+async function runOnFifo(firstLine: string, during: (write: (s: string) => void) => void) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mock-turn-end-'))
+  try {
+    const pipe = path.join(dir, 'in.pipe')
+    execFileSync('mkfifo', [pipe])
+    const fd = fs.openSync(pipe, fs.constants.O_RDWR | fs.constants.O_NONBLOCK)
+    const gate = path.join(dir, 'gate')
+    const child = spawn(process.execPath, [MOCK, ...ARGS], {
+      stdio: [fd, 'pipe', 'ignore'],
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('MOCK_CLAUDE'))), MOCK_CLAUDE_HOLD_TURN_END: gate },
+    })
+    fs.closeSync(fd)
+    children.push(child)
+    let text = ''
+    child.stdout!.setEncoding('utf8')
+    child.stdout!.on('data', (chunk: string) => { text += chunk })
+    const exited = new Promise<number | null>((resolve) => child.once('close', (code) => resolve(code)))
+    const write = (line: string) => expect(writeFifoLine(pipe, Buffer.from(line))).toBe('ok')
+    write(firstLine)
+    await vi.waitFor(() => expect(fs.existsSync(`${gate}.held`)).toBe(true), { timeout: 10_000, interval: 20 })
+    during(write)
+    fs.writeFileSync(gate, '')
+    const code = await exited
+    const out = parse(text)
+    return { code, started: out.filter((l) => l.type === 'command_lifecycle' && l.state === 'started').map((l) => l.command_uuid), results: resultsIn(out) }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 describe('a line that reaches the mock CLI as its turn is taken or ends', () => {
+  it('a line written into its stdin FIFO while a plain turn ends with no tick to read it: run next on this process', async () => {
+    const { code, started, results } = await runOnFifo(line(first, 'pinch the basil now'), (write) => write(line(second, 'mulch it with straw')))
+    expect(code).toBe(0)
+    expect(started).toEqual([first, second])
+    expect(results).toBe(2)
+  }, 20_000)
+
   it.each(ways)('%s: both run on this process, each started once, and it exits after the second', async (_name, write) => {
     const { code, started, results } = await run(write)
     expect(code).toBe(0)
@@ -179,4 +229,30 @@ describe('every turn on one mock CLI process opens with its own init, in Claude 
       if (firstAnswer >= 0) expect(init, `turn ${turn + 1}: init before its answer`).toBeLessThan(firstAnswer)
     })
   }, 20_000)
+})
+
+/**
+ * Every exit of the mock CLI that is not a turn's end, with its reason. A turn ends through
+ * exitAfterTurn, which exits only once no line waits for the process; a new exit joins this list
+ * with its reason, or goes through exitAfterTurn.
+ */
+const EXITS_NOT_AT_A_TURN_END: Array<{ line: string; why: string }> = [
+  { line: 'if (process.ppid !== spawnedBy) process.exit(0);', why: 'orphan guard: the in-process daemon that spawned it is gone' },
+  { line: 'try { process.kill(spawnedBy, 0); } catch { process.exit(0); }', why: 'orphan guard: the in-process daemon that spawned it is gone' },
+  { line: 'process.exit(1);', why: "the `error` command: the CLI fails before any turn" },
+  { line: 'process.exit(0);', why: 'the `parse-error` command: garbage on stdout, no turn' },
+  { line: 'if (queuedUserLines.length === 0) process.exit(0);', why: 'exitAfterTurn itself, once no line waits' },
+  { line: 'try { process.kill(process.ppid, 0); } catch { process.exit(0); }', why: 'orphan guard of an init-only spawn parked on stdin' },
+  { line: 'if (process.ppid === 1) process.exit(0);', why: 'orphan guard of an init-only spawn parked on stdin' },
+  { line: 'const hardStop = setTimeout(() => process.exit(0), 5 * 60_000);', why: "an init-only spawn's 5-minute ceiling, no turn ever ran" },
+]
+
+describe('the mock CLI exits at a turn\'s end only through exitAfterTurn', () => {
+  it('every other process.exit in mock-claude.mjs is listed with its reason, and every listed one is there', () => {
+    const lines = fs.readFileSync(MOCK, 'utf8').split('\n').map((l) => l.trim()).filter((l) => /\bprocess\.exit\(/.test(l) && !l.startsWith('//') && !l.startsWith('*'))
+    const listed = EXITS_NOT_AT_A_TURN_END.map((e) => e.line)
+    expect(lines.filter((l) => !listed.includes(l)), 'an exit that is no turn end listed here: go through exitAfterTurn, or list it with its reason').toEqual([])
+    expect(listed.filter((l) => !lines.includes(l)), 'a listed exit no longer in the mock').toEqual([])
+    expect(lines).toHaveLength(listed.length)
+  })
 })
