@@ -184,6 +184,15 @@ companion hands straight to the session's host (the Mac away), and an engine swi
 name no app. Not behind an experimental flag: nothing on screen changes (the hint is drawn nowhere;
 Settings lists it with its switch). Guard: `tests/core/sessions/sent-from-every-send.test.ts`.
 
+`voice-reply` (on request, every voice send): tells the session that its words are read aloud and
+asks for the answer itself first, as one to three plain sentences, with everything else below a
+line that holds only `---` (`src/core/sessions/voice-reply.ts`). Since 2026-12-21 (the user, by
+voice: with voice mode on, the question must be answered in what is read aloud; a reply had said
+the answer was in a page) it also says the person hears only that part. When nothing above the
+line can be said (only a table, a picture, a widget or code), the reader reads from below it
+instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-21:
+911 bytes, 975 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person
 can cut the reading short by talking over it or by a tap. The client then says what was read before

@@ -63,6 +63,52 @@ describe('stream reader', () => {
     expect(r.cut).toBe(true)
   })
 
+  // 2026-12-21, the user: with voice mode on, the question must be answered in what is read aloud.
+  describe('a message that leads with something that cannot be said', () => {
+    const WORDS = 'The build passed. Two warnings remain.'
+    const leads: [string, string][] = [
+      ['a table', '| a | b |\n|---|---|\n| 1 | 2 |'],
+      ['a picture', '![chart of the run](chart.png)'],
+      ['a widget', '<div style="display:flex">\n<span>42</span> <b>passed</b>\n</div>'],
+      ['a style block with blank lines in it', '<style>\n.a { color: red; }\n\n.b { margin: 0; }\n</style>'],
+      ['a drawing', '<svg viewBox="0 0 10 10" width="100%">\n<text x="1" y="5">Build status</text>\n\n</svg>'],
+      ['code', '```ts\nconst passed = true;\n```'],
+      ['a card line', '<walnut-card open="th-0123456789ab"/>'],
+    ]
+
+    it.each(leads)('%s above the rule: the words below it are read, and it is no cut', (_name, lead) => {
+      const r = new StreamReader()
+      const out = [...feedChars(r, 'm', `${lead}\n\n---\n\n${WORDS}`), ...r.finish()]
+      expect(out).toEqual(['The build passed.', 'Two warnings remain.'])
+      expect(r.cut).toBe(false)
+    })
+
+    it.each(leads)('%s after the words is never read, and spends none of the budget', (_name, lead) => {
+      const r = new StreamReader(4)
+      const out = [...feedChars(r, 'm', `${WORDS}\n\n${lead}\n\nAnd one more thing.`), ...r.finish()]
+      expect(out).toEqual(['The build passed.', 'Two warnings remain.', 'And one more thing.'])
+    })
+
+    it('a card line does not swallow the words on the lines after it', () => {
+      const r = new StreamReader()
+      const out = [...feedChars(r, 'm', '<walnut-card open="th-0123456789ab"/>\nThe build passed.\n<walnut-card thread="th-0123456789ab" state="answered" latest="passed"/>'), ...r.finish()]
+      expect(out).toEqual(['The build passed.'])
+    })
+
+    it('tags inside a sentence are taken out before it is timed: a long attribute spends no budget', () => {
+      const r = new StreamReader(3)
+      const long = `Zero. <span style="${'color:red;'.repeat(40)}">One two three.</span> Four five six. `
+      // 2.8 s of words; counted with its markup the second sentence alone was over the budget of 3.
+      expect([...r.feed('m', long), ...r.finish()]).toEqual(['Zero.', 'One two three. Four five six.'])
+      expect(r.cut).toBe(false)
+    })
+
+    it('a line that starts with a less-than sign and is no tag is read', () => {
+      const r = new StreamReader()
+      expect([...feedChars(r, 'm', '< 5 items are left. '), ...r.finish()]).toEqual(['< 5 items are left.'])
+    })
+  })
+
   it('a rule with nothing after it is not a cut; a rule that opens the message is not a rule', () => {
     const tail = new StreamReader()
     expect(tail.feed('m', 'Done.\n---')).toEqual(['Done.'])

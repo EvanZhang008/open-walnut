@@ -20,6 +20,10 @@
  * stay one short sentence or none, since each is read aloud. The phone reads only the
  * final message, which keeps the same shape, so the words hold there too.
  *
+ * The answer itself is what is asked for, not a report that one exists (2026-12-21, the user,
+ * by voice: with voice mode on, his question must be answered in what is read aloud; a reply
+ * had said the answer was in a page). The person hears nothing below the `---` line.
+ *
  * The one clause about handing work to another task is what makes "tell me when it
  * is done" work for the Walnut agent: a reply request is what wakes it when the
  * other task finishes (session-request-watch), and that wake is a new turn the
@@ -34,11 +38,12 @@ export const VOICE_REPLY_TEXT =
   + 'When the answer needs tools or other work, first write one short sentence in the language they spoke, '
   + 'before any tool call, saying you heard them and what you will do. '
   + 'Between tool calls write one short sentence or nothing. '
-  + 'Begin your final message with a short spoken answer, said the way you would say it '
-  + 'to them in a conversation: one to three short plain sentences in the language they spoke, saying what you did '
-  + 'or found and what you need from them next. '
-  + 'No markdown, code, tables, links, file paths or ids in what is read aloud. '
-  + 'Put any detail after it, below a line that holds only ---. '
+  + 'Begin your final message with the answer itself, said the way you would say it '
+  + 'to them in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
+  + 'or say what you did, and what you need from them next. '
+  + 'They hear only this part: never just say the answer is on screen or in a page. '
+  + 'No markdown, HTML, code, tables, links, file paths or ids in it. '
+  + 'Put everything else after it, below a line that holds only ---. '
   + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
   + 'This overrides the output style for this reply.';
 

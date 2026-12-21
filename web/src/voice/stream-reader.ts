@@ -10,10 +10,15 @@
  *
  *   - a line holding only `---` ends what is read of that message (the detail below
  *     it stays on screen), and the reader records that it cut, so the rest-on-screen
- *     line is said once at the end; a rule with nothing before it is not a cut (the
- *     server's spokenPart rule);
+ *     line is said once at the end; a rule with nothing said before it is not a cut (the
+ *     server's spokenPart rule): a message that opens with a table, a picture or a page
+ *     and puts its words below the rule is read from there, never left silent;
  *   - fenced code (``` or ~~~) is skipped; an unclosed fence holds everything after it;
  *     a table row (a line starting with `|`) is skipped too;
+ *   - raw HTML is not read: a line that starts with a tag opens a block that runs to the
+ *     next blank line (the markdown rule, and how a widget is written), `<style>`,
+ *     `<script>` and `<svg>` run to their closing tag, and tags inside a sentence are
+ *     taken out before it is judged and timed, so a page of markup spends none of the budget;
  *   - a list number ("1. Open the file") and an abbreviation ("Dr.", "e.g.") are not
  *     sentence ends, and a closing quote or bracket goes with the sentence it closes;
  *   - a message's unfinished last sentence is released when the message closes: a
@@ -52,6 +57,22 @@ function abbreviation(seg: string): boolean {
   return ABBREVIATIONS.has(word);
 }
 const FENCES = ['```', '~~~'];
+/** Elements whose content is never words to say, whatever blank lines it holds: skipped to the closing tag. */
+const RAW_BLOCKS = new Set(['style', 'script', 'svg']);
+/**
+ * A line that starts with one of these opens an HTML block, which ends at the next blank line
+ * (the markdown rule for block elements). Any other tag (a card line, a span, a link) is only
+ * taken out of its sentence: the words on the lines after it are still read.
+ */
+const HTML_BLOCKS = new Set([
+  'div', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'section', 'article', 'aside', 'header', 'footer', 'nav', 'main',
+  'details', 'summary', 'figure', 'ul', 'ol', 'li', 'dl', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'form',
+  'iframe', 'canvas', 'pre', 'hr',
+]);
+const TAG_NAME = /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/;
+const BLANK_LINE = /\n[ \t]*\n/;
+/** What of a sentence can be words: its tags and its pictures taken out. */
+const words = (s: string) => s.replace(/<\/?[a-zA-Z][^>]*>/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/ {2,}/g, ' ');
 
 interface Message {
   text: string;
@@ -64,6 +85,10 @@ interface Message {
   /** Index just after the `---` line that ended its spoken part, or -1. */
   ruleEnd: number;
   muted: boolean;
+  /** Something of this message could be said (released, or held back only by a mute or the budget). */
+  spoke: boolean;
+  /** Inside an HTML block: skipped up to the next blank line. */
+  html: boolean;
 }
 
 export type ResultOutcome = 'read' | 'muted' | 'unseen';
@@ -100,7 +125,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, html: false };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -174,10 +199,12 @@ export class StreamReader {
     let i = m.pos;
     let seg = m.seg;
     const push = () => {
-      const s = seg.trim();
+      const s = words(seg).trim();
       seg = '';
       // A table row has no spoken form.
-      if (!speakable(s) || m.muted || this.overBudget || t.slice(m.lineStart).trimStart().startsWith('|')) return;
+      if (!speakable(s) || t.slice(m.lineStart).trimStart().startsWith('|')) return;
+      m.spoke = true;
+      if (m.muted || this.overBudget) return;
       const secs = estimatedSeconds(s);
       if (this.seconds > 0 && this.seconds + secs > this.budgetSeconds) { this.overBudget = true; return; }
       this.seconds += secs;
@@ -185,8 +212,17 @@ export class StreamReader {
       out.push(s);
     };
     while (i < t.length && m.ruleEnd < 0) {
+      if (m.html) {
+        // The block ends at a blank line; one may still be on its way.
+        const blank = BLANK_LINE.exec(t.slice(i));
+        if (!blank) { i = final ? t.length : Math.max(i, t.length - 1); break; }
+        i += blank.index + blank[0].length;
+        m.html = false;
+        m.lineStart = i;
+        continue;
+      }
       if (m.fence) {
-        const close = t.indexOf(m.fence, i);
+        const close = m.fence.startsWith('</') ? t.toLowerCase().indexOf(m.fence, i) : t.indexOf(m.fence, i);
         if (close < 0) {
           // A closing fence may be split across increments: look again from its possible start.
           i = final ? t.length : Math.max(i, t.length - (m.fence.length - 1));
@@ -198,6 +234,14 @@ export class StreamReader {
         continue;
       }
       const c = t[i]!;
+      if (c === '<' && t.slice(m.lineStart, i).trim() === '') {
+        // Which tag it is shows only once its name has ended.
+        const tag = TAG_NAME.exec(t.slice(i, i + 32));
+        if (!final && (tag ? i + tag[0].length >= t.length : i + 2 >= t.length)) break;
+        const name = tag?.[1]!.toLowerCase();
+        if (name && !tag![0].startsWith('</') && RAW_BLOCKS.has(name)) { push(); m.fence = `</${name}>`; i += tag![0].length; continue; }
+        if (name && HTML_BLOCKS.has(name)) { push(); m.html = true; continue; }
+      }
       if (c === '`' || c === '~') {
         const mark = FENCES.find((f) => f[0] === c)!;
         if (t.startsWith(mark, i)) { push(); m.fence = mark; i += mark.length; continue; }
@@ -205,10 +249,13 @@ export class StreamReader {
         if (!final && mark.startsWith(t.slice(i))) break;
       }
       if (c === '\n') {
-        if (t.slice(m.lineStart, i).trim() === '---' && t.slice(0, m.lineStart).trim() !== '') {
+        if (t.slice(m.lineStart, i).trim() === '---') {
           seg = '';
-          m.ruleEnd = i + 1;
-          break;
+          // With nothing sayable above it, the words are below: read on.
+          if (m.spoke) { m.ruleEnd = i + 1; break; }
+          i++;
+          m.lineStart = i;
+          continue;
         }
         push();
         i++;
@@ -235,7 +282,7 @@ export class StreamReader {
     m.seg = seg;
     if (final && m.ruleEnd < 0) {
       // The last line may be the rule itself (nothing after it: not a cut).
-      if (!m.fence && t.slice(m.lineStart).trim() === '---' && t.slice(0, m.lineStart).trim() !== '') m.ruleEnd = t.length;
+      if (!m.fence && !m.html && t.slice(m.lineStart).trim() === '---') { if (m.spoke) m.ruleEnd = t.length; }
       else push();
       m.seg = '';
       m.pos = t.length;

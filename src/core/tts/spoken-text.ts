@@ -81,9 +81,10 @@ export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
   const rule = lines.findIndex((l) => l.trim() === '---');
   if (rule < 0) return { head: raw, cutAtRule: false };
   const head = lines.slice(0, rule).join('\n');
-  // A reply that OPENS with a rule (front matter, a divider) has no head to read:
-  // fall back to the whole text rather than to silence.
-  if (!head.trim()) return { head: raw, cutAtRule: false };
+  // A reply that OPENS with a rule (front matter, a divider), or whose part above it holds
+  // nothing that can be said (only a table, a picture, a page, a card line), has no head to
+  // read: fall back to the whole text rather than to silence.
+  if (!plain(head)) return { head: raw, cutAtRule: false };
   const tail = lines.slice(rule + 1).join('\n');
   return { head, cutAtRule: tail.trim() !== '' };
 }
@@ -98,6 +99,8 @@ export function plain(text: string): string {
   s = s.replace(/```[\s\S]*?(```|$)/g, '\n');
   s = s.replace(/~~~[\s\S]*?(~~~|$)/g, '\n');
   s = s.replace(/<(svg|style|script)\b[\s\S]*?(<\/\1>|$)/gi, ' ');
+  // Walnut's own tags are never words, however long their attributes run.
+  s = s.replace(/<\/?walnut-[a-z-]+\b[^>]*>/gi, ' ');
   s = s.replace(/<[^>\n]{1,400}>/g, ' ');
   s = s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   // Links keep their words; images and bare URLs go.

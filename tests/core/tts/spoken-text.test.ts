@@ -29,6 +29,26 @@ describe('spoken part', () => {
     expect(spokenPart('---\nHello there.').head).toBe('---\nHello there.')
   })
 
+  // The class: whatever stands above the rule, a reply with words in it is never met with silence.
+  // 2026-12-21, the user, by voice: with voice mode on, the question must be answered in what is read aloud.
+  it.each([
+    ['only a table', '| a | b |\n|---|---|\n| 1 | 2 |'],
+    ['only a picture', '![chart](/tmp/chart.png)'],
+    ['only a drawing', '<svg viewBox="0 0 10 10"><circle r="4"/></svg>'],
+    ['only code', '```\nls -la\n```'],
+    ['only a card line', '<walnut-card open="th-1234abcd"/>'],
+    ['only tags with no text', '<div class="grid"></div>'],
+  ])('a reply with %s above the rule is read from below it, never silent', (_name, head) => {
+    const spoken = prepareSpokenText(`${head}\n\n---\n\nThe build passed. Two warnings remain.`)
+    expect(spoken?.text).toBe('The build passed. Two warnings remain.')
+  })
+
+  it('a card line is never read, however long its attributes run', () => {
+    const line = `<walnut-card thread="th-1234abcd" state="needs" ask="${'pick the plan you want '.repeat(30)}" options="Larch; Oak"/>`
+    expect(line.length).toBeGreaterThan(400)
+    expect(prepareSpokenText(`Done, it is live.\n${line}`)?.text).toBe('Done, it is live.')
+  })
+
   it('a rule with nothing after it cuts nothing', () => {
     expect(spokenPart('Hello.\n---\n  ').cutAtRule).toBe(false)
   })
