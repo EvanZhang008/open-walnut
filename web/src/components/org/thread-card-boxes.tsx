@@ -174,7 +174,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   };
   const his = b.messages[b.messages.length - 1];
   // His messages it draws (bubblesOf): its Split menu lists only these, never one not drawn.
-  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live);
+  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live, !!b.opens);
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
     ? splitItemsOf({ messages: [...bubbles] }).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
     : [];
