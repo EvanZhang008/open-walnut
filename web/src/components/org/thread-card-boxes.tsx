@@ -80,7 +80,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
@@ -289,7 +289,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -314,7 +314,7 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   // the control is what is held instead: he stays where he pressed, not on boxes he was not reading.
   const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
   const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
-    const first = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
+    const first = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier):not(.is-head)') ?? null;
     // No open box at all (every one behind it), or folding with them out of view: the control is held.
     const el = first && (!earlierOpen || inView(first)) ? first : e.currentTarget;
     keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
@@ -382,7 +382,8 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
-  const { hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };
+  // The thread's own first post heads it either way, read or not (`head`, timeLineOf / foldLineOf); compact keeps its one box.
+  const { head, hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : compact ? { head: null, hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) } : foldLineOf(drawn, boxes.earlier);
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });
   // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
@@ -398,6 +399,8 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   return (<>
     {descriptionRow}
     <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+      {/* The thread's own first post, above everything else, never folded (QA round 2 of 2026-12-20). */}
+      {head && <ol className="org-thread-boxes is-head" data-testid="org-thread-head-box">{row(head.b, head.earlier)}</ol>}
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}
@@ -422,14 +425,14 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {!formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row">
-          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(boxes.earlier.length, fresh)} onClick={() => setEarlierOpen(!earlierOpen)}>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} onClick={() => setEarlierOpen(!earlierOpen)}>
             {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
                 Open, the dot is the entry's alone (one signal per thing); the name says it either way. */}
-            Earlier {'·'} <span key={`${boxes.earlier.length}-${fresh}`}><span data-testid="org-thread-count">{boxes.earlier.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+            Earlier {'·'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
           </DisclosureButton>
         </div>
       )}
-      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{openerFirst(boxes.earlier).map((b) => row(b, true))}</ol>}
+      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{openerFirst(hidden).map((b) => row(b, true))}</ol>}
     </div>
   </>);
 }

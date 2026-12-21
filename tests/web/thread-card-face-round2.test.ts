@@ -11,6 +11,11 @@
  *     source drew them as plain text. The developer switch's id mark (ThreadIdMark) is off here, and
  *     with thread_id_links on an id in rich words is a link he asked for (utils/id-links.ts): neither
  *     is walked here.
+ *  2. A card says where it came from once, in its head: no box of it names the card's own task again
+ *     (thread-box-head.ts); a first post from elsewhere (a mail) says that source on its box.
+ *  5. A thread opened from his chat message that took in older messages by a merge draws its own first
+ *     message first, read or not, acknowledged or not, formal or not; unless its words are whole on the
+ *     card already (its title; on a formal thread its Description).
  *
  * Invented garden data.
  */
@@ -242,3 +247,54 @@ describe('2. a card says where it came from once; a box only when its source is 
   })
 })
 
+describe('5. a merged card with no first post of the node draws its own first message, first', () => {
+  const TITLE = 'Compost for the beds'
+  const DESCRIPTION = 'Two barrows of compost for the raised beds before the planting.'
+  const OWN = 'tm-0c1d2e3f4c03'
+  /** A thread opened from his chat message (no opener), that took in two older messages by a merge. */
+  const merged = (own: string, read: 'none' | 'merged' | 'all', more: Record<string, unknown> = {}) => {
+    const r = (minAgo: number) => ({ readAt: at(minAgo) })
+    return {
+      // Opened from his chat message: made at its time (the model's own first post is the earliest one filed by then).
+      id: 'th-0c1d2e3f4c00', title: TITLE, titled: true, createdAt: at(60), updatedAt: at(5), state: 'answered', description: DESCRIPTION,
+      messages: [
+        { id: 'tm-0c1d2e3f4c01', at: at(200), text: 'Is the compost heap warm yet?', via: 'chat', mergedFrom: 'th-0c1d2e3f4d00', answer: { text: 'Warm in the middle, cold at the edges.', at: at(195), part: true }, ...(read !== 'none' ? r(190) : {}) },
+        { id: 'tm-0c1d2e3f4c02', at: at(150), text: 'Should I turn it this week?', via: 'chat', mergedFrom: 'th-0c1d2e3f4d00', answer: { text: 'Turn it on Saturday.', at: at(145), part: true }, ...(read !== 'none' ? r(140) : {}) },
+        { id: OWN, at: at(60), text: own, via: 'chat', answer: { text: 'Two barrows will do, one per bed.', at: at(55), part: true }, ...(read === 'all' ? r(50) : {}) },
+      ],
+      ...more,
+    }
+  }
+  const OWN_WORDS = { short: 'Compost?', title: TITLE, description: DESCRIPTION, long: 'How much compost do the beds need before the planting?' } as const
+  /** Where the card draws his own first message's words: first among his bubbles, else whole in its title or Description, else nowhere. */
+  const whereDrawn = (el: Element, words: string): string => {
+    const bubbles = Array.from(el.querySelectorAll('[data-testid="org-thread-bubble"]'))
+    const first = bubbles[0]?.getAttribute('data-message-id')
+    if (first === OWN) return 'first'
+    if (bubbles.some((b) => b.getAttribute('data-message-id') === OWN)) return `drawn, not first (first: ${first})`
+    if (el.querySelector('[data-testid="org-thread-title"]')?.textContent?.trim() === words) return 'title'
+    if ((el.querySelector('[data-testid="org-thread-description"]')?.textContent ?? '').includes(words)) return 'description'
+    return 'nowhere'
+  }
+  for (const formal of [false, true]) {
+    for (const read of ['none', 'merged', 'all'] as const) {
+      for (const [kind, words] of Object.entries(OWN_WORDS)) {
+        for (const old of [false, true]) {
+          it(`own first ${kind}, read ${read}${old ? ', acknowledged' : ''}${formal ? ', formal' : ''}`, async () => {
+            for (const k of [...BASE, 'threads_card_boxes', ...(formal ? ['threads_conversation_status'] : [])]) flags[k] = true
+            const el = await draw(merged(words, read, old ? { ackedAt: at(4), known: { through: at(5), by: 'human', at: at(4) } } : {}), 'list', 'Garden')
+            // A read card starts folded to its line by its word (threads_fold_by_state): he opens it, then reads it.
+            const show = el.querySelector('[data-testid="org-thread-show"]')
+            if (show) await act(async () => { show.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+            const where = whereDrawn(el, words)
+            // Drawn first; or, when its words are whole elsewhere on the card, there (the title, the Description).
+            const elsewhere = kind === 'title' ? ['first', 'title'] : kind === 'description' && formal ? ['first', 'description'] : ['first']
+            const card = el.querySelector('[data-testid="org-thread"]')
+            const shape = `${card?.getAttribute('data-state')} folded=${card?.getAttribute('data-folded')} kinds=${Array.from(el.querySelectorAll('[data-testid="org-thread-entry"]')).map((x) => x.getAttribute('data-kind')).join(',')} ids=${Array.from(new Set(Array.from(el.querySelectorAll('[data-testid]')).map((x) => x.getAttribute('data-testid')))).join(',')}`
+            expect(elsewhere, `drawn: ${where}; ${shape}`).toContain(where)
+          })
+        }
+      }
+    }
+  }
+})

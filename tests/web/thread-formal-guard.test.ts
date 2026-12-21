@@ -193,8 +193,10 @@ describe('the conversations: ONE time line, read-ness never reorders (review r1,
   it('over every kind of card above: the line is the open and read boxes, each once', () => {
     for (const k of KINDS) {
       const x = timeLineOf(k.boxes.open, k.boxes.earlier)
-      expect(x.hidden.length + x.shown.length, k.name).toBe(k.boxes.open.length + k.boxes.earlier.length)
-      expect(x.shown.filter((s) => !s.earlier).map((s) => s.b), k.name).toEqual(k.boxes.open)
+      // The thread's own first post is the line's head (QA round 2 of 2026-12-20), read or not.
+      const line = [...(x.head ? [x.head] : []), ...x.shown]
+      expect((x.head ? 1 : 0) + x.hidden.length + x.shown.length, k.name).toBe(k.boxes.open.length + k.boxes.earlier.length)
+      expect(line.filter((s) => !s.earlier).map((s) => s.b), k.name).toEqual(k.boxes.open)
     }
   })
 })

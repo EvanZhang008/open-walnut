@@ -16,7 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesInTimeOrder, boxesOfCard, newestBox, replyBoxOf, openerFirst, timeLineOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesInTimeOrder, boxesOfCard, foldLineOf, newestBox, replyBoxOf, openerFirst, timeLineOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target'
 import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -43,6 +43,8 @@ const opened = (messages: M[], extra: Partial<T> = {}): T => ({
 } as T)
 const boxesOf = (t: T): CardBoxes<M> => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), false, NOW)
 const keys = (xs: ReadonlyArray<Pick<CardBox<M>, 'key'>>) => xs.map((x) => x.key)
+/** A time line in drawing order: its head, what Load earlier holds, then the rest. */
+const lineOf = <B,>(l: { head: { b: B } | null; hidden: B[]; shown: Array<{ b: B }> }): B[] => [...(l.head ? [l.head.b] : []), ...l.hidden, ...l.shown.map((x) => x.b)]
 
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
@@ -83,24 +85,27 @@ describe('the thread\'s own first post heads its card', () => {
 
   it('the formal time line: the opener on top, read or not', () => {
     const unread = boxesOf(opened(three))
-    expect(keys(timeLineOf(unread.open, unread.earlier).shown.map((x) => x.b))).toEqual(['opener', W1, W2, W3])
+    expect(keys(lineOf(timeLineOf(unread.open, unread.earlier)))).toEqual(['opener', W1, W2, W3])
     // His messages read, the opener not: it still heads the line.
     const read = boxesOf(opened(three.map((m) => ({ ...m, readAt: at(5) }))))
     const line = timeLineOf(read.open, read.earlier)
-    expect(keys([...line.hidden, ...line.shown.map((x) => x.b)])).toEqual(['opener', W1, W2, W3])
+    expect(keys(lineOf(line))).toEqual(['opener', W1, W2, W3])
     expect(line.hidden).toEqual([])
-    // The opener read too (behind Earlier): it is the first of what Load earlier opens.
+    // The opener read too, and every box (QA round 2 of 2026-12-20): it heads the line still, the rest behind Load earlier under it.
     const all = boxesOf(opened(three.map((m) => ({ ...m, readAt: at(5) })), { entriesRead: { opener: at(9) } } as Partial<T>))
     // The model's Earlier in time order; the card without a time line draws it opener first.
     expect(keys(all.earlier)).toEqual([W1, W2, W3, 'opener'])
     expect(keys(openerFirst(all.earlier))).toEqual(['opener', W1, W2, W3])
-    expect(keys(timeLineOf(all.open, all.earlier).hidden)).toEqual(['opener', W1, W2, W3])
+    const allRead = timeLineOf(all.open, all.earlier)
+    expect(allRead.head).toEqual({ b: expect.objectContaining({ key: 'opener' }), earlier: true })
+    expect(keys(allRead.hidden)).toEqual([W1, W2, W3])
+    expect(allRead.shown).toEqual([])
   })
 
   it('the opener read, his merged messages not: on top of the line, then theirs', () => {
     const b = boxesOf(opened(three, { entriesRead: { opener: at(9) } } as Partial<T>))
     const line = timeLineOf(b.open, b.earlier)
-    expect(keys([...line.hidden, ...line.shown.map((x) => x.b)])).toEqual(['opener', W1, W2, W3])
+    expect(keys(lineOf(line))).toEqual(['opener', W1, W2, W3])
   })
 
   it('a merged message still waiting comes after the opener too', () => {
@@ -114,7 +119,7 @@ describe('the thread\'s own first post heads its card', () => {
     const open = [msgBox(W1, 70), msgBox(W2, 55)]
     const inTime = boxesInTimeOrder({ decision, open })
     expect(keys(inTime)).toEqual(['decision', W1, W2])
-    expect(keys(timeLineOf(inTime, []).shown.map((x) => x.b))).toEqual(['decision', W1, W2])
+    expect(keys(lineOf(timeLineOf(inTime, [])))).toEqual(['decision', W1, W2])
     // A decision asked later, not by the first post: by its time, as before.
     const later = { ...decision, entry: { kind: 'exchange' } } as unknown as CardBox<M>
     expect(keys(boxesInTimeOrder({ decision: later, open }))).toEqual([W1, W2, 'decision'])
@@ -158,7 +163,7 @@ describe('a thread opened from his chat message heads its card with its own firs
     const drawn = boxesInTimeOrder(b)
     expect(keys(drawn)[0]).toBe(OWN)
     expect(keys(drawn).slice(1)).toEqual(keys(drawn).slice(1).slice().sort((x, y) => [W1, W2, W3].indexOf(x) - [W1, W2, W3].indexOf(y)))
-    expect(keys(timeLineOf(drawn, b.earlier).shown.map((x) => x.b))[0]).toBe(OWN)
+    expect(keys(lineOf(timeLineOf(drawn, b.earlier)))[0]).toBe(OWN)
     // The newest-box readers still take it: the card's one field, the chat card's Reply.
     expect(newestBox(drawn)?.key).toBe(OWN)
     if (replyBoxOf(b) && !b.decision) expect(routed(b)).toBe(OWN)
@@ -171,12 +176,18 @@ describe('a thread opened from his chat message heads its card with its own firs
     // His merged ones read, his own not.
     const a = boxesOf(chatOpened(answered, {}, older.map(read)))
     const line = timeLineOf(boxesInTimeOrder(a), a.earlier)
-    expect(keys([...line.hidden, ...line.shown.map((x) => x.b)])).toEqual([OWN, W1, W2, W3])
-    // Every one read: the first of Earlier, as drawn.
+    expect(keys(lineOf(line))).toEqual([OWN, W1, W2, W3])
+    // Every one read (QA round 2 of 2026-12-20): it still heads the line, drawn, the rest behind Load earlier
+    // under it; on a card with no time line it is drawn first too, out of Earlier (foldLineOf).
     const all = boxesOf(chatOpened({ ...answered, readAt: at(4) }, {}, older.map(read)))
     expect(keys(all.earlier)).toEqual([W1, W2, W3, OWN])
     expect(keys(openerFirst(all.earlier))).toEqual([OWN, W1, W2, W3])
-    expect(keys(timeLineOf(all.open, all.earlier).hidden)).toEqual([OWN, W1, W2, W3])
+    const allRead = timeLineOf(all.open, all.earlier)
+    expect(allRead.head?.b.key).toBe(OWN)
+    expect(keys(allRead.hidden)).toEqual([W1, W2, W3])
+    const folded = foldLineOf(all.open, all.earlier)
+    expect(folded.head?.b.key).toBe(OWN)
+    expect(keys(folded.hidden)).toEqual([W1, W2, W3])
   })
 
   it('on a card waiting on his decision: it heads the card, the decision by its time', () => {
