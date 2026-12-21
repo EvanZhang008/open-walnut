@@ -144,7 +144,7 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
-import { CardIdWordsOf, TitleWords } from './card-id-words';
+import { CardIdWordsOf, TitleWords, useRowWords, messageRowsOf } from './card-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -349,13 +349,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxCard = useMemo(() => (known ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known]);
   const decisionKind: DecisionKind | null = !boxed ? null : heldItem && owner ? 'held' : oneCard && letter ? 'letter' : choice ? 'choice' : held && needs ? 'behind' : needs ? 'needs' : null;
   const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
-  // threads_ack_every_card: every box with words for him he has not read carries its own Acknowledge (a closed card's too).
-  const everyOn = useExperimental('threads_ack_every_card');
-  const boxes = useMemo(() => (everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes), [everyOn, drawnBoxes]);
-  // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes:
-  // the head's TLDR is none of its sentences, the boxes draw it as its row (review r1 of 2026-12-18, P3).
+  // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes (review r1 of 2026-12-18, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
   const description = useStayHeld(t.id, useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t) : null), [names, boxed, compact, t]));
+  // Each box is its message's row (thread-message-rows.ts); threads_ack_every_card: every unread word for him has its own Acknowledge (a closed card's too).
+  const everyOn = useExperimental('threads_ack_every_card');
+  const rowWords = useRowWords(t, description?.text);
+  const boxes = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords), [everyOn, drawnBoxes, rowWords]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

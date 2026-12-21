@@ -66,11 +66,11 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
-import { boxStatusOf } from '@/components/org/conversation-status';
+import { ownWordsOf } from '@/components/org/thread-message-rows';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
@@ -165,11 +165,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
-  // threads_conversation_status: a full card's head says the thread's status from its conversations, and
-  // the conversation this part answers (its box) says its own above the words; a light card keeps its part's word.
+  // threads_conversation_status: a full card's head says the thread's status from its conversations, once (thread-message-rows.ts); a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
   const badge = useHeadBadge(fullBadge, conv);
-  const convStatus = conv && answer ? boxStatusOf(conv, { key: answer.box }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
   // cards of one row stay two after a later merge) and this reply row (its message id; its time when it has none).
@@ -296,8 +294,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
   // A folded row always links to the newest card of its thread; a light row when newer words exist.
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
-  // The white card's Acknowledge, its box's: only on a card that asks.
-  const boxAck = asks.ack ? ack : null;
+  // The white card's Acknowledge, its box's: only on a card that asks, over words of its own for him (thread-message-rows.ts).
+  const reads = asks.ack && !!ownWordsOf(words, { title });
+  const boxAck = reads ? ack : null;
   const rowLook = light || folded;
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
@@ -328,7 +327,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       </> : light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
-        {convStatus && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord status={convStatus} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
@@ -348,7 +346,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         )}
         {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
-          ack={markAck && asks.ack ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
+          ack={markAck && reads ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
         {reply.row}
         </>}
     </section>

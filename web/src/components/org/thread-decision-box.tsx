@@ -44,7 +44,7 @@ export interface DecisionParts {
  * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
  * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides.
  */
-export function DecisionBox({ parts, description, lead, label, stay, status }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode }) {
+export function DecisionBox({ parts, description, lead, label, stay }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay }) {
   const { controls } = parts;
   // Its ids out before it is asked whether it says anything: a pointer-only question draws no row.
   const ids = useCardIds();
@@ -54,14 +54,13 @@ export function DecisionBox({ parts, description, lead, label, stay, status }: {
     <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
-        {/* `status`: its conversation's status word (threads_conversation_status), in the same head row. */}
-        {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
-        {lead}
-        {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
-        {description}
-        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
-        {parts.status}
-      </AnswerPlaceholder.Provider></AtPressRoot>
+          {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
+          {lead}
+          {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
+          {description}
+          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
+          {parts.status}
+        </AnswerPlaceholder.Provider></AtPressRoot>
     </li>
   );
 }

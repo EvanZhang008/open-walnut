@@ -1,14 +1,12 @@
 /**
- * A conversation's status word on a thread card (experiment threads_conversation_status;
- * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus,
- * a dot and a word), never a style of its own.
+ * A thread card's status, said once in its head (experiment threads_conversation_status;
+ * conversation-status.ts holds the rule and the one table). A box says none: only what it asks of him
+ * (thread-message-rows.ts).
  */
 import { useMemo, useState } from 'react';
-import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
-import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
-import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { conversationsOf, headBadgeOf, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
@@ -67,16 +65,6 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: ThreadCo
   const { group, label, dot, stands } = badge ?? {};
   const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status }) : null), [group, label, dot, stands, status]);
   return (made ?? badge) as B;
-}
-
-/** One conversation's status: its dot and word. */
-export function ConversationWord({ status }: { status: RequestStatus }) {
-  const look = STATUS_LOOK[status];
-  return (
-    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={status}>
-      <NoticeStatus tone={look.tone} whole>{look.word}</NoticeStatus>
-    </span>
-  );
 }
 
 /** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */

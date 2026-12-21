@@ -85,35 +85,6 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
   return status ? { requests, status } : null;
 }
 
-/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages and its words. */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string }
-
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
-/**
- * The status of the conversation a box of the card draws, for EVERY box (the user, 12-16: every box
- * says its status; tests/web/conversation-status.test.ts enumerates BOX_KINDS): by his messages in it
- * (several requests: the most urgent), the opener box by the first post's request, a decision box with
- * none of his words by the request whose decision stands. The node's own news (an update, an earlier
- * update, the note it carried) is a reply stored under a request too (its `summary` source): the
- * request holding a reply with its words, else the newest, the one the thread's summary speaks for.
- * Any other box with no request of its own reads the newest. None only with no request at all. Pure.
- */
-export function boxStatusOf(c: ThreadConversations, b: BoxRef): RequestStatus | null {
-  const ids = b.messages?.length ? b.messages.map((m) => m.id) : [b.key];
-  const hits = c.requests.filter((r) => r.messageIds.some((id) => ids.includes(id)));
-  if (hits.length) return mostUrgentOf(hits.map((r) => r.status));
-  const newest = c.requests[c.requests.length - 1]?.status ?? null;
-  if (b.kind === 'opener' || b.key === 'opener') return c.requests.find((r) => r.from !== 'person' && !r.messageIds.length)?.status ?? newest;
-  if (b.kind === 'decision') return c.requests.some((r) => r.status === 'needs') ? 'needs' : newest;
-  const words = b.text ? flat(b.text) : '';
-  if (words) {
-    const held = c.requests.filter((r) => r.replies.some((x) => x.from !== 'answer' && flat(x.text) === words));
-    if (held.length) return held[held.length - 1]!.status;
-  }
-  return newest;
-}
-
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */
 export function headBadgeOf(badge: ThreadBadge, c: Pick<ThreadConversations, 'status'> | null): ThreadBadge {
   if (!c) return badge;

@@ -1,0 +1,209 @@
+/**
+ * One row per message of a thread card (web/src/components/org/thread-message-rows.ts; 2026-12-21, the
+ * user's two screenshots: a For your information card whose boxes read "For your information", "Done",
+ * "In progress" under a head that said it once, its first box empty but for "opened this" and an
+ * Acknowledge; "why it has no content but has a ack"; "my message has a ack, only my message, that makes
+ * no sense"). Walked with real React on a DOM through the card every list draws (OrgThreads.tsx
+ * ThreadItem), every way a list draws it (a Threads list, compact above a chat, a task below's card
+ * (PoppedThreadCard.tsx), folded to its row), over every box shape: an empty opener, an opener that is
+ * only the title, one that is only the Description, an opener he wrote, his message alone, his message
+ * and a reply, AI words alone, a holding line, two replies, with numbered requests in every state. Fails
+ * when a box draws a state word, when a box with no words of its own is drawn, when an Acknowledge
+ * stands over no AI words for him, when the card's "Acknowledge n replies" counts other than its boxes'
+ * Acknowledges, or when the card's only box keeps a frame of its own. The chat card reads the same rule
+ * (its Acknowledge only over words of its own): its source, read here. Invented garden data.
+ */
+import fs from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Drafts wait in localStorage: a store of its own here (this DOM gives none).
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+// Markdown as plain escaped text: the sanitizer needs a browser window this DOM does not give it.
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as unknown as { Element: unknown }).Element
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  ;(dom.document as unknown as Record<string, unknown>).oninput = null
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
+const { NO_STAYS } = await import('../../web/src/components/org/ack-stay')
+const { NOW, BELOW, ID, at, owner } = await import('./helpers/reply-place-walk')
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+const stateOf = (t: unknown) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
+const underStays = (tree: ReturnType<typeof createElement>) =>
+  createElement(AckStaysStoreContext.Provider, { value: { get: () => NO_STAYS as never, subscribe: () => () => {} } }, createElement(AckStayContext.Provider, { value: NO_STAYS as never }, tree))
+
+
+const WAYS = ['list', 'compact', 'below', 'folded'] as const
+type Way = (typeof WAYS)[number]
+async function draw(t: Record<string, unknown>, way: Way): Promise<Element> {
+  const task = owner(false)
+  const row = way === 'below' ? { ...t, owner: { task_id: BELOW, title: 'Bed two' } } : t
+  const card = createElement(ThreadItem, {
+    t: row as never, all: [row as never], shared: new Set(), tasks: [task], state: stateOf(row), onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: task,
+    foldable: way === 'folded', inList: way !== 'compact', ...(way === 'compact' ? { compact: { onShowAll: () => {} } } : {}),
+  })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, underStays(card))) })
+  const close = way === 'folded' ? host.querySelector('[data-testid="org-thread-close"]') : null
+  if (close) await act(async () => { close.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  return host
+}
+
+const TITLE = 'Mulch for the roses'
+const DESC = 'Which mulch the roses get before the frost, and how deep.'
+const reply = (name: string, min: number, kind: string, text: string, more: Record<string, unknown> = {}) => ({ name, at: at(min), filedAt: at(min), kind, text, from: 'answer', ...more })
+const numbered = (id: string, n: number, min: number, text: string, answer?: string, more: Record<string, unknown> = {}) => ({
+  id, at: at(min), text, via: 'chat', req: n, round: String.fromCharCode(64 + n),
+  ...(answer ? { answer: { text: answer, at: at(min - 3) }, replies: [reply(`${String.fromCharCode(64 + n)}1`, min - 3, 'answer', answer)] } : { replies: [] }), ...more,
+})
+const opener = (text: string, by = 'agent') => ({ text, at: at(80), from: 'node', by })
+const done = { readAt: at(4) }
+/** Every box shape, as one thread each. */
+const SHAPES: Record<string, Record<string, unknown>> = {
+  emptyOpener: { opener: opener(''), messages: [numbered('tm-0c1d2e3f5c01', 1, 30, 'How thick a layer?', 'Five centimetres.')] },
+  titleOpener: { opener: opener(TITLE), messages: [numbered('tm-0c1d2e3f5c02', 1, 30, 'How thick a layer?', 'Five centimetres.')] },
+  descriptionOpener: { description: DESC, opener: opener(DESC), messages: [numbered('tm-0c1d2e3f5c03', 1, 30, 'How thick a layer?', 'Five centimetres.')] },
+  hisOpener: { opener: opener('Please find out which mulch suits the roses.', 'human'), messages: [] },
+  hisOnly: { state: 'working', messages: [numbered('tm-0c1d2e3f5c04', 1, 30, 'Is the bark here yet?')] },
+  hisAndReply: { messages: [numbered('tm-0c1d2e3f5c05', 1, 30, 'How thick a layer?', 'Five centimetres, clear of the stems.')] },
+  aiOnly: { opener: opener('The roses need mulch before the frost: pine bark, five centimetres.'), messages: [] },
+  holding: { state: 'working', messages: [{ id: 'tm-0c1d2e3f5c06', at: at(30), text: 'Is the bark here yet?', via: 'chat', answer: { text: 'Still waiting on the delivery.', at: at(27), interim: true } }] },
+  twoReplies: { opener: opener(TITLE), messages: [numbered('tm-0c1d2e3f5c07', 1, 40, 'How thick a layer?', 'Five centimetres.'), numbered('tm-0c1d2e3f5c08', 2, 30, 'And for the hedge?', 'Three centimetres.'), numbered('tm-0c1d2e3f5c09', 3, 20, 'Thanks, that is all.', 'Glad it helped.', done)] },
+  needs: { state: 'needs', messages: [numbered('tm-0c1d2e3f5c0a', 1, 30, 'Mulch now or after the rain?', undefined, { replies: [reply('A1', 27, 'ask', 'Now, or after the rain?', { from: 'ask', options: ['Now', 'After'] })] })] },
+}
+/** The shapes whose words are all his: no Acknowledge anywhere on them. */
+const HIS = ['hisOpener', 'hisOnly']
+const STATE_WORDS = /^(For your information|In progress|Working|Done|Needs you|Snoozed)$/
+const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card']
+
+/** What is wrong with one drawn card, in words. */
+function wrongOf(card: Element, name: string): string[] {
+  const out: string[] = []
+  const boxes = Array.from(card.querySelectorAll('[data-testid="org-thread-entry"]'))
+  let acks = 0
+  for (const b of boxes) {
+    const at = `${name} box ${b.getAttribute('data-entry')}`
+    const said = Array.from(b.querySelectorAll('[data-testid="org-thread-entry-head"] *, [data-testid="org-thread-entry-head"]')).some((x) => STATE_WORDS.test((x.textContent ?? '').trim()))
+      || !!b.querySelector('[data-testid="org-thread-state"], [data-testid="org-conversation-status"]')
+    if (said) out.push(`${at}: draws a state word`)
+    const ai = !!b.querySelector('[data-testid="org-thread-reply"], [data-testid="org-thread-live"]')
+    const his = !!b.querySelector('[data-testid="org-thread-bubble"]')
+    // A decision speaks by its question and its choices (it asks him to decide).
+    const decides = b.getAttribute('data-kind') === 'decision' || b.getAttribute('data-entry') === 'decision'
+    if (!ai && !his && !decides && !b.querySelector('.org-thread-box-handed')) out.push(`${at}: drawn with no words of its own`)
+    const ack = b.querySelector('[data-testid="org-thread-entry-ack"]')
+    if (ack) acks++
+    if (ack && (!ai || HIS.includes(name))) out.push(`${at}: an Acknowledge over no AI words for him`)
+  }
+  // The card's own Acknowledge reads the words its head draws (an opener that is only the title is the AI's words for
+  // him there): none on a card whose words are all his.
+  if (HIS.includes(name) && card.querySelector('[data-testid="org-thread-ack"]')) out.push(`${name}: the card's Acknowledge over none of the AI's words`)
+  const all = card.querySelector('[data-testid="org-thread-ack-all"]')
+  if (all && Number(all.getAttribute('data-n')) !== acks) out.push(`${name}: "Acknowledge ${all.getAttribute('data-n')} replies" over ${acks} box Acknowledges`)
+  const ground = card.querySelector('[data-testid="org-thread-boxes"]')
+  if (boxes.length === 1 && ground && !ground.querySelector('[data-testid="org-thread-history"]') && !ground.hasAttribute('data-only-box')) out.push(`${name}: its only box keeps a frame of its own`)
+  return out
+}
+
+describe('one row per message: no state word in a box, no empty box, an Acknowledge only over AI words for him', () => {
+  for (const way of WAYS) {
+    it(`${way}: every box shape`, async () => {
+      const wrong: string[] = []
+      for (const [name, shape] of Object.entries(SHAPES)) {
+        for (const k of Object.keys(flags)) delete flags[k]
+        for (const k of ON) flags[k] = true
+        const messages = (shape.messages as unknown[]) ?? []
+        const t = { id: ID, title: TITLE, titled: true, createdAt: at(90), updatedAt: at(5), state: 'answered', tno: messages.length + 1, ...shape }
+        const el = await draw(t, way)
+        const card = el.querySelector('[data-testid="org-thread"], [data-testid="org-thread-popped"]')
+        if (card) wrong.push(...wrongOf(card, name))
+        await act(async () => { root!.render(null) })
+      }
+      expect(wrong).toEqual([])
+    })
+  }
+  it('the chat card: its Acknowledge only over words of its own for him, and no box state word', () => {
+    const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
+    expect(src).toMatch(/const reads = asks\.ack && !!ownWordsOf\(words, \{ title \}\);\s*const boxAck = reads \? ack : null;/)
+    expect(src).toMatch(/ack=\{markAck && reads \?/)
+    expect(src).not.toMatch(/boxStatusOf|ConversationWord/)
+  })
+})
+
+describe('the model itself (pure)', async () => {
+  const { messageRowOf, messageRowsOf } = await import('../../web/src/components/org/thread-message-rows')
+  const card = { title: TITLE, description: DESC, hisOpener: false }
+  const box = (more: Record<string, unknown>) => ({ key: 'k', ackId: 'k', kind: 'answer', messages: [], at: at(5), ack: { id: 'k', at: at(5) }, ...more }) as never
+  it('who and what each row asks', () => {
+    expect(messageRowOf(box({ kind: 'decision', ack: null }), card)).toEqual({ who: 'ai', asks: 'decide', drawn: true })
+    expect(messageRowOf(box({ text: 'Five centimetres.' }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })
+    expect(messageRowOf(box({ kind: 'opener', text: TITLE }), card)).toEqual({ who: 'him', asks: null, drawn: false })
+    expect(messageRowOf(box({ kind: 'opener', text: ` ${DESC} ` }), card)).toEqual({ who: 'him', asks: null, drawn: false })
+    expect(messageRowOf(box({ kind: 'opener', text: 'Find the mulch.' }), { ...card, hisOpener: true })).toEqual({ who: 'him', asks: null, drawn: true })
+    expect(messageRowOf(box({ kind: 'waiting', messages: [{ id: 'tm-1' }] }), card)).toEqual({ who: 'him', asks: null, drawn: true })
+    expect(messageRowOf(box({ live: true }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })
+  })
+  it('the boxes as drawn: an empty row gone, an Acknowledge only where it asks a read, the same object when nothing changes', () => {
+    const kept = { decision: null, open: [box({ text: 'Five centimetres.' })], earlier: [] }
+    expect(messageRowsOf(kept, card)).toBe(kept)
+    const b = messageRowsOf({ decision: null, open: [box({ kind: 'opener', text: '' }), box({ kind: 'waiting', messages: [{ id: 'tm-1' }] })], earlier: [] }, card)
+    expect(b.open.map((x: { kind: string; ack: unknown }) => [x.kind, x.ack])).toEqual([['waiting', null]])
+  })
+})

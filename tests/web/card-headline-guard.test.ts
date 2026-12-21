@@ -196,11 +196,6 @@ describe('the cards use the rule', () => {
     expect(read('web/src/components/org/thread-tldr.ts')).toContain('freshLatest(t, desc)')
     expect(read('web/src/components/org/thread-tldr.ts')).not.toMatch(/latest_at\s*>=/)
   })
-  it('a status word keeps its room after it: no rule takes its margin away', () => {
-    const css = read('web/src/styles/thread-card-boxes.css')
-    expect(css).toMatch(/\.org-conversation-status \{[^}]*margin-right: 8px/)
-    expect(css).not.toMatch(/\.org-conversation-status:[a-z-]*(child|of-type)/)
-  })
 })
 
 /**

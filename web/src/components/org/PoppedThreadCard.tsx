@@ -84,6 +84,7 @@ import { ThreadLayerMenu } from './ThreadLayerMenu';
 import { useCompactFailure } from './useThreadCompact';
 import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { messageRowsOf, useRowWords } from './card-id-words';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -155,7 +156,13 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // A completed task's needs is no decision here (decidesHere: the reasons its row may be listed for): its answer, in To read.
   const decides = boxed && decidesHere(t);
   const letter = answersLetter(t);
-  const boxes = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
+  // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
+  // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t) : null), [names, boxed, t]));
+  // Each box is its message's row (thread-message-rows.ts).
+  const rowWords = useRowWords(t, description?.text);
+  const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
+  const boxes = useMemo(() => messageRowsOf(built, rowWords), [built, rowWords]);
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
@@ -207,9 +214,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
   const field = <><ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />{goesTo}</>;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
-  // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
-  // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
-  const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t) : null), [names, boxed, t]));
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
   const entriesDrawn = replyBody && card ? entryWords(card.entries ?? [], card.waiting.filter(isInterim)) : null;

@@ -13,11 +13,20 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { threadLinksOn } from '@/utils/thread-link-facts';
 import { withoutThreadIds } from './thread-id-words';
 import { CardIds, useCardIds } from './card-ids';
+import type { CardWords } from './thread-message-rows';
+
+export { messageRowsOf } from './thread-message-rows';
+
+/** What the card's rich words draw of a text (AgentTextWords): its ids out under the switch, kept as links with thread_id_links on. */
+function useRichIds(id: string): ((text: string) => string) | null {
+  const on = useExperimental('threads_one_card');
+  return useMemo(() => (on ? (text: string) => (threadLinksOn() ? text : withoutThreadIds(text, id)) : null), [on, id]);
+}
 
 export function CardIdWordsOf({ id, children }: { id: string; children: ReactNode }) {
   const on = useExperimental('threads_one_card');
   const ids = useMemo(() => (on ? { own: id } : null), [on, id]);
-  const rich = useMemo(() => (on ? (text: string) => (threadLinksOn() ? text : withoutThreadIds(text, id)) : null), [on, id]);
+  const rich = useRichIds(id);
   return <CardIds.Provider value={ids}><AgentTextWords.Provider value={rich}>{children}</AgentTextWords.Provider></CardIds.Provider>;
 }
 
@@ -29,4 +38,10 @@ export function TitleWords({ text }: { text: string }) {
 /** His own words on a card: drawn as he wrote them. */
 export function HisOwnWords({ children }: { children: ReactNode }) {
   return <AgentTextWords.Provider value={null}>{children}</AgentTextWords.Provider>;
+}
+
+/** What a card draws itself, which its rows never say again (thread-message-rows.ts). */
+export function useRowWords(t: { id: string; title: string; opener?: { by?: string } }, description: string | null | undefined): CardWords {
+  const ids = useRichIds(t.id);
+  return useMemo(() => ({ title: t.title, description: description ?? null, hisOpener: t.opener?.by === 'human', ...(ids ? { ids } : {}) }), [t.title, description, t.opener?.by, ids]);
 }
