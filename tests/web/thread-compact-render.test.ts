@@ -305,7 +305,7 @@ describe('the combined box on a thread card', () => {
     const drawnBoxes = { ...boxesOfCard(t, cardView(t, NONE, { reply: true }), NONE, false, NOW), decision: null }
     const leave = { patch: async () => true, failure: null, boxWords: async () => true } as never
     const boxesAs = async (decides: boolean) => {
-      const el = createElement(ThreadCardBoxes, { t, boxes: drawnBoxes, decides, name: 'Garden lead', now: NOW, state: stateOf(t), leave })
+      const el = createElement(ThreadCardBoxes, { t, boxes: drawnBoxes, decides, now: NOW, state: stateOf(t), leave })
       await act(async () => { root!.render(createElement(MemoryRouter, null, underStays(NO_STAYS, el))) })
     }
     await boxesAs(true)

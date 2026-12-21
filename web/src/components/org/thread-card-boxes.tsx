@@ -13,10 +13,10 @@
  * out). No number, no "You asked", no "Follow up" tag, no "Still waiting" row, nothing folded and
  * nothing scrolling inside. Under the boxes one "Earlier · N" row opens the boxes he acknowledged,
  * white, with their menu and no Acknowledge; opening it marks nothing read. A summary a newer one
- * replaced ("<name>'s earlier update") is never inside a box: a box draws his messages, one answer,
+ * replaced ("Earlier update") is never inside a box: a box draws his messages, one answer,
  * its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts). The earlier note
- * a write carried is never a box of its own, read or not: it is one entry behind Earlier, "<name>'s
- * earlier update" with the one unread dot while its summary is unread on an open card (the summary's
+ * a write carried is never a box of its own, read or not: it is one entry behind Earlier, "Earlier
+ * update" with the one unread dot while its summary is unread on an open card (the summary's
  * box reads both), its time line "before <time>"; the folded Earlier row then carries that dot after
  * its count, and the compact card's one line that opens the card whole carries it too (2026-12-06:
  * a thread that holds one thing shows one box; a signal is one plain dot, one per thing).
@@ -259,7 +259,7 @@ interface CardBoxesProps {
   t: OrgThread;
   /** The card's boxes (useCardBoxes). */
   boxes: CardBoxes<OrgThreadMessage>;
-  name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  now: number; state: OrgThreadsState; leave: CardLeave;
   tasks?: readonly Task[];
   /** The decision box's parts (thread-decision-box.tsx): its question, description, choices and own field. */
   decision?: DecisionParts;

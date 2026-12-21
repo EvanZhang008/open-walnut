@@ -56,8 +56,6 @@ const WRITES: Record<string, string> = {
     'his press on a formal thread\'s Load earlier (threads_conversation_status): the earlier conversations open above the open ones, and the list moves by what they pushed the first open one, so it stays where he read it; the keeper told first (tellKeepers) and the write marked; no close runs then',
   'thread-list-bar-model.ts: if (short > 0) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop -= short; }':
     'keepTabFocusBelowBar: a control his Tab key focused under the bar row kept at the list\'s top comes out from under it, at his own key; no close moves it',
-  'stuck-bar-clear.ts: if (box) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += over + GAP; }':
-    'a reply field of a thread card taking the focus or growing under the card\'s stuck actions row (2026-12-19): the list moves by the overlap so the field and its Send sit above the row, a scroll done for him at his own click; the keeper told first (tellKeepers) and the write marked; no close runs then',
   'thread-card-boxes-sight.ts: ground.scrollTop = to;':
     'the boxes\' own box of the card above a chat brings its newest answer to its top, once per card, page or answer, never after his own scroll (not the list\'s box)',
 }

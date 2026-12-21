@@ -234,9 +234,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now(), was) }));
     }
     if (whole || boxes) {
-      // A box's own press, its card's last box too: the focus stays in the card, on its next control or its
-      // own label (QA round 2 of 2026-12-20: the last box's press sent it to the next card's head, and the
-      // list scrolled there). The card's own press greys it whole: the focus goes on to the next card.
+      // A box's press, the last box's too, keeps the focus in the card (QA round 2, 2026-12-20); the card's own press moves it on.
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS, onward, !whole);
       if (boxes) boxSeen.current.set(threadId, all);
       else boxSeen.current.delete(threadId);

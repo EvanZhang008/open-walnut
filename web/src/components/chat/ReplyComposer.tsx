@@ -14,7 +14,6 @@ import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { afterPress, clearOfStuckRow, noteTabs, tabbedJustNow } from '@/components/org/stuck-bar-clear';
 
 export interface ReplyComposerProps {
   placeholder: string;
@@ -110,35 +109,12 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     if (!holding.current) setSentHeight(null);
     return ok;
   };
-  // On a thread card, the card's stuck actions row never covers this box (its words and its Send):
-  // checked once the frame has laid it out, when his own focus comes to it and as it grows (stuck-bar-clear.ts).
-  // Through the box's own window (a test's DOM may draw no frames: then nothing to keep clear).
-  const winOf = () => box.current?.ownerDocument.defaultView ?? null;
-  const keepClear = () => { winOf()?.requestAnimationFrame?.(() => clearOfStuckRow(box.current)); };
-  useEffect(() => { noteTabs(winOf()); }, []);
-  // His pointer is down in the box (its press ends at its pointerup, anywhere).
-  const pressing = useRef(false);
-  const pressDown = () => {
-    notePress();
-    const win = winOf();
-    if (!win) return;
-    pressing.current = true;
-    afterPress(win, () => { pressing.current = false; });
-  };
-  const focused = () => {
-    if (!used) setUsed(true);
-    const win = winOf();
-    if (!win) return;
-    // His press: once it ends, so a press on a half-hidden Send is the click he aimed (review r1 B1).
-    if (pressing.current) afterPress(win, keepClear);
-    // His Tab: at once. A focus code moved (a state change, the page putting it back): never (B2).
-    else if (tabbedJustNow(win)) keepClear();
-  };
+  const focused = () => { if (!used) setUsed(true); };
   return (
     <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') pin(); }}
       onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
-      onPointerDownCapture={pressDown} onFocusCapture={focused} onInputCapture={keepClear}>
+      onPointerDownCapture={notePress} onFocusCapture={focused}>
       <ChatInput
         light
         placeholder={placeholder}
