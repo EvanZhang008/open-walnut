@@ -28,7 +28,8 @@
    widest label (`data-room`, thread-list-bar-model.ts clearKeyRoom), in tabular figures, so the key and
    its room are as wide at 9 as at 10 and at 99 as at 100: nothing in the row moves when only the number
    changes. */
-.thread-list-clear-words { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
+/* The words take no pointer of their own: the point at the key's middle is the key itself. */
+.thread-list-clear-words { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .thread-list-clear-words::before { content: attr(data-room); grid-area: 1 / 1; visibility: hidden; }
 .thread-list-clear-words > span { grid-area: 1 / 1; }
 
