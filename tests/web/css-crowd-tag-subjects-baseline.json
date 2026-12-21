@@ -1,0 +1,182 @@
+{
+  "apps/mail/mail.css": [
+    ".mail-row-strip > span"
+  ],
+  "components/approvals/approvals.css": [
+    ".approval-aside > span",
+    ".approval-aside > span:nth-child(2)"
+  ],
+  "components/chat/drawing-pad.css": [
+    ".drawing-pad-footer span",
+    ".drawing-pad-footer span"
+  ],
+  "components/drawing/drawing-workspace.css": [
+    ".drawing-diagram-note[data-phase=\"error\"] span",
+    ".drawing-name-button > span",
+    ".drawing-workspace-conflict span",
+    ".drawing-workspace-files-head > span:first-child",
+    ".drawing-workspace-warning span"
+  ],
+  "popout/ext-panel.css": [
+    ".ext-home-composer.is-grown .ext-home-act > span:last-child"
+  ],
+  "styles/attachments.css": [
+    ".chat-attachments-note.is-warning > span:first-child",
+    ".file-card-progress > span"
+  ],
+  "styles/board-status.css": [
+    ".board-status .bs-c-next > span",
+    ".board-status .bs-c-where > span"
+  ],
+  "styles/chat-earlier.css": [
+    ".chat-earlier-divider span"
+  ],
+  "styles/code-block.css": [
+    ".md-code-rail > div"
+  ],
+  "styles/engine-settings-popover.css": [
+    ".engine-settings-popover-alert > span"
+  ],
+  "styles/engine-switch.css": [
+    ".task-earlier-divider span"
+  ],
+  "styles/file-doc-bar.css": [
+    ".fv-more-path-dir > span"
+  ],
+  "styles/globals.css": [
+    ".agent-card-meta > span::before",
+    ".agent-card-meta > span:first-child::before",
+    ".agent-search-skeleton span",
+    ".agent-search-skeleton span",
+    ".agent-search-skeleton span:nth-child(1)",
+    ".agent-search-skeleton span:nth-child(2)",
+    ".agent-search-skeleton span:nth-child(3)",
+    ".chat-plus-menu-item > span:not(.chat-plus-menu-key)",
+    ".chat-plus-menu-toggle > span:not(.chat-plus-menu-switch)",
+    ".model-picker-details-note > span:first-child",
+    ".model-picker-details-note > span:last-child",
+    ".model-picker-details-row > span:last-child",
+    ".model-picker-live:not(.model-picker-live-warn) > span:not(.model-picker-live-dot)",
+    ".notes-editor .tiptap ul[data-type=\"taskList\"] li > div",
+    ".plugin-error-boundary span",
+    ".quote-ask-mode > span:first-of-type",
+    ".quote-pin-pill.is-compact .quote-pin-pill-btn > span:nth-child(2)",
+    ".session-diff-ai-skeleton span",
+    ".session-diff-ai-skeleton span",
+    ".session-diff-ai-skeleton span:nth-child(1)",
+    ".session-diff-ai-skeleton span:nth-child(2)",
+    ".session-diff-ai-skeleton span:nth-child(3)",
+    ".session-diff-notice span",
+    ".session-terminal-inline-note > span",
+    ".session-terminal-path-notice > span",
+    ".wf-stage-meter > span"
+  ],
+  "styles/health-monitor.css": [
+    ".health-name > span",
+    ".health-name > span:not(:first-child)",
+    ".health-small-facts > div"
+  ],
+  "styles/home-board.css": [
+    ".home-board-column-head > span",
+    ".home-board-error > span",
+    ".home-board-project h3 > span"
+  ],
+  "styles/host-fleet.css": [
+    ".hf-numbers > div"
+  ],
+  "styles/human-inbox-items.css": [
+    ".hii-candidate-pick span",
+    ".hii-selector footer > div"
+  ],
+  "styles/org-page.css": [
+    ".org-router-overview-facts > div"
+  ],
+  "styles/passwords.css": [
+    ".pw-agent-row.pw-agent-bad .pw-agent-text > span:first-child",
+    ".pw-agent-text > span",
+    ".pw-agent-text > span:last-child:not(:first-child)",
+    ".pw-ext-addr span",
+    ".pw-form-row > span:first-child",
+    ".pw-form-top > span:first-child",
+    ".pw-hint-shown span",
+    ".pw-import-stats > div",
+    ".pw-import-stats span",
+    ".pw-meter-bars span",
+    ".pw-sec-row:hover span:nth-child(2)",
+    ".pw-sec-tile span"
+  ],
+  "styles/pdf-preview.css": [
+    ".fv-pdf-text .markedContent span:not(.markedContent)",
+    ".fv-pdf-text span"
+  ],
+  "styles/phone-session.css": [
+    ".app-shell-navigation :is(.session-panel, .main-page-chat, .draft-session-panel) span:where(.chat-earlier-divider span):is(*, ._)"
+  ],
+  "styles/pr-pill.css": [
+    ".pr-card .pr-card-check > span:not(.pr-card-check-mark):not(.pr-card-required)",
+    ".pr-pill .pr-pill-short > span",
+    ".pr-pill .pr-pill-short span",
+    ".pr-pill .pr-pill-short span::before"
+  ],
+  "styles/quick-sort.css": [
+    ".quick-sort-confirm span",
+    ".quick-sort-tally > span:not(:first-child)"
+  ],
+  "styles/quickbar.css": [
+    ".qb-foot > span:first-child"
+  ],
+  "styles/routines-groups.css": [
+    ".routine-action-error > span",
+    ".routine-restored > span"
+  ],
+  "styles/saved-strip.css": [
+    ".saved-strip-notice span"
+  ],
+  "styles/session-app-pane.css": [
+    ".session-app-pane-title > span:last-child"
+  ],
+  "styles/session-servers.css": [
+    ".session-servers-strip-stop-label > span"
+  ],
+  "styles/session-speed.css": [
+    ".session-speed-average-value + span::before"
+  ],
+  "styles/session-usage.css": [
+    ".session-usage-heading > div",
+    ".session-usage-row > div"
+  ],
+  "styles/settings-rows.css": [
+    ".settings-row.settings-row-stacked > .settings-row-actions > div:has(> :is(input, textarea, .mic-field))",
+    ".settings-row.settings-row-stacked > .settings-row-actions > span:has(> :is(input, textarea, .mic-field))"
+  ],
+  "styles/ssh-walkthrough.css": [
+    ".fr-walk-steps li > span"
+  ],
+  "styles/step-rows.css": [
+    ":root .session-history .provenance-card .op-card-main .op-card-title > span",
+    ":root .session-history .provenance-card > .op-card-summary > span",
+    ":root .step-lifted-head > span"
+  ],
+  "styles/thread-ack-stay.css": [
+    ".org-thread-state-stay > span"
+  ],
+  "styles/thread-stack-chrome.css": [
+    ".thread-tree-secondary > span",
+    ".thread-tree-secondary-text > span"
+  ],
+  "styles/topics.css": [
+    ".topic-msg.is-walnut > span"
+  ],
+  "styles/tree-split.css": [
+    ".tree-path-hint span",
+    ".tree-path-hint span"
+  ],
+  "styles/turn-snapshots.css": [
+    ".turns-review-bar > span",
+    ".turns-strip > span"
+  ],
+  "styles/usage-breakdown.css": [
+    ".usage-bd-name span",
+    ".usage-bd-tip-row span"
+  ]
+}
