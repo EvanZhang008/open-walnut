@@ -26,6 +26,7 @@ import {
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
 import { readFailureOf, unreadableErrorText, unreadableField } from './trigger-unreadable-core.js';
+import { signInsKey, validateSignIns, type TriggerSignIn } from './trigger-sign-in-core.js';
 import { pathWithShim } from './own-walnut-first.js';
 import { isCardRecordCall } from './away-host-answers-core.js';
 
@@ -180,6 +181,12 @@ export interface TriggerDef {
    * the trigger_unreadable_reports experiment off) such a run is the quiet run it always was.
    */
   takesUnreadable?: true;
+  /**
+   * The sign-ins of this host the user named (config `trigger_sign_ins`, trigger-sign-in-core.ts):
+   * a run of this check that names one of a sign-in's words and does not fire while that sign-in is
+   * out reads as unreadable. Sent only with takesUnreadable.
+   */
+  signIns?: TriggerSignIn[];
   /**
    * A clock routine whose run starts a NEW session on this host (a claude-code
    * routine, clock-host-start-v1): what that run is, so the host starts it itself
@@ -1656,6 +1663,7 @@ export function triggersSetHash(defs: TriggerDef[]): string {
     ...(d.deliver ? [d.deliver.home, d.deliver.taskId, d.deliver.prompt] : []),
     ...(d.start ? ['start', clockStartKey(d.start)] : []),
     ...(d.takesUnreadable ? ['unreadable'] : []),
+    ...signInsKey(d.signIns),
   ]);
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 12);
 }
@@ -1763,6 +1771,8 @@ export function validateTriggerDef(raw: unknown): { ok: true; def: TriggerDef } 
   // A malformed `deliver` only costs host delivery for this trigger, never the
   // whole push: polling and server delivery work without it.
   const deliver = deliverSpecOf(r.deliver);
+  // Malformed sign-ins cost only the sign-in reading, never the def (trigger-sign-in-core.ts).
+  const signIns = r.takesUnreadable === true ? validateSignIns(r.signIns) : undefined;
   return {
     ok: true,
     def: {
@@ -1779,6 +1789,7 @@ export function validateTriggerDef(raw: unknown): { ok: true; def: TriggerDef } 
         : {}),
       ...(deliver ? { deliver } : {}),
       ...(r.takesUnreadable === true ? { takesUnreadable: true as const } : {}),
+      ...(signIns ? { signIns } : {}),
     },
   };
 }

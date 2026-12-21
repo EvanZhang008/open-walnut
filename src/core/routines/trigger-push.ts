@@ -28,6 +28,7 @@ import type { TriggerDef, TriggerDeliverSpec, TriggersConfigurePayload } from '.
 import { cloudModeSkipsJob } from '../cron/jobs.js';
 import type { CronJob } from '../cron/types.js';
 import { experimentCache } from '../experimental-cache.js';
+import { readTriggerSignIns, signInsForHost } from './trigger-sign-ins.js';
 import type { HostClocks } from './clock-placement.js';
 
 /** The routine's own instruction text, whichever executor holds it. */
@@ -100,6 +101,10 @@ export function checkDefOf(job: CheckJob): TriggerDef {
     // Last read value: compileTriggersForHost reads the switch before it compiles. An older daemon drops it.
     ...(unreadableReports.now() ? { takesUnreadable: true as const } : {}),
   };
+  // The sign-ins its host's checks read through (trigger-sign-ins.ts), read before the compile; only
+  // with takesUnreadable, as the run they turn is an unreadable one. An older daemon drops the field.
+  const signIns = def.takesUnreadable ? signInsForHost(job.check.host || '__local__', job.id) : undefined;
+  if (signIns) def.signIns = signIns;
   return def;
 }
 
@@ -162,6 +167,7 @@ export async function compileTriggersForHost(
   const service = getCronService();
   if (!service) return null;
   await unreadableReports.on();
+  await readTriggerSignIns();
   const aliases = aliasesOf(host, opts.sameDaemon);
   // The checks of this machine's own host row run on this machine's own daemon, and the row never connects, so no push of its
   // own would ever arm them: they ride the push for `__local__`. Only the checks: a clock is placed by `aliases`, which never

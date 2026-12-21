@@ -45,7 +45,7 @@ const REPLACED_MAPS = [
 ]
 /** Not objects at all: stored as sent whatever the mode. */
 const NOT_OBJECTS = [
-  'version', 'plugin_sources', 'local_capabilities', 'ssh_login_files', 'ssh_login_hint', 'ssh_cert_letter',
+  'version', 'plugin_sources', 'local_capabilities', 'ssh_login_files', 'ssh_login_hint', 'ssh_cert_letter', 'trigger_sign_ins',
   'host_service_offer', 'api_keys', 'push_tokens', 'placement_min_disk_gb', 'hosts_run_sessions', 'leader_capabilities', 'leader_name',
 ]
 

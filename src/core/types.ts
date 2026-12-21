@@ -2017,6 +2017,13 @@ export interface Config {
    *  (core/hosts/ssh-cert-expiry-alert.ts). The sign-in letter for a refused login still goes out.
    *  Unset or true: Walnut warns a few hours ahead. */
   ssh_cert_letter?: boolean;
+  /** Sign-ins the trigger checks read through (core/routines/trigger-sign-ins.ts): while one is out,
+   *  a check whose run line or script files name one of its `uses` words and that does not fire is
+   *  reported as "could not read", whatever the script printed. `check` is a shell line run on the
+   *  check's host: exit 0 signed in, 1 signed out, anything else unknown. `hosts`: the hosts it is
+   *  on, by their key in trigger_list (`__local__` for this machine; none named: not used); `except`: trigger ids that name its words without reading through it
+   *  (its own watcher). Rides the trigger_unreadable_reports experiment. */
+  trigger_sign_ins?: Array<{ name: string; check: string; uses: string[]; hosts: string[]; except?: string[] }>;
   /** The health monitor (core/health-monitor/): what an alarm that needs code work does.
    *  `record` (default): it files one "fix Walnut" task with the evidence, no session runs;
    *  `start`: it also starts that task's session (one AI run per alarm episode, at most

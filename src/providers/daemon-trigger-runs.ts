@@ -12,6 +12,10 @@ import type { CheckCallers, PendingFire, TriggerDef, TriggerHostState } from './
 import { firstCheckAtMs, keptSlotMs } from './trigger-kept-slot.js'
 import { keepUnsentCheck } from './trigger-unsent-checks.js'
 import { otherWalnutDataRefusal } from './own-walnut-first.js'
+import { createSignInWatch, signedOutReason, SIGN_IN_PROBE_TIMEOUT_S } from './trigger-sign-in-core.js'
+import { unreadableErrorText } from './trigger-unreadable-core.js'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
 import type { ClockHostStart } from './clock-host-start-core.js'
 import type { createFollowerTriggerDelivery } from './follower-trigger-delivery-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -156,6 +160,37 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
    */
   function checkRunFence(): { maySpawn: () => boolean; signal: AbortSignal; children: Set<number>; childProcess: ChildProcessUse; templateShimDir: string; walnutFirst: boolean } {
     return { maySpawn: () => !demoQuiesce.fenced, signal: demoTriggerChecks.signal, children: demoTriggerCheckPids, childProcess: childUse, templateShimDir: GATEWAY_SHIM_DIR, walnutFirst }
+  }
+
+  /**
+   * The sign-ins the server named for this host's checks (trigger-sign-in-core.ts): a quiet or failed
+   * run of a check that reads through one while it is signed out is reported as could not read.
+   */
+  const signIns = createSignInWatch({
+    probe: runSignInProbe,
+    stat: async (p) => { const st = await fsp.stat(p); return st.isFile() ? { mtimeMs: st.mtimeMs, size: st.size } : null },
+    read: async (p, max) => {
+      const fh = await fsp.open(p, 'r')
+      try {
+        const buf = Buffer.alloc(max)
+        const { bytesRead } = await fh.read(buf, 0, max, 0)
+        return buf.subarray(0, bytesRead).toString('utf8')
+      } finally { await fh.close() }
+    },
+    nowMs: () => Date.now(),
+    home: daemonEnv.HOME || os.homedir(),
+  })
+  /** A sign-in's probe: a short check of its own, behind the same fence; a stopping Demo starts none (unknown). */
+  function runSignInProbe(check: string): Promise<{ exitCode: number | null; timedOut?: boolean }> {
+    if (demoQuiesce.fenced) return Promise.resolve({ exitCode: null })
+    return runCheckProcess({ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S }, '{}', { ...checkRunFence() })
+  }
+
+  /** The signed-out sign-in a run of this def read through, when the server reads unreadable reports. */
+  async function signedOutOf(def: TriggerDef): Promise<string | undefined> {
+    if (def.takesUnreadable !== true || !def.signIns?.length) return undefined
+    const s = await signIns.signedOut(def).catch(() => undefined)
+    return s?.name
   }
 
   // The armed checks whose start still waits on the spawn pool's thread (startDueChecks' limit), and
@@ -352,6 +387,11 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const error = checkErrorOf(proc, parsed)
       // A failure the machine caused (one of the run's calls said so) is no strike against the script.
       const fault = error ? caller.fault() : undefined
+      // A run that did not fire, of a check that reads through a sign-in the host says is out
+      // (trigger-sign-in-core.ts): it could not read, whatever it printed. Asked before `now` is read,
+      // as the probe may take a while; a script error with no sign-in out stays a script error.
+      const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output, proc)
+      const signedOut = (error && !fault) || ranQuiet ? await signedOutOf(entry.def) : undefined
       const now = Date.now()
       // A stopping Demo writes no state and sends no event for a run its stop ended.
       if (demoQuiesce.fenced || triggerChecksEnded) {
@@ -361,6 +401,24 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       if (!stillArmed()) {
         logMsg('info', 'trigger run discarded: disarmed mid-run', { id: entry.def.id })
         return { outcome: error ? 'error' : 'quiet', ...(error ? { error } : {}) }
+      }
+      if (error && signedOut) {
+        // Not the script's strike: the sign-in it reads through is out. Counted by no one, as a machine
+        // fault is: the count of the script's own failures before it stands.
+        const blind = unreadableErrorText(signedOutReason(signedOut, error.slice(0, 200)))
+        applyMachineFault(entry.state, now)
+        entry.nextRunAtMs = now + triggerCadenceMs(entry)
+        entry.state.lastCheck = {
+          type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'error', error: blind, durationMs: proc.durationMs,
+          nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
+        }
+        keepUnsentCheck(entry.state, entry.state.lastCheck)
+        settleChecks(entry)
+        const saved = persistTriggerState(entry.home, entry.def.id, entry.state)
+        logMsg('warn', 'trigger run', { id: entry.def.id, outcome: 'unreadable', error: blind, durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs })
+        await saved
+        if (!demoQuiesce.fenced && !triggerChecksEnded) reportCheck(entry, { ...entry.state.lastCheck, unreadable: true as const })
+        return { outcome: 'error', error: blind }
       }
       if (error) {
         if (fault) applyMachineFault(entry.state, now)
@@ -396,7 +454,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       entry.nextRunAtMs = now + triggerCadenceMs(entry)
       // It ran and said it could not read (trigger-unreadable-core.ts): an error no one counts. Its cursor
       // is kept as on any quiet run (applyCheckOutcome above); only a server that reads it hears it so.
-      const unreadable = fire ? undefined : unreadableOfRun(entry.def, output, proc)
+      const unreadable = fire ? undefined
+        : unreadableOfRun(entry.def, output, proc) ?? (signedOut ? unreadableErrorText(signedOutReason(signedOut)) : undefined)
       if (!fire) entry.state.lastCheck = unreadable
         ? {
           type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'error', error: unreadable,

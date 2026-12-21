@@ -177,4 +177,88 @@ describe.skipIf(!BUN)('a check that could not read, standalone daemon (bun)', ()
     expect(old).toMatchObject({ ev: 'trigger.checked', outcome: 'quiet', reason: 'fire-false' })
     expect(old.unreadable).toBeUndefined()
   }, 180_000)
+
+  // The class guard of 2026-12-21: a check that swallows a refused read and prints a bare
+  // fire:false (or fails) reads as could not read while a sign-in it names is out, with no word
+  // from the script (trigger-sign-in-core.ts). One Slack watch said "no change" 257 times so.
+  it('a silent check that reads through a signed-out sign-in reports could not read, with no change to the script', async () => {
+    const d = await boot()
+    const out = path.join(root, 'out.json')
+    const exit = path.join(root, 'exit')
+    fs.writeFileSync(out, '{"fire": false, "state": {"cursor": "c1"}}')
+    fs.writeFileSync(exit, '0')
+    // The script names its tool in a file the run line calls, never in the run line itself.
+    const script = path.join(root, 'check.sh')
+    fs.writeFileSync(script, `# reads the reviews with planted-login-tool\ncat '${out}'\nexit "$(cat '${exit}')"\n`)
+    const signedIn = path.join(root, 'signed-in')
+    const configure = async (probe: string) => {
+      const signIns = [{ name: 'The planted sign-in', check: probe, uses: ['planted-login-tool'] }]
+      const configured = await rpc(d, {
+        cmd: 'triggers.configure',
+        config: { version: 1, triggers: [
+          { id: ID, name: 'Review watch', everyMs: 3_600_000, check: { run: `sh '${script}'`, timeoutSeconds: 30 }, takesUnreadable: true, signIns },
+          { id: 'trg-other', name: 'Disk watch', everyMs: 3_600_000, check: { run: `cat '${out}'`, timeoutSeconds: 30 }, takesUnreadable: true, signIns },
+        ] },
+      })
+      expect(configured.ok, JSON.stringify(configured)).toBe(true)
+    }
+    const settle = async () => {
+      let n = -1
+      while (n !== d.events.length) { n = d.events.length; await new Promise((r) => setTimeout(r, 800)) }
+    }
+    const run = async (id: string): Promise<Record<string, any>> => {
+      await settle()
+      const from = d.events.length
+      await rpc(d, { cmd: 'triggers.run', triggerId: id }).catch(() => undefined)
+      const ev = await waitFor(() => d.events.slice(from).find((e) => e.id === id && !e.replay))
+      expect(ev, `no event after triggers.run; events: ${JSON.stringify(d.events)}`).toBeDefined()
+      return ev!
+    }
+
+    // Signed in: a failing script is the script's strike, counted as always.
+    fs.writeFileSync(signedIn, '')
+    fs.writeFileSync(exit, '1')
+    await configure(`test -f '${signedIn}' || false`)
+    expect(await run(ID)).toMatchObject({ outcome: 'error', consecutiveErrors: 1 })
+    expect((await run(ID)).unreadable).toBeUndefined()
+    // Signed out: its failures are no strike, and the two it had stand (never wiped).
+    fs.rmSync(signedIn)
+    await configure(`test -f '${signedIn}' || exit 1`)
+    expect(await run(ID)).toMatchObject({ outcome: 'error', unreadable: true, consecutiveErrors: 2 })
+    fs.writeFileSync(exit, '0')
+
+    // Signed out (the probe exits 1): the bare fire:false is could not read, and the cursor is kept.
+    await configure(`test -f '${signedIn}'`)
+    const blind = await run(ID)
+    expect(blind).toMatchObject({ outcome: 'error', unreadable: true, consecutiveErrors: 0 })
+    // A run that fires read something: it fires while signed out too.
+    fs.writeFileSync(out, '{"fire": true, "items": [{"id": "c9", "title": "new comment"}]}')
+    await settle()
+    const fromFire = d.events.length
+    await rpc(d, { cmd: 'triggers.run', triggerId: ID }).catch(() => undefined)
+    expect(await waitFor(() => d.events.slice(fromFire).find((e) => e.id === ID && e.ev === 'trigger.fired'))).toBeDefined()
+    fs.writeFileSync(out, '{"fire": false, "state": {"cursor": "c1"}}')
+    expect(blind.error).toBe('could not read: The planted sign-in is signed out on this host, so this check read nothing')
+    // A run that fails meanwhile is no strike either, five in a row and more.
+    fs.writeFileSync(exit, '1')
+    for (let i = 0; i < 6; i++) {
+      const failed = await run(ID)
+      expect(failed).toMatchObject({ outcome: 'error', unreadable: true })
+      expect(failed.consecutiveErrors).toBeLessThan(5)
+      expect(failed.error).toContain('its run failed')
+    }
+    fs.writeFileSync(exit, '0')
+    // A check that names none of its words is quiet as before.
+    expect(await run('trg-other')).toMatchObject({ outcome: 'quiet', reason: 'fire-false' })
+
+    // Signed in (a probe that answers 0): the same run is quiet again.
+    fs.writeFileSync(signedIn, '')
+    await configure(`test -f '${signedIn}' && true`)
+    const back = await run(ID)
+    expect(back).toMatchObject({ outcome: 'quiet', reason: 'fire-false' })
+    expect(back.unreadable).toBeUndefined()
+    // A probe that cannot say (exit 2) changes nothing: quiet.
+    await configure(`exit 2`)
+    expect(await run(ID)).toMatchObject({ outcome: 'quiet', reason: 'fire-false' })
+  }, 240_000)
 })

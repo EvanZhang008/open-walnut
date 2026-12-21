@@ -123,6 +123,8 @@ const ALLOW: Record<string, AllowSpec> = {
   approvals: { ask_me: true },
   // The partner of the switch above: a replica that sends holds the same personal-matter texts.
   outbound: { sensitive_check: true, sensitive_phrases: true },
+  // A companion pushing triggers while the Mac is away sends the same sign-ins with each def (trigger-sign-ins.ts).
+  trigger_sign_ins: { '[]': { name: true, check: true, uses: true, hosts: true, except: true } },
 }
 export const CONFIG_COPY_ALLOWLIST: Readonly<Record<string, AllowSpec>> = Object.freeze(ALLOW)
 

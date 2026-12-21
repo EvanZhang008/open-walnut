@@ -81,6 +81,7 @@ export function fullConfigFixture(): Record<string, unknown> {
     ssh_login_files: ['/Users/marina/.ssh/id_planted'],
     ssh_login_hint: 'run the planted login command on this Mac',
     ssh_cert_letter: true,
+    trigger_sign_ins: [{ name: 'the planted sign-in', check: 'test -f /tmp/planted-signed-in', uses: ['planted-tool'], hosts: ['devbox'] }],
     host_service_offer: ['devbox'],
     health_monitor: { fix_tasks: 'record' },
     session_limits: { devbox: 4 },

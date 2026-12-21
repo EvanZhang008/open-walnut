@@ -242,6 +242,7 @@ SOURCES=(
   src/providers/trigger-check-core.ts
   src/providers/check-call-report.ts
   src/providers/trigger-unreadable-core.ts
+  src/providers/trigger-sign-in-core.ts
   src/providers/cli-export-brake.ts
   src/providers/trigger-envelope-core.ts
   src/providers/trigger-clock-core.ts

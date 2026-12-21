@@ -72,6 +72,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   ssh_login_files: 'replace',
   ssh_login_hint: 'replace',
   ssh_cert_letter: 'replace',
+  trigger_sign_ins: 'replace',
   host_service_offer: 'replace',
   // Copy-only (a host replica's config copy): updateConfig never writes it (replication/copy-only-keys.ts).
   hosts_run_sessions: 'replace',

@@ -225,6 +225,21 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   way, but say it yourself: `trigger_test` shows `unreadable` for both. A
   broken script (a bug, bad output) still exits non-zero.
 
+- **Sign-ins Walnut watches (`trigger_sign_ins`).** When checks read through
+  a sign-in a person renews (a login, a cookie, a token), name it once in
+  config and Walnut reads every check that uses it as "could not read" while
+  it is out, whatever the script prints, and a check that fails meanwhile is
+  never counted toward the stop. Each entry: `name`, `check` (a shell line run
+  on the check's host: exit 0 signed in, 1 signed out, anything else unknown,
+  20 s at most), `uses` (words a check that reads through it names in its run
+  line or its script files: a tool, a cookie path; a plain word matches as a
+  whole word), `hosts` (the hosts it lives on, as trigger_list names them,
+  `__local__` for this machine) and optional `except` (trigger ids that name
+  those words but do not read through it, such as the sign-in's own watcher).
+  The probe exits 2 when it cannot tell, and holds no token itself. Read
+  the list first (`api` GET /api/config), then write it whole with PUT
+  /api/config `{"trigger_sign_ins": [...]}`.
+
 - **`items` vs a bare fire.** With `items`, Walnut dedups on `id`: only ids it
   has never delivered count, so a run whose ids are all known is quiet. Use it
   whenever the thing you watch has identity (a comment, a message, a file, a

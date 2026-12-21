@@ -190,7 +190,7 @@ describe('PUT /api/config with a map of named entries', () => {
     // A map section added to the table without a sample here fails, so it gets one.
     // The copy-only rows (replication/copy-only-keys.ts): a host reads them from its config copy, and the
     // leader never takes or writes them in its own config.yaml. Read from the source, so a new one needs no edit here.
-    const notObjects = ['version', 'plugin_sources', 'local_capabilities', 'ssh_login_files', 'ssh_login_hint', 'ssh_cert_letter', 'host_service_offer', 'api_keys', 'push_tokens', 'placement_min_disk_gb', ...COPY_ONLY_CONFIG_KEYS]
+    const notObjects = ['version', 'plugin_sources', 'local_capabilities', 'ssh_login_files', 'ssh_login_hint', 'ssh_cert_letter', 'trigger_sign_ins', 'host_service_offer', 'api_keys', 'push_tokens', 'placement_min_disk_gb', ...COPY_ONLY_CONFIG_KEYS]
     expect(replaced.filter((k) => k !== 'hosts' && !notObjects.includes(k)).sort()).toEqual(Object.keys(samples).sort())
     for (const key of objectMaps) {
       const [both, keep] = samples[key]

@@ -3287,6 +3287,19 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // never got a push, and pushTriggers with no provider is a deliberate no-op.
     const { pushTriggersToAllHosts } = await import('../providers/daemon-connection.js')
     pushTriggersToAllHosts()
+    // The sign-ins checks read through ride each def (routines/trigger-sign-ins.ts): an edit of them
+    // pushes again (each host's push is hash-skipped when its set did not move).
+    const { triggerSignInsKey } = await import('../core/routines/trigger-sign-ins.js')
+    const { getConfig } = await import('../core/config-manager.js')
+    let signInsKey = triggerSignInsKey((await getConfig().catch(() => ({}) as { trigger_sign_ins?: unknown })).trigger_sign_ins)
+    bus.subscribe('trigger-sign-ins-push', () => {
+      void getConfig().then((cfg) => {
+        const key = triggerSignInsKey(cfg.trigger_sign_ins)
+        if (key === signInsKey) return
+        signInsKey = key
+        pushTriggersToAllHosts()
+      }).catch(() => {})
+    }, { global: true, interest: ['config:changed'] })
   }
 
   // -- Discover file-based cron actions --

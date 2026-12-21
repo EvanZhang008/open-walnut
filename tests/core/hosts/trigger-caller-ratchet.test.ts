@@ -81,6 +81,14 @@ describe('every task-only host route is one a check reaches', () => {
   })
 })
 
+/**
+ * The runs that start through runCheckProcess but are no trigger's check, so their calls act for no
+ * task, each with why. Named by the function that starts them.
+ */
+const NOT_A_TRIGGER_CHECK: Record<string, string> = {
+  runSignInProbe: 'a sign-in\'s probe from the user\'s config (trigger-sign-in-core.ts): it says signed in or out by its exit, for no trigger',
+}
+
 describe('every check the daemon starts carries its run\'s token', () => {
   it('src/providers/daemon-standalone.ts and its area modules', () => {
     // The whole runtime: its checks start in the trigger modules (daemon-trigger-runs.ts, daemon-trigger-commands.ts).
@@ -90,7 +98,8 @@ describe('every check the daemon starts carries its run\'s token', () => {
       const lines = read(file).split('\n')
       const starts = lines.flatMap((l, i) => (/runCheckProcess\(/.test(l) && !/function runCheckProcess/.test(l) ? [i] : []))
       total += starts.length
-      bare.push(...starts.filter((i) => !lines.slice(Math.max(0, i - 6), i + 1).some((l) => /checkCallers\.mint\(/.test(l))).map((i) => `${file}:${i + 1}`))
+      const exempt = (i: number) => lines.slice(Math.max(0, i - 6), i + 1).some((l) => Object.keys(NOT_A_TRIGGER_CHECK).some((f) => l.includes(`function ${f}(`)))
+      bare.push(...starts.filter((i) => !exempt(i) && !lines.slice(Math.max(0, i - 6), i + 1).some((l) => /checkCallers\.mint\(/.test(l))).map((i) => `${file}:${i + 1}`))
     }
     expect(total, 'the daemon runs checks').toBeGreaterThanOrEqual(2)
     expect(bare, 'a check started here has no token (trigger-check-core.ts checkCallers)').toEqual([])

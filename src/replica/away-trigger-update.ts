@@ -30,6 +30,7 @@ import { normalizeCronJobPatch } from '../core/cron/normalize.js'
 import { applyJobPatch } from '../core/cron/jobs.js'
 import type { CronJob, CronJobPatch } from '../core/cron/types.js'
 import { checkDefOf, unreadableReports, type CheckJob } from '../core/routines/trigger-push.js'
+import { readTriggerSignIns } from '../core/routines/trigger-sign-ins.js'
 import { buildTriggerUpdatePatch, triggerUpdateArgsOf, type TriggerJobLike } from '../core/routines/trigger-update-patch.js'
 import { DELIVER_PROMPT_MAX } from '../providers/trigger-check-core.js'
 
@@ -191,6 +192,7 @@ export async function updateHere(deps: TriggerUpdateDeps, req: Request, w: Repli
   if ((after.schedule as { kind?: unknown } | undefined)?.kind !== 'every') return needsMac(`Trigger ${id} does not poll on an interval; changing it needs your Mac.`)
   // The def says what this server reads (trigger-push.ts takesUnreadable): its switch read first.
   await unreadableReports.on()
+  await readTriggerSignIns()
   const def = checkDefOf(after as unknown as CheckJob)
   const a = settleCall(await w.submit('trigger_update', { id, args: { id, ...args }, def, on }, undefined, actor), 200)
   if (!a.answered && a.status === 200) deps.log('info', 'replica: a trigger was changed on this host while the Mac is away', { triggerId: id, fields: Object.keys(args), opId: w.opId })

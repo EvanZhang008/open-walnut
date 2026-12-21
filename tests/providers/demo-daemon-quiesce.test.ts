@@ -493,9 +493,10 @@ describe('demo.quiesce background wiring in the daemon', () => {
         sites++
       }
     }
-    // runTrigger, runTriggerTest (checks), deliverFireOwn (delivery: deliverUnclaimedFires hands the fire to it, through the follower core), startUnclaimedRun (routine).
+    // runTrigger, runTriggerTest (checks), runSignInProbe (a sign-in's probe, trigger-sign-in-core.ts), deliverFireOwn
+    // (delivery: deliverUnclaimedFires hands the fire to it, through the follower core), startUnclaimedRun (routine).
     // The journal sweep is the host journal's (host-journal-core.ts sweepTick, checked below): the daemon hands it the fence.
-    expect(sites).toBe(4)
+    expect(sites).toBe(5)
     expect(src).toMatch(/fenced: (\(\) => |function \(\) \{ return )demoQuiesce\.fenced/)
   })
 
@@ -607,6 +608,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       fireDueOnHost: () => true, HOST_DELIVERY_RETRY_MS: 0,
       offlineHost: { deliverTrigger: () => { delivered.push('deliver'); return new Promise(() => {}) } },
       clockHostStart: { start: () => { delivered.push('routine'); return new Promise(() => {}) } },
+      // No sign-in is out here (trigger-sign-in-core.ts): the run is read as it printed.
+      signedOutOf: async () => undefined, signedOutReason: (name: string) => name, unreadableErrorText: (r: string) => r,
       // What a check's outcome goes on to (a fire's message, a host batch, a follower, a machine fault) is not this run's.
       ...off.env,
     }
