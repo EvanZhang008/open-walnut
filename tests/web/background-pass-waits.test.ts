@@ -14,10 +14,12 @@ import { parseHTML } from 'linkedom'
 // A switch's move not committed yet, and the commit of one not drawn yet.
 let moving = false
 let committedAt: number | null = null
-vi.mock('../../web/src/utils/page-switch-latency', () => ({ switchMoving: () => moving, switchMovedAt: () => (moving ? performance.now() : null), switchCommittedAt: () => committedAt }))
+/** When the press began that made the move (null: just now, so its bound never comes). */
+let movedAt: number | null = null
+vi.mock('../../web/src/utils/page-switch-latency', () => ({ switchMoving: () => moving, switchMovedAt: () => (moving ? movedAt ?? performance.now() : null), switchCommittedAt: () => committedAt }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }))
 
-import { installPressServed, pressOrSwitchHeld, pressServing, pressed, PRESS_HOLD_MAX_MS, resetPressServedForTests, whenPressServed } from '../../web/src/utils/press-served'
+import { installPressServed, pressOrSwitchHeld, pressServing, pressed, PRESS_HOLD_MAX_MS, resetPressServedForTests, whenPressServed, whenSwitchOver } from '../../web/src/utils/press-served'
 import { resetGrowthTurnsForTests, takeGrowthTurn } from '../../web/src/components/sessions/growth-turns'
 import { collectLayerCandidates } from '../../web/src/utils/page-layer-candidates'
 import { releaseRows, type FrameClock } from '../../web/src/components/sessions/release-offscreen-layers'
@@ -37,6 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
   moving = false
   committedAt = null
+  movedAt = null
 })
 
 afterEach(() => {
@@ -174,6 +177,54 @@ describe('a press being served', () => {
 })
 
 describe('a pass due inside a press reads nothing until the press was served', () => {
+  it('what waits for a page switch alone: at once with none, not held by a press, told once each in order when the switch is drawn', async () => {
+    const log: string[] = []
+    whenSwitchOver(() => log.push('none'))
+    expect(log, 'no switch in flight: at once').toEqual(['none'])
+    pressed()
+    whenSwitchOver(() => log.push('press'))
+    expect(log, 'a press alone holds no clock').toEqual(['none', 'press'])
+    // The press moved the address to another page: its render is under way.
+    moving = true
+    const first = () => log.push('first')
+    whenSwitchOver(first)
+    whenSwitchOver(() => log.push('second'))
+    whenSwitchOver(first)
+    await wait(300)
+    expect(log, 'nothing while the switch renders').toEqual(['none', 'press'])
+    // Committed, its page not drawn yet.
+    moving = false
+    committedAt = performance.now()
+    await wait(100)
+    expect(log, 'nor between its commit and its first frame').toEqual(['none', 'press'])
+    committedAt = null
+    await wait(FRAME_MS * 2)
+    expect(log, 'drawn: each once, in the order first asked').toEqual(['none', 'press', 'first', 'second'])
+    await wait(PRESS_HOLD_MAX_MS)
+    expect(log).toHaveLength(4)
+    expect(vi.getTimerCount(), 'no timer left spinning').toBe(0)
+  })
+
+  it('what waits for a page switch is told at the bound of a switch that never commits, and at once in a window that hides', async () => {
+    const log: string[] = []
+    // A move with no press behind it (a link the page followed by itself) that never commits.
+    moving = true
+    movedAt = performance.now()
+    whenSwitchOver(() => log.push('bound'))
+    await wait(PRESS_HOLD_MAX_MS - 100)
+    expect(log).toEqual([])
+    await wait(200)
+    expect(log, 'at PRESS_HOLD_MAX_MS from the move').toEqual(['bound'])
+    // Another, and the window hides: no frame will say the switch is drawn.
+    installPressServed()
+    movedAt = performance.now()
+    whenSwitchOver(() => log.push('hidden'))
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    expect(log).toEqual(['bound', 'hidden'])
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+  })
+
   it('a chat\'s window growth step', async () => {
     // When the step ran, and whether a pass would have had to wait then (in a waiter's own turn, not).
     const log: Array<{ at: number; held: boolean }> = []

@@ -4,7 +4,8 @@
  * drawing whole pages (2026-11-23, task 9bceb9f2; browser guard:
  * tests/e2e/browser/org-home-redraw-budget.spec.ts).
  *
- *  - the clock fires on the wall minute, runs only while subscribed, and sleeps while hidden;
+ *  - the clock fires on the wall minute, runs only while subscribed, and sleeps while hidden
+ *    and while a page switch is in flight (its tellings would start the switch's render again);
  *  - useMinuteValue draws its component only when what it reads changes: a label whose words
  *    stay the same over a minute draws nothing, and the component around it never draws;
  *  - keepEqual hands back the old object for every part that reads the same.
@@ -15,6 +16,14 @@ import { createElement, act, type ReactNode } from '../../web/node_modules/react
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { keepEqual } from '../../web/src/utils/keep-equal'
 
+// A page switch in flight, and what waits for it to be over (press-served.ts, stood in for here).
+const flight = vi.hoisted(() => ({ on: false, waiting: new Set<() => void>() }))
+vi.mock('../../web/src/utils/press-served', () => ({
+  switchInFlight: () => flight.on,
+  whenSwitchOver: (run: () => void) => { if (flight.on) flight.waiting.add(run); else run() },
+}))
+const switchOver = () => { flight.on = false; const due = [...flight.waiting]; flight.waiting.clear(); for (const run of due) run() }
+
 let clock: typeof import('../../web/src/utils/minute-clock')
 let doc: Document
 beforeAll(async () => {
@@ -23,7 +32,7 @@ beforeAll(async () => {
   doc = dom.document as unknown as Document
   clock = await import('../../web/src/utils/minute-clock')
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); flight.on = false; flight.waiting.clear() })
 
 const START = Date.UTC(2026, 10, 23, 10, 0, 30)
 
@@ -36,6 +45,28 @@ function mount(node: ReactNode): { unmount: () => void } {
 }
 
 describe('the minute clock', () => {
+  it('a minute that turns while a page switch is in flight is told once when the switch is over', () => {
+    vi.useFakeTimers({ now: START })
+    const seen: number[] = []
+    const off = clock.subscribeMinute(() => seen.push(clock.minuteNow()))
+    try {
+      flight.on = true
+      vi.advanceTimersByTime(31_000)
+      expect(seen, 'no label is told while the switch renders').toEqual([])
+      expect(flight.waiting.size).toBe(1)
+      switchOver()
+      expect(seen, 'told once it is over, with the time it is then').toHaveLength(1)
+      expect(Math.floor(seen[0]! / clock.MINUTE_MS)).toBe(Math.floor(START / clock.MINUTE_MS) + 1)
+      vi.advanceTimersByTime(clock.MINUTE_MS)
+      expect(seen, 'and the next minute as ever').toHaveLength(2)
+      // A switch that ends after the last label left tells nobody.
+      flight.on = true
+      vi.advanceTimersByTime(clock.MINUTE_MS)
+    } finally { off() }
+    switchOver()
+    expect(seen).toHaveLength(2)
+  })
+
   it('ticks on the wall minute while subscribed, and stops with its last subscriber', () => {
     vi.useFakeTimers({ now: START })
     const seen: number[] = []

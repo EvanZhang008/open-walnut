@@ -13,10 +13,13 @@
  *
  * The clock fires on the wall minute (all labels move together), sleeps while the tab is hidden
  * and catches up once when it is shown again (page-visibility.ts), and runs only while something
- * subscribes.
+ * subscribes. A minute that turns while a page switch is in flight is told when the switch is over
+ * (press-served.ts whenSwitchOver): its tellings are synchronous, and landing in the switch's
+ * render they start it again (on the Org page one minute tells every channel row).
  */
 import { useRef, useSyncExternalStore } from 'react';
 import { isPageHidden, onPageVisible } from './page-visibility';
+import { switchInFlight, whenSwitchOver } from './press-served';
 
 export const MINUTE_MS = 60_000;
 
@@ -34,16 +37,20 @@ function tick(): void {
 function start(): () => void {
   let missed = false;
   let timer: ReturnType<typeof setTimeout>;
+  let stopped = false;
+  /** The minute that turned while the clock slept is told once, if nothing told it since. */
+  const catchUp = () => { if (missed && !stopped && !isPageHidden()) { missed = false; tick(); } };
   const arm = () => {
     timer = setTimeout(() => {
       if (isPageHidden()) missed = true;
+      else if (switchInFlight()) { missed = true; whenSwitchOver(catchUp); }
       else { missed = false; tick(); }
       arm();
     }, MINUTE_MS - (Date.now() % MINUTE_MS) + 50);
   };
   arm();
-  const off = onPageVisible(() => { if (missed) { missed = false; tick(); } });
-  return () => { clearTimeout(timer); off(); };
+  const off = onPageVisible(catchUp);
+  return () => { stopped = true; clearTimeout(timer); off(); };
 }
 
 /** Subscribe to the minute. Returns unsubscribe. */

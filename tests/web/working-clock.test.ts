@@ -3,7 +3,8 @@
  * turns (its start plus whole seconds), each told in a frame of its own, so no frame
  * changes every column (in WebKit four in one frame laid out the whole page every second). A frame
  * that does not come within NEXT_MS holds none back; a line never shows a stale second or skips one.
- * One timer, no frame between turns, nothing once the last line leaves, asleep while hidden.
+ * One timer, no frame between turns, nothing once the last line leaves, asleep while hidden, and
+ * asleep while a page switch is in flight (a label committed in it starts the switch's render again).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +16,10 @@ describe('working-clock', () => {
   let visListeners: VisListener[];
   let mod: typeof import('../../web/src/utils/working-clock');
   let t0: number;
+  /** A page switch in flight, and what waits for it to be over (press-served.ts, stood in for here). */
+  let switching: boolean;
+  let afterSwitch: Set<() => void>;
+  const switchOver = () => { switching = false; const due = [...afterSwitch]; afterSwitch.clear(); for (const run of due) run(); };
 
   /** Draws one frame: runs the frame callbacks asked for so far. */
   const frame = () => { const now = frames; frames = []; for (const cb of now) cb(); };
@@ -36,7 +41,13 @@ describe('working-clock', () => {
     let id = 0;
     vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { const n = ++id; asked.set(n, cb); frames.push(() => { if (asked.delete(n)) cb(); }); return n; });
     vi.stubGlobal('cancelAnimationFrame', (n: number) => { asked.delete(n); });
+    switching = false;
+    afterSwitch = new Set();
     vi.resetModules();
+    vi.doMock('../../web/src/utils/press-served', () => ({
+      switchInFlight: () => switching,
+      whenSwitchOver: (run: () => void) => { if (switching) afterSwitch.add(run); else run(); },
+    }));
     mod = await import('../../web/src/utils/working-clock');
   });
 
@@ -148,6 +159,42 @@ describe('working-clock', () => {
     expect(told).toEqual([['a', 5]]);
     frame();
     expect(told).toEqual([['a', 5], ['b', 5]]);
+  });
+
+  it('sleeps while a page switch is in flight and tells every line once when it is over, a frame each', () => {
+    const told: Array<[string, number]> = [];
+    mod.subscribeWorkingSecond(t0, () => told.push(['a', shown(t0)]));
+    mod.subscribeWorkingSecond(t0, () => told.push(['b', shown(t0)]));
+    switching = true;
+    vi.advanceTimersByTime(2500);
+    frame();
+    expect(told, 'no line is told while the switch renders').toEqual([]);
+    expect(afterSwitch.size, 'the clock asked once to be told when it is over').toBe(1);
+    switchOver();
+    frame();
+    expect(told).toEqual([['a', 2]]);
+    frame();
+    expect(told, 'each line once, with the second it is now').toEqual([['a', 2], ['b', 2]]);
+    vi.advanceTimersByTime(1000);
+    frame();
+    frame();
+    expect(told.slice(2)).toEqual([['a', 3], ['b', 3]]);
+  });
+
+  it('a switch that begins while lines wait their turn: none is told in it', () => {
+    const told: string[] = [];
+    mod.subscribeWorkingSecond(t0, () => told.push('a'));
+    mod.subscribeWorkingSecond(t0, () => told.push('b'));
+    vi.advanceTimersByTime(1000);
+    frame();
+    expect(told).toEqual(['a']);
+    switching = true;
+    frame();
+    vi.advanceTimersByTime(400);
+    expect(told, 'the line whose turn came inside the switch waits').toEqual(['a']);
+    switchOver();
+    frame();
+    expect(told).toEqual(['a', 'b']);
   });
 
   it('at two frames a second every line still shows every second', () => {

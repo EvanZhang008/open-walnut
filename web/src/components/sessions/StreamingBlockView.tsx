@@ -10,7 +10,6 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback, memo, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -290,17 +289,37 @@ export interface WorkingIndicatorProps {
   note?: ReactNode;
 }
 
+/** Whole seconds from `start` to `now` (epoch ms): what a working line's clock shows. */
+const secondsBetween = (start: number, now: number): number => Math.max(0, Math.floor((now - start) / 1000));
+
+/** The text node that holds a working line's seconds: the first text of its meta span (the
+ *  separator before it, when a note is drawn, is an element). */
+function secondsNode(meta: HTMLElement | null): Text | null {
+  for (let node = meta?.firstChild ?? null; node; node = node.nextSibling) if (node.nodeType === 3) return node as Text;
+  return null;
+}
+
 export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note }: WorkingIndicatorProps) {
   const startRef = useRef(startedAt ?? Date.now());
-  const [elapsed, setElapsed] = useState(() => Math.max(0, Math.floor((Date.now() - startRef.current) / 1000)));
+  const meta = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     // No clock while it waits (below), so no turn of the clock either; back to work, the right second at once.
     if (waiting) return;
-    const read = () => Math.max(0, Math.floor((Date.now() - startRef.current) / 1000));
-    setElapsed(read());
     // The one clock of every working line: told as this line's own second turns, in a frame no other
     // line changes in (working-clock.ts); asleep in hidden tabs, one catch-up on return.
-    return subscribeWorkingSecond(startRef.current, () => { flushSync(() => setElapsed(read())); });
+    // The second is written into the line's own text node there, not set as state: React commits
+    // nothing for it. Committed at once as state (flushSync), each second started again whatever
+    // render React had under way, a page switch among them (2026-12-21, the lab's heavy page with
+    // its four chats working, Home to Org: every switch rendered again had such a commit in it).
+    // The node is the one React drew the seconds into, and a later draw reads the clock anew, so it
+    // never sets an older second back.
+    const write = () => {
+      const node = secondsNode(meta.current);
+      const second = String(secondsBetween(startRef.current, Date.now()));
+      if (node && node.nodeValue !== second) node.nodeValue = second;
+    };
+    write();
+    return subscribeWorkingSecond(startRef.current, write);
   }, [waiting]);
   return (
     <div className="session-working-indicator">
@@ -308,9 +327,10 @@ export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note
       {note}
       {/* No clock while it waits: this one counts from when the page drew it, not from the ask. */}
       {!waiting && (
-        <span className="session-working-meta">
+        <span className="session-working-meta" ref={meta}>
           {note && <span className="session-working-meta-sep" aria-hidden="true">· </span>}
-          {elapsed}s{tokens > 0 ? ` · ${formatTokenCount(tokens)} tokens` : ''}
+          {/* The second at this draw; the clock above writes each later one into this text. */}
+          {secondsBetween(startRef.current, Date.now())}s{tokens > 0 ? ` · ${formatTokenCount(tokens)} tokens` : ''}
         </span>
       )}
     </div>

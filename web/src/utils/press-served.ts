@@ -15,6 +15,13 @@
  * the press that came due inside it; tests/e2e/browser/home-to-org-commit-reads.ts). Each such pass
  * is in BACKGROUND_PASSES, and a timer in web/src whose callback reads layout goes through the wait
  * or is listed with why: tests/web/background-pass-waits-ratchet.test.ts.
+ *
+ * A clock that tells its labels waits for a page switch alone (whenSwitchOver): the router renders
+ * a switch in a transition, and React starts that render again for any update of higher priority
+ * that lands in it, which a label committed at once (flushSync) and a store's telling
+ * (useSyncExternalStore) both are. Measured in the lab (2026-12-21, WebKit, the heavy page with its
+ * four chats working, Home > Org): every switch rendered again had a working line's second commit
+ * in it, and none without was; one more render put the mount 230 to 640 ms later.
  */
 import { log } from '@/utils/log';
 import { afterPaint } from './after-paint';
@@ -69,6 +76,8 @@ const NO_FRAME_MS = 1_000;
 const waiting = new Map<unknown, { pass: BackgroundPass; run: () => void }>();
 /** A waiter running now: its own pass goes on (it does not wait behind the others). */
 let inTurn = false;
+/** What waits for a page switch to be over (whenSwitchOver), in the order asked, each once. */
+const afterSwitch = new Set<() => void>();
 let installed = false;
 
 const now = () => performance.now();
@@ -114,6 +123,31 @@ export function whenPressServed(pass: BackgroundPass, key: unknown, run: () => v
   keepWatching();
 }
 
+/**
+ * Runs `run` now if no page switch is in flight (switchInFlight), else once it is over: in the task
+ * after its page's first painted frame, at its bound, or when the window is hidden; in the order
+ * asked, each `run` once however often it was asked, all in that one task. A press alone holds
+ * nothing here: a label may move while a key is served.
+ */
+export function whenSwitchOver(run: () => void): void {
+  if (!switchInFlight()) { run(); return; }
+  afterSwitch.add(run);
+  keepWatching();
+}
+
+/** What waited for a switch runs once none is in flight (or the window is hidden: no frame will say so). */
+function settleSwitch(): void {
+  if (afterSwitch.size === 0) return;
+  if (switchInFlight() && !(typeof document !== 'undefined' && document.hidden)) return;
+  const due = [...afterSwitch];
+  afterSwitch.clear();
+  for (const run of due) {
+    try { run(); } catch (err) {
+      log.warn('press-served', 'what waited for a page switch threw', { error: String(err) });
+    }
+  }
+}
+
 /** Resolves at once if no press is being served, else once one is. */
 export function pressServed(pass: BackgroundPass): Promise<void> {
   if (!pressServing()) return Promise.resolve();
@@ -129,7 +163,7 @@ export function installPressServed(): void {
   const onPress = (e: Event) => { if (e.isTrusted) pressed(inputPressedAt(e)); };
   for (const type of ['pointerdown', 'click', 'keydown']) document.addEventListener(type, onPress, true);
   // Hidden while passes still wait their turn: no frame comes to space them by, so they run now.
-  document.addEventListener('visibilitychange', () => { if (document.hidden && waiting.size > 0) settle(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && waiting.size + afterSwitch.size > 0) settle(); });
 }
 
 /** A press: the hold starts, or goes on to a frame that begins after this one. Exported for tests. */
@@ -150,7 +184,11 @@ function keepWatching(): void {
   const t = now();
   const since = switchCommittedAt();
   let ends = Math.min(holding ? heldSince + PRESS_HOLD_MAX_MS : Infinity, since !== null && switchHeld(t) ? since + PRESS_HOLD_MAX_MS : Infinity);
-  if (!Number.isFinite(ends) && waiting.size > 0) ends = t + NO_FRAME_MS;
+  // What waits for a switch alone: a move with no press behind it (a link the page followed by
+  // itself) has no press hold to end at its bound.
+  const moved = afterSwitch.size > 0 ? switchMovedAt(t) : null;
+  if (moved !== null) ends = Math.min(ends, moved + PRESS_HOLD_MAX_MS);
+  if (!Number.isFinite(ends) && waiting.size + afterSwitch.size > 0) ends = t + NO_FRAME_MS;
   clearTimeout(bound);
   bound = Number.isFinite(ends) ? setTimeout(settle, Math.max(0, ends - t)) : undefined;
 }
@@ -176,6 +214,7 @@ function settle(): void {
     : since !== null && since !== ranOutCommit && !switchHeld(t) ? 'switch' : null;
   if (ranOut === 'press') holding = false;
   if (ranOut === 'switch') ranOutCommit = since;
+  settleSwitch();
   if (holding || switchHeld(t)) { keepWatching(); return; }
   clearTimeout(bound);
   bound = undefined;
@@ -192,7 +231,7 @@ function settle(): void {
       log.warn('press-served', 'a pass that waited for a press threw', { error: String(err) });
     } finally { inTurn = false; }
   } while (all);
-  if (waiting.size > 0) keepWatching();
+  if (waiting.size + afterSwitch.size > 0) keepWatching();
 }
 
 /** Tests only: no hold, nothing waiting. */
@@ -205,4 +244,5 @@ export function resetPressServedForTests(): void {
   clearTimeout(bound);
   bound = undefined;
   waiting.clear();
+  afterSwitch.clear();
 }

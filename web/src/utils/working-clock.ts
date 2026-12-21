@@ -26,10 +26,15 @@
  * nothing once the last line leaves; asleep while the tab is hidden, and every line due is told
  * once when it is shown again. Guards: tests/web/working-clock.test.ts and
  * tests/e2e/browser/at-rest-main-thread.spec.ts (no frame changes two columns' clocks).
+ *
+ * Asleep too while a page switch is in flight (press-served.ts whenSwitchOver), and every line due
+ * is told once when it is over: a label that commits its second at once (flushSync, what
+ * `useSecondNow` does) starts the switch's render again, the whole route a second time.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isPageHidden, onPageVisible } from './page-visibility';
+import { switchInFlight, whenSwitchOver } from './press-served';
 
 /** The longest a line due waits for the frame after the previous line's. */
 export const NEXT_MS = 250;
@@ -77,10 +82,27 @@ function arm(): void {
   if (soonest !== Infinity) timer = setTimeout(onDue, Math.min(1000, Math.max(0, soonest - Date.now())));
 }
 
+/** Every line due while the clock slept (a hidden tab, a page switch) is told once, a frame each as ever. */
+function wake(): void {
+  if (!missed) return;
+  missed = false;
+  for (const l of queue) l.queued = Date.now();
+  onDue();
+}
+
+/** Whether the clock sleeps now; a switch in flight wakes it by itself when it is over. */
+function asleep(): boolean {
+  if (isPageHidden()) { missed = true; return true; }
+  if (!switchInFlight()) return false;
+  missed = true;
+  whenSwitchOver(wake);
+  return true;
+}
+
 function onDue(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  if (isPageHidden()) { missed = true; return; }
+  if (asleep()) return;
   const now = Date.now();
   for (const l of lines) {
     // A clock set back: the line's next second is again the one after now.
@@ -97,7 +119,7 @@ function onDue(): void {
  */
 function step(): void {
   cancelWait();
-  if (isPageHidden()) { missed = true; return; }
+  if (asleep()) return;
   const now = Date.now();
   let first = true;
   while (queue.length > 0 && (first || now - queue[0]!.queued >= LATE_MS)) {
@@ -120,7 +142,7 @@ export function subscribeWorkingSecond(start: number, cb: () => void): () => voi
   line.due = nextDue(line, Date.now());
   lines.add(line);
   // Shown again: the lines that waited while hidden take their frames one by one again, not all at once.
-  if (!offVisible) offVisible = onPageVisible(() => { if (missed) { missed = false; for (const l of queue) l.queued = Date.now(); onDue(); } });
+  if (!offVisible) offVisible = onPageVisible(wake);
   arm();
   return () => {
     lines.delete(line);
