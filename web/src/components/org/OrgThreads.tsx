@@ -793,8 +793,12 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     if (snoozedIds.has(t.id)) openList('snoozed', true);
     else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
   }, [allGroups, openFold, snoozedIds, hiddenAll, foldNode, triageIds]);
+  // The record the last jump was for: a thread moved to a task below keeps a pointer here under the same id as its record from below.
+  const jumped = useRef<{ id: string; owner: string | undefined } | null>(null);
   // A jump to a card makes it show: a thread line's ask (every view of the node takes it), the sweep's own (this list alone).
   const showCard = (t: OrgThread) => {
+    // The record the jump is for: its card alone is marked (a thread moved to a task below is drawn twice under one id, `card` below).
+    jumped.current = { id: t.id, owner: t.owner?.task_id };
     // On the Tree: the cards come back, so the asked one can show.
     cardsTree.toList();
     // Waiting at its place (threads_feed_stable): a jump to it lands it.
@@ -838,7 +842,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // the card reads its press from the store its data-ack-stay reads, never from this list's `greyed`).
   const cardsState = useCardsState(state);
   // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
-  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
+  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found && (jumped.current?.id !== t.id || jumped.current.owner === t.owner?.task_id)} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).

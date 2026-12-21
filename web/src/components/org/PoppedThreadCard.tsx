@@ -106,7 +106,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   approvals?: ReactNode;
   /** Where the list draws it, for the fold its word starts with (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
-  /** A chat's thread link just opened it (thread-focus.ts): a folded card opens. */
+  /** A jump just landed on it (a chat's thread link, a Tree row: thread-focus.ts): a folded card opens, and it is marked a moment as the node's own card is. */
   focused?: boolean;
 }) {
   const openTask = useOpenTask();
@@ -238,7 +238,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   return (
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
