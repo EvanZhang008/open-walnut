@@ -233,7 +233,7 @@ describe('no new :has() looks through all of a big box', () => {
     for (const [file, rules] of Object.entries(known())) for (const [selector, [, why]] of Object.entries(rules)) expect(why.length, `${file}: ${selector}`).toBeGreaterThan(20)
   })
 
-  it('no longer finds the three that looked through a chat each time a row entered it', () => {
+  it('no longer finds the four that looked through a chat or a page each time a row entered it', () => {
     const all = shipped(false).map((s) => s.selector)
     for (const was of [
       'html .open-walnut-fullscreen:has(.session-history[data-review-sidebar="open"])',
