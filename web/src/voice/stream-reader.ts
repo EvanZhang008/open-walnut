@@ -15,10 +15,12 @@
  *     and puts its words below the rule is read from there, never left silent;
  *   - fenced code (``` or ~~~) is skipped; an unclosed fence holds everything after it;
  *     a table row (a line starting with `|`) is skipped too;
- *   - raw HTML is not read: a line that starts with a tag opens a block that runs to the
- *     next blank line (the markdown rule, and how a widget is written), `<style>`,
- *     `<script>` and `<svg>` run to their closing tag, and tags inside a sentence are
- *     taken out before it is judged and timed, so a page of markup spends none of the budget;
+ *   - raw HTML is not read, by the rule the server cleans a whole reply with
+ *     (src/core/tts/spoken-markup.ts): a tag is taken whole, its quoted attributes
+ *     included, so a full stop inside one never ends a sentence there; `<style>`,
+ *     `<script>` and `<svg>` are skipped to their closing tag, a widget (`<div>`,
+ *     `<table>`, a list) to its own closing tag or the next blank line; any other tag is
+ *     only taken out. A page of markup spends none of the budget;
  *   - a list number ("1. Open the file") and an abbreviation ("Dr.", "e.g.") are not
  *     sentence ends, and a closing quote or bracket goes with the sentence it closes;
  *   - a message's unfinished last sentence is released when the message closes: a
@@ -27,6 +29,8 @@
  *   - `mute()` (the person talked over it) says nothing more of what is open or
  *     comes next, until `resume()` (they sent something): messages after that are read.
  */
+
+import { blockEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
 
 export const STREAM_BUDGET_SECONDS = 40;
 
@@ -57,22 +61,8 @@ function abbreviation(seg: string): boolean {
   return ABBREVIATIONS.has(word);
 }
 const FENCES = ['```', '~~~'];
-/** Elements whose content is never words to say, whatever blank lines it holds: skipped to the closing tag. */
-const RAW_BLOCKS = new Set(['style', 'script', 'svg']);
-/**
- * A line that starts with one of these opens an HTML block, which ends at the next blank line
- * (the markdown rule for block elements). Any other tag (a card line, a span, a link) is only
- * taken out of its sentence: the words on the lines after it are still read.
- */
-const HTML_BLOCKS = new Set([
-  'div', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'section', 'article', 'aside', 'header', 'footer', 'nav', 'main',
-  'details', 'summary', 'figure', 'ul', 'ol', 'li', 'dl', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'form',
-  'iframe', 'canvas', 'pre', 'hr',
-]);
-const TAG_NAME = /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/;
-const BLANK_LINE = /\n[ \t]*\n/;
-/** What of a sentence can be words: its tags and its pictures taken out. */
-const words = (s: string) => s.replace(/<\/?[a-zA-Z][^>]*>/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/ {2,}/g, ' ');
+/** What of a sentence can be words: its pictures taken out (its tags went as it was read). */
+const words = (s: string) => s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/ {2,}/g, ' ');
 
 interface Message {
   text: string;
@@ -87,8 +77,8 @@ interface Message {
   muted: boolean;
   /** Something of this message could be said (released, or held back only by a mute or the budget). */
   spoke: boolean;
-  /** Inside an HTML block: skipped up to the next blank line. */
-  html: boolean;
+  /** Inside an element that is skipped whole (a widget, a style block): where the search for its end is. */
+  skip: (ElementScan & { raw: boolean }) | null;
 }
 
 export type ResultOutcome = 'read' | 'muted' | 'unseen';
@@ -125,7 +115,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, html: false };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -202,7 +192,7 @@ export class StreamReader {
       const s = words(seg).trim();
       seg = '';
       // A table row has no spoken form.
-      if (!speakable(s) || t.slice(m.lineStart).trimStart().startsWith('|')) return;
+      if (!speakable(s) || t.slice(m.lineStart, m.lineStart + 64).trimStart().startsWith('|')) return;
       m.spoke = true;
       if (m.muted || this.overBudget) return;
       const secs = estimatedSeconds(s);
@@ -212,17 +202,17 @@ export class StreamReader {
       out.push(s);
     };
     while (i < t.length && m.ruleEnd < 0) {
-      if (m.html) {
-        // The block ends at a blank line; one may still be on its way.
-        const blank = BLANK_LINE.exec(t.slice(i));
-        if (!blank) { i = final ? t.length : Math.max(i, t.length - 1); break; }
-        i += blank.index + blank[0].length;
-        m.html = false;
-        m.lineStart = i;
+      if (m.skip) {
+        // Its end may still be on its way; one that never comes holds the rest of the message.
+        const end = m.skip.raw ? rawEnd(t, m.skip) : blockEnd(t, m.skip);
+        if (end < 0) { if (final) i = t.length; break; }
+        i = end;
+        m.skip = null;
+        if (t[i - 1] === '\n') m.lineStart = i;
         continue;
       }
       if (m.fence) {
-        const close = m.fence.startsWith('</') ? t.toLowerCase().indexOf(m.fence, i) : t.indexOf(m.fence, i);
+        const close = t.indexOf(m.fence, i);
         if (close < 0) {
           // A closing fence may be split across increments: look again from its possible start.
           i = final ? t.length : Math.max(i, t.length - (m.fence.length - 1));
@@ -234,13 +224,17 @@ export class StreamReader {
         continue;
       }
       const c = t[i]!;
-      if (c === '<' && t.slice(m.lineStart, i).trim() === '') {
-        // Which tag it is shows only once its name has ended.
-        const tag = TAG_NAME.exec(t.slice(i, i + 32));
-        if (!final && (tag ? i + tag[0].length >= t.length : i + 2 >= t.length)) break;
-        const name = tag?.[1]!.toLowerCase();
-        if (name && !tag![0].startsWith('</') && RAW_BLOCKS.has(name)) { push(); m.fence = `</${name}>`; i += tag![0].length; continue; }
-        if (name && HTML_BLOCKS.has(name)) { push(); m.html = true; continue; }
+      if (c === '<') {
+        const tag = tagAt(t, i);
+        // A tag still being written: wait for its end, so nothing inside it is taken for a sentence.
+        if (tag === 'partial' && !final) break;
+        if (tag && tag !== 'partial') {
+          const kind = opens(tag);
+          if (kind) { push(); m.skip = { ...scanFrom(tag.name, tag.end), raw: kind === 'raw' }; }
+          else seg += ' ';
+          i = tag.end;
+          continue;
+        }
       }
       if (c === '`' || c === '~') {
         const mark = FENCES.find((f) => f[0] === c)!;
@@ -282,7 +276,7 @@ export class StreamReader {
     m.seg = seg;
     if (final && m.ruleEnd < 0) {
       // The last line may be the rule itself (nothing after it: not a cut).
-      if (!m.fence && !m.html && t.slice(m.lineStart).trim() === '---') { if (m.spoke) m.ruleEnd = t.length; }
+      if (!m.fence && t.slice(m.lineStart).trim() === '---') { if (m.spoke) m.ruleEnd = t.length; }
       else push();
       m.seg = '';
       m.pos = t.length;

@@ -72,6 +72,9 @@ export default defineConfig({
       '@open-walnut/compaction-notice': path.resolve(__dirname, '../src/core/stream/compaction-notice.ts'),
       // The message-hint wire format: the client reads and strips the very blocks the server writes.
       '@open-walnut/hint-format': path.resolve(__dirname, '../src/core/hints/hint-format.ts'),
+      // Same reason: what of a reply is markup with no words has ONE definition, for the answer
+      // read whole on the server and read as it streams here.
+      '@open-walnut/spoken-markup': path.resolve(__dirname, '../src/core/tts/spoken-markup.ts'),
       '@open-walnut/keeps-threads': path.resolve(__dirname, '../src/core/org/keeps-threads.ts'),
       '@open-walnut/agent-memory-room': path.resolve(__dirname, '../src/core/sessions/agent-memory-room.ts'),
       '@open-walnut/budget-engines': path.resolve(__dirname, '../src/core/usage/budget-engines.ts'),

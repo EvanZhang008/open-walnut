@@ -1,0 +1,120 @@
+{
+  "about": "Replies and what voice mode says of them. Every reader must agree: the server (src/core/tts/spoken-text.ts), the web's stream reader (web/src/voice/stream-reader.ts) and the phone's copy (ios-native/Walnut/Core/SpokenText.swift). spoken null: nothing can be said.",
+  "cases": [
+    {
+      "name": "words, then a table below the rule",
+      "raw": "The build passed. Two warnings remain.\n\n---\n\n| file | warning |\n|---|---|\n| app.ts | unused |",
+      "spoken": "The build passed. Two warnings remain. The rest is on screen."
+    },
+    {
+      "name": "a page above the rule",
+      "raw": "<div class=\"page\">\n<h1>Report</h1>\n</div>\n\n---\nThe answer is 42.",
+      "spoken": "The answer is 42."
+    },
+    {
+      "name": "a table above the rule",
+      "raw": "| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a picture above the rule",
+      "raw": "![chart of the run](chart.png)\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a style block with blank lines above the rule",
+      "raw": "<style>\n.a { color: red; }\n\n.b { margin: 0; }\n</style>\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a drawing above the rule",
+      "raw": "<svg viewBox=\"0 0 10 10\" width=\"100%\">\n<text x=\"1\" y=\"5\">Build status</text>\n\n</svg>\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "code above the rule",
+      "raw": "```ts\nconst passed = true;\n```\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "card lines around the words, a full stop and a greater-than sign inside one",
+      "raw": "<walnut-card open=\"th-0123456789ab\"/>\nThe build passed.\n<walnut-card thread=\"th-0123456789ab\" state=\"answered\" latest=\"Fixed. Please verify: A -> B\"/>",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a card line with Chinese full stops in it",
+      "raw": "\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002\n<walnut-card thread=\"th-0123456789ab\" state=\"answered\" latest=\"\u5df2\u4fee\u597d\u3002\u5f85\u4f60\u9a8c\u8bc1\u3002\"/>",
+      "spoken": "\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002"
+    },
+    {
+      "name": "the answer inside a paragraph tag, detail below the rule",
+      "raw": "<p>Use port 3456.</p>\n\n---\n\nDetails here.",
+      "spoken": "Use port 3456. The rest is on screen."
+    },
+    {
+      "name": "the answer inside a list",
+      "raw": "<ul>\n<li>Use port 3456.</li>\n</ul>",
+      "spoken": "Use port 3456."
+    },
+    {
+      "name": "a widget with words right after it and no blank line",
+      "raw": "<div style=\"display:flex\">\n<b>42</b> passed\n</div>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a self-closing drawing",
+      "raw": "<svg width=\"10\" height=\"10\"/>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "an upper case closing tag",
+      "raw": "<STYLE>\n.a { color: red; }\n</STYLE>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "an unclosed widget at the end",
+      "raw": "The build passed.\n<div>\n<span>1</span>",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "prose with a less-than sign",
+      "raw": "If a < b then stop. Otherwise go on.",
+      "spoken": "If a < b then stop. Otherwise go on."
+    },
+    {
+      "name": "tags inside a sentence",
+      "raw": "Use <b>this</b> one. <span style=\"color:red\">Not</span> that one.",
+      "spoken": "Use this one. Not that one."
+    },
+    {
+      "name": "a widget inside a widget",
+      "raw": "<div>\n<div>\n<span>a</span>\n</div>\n<span>b</span>\n</div>\nDone now.",
+      "spoken": "Done now."
+    },
+    {
+      "name": "a second rule after the words",
+      "raw": "| a |\n|---|\n\n---\n\nThe build passed.\n\n---\n\nDetail text.",
+      "spoken": "The build passed. The rest is on screen."
+    },
+    {
+      "name": "details holding prose",
+      "raw": "<details>\n<summary>More</summary>\nLong text here.\n</details>\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "only a widget",
+      "raw": "<div>\n<span>42</span>\n</div>",
+      "spoken": null
+    },
+    {
+      "name": "a comment",
+      "raw": "<!-- note. to self -->\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a rule right after a widget that a blank line ended",
+      "raw": "The build passed.\n<div>\n<b>1</b>\n\n---\n\nDetail text.",
+      "spoken": "The build passed. The rest is on screen."
+    }
+  ]
+}

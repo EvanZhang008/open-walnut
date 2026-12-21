@@ -191,7 +191,7 @@ voice: with voice mode on, the question must be answered in what is read aloud; 
 the answer was in a page) it also says the person hears only that part. When nothing above the
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-21:
-911 bytes, 975 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+911 bytes, 970 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
 
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person

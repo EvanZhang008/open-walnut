@@ -27,6 +27,7 @@
       "@open-walnut/content-item": ["../src/core/content-actions/content-item"],
       "@open-walnut/compaction-notice": ["../src/core/stream/compaction-notice"],
       "@open-walnut/hint-format": ["../src/core/hints/hint-format"],
+      "@open-walnut/spoken-markup": ["../src/core/tts/spoken-markup"],
       "@open-walnut/keeps-threads": ["../src/core/org/keeps-threads"],
       "@open-walnut/agent-memory-room": ["../src/core/sessions/agent-memory-room"],
       "@open-walnut/budget-engines": ["../src/core/usage/budget-engines"],

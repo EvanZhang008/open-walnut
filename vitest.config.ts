@@ -27,6 +27,7 @@ export default defineConfig({
       '@open-walnut/content-item': path.resolve(import.meta.dirname, 'src/core/content-actions/content-item.ts'),
       '@open-walnut/compaction-notice': path.resolve(import.meta.dirname, 'src/core/stream/compaction-notice.ts'),
       '@open-walnut/hint-format': path.resolve(import.meta.dirname, 'src/core/hints/hint-format.ts'),
+      '@open-walnut/spoken-markup': path.resolve(import.meta.dirname, 'src/core/tts/spoken-markup.ts'),
       '@open-walnut/keeps-threads': path.resolve(import.meta.dirname, 'src/core/org/keeps-threads.ts'),
       '@open-walnut/agent-memory-room': path.resolve(import.meta.dirname, 'src/core/sessions/agent-memory-room.ts'),
       '@open-walnut/budget-engines': path.resolve(import.meta.dirname, 'src/core/usage/budget-engines.ts'),

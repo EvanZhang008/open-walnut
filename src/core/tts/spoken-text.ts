@@ -15,6 +15,8 @@
  * Pure and synchronous.
  */
 
+import { withoutMarkup } from './spoken-markup.js';
+
 export interface SpokenText {
   /** The sentences to speak. */
   text: string;
@@ -78,15 +80,17 @@ export function prepareSpokenPiece(raw: string): SpokenText | null {
 /** The text before the first line that holds only `---`, when there is any. */
 export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
   const lines = raw.split('\n');
-  const rule = lines.findIndex((l) => l.trim() === '---');
-  if (rule < 0) return { head: raw, cutAtRule: false };
-  const head = lines.slice(0, rule).join('\n');
-  // A reply that OPENS with a rule (front matter, a divider), or whose part above it holds
-  // nothing that can be said (only a table, a picture, a page, a card line), has no head to
-  // read: fall back to the whole text rather than to silence.
-  if (!plain(head)) return { head: raw, cutAtRule: false };
-  const tail = lines.slice(rule + 1).join('\n');
-  return { head, cutAtRule: tail.trim() !== '' };
+  // The first rule with something to say above it. A reply that OPENS with a rule (front matter,
+  // a divider), or whose part above one holds nothing that can be said (only a table, a picture,
+  // a page, a card line), has its words below: that rule is no cut, and the reply is never left
+  // silent. The web's stream reader keeps the same rule as the text arrives.
+  for (let rule = 0; rule < lines.length; rule++) {
+    if (lines[rule]!.trim() !== '---') continue;
+    const head = lines.slice(0, rule).join('\n');
+    if (!plain(head)) continue;
+    return { head, cutAtRule: lines.slice(rule + 1).join('\n').trim() !== '' };
+  }
+  return { head: raw, cutAtRule: false };
 }
 
 /**
@@ -98,10 +102,8 @@ export function plain(text: string): string {
   // Blocks that have no spoken form at all.
   s = s.replace(/```[\s\S]*?(```|$)/g, '\n');
   s = s.replace(/~~~[\s\S]*?(~~~|$)/g, '\n');
-  s = s.replace(/<(svg|style|script)\b[\s\S]*?(<\/\1>|$)/gi, ' ');
-  // Walnut's own tags are never words, however long their attributes run.
-  s = s.replace(/<\/?walnut-[a-z-]+\b[^>]*>/gi, ' ');
-  s = s.replace(/<[^>\n]{1,400}>/g, ' ');
+  // Tags, drawings, styles and widgets: the one rule the web's stream reader uses too.
+  s = withoutMarkup(s);
   s = s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   // Links keep their words; images and bare URLs go.
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
