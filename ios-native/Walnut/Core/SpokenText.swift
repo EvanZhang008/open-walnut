@@ -24,6 +24,9 @@ enum SpokenText {
         let language: String
         /// Something was left out (the part after `---`, or the budget ran out).
         let truncated: Bool
+        /// The line Walnut added at the end to say the rest is on screen, when it added one:
+        /// what the person heard of the answer never counts it.
+        var rest: String? = nil
     }
 
     /// About how long one answer may take to say. Long enough for the two to four
@@ -40,8 +43,9 @@ enum SpokenText {
         let language = language(of: plainText)
         let (capped, cutByBudget) = cap(plainText, budget: budgetSeconds)
         let truncated = cutAtRule || cutByBudget
-        let text = truncated ? capped + (isChinese(language) ? "" : " ") + restLine(for: language) : capped
-        return Prepared(text: text, language: language, truncated: truncated)
+        guard truncated else { return Prepared(text: capped, language: language, truncated: false) }
+        let rest = restLine(for: language)
+        return Prepared(text: capped + (isChinese(language) ? "" : " ") + rest, language: language, truncated: true, rest: rest)
     }
 
     /// A reply with nothing to say but a widget or a page that holds words: those are on
@@ -50,7 +54,8 @@ enum SpokenText {
         let inside = plain(head, widgets: false)
         guard !inside.isEmpty else { return nil }
         let language = language(of: inside)
-        return Prepared(text: restLine(for: language), language: language, truncated: true)
+        let rest = restLine(for: language)
+        return Prepared(text: rest, language: language, truncated: true, rest: rest)
     }
 
     // MARK: - The spoken part
@@ -65,11 +70,15 @@ enum SpokenText {
     /// say above it: the head, whether a rule ended it, and whether anything follows the
     /// rule. A reply that OPENS with a rule (front matter, a divider), or whose part above
     /// one holds nothing that can be said (only a table, a picture, a page, a card line), has
-    /// its words below: that rule is no cut, and the reply is never left silent.
+    /// its words below: that rule is no cut, and the reply is never left silent. Front matter
+    /// (`frontMatterEnd`) is neither words nor the cut: the head starts after it.
     static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
+        guard raw.contains("---") else { return (raw, false, false) }
         let lines = raw.components(separatedBy: "\n")
+        let body = frontMatterEnd(lines).map { $0 + 1 } ?? 0
         var fence: Character?
-        for (i, line) in lines.enumerated() {
+        for i in body..<lines.count {
+            let line = lines[i]
             let t = line.trimmingCharacters(in: .whitespaces)
             if let mark = t.first, mark == "`" || mark == "~", t.hasPrefix(String(repeating: mark, count: 3)) {
                 // A block opened and closed on one line ("```npm i```") is no fence.
@@ -78,12 +87,56 @@ enum SpokenText {
                 continue
             }
             guard fence == nil, isRule(line) else { continue }
-            let head = lines[..<i].joined(separator: "\n")
+            let head = lines[body..<i].joined(separator: "\n")
             guard !plain(head).isEmpty else { continue }
             let tail = lines[(i + 1)...].joined(separator: "\n")
             return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        return (raw, false, false)
+        return (body == 0 ? raw : lines[body...].joined(separator: "\n"), false, false)
+    }
+
+    /// The `---` line that closes a reply's front matter: its first line is `---`, its first
+    /// written line a `key: value`, and every line up to the next `---` a key, a blank, an
+    /// indented or a list line. nil when the reply has none ("---" above a sentence or a
+    /// list is a divider).
+    static func frontMatterEnd(_ lines: [String]) -> Int? {
+        guard lines.count > 2, isRule(lines[0]) else { return nil }
+        var keys = 0
+        for k in 1..<lines.count {
+            let line = lines[k]
+            if isRule(line) { return keys > 0 ? k : nil }
+            guard let kind = frontMatterLine(line, keys: keys) else { return nil }
+            if kind == .key { keys += 1 }
+        }
+        return nil
+    }
+
+    /// The reply may be opening front matter that is not closed yet: nothing of it is final.
+    static func frontMatterOpen(_ text: String) -> Bool {
+        guard text.hasPrefix("---") else { return false }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.count >= 2, isRule(lines[0]) else { return false }
+        var keys = 0
+        for line in lines[1..<(lines.count - 1)] {
+            if isRule(line) { return false }
+            guard let kind = frontMatterLine(line, keys: keys) else { return false }
+            if kind == .key { keys += 1 }
+        }
+        // The line being written: a key still being typed, or the closing rule.
+        let last = lines[lines.count - 1]
+        return frontMatterLine(last, keys: keys) != nil
+            || last.range(of: #"^[A-Za-z0-9_-]*$"#, options: .regularExpression) != nil
+            || (keys > 0 && last.range(of: #"^-{1,3}\s*$"#, options: .regularExpression) != nil)
+    }
+
+    private enum FrontMatterLine { case key, other }
+
+    /// One line of front matter: a key, or a line that goes with keys (a blank anywhere; an
+    /// indented or a list line only after a key).
+    private static func frontMatterLine(_ line: String, keys: Int) -> FrontMatterLine? {
+        if line.range(of: #"^[A-Za-z0-9_-]+:(\s|$)"#, options: .regularExpression) != nil { return .key }
+        if line.trimmingCharacters(in: .whitespaces).isEmpty { return .other }
+        return keys > 0 && (line.first == " " || line.first == "\t" || line.hasPrefix("- ")) ? .other : nil
     }
 
     // MARK: - Markdown and HTML to sentences
@@ -103,11 +156,12 @@ enum SpokenText {
         s = replace(s, #"~~~[\s\S]*?(~~~|$)"#, "\n")
         // Tags, drawings, styles and widgets: the rule the server and the web read by too.
         s = SpokenMarkup.withoutMarkup(s, widgets: widgets)
+        // `&amp;` last, as the server does: "&amp;lt;" is the text "&lt;".
         s = s.replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
         // Links keep their words; images and bare URLs go.
         s = replace(s, #"!\[[^\]]*\]\([^)]*\)"#, "")
         s = replace(s, #"\[([^\]]+)\]\([^)]*\)"#, "$1")
@@ -207,7 +261,6 @@ enum SpokenText {
     static let restOnScreen = "The rest is on screen."
     /// The same in Chinese: "the details are on screen."
     static let restOnScreenChinese = "\u{8BE6}\u{60C5}\u{5728}\u{5C4F}\u{5E55}\u{4E0A}\u{3002}"
-    static let restLines = [restOnScreen, restOnScreenChinese]
 
     static func restLine(for language: String) -> String {
         isChinese(language) ? restOnScreenChinese : restOnScreen

@@ -98,6 +98,80 @@ final class SpokenTextCasesTests: XCTestCase {
         }
     }
 
+    /// Replies the shared case file does not hold yet, each read whole and as it streams in
+    /// every part size: a widget's opening tag over lines, front matter, a "<" in prose that
+    /// is no tag, and what a piece said after its last word.
+    func testRepliesBeyondTheSharedCasesReadTheSameWholeAndStreamed() {
+        let zhOk = "\u{597D}\u{7684}\u{3002}"
+        let all: [(name: String, raw: String, spoken: String?)] = [
+            ("a widget's opening tag over lines, its end on a line of its own",
+             "Here you go.\n<div\n  class=\"card\"\n  data-state=\"ok\">\n<p>Inner words</p>\n</div>\nDone, it is merged.",
+             "Here you go. Done, it is merged."),
+            ("a table's opening tag over lines",
+             "Here you go.\n<table\n  class=\"t\">\n<tr><td>1</td></tr>\n</table>\nDone, it is merged.",
+             "Here you go. Done, it is merged."),
+            ("front matter before the words",
+             "---\ntitle: Plan\nstatus: draft\n---\nHere is the plan. Step one is done.",
+             "Here is the plan. Step one is done."),
+            ("front matter, then words and detail below the rule",
+             "---\ntitle: Plan\n---\nHere is the plan.\n\n---\n\nDetails.",
+             "Here is the plan. The rest is on screen."),
+            ("a divider above a sentence is no front matter",
+             "---\nAll done.\n---\nDetails.",
+             "All done. The rest is on screen."),
+            ("a block tag named in a sentence above a list",
+             "Wrap it in a <div\n- first item\n- second item\n- 3 -> 4 mapping\nDone.",
+             "Wrap it in a <div. first item. second item. 3 -> 4 mapping. Done."),
+            ("a quote after a less-than sign never runs over a line",
+             "Keep x <y so it's fast.\n\nDon't use -> here.",
+             "Keep x <y so it's fast. Don't use -> here."),
+            ("a type written with angle brackets",
+             "It returns Option<String>. Then it maps.",
+             "It returns Option<String>. Then it maps."),
+            ("an emoji with a skin tone ends a sentence",
+             "All green \u{1F44D}\u{1F3FD}. Ship it?",
+             "All green \u{1F44D}\u{1F3FD}. Ship it?"),
+            ("an escaped entity",
+             "Use &amp;lt;tag&amp;gt; here.",
+             "Use &lt;tag&gt; here."),
+            ("a Chinese answer with English in it says the rest in Chinese both ways",
+             "OK " + zhOk + "\n\n---\n\nDetails.",
+             "OK " + zhOk + SpokenText.restOnScreenChinese),
+        ]
+        for c in all {
+            same(SpokenText.prepare(c.raw)?.text, c.spoken, "\(c.name), whole")
+            let feeds: [(String, [String])] = [
+                ("1 character", Self.chunks(c.raw, 1)), ("3 characters", Self.chunks(c.raw, 3)),
+                ("7 characters", Self.chunks(c.raw, 7)), ("a word", Self.words(c.raw)), ("whole", [c.raw]),
+            ]
+            for (label, parts) in feeds {
+                same(norm(streamed(c.raw, parts)), norm(c.spoken), "\(c.name), \(label) at a time")
+            }
+        }
+    }
+
+    /// A long reply full of widgets, streamed in small parts, costs little: the reader looks
+    /// at the text once per part.
+    func testALongReplyWithWidgetsStreamsQuickly() {
+        var raw = ""
+        var n = 0
+        while raw.count < 20_000 {
+            n += 1
+            raw += "Step \(n) passed, <b>all</b> fine. Next one.\n<div class=\"w\" data-x=\"a. b\">\n<span>\(n)</span>\n</div>\n"
+            if n % 10 == 0 { raw += "<style>\n.a { color: red; }\n</style>\n" }
+        }
+        let grown = Self.chunks(raw, 20).reduce(into: [String]()) { $0.append(($0.last ?? "") + $1) }
+        var q = VoiceReadQueue()
+        q.budget = 100_000
+        let started = Date()
+        var said: [String] = []
+        for text in grown { said += q.next(text, final: false).map(\.text) }
+        said += q.next(raw, final: true).map(\.text)
+        let seconds = Date().timeIntervalSince(started)
+        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s")
+        same(norm(Self.join(said)), norm(SpokenText.plain(raw)), "the long reply reads every word once")
+    }
+
     func testNothingInsideACardLineIsEverHandedOn() {
         let raw = "Done.\n<walnut-card thread=\"th-0123456789ab\" state=\"answered\" latest=\"Fixed. Really! Is it? A -> B\"/>\n"
         for size in [1, 2, 3, 5, 11, 100] {

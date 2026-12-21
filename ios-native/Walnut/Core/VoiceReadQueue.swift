@@ -41,6 +41,11 @@ struct VoiceReadQueue: Equatable {
     private var languageSample = ""
     /// What the spoken part was made from last time: nothing new, nothing to cut.
     private var lastSource = ""
+    /// What the last piece said after its last letter or digit (" 👍🏽.", ")."): a piece that
+    /// goes on in the same line does not say it again.
+    private var spokenTrail = ""
+    /// What was worked out of the reply so far, kept for its next part.
+    private var progress = VoiceReadProgress()
     var budget: Double = SpokenText.budgetSeconds
 
     static let languageLetters = 60
@@ -51,6 +56,8 @@ struct VoiceReadQueue: Equatable {
     struct Piece: Equatable {
         let text: String
         let language: String
+        /// Walnut's line that the rest is on screen, not the answer's words.
+        var isRest = false
     }
 
     /// Start after what `shown` already put on the page (voice mode was turned on while
@@ -58,40 +65,47 @@ struct VoiceReadQueue: Equatable {
     /// its `---` line, nothing more is.
     init(skipping shown: String = "", language: String? = nil) {
         self.language = language
-        let spoken = Self.spoken(shown, final: false)
-        let words = Self.words(spoken.lines)
+        let source = progress.ready(shown)
+        let spoken = progress.spoken(source)
+        let words = spoken.words
         spokenCount = words.last?.end ?? 0
         spokenTail = words.suffix(Self.tailWords).map(\.word)
         ended = spoken.rule
-        lastSource = spoken.source
+        lastSource = source
     }
 
     /// The pieces of `text` ready to be said. `final`: the turn is over and the rest
     /// is said whatever its last sentence looks like.
     mutating func next(_ text: String, final: Bool) -> [Piece] {
         guard !ended else { return [] }
-        // Most flushes add nothing ready: no cutting or cleaning of the whole text then.
-        if !final, Self.ready(text) == lastSource { return [] }
-        let spoken = Self.spoken(text, final: final)
-        lastSource = spoken.source
-        let words = Self.words(spoken.lines)
+        let source = final ? text : progress.ready(text)
+        // Most flushes add nothing ready: no cleaning of the text then.
+        if !final, source == lastSource { return [] }
+        let spoken = progress.spoken(source)
+        lastSource = source
+        let words = spoken.words
         place(in: words)
         var out: [Piece] = []
-        var seen = 0
-        for line in spoken.lines {
+        // Lines said already are not looked at again.
+        let skip = spoken.cachedLines > 0 && spokenCount >= spoken.cachedLetters
+        var seen = skip ? spoken.cachedLetters : 0
+        for line in skip ? spoken.lines.new : Array(spoken.lines) {
             let count = line.reduce(0) { $0 + (Self.isWord($1) ? 1 : 0) }
             defer { seen += count }
             guard seen + count > spokenCount else { continue }
-            let rest = String(Self.after(spokenCount - seen, lettersOf: line).drop(while: Self.leadingMarks.contains))
+            var after = Self.after(spokenCount - seen, lettersOf: line)
+            if spokenCount > seen { after = Self.dropping(spokenTrail, from: after) }
+            let rest = String(after.drop(while: Self.leadingMarks.contains))
             guard !rest.isEmpty else { continue }
             let (kept, cut) = fit(rest)
             if !kept.isEmpty {
                 spentSeconds += SpokenText.estimatedSeconds(kept)
                 out.append(Piece(text: kept, language: voice(for: kept)))
+                spokenTrail = Self.trail(of: kept)
             }
             if cut {
                 ended = true
-                out.append(restOnScreen)
+                out.append(restPiece(spoken.lines))
                 return out
             }
         }
@@ -101,61 +115,46 @@ struct VoiceReadQueue: Equatable {
         // they are on screen, and saying so beats silence (the server's rule).
         if final, words.isEmpty, let only = SpokenText.onScreenOnly(spoken.head) {
             ended = true
-            out.append(Piece(text: only.text, language: only.language))
+            out.append(Piece(text: only.text, language: only.language, isRest: true))
             return out
         }
         // The `---` line ends the spoken part; "The rest is on screen." once something follows it.
         if spoken.rule, spoken.rest || final {
             ended = true
-            if spoken.rest { out.append(restOnScreen) }
+            if spoken.rest { out.append(restPiece(spoken.lines)) }
         }
         return out
     }
 
     // MARK: - What is ready
 
-    /// The spoken lines of `text` as far as they are final, the source they were made
-    /// from, and whether a `---` line ended them and anything follows it.
-    static func spoken(_ text: String, final: Bool) -> (lines: [String], head: String, source: String, rule: Bool, rest: Bool) {
-        let source = final ? text : ready(text)
-        let split = SpokenText.splitAtRule(source)
-        return (SpokenText.plainLines(split.head), split.head, source, split.rule, split.rest)
+    /// The spoken lines of `text` as far as they are final, and whether a `---` line ended
+    /// them and anything follows it.
+    static func spoken(_ text: String, final: Bool) -> (lines: [String], head: String, rule: Bool, rest: Bool) {
+        var progress = VoiceReadProgress()
+        let spoken = progress.spoken(final ? text : progress.ready(text))
+        return (Array(spoken.lines), spoken.head, spoken.rule, spoken.rest)
     }
 
-    /// Every complete line, and the line being written up to its last finished sentence:
-    /// never inside a link, emphasis, inline code or tag still open, and nothing of a line
-    /// that opens with `<` (a tag of Walnut's own) or `|` (a table row) until it is whole.
-    /// A tag the text ends inside (`SpokenMarkup.openTag`) ends what is final at its `<`.
+    /// What of `text` is final (`VoiceReadProgress.ready`).
     static func ready(_ text: String) -> String {
-        let scalars = Array(text.unicodeScalars)
-        let end = SpokenMarkup.openTag(in: scalars) ?? scalars.count
-        var lineStart = end
-        while lineStart > 0, scalars[lineStart - 1] != "\n" { lineStart -= 1 }
-        let line = Array(String(String.UnicodeScalarView(scalars[lineStart..<end])))
-        return String(String.UnicodeScalarView(scalars[..<lineStart])) + String(line.prefix(lineCut(line)))
+        var progress = VoiceReadProgress()
+        return progress.ready(text)
     }
 
     /// How much of an unfinished line is final.
-    private static func lineCut(_ line: [Character]) -> Int {
+    /// `tags`: where each tag of the line begins and ends (character offsets).
+    static func lineCut(_ line: [Character], tags: [Int: Int]) -> Int {
         guard let first = line.first(where: { $0 != " " && $0 != "\t" }), first != "<", first != "|" else { return 0 }
         var inline = Inline()
         var last = 0
         var j = 0
         while j < line.count {
-            if line[j] == "<", !inline.inCode {
-                // A tag is taken whole (`SpokenMarkup.tagAt`): no cut inside it, its quotes
-                // included; one still being written holds the rest of the line.
-                let rest = Array(String(line[j...]).unicodeScalars)
-                switch SpokenMarkup.tagAt(rest, 0) {
-                case .partial:
-                    return last
-                case .tag(let tag):
-                    j += String(String.UnicodeScalarView(rest[..<tag.end])).count
-                    inline.passed(">")
-                    continue
-                case .none:
-                    break
-                }
+            // A tag is taken whole: no cut inside it, its quotes included.
+            if !inline.inCode, let to = tags[j], to > j {
+                j = to
+                inline.passed(">")
+                continue
             }
             inline.feed(line[j], at: j, after: j + 1 < line.count ? line[j + 1] : nil)
             if inline.mayCut(at: j), endsSentence(line, at: j) { last = j + 1 }
@@ -230,10 +229,10 @@ struct VoiceReadQueue: Equatable {
         if fullWidthEnds.contains(ch) { return !fullWidthEnds.contains(after) }
         guard after == " ", asciiEnds.contains(ch) || ch == "." else { return false }
         if ch == ";" {
-            // "&lt;" is a character, not a sentence end.
+            // "&lt;" and "&amp;gt;" are characters, not a sentence end.
             var k = i
-            while k > 0, line[k - 1].isLetter { k -= 1 }
-            return !(k > 0 && line[k - 1] == "&" && k < i)
+            while k > 0, line[k - 1] != " " { k -= 1 }
+            return !line[k..<i].contains("&")
         }
         if ch != "." { return true }
         var j = i
@@ -258,39 +257,16 @@ struct VoiceReadQueue: Equatable {
         letters(SpokenText.plainLines(SpokenText.splitAtRule(text).head))
     }
 
-    /// The words of the spoken lines (runs of letters and digits, lowercased), each with
-    /// the count of letters and digits up to its end.
-    static func words(_ lines: [String]) -> [(word: String, end: Int)] {
-        var out: [(word: String, end: Int)] = []
-        var count = 0
-        var current = ""
-        func flush() {
-            if !current.isEmpty { out.append((current, count)) }
-            current = ""
-        }
-        for line in lines {
-            for c in line {
-                if isWord(c) {
-                    current.append(contentsOf: c.lowercased())
-                    count += 1
-                } else {
-                    flush()
-                }
-            }
-            flush()
-        }
-        return out
-    }
-
     /// Where the place is in `words`, which may be a new copy: after the same last words,
     /// whole words only (a match never spans a word's edge), the most of them that still
     /// match, nearest the old count (a sentence said twice is placed by where it was).
-    private mutating func place(in words: [(word: String, end: Int)]) {
+    private mutating func place(in words: VoiceReadProgress.Joined<VoiceReadProgress.Word>) {
         guard spokenCount > 0, !spokenTail.isEmpty else { return }
+        // The same text, grown: the place holds. (Word ends only grow: found by halves.)
+        let at = Self.firstWord(words, endingAtLeast: spokenCount)
+        if at < words.count, words[at].end == spokenCount, at + 1 >= spokenTail.count,
+           words[(at + 1 - spokenTail.count)...at].map(\.word) == spokenTail { return }
         let list = words.map(\.word)
-        // The same text, grown: the place holds.
-        if let at = words.firstIndex(where: { $0.end == spokenCount }), at + 1 >= spokenTail.count,
-           Array(list[(at + 1 - spokenTail.count)...at]) == spokenTail { return }
         var length = spokenTail.count
         while length >= min(Self.tailWordsAtLeast, spokenTail.count) {
             let tail = Array(spokenTail.suffix(length))
@@ -304,10 +280,21 @@ struct VoiceReadQueue: Equatable {
         // Worded otherwise and as long: on by the count, at a word's end. Shorter: another
         // text altogether (a live region that started over), read from its start.
         if let total = words.last?.end, total >= spokenCount {
-            spokenCount = words.first(where: { $0.end >= spokenCount })?.end ?? total
+            let at = Self.firstWord(words, endingAtLeast: spokenCount)
+            spokenCount = at < words.count ? words[at].end : total
         } else {
             spokenCount = 0
         }
+    }
+
+    /// The first of `words` whose end is at least `count`.
+    private static func firstWord(_ words: VoiceReadProgress.Joined<VoiceReadProgress.Word>, endingAtLeast count: Int) -> Int {
+        var low = 0, high = words.count
+        while low < high {
+            let mid = (low + high) / 2
+            if words[mid].end < count { low = mid + 1 } else { high = mid }
+        }
+        return low
     }
 
     /// Every index just after a run of `list` equal to `tail`.
@@ -355,9 +342,25 @@ struct VoiceReadQueue: Equatable {
         return (kept.trimmingCharacters(in: .whitespaces), true)
     }
 
-    private var restOnScreen: Piece {
-        let language = language ?? "en-US"
-        return Piece(text: SpokenText.restLine(for: language), language: language)
+    /// The line that the rest is on screen, in the language the whole answer read at once
+    /// says it in (`SpokenText.prepare`), from the spoken lines.
+    private func restPiece<Lines: Collection>(_ lines: Lines) -> Piece where Lines.Element == String {
+        let detected = SpokenText.language(of: lines.joined(separator: " "))
+        let chinese = SpokenText.isChinese(detected)
+        return Piece(text: SpokenText.restLine(for: detected), language: language ?? (chinese ? "zh-CN" : "en-US"), isRest: true)
+    }
+
+    /// What `piece` says after its last letter or digit, white space trimmed.
+    private static func trail(of piece: String) -> String {
+        guard let last = piece.lastIndex(where: isWord) else { return "" }
+        return piece[piece.index(after: last)...].trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `text` without `trail` where it starts (after white space): said already.
+    private static func dropping(_ trail: String, from text: Substring) -> Substring {
+        guard !trail.isEmpty else { return text }
+        let rest = text.drop(while: { $0 == " " || $0 == "\t" })
+        return rest.hasPrefix(trail) ? rest.dropFirst(trail.count) : text
     }
 
     /// One voice for the answer. A few words are not enough to tell a language ("Status:

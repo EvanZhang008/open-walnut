@@ -52,8 +52,9 @@ enum SpokenMarkup {
     /// How far the tag's name is looked for (the server reads its head from 80 characters).
     private static let headWindow = 80
 
-    /// The tag that starts at `t[i]` (a `<`).
-    static func tagAt(_ t: Text, _ i: Int) -> Found {
+    /// The tag that starts at `t[i]` (a `<`). `lineStart`: only white space (or tags taken
+    /// out) stands before it on its line; nil looks back for white space.
+    static func tagAt(_ t: Text, _ i: Int, lineStart: Bool? = nil) -> Found {
         let n = t.count
         if starts(t, "<!--", at: i) {
             guard let close = find(t, "-->", from: i + 4) else { return .partial }
@@ -70,16 +71,29 @@ enum SpokenMarkup {
         let nameStart = k
         while k < limit, isASCIILetter(t[k]) || isASCIIDigit(t[k]) || t[k] == "-" { k += 1 }
         if k < limit, !(isSpace(t[k]) || t[k] == "/" || t[k] == ">") { return noHead }
+        // A capitalized name glued to a word is a type, not markup: "Option<String>", "Map<K, V>".
+        if !closing, i > 0, isASCIILetter(t[i - 1]) || isASCIIDigit(t[i - 1]), (65...90).contains(t[nameStart].value) {
+            return .none
+        }
         let name = String(String.UnicodeScalarView(t[nameStart..<k])).lowercased()
-        // Only an element written as markup (a widget, a drawing) runs over lines outside its
-        // quotes: "if a <b and c" on one line and "d > e" on the next is prose.
-        let overLines = rawElements.contains(name) || blockElements.contains(name)
+        // Only an element written as markup (a widget, a drawing) where its line starts runs
+        // over lines: "if a <b and c" on one line and "d > e" on the next is prose, and so is
+        // "wrap it in a <div" above a list. A quote never carries a tag over a line it cannot
+        // run over, and no tag runs over a blank line.
+        let overLines = (rawElements.contains(name) || blockElements.contains(name)) && (lineStart ?? startsLine(t, i))
         var quote: Unicode.Scalar?
         let stop = min(n, i + maxTag)
         var j = k
         while j < stop {
             let ch = t[j]
             defer { j += 1 }
+            if ch == "\n" {
+                guard overLines else { return .none }
+                var m = j + 1
+                while m < n, t[m] == " " || t[m] == "\t" { m += 1 }
+                if m < n, t[m] == "\n" { return .none }
+                continue
+            }
             if let q = quote {
                 if ch == q { quote = nil }
                 continue
@@ -88,7 +102,7 @@ enum SpokenMarkup {
                 quote = ch
             } else if ch == ">" {
                 return .tag(Tag(name: name, closing: closing, selfClosing: t[j - 1] == "/", end: j + 1))
-            } else if ch == "<" || (ch == "\n" && !overLines) {
+            } else if ch == "<" {
                 return .none
             } else if ch == "\u{3002}" || (ch == "." && j + 1 < n && isSpace(t[j + 1])) {
                 // A sentence ends before any `>`: "if x <y then stop. Otherwise" is prose.
@@ -185,12 +199,27 @@ enum SpokenMarkup {
     /// yet, since what it is decides what the words after it are. Code is skipped as the
     /// cleaning skips it (fenced blocks, then inline spans).
     static func openTag(in t: Text) -> Int? {
-        walk(t, widgets: true, fences: true).partial
+        scan(t).partial
     }
 
-    private static func walk(_ t: Text, widgets: Bool, fences: Bool) -> (text: String.UnicodeScalarView, partial: Int?) {
+    /// What a text still being written holds, for a reader that cuts it as it grows:
+    ///   - `partial`: `openTag`;
+    ///   - `tags`: every tag the cleaning takes out or opens an element with, in order: the
+    ///     text is never cut inside one;
+    ///   - `stable`: the last line start before which nothing can change whatever is written
+    ///     next (no tag, element, fence or code span is open there, and none before it waits
+    ///     on what comes): a reader may start there again when the text grows.
+    static func scan(_ t: Text) -> (partial: Int?, tags: [Range<Int>], stable: Int) {
+        let walked = walk(t, widgets: true, fences: true, scanning: true)
+        return (walked.partial, walked.tags, walked.stable)
+    }
+
+    private static func walk(_ t: Text, widgets: Bool, fences: Bool, scanning: Bool = false)
+        -> (text: String.UnicodeScalarView, partial: Int?, tags: [Range<Int>], stable: Int) {
         var out = String.UnicodeScalarView()
         var partial: Int?
+        var tags: [Range<Int>] = []
+        var stable = 0
         let n = t.count
         var i = 0
         var lineStart = true
@@ -198,27 +227,28 @@ enum SpokenMarkup {
             let c = t[i]
             if fences, c == "`" || c == "~", let mark = ["```", "~~~"].first(where: { starts(t, $0, at: i) }) {
                 i = find(t, mark, from: i + 3).map { $0 + 3 } ?? n
-                out.append("\n")
+                if !scanning { out.append("\n") }
                 lineStart = true
                 continue
             }
             if c == "`", let close = codeSpanEnd(t, i) {
-                out.append(contentsOf: t[i..<close])
+                if !scanning { out.append(contentsOf: t[i..<close]) }
                 i = close
                 lineStart = false
                 continue
             }
             if c == "<" {
-                switch tagAt(t, i) {
+                switch tagAt(t, i, lineStart: lineStart) {
                 case .tag(let tag):
+                    if scanning { tags.append(i..<tag.end) }
                     let kind = opens(tag, lineStart: lineStart)
                     if kind == nil || (kind == .block && !widgets) {
-                        out.append(" ")
+                        if !scanning { out.append(" ") }
                         i = tag.end
                         continue
                     }
                     let end = kind == .raw ? rawEnd(t, name: tag.name, from: tag.end) : blockEnd(t, name: tag.name, from: tag.end)
-                    out.append("\n")
+                    if !scanning { out.append("\n") }
                     i = end ?? n
                     lineStart = true
                     continue
@@ -230,16 +260,24 @@ enum SpokenMarkup {
             }
             if c == "\n" {
                 lineStart = true
+                if partial == nil { stable = i + 1 }
             } else if c != " ", c != "\t" {
                 lineStart = false
             }
-            out.append(c)
+            if !scanning { out.append(c) }
             i += 1
         }
-        return (out, partial)
+        return (out, partial, tags, stable)
     }
 
     // MARK: - Helpers
+
+    /// Only spaces and tabs stand before `t[i]` on its line.
+    private static func startsLine(_ t: Text, _ i: Int) -> Bool {
+        var k = i - 1
+        while k >= 0, t[k] == " " || t[k] == "\t" { k -= 1 }
+        return k < 0 || t[k] == "\n"
+    }
 
     private static func starts(_ t: Text, _ s: String, at i: Int) -> Bool {
         guard i >= 0 else { return false }

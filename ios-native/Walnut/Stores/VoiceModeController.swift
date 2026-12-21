@@ -156,6 +156,9 @@ final class VoiceModeController {
     @ObservationIgnored var pendingCut: Task<Void, Never>?
     /// Readings whose cut was reported: a later tap reports nothing again.
     @ObservationIgnored var reportedCuts: Set<String> = []
+    /// The reading Walnut ended with its line that the rest is on screen, and that line:
+    /// what the person heard of it never counts the line.
+    @ObservationIgnored var restSaid: (id: String, line: String)?
 
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
@@ -571,6 +574,7 @@ final class VoiceModeController {
             return
         }
         if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
+        restSaid = prepared.rest.map { (row.id, $0) }
         await speaker.speak(prepared.text, language: prepared.language, id: row.id)
         followSpeaking()
     }

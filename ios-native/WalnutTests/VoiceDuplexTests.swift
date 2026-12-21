@@ -129,7 +129,8 @@ final class VoiceDuplexTests: XCTestCase {
     func testHeardLeavesOutTheRestOnScreenAndHalfCharacters() {
         let text = "Short answer.\n" + SpokenText.restOnScreen
         let done = VoiceReading(id: "r", text: text, spoken: NSRange(location: (text as NSString).length, length: 0))
-        XCTAssertEqual(done.heard, "Short answer.")
+        XCTAssertEqual(done.heard(leavingOut: SpokenText.restOnScreen), "Short answer.")
+        XCTAssertEqual(done.heard, text, "an answer that itself ends with the sentence keeps it when Walnut added none")
         let emoji = "Yes \u{1F44D}\u{1F3FD} ok"
         let mid = VoiceReading(id: "r", text: emoji, spoken: NSRange(location: 5, length: 0))
         XCTAssertFalse(mid.heard.unicodeScalars.contains { $0.value == 0xFFFD })

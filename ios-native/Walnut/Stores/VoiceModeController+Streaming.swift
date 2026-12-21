@@ -218,6 +218,7 @@ extension VoiceModeController {
             defer { self.followSpeaking() }
             for piece in pieces {
                 guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped else { return }
+                if piece.isRest { self.restSaid = (id, piece.text) }
                 await self.speaker.enqueue(piece.text, language: language ?? piece.language, id: id)
             }
         }
@@ -307,7 +308,8 @@ extension VoiceModeController {
         // Read to its end and nothing more coming: nothing was cut.
         guard !reading.isDone || (ofTurn && writing) else { return ofTurn }
         // A turn cut before its first piece reached the voice: none of it was heard.
-        let heard = writing && reading.id != turn?.id ? "" : reading.heard
+        let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
+        let heard = writing && reading.id != turn?.id ? "" : reading.heard(leavingOut: rest)
         reportedCuts.insert(reading.id)
         AppLog.info("voice-mode", "reading cut short", [
             "heardChars": String(heard.count), "totalChars": String(reading.text.count),

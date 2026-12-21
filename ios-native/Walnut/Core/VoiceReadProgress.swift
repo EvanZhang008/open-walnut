@@ -1,0 +1,215 @@
+import Foundation
+
+/// What a `VoiceReadQueue` keeps between the parts of one reply as it grows, so each part
+/// costs about its own length, not the whole reply's (a 20,000-character answer arrives in
+/// a thousand parts):
+///
+///   the reply ──┬── up to `scanned`: nothing there can change (`SpokenMarkup.scan`)
+///               │     └─ up to `linesFrom`: its spoken lines, cleaned once (`lines`)
+///               └── the rest: scanned and cleaned again at every part
+///
+/// A new copy of the text that does not start with the same bytes starts over. Pure.
+struct VoiceReadProgress: Equatable {
+    struct Word: Equatable {
+        /// Letters and digits, lower case.
+        let word: String
+        /// Letters and digits of the spoken lines up to its end.
+        let end: Int
+    }
+
+    /// Two arrays read as one, the first kept from before: nothing is copied.
+    struct Joined<Element>: RandomAccessCollection {
+        let kept: [Element]
+        let new: [Element]
+        var startIndex: Int { 0 }
+        var endIndex: Int { kept.count + new.count }
+        subscript(i: Int) -> Element { i < kept.count ? kept[i] : new[i - kept.count] }
+    }
+
+    struct Spoken {
+        /// The spoken lines: `lines.kept` were made before (`cachedLetters` letters and digits).
+        let lines: Joined<String>
+        let words: Joined<Word>
+        /// The text the lines were made from (`SpokenText.splitAtRule`).
+        let head: String
+        let rule: Bool
+        let rest: Bool
+        var cachedLines: Int { lines.kept.count }
+        var cachedLetters: Int { words.kept.last?.end ?? 0 }
+    }
+
+    /// The reply up to the last place before which nothing can change.
+    private var scanned = ""
+    /// The reply up to where `lines` were made from.
+    private var linesFrom = ""
+    private var lines: [String] = []
+    private var words: [Word] = []
+
+    // MARK: - What is final
+
+    /// Every complete line, and the line being written up to its last finished sentence:
+    /// never inside a link, emphasis, inline code or tag still open, and nothing of a line
+    /// that opens with `<` (a tag of Walnut's own) or `|` (a table row) until it is whole.
+    /// A tag the text ends inside ends what is final at its `<`, and so does a tag that
+    /// began on an earlier line and runs into the line being written (a widget's opening tag
+    /// over several lines): the cut is never inside a tag. Front matter still open holds
+    /// everything.
+    mutating func ready(_ text: String) -> String {
+        if SpokenText.frontMatterOpen(text) { return "" }
+        // A reply that opens with `---` may hold front matter: no shortcuts for it.
+        if text.hasPrefix("---") || scanned.isEmpty || !Self.starts(text, with: scanned) { scanned = "" }
+        let base = text.utf8.index(text.startIndex, offsetBy: scanned.utf8.count)
+        let t = Array(text[base...].unicodeScalars)
+        let scan = SpokenMarkup.scan(t)
+        var end = scan.partial ?? t.count
+        var lineStart = Self.lineStart(t, end)
+        // Tags never overlap: only the last one that begins before the line can run into it.
+        while let tag = Self.lastTag(scan.tags, before: lineStart), tag.upperBound >= lineStart {
+            end = tag.lowerBound
+            lineStart = Self.lineStart(t, end)
+        }
+        // The line's characters, and its tags as character offsets in it.
+        var line: [Character] = []
+        var startOf: [Int: Int] = [:]
+        var at = lineStart
+        for c in String(String.UnicodeScalarView(t[lineStart..<end])) {
+            startOf[at] = line.count
+            line.append(c)
+            at += c.unicodeScalars.count
+        }
+        startOf[at] = line.count
+        var tags: [Int: Int] = [:]
+        var k = Self.firstTag(scan.tags, from: lineStart)
+        while k < scan.tags.count, scan.tags[k].lowerBound < end {
+            if let from = startOf[scan.tags[k].lowerBound], let to = startOf[scan.tags[k].upperBound] { tags[from] = to }
+            k += 1
+        }
+        let before = String(text[..<base])
+        if !text.hasPrefix("---"), scan.stable > 0 {
+            scanned = before + String(String.UnicodeScalarView(t[..<scan.stable]))
+        }
+        return before + String(String.UnicodeScalarView(t[..<lineStart]))
+            + String(line.prefix(VoiceReadQueue.lineCut(line, tags: tags)))
+    }
+
+    // MARK: - Its spoken lines
+
+    /// The spoken lines of `source`, a text whose words can no longer change (`ready`, or
+    /// the finished reply).
+    mutating func spoken(_ source: String) -> Spoken {
+        if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) { self = VoiceReadProgress(scanned: scanned) }
+        var from = source.utf8.index(source.startIndex, offsetBy: linesFrom.utf8.count)
+        // A rule above `linesFrom` was no cut when it was cleaned and never becomes one (what
+        // is above it stays the same): only a `---` after it can be.
+        if source.hasPrefix("---") || source[from...].contains("---") {
+            let split = SpokenText.splitAtRule(source)
+            // After a rule or front matter the head is not the text's start: cleaned whole.
+            if split.rule || split.head != source || source.hasPrefix("---") {
+                self = VoiceReadProgress(scanned: scanned)
+                let lines = SpokenText.plainLines(split.head)
+                return Spoken(lines: Joined(kept: [], new: lines), words: Joined(kept: [], new: Self.words(lines)),
+                              head: split.head, rule: split.rule, rest: split.rest)
+            }
+        }
+        // Clean once more of it: up to the place nothing can change, when the cleaning can be
+        // split there (no fenced block or link open across it).
+        if scanned.utf8.count > linesFrom.utf8.count, Self.starts(source, with: scanned) {
+            let to = source.utf8.index(source.startIndex, offsetBy: scanned.utf8.count)
+            let part = source[from..<to]
+            if Self.splitsCleanly(part) {
+                let more = SpokenText.plainLines(String(part))
+                words += Self.words(more, after: words.last?.end ?? 0)
+                lines += more
+                linesFrom = scanned
+                from = to
+            }
+        }
+        let tail = SpokenText.plainLines(String(source[from...]))
+        return Spoken(lines: Joined(kept: lines, new: tail), words: Joined(kept: words, new: Self.words(tail, after: words.last?.end ?? 0)),
+                      head: source, rule: false, rest: false)
+    }
+
+    private init(scanned: String) { self.scanned = scanned }
+    init() {}
+
+    /// The words of `lines` (runs of letters and digits, lower case), each with the count of
+    /// letters and digits up to its end, counted on from `after`.
+    static func words(_ lines: [String], after start: Int = 0) -> [Word] {
+        var out: [Word] = []
+        var count = start
+        var current = ""
+        func flush() {
+            if !current.isEmpty { out.append(Word(word: current, end: count)) }
+            current = ""
+        }
+        for line in lines {
+            for c in line {
+                if VoiceReadQueue.isWord(c) {
+                    current.append(contentsOf: c.lowercased())
+                    count += 1
+                } else {
+                    flush()
+                }
+            }
+            flush()
+        }
+        return out
+    }
+
+    /// `part` (whole lines) is cleaned the same alone as inside the reply: every fenced block
+    /// it opens closes in it (``` first, then ~~~, as `SpokenText.plainLines` removes them),
+    /// and no link or picture runs out of it.
+    private static func splitsCleanly(_ part: Substring) -> Bool {
+        let s = String(part)
+        guard count(of: "```", in: s) % 2 == 0 else { return false }
+        let fenced = s.contains("```") ? s.replacingOccurrences(of: #"```[\s\S]*?(```|$)"#, with: "\n", options: .regularExpression) : s
+        guard count(of: "~~~", in: fenced) % 2 == 0 else { return false }
+        let open = s.range(of: "[", options: .backwards)
+        let close = s.range(of: "]", options: .backwards)
+        if let open, close.map({ $0.lowerBound < open.lowerBound }) ?? true { return false }
+        if let link = s.range(of: "](", options: .backwards), s.range(of: ")", range: link.upperBound..<s.endIndex) == nil { return false }
+        return true
+    }
+
+    private static func count(of mark: String, in s: String) -> Int {
+        var n = 0
+        var at = s.startIndex
+        while let r = s.range(of: mark, range: at..<s.endIndex) {
+            n += 1
+            at = r.upperBound
+        }
+        return n
+    }
+
+    /// `text` starts with the same bytes as `prefix`.
+    private static func starts(_ text: String, with prefix: String) -> Bool {
+        var text = text
+        var prefix = prefix
+        return text.withUTF8 { a in
+            prefix.withUTF8 { b in
+                b.count == 0 || (a.count >= b.count && memcmp(a.baseAddress!, b.baseAddress!, b.count) == 0)
+            }
+        }
+    }
+
+    private static func lineStart(_ t: [Unicode.Scalar], _ end: Int) -> Int {
+        var k = end
+        while k > 0, t[k - 1] != "\n" { k -= 1 }
+        return k
+    }
+
+    private static func lastTag(_ tags: [Range<Int>], before index: Int) -> Range<Int>? {
+        let k = firstTag(tags, from: index)
+        return k > 0 ? tags[k - 1] : nil
+    }
+
+    /// The first of `tags` (in order) that begins at `index` or after it.
+    private static func firstTag(_ tags: [Range<Int>], from index: Int) -> Int {
+        var low = 0, high = tags.count
+        while low < high {
+            let mid = (low + high) / 2
+            if tags[mid].lowerBound < index { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+}
