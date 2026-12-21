@@ -237,6 +237,12 @@ describe('no test holds wall clock under a fixed number', () => {
     // some other helper's answer, a field of it no span.
     expect(seen('const t0 = Date.now()\nsamples.push(r.tookMs)\nconst w = p(samples).width\nexpect(w).toBeLessThan(10)')).toEqual([])
     expect(seen('const t0 = Date.now()\nsamples.push(r.tookMs)\nconst q = p(samples, 0.9)\nexpect(q).toBeLessThan(10)')).toEqual([4])
+    // Still samples: a field named max, idle or window may be measured; a loop variable named spec
+    // is no settings object; a percent is a quantile; a rounding keeps a sample a sample.
+    expect(seen('lat.push(r.maxMs)\nexpect(p(lat, 0.99)).toBeLessThan(50)')).toEqual([2])
+    expect(seen('for (const spec of report.specs) durs.push(spec.durationMs)\nexpect(Math.max(...durs)).toBeLessThan(500)')).toEqual([2])
+    expect(seen('costs.push(r.tookMs)\nconst q = p(costs, 99)\nexpect(q).toBeLessThan(10)')).toEqual([3])
+    expect(seen('waits.push(Math.round(r.waitedMs))\nexpect(Math.max(...waits)).toBeLessThan(500)')).toEqual([2])
   })
 
   it('reads line by line only a file that has something a span is made of', () => {

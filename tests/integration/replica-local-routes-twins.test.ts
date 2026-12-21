@@ -515,6 +515,14 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
       if (params?.kind === 'notes') asked.push(cmd)
       return request.call(front.link, cmd, params, timeoutMs)
     }
+    // Each build of the tree is one JSON.stringify of `{ tree }` (notes-source.ts tree), and the route
+    // sends that text as it is: the warm reads, with the same manifest hash, build it no more.
+    const stringify = JSON.stringify
+    let treeBuilds = 0
+    JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 1 && 'tree' in value) treeBuilds++
+      return (stringify as (...a: unknown[]) => string)(value, ...rest)
+    }) as typeof JSON.stringify
     const warmFrom = Date.now()
     try {
       for (let i = 0; i < 5; i++) {
@@ -525,12 +533,14 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
       }
     } finally {
       front.link.request = request
+      JSON.stringify = stringify
     }
+    expect(treeBuilds, 'the tree is built once per manifest hash: the warm reads find it built').toBe(0)
     expect(asked.length, asked.join(', ')).toBeGreaterThan(0)
     expect(new Set(asked), asked.join(', ')).toEqual(new Set(['replica.list']))
     expect(asked.length, asked.join(', ')).toBeLessThanOrEqual(1 + Math.floor((Date.now() - warmFrom) / LIST_TTL_MS))
     const bytes = Object.values(NOTES).reduce((n, b) => n + Buffer.byteLength(b), 0)
-    console.log(JSON.stringify({ probe: 'replica notes tree', notes: 3000, bytes, coldMs: Math.round(cold.ms), warmMs: warm.map((m) => Math.round(m)), warmAsked: asked, treeBytes: cold.text.length }))
+    console.log(JSON.stringify({ probe: 'replica notes tree', notes: 3000, bytes, coldMs: Math.round(cold.ms), warmMs: warm.map((m) => Math.round(m)), warmAsked: asked, warmTreeBuilds: treeBuilds, treeBytes: cold.text.length }))
     expect(bytes).toBeGreaterThan(13 * 1000 * 1000)
     // A body, byte for byte, and the v1 shape of the same read.
     const key = 'Area 07/Note 0712.md'

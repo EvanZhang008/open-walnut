@@ -59,7 +59,9 @@ export function settleCall(r: Awaited<ReturnType<ReplicaWrite['submit']>>, statu
   if (r.kind === 'answered') return { answered: true }
   if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
   // A link frame's own `id` addresses the answer; a trigger's id rides as triggerId (offline-host-core.ts).
-  const { appendMs: _ms, appendCpuMs: _cpu, id: _frame, ok: _ok, triggerId, ...rest } = r.reply
+  // What an append cost (appendMs, appendCpuMs, ...) is a test's measurement, never part of an answer.
+  const { id: _frame, ok: _ok, triggerId, ...kept } = r.reply
+  const rest = Object.fromEntries(Object.entries(kept).filter(([k]) => !k.startsWith('append')))
   const body = typeof triggerId === 'string' ? { id: triggerId, ...rest } : rest
   return { answered: false, status, body }
 }

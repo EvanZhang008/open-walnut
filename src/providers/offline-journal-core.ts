@@ -247,7 +247,10 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
         case 'openSync': return (...a: unknown[]) => {
           io.opens++
           const fd = fn(...a)
-          if (typeof fd === 'number' && syncFlags(a[1])) syncFds.add(fd)
+          if (typeof fd !== 'number') return fd
+          // A number closed past this proxy may come back for a file opened without a sync flag.
+          syncFds.delete(fd)
+          if (syncFlags(a[1])) syncFds.add(fd)
           return fd
         }
         case 'closeSync': return (...a: unknown[]) => { syncFds.delete(a[0] as number); return fn(...a) }
@@ -261,12 +264,6 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     },
   })
   /**
-   * How often this thread has blocked in the kernel (its voluntary context switches, Linux
-   * /proc/thread-self/status, about 30 us to read), or null where no such count exists. Read around
-   * an append only when its cost is asked for (offline-host-core.ts appendCost), past the counted fs.
-   * The thread's own count, not the process's: the runtime's other threads block on their own.
-   */
-  /**
    * This thread's time on a CPU so far, in ns (Linux /proc/thread-self/schedstat, about 15 us to
    * read), or null where there is none: the append's own work, without what the runtime's other
    * threads (its JIT compilers, its collector) do meanwhile.
@@ -278,6 +275,12 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     } catch { return null }
   }
 
+  /**
+   * How often this thread has blocked in the kernel (its voluntary context switches, Linux
+   * /proc/thread-self/status, about 30 us to read), or null where no such count exists. Read around
+   * an append only when its cost is asked for (offline-host-core.ts appendCost), past the counted fs.
+   * The thread's own count, not the process's: the runtime's other threads block on their own.
+   */
   function threadBlocks(): number | null {
     try {
       const m = /^voluntary_ctxt_switches:\s*(\d+)$/m.exec(deps.fs.readFileSync('/proc/thread-self/status', 'utf8'))

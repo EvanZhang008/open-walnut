@@ -46,7 +46,7 @@ function run(handler: (req: Request, res: Response, next: () => void) => void, r
   })
 }
 
-function write(opId: string, sent: Sent[], reply: ReplicaWriteResult = { kind: 'applied', reply: { queued: true, offline: true, outcome: 'Saved on this host.', next: 'Nothing else is required.', appendMs: 1, appendCpuMs: 1 } }, raw = ''): ReplicaWrite {
+function write(opId: string, sent: Sent[], reply: ReplicaWriteResult = { kind: 'applied', reply: { queued: true, offline: true, outcome: 'Saved on this host.', next: 'Nothing else is required.', appendMs: 1, appendCpuMs: 1, appendProcessCpuMs: 1, appendIo: { blocks: 2, flushes: 1, sleeps: 0 } } }, raw = ''): ReplicaWrite {
   return {
     opId, away: 'host-write', raw: Buffer.from(raw),
     submit: async (op, args, base, actor) => { sent.push({ op, args, base, actor }); return reply },

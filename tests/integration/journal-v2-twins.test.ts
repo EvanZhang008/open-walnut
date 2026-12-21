@@ -451,8 +451,11 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     //    only, never to all 500 (at load 87 on 48 cores, 23% of the appends and 25% of the bare
     //    passes stayed at the floor of 2, so the lower quartile sat on that edge on both sides and
     //    one pass more or less there would decide it). Not the fewest: a bare pass now and then
-    //    blocks only once (1 or 2 of 500 in three runs at load 53 to 60). Where the thread's count
-    //    cannot be read (macOS), this one comparison is skipped and says so;
+    //    blocks only once (1 or 2 of 500 in three runs at load 53 to 60). Its median is at most one
+    //    more than the bare work's: a wait on half the appends lifts it by one, and a busy disk lifts
+    //    both sides alike (in five runs at load 4 to 117 the two medians were equal: 2 and 2, and 4
+    //    and 4 at load 117). Where the thread's count cannot be read (macOS), these
+    //    comparisons are skipped and say so;
     //  - the appending thread's CPU p99 (its time on a CPU, Linux /proc/thread-self/schedstat) stays
     //    under 2 ms below one runnable process per core. Not the process's CPU: the runtime compiles
     //    hot code on threads of its own, and in four runs the same appends of the 1,000 (626, 736,
@@ -472,7 +475,12 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     const hereCounts = baseBlocks.every((b) => typeof b === 'number')
     expect(daemonCounts, 'the daemon and this test read the same per-thread count, or neither does').toBe(hereCounts)
     if (process.platform === 'linux') expect(hereCounts, '/proc/thread-self/status names voluntary_ctxt_switches on Linux').toBe(true)
-    if (hereCounts) expect(p(blocks as number[], 0.05), `blocked ${hist(blocks.map(String))} against ${hist(baseBlocks.map(String))}`).toBeLessThanOrEqual(p(baseBlocks as number[], 0.05))
+    if (hereCounts) {
+      const blocked = `blocked ${hist(blocks.map(String))} against ${hist(baseBlocks.map(String))}`
+      expect(p(blocks as number[], 0.05), blocked).toBeLessThanOrEqual(p(baseBlocks as number[], 0.05))
+      expect(p(blocks as number[], 0.5), blocked).toBeLessThanOrEqual(p(baseBlocks as number[], 0.5) + 1)
+      console.log(`[journal-v2-twins] blocked p5 ${p(blocks as number[], 0.05)} p50 ${p(blocks as number[], 0.5)} against p5 ${p(baseBlocks as number[], 0.05)} p50 ${p(baseBlocks as number[], 0.5)}`)
+    }
     else console.log(`[journal-v2-twins] blocked-per-append comparison skipped on ${process.platform}: no per-thread count of voluntary context switches here (Linux /proc/thread-self/status); the exact disk work and the CPU bound still hold`)
     const threadCpu = cpus.length === costs.length
     if (process.platform === 'linux') expect(threadCpu, '/proc/thread-self/schedstat gives the thread\'s CPU time on Linux').toBe(true)
