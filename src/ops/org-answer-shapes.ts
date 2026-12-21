@@ -14,6 +14,7 @@ import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import type { ThreadReply } from '../core/org/thread-requests.js'
+import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -207,7 +208,7 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
     ...(m.readAt ? { read: true } : {}),
-    ...(m.replies?.some((r) => r.n) ? { replies: m.replies.map(replyRow) } : {}),
+    ...(m.replies?.some((r) => r.n) ? { replies: m.replies.map((r) => replyRow(r, m)) } : {}),
   }
 }
 
@@ -223,8 +224,15 @@ function itemNo(x: { n?: number; was?: { thread: string; n: number }; replyTo?: 
   }
 }
 
-/** One reply of the node under a message, without its words (the answer or the summary carries them): its number, id, kind and line. */
-const replyRow = (r: ThreadReply): Obj => ({ ...itemNo(r), ...(r.id ? { id: r.id } : {}), kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}) })
+/**
+ * One reply of the node under a message or its first post, without its words (the answer or the
+ * summary carries them): its number, id, kind and line, and its request's number and name as
+ * thread_update `ack_replies` names it ({ req, node?, name }).
+ */
+const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }): Obj => ({
+  ...itemNo(r), ...(r.id ? { id: r.id } : {}), name: r.name, ...(head.req !== undefined ? { req: head.req } : {}), ...(head.reqNode ? { node: head.reqNode } : {}),
+  kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}),
+})
 
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
 /** Thread_get's most: one whole message (his words up to THREAD_MESSAGE_MAX, 8,000) with its whole answer (THREAD_ANSWER_MAX, 16,000). */
@@ -264,7 +272,8 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.known ? { known_through: t.known.through } : {}),
     ...(t.follows ? { follows: t.follows } : {}),
     ...(t.movedFrom ? { moved_from: t.movedFrom.task } : {}),
-    ...(t.opener ? { opener: { from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.replies?.some((r) => r.n) ? { replies: t.opener.replies.map(replyRow) } : {}) } } : {}),
+    // The first post is a message like his (#1, its id); its later replies under it, never its own copy (thread-message-fields.ts isOpenerCopy).
+    ...(t.opener ? { opener: { ...itemNo(t.opener), ...(t.opener.id ? { id: t.opener.id } : {}), from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.replies?.some((r) => r.n && !isOpenerCopy(r)) ? { replies: t.opener.replies.filter((r) => !isOpenerCopy(r)).map((r) => replyRow(r, t.opener!)) } : {}) } } : {}),
     ...(t.artifacts?.length ? { artifacts: t.artifacts } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.createdAt ? { created_at: t.createdAt } : {}),

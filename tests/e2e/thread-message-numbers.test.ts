@@ -4,7 +4,9 @@
  * session writing its reply with the thread's one line (thread_update's PATCH), and the thread read
  * back: his message #1, the reply #2 with its rp- id, its writer and its TL;DR; the fields a door
  * sets by id (POST /api/v1/org/thread-items: a snooze, a reply-to, the artifacts) stored and served;
- * thread_get's shape shows "#1" and "#2"; with the switch off that door writes nothing (409).
+ * thread_get's shape shows "#1" and "#2"; with the switch off that door writes nothing (409); a TL;DR
+ * that is no line is refused (400) and the stored one stays; a thread that moved to another node
+ * answers 409 naming where it went, never 200 for fields not stored (review r1, findings 1 and 2).
  * Only the Claude CLI is absent (no session runs). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -20,6 +22,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadRead } from '../../src/ops/org-answer-shapes.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -103,7 +106,33 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
     expect(read.messages_shown[0]!.n).toBe('#1')
     expect(read.messages_shown[0]!.reply_to).toEqual({ thread: id, id: r.id })
     expect(read.messages_shown[0]!.replies).toEqual([expect.objectContaining({ n: '#2', id: r.id, tldr: 'Tulips: October, three bulbs deep' })])
+    // Each reply row names what thread_update ack_replies takes: its request's number and its name (review r1, finding 9).
+    expect(read.messages_shown[0]!.replies![0]).toMatchObject({ req: t.messages[0]!.req, name: r.name })
+    expect(typeof (read.messages_shown[0]!.replies![0] as { req?: unknown }).req).toBe('number')
     expect(read.artifacts).toHaveLength(1)
+  }, 60_000)
+
+  it('a TL;DR that is no line: 400 naming the cap, the stored one kept; a thread moved to a task below: 409 naming it, nothing stored', async () => {
+    const child = (await addTask({ title: 'Mulch the rose beds', project: 'Garden', parent_task_id: lead })).task.id
+    await updateTaskRaw(child, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+    const posted = await api<{ thread: OrgThread }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Which mulch for the roses?' })
+    expect(posted.status, JSON.stringify(posted.json)).toBe(201)
+    const id = posted.json.thread.id
+    expect((await api('PATCH', `/api/v1/tasks/${lead}/threads/${id}`, { reply: 'Straw, five cm deep.', state: 'answered' }, asLead)).status).toBe(200)
+    const rid = (await getThread(id)).messages[0]!.replies!.find((x) => x.from === 'summary')!.id!
+    expect((await api('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Straw mulch' }] }, asLead)).status).toBe(200)
+    for (const tldr of ['x'.repeat(401), 'Straw\nmulch']) {
+      const bad = await api<{ error?: string; message?: string }>('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr }] }, asLead)
+      expect(bad.status, JSON.stringify(bad.json)).toBe(400)
+      expect(JSON.stringify(bad.json)).toContain('400 characters')
+    }
+    expect((await getThread(id)).messages[0]!.replies!.find((x) => x.id === rid)!.tldr).toBe('Straw mulch')
+
+    const moved = await api('POST', `/api/v1/tasks/${lead}/threads/${id}/move`, { to: child, why: 'The mulching task does this.' }, asLead)
+    expect(moved.status, JSON.stringify(moved.json)).toBe(200)
+    const there = await api<{ error?: string; code?: string; message?: string }>('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Bark mulch' }] }, asLead)
+    expect(there.status, JSON.stringify(there.json)).toBe(409)
+    expect(JSON.stringify(there.json)).toContain(child)
   }, 60_000)
 
   it('with the switch off the door writes nothing (409) and a new message gets no number', async () => {
