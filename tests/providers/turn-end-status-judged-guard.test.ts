@@ -26,9 +26,13 @@
  * - every updateSessionRecordConditionally call in src/: its updates and predicate (a function there,
  *   or one of the same file a name means) change nothing from outside them (a delete, an assignment,
  *   ++ or --, push/add/set/delete/splice and the other changing methods, Object.assign), nor does a
- *   function of the same file they call by name; a section may run again (the session writer's
- *   conflict), so what decides is the write's answer, not a flag a pass set. Kept with its reason:
- *   CHANGES_OUTSIDE; a function passed in as a parameter is its caller's: PASSED_IN.
+ *   function they call that the scan reads through (one of the same file, a method of the same class,
+ *   one imported from src/, to any depth: scanner); a section may run again (the session writer's
+ *   conflict), so what decides is the write's answer, not a flag a pass set. A call the scan cannot
+ *   read through (a callback or option of the caller, a member of `this` past its methods, a package
+ *   or a value) is reported too, unless kept as read-only: READ_ONLY_CALLS. Kept with its reason:
+ *   CHANGES_OUTSIDE; a function passed in as a parameter is its caller's: PASSED_IN; a patch built
+ *   before the call: UNREAD_ARGS.
  * A new status write, an opt-out, a new conditional write or a change of the rule fails it until it
  * is judged or listed with its reason.
  * Not seen:
@@ -42,8 +46,8 @@
  *   acceptance writes running), both driven by stream lines;
  * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
  *   connection's ACP recovery);
- * - for the conditional writes' rule: a change made through a parameter of a called helper, a call
- *   into another module, or an object reached through a value the function computed.
+ * - for the conditional writes' rule: an object reached through a value a call answered (its methods
+ *   are the function's own), a global's function, and a name built at run time.
  * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
  * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that replaces a
  * person's Stop with an error (pinned as it is today, a known debt, in
@@ -179,8 +183,9 @@ function identifiersIn(n: ts.Node): string[] {
 }
 
 /**
- * The function a name means where it is used: a function declared, or a const holding one, in the
- * scopes around `at` (this file only). 'param': a parameter of a function around it (the caller's).
+ * The function a name means where it is used: a function declared (with a body: not an overload's
+ * signature), or a const holding one, in the scopes around `at` (this file only). 'param': a
+ * parameter of a function around it (the caller's).
  */
 function resolveFn(at: ts.Node, name: string): Fn | 'param' | null {
   for (let p: ts.Node | undefined = at.parent; p; p = p.parent) {
@@ -188,7 +193,7 @@ function resolveFn(at: ts.Node, name: string): Fn | 'param' | null {
     const statements = ts.isBlock(p) || ts.isSourceFile(p) || ts.isModuleBlock(p) ? p.statements : null
     if (!statements) continue
     for (const st of statements) {
-      if (ts.isFunctionDeclaration(st) && st.name?.text === name) return st
+      if (ts.isFunctionDeclaration(st) && st.name?.text === name && st.body) return st
       if (ts.isVariableStatement(st)) {
         for (const d of st.declarationList.declarations) {
           if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer && isFn(d.initializer)) return d.initializer
@@ -226,44 +231,277 @@ function declaredIn(fn: Fn): Set<string> {
 /** Methods that change the object they are called on (a list, a set, a map). */
 const CHANGING_METHODS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'add', 'set', 'delete', 'clear'])
 
+/** The name a value's path starts at: an identifier, 'this', or null for a fresh value (a call's answer, a literal). */
 const rootOf = (e: ts.Expression): string | null => {
   let x: ts.Expression = e
-  while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isParenthesizedExpression(x) || ts.isNonNullExpression(x)) x = x.expression
+  while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isParenthesizedExpression(x) || ts.isNonNullExpression(x) || ts.isAsExpression(x)) x = x.expression
   return ts.isIdentifier(x) ? x.text : x.kind === ts.SyntaxKind.ThisKeyword ? 'this' : null
 }
 
+/** A file by its path from the repository root, or undefined when there is none. */
+type Read = (rel: string) => string | undefined
+const readRepo: Read = (rel) => {
+  const at = path.join(repoRoot, rel)
+  return fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : undefined
+}
+
+/** The longest chain of calls the scan reads through; a callee past it is not known, and fails the guard. */
+const MAX_DEPTH = 24
+
+/** One change: its text, and for a change through a parameter of the function that makes it, that parameter's index. */
+interface Change { text: string; param?: number }
+
 /**
- * What `fn` changes that it did not declare (a parameter or a local): a delete, an assignment, ++ or
- * --, a changing method (CHANGING_METHODS) or Object.assign on a name from outside it; and the same in
- * each function of this file it calls by name, read through (`seen` stops a cycle).
+ * What the functions of the files `read` gives change or call that reaches outside them (writesOutside).
+ * A function reached by a call is read through: one of the same file (by name, a hoisted declaration
+ * included), a method of the same class (`this.m()`), and one imported from a file of src/ (a named
+ * import, a namespace's member, a dynamic import's destructured name, a re-export, a const alias), to
+ * any depth up to MAX_DEPTH. A change it makes through one of its parameters is the caller's change of
+ * what it passed there (nothing when the caller passed its own value, or a fresh one).
+ * A call it cannot read through is reported as `call: <callee>`: a parameter of a function around it or
+ * a member of one, a member of `this` past its methods, a name bound to no function the scan can read
+ * (a value from the session port, a package or node built-in import). The guard keeps those that only
+ * read on READ_ONLY_CALLS.
+ * A call chain longer than MAX_DEPTH is `not known`. Calls that loop back are read once each: a cycle
+ * whose functions change nothing is read-only, one that changes anything is `not known`.
+ * `memos`: functions (`file > name`) not read through, whose only changes outside are a memo of what
+ * they answer (MEMO_FUNCTIONS); `memosMet` says which were met.
  */
-function writesOutside(fn: Fn, seen = new Set<Fn>()): string[] {
-  if (seen.has(fn)) return []
-  seen.add(fn)
-  const own = declaredIn(fn)
-  const outside = (e: ts.Expression, allowFresh: boolean): boolean => {
-    const root = rootOf(e)
-    return root === null ? !allowFresh : !own.has(root)
-  }
-  const out: string[] = []
-  walk(fn, (n) => {
-    const target = ts.isDeleteExpression(n) ? n.expression
-      : ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment ? n.left
-      : (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) ? n.operand
-      : null
-    if (target && outside(target, false)) out.push(squash(n))
-    if (!ts.isCallExpression(n)) return
-    const callee = n.expression
-    // A method that changes its object; a fresh value (a call's answer, a literal) is the function's own.
-    if (ts.isPropertyAccessExpression(callee) && CHANGING_METHODS.has(callee.name.text) && outside(callee.expression, true)) out.push(squash(n))
-    if (squash(callee) === 'Object.assign' && n.arguments[0] && outside(n.arguments[0], true)) out.push(squash(n))
-    // A function of this file it calls by name: what that changes outside itself counts here too.
-    if (ts.isIdentifier(callee) && !own.has(callee.text)) {
-      const helper = resolveFn(n, callee.text)
-      if (helper && helper !== 'param') out.push(...writesOutside(helper, seen).map((w) => `${callee.text}: ${w}`))
+function scanner(read: Read, memos: ReadonlyMap<string, string> = new Map()) {
+  const memosMet = new Set<string>()
+  const sources = new Map<string, ts.SourceFile | null>()
+  const parseRel = (rel: string): ts.SourceFile | null => {
+    if (!sources.has(rel)) {
+      const text = read(rel)
+      sources.set(rel, text === undefined ? null : ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true))
     }
-  })
-  return out
+    return sources.get(rel)!
+  }
+  const hasExport = (n: ts.Node): boolean => (ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Export) !== 0
+
+  /** The module and the name a binding of `sf` is imported under (static, or a dynamic import destructured anywhere in it). */
+  function importOf(sf: ts.SourceFile, name: string): { spec: string; exported: string } | null {
+    for (const st of sf.statements) {
+      if (!ts.isImportDeclaration(st) || !st.importClause || !ts.isStringLiteral(st.moduleSpecifier)) continue
+      const spec = st.moduleSpecifier.text
+      const clause = st.importClause
+      if (clause.name?.text === name) return { spec, exported: 'default' }
+      const bound = clause.namedBindings
+      if (bound && ts.isNamespaceImport(bound) && bound.name.text === name) return { spec, exported: '*' }
+      if (bound && ts.isNamedImports(bound)) for (const e of bound.elements) if (e.name.text === name) return { spec, exported: (e.propertyName ?? e.name).text }
+    }
+    let found: { spec: string; exported: string } | null = null
+    walk(sf, (n) => {
+      if (found || !ts.isVariableDeclaration(n) || !n.initializer || !ts.isObjectBindingPattern(n.name)) return
+      const init = ts.isAwaitExpression(n.initializer) ? n.initializer.expression : n.initializer
+      if (!ts.isCallExpression(init) || init.expression.kind !== ts.SyntaxKind.ImportKeyword || !init.arguments[0] || !ts.isStringLiteral(init.arguments[0])) return
+      for (const el of n.name.elements) {
+        if (ts.isIdentifier(el.name) && el.name.text === name) found = { spec: (init.arguments[0] as ts.StringLiteral).text, exported: (el.propertyName ?? el.name).getText() }
+      }
+    })
+    return found
+  }
+
+  /** The file of src/ a relative import of `from` names; null for a package or a node built-in. */
+  function fileOfImport(from: string, spec: string): string | null {
+    if (!spec.startsWith('.')) return null
+    const base = path.posix.join(path.posix.dirname(from), spec).replace(/\.js$/, '')
+    for (const rel of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) if (parseRel(rel)) return rel
+    return null
+  }
+
+  /** The function `rel` exports as `name`: declared, a const holding one or naming one, or re-exported. */
+  function exportedFn(rel: string, name: string, depth = 0): Fn | null {
+    const sf = parseRel(rel)
+    if (!sf || depth > MAX_DEPTH) return null
+    const local = (at: ts.Node, local: string): Fn | null => {
+      const fn = resolveFn(at, local)
+      if (fn && fn !== 'param') return fn
+      const imp = importOf(sf, local)
+      const to = imp && fileOfImport(rel, imp.spec)
+      return to ? exportedFn(to, imp!.exported, depth + 1) : null
+    }
+    for (const st of sf.statements) {
+      if (ts.isFunctionDeclaration(st) && st.name?.text === name && st.body && hasExport(st)) return st
+      if (ts.isVariableStatement(st) && hasExport(st)) {
+        for (const d of st.declarationList.declarations) {
+          if (!ts.isIdentifier(d.name) || d.name.text !== name || !d.initializer) continue
+          if (isFn(d.initializer)) return d.initializer
+          if (ts.isIdentifier(d.initializer)) return local(d.initializer, d.initializer.text)
+        }
+      }
+      if (!ts.isExportDeclaration(st) || !st.exportClause || !ts.isNamedExports(st.exportClause)) {
+        if (ts.isExportDeclaration(st) && !st.exportClause && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
+          const to = fileOfImport(rel, st.moduleSpecifier.text)
+          const fn = to ? exportedFn(to, name, depth + 1) : null
+          if (fn) return fn
+        }
+        continue
+      }
+      for (const e of st.exportClause.elements) {
+        if (e.name.text !== name) continue
+        const inner = (e.propertyName ?? e.name).text
+        if (st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
+          const to = fileOfImport(rel, st.moduleSpecifier.text)
+          return to ? exportedFn(to, inner, depth + 1) : null
+        }
+        return local(st, inner)
+      }
+    }
+    return null
+  }
+
+  /** The method `name` of the class around `at` (or a property of it holding a function). */
+  function classMethod(at: ts.Node, name: string): Fn | null {
+    for (let p: ts.Node | undefined = at.parent; p; p = p.parent) {
+      if (!ts.isClassDeclaration(p) && !ts.isClassExpression(p)) continue
+      for (const m of p.members) {
+        if ((ts.isMethodDeclaration(m) || ts.isGetAccessor(m)) && m.name.getText() === name && m.body) return m
+        if (ts.isPropertyDeclaration(m) && m.name.getText() === name && m.initializer && isFn(m.initializer)) return m.initializer
+      }
+      return null
+    }
+    return null
+  }
+
+  const memo = new Map<Fn, Change[]>()
+  /** The cycle heads met (a function on the stack called again) while one function was read. */
+  let heads = new Set<Fn>()
+
+  function changes(fn: Fn, top: boolean, stack: Fn[]): Change[] {
+    if (!top && memo.has(fn)) return memo.get(fn)!
+    const sf = fn.getSourceFile()
+    const own = declaredIn(fn)
+    // A followed function's parameters hold its caller's values; the conditional write's own are the row's.
+    const params = top ? [] : fn.parameters.map((q) => ts.isIdentifier(q.name) ? q.name.text : '')
+    for (const p of params) own.delete(p)
+    const via = (root: string): number | undefined => { const i = params.indexOf(root); return i >= 0 && root !== '' ? i : undefined }
+    const out: Change[] = []
+    const change = (text: string, root: string | null): void => {
+      if (root === null) { out.push({ text }); return }
+      if (own.has(root)) return
+      const i = via(root)
+      out.push(i === undefined ? { text } : { text, param: i })
+    }
+    const outerHeads = heads
+    heads = new Set()
+    const follow = (callee: string, target: Fn, call: ts.CallExpression): void => {
+      const key = `${target.getSourceFile().fileName} > ${fnName(target) ?? ''}`
+      if (memos.has(key)) { memosMet.add(key); return }
+      if (stack.includes(target) || target === fn) { heads.add(target); return }
+      if (stack.length >= MAX_DEPTH) { out.push({ text: `not known: ${callee} (a chain of calls longer than ${MAX_DEPTH})` }); return }
+      for (const w of changes(target, false, [...stack, fn])) {
+        const text = `${callee}: ${w.text}`
+        if (w.param === undefined) { out.push({ text }); continue }
+        const arg = call.arguments[w.param]
+        if (!arg || isFn(arg)) continue
+        const root = rootOf(arg)
+        if (root === null || (own.has(root) && via(root) === undefined)) continue
+        const i = via(root)
+        out.push(i === undefined ? { text } : { text, param: i })
+      }
+    }
+    walk(fn, (n) => {
+      const target = ts.isDeleteExpression(n) ? n.expression
+        : ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment ? n.left
+        : (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) ? n.operand
+        : null
+      if (target) change(squash(n), rootOf(target))
+      if (!ts.isCallExpression(n)) return
+      const callee = n.expression
+      if (squash(callee) === 'Object.assign' && n.arguments[0]) { const root = rootOf(n.arguments[0]); if (root !== null) change(squash(n), root) }
+      if (ts.isIdentifier(callee)) {
+        const name = callee.text
+        if (own.has(name)) return
+        if (via(name) !== undefined) { out.push({ text: `call: ${name}`, param: via(name) }); return }
+        const helper = resolveFn(n, name)
+        if (helper === 'param') { out.push({ text: `call: ${name}` }); return }
+        if (helper) { follow(name, helper, n); return }
+        const imp = importOf(sf, name)
+        const to = imp && fileOfImport(sf.fileName, imp.spec)
+        const fnThere = to ? exportedFn(to, imp!.exported) : null
+        if (fnThere) follow(name, fnThere, n)
+        else if (imp || !(name in globalThis)) out.push({ text: `call: ${name}` })
+        return
+      }
+      if (!ts.isPropertyAccessExpression(callee)) return
+      const obj = callee.expression
+      // A method that changes its object; a fresh value (a call's answer, a literal) is the function's own.
+      if (CHANGING_METHODS.has(callee.name.text)) { const root = rootOf(obj); if (root !== null) change(squash(n), root); return }
+      if (obj.kind === ts.SyntaxKind.ThisKeyword) {
+        const m = classMethod(n, callee.name.text)
+        if (m) follow(`this.${callee.name.text}`, m, n)
+        else out.push({ text: `call: ${squash(callee)}` })
+        return
+      }
+      const root = rootOf(obj)
+      if (root === null) return
+      if (root === 'this') { out.push({ text: `call: ${squash(callee)}` }); return }
+      if (own.has(root)) return
+      if (via(root) !== undefined) { out.push({ text: `call: ${squash(callee)}`, param: via(root) }); return }
+      if (resolveFn(n, root) === 'param') { out.push({ text: `call: ${squash(callee)}` }); return }
+      const imp = importOf(sf, root)
+      if (!imp) return
+      const to = imp.exported === '*' && ts.isIdentifier(obj) ? fileOfImport(sf.fileName, imp.spec) : null
+      const fnThere = to ? exportedFn(to, callee.name.text) : null
+      if (fnThere) follow(squash(callee), fnThere, n)
+      else out.push({ text: `call: ${squash(callee)}` })
+    })
+    // A cycle: each of its functions is read once, where it is first reached. One that changes anything
+    // is not known (a call that loops back may pass other values); its head says so.
+    if (heads.has(fn)) {
+      heads.delete(fn)
+      if (out.length > 0) out.push({ text: `not known: ${fnName(fn) ?? '(a function)'} (calls that loop back to it, and change something)` })
+    }
+    const open = heads.size > 0
+    for (const h of heads) outerHeads.add(h)
+    heads = outerHeads
+    // Read inside a cycle not yet closed: its changes are partial, so it is read again where it is met next.
+    if (!top && !open) memo.set(fn, out)
+    return out
+  }
+
+  return {
+    parse: parseRel,
+    memosMet,
+    /** What `fn` (a conditional write's updates or predicate) changes or calls outside itself (see scanner). */
+    writesOutside: (fn: Fn): string[] => changes(fn, true, []).map((c) => c.text),
+  }
+}
+
+/**
+ * Functions the scan does not read through: their only changes outside them are a memo of what they
+ * answer, which gives the same answer on every pass and decides nothing. Keyed `file > name`.
+ */
+const MEMO_FUNCTIONS = new Map<string, string>([
+  ['src/core/sessions/instruction-text-cache.ts > hashOf', 'a long text\'s hash, remembered in a budgeted cache with its counters (instruction-diff.ts hash): the same text answers the same hash on every pass'],
+])
+
+const repoScan = scanner(readRepo, MEMO_FUNCTIONS)
+const writesOutside = (fn: Fn): string[] => repoScan.writesOutside(fn)
+
+/**
+ * Calls a conditional write's functions make that the scan cannot read through, kept with why each
+ * changes nothing outside them. Keyed by the callee as written.
+ */
+const READ_ONLY_CALLS = new Map<string, string>([
+  ['canRecoverConnection', 'applySnapshot\'s parameter, passed by the health monitor and the daemon link: it reads the row and the host link\'s state'],
+  ['createHash', 'node:crypto: a new hash object, fed the prompt text and read at once (place-notice heldPlace)'],
+  ['epoch.indexOf', 'a method of a string (stream-epoch-core.ts streamEpochIdentity takes the epoch as a string)'],
+  ['epoch.slice', 'a method of a string (stream-epoch-core.ts streamEpochIdentity)'],
+  ['isNoOpUpdate', 'session-tracker.ts isNoOpUpdate, loaded through the session port: compares a patch with the row it is given'],
+  ['log.session.info', 'a log line'],
+  ['opts.nobodyHolds', 'writeTurnEnd\'s option: the runner\'s nobodyHolds, which reads its maps of live sessions'],
+  ['reason.slice', 'a method of a string (failSession\'s reason)'],
+  ['sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
+  ['this._pendingPermissionRequests.has', 'a lookup in the session\'s map of open permission requests'],
+])
+
+/** A change or call the guard reports: anything but a call kept on READ_ONLY_CALLS. */
+const reported = (w: string): boolean => {
+  if (w.includes('not known: ')) return true
+  const at = w.lastIndexOf('call: ')
+  return at < 0 || !READ_ONLY_CALLS.has(w.slice(at + 'call: '.length))
 }
 
 const mentions = (n: ts.Node, names: string[]): boolean => identifiersIn(n).some((id) => names.includes(id))
@@ -321,7 +559,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
       // A section may run again (the session writer's conflict): its updates and predicate change
       // nothing but what they declare, so a second pass judges the whole patch on the row it finds.
       for (const fn of [updates, predicate]) {
-        if (fn) expect(writesOutside(fn), `line ${line(call)}: a conditional write's function changes what it did not declare`).toEqual([])
+        if (fn) expect(writesOutside(fn).filter(reported), `line ${line(call)}: a conditional write's function changes what it did not declare`).toEqual([])
       }
     }
   })
@@ -450,6 +688,32 @@ const CHANGES_OUTSIDE = new Map<string, { writes: string[]; reason: string }>([
  */
 const PASSED_IN = new Map<string, { count: number; reason: string }>([])
 
+/**
+ * Updates arguments that are neither a function the scan reads nor an object literal: a patch built
+ * before the call, kept with its reason (how many at the site).
+ */
+const UNREAD_ARGS = new Map<string, { count: number; reason: string }>([
+  ['src/core/hints/hint-send.ts > writeHintState', { count: 1, reason: 'a patch the caller\'s change function built before the write: a value, run by nothing' }],
+  ['src/core/session-snapshot-apply.ts > applySnapshot', { count: 1, reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
+  ['src/core/sessions/instruction-notice.ts > recordTold', { count: 1, reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+  ['src/core/sessions/place-notice.ts > recordTold', { count: 1, reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+])
+
+/** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
+const CHECKED = 81
+
+/** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
+const unwrap = (e: ts.Expression): ts.Expression => {
+  let x = e
+  while (ts.isAsExpression(x) || ts.isSatisfiesExpression(x) || ts.isParenthesizedExpression(x)) x = x.expression
+  return x
+}
+/** A patch written out: an object literal, or a choice between two. */
+const literalPatch = (e: ts.Expression): boolean => {
+  const x = unwrap(e)
+  return ts.isObjectLiteralExpression(x) || (ts.isConditionalExpression(x) && literalPatch(x.whenTrue) && literalPatch(x.whenFalse))
+}
+
 describe('every conditional write in src/ changes only what its functions declare', () => {
   const files: string[] = []
   const walkDir = (dir: string): void => {
@@ -464,55 +728,126 @@ describe('every conditional write in src/ changes only what its functions declar
   it('each call\'s updates and predicate change nothing from outside them, or are kept with their reason', () => {
     const found = new Map<string, string[]>()
     const passedIn = new Map<string, number>()
+    const unread = new Map<string, number>()
+    const readOnlySeen = new Set<string>()
     let checked = 0
     const check = (site: string, fn: Fn): void => {
       checked++
-      const writes = writesOutside(fn)
+      const all = writesOutside(fn)
+      for (const w of all) if (!reported(w)) readOnlySeen.add(w.slice(w.lastIndexOf('call: ') + 'call: '.length))
+      const writes = all.filter(reported)
       if (writes.length > 0) found.set(site, [...(found.get(site) ?? []), ...writes])
     }
+    const count = (map: Map<string, number>, site: string): void => { map.set(site, (map.get(site) ?? 0) + 1) }
     for (const file of files) {
-      const source = parse(file)
+      const source = repoScan.parse(file)!
       for (const call of calls(source, 'updateSessionRecordConditionally')) {
         const site = `${file} > ${siteOf(call).site}`
-        for (const arg of [call.arguments[1], call.arguments[2]]) {
-          if (!arg) continue
+        for (const raw of [call.arguments[1], call.arguments[2]]) {
+          if (!raw || literalPatch(raw)) continue
+          const arg = unwrap(raw)
           const fn = isFn(arg) ? arg : ts.isIdentifier(arg) ? resolveFn(arg, arg.text) : null
-          if (fn !== 'param') { if (fn) check(site, fn); continue }
+          if (fn && fn !== 'param') { check(site, fn); continue }
+          if (!fn || !ts.isIdentifier(arg)) { count(unread, site); continue }
           // A parameter: read what the same file's calls of that function pass in its place.
           let owner: ts.Node | undefined = arg.parent
-          while (owner && !(isFn(owner) && owner.parameters.some((q) => ts.isIdentifier(q.name) && q.name.text === (arg as ts.Identifier).text))) owner = owner.parent
+          while (owner && !(isFn(owner) && owner.parameters.some((q) => ts.isIdentifier(q.name) && q.name.text === arg.text))) owner = owner.parent
           const ownerFn = owner as Fn
-          const at = ownerFn.parameters.findIndex((q) => ts.isIdentifier(q.name) && q.name.text === (arg as ts.Identifier).text)
+          const at = ownerFn.parameters.findIndex((q) => ts.isIdentifier(q.name) && q.name.text === arg.text)
           const name = fnName(ownerFn)
           const callers = name ? calls(source, name).filter((c) => !isFn(c.parent) || c.parent !== ownerFn) : []
-          if (callers.length === 0) { passedIn.set(site, (passedIn.get(site) ?? 0) + 1); continue }
+          if (callers.length === 0) { count(passedIn, site); continue }
           for (const c of callers) {
             const given = c.arguments[at]
-            const givenFn = given && (isFn(given) ? given : ts.isIdentifier(given) ? resolveFn(given, given.text) : null)
+            if (!given || literalPatch(given)) continue
+            const plain = unwrap(given)
+            const givenFn = isFn(plain) ? plain : ts.isIdentifier(plain) ? resolveFn(plain, plain.text) : null
             if (givenFn && givenFn !== 'param') check(`${file} > ${siteOf(c).site}`, givenFn)
+            else count(unread, `${file} > ${siteOf(c).site}`)
           }
         }
       }
     }
-    expect(checked).toBeGreaterThan(40)
+    expect(checked).toBe(CHECKED)
     expect(Object.fromEntries(found)).toEqual(Object.fromEntries([...CHANGES_OUTSIDE].map(([site, { writes }]) => [site, writes])))
-    expect(Object.fromEntries(passedIn)).toEqual(Object.fromEntries([...PASSED_IN].map(([site, { count }]) => [site, count])))
+    expect(Object.fromEntries(passedIn)).toEqual(Object.fromEntries([...PASSED_IN].map(([site, { count: n }]) => [site, n])))
+    expect(Object.fromEntries(unread)).toEqual(Object.fromEntries([...UNREAD_ARGS].map(([site, { count: n }]) => [site, n])))
+    // Each kept read-only call is still made (one no longer made comes off the list); one more changes this number.
+    expect([...readOnlySeen].sort()).toEqual([...READ_ONLY_CALLS.keys()].sort())
+    expect(READ_ONLY_CALLS.size).toBe(10)
+    expect([...repoScan.memosMet].sort()).toEqual([...MEMO_FUNCTIONS.keys()].sort())
   })
+
+  /** A scanner over files given as text, and the function passed third to the first `update(...)` call of `file`. */
+  const fixture = (files: Record<string, string>) => {
+    const s = scanner((rel) => files[rel])
+    return (file = 'src/x.ts'): string[] => {
+      let target: Fn | null = null
+      walk(s.parse(file)!, (n) => {
+        if (!target && ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'update' && n.arguments[2] && isFn(n.arguments[2])) target = n.arguments[2] as Fn
+      })
+      return s.writesOutside(target!)
+    }
+  }
+  const one = (text: string): string[] => fixture({ 'src/x.ts': text })()
 
   it('the scan sees a change through a list, a set, a map, Object.assign and a local helper', () => {
-    const fnIn = (text: string): Fn => {
-      const f = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)
-      let target: Fn | null = null
-      walk(f, (n) => { if (ts.isArrowFunction(n) && ts.isCallExpression(n.parent) && n.parent.arguments[2] === n) target = n })
-      return target!
-    }
-    expect(writesOutside(fnIn('const seen = []; update(id, {}, (row) => { seen.push(row.id); return true })'))).toEqual(['seen.push(row.id)'])
-    expect(writesOutside(fnIn('const ids = new Set(); update(id, {}, (row) => { ids.add(row.id); return true })'))).toEqual(['ids.add(row.id)'])
-    expect(writesOutside(fnIn('const m = new Map(); update(id, {}, (row) => { m.set(row.id, 1); return true })'))).toEqual(['m.set(row.id,1)'])
-    expect(writesOutside(fnIn('const patch = {}; update(id, {}, (row) => { Object.assign(patch, row); return true })'))).toEqual(['Object.assign(patch,row)'])
-    expect(writesOutside(fnIn('const patch = {}; const drop = (k) => { delete patch[k] }; update(id, {}, (row) => { drop(row.k); return true })'))).toEqual(['drop: deletepatch[k]'])
+    expect(one('const seen = []; update(id, {}, (row) => { seen.push(row.id); return true })')).toEqual(['seen.push(row.id)'])
+    expect(one('const ids = new Set(); update(id, {}, (row) => { ids.add(row.id); return true })')).toEqual(['ids.add(row.id)'])
+    expect(one('const m = new Map(); update(id, {}, (row) => { m.set(row.id, 1); return true })')).toEqual(['m.set(row.id,1)'])
+    expect(one('const patch = {}; update(id, {}, (row) => { Object.assign(patch, row); return true })')).toEqual(['Object.assign(patch,row)'])
+    expect(one('const patch = {}; const drop = (k) => { delete patch[k] }; update(id, {}, (row) => { drop(row.k); return true })')).toEqual(['drop: deletepatch[k]'])
+    // A predicate written as a function expression is read as an arrow is.
+    expect(one('const seen = []; update(id, {}, function (row) { seen.push(row.id); return true })')).toEqual(['seen.push(row.id)'])
     // What the function declares itself, and a fresh value, are its own.
-    expect(writesOutside(fnIn('update(id, {}, (row) => { const left = { ...row }; delete left.k; [...row.ids].sort(); return true })'))).toEqual([])
+    expect(one('update(id, {}, (row) => { const left = { ...row }; delete left.k; [...row.ids].sort(); return true })')).toEqual([])
+  })
+
+  it('the scan sees a callback, an option, a method of this and a call it cannot read', () => {
+    // Round 1's N1b shape: the caller's callback, called from inside the predicate.
+    expect(one('function write(opts) { return update(id, {}, (row) => { if (row.taken) opts.gaveWay?.(); return true }) }')).toEqual(['call: opts.gaveWay'])
+    expect(one('function write(cb) { return update(id, {}, (row) => { cb(); return true }) }')).toEqual(['call: cb'])
+    // A method of the same class is read through; a member of this that is no method is a call it cannot read.
+    expect(one('class S { gaveWay = false; noteGaveWay() { this.gaveWay = true } write() { return update(id, {}, (row) => { this.noteGaveWay(); return true }) } }')).toEqual(['this.noteGaveWay: this.gaveWay=true'])
+    expect(one('class S { write() { return update(id, {}, (row) => { this.hooks.onTaken(); return true }) } }')).toEqual(['call: this.hooks.onTaken'])
+    // A package's function, and a value from elsewhere, are not read: reported.
+    expect(one('import { mark } from \'some-package\'\nupdate(id, {}, (row) => { mark(row); return true })')).toEqual(['call: mark'])
+    expect(one('const { mark } = port()\nupdate(id, {}, (row) => { mark(row); return true })')).toEqual(['call: mark'])
+    // A global's function is no call it reports.
+    expect(one('update(id, {}, (row) => String(row.id) !== \'\' && Number.isFinite(row.n))')).toEqual([])
+  })
+
+  it('the scan reads an imported function through, to any depth: a mutator is red, a pure helper green', () => {
+    const tree = {
+      'src/x.ts': 'import { dropKept, isEnded, judge } from \'./helpers.js\'\nconst patch = {}\nupdate(id, {}, (row) => { dropKept(patch, row); return isEnded(row) })',
+      'src/pure.ts': 'import { isEnded } from \'./helpers.js\'\nupdate(id, {}, (row) => isEnded(row))',
+      'src/deep.ts': 'import { judge } from \'./helpers.js\'\nconst patch = {}\nupdate(id, {}, (row) => judge(patch, row))',
+      'src/own.ts': 'import { dropKept } from \'./helpers.js\'\nupdate(id, {}, (row) => { const left = { ...row }; dropKept(left, row); return true })',
+      'src/helpers.ts': [
+        'export function dropKept(patch, row) { for (const k of row.keep) delete patch[k] }',
+        'export const isEnded = (row) => row.status === \'stopped\' && endedBy(row)',
+        'function endedBy(row) { return row.by === \'user\' }',
+        'export { sift as judge } from \'./sift.js\'',
+      ].join('\n'),
+      'src/sift.ts': 'import { trim } from \'./trim.js\'\nexport function sift(p, r) { return trim(p, r.k) }',
+      'src/trim.ts': 'export function trim(p, k) { delete p[k]; return true }',
+    }
+    const scan = fixture(tree)
+    expect(scan('src/x.ts')).toEqual(['dropKept: deletepatch[k]'])
+    expect(scan('src/pure.ts')).toEqual([])
+    // Pure itself, it hands its argument two calls down to one that changes it.
+    expect(scan('src/deep.ts')).toEqual(['judge: trim: deletep[k]'])
+    // Handed a value the predicate made itself: its own.
+    expect(scan('src/own.ts')).toEqual([])
+  })
+
+  it('calls that loop back are read once each; a chain past the depth limit is not known', () => {
+    expect(one('function even(n) { return n === 0 || odd(n - 1) }\nfunction odd(n) { return n !== 0 && even(n - 1) }\nupdate(id, {}, (row) => even(row.n))')).toEqual([])
+    const looped = one('const patch = {}\nfunction a(p, q) { delete p.k; b(q, p) }\nfunction b(p, q) { a(p, q) }\nupdate(id, {}, (row) => { a({}, patch); return true })')
+    expect(looped.some((w) => w.startsWith('not known: ') || w.includes(': not known: '))).toBe(true)
+    const chain = Array.from({ length: MAX_DEPTH + 2 }, (_, i) => `function f${i}(n) { return f${i + 1}(n) }`).join('\n')
+    const deep = one(`${chain}\nfunction f${MAX_DEPTH + 2}(n) { return n }\nupdate(id, {}, (row) => f0(row.n) > 0)`)
+    expect(deep).toHaveLength(1)
+    expect(deep[0]).toMatch(/not known: f\d+ \(a chain of calls longer than \d+\)$/)
   })
 })
-
