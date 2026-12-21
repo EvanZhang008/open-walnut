@@ -1,7 +1,8 @@
 /**
  * What a guard reads when one family class holds a look (a dialog's title, the name of a view in
- * its bar): the class words of a tag, the classes written beside the family class, and the
- * element a style rule styles. Used by dialog-title-guard.test.ts and split-bar-guard.test.ts.
+ * its bar): the class words of a tag, the classes written beside the family class, where an
+ * element ends, the element a style rule styles and the parts of a value. Used by
+ * dialog-title-guard.test.ts, dialog-head-guard.test.ts and split-bar-guard.test.ts.
  */
 import { stripComments } from './source-text-scan';
 
@@ -41,3 +42,36 @@ export const classesOf = (s: string): string[] => [...s.matchAll(/\.([A-Za-z][\w
 
 /** The properties that make a text's type. */
 export const TYPE_PROPS: ReadonlySet<string> = new Set(['font-size', 'font-weight', 'line-height', 'font']);
+
+/**
+ * Where the element that opens at `open` ends, by counting the tags of its name (an arrow's `=>`
+ * in an attribute is not a tag's end); -1 when its own tag cannot be read that way.
+ */
+export function elementEnd(code: string, open: number): number {
+  const name = /^<([a-z][\w]*)/.exec(code.slice(open, open + 60))?.[1];
+  if (!name) return -1;
+  const tag = new RegExp(`<${name}\\b(?:=>|[^<>])*?(/?)>|</${name}>`, 'g');
+  tag.lastIndex = open;
+  let depth = 0;
+  for (let m = tag.exec(code); m; m = tag.exec(code)) {
+    if (depth === 0 && m.index !== open) return -1;
+    if (m[0].startsWith('</')) depth--;
+    else if (m[1] !== '/') depth++;
+    if (depth === 0) return m.index + m[0].length;
+  }
+  return -1;
+}
+
+/** Split a value on its top-level spaces (not the ones inside `calc( )` or `var( )`). */
+export function valueParts(value: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const c of value.trim()) {
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    if (/\s/.test(c) && depth === 0) { if (cur) out.push(cur); cur = ''; } else cur += c;
+  }
+  if (cur) out.push(cur);
+  return out;
+}

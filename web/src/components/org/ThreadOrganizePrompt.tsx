@@ -105,7 +105,7 @@ export function ThreadOrganizePrompt({ action, onClose }: { action: OrganizeActi
       <div ref={setPanel} className="app-modal wn-dialog org-organize-prompt" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} data-testid="thread-organize-prompt" data-action={action.id} data-editing={editing ? 'true' : undefined} onMouseDown={stop}>
         {/* The header rule (HeaderFit.tsx): its one control is the fixed close key, so the attributes
             alone. The name tells one action's prompt from another's, so it wraps and is never cut. */}
-        <div className="wn-dialog-head" data-fit-header="">
+        <div className="wn-dialog-head" data-fit-header="" data-fit-top="">
           <div className="app-modal-title wn-title" data-fit-title="" data-testid="thread-organize-prompt-name">{action.name}</div>
           <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" data-testid="thread-organize-prompt-close" onClick={onClose}>{ICON_CLOSE}</button>
         </div>

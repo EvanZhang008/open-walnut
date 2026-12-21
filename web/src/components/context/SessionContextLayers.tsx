@@ -276,7 +276,7 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
       <div className="app-modal am-modal am-split scl-modal wn-dialog" role="dialog" aria-modal="true" aria-label={LABEL} tabIndex={-1}
         data-testid="session-context-layers" onMouseDown={(e) => e.stopPropagation()}
         ref={setDialogNode}>
-        <div className="am-head wn-dialog-head" data-fit-header="">
+        <div className="am-head wn-dialog-head" data-fit-header="" data-fit-top="">
           <div className="am-head-text">
             <div className="app-modal-title" data-fit-title="">What it reads</div>
             <div className="am-sub scl-task" data-testid="scl-task" title={data?.taskTitle}>{data ? data.taskTitle ?? 'A session with no task' : '\u00a0'}</div>

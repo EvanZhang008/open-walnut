@@ -150,7 +150,7 @@ function DirectorMemoryPanel({ task, onClose, opener }: { task: Task; onClose: (
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={keepKeysInside}>
       <div className="app-modal am-modal am-split wn-dialog" role="dialog" aria-modal="true" aria-label={`Memory: ${name}`}
         data-testid="agent-memory-panel" data-director="true" tabIndex={-1} ref={setPanel} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
+        <div className="am-head wn-dialog-head" data-fit-header="" data-fit-top="" data-testid="am-head">
           <div className="am-head-text">
             <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
             <div className="am-sub">{name} · Director</div>
@@ -290,7 +290,7 @@ function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Whose panel it is stays in the pinned head: a long list scrolls the rest away. */}
-        <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
+        <div className="am-head wn-dialog-head" data-fit-header="" data-fit-top="" data-testid="am-head">
           <div className="am-head-text">
             <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
             <div className="am-sub">{name}</div>

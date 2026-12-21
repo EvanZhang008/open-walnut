@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { openKebabGroup } from './kebab-group-helpers';
 import { taskRowFromSearch } from './home-search-open';
+import { expectDialogTitleType } from './dialog-title';
 
 test.setTimeout(180_000);
 test('session budget keeps dirty edits, conflicts, pauses and recovery honest', async ({ page }, testInfo) => {
@@ -76,6 +77,8 @@ test('session budget keeps dirty edits, conflicts, pauses and recovery honest', 
   await views.getByRole('button', { name: 'Usage & Budget', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Usage & Budget' });
   await expect(dialog).toBeVisible(); await expect(dialog.locator('.session-usage-total strong')).toHaveText('$5.99');
+  // Its head has the session's name under the title: the close key stays level with the title.
+  await expectDialogTitleType(dialog.locator('.session-usage-heading .app-modal-title'), 'Usage & Budget');
   await expect(dialog.getByText('Checked after each response and every 2 s, subagents included.', { exact: false })).toBeVisible();
   await expect(dialog.getByText('Remaining: $4.01')).toBeVisible();
   const input = dialog.getByRole('textbox', { name: 'Budget for this session (USD)' });

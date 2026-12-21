@@ -34,6 +34,7 @@ import { openKebabGroup } from './kebab-group-helpers'
 import { removeTask, send, startSession } from './lead-threads-helpers'
 import { pinPageFlags } from './page-flags'
 import { PHONE, findSmallTargets } from './phone-helpers'
+import { expectDialogTitleType } from './dialog-title'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -209,6 +210,8 @@ test.describe('desktop', () => {
     await menu.getByTestId('session-kebab-context-layers').click()
     const dialog = page.getByTestId('session-context-layers')
     await expect(dialog.getByTestId('scl-start')).toBeVisible({ timeout: 20_000 })
+    // Its head has the task's name under the title: the close key stays level with the title.
+    await expectDialogTitleType(dialog.locator('.am-head .app-modal-title'), 'What it reads')
     await expect.poll(() => focusIn(page, 'session-context-layers')).toBe(true)
     const start = dialog.getByTestId('scl-start')
     // The pinned subtitle names the session's task.
@@ -340,6 +343,7 @@ test.describe('desktop', () => {
     await row.click()
     const dlg = page.getByTestId('agent-memory-panel')
     await expect(dlg).toHaveAttribute('data-director', 'true')
+    await expectDialogTitleType(dlg.locator('.am-head .app-modal-title'), 'a Director\'s Memory & instructions')
     const words = dlg.getByTestId('am-own-memory-text')
     await expect(words).toContainText(MEMORY)
     // No ORG rules editor inside it (its own menu row has them), and no footer: its X closes it.

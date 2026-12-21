@@ -6,6 +6,12 @@
  * words wears `app-modal-title` (web/src/styles/globals.css) now;
  * tests/web/dialog-title-guard.test.ts keeps a dialog from setting a type of its own. This
  * measures the title a spec has open.
+ *
+ * 2026-12-21, measured on sixteen heads: where the title had a line of words under it the close
+ * key stood 10 px below the title's line (centred against both lines), and in three heads it stood
+ * 2 and 8 px nearer the dialog's edge than the title. So the head a title stands in is measured
+ * too: the key level with the title's first line, and as far from the dialog's right edge as the
+ * head's first part is from its left (tests/web/dialog-head-guard.test.ts keeps the style sheets).
  */
 import { expect, type Locator } from '@playwright/test'
 
@@ -17,4 +23,48 @@ export async function expectDialogTitleType(title: Locator, what: string): Promi
     return { size: s.fontSize, weight: s.fontWeight, line: Math.round(parseFloat(s.lineHeight) * 10) / 10 }
   })
   expect(type, `${what}: a dialog's title is 15 px, weight 600, on a line of 21`).toEqual({ size: '15px', weight: '600', line: 21 })
+  const head = title.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " wn-dialog-head ")][1]')
+  if (await head.count()) await expectDialogHeadLine(head, what)
+}
+
+/**
+ * `head` is a dialog's head (`wn-dialog-head`). With a title and a close key in it: the key's
+ * centre is on the title's first line, and the key ends as far from the dialog's right edge as
+ * the head's first part (its first words or its first picture) starts from the dialog's left.
+ * The dialog's edges are its own, inside its border and any scrollbar it draws.
+ */
+export async function expectDialogHeadLine(head: Locator, what: string): Promise<void> {
+  const at = await head.evaluate((el) => {
+    const r = (n: number) => Math.round(n * 10) / 10
+    const shown = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 }
+    const close = el.querySelector('.wn-dialog-close')
+    const title = el.querySelector('.app-modal-title, [data-fit-title]')
+    if (!close || !title || !shown(close)) return null
+    // The first box of the first words under `root`, or of the first picture before them.
+    const firstPart = (root: Element, pictures: boolean): DOMRect | undefined => {
+      const walker = document.createTreeWalker(root, pictures ? NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT : NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.nodeType === Node.ELEMENT_NODE) {
+          if (/^(?:svg|img|canvas|input)$/i.test((n as Element).tagName) && shown(n as Element)) return (n as Element).getBoundingClientRect()
+          continue
+        }
+        if (!(n.textContent ?? '').trim()) continue
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        const box = [...range.getClientRects()].find((x) => x.width > 0 && x.height > 0)
+        if (box) return box
+      }
+      return undefined
+    }
+    const line = firstPart(title, false)
+    const first = firstPart(el, true)
+    if (!line || !first) return null
+    const dialog = el.closest('.wn-dialog') ?? el
+    const left = dialog.getBoundingClientRect().left + dialog.clientLeft
+    const key = close.getBoundingClientRect()
+    return { titleLine: r(line.top + line.height / 2), keyLine: r(key.top + key.height / 2), left: r(first.left - left), right: r(left + dialog.clientWidth - key.right) }
+  })
+  if (!at) return
+  expect(Math.abs(at.titleLine - at.keyLine), `${what}: the close key (centre ${at.keyLine}) is level with the title's first line (centre ${at.titleLine})`).toBeLessThanOrEqual(1)
+  expect(Math.abs(at.left - at.right), `${what}: the close key ends ${at.right} px from the dialog's right edge, the head's first part starts ${at.left} px from its left`).toBeLessThanOrEqual(0.5)
 }

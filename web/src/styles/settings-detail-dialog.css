@@ -21,7 +21,7 @@
 .settings-detail-dialog-head {
   flex: none;
   gap: 12px;
-  padding: 12px 12px 12px 20px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -70,4 +70,7 @@ html body .settings-detail-dialog[data-sheet='true'] {
 
 .settings-detail-dialog[data-sheet='true'] .settings-detail-dialog-body {
   padding: 16px;
+}
+.settings-detail-dialog[data-sheet='true'] .settings-detail-dialog-head {
+  padding: 12px 16px;
 }

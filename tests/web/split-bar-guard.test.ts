@@ -29,7 +29,7 @@ import path from 'node:path';
 import { scanCss, walk, type Decl } from './css-scan';
 import { WEB_SRC } from './ui-standard-scan';
 import { stripComments } from './source-text-scan';
-import { besideIn, classWords, classesOf, subjectOf, TYPE_PROPS } from './class-words-scan';
+import { besideIn, classWords, classesOf, elementEnd, subjectOf, TYPE_PROPS, valueParts } from './class-words-scan';
 
 const TITLE_CLASS = 'split-bar-title';
 const HEIGHT_TOKEN = 'var(--split-bar-h)';
@@ -50,23 +50,9 @@ function barsIn(decls: readonly Decl[]): string[][] {
   return [...seen.values()];
 }
 
-/** Split a value on its top-level spaces (not the ones inside `calc( )` or `var( )`). */
-function parts(value: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const c of value.trim()) {
-    if (c === '(') depth++;
-    else if (c === ')') depth--;
-    if (/\s/.test(c) && depth === 0) { if (cur) out.push(cur); cur = ''; } else cur += c;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-
 /** The block-start and block-end values a padding declaration sets, or none for the inline ones. */
 function blockPads(prop: string, value: string): string[] {
-  const v = parts(value.replace(/\s*!important\s*$/, ''));
+  const v = valueParts(value.replace(/\s*!important\s*$/, ''));
   if (prop === 'padding') return v.length <= 2 ? [v[0]!] : [v[0]!, v[2]!];
   if (prop === 'padding-block') return v;
   if (prop === 'padding-top' || prop === 'padding-bottom' || prop === 'padding-block-start' || prop === 'padding-block-end') return v;
@@ -107,25 +93,6 @@ const TALLER_ON_PURPOSE: Record<string, string> = {
 };
 
 interface BarEl { file: string; line: number; bar: string; namesView: boolean }
-
-/**
- * Where the element that opens at `open` ends, by counting the tags of its name (an arrow's `=>`
- * in an attribute is not a tag's end); -1 when its own tag cannot be read that way.
- */
-function elementEnd(code: string, open: number): number {
-  const name = /^<([a-z][\w]*)/.exec(code.slice(open, open + 60))?.[1];
-  if (!name) return -1;
-  const tag = new RegExp(`<${name}\\b(?:=>|[^<>])*?(/?)>|</${name}>`, 'g');
-  tag.lastIndex = open;
-  let depth = 0;
-  for (let m = tag.exec(code); m; m = tag.exec(code)) {
-    if (depth === 0 && m.index !== open) return -1;
-    if (m[0].startsWith('</')) depth--;
-    else if (m[1] !== '/') depth++;
-    if (depth === 0) return m.index + m[0].length;
-  }
-  return -1;
-}
 
 /**
  * Every element of one file that wears a split bar's classes, and whether it holds the title

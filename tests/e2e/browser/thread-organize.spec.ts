@@ -68,6 +68,7 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { expectDialogHeadLine } from './dialog-title'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -938,6 +939,18 @@ test('the prompt: view, edit, save, reset, a refusal in words, and a draft that 
   const dialog = await open()
   // The action's name, the prompt in force, whose it is, and what the server never lets it do.
   await expect(dialog.getByTestId('thread-organize-prompt-name')).toHaveText('Compact replies')
+  // Its title can take a second line (a long action name, a narrow window): the close key stays
+  // level with the first, on one line and on two.
+  const head = dialog.locator('.wn-dialog-head')
+  const name = dialog.getByTestId('thread-organize-prompt-name')
+  const nameLines = () => name.evaluate((el) => Math.round((el.getBoundingClientRect().height - parseFloat(getComputedStyle(el).paddingTop)) / parseFloat(getComputedStyle(el).lineHeight)))
+  await expectDialogHeadLine(head, 'the Organize prompt')
+  expect(await nameLines()).toBe(1)
+  await dialog.evaluate((el) => { el.style.width = '150px'; el.style.minWidth = '0' })
+  await expect.poll(nameLines, { message: 'in a dialog 150 px wide the action\'s name takes two lines' }).toBe(2)
+  await expectDialogHeadLine(head, 'the Organize prompt, its name on two lines')
+  await dialog.evaluate((el) => { el.style.width = ''; el.style.minWidth = '' })
+  await expect.poll(nameLines).toBe(1)
   await expect(dialog.getByTestId('thread-organize-prompt-text')).toHaveText(compact.default)
   await expect(dialog.getByTestId('thread-organize-prompt-owner')).toHaveAttribute('data-own', 'false')
   await expect(dialog.getByTestId('thread-organize-prompt-owner')).toContainText('default')

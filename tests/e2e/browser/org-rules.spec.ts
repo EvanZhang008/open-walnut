@@ -21,6 +21,7 @@ import fs from 'node:fs/promises'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs, selectSection } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { expectDialogTitleType } from './dialog-title'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -123,6 +124,8 @@ async function openPanel(page: Page) {
   await page.locator('.task-kebab-menu').getByTestId('kebab-memory-instructions').click()
   const panel = page.getByTestId('agent-memory-panel')
   await expect(panel).toBeVisible()
+  // Its head has the node's name under the title: the close key stays level with the title.
+  await expectDialogTitleType(panel.locator('.am-head .app-modal-title'), 'Memory & instructions')
   return panel
 }
 

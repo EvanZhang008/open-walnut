@@ -49,7 +49,7 @@ export function SettingsDetailDialog({ title, titleId, testId, data, onClose, ch
           onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <header className="settings-detail-dialog-head wn-dialog-head" data-fit-header>
+          <header className="settings-detail-dialog-head wn-dialog-head" data-fit-header data-fit-top>
             <h2 className="app-modal-title settings-detail-dialog-title" id={titleId} data-fit-title>{title}</h2>
             <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" title="Close" data-testid={`${testId}-close`} onClick={() => onClose()}>{ICON_CLOSE}</button>
           </header>

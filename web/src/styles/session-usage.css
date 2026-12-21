@@ -10,7 +10,8 @@
   box-sizing: border-box;
   min-width: 0;
 }
-.session-usage-heading { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+/* Its close key stays at the top, level with the title's first line: the header rule (data-fit-top, header-fit.css). */
+.session-usage-heading { display: flex; gap: 12px; justify-content: space-between; }
 .session-usage-heading > div { min-width: 0; }
 .session-usage-heading h2 { margin: 0; }
 .session-usage-title { margin: 4px 0 0; color: var(--fg-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }

@@ -113,9 +113,9 @@ export function SessionUsageDialog({ sessionId, title, usage, onClose }: Session
   return createPortal(
     <div className={`app-modal-overlay session-usage-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
       <div ref={setPanel} className="app-modal session-usage-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={labelId} tabIndex={-1} onPointerDown={event => event.stopPropagation()}>
-        <header className="session-usage-heading wn-dialog-head">
+        <header className="session-usage-heading wn-dialog-head" data-fit-header="" data-fit-top="">
           <div>
-            <h2 id={labelId} className="app-modal-title">Usage &amp; Budget</h2>
+            <h2 id={labelId} className="app-modal-title" data-fit-title="">Usage &amp; Budget</h2>
             <p className="session-usage-title">{title || data?.title || 'This session'}</p>
           </div>
           <button type="button" className="btn btn-icon session-usage-close wn-dialog-close" aria-label="Close Usage & Budget" onClick={onClose}>{ICON_CLOSE}</button>
