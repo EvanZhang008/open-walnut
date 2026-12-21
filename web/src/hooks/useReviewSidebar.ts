@@ -20,6 +20,7 @@ import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
 import { frameLater } from '@/utils/frame-later';
 import { useLeanCallback } from './useLeanCallback';
+import { REVIEW_OPEN_ATTR, useSheetMark } from './useSheetMark';
 
 export interface ReviewSidebarArgs {
   containerRef: RefObject<HTMLElement | null>;
@@ -311,5 +312,8 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // The cards' layer comes with the column, the bar's slot once a card is measured (the gutter):
   // each gets its numbers in the commit that mounts it, so the first frame draws them right.
   useLayoutEffect(paintBoxes, [available, collapsed, gutter, paintBoxes]);
+  // The sheet grows outward by the column's width while its chat reserves the open column
+  // (fullscreen-tab.css): the chat says so on the sheet, in the commit that draws the gutter.
+  useSheetMark(containerRef, REVIEW_OPEN_ATTR, gutter === 'open');
   return { available, gutter, on: gutter === 'open', collapsed, setCollapsed, layerRef, anchors, onMarks, resize };
 }

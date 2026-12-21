@@ -45,6 +45,7 @@ import { SessionNotesBar, SessionNotesPill, useSessionNote } from '@/components/
 import { useEnabledModes } from '@/hooks/useEnabledModes';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
+import { UNDER_SHEET_ATTR, useSheetMark } from '@/hooks/useSheetMark';
 import { ThreadArchiveIcon } from './ThreadIcons';
 import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
@@ -326,6 +327,10 @@ function SideQuestionDrawerBody({
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: fullscreenPlace, drawn: expanded });
   // Closing the drawer ends its full screen; a full screen that comes back with no
   // drawer open (a reload, a return to the page) opens it.
+  // Full screen hides the sheet this one opened over (fullscreen-tab.css): the popover says on that
+  // sheet that it is over it, ahead of the re-check below.
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useSheetMark(popoverRef, UNDER_SHEET_ATTR, expanded && fullscreenClass !== '');
   // Full screen hides the rest of the composer row (globals.css): marks painted there re-check.
   useHidesHighlights(isFullscreen && expanded);
   const wasExpandedRef = useRef(expanded);
@@ -699,6 +704,7 @@ function SideQuestionDrawerBody({
       {expanded && FullscreenBackdrop}
       {expanded && (
         <div
+          ref={popoverRef}
           className={`side-question-popover side-question-popover--threads wn-overlay${fullscreenClass}`}
           // The popover lives INSIDE the main composer's controls row, so a file
           // dropped on the drawer's composer would keep bubbling and attach to the

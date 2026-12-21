@@ -58,8 +58,13 @@ html .open-walnut-fullscreen.is-changed-open {
    gap), the sheet grows outward by that width, half on each side,
    so the chat keeps the width it had (2026-11-03, the user: "once there is this
    review, it can grow outward"; "normally each side is ten percent"). The margins
-   never drop under the gutter, so a narrow window gives what it has and no more. */
-html .open-walnut-fullscreen:has(.session-history[data-review-sidebar="open"]) {
+   never drop under the gutter, so a narrow window gives what it has and no more.
+   The chat that reserves the open column says so on the sheet (data-review-open,
+   hooks/useSheetMark.ts): read off the sheet as
+   `:has(.session-history[data-review-sidebar="open"])` the browser looked through
+   every element of the chat each time it styled the sheet. The attribute is
+   written twice for the weight that `:has()` had. */
+html .open-walnut-fullscreen[data-review-open][data-review-open] {
   --fullscreen-review-grow: calc(var(--review-col-w, 300px) + 20px);
   --fullscreen-side: max(var(--fullscreen-gutter), calc(min(calc(var(--fullscreen-area) * 0.1), calc((var(--fullscreen-area) - 960px) / 2)) - var(--fullscreen-review-grow) / 2));
 }
@@ -124,8 +129,12 @@ html .fv-fullscreen-backdrop {
    square at the top and round at the bottom (2026-11-07, the user: "this corner need
    all to be sole like bottom"). Its contents stay laid out and keep their state.
    Each top sheet re-checks the marks it hides when it turns (useHidesHighlights in
-   FileContentView and SideQuestionDrawer). */
-html .open-walnut-fullscreen:has(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen) {
+   FileContentView and SideQuestionDrawer), and says on the sheet under it that it
+   is there (data-under-sheet, hooks/useSheetMark.ts): read off that sheet as
+   `:has(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen)`
+   the browser looked through every element of its chat each time it styled it.
+   The attribute is written twice for the weight that `:has()` had. */
+html .open-walnut-fullscreen[data-under-sheet][data-under-sheet] {
   visibility: hidden;
 }
 html .open-walnut-fullscreen :is(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen) {

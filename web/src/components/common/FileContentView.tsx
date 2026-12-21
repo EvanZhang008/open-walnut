@@ -89,6 +89,7 @@ import { openPopout } from '@/popout/openPopout';
 import { log } from '@/utils/log';
 import { releasePageSelection } from '@/utils/selection-release';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
+import { UNDER_SHEET_ATTR, useSheetMark } from '@/hooks/useSheetMark';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLineClose, useNoticeDismiss } from '@/utils/notice-dismiss';
 import '@/styles/live-edit.css';
@@ -323,13 +324,15 @@ export function FileContentView({
   const [fullscreen, setFullscreen] = useState(false);
   // .fv-fullscreen reads --fullscreen-left, written only while a sheet asks for it.
   useFullscreenArea(fullscreen);
-  // Full screen hides the sheet under this one (fullscreen-tab.css) by visibility: its
-  // chat's marks must not paint on this document in WebKit.
+  // Full screen hides the sheet under this one (fullscreen-tab.css) by visibility: this view says
+  // on that sheet that it is over it, ahead of the re-check of its chat's marks, which must not
+  // paint on this document in WebKit.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useSheetMark(contentRef, UNDER_SHEET_ATTR, fullscreen);
   useHidesHighlights(fullscreen);
   // Media playback speed — applied to the <video>/<audio> element directly.
   const [playbackRate, setPlaybackRate] = useState(1);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
 
   // ── Editing ────────────────────────────────────────────────────────────────
   // Editable files render an EDITOR as their default view — no Edit button, no

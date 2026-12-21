@@ -13,6 +13,7 @@ import { insideAwayHome } from '@/utils/home-away';
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useDragGesture } from '@/hooks/useDragGesture';
+import { REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR } from '@/hooks/useSheetMark';
 import '@/styles/sheet-width.css';
 
 /**
@@ -265,7 +266,8 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
     const mo = new MutationObserver(() => { measure(); wake(); });
-    mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width'] });
+    // The sheet's own marks among them (hooks/useSheetMark.ts): the open review column grows it, a sheet over it hides it.
+    mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width', REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR] });
     const root = new MutationObserver(wake);
     root.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
     // The covers fullscreen-tab.css hides the sheet under (its :has rule).
