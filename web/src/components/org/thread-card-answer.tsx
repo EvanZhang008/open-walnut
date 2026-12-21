@@ -29,6 +29,7 @@ import { ThreadLayerMenu } from './ThreadLayerMenu';
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import type { AckSeen } from './thread-left';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { SendingLine, useSending, type SentMessage } from './thread-sending';
 export type { OnFollowUp };
 
 /** The box to follow a thread up in, always on its card: no click opens it (2026-11-20, the user:
@@ -36,7 +37,7 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note }: {
+export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note, messages }: {
   threadId: string; title: string;
   /**
    * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
@@ -44,6 +45,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
    * sends ("Goes to ...") and after ("Sent to ..."), so he never wonders where they went (2026-12-22).
    */
   cardOwner?: OrgThread['owner'];
+  /** The card's thread's messages: his reply is drawn from his send on until one of them says it (thread-sending.tsx); none, no such line. */
+  messages?: readonly SentMessage[];
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
   /** Where its words wait, where it is a field of its own kind (the decision's: decisionDraftKey). */
@@ -88,6 +91,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const [failed, setFailed] = useState<boolean | string>(false);
   const goesTo = cardOwner && cardOwner.task_id !== owner?.id ? cardOwner : undefined;
   const [sentTo, setSentTo] = useState<string | false>(false);
+  // His reply, drawn from his send on, marked, until the thread holds it (thread-sending.tsx).
+  const sending = useSending(messages);
   // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
   const cardHeld = useCardGreyed(threadId);
   const mayHold = useHoldsPresses();
@@ -111,13 +116,16 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         onSend={async (text, images) => {
           setFailed(false);
           setSentTo(false);
+          sending.begin(text);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
+          if (ok === true) sending.taken(); else sending.failed();
           if (ok !== true && !quietFailure?.()) setFailed(ok || true);
           if (ok === true) setSentTo(threadId);
           return ok === true;
         }}
       />
       {goesTo && <GoesTo to={goesTo} sent={sentTo === threadId} />}
+      {sending.shown && <SendingLine text={sending.shown.text} taken={sending.shown.taken} />}
       {note && <span className="org-answer-note org-thread-field-target" data-testid="org-thread-field-target" {...(note.hidden ? { style: { visibility: 'hidden' }, 'aria-hidden': true } : {})}>{note.text}</span>}
       {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>

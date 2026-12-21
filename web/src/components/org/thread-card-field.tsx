@@ -123,7 +123,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   const target = sendTargetOf(lock, open, drawnOr());
   const line = targetLineOf(words, lock, open, target);
   return (
-    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive
+    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive messages={t.messages}
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}

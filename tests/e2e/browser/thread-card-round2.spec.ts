@@ -208,3 +208,72 @@ test('4. his press on a box\'s Acknowledge keeps that box in the list\'s view an
     expect(r2.y, `${which}, after the stay: and above the list's bottom`).toBeLessThan(list2.bottom - 8)
   }
 })
+
+/** Holds every session:send of the page until `release`, or answers it refused when `fail` is set. */
+async function holdSends(page: Page) {
+  const held: Array<() => void> = []
+  const s = { fail: false, count: 0, release: () => { for (const r of held.splice(0)) r() } }
+  await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
+    const server = socket.connectToServer()
+    socket.onMessage((message) => {
+      let frame: { type?: string; method?: string; id?: string } = {}
+      try { frame = JSON.parse(String(message)) } catch { /* not JSON */ }
+      if (frame.type === 'req' && frame.method === 'session:send') {
+        s.count++
+        held.push(() => {
+          if (s.fail) socket.send(JSON.stringify({ type: 'res', id: frame.id, ok: false, error: 'Connection refused.' }))
+          else server.send(message)
+        })
+        return
+      }
+      server.send(message)
+    })
+    server.onMessage((message) => socket.send(message))
+  })
+  return s
+}
+
+test('6. Send on an old answered card: his reply shows at once marked sending, then stored; a failed send says so and keeps his words', async ({ page, request }) => {
+  let sends: Awaited<ReturnType<typeof holdSends>> | undefined
+  const view = await openThreadsOnly(page, request, async () => { sends = await holdSends(page) })
+  const words = 'Shall I add a barrow of leaves too?'
+  const card = await reach(view, T.old)
+  await fieldOf(card).click()
+  await page.keyboard.type(words)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sends!.count).toBe(1)
+  // At once, while the send is held: his words on the card, marked sending in one quiet line.
+  const sending = card.getByTestId('org-thread-sending')
+  await expect(sending).toBeVisible({ timeout: 2_000 })
+  await expect(sending).toContainText(words)
+  await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sending')
+  await still(page, card, '6-sending')
+  // Taken: the mark says so; the card stays greyed for its stay as at his press, his words on it all along.
+  sends!.release()
+  await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sent', { timeout: 15_000 })
+  await expect(sending).toContainText(words)
+  await still(page, card, '6-sent')
+  // The stay ends: the card goes to the group its state puts it in (its question is the node's turn
+  // now), and there the stored message is drawn in its place and the line is gone.
+  await endTimer(page)
+  await expect(card.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 10_000 })
+  await expect.poll(async () => (await reach(view, T.old).then(() => true, () => false)), { timeout: 30_000 }).toBe(true)
+  const stored = card.locator('[data-testid="org-thread-bubble"]', { hasText: words })
+  await expect.poll(async () => ((await stored.count()) ? 'drawn' : `not drawn: ${(await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 400) : 'no card'}`), { timeout: 30_000 }).toBe('drawn')
+  await expect(card.getByTestId('org-thread-sending')).toHaveCount(0)
+  await still(page, card, '6-stored')
+  // Refused: the error, his words back in the field, no sending line left.
+  sends!.fail = true
+  const failWords = 'Or the broad beans instead?'
+  const other = await reach(view, T.fail)
+  await fieldOf(other).click()
+  await page.keyboard.type(failWords)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sends!.count).toBe(2)
+  await expect(other.getByTestId('org-thread-sending')).toContainText(failWords)
+  sends!.release()
+  await expect(fieldBoxOf(other).getByTestId('org-thread-follow-failed')).toBeVisible()
+  await expect(fieldOf(other)).toHaveValue(failWords)
+  await expect(other.getByTestId('org-thread-sending')).toHaveCount(0)
+  await still(page, other, '6-failed')
+})
