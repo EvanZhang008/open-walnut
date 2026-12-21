@@ -115,7 +115,7 @@ final class VoiceModeTests: XCTestCase {
         XCTAssertEqual(prepared?.truncated, true)
         XCTAssertTrue(prepared!.text.hasPrefix("\u{6211}\u{628A}\u{6D4B}\u{8BD5}\u{8DD1}\u{5B8C}\u{4E86}\u{FF0C}\u{5168}\u{90E8}\u{901A}\u{8FC7}\u{3002}\u{4E0B}\u{4E00}\u{6B65}\u{8981}\u{5408}\u{5E76}\u{5417}\u{FF1F}"))
         XCTAssertFalse(prepared!.text.contains("42 tests"))
-        XCTAssertTrue(prepared!.text.hasSuffix("The rest is on screen."))
+        XCTAssertTrue(prepared!.text.hasSuffix("\u{FF1F}" + SpokenText.restOnScreenChinese), "a Chinese answer says the rest is on screen in Chinese")
     }
 
     func testMarkdownCodeTablesAndPathsBecomePlainSentences() {

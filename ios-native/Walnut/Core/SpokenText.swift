@@ -30,16 +30,27 @@ enum SpokenText {
     /// sentences the server asks for; a full report is for the screen.
     static let budgetSeconds: Double = 40
 
-    /// nil when nothing speakable is left (a reply that was only code or a table).
+    /// nil when nothing speakable is left (a reply that was only code or a table). The same
+    /// words as the server's `prepareSpokenText` (src/core/tts/spoken-text.ts): both run
+    /// `tests/fixtures/spoken-text/cases.json`.
     static func prepare(_ raw: String) -> Prepared? {
         let (head, cutAtRule) = spokenPart(raw)
         let plainText = plain(head)
-        guard !plainText.isEmpty else { return nil }
+        guard !plainText.isEmpty else { return onScreenOnly(head) }
         let language = language(of: plainText)
         let (capped, cutByBudget) = cap(plainText, budget: budgetSeconds)
         let truncated = cutAtRule || cutByBudget
-        let text = truncated ? capped + " " + restOnScreen : capped
+        let text = truncated ? capped + (isChinese(language) ? "" : " ") + restLine(for: language) : capped
         return Prepared(text: text, language: language, truncated: truncated)
+    }
+
+    /// A reply with nothing to say but a widget or a page that holds words: those are on
+    /// screen, and saying so beats silence. nil when it holds none (only a style block).
+    static func onScreenOnly(_ head: String) -> Prepared? {
+        let inside = plain(head, widgets: false)
+        guard !inside.isEmpty else { return nil }
+        let language = language(of: inside)
+        return Prepared(text: restLine(for: language), language: language, truncated: true)
     }
 
     // MARK: - The spoken part
@@ -50,13 +61,14 @@ enum SpokenText {
         return (split.head, split.rule && split.rest)
     }
 
-    /// `raw` up to its first `---` line outside a code block (`isRule`): the head, whether
-    /// a rule ended it, and whether anything follows the rule. A reply that OPENS with a
-    /// rule (front matter, a divider) has no head to read: the whole text is its head.
+    /// `raw` up to its first `---` line outside a code block (`isRule`) with something to
+    /// say above it: the head, whether a rule ended it, and whether anything follows the
+    /// rule. A reply that OPENS with a rule (front matter, a divider), or whose part above
+    /// one holds nothing that can be said (only a table, a picture, a page, a card line), has
+    /// its words below: that rule is no cut, and the reply is never left silent.
     static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
         let lines = raw.components(separatedBy: "\n")
         var fence: Character?
-        var rule: Int?
         for (i, line) in lines.enumerated() {
             let t = line.trimmingCharacters(in: .whitespaces)
             if let mark = t.first, mark == "`" || mark == "~", t.hasPrefix(String(repeating: mark, count: 3)) {
@@ -65,34 +77,32 @@ enum SpokenText {
                 if fence == nil { fence = mark } else if fence == mark { fence = nil }
                 continue
             }
-            if fence == nil, isRule(line) {
-                rule = i
-                break
-            }
+            guard fence == nil, isRule(line) else { continue }
+            let head = lines[..<i].joined(separator: "\n")
+            guard !plain(head).isEmpty else { continue }
+            let tail = lines[(i + 1)...].joined(separator: "\n")
+            return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        guard let rule else { return (raw, false, false) }
-        let head = lines[..<rule].joined(separator: "\n")
-        guard !head.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (raw, false, false) }
-        let tail = lines[(rule + 1)...].joined(separator: "\n")
-        return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        return (raw, false, false)
     }
 
     // MARK: - Markdown and HTML to sentences
 
     /// Plain sentences, one per source line, each ending in punctuation so the
     /// voice pauses between list items instead of running them together.
-    static func plain(_ text: String) -> String {
-        plainLines(text).joined(separator: " ")
+    /// `widgets: false` keeps the words a widget holds (`onScreenOnly`).
+    static func plain(_ text: String, widgets: Bool = true) -> String {
+        plainLines(text, widgets: widgets).joined(separator: " ")
     }
 
     /// `plain`, one entry per spoken line (a list read item by item, `VoiceReadQueue`).
-    static func plainLines(_ text: String) -> [String] {
+    static func plainLines(_ text: String, widgets: Bool = true) -> [String] {
         var s = text
         // Blocks that have no spoken form at all.
         s = replace(s, #"```[\s\S]*?(```|$)"#, "\n")
         s = replace(s, #"~~~[\s\S]*?(~~~|$)"#, "\n")
-        s = replace(s, #"(?is)<(svg|style|script)\b.*?(</\1>|$)"#, " ")
-        s = replace(s, #"<[^>\n]{1,400}>"#, " ")
+        // Tags, drawings, styles and widgets: the rule the server and the web read by too.
+        s = SpokenMarkup.withoutMarkup(s, widgets: widgets)
         s = s.replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
@@ -192,9 +202,18 @@ enum SpokenText {
         }
     }
 
-    /// Said after a cut. English in every language, like the rest of the app's
-    /// words; a Chinese voice reads it fine.
+    /// Said after a cut (at the `---` rule, by the budget, or for a reply that is only a
+    /// widget), in the answer's own language, as the server says it.
     static let restOnScreen = "The rest is on screen."
+    /// The same in Chinese: "the details are on screen."
+    static let restOnScreenChinese = "\u{8BE6}\u{60C5}\u{5728}\u{5C4F}\u{5E55}\u{4E0A}\u{3002}"
+    static let restLines = [restOnScreen, restOnScreenChinese]
+
+    static func restLine(for language: String) -> String {
+        isChinese(language) ? restOnScreenChinese : restOnScreen
+    }
+
+    static func isChinese(_ language: String) -> Bool { language.lowercased().hasPrefix("zh") }
 
     // MARK: - Length
 

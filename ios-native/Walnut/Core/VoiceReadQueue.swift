@@ -16,8 +16,11 @@ import Foundation
 ///   up to its last finished sentence
 ///
 /// So code blocks, tables, HTML and Walnut's own tags are dropped as they are from a
-/// finished answer, nothing after a `---` line is read, and an answer read as it was
-/// written says the same words as the finished answer read at once.
+/// finished answer (`SpokenMarkup`, the rule the server and the web read by too), nothing
+/// after a `---` line is read, and an answer read as it was written says the same words as
+/// the finished answer read at once (`SpokenTextCasesTests` runs the shared cases both ways).
+/// A tag still being written holds everything from its line: what it turns out to be (a
+/// widget, a card line, or a "<" in prose) decides what the words after it are.
 ///
 /// The place is the count of letters and digits of the spoken text handed out, with
 /// its last words: a new copy of the text (the finished answer's rows, with other
@@ -94,6 +97,13 @@ struct VoiceReadQueue: Equatable {
         }
         spokenCount = words.last?.end ?? 0
         spokenTail = words.suffix(Self.tailWords).map(\.word)
+        // Nothing of the finished answer can be said, but a widget or a page holds words:
+        // they are on screen, and saying so beats silence (the server's rule).
+        if final, words.isEmpty, let only = SpokenText.onScreenOnly(spoken.head) {
+            ended = true
+            out.append(Piece(text: only.text, language: only.language))
+            return out
+        }
         // The `---` line ends the spoken part; "The rest is on screen." once something follows it.
         if spoken.rule, spoken.rest || final {
             ended = true
@@ -106,19 +116,23 @@ struct VoiceReadQueue: Equatable {
 
     /// The spoken lines of `text` as far as they are final, the source they were made
     /// from, and whether a `---` line ended them and anything follows it.
-    static func spoken(_ text: String, final: Bool) -> (lines: [String], source: String, rule: Bool, rest: Bool) {
+    static func spoken(_ text: String, final: Bool) -> (lines: [String], head: String, source: String, rule: Bool, rest: Bool) {
         let source = final ? text : ready(text)
         let split = SpokenText.splitAtRule(source)
-        return (SpokenText.plainLines(split.head), source, split.rule, split.rest)
+        return (SpokenText.plainLines(split.head), split.head, source, split.rule, split.rest)
     }
 
     /// Every complete line, and the line being written up to its last finished sentence:
     /// never inside a link, emphasis, inline code or tag still open, and nothing of a line
     /// that opens with `<` (a tag of Walnut's own) or `|` (a table row) until it is whole.
+    /// A tag the text ends inside (`SpokenMarkup.openTag`) ends what is final at its `<`.
     static func ready(_ text: String) -> String {
-        guard let newline = text.lastIndex(of: "\n") else { return String(text.prefix(lineCut(Array(text)))) }
-        let line = Array(text[text.index(after: newline)...])
-        return String(text[...newline]) + String(line.prefix(lineCut(line)))
+        let scalars = Array(text.unicodeScalars)
+        let end = SpokenMarkup.openTag(in: scalars) ?? scalars.count
+        var lineStart = end
+        while lineStart > 0, scalars[lineStart - 1] != "\n" { lineStart -= 1 }
+        let line = Array(String(String.UnicodeScalarView(scalars[lineStart..<end])))
+        return String(String.UnicodeScalarView(scalars[..<lineStart])) + String(line.prefix(lineCut(line)))
     }
 
     /// How much of an unfinished line is final.
@@ -126,22 +140,38 @@ struct VoiceReadQueue: Equatable {
         guard let first = line.first(where: { $0 != " " && $0 != "\t" }), first != "<", first != "|" else { return 0 }
         var inline = Inline()
         var last = 0
-        for j in line.indices {
+        var j = 0
+        while j < line.count {
+            if line[j] == "<", !inline.inCode {
+                // A tag is taken whole (`SpokenMarkup.tagAt`): no cut inside it, its quotes
+                // included; one still being written holds the rest of the line.
+                let rest = Array(String(line[j...]).unicodeScalars)
+                switch SpokenMarkup.tagAt(rest, 0) {
+                case .partial:
+                    return last
+                case .tag(let tag):
+                    j += String(String.UnicodeScalarView(rest[..<tag.end])).count
+                    inline.passed(">")
+                    continue
+                case .none:
+                    break
+                }
+            }
             inline.feed(line[j], at: j, after: j + 1 < line.count ? line[j + 1] : nil)
             if inline.mayCut(at: j), endsSentence(line, at: j) { last = j + 1 }
+            j += 1
         }
         return last
     }
 
     /// The inline marks open so far on a line: no cut inside one. An emphasis mark left
     /// open for `openLimit` characters is taken as a plain character ("*.swift"), so one
-    /// stray star does not hold back a whole paragraph; a link, code or a tag always holds
-    /// (cut inside one, its markup would be read).
+    /// stray star does not hold back a whole paragraph; a link or code always holds (cut
+    /// inside one, its markup would be read). Tags are skipped whole before they get here.
     private struct Inline {
         private var brackets = 0
         private var parens = 0
-        private var code = false
-        private var tag = false
+        private(set) var inCode = false
         private var stars = 0
         private var unders = 0
         private var openSince: Int?
@@ -154,13 +184,10 @@ struct VoiceReadQueue: Equatable {
                 if emphasisClosed { openSince = nil } else if openSince == nil { openSince = j }
             }
             if c == "`" {
-                code.toggle()
+                inCode.toggle()
                 return
             }
-            guard !code else { return }
-            // An HTML tag inside a line ("<b>", "<span class=...>"), not a "<" in prose.
-            if c == "<", let after, after.isLetter || after == "/" { tag = true }
-            if c == ">" { tag = false }
+            guard !inCode else { return }
             let spaced = (previous.map { $0 == " " } ?? true) && (after.map { $0 == " " } ?? true)
             switch c {
             case "[": brackets += 1
@@ -179,10 +206,13 @@ struct VoiceReadQueue: Equatable {
             }
         }
 
+        /// A tag was skipped: what comes next follows its `>`.
+        mutating func passed(_ c: Character) { previous = c }
+
         private var emphasisClosed: Bool { stars % 2 == 0 && unders % 2 == 0 }
 
         func mayCut(at j: Int) -> Bool {
-            guard !code, !tag, brackets == 0, parens == 0 else { return false }
+            guard !inCode, brackets == 0, parens == 0 else { return false }
             return emphasisClosed || (openSince.map { j - $0 >= Self.openLimit } ?? false)
         }
     }
@@ -325,7 +355,10 @@ struct VoiceReadQueue: Equatable {
         return (kept.trimmingCharacters(in: .whitespaces), true)
     }
 
-    private var restOnScreen: Piece { Piece(text: SpokenText.restOnScreen, language: language ?? "en-US") }
+    private var restOnScreen: Piece {
+        let language = language ?? "en-US"
+        return Piece(text: SpokenText.restLine(for: language), language: language)
+    }
 
     /// One voice for the answer. A few words are not enough to tell a language ("Status:
     /// green." reads as Indonesian), so English until `languageLetters` letters are in;

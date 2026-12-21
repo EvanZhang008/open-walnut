@@ -18,8 +18,10 @@ struct VoiceReading: Equatable {
         var end = min(ns.length, spoken.location + spoken.length)
         // Whole characters: never half of an emoji.
         if end > 0, end < ns.length { end = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: end - 1)) }
-        let rest = ns.range(of: SpokenText.restOnScreen, options: .backwards)
-        if rest.location != NSNotFound, NSMaxRange(rest) == ns.length, rest.location < end { end = rest.location }
+        for line in SpokenText.restLines {
+            let rest = ns.range(of: line, options: .backwards)
+            if rest.location != NSNotFound, NSMaxRange(rest) == ns.length, rest.location < end { end = rest.location }
+        }
         return ns.substring(to: end).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

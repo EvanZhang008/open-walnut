@@ -1,0 +1,120 @@
+import XCTest
+@testable import Walnut
+
+/// What voice mode says of a reply, by the rule every reader shares: the server
+/// (`src/core/tts/spoken-text.ts`), the web's stream reader and the phone all run
+/// `tests/fixtures/spoken-text/cases.json`, so a change on one side the others lack fails here
+/// or in `tests/core/tts/spoken-markup.test.ts` / `tests/web/voice/spoken-parity.test.ts`.
+/// Read whole (`SpokenText.prepare`) and as it streams (`VoiceReadQueue`), in parts of
+/// several sizes, the phone says the same words.
+final class SpokenTextCasesTests: XCTestCase {
+    private struct Case: Decodable {
+        let name: String
+        let raw: String
+        let spoken: String?
+    }
+
+    private struct File: Decodable { let cases: [Case] }
+
+    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    private func cases() throws -> [Case] {
+        let url = Self.root.appendingPathComponent("tests/fixtures/spoken-text/cases.json")
+        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
+    }
+
+    /// Unit by unit, as the server compares: String == is canonical equivalence.
+    private func same(_ got: String?, _ want: String?, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(got.map { Array($0.utf16) }, want.map { Array($0.utf16) },
+                       "\(label): got \(got.debugDescription), want \(want.debugDescription)", file: file, line: line)
+    }
+
+    /// White space as one space: pieces are said one after the other, so only the words count.
+    private func norm(_ s: String?) -> String? {
+        s.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    }
+
+    /// The web's `joinSpoken`: no space after a Chinese or full-width character.
+    private static func join(_ pieces: [String]) -> String? {
+        guard var said = pieces.first else { return nil }
+        for p in pieces.dropFirst() {
+            let wide = said.unicodeScalars.last.map { (0x3000...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) || (0xFF00...0xFFEF).contains($0.value) } ?? false
+            said += (wide ? "" : " ") + p
+        }
+        return said
+    }
+
+    /// `raw` fed to the reader in the parts `parts` cuts it into, then the finished turn.
+    private func streamed(_ raw: String, _ parts: [String]) -> String? {
+        var q = VoiceReadQueue()
+        var text = ""
+        var said: [String] = []
+        for part in parts {
+            text += part
+            said += q.next(text, final: false).map(\.text)
+        }
+        said += q.next(raw, final: true).map(\.text)
+        return Self.join(said)
+    }
+
+    private static func chunks(_ s: String, _ size: Int) -> [String] {
+        let chars = Array(s)
+        return stride(from: 0, to: chars.count, by: size).map { String(chars[$0..<min(chars.count, $0 + size)]) }
+    }
+
+    /// Each word with the white space after it.
+    private static func words(_ s: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        var inSpace = false
+        for c in s {
+            if c.isWhitespace { inSpace = true } else if inSpace {
+                out.append(current)
+                current = ""
+                inSpace = false
+            }
+            current.append(c)
+        }
+        if !current.isEmpty { out.append(current) }
+        return out
+    }
+
+    func testAWholeReplyIsReadAsTheServerReadsIt() throws {
+        let all = try cases()
+        XCTAssertGreaterThanOrEqual(all.count, 20)
+        for c in all { same(SpokenText.prepare(c.raw)?.text, c.spoken, c.name) }
+    }
+
+    func testAReplyReadAsItStreamsSaysTheSameWords() throws {
+        for c in try cases() {
+            let feeds: [(String, [String])] = [
+                ("1 character", Self.chunks(c.raw, 1)), ("3 characters", Self.chunks(c.raw, 3)),
+                ("7 characters", Self.chunks(c.raw, 7)), ("a word", Self.words(c.raw)), ("whole", [c.raw]),
+            ]
+            for (label, parts) in feeds {
+                same(norm(streamed(c.raw, parts)), norm(c.spoken), "\(c.name), \(label) at a time")
+            }
+        }
+    }
+
+    func testNothingInsideACardLineIsEverHandedOn() {
+        let raw = "Done.\n<walnut-card thread=\"th-0123456789ab\" state=\"answered\" latest=\"Fixed. Really! Is it? A -> B\"/>\n"
+        for size in [1, 2, 3, 5, 11, 100] {
+            same(streamed(raw, Self.chunks(raw, size)), "Done.", "\(size) characters at a time")
+        }
+    }
+
+    func testATagIsTakenWholeItsQuotesIncluded() {
+        let text = Array("<walnut-card thread=\"th-1\" latest=\"Fixed. A -> B\"/> after".unicodeScalars)
+        guard case .tag(let tag) = SpokenMarkup.tagAt(text, 0) else { return XCTFail("no tag") }
+        XCTAssertEqual(tag.name, "walnut-card")
+        XCTAssertTrue(tag.selfClosing)
+        XCTAssertEqual(String(String.UnicodeScalarView(text[tag.end...])), " after")
+        let whole = Array("<walnut-card thread=\"th-1\" latest=\"Fixed. A -> B\"/>".unicodeScalars)
+        for n in 1..<whole.count { XCTAssertEqual(SpokenMarkup.tagAt(Array(whole[..<n]), 0), .partial, "cut at \(n)") }
+        for prose in ["< 5 items", "<3 you", "<me@example.com>", "<b and c\nd > e"] {
+            XCTAssertEqual(SpokenMarkup.tagAt(Array(prose.unicodeScalars), 0), .none, prose)
+        }
+    }
+}
