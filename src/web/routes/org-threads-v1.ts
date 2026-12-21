@@ -83,7 +83,8 @@ import { drawnSummary, type Described } from '../../core/org/thread-reply-view.j
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
-import { conversationStatusOn, status5Served, withStatus5 } from '../../core/org/thread-status5-served.js'
+import { conversationStatusOn } from '../../core/org/thread-status5-served.js'
+import { status5Answers } from './thread-status5-answer.js'
 import { lineSinceOf } from '../../core/org/line-threads.js'
 import { readEntries } from '../../core/org/thread-entry-read.js'
 import type { ThreadEntered } from '../../core/org/thread-entered.js'
@@ -114,6 +115,8 @@ import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 
 export const orgThreadsV1Router = Router()
+// threads_conversation_status: every answer of these routes carries each thread's status5 (thread-status5-answer.ts, the one serializer).
+orgThreadsV1Router.use('/tasks/:id/threads', status5Answers)
 
 /**
  * What every answer of these routes carries. Never a card's `fullTold` (card-full-told.ts): it is
@@ -472,8 +475,6 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const { oneCardOn } = await import('../../core/org/one-card.js')
   const oneCardField = await oneCardOn() ? { one_card: true as const } : {}
   const went = await wentP
-  // threads_conversation_status: each thread's five-status and each message's (core/org/thread-status5.ts), judged on the whole thread.
-  const s5 = await status5Served(now)
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -488,15 +489,14 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       ...(queued?.has(t.id) ? { queued: queued.get(t.id) } : {}),
       ...oneCardField,
       ...(went.has(t.id) ? { went: went.get(t.id) } : {}),
-      ...(s5 ? s5(t) : {}),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true), ...oneCardField, ...(s5 ? s5(t) : {}) })),
-    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField, ...(s5 ? s5(t) : {}) })),
+    ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true), ...oneCardField })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
@@ -631,7 +631,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   if (isLineThreadId(raw)) {
     const line = ownLineThreads(task, (await nodeThreadsView(task.id)).threads).find((t) => t.id === raw)
     if (!line) throw new RouteError(404, 'no_thread', `No line ${raw} on this task now.`)
-    res.json({ task_id: task.id, thread: await withStatus5({ ...line, shown: true }) })
+    res.json({ task_id: task.id, thread: { ...line, shown: true } })
     return
   }
   const named = askOnly ? undefined : await namedPlace(task.id, threadIdOf(req), ownerOf(req))
@@ -655,7 +655,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
       const groupOne = await threadGroupFields(task, Date.now())
       const listedOne = () => listedForHim([one]).includes(one)
       // merged_from only when the id was read as the thread it went into: a card below by that id is its own thread.
-      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: await withStatus5({ ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) }) })
+      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -671,7 +671,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
   const went = (await wentP).get(thread.id)
-  res.json({ task_id: task.id, ...mergedFrom, thread: await withStatus5({ ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) }, now) })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
@@ -907,11 +907,11 @@ async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: 
   return note ? { to_fix: note } : {}
 }
 
-/** One thread just written, as the reads return it (with `askedIn`, `awaits` and `status5`), so a client's copy stays the same. */
+/** One thread just written, as the reads return it (with `askedIn` and `awaits`; `status5` by the one serializer), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
   // As the node's list reads it (its shared view), so the client's copy is the list's.
   const read = (await nodeThreadsView(taskId)).threads.find((t) => t.id === thread.id)
-  return withStatus5((await withKnownAwaits([read ?? thread]))[0] ?? thread)
+  return (await withKnownAwaits([read ?? thread]))[0] ?? thread
 }
 
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {

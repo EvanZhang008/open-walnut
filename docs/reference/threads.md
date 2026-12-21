@@ -313,13 +313,19 @@ yet. "Every experiment on" turns it on.
   read; a snoozed thread (`snoozedNow`) reads no more urgent than Wait. Only acts count: no seen or read
   mark (`readAt`, `known`, `entriesRead`, card seen marks) is read
   (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
-  messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`)
-  on every thread the threads routes answer (`thread-status5-served.ts`), shown by thread_get and
-  thread_list; the web card's head word reads it (`conversation-status.ts` threadStatusOf), each box
-  keeps its conversation's word. His Snooze of the node's messages rides the thread PATCH:
-  `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), written by the items
-  door's one write (`thread-items-v1.ts` writeItemStamps) on the node that holds the thread. Nesting's
-  roll-up is stage 4 (`threadStatus` takes the children's statuses, walks no tree).
+  messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`:
+  decide with choices, read for a task's held ask in words) on every answer of the threads routes that
+  carries a thread, by one serializer (`src/web/routes/thread-status5-answer.ts`, at res.json), shown by
+  thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
+  threadStatusOf), each box keeps its conversation's word, and the list reads again at the soonest
+  reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). His Acknowledge reads a question in words
+  (an ask with no choices) like any reply for him; one with choices only his choice reads
+  (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:
+  `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), read as the items door
+  reads `replies[].snooze`, every check before any write: alone it is the items door's one write
+  (`thread-items-v1.ts` writeItemStamps) on the node that holds the thread, with other fields it rides
+  patchThread's write (`ThreadDoor.items`, refused under the lock). Nesting's roll-up is stage 4
+  (`threadStatus` takes the children's statuses, walks no tree).
 - **A line's word on its reply** (`threads_reply_said`, its own switch, off): a card line may say
   what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it

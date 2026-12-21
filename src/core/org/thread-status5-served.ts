@@ -2,6 +2,7 @@
  * `status5` on every thread the threads routes serve (experiment threads_conversation_status;
  * thread-status5.ts holds the rule): `{ thread, messages }`, the thread's status and each message's by
  * its id, judged once on the server so the web, the phone and an agent's thread_get read one answer.
+ * Put on each answer by the one serializer (web/routes/thread-status5-answer.ts).
  * Additive: a client that does not know it ignores it. Off: no field at all, the answers as before.
  */
 import { log } from '../../logging/index.js';
@@ -32,8 +33,3 @@ export async function status5Served(now: number = Date.now()): Promise<((t: obje
   return (await conversationStatusOn()) ? (t) => status5Field(t, now) : null;
 }
 
-/** `t` with its `status5` when the switch is on; `t` itself when off. */
-export async function withStatus5<T extends object>(t: T, now: number = Date.now()): Promise<T & Status5Field> {
-  const add = await status5Served(now);
-  return add ? { ...t, ...add(t) } : t;
-}

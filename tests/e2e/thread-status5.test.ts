@@ -6,8 +6,11 @@
  * stores the reply's `snoozed` and reads Wait until then, `for: null` takes it off; the lead reading
  * the thread whole (a seen mark) changes nothing; his Acknowledge makes it Acknowledged and the thread
  * WIP, his close Done. The snooze route refuses a bad item (400), a merge beside it (400), a reply the
- * thread does not hold (404); with the switch off no `status5` is served and the field is not read, as
- * before. Only the Claude CLI is absent (no session runs). Invented garden data.
+ * thread does not hold (404), and a call whose other fields are refused stores no snooze either (review
+ * r1, 4); every answer carries status5 (the POST of his message, the PATCH, the items door: review r1,
+ * 7); his Acknowledge reads the node's question in words (review r1, 2); with the switch off no
+ * `status5` is served and the field is not read, as before. Only the Claude CLI is absent (no session
+ * runs). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -89,6 +92,7 @@ describe('the five statuses, served', () => {
     expect(posted.status, JSON.stringify(posted.json)).toBe(201)
     const id = posted.json.thread.id
     const mid = posted.json.message.id
+    expect((posted.json.thread as Served).status5, 'the POST\'s own answer carries it').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
     expect((await getThread(id)).status5).toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
 
     expect((await patch(id, { reply: 'Wait for late winter, while the tree sleeps.', state: 'answered' }, asLead)).status).toBe(200)
@@ -143,6 +147,37 @@ describe('the snooze route', () => {
     const t = await getThread(id)
     expect(t.messages[0]!.replies!.find((x) => x.id === rid)!.snoozed).toBeUndefined()
     expect(t.status5!.messages[rid]).toBe('read')
+  })
+
+  it('a call whose other fields are refused stores no snooze either', async () => {
+    const { id, rid } = await answered('Should the compost be turned?', 'Every two weeks.')
+    const r = await patch(id, { snooze_replies: [{ id: rid, for: '10m' }], state: 'blooming' })
+    expect(r.status, JSON.stringify(r.json)).toBe(400)
+    expect((await getThread(id)).messages[0]!.replies!.find((x) => x.id === rid)!.snoozed).toBeUndefined()
+  })
+
+  it('the items door\'s answer carries status5 too', async () => {
+    const { id, rid } = await answered('Are the seed trays warm enough?', 'Yes, on the heat mat.')
+    const r = await api<{ thread: Served }>('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, snooze: '10m' }] })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.thread.status5!.messages[rid]).toBe('wait')
+  })
+
+  it('his Acknowledge reads the node\'s question in words: Acknowledged', async () => {
+    const posted = await api<{ thread: OrgThread; message: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Can the hedge be cut this week?' })
+    const id = posted.json.thread.id
+    const asked = await patch(id, { state: 'needs', ask: 'Which day suits the hedge cutting?', reply: 'Which day suits the hedge cutting?' }, asLead)
+    expect(asked.status, JSON.stringify(asked.json)).toBe(200)
+    const t = await getThread(id)
+    const head = t.messages[0]!
+    // The standing one (the newest ask; a summary filed as an ask beside it is history).
+    const ask = head.replies!.filter((x) => x.kind === 'ask').find((x) => t.status5!.messages[x.id!] === 'read')
+    expect(ask, JSON.stringify({ replies: head.replies, status5: t.status5 })).toBeDefined()
+    const acked = await patch(id, { ack_replies: [{ req: head.req, name: ask!.name }] })
+    expect(acked.status, JSON.stringify(acked.json)).toBe(200)
+    const after = await getThread(id)
+    expect(after.messages[0]!.replies!.find((x) => x.id === ask!.id)!.acted?.how).toBe('ack')
+    expect(after.status5!.messages[ask!.id!]).toBe('acknowledged')
   })
 
   it('rides with an Acknowledge in one call: both are written', async () => {
