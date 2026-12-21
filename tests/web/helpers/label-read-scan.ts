@@ -13,15 +13,38 @@
  * inside it included; what a file runs as it loads is its `<module>` unit. A unit reads the store
  * when it names another unit that does, outside any reader's scope: from the store's own `note`
  * outward, through every helper (a lower case name), to a fixed point. The shared markdown parser
- * reads too, where it is run (`marked.parse`, `marked.parseInline`): utils/markdown.ts gave it
- * renderers that read the store. A helper that reads passes the read on to who names it. A
+ * reads too, where it is run: utils/markdown.ts gave it renderers that read the store. It is run
+ * by `marked.parse(...)`, `marked.parseInline(...)`, `marked(...)`, and by `parse` or `parseInline`
+ * imported by name from the package. A helper that reads passes the read on to who names it. A
  * component, a hook or a file's own code cannot pass it on: there the read is either inside
- * `labels.read(...)`, or the unit is reported, with how many such reads it holds. A helper the
- * caller holds (`held`) is reported the same way and passes nothing on.
+ * `labels.read(...)`, or the unit is reported, with what it reads. A helper the caller holds
+ * (`held`) is reported the same way and passes nothing on; the units that name it are reported
+ * with it (`heldBy`), since one of them may be a render.
  *
- * What it does not see: a read reached only through a member of an object (`kit.render(...)`),
- * and a name declared again inside a function, which it takes for the file's own (it then
- * reports too much, never too little).
+ * A reader is another object after a name it read changed, so what keeps a value made through it
+ * has to know: a hook that is handed a list (useMemo, useEffect, any other, `React.useMemo` too)
+ * lists each reader named in a function it is handed, and useState and useRef, which keep what
+ * they were first given, are handed none (`missingDeps`). A hook with no list is taken to run its
+ * function each time.
+ *
+ * WHAT IT DOES NOT SEE. Each of these is a read outside every scope that stays unreported; none is
+ * written in web/src today (review of the label readers, round 2):
+ *  - a read reached through a member of an object (`kit.render(...)`), a member of what a hook
+ *    returns, or a function that came by a prop;
+ *  - a namespace import used any other way than `names.titleOf`: destructured
+ *    (`const { titleOf } = names`), indexed (`names['titleOf']`), handed on; `export * as names`;
+ *    a dynamic `import('...')`; the parser reached through a namespace import of its package;
+ *  - a function of the store that reads one of its tables and does not call `note` (today
+ *    isTaskTokenMissing, whose one caller stands beside a noted read);
+ *  - a function or an element made inside a scope and run after it has closed
+ *    (`labels.read(() => (id) => titleOf(id))`, a row renderer handed to a list);
+ *  - a parameter whose type is spelled LabelReader and is no reader, and a name declared again
+ *    inside a function: both go by the name as written (the second reports too much or too little);
+ *  - a component named in capitals only (`FAQ`): it is taken for a helper, so its read goes to
+ *    whoever names it, and to nobody when it is mounted through lazy();
+ *  - which of two reads of one name a unit makes: a unit is held by the names it reads and how
+ *    often, not by their lines;
+ *  - a hook that is handed no list and does not run its function each time.
  */
 import path from 'node:path'
 import ts from 'typescript'
@@ -29,10 +52,12 @@ import { ModuleGraph, isReference, readSources } from '../agent-guard-ast'
 
 export const WEB_SRC = path.resolve(import.meta.dirname, '../../../web/src')
 const MODULE = '<module>'
-/** Hooks that take a list of what their function reads. */
+/** Hooks that take a list of what their function reads: a second argument that is no list is still theirs. */
 const WITH_DEPS = new Set(['useMemo', 'useCallback', 'useEffect', 'useLayoutEffect'])
+/** Hooks that keep what they were first given. */
+const KEEPS_FIRST = new Set(['useState', 'useRef'])
 /** The shared parser of the `marked` package, the calls of it that run its renderers, and the name they go by here. */
-const PARSER = { spec: 'marked', name: 'marked', members: new Set(['parse', 'parseInline']), key: 'marked#marked.parse' }
+const PARSER = { spec: 'marked', name: 'marked', members: new Set(['parse', 'parseInline']), key: 'marked#marked.parse', shown: 'marked.parse' }
 
 export type UnitKind = 'component' | 'hook' | 'helper' | 'module'
 
@@ -42,11 +67,13 @@ interface Ref { to: string; scoped: boolean; line: number }
 export interface LabelReadScan {
   /** `file: unit` of every unit that reads the store and passes the read on to who names it. */
   reads: string[]
-  /** `file: unit` to the number of reads it makes outside any reader's scope: components, hooks, a file's own code, and the helpers held. */
-  unscoped: Record<string, number>
+  /** `file: unit` to what it reads outside any reader's scope, each read by its name, sorted: components, hooks, a file's own code, and the helpers held. */
+  unscoped: Record<string, string[]>
   /** `file:line` of each of those reads, with what is read. */
   sites: string[]
-  /** `file:line name`: a hook's function reads through the reader `name`, and its list of dependencies leaves `name` out. */
+  /** `file: unit` of each held helper to the units that name it, sorted. */
+  heldBy: Record<string, string[]>
+  /** `file:line name`: a hook keeps a value made through the reader `name` and does not know when it is another (its list leaves `name` out, or it has none). */
   missingDeps: string[]
 }
 
@@ -68,6 +95,12 @@ function unitsOf(sf: ts.SourceFile): Map<string, ts.Node[]> {
     else unit(MODULE, st)
   }
   return units
+}
+
+/** The hook a call is of, by the name it is called by (`useMemo`, `React.useMemo`), else null. */
+function hookOf(call: ts.CallExpression): string | null {
+  const callee = ts.isIdentifier(call.expression) ? call.expression.text : ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : ''
+  return /^use[A-Z0-9]/.test(callee) ? callee : null
 }
 
 /**
@@ -93,15 +126,22 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
     const file = graph.keyOf(abs)
     const rel = path.relative(root, abs).split(path.sep).join('/')
     const line = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
-    // What the graph does not follow: a namespace import (`names.titleOf`), and the parser's own name here.
+    // What the graph does not follow: a namespace import (`names.titleOf`), and the parser's own names here.
     const spaces = new Map<string, string>()
     let parser: string | null = null
+    const parserRuns = new Set<string>()
     for (const st of sf.statements) {
       if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || !st.importClause || st.importClause.isTypeOnly) continue
       const named = st.importClause.namedBindings
       const from = graph.resolveSpec(abs, st.moduleSpecifier.text)
       if (named && ts.isNamespaceImport(named) && from) spaces.set(named.name.text, from)
-      if (named && ts.isNamedImports(named) && st.moduleSpecifier.text === PARSER.spec) for (const e of named.elements) if ((e.propertyName ?? e.name).text === PARSER.name) parser = e.name.text
+      if (named && ts.isNamedImports(named) && st.moduleSpecifier.text === PARSER.spec) {
+        for (const e of named.elements) {
+          const theirs = (e.propertyName ?? e.name).text
+          if (theirs === PARSER.name) parser = e.name.text
+          else if (PARSER.members.has(theirs)) parserRuns.add(e.name.text)
+        }
+      }
     }
     for (const [name, nodes] of unitsOf(sf)) {
       // The readers of this unit: `const labels = useLabelReader()`, and a parameter typed LabelReader.
@@ -116,19 +156,25 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
       const readerOf = (n: ts.Node): string | null =>
         ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'read'
           && ts.isIdentifier(n.expression.expression) && readers.has(n.expression.expression.text) ? n.expression.expression.text : null
+      /** A hook that keeps a value: the readers named in what it is handed, against the list it is handed. */
+      const keeps = (call: ts.CallExpression, hook: string) => {
+        const first = KEEPS_FIRST.has(hook)
+        const named = new Set<string>()
+        const find = (c: ts.Node) => { if (ts.isIdentifier(c) && readers.has(c.text) && isReference(c)) named.add(c.text); ts.forEachChild(c, find) }
+        for (const arg of call.arguments) if (first || ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) find(arg)
+        const lists = call.arguments.filter(ts.isArrayLiteralExpression)
+        if (first) for (const r of named) missingDeps.push(`${rel}:${line(call)} ${r} (${hook} keeps what it was first given)`)
+        else if (lists.length > 0 || (WITH_DEPS.has(hook) && call.arguments.length >= 2)) {
+          const listed = new Set(lists.flatMap((l) => l.elements.filter(ts.isIdentifier).map((e) => e.text)))
+          for (const r of named) if (!listed.has(r)) missingDeps.push(`${rel}:${line(call)} ${r}`)
+        }
+      }
 
       const out: Ref[] = []
       const visit = (n: ts.Node, scoped: boolean) => {
         if (ts.isTypeNode(n)) return
         if (readerOf(n)) { for (const arg of (n as ts.CallExpression).arguments) visit(arg, true); return }
-        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && WITH_DEPS.has(n.expression.text) && n.arguments.length >= 2) {
-          const used = new Set<string>()
-          const find = (c: ts.Node) => { const r = readerOf(c); if (r) used.add(r); ts.forEachChild(c, find) }
-          find(n.arguments[0]!)
-          const deps = n.arguments[1]!
-          const listed = ts.isArrayLiteralExpression(deps) ? new Set(deps.elements.filter(ts.isIdentifier).map((e) => e.text)) : null
-          for (const r of used) if (!listed?.has(r)) missingDeps.push(`${rel}:${line(n)} ${r}`)
-        }
+        if (ts.isCallExpression(n) && readers.size > 0) { const hook = hookOf(n); if (hook) keeps(n, hook) }
         if (ts.isIdentifier(n)) {
           const p = n.parent
           if (ts.isPropertyAccessExpression(p) && p.name === n && ts.isIdentifier(p.expression)) {
@@ -136,7 +182,9 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
             if (space) out.push({ to: graph.resolveExport(space, n.text), scoped, line: line(n) })
             else if (p.expression.text === parser && PARSER.members.has(n.text)) out.push({ to: PARSER.key, scoped, line: line(n) })
           } else if (isReference(n) && n.text !== name) {
-            out.push({ to: graph.resolveBinding(file, n.text), scoped, line: line(n) })
+            // The parser called by its own name, or one of its two runs imported by name.
+            const run = (n.text === parser && ts.isCallExpression(p) && p.expression === n) || parserRuns.has(n.text)
+            out.push({ to: run ? PARSER.key : graph.resolveBinding(file, n.text), scoped, line: line(n) })
           }
           return
         }
@@ -149,7 +197,9 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
 
   // From the store's own `note` outward: a helper that names a reading unit outside any scope reads too.
   const reading = new Set([`${fileKey('stores/entity-label-store.ts')}#note`, PARSER.key])
-  const passesOn = (unit: string) => kindOf(nameOf(unit)) === 'helper' && !held.has(shown(unit))
+  const heldUnits = new Set(held.size > 0 ? [...refs.keys()].filter((unit) => held.has(shown(unit))) : [])
+  const isHeld = (unit: string) => heldUnits.has(unit)
+  const passesOn = (unit: string) => kindOf(nameOf(unit)) === 'helper' && !isHeld(unit)
   for (let grew = true; grew;) {
     grew = false
     for (const [unit, { refs: list }] of refs) {
@@ -157,15 +207,21 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
       if (list.some((r) => !r.scoped && reading.has(r.to))) { reading.add(unit); grew = true }
     }
   }
-  const unscoped: Record<string, number> = {}
+  const readName = (r: Ref) => (r.to === PARSER.key ? PARSER.shown : nameOf(r.to))
+  const unscoped: Record<string, string[]> = {}
   const sites: string[] = []
+  const heldBy: Record<string, string[]> = {}
   for (const [unit, { rel, refs: list }] of refs) {
+    if (isHeld(unit)) heldBy[shown(unit)] ??= []
+    // Who names a held helper, inside a scope or not: it passes nothing on, so each is read here.
+    for (const to of new Set(list.map((r) => r.to))) if (isHeld(to)) (heldBy[shown(to)] ??= []).push(shown(unit))
     if (passesOn(unit)) continue
     const found = list.filter((r) => !r.scoped && reading.has(r.to))
     if (found.length === 0) continue
-    unscoped[shown(unit)] = found.length
-    for (const r of found) sites.push(`${rel}:${r.line} ${r.to === PARSER.key ? 'marked.parse' : nameOf(r.to)}`)
+    unscoped[shown(unit)] = found.map(readName).sort()
+    for (const r of found) sites.push(`${rel}:${r.line} ${readName(r)}`)
   }
+  for (const users of Object.values(heldBy)) users.sort()
   reading.delete(PARSER.key)
-  return { reads: [...reading].map(shown).sort(), unscoped, sites: sites.sort(), missingDeps: missingDeps.sort() }
+  return { reads: [...reading].map(shown).sort(), unscoped, sites: sites.sort(), heldBy, missingDeps: missingDeps.sort() }
 }
