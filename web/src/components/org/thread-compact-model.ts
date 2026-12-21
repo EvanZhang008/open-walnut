@@ -180,9 +180,9 @@ export function partMessages<M extends ViewMessage>(fold: Pick<CompactFold<M>, '
   return part.messages.filter((m) => !above.has(m.id));
 }
 
-/** The quiet head of a part inside the fold: who wrote it and when, the newest marked. English UI text. */
-export function partHead(name: string, when: string, newest: boolean): string {
-  return [name, when, ...(newest ? ['newest'] : [])].filter(Boolean).join(' · ');
+/** The quiet head of a part inside the fold: when, the newest marked; never the card's own task again (thread-box-head.ts). English UI text. */
+export function partHead(when: string, newest: boolean): string {
+  return [when, ...(newest ? ['newest'] : [])].filter(Boolean).join(' · ');
 }
 
 /** The combined box's own key: how many replies it says, and what its press reads. */

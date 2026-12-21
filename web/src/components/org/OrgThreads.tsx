@@ -520,7 +520,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {...(boxInput ? { slot: fieldSlot.slot, field: <CardField t={t} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} slot={fieldSlot} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
-        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}

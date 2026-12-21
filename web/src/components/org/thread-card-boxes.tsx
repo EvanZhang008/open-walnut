@@ -61,6 +61,7 @@ import { bubblesOf, CardEarlierOpen, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom } from './thread-opener-from';
+import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu } from './thread-card-box-menu';
@@ -110,17 +111,19 @@ function sourceOfBox(b: Box, t: OrgThread) {
   return threadSummarySource(t);
 }
 
-/** The quiet head of a box of the node's own words. */
-function labelOf(b: Box, t: OrgThread, name: string, from: string | null): string | null {
+/** The quiet head of a box of the node's own words, never the card's own source again (thread-box-head.ts). */
+function labelOf(b: Box, t: OrgThread, from: string | null, cardTask: string | undefined): string | null {
   // A summary a newer one replaced (thread-card-boxes-model.ts historyOf); its time line says when it was.
-  if (b.history) return `${name}'s earlier update`;
-  if (b.kind === 'update') return `${name}'s update`;
-  if (b.kind === 'opener' && from) return `${name} opened this · ${from}`;
+  if (b.history) return EARLIER_UPDATE_HEAD;
+  if (b.kind === 'update') return UPDATE_HEAD;
+  if (b.kind === 'opener') return openerHeadOf(t.opener, from, cardTask);
   return null;
 }
 
 interface BoxProps {
-  b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
+  b: Box; t: OrgThread; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
+  /** The task the card is of (the one below a popped card, else the one that keeps it): a box never names it again. */
+  cardTask: string | undefined;
   /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge. */
   earlier: boolean; chatSid: string | null;
   /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
@@ -130,9 +133,9 @@ interface BoxProps {
 /**
  * The decision's box (thread-decision-box.tsx): the card's parts, its description the box's own words
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
- * "<name> asks" only when nothing else in it says what it decides.
+ * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, t, name, parts, onShow, status }: { b: Box; t: OrgThread; name: string; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null; status?: RequestStatus | null }) {
+function DecisionRow({ b, t, parts, onShow, status }: { b: Box; t: OrgThread; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null; status?: RequestStatus | null }) {
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
   const words = own ? b.text : parts.description;
@@ -145,12 +148,12 @@ function DecisionRow({ b, t, name, parts, onShow, status }: { b: Box; t: OrgThre
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
-  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} {...(status ? { status: <ConversationWord status={status} /> } : {})} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
+  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} {...(status ? { status: <ConversationWord status={status} /> } : {})} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, status }: BoxProps) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
-  const label = labelOf(b, t, name, useOpenerFrom(t.opener));
+  const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask);
   const ack = !earlier ? b.ack : null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;
@@ -355,11 +358,11 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const statusOf = (b: Box) => (conv ? boxStatusOf(conv, b) : null);
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} status={statusOf(b)} />
+    ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={statusOf(b)} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
-    <ThreadCompactBox key={b.key} fold={fold} t={t} name={name} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} />
+    <ThreadCompactBox key={b.key} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={statusOf(b)} />
+    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={statusOf(b)} cardTask={t.owner?.task_id ?? node} />
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];

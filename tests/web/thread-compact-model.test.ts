@@ -551,8 +551,9 @@ describe('the card\'s menu and its words', () => {
     expect(COMPACT_WORDS).toBe('Compact replies')
     expect(UNDO_COMPACT_WORDS).toBe('Undo compact')
     expect(combinedLabel(2)).toBe('2 replies combined')
-    expect(partHead('Garden lead', '07:40', true)).toBe('Garden lead · 07:40 · newest')
-    expect(partHead('Garden lead', '03:20', false)).toBe('Garden lead · 03:20')
+    // Never the card's own task again (thread-box-head.ts): its head says where the card came from.
+    expect(partHead('07:40', true)).toBe('07:40 · newest')
+    expect(partHead('03:20', false)).toBe('03:20')
   })
 
   const runs: Array<{ name: string; run: Parameters<typeof compactRunWords>[0]; says: string | null }> = [

@@ -293,7 +293,7 @@ describe('thread card words', () => {
         expect(src).not.toMatch(/<PreviousSummary\b|<DisclosureButton[^>]*>\s*Previous summary/)
         expect(src).not.toMatch(/org-thread-previous|Earlier summary/)
         // (Unread, the one unread dot follows that head line, never a word: 2026-12-06.)
-        expect(src).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
+        expect(src).toMatch(/b\.history\) return EARLIER_UPDATE_HEAD/)
         continue
       }
       expect(src, `${path.relative(WEB, file)} mounts the reply box without the previous summary`).toMatch(/<PreviousSummary\b/)

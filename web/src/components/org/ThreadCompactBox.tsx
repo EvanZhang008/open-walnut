@@ -45,8 +45,8 @@ import '@/styles/thread-compact.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
-export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words, onShow }: {
-  fold: CompactFold<OrgThreadMessage>; t: OrgThread; name: string; now: number; leave: CardLeave; tasks: readonly Task[];
+export function ThreadCompactBox({ fold, t, now, leave, tasks, card, words, onShow }: {
+  fold: CompactFold<OrgThreadMessage>; t: OrgThread; now: number; leave: CardLeave; tasks: readonly Task[];
   /** The card it is drawn in: its boxes and whether it draws its own "Acknowledge n replies" (CardAckAll.tsx reads the same). */
   card: { boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open'>; compact: boolean; decides: boolean };
   /** A box's words (the combined ones too, as its newest reply's), drawn as every box draws its answer: the boxes' own renderer. */
@@ -82,7 +82,7 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
           {view.parts.map(({ box: p, text, asked }) => (
             <li key={p.key} className="org-thread-compact-part" data-testid="org-thread-compact-part" data-part={p.ackId}>
               <div className="org-thread-box-label" data-testid="org-thread-compact-part-head" title={p.at ? fullTime(p.at) : undefined}>
-                {partHead(name, p.at ? clock(p.at, now) : '', p.key === fold.key)}
+                {partHead(p.at ? clock(p.at, now) : '', p.key === fold.key)}
                 {/* His Acknowledge read it and the card stays greyed for him: said per reply, quietly, in the head's own words. */}
                 {p.ack && partAcked(stays, t.id, p.ack) && <span className="org-thread-compact-part-acked" data-testid="org-thread-compact-part-acked">{` · ${ACK_WORD}`}</span>}
               </div>

@@ -187,3 +187,58 @@ describe('1. no leaf of a card face is a thread id as text', () => {
   })
 })
 
+describe('2. a card says where it came from once; a box only when its source is another', () => {
+  /** How often `name` is said on the card, and inside its boxes. */
+  const said = (el: Element, name: string) => {
+    const all = leaves(el).filter((l) => l.text.includes(name))
+    const inBoxes = Array.from(el.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-thread-compact-part"]')).flatMap((b) => leaves(b).filter((l) => l.text.includes(name)))
+    return { all: all.map((l) => `[${l.part}] ${l.text.trim()}`), boxes: inBoxes.map((l) => `[${l.part}] ${l.text.trim()}`) }
+  }
+  /**
+   * Three boxes, every one from the task that keeps the thread: the node's first post (opened by its
+   * agent, or by the task's own question: `from: 'task'` naming that task), his question answered, and
+   * the node's update written after it.
+   */
+  const three = (from: 'node' | 'task', own = 'task-mulch-1') => ({
+    ...baseThread('opener'), state: 'answered',
+    opener: { text: 'The roses need mulch before the frost.', at: at(60), from, by: from === 'task' ? `task:${own}` : 'agent', ...(from === 'task' ? { ref: own } : {}) },
+    messages: [{ id: 'tm-0c1d2e3f4b01', at: at(40), text: 'How thick a layer?', via: 'follow-up', answer: { text: 'Five centimetres, clear of the stems.', at: at(35) } }],
+    reply: 'The bark is delivered and spread.', replyIs: 'reply', replyAt: at(5),
+  })
+  for (const from of ['node', 'task'] as const) {
+    for (const status of [false, true]) {
+      for (const way of ['list', 'compact', 'below'] as const) {
+        it(`opened by ${from === 'node' ? 'its agent' : 'its own task'}, ${way}${status ? ', conversation status on' : ''}: the source once, no box says it again`, async () => {
+          for (const k of [...BASE, 'threads_card_boxes', ...(status ? ['threads_conversation_status'] : [])]) flags[k] = true
+          // The task the card is of: the one below for a popped card.
+          const el = await draw(three(from, way === 'below' ? BELOW : 'task-mulch-1'), way, 'Garden')
+          const card = el.querySelector('[data-testid="org-thread"]')!
+          // What he read is behind Earlier (Load earlier on a formal thread): opened, its boxes say their heads too.
+          const fold = card.querySelector('[data-testid="org-thread-history"]')
+          if (fold) await act(async () => { fold.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+          // The walk drew the three boxes (compact: the newest, the others counted).
+          // A task below's card leaves its first post to its head (PoppedThreadCard.tsx): its two boxes.
+          const kinds = Array.from(card.querySelectorAll('[data-testid="org-thread-entry"]')).map((x) => x.getAttribute('data-kind'))
+          if (way !== 'compact') expect(kinds.length, `its boxes: ${kinds.join(', ')}; ${card.textContent?.slice(0, 300)}`).toBeGreaterThanOrEqual(way === 'below' ? 2 : 3)
+          const name = way === 'below' ? 'Bed two' : 'Garden'
+          const s = said(card, name)
+          expect(s.boxes, `no box names ${name}`).toEqual([])
+          expect(s.all.length, `${name} said at most once: ${s.all.join(' | ')}`).toBeLessThanOrEqual(1)
+          // No box of the card's own task says it came from a task (its own, or "a task below").
+          expect(leaves(card).filter((l) => /From a task below|Its own finding/.test(l.text)).map((l) => l.text)).toEqual([])
+        })
+      }
+    }
+  }
+  it('a first post from somewhere else (a mail) says that source on its box', async () => {
+    for (const k of [...BASE, 'threads_card_boxes']) flags[k] = true
+    const t = { ...three('node'), opener: { text: 'The soil test is back.', at: at(60), from: 'mail', ref: 'Soil test results', by: 'agent' } }
+    const el = await draw(t, 'list', 'Garden')
+    const fold = el.querySelector('[data-testid="org-thread-history"]')
+    if (fold) await act(async () => { fold.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+    const head = el.querySelector('[data-kind="opener"] [data-testid="org-thread-entry-head"]')
+    expect(head?.textContent ?? `none: ${el.textContent?.slice(0, 300)}`).toContain('Mail: Soil test results')
+    expect(head?.textContent).not.toContain('Garden')
+  })
+})
+

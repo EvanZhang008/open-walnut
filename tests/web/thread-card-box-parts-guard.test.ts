@@ -119,7 +119,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The card without boxes draws the server's entries; none of them is the note (it rides its summary's entry).
     const plain = read('src/core/org/thread-card-entries.ts')
     expect(plain).not.toMatch(/NOTE_KEY|'earlier-note'/)
-    expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update/)
+    expect(VIEW).toMatch(/b\.history\) return EARLIER_UPDATE_HEAD/)
   })
 
   it('the Earlier row and an entry in it he has not read carry the one unread dot, one per thing, never a word or a number; the row says it in words to a screen reader', () => {
