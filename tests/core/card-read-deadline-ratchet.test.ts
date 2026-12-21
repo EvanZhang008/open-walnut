@@ -57,6 +57,8 @@ const WRAPPED: Record<string, RegExp> = {
   'src/web/routes/org-threads-sweep-v1.ts': /import \{[^}]*\broute\b[^}]*\} from '\.\/org-threads-v1\.js'(?:(?!orgThreadsSweepV1Router\.\w+\('[^']+', (?!route\())[\s\S])*$/,
   // Compact: both handlers run in the threads routes' own `route` (its proof is the first entry above).
   // Organize: every handler runs in the threads routes' own `route`.
+  // Message fields by id (threads_requests): its one handler runs in the threads routes' own `route`.
+  'src/web/routes/thread-items-v1.ts': /import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'[\s\S]*\.post\('\/org\/thread-items', route\(async/,
   'src/web/routes/org-organize-v1.ts': /import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'[\s\S]*\.post\('\/org\/organize\/run', route\(async[\s\S]*\.post\('\/org\/organize\/merges\/apply', route\(async/,
   'src/web/routes/org-threads-compact-v1.ts': /import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'[\s\S]*\.post\('\/org\/threads-compact\/run', route\(async[\s\S]*\.post\('\/org\/threads-compact\/undo', route\(async/,
 }

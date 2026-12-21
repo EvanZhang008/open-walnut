@@ -13,6 +13,7 @@ import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
+import type { ThreadReply } from '../core/org/thread-requests.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -201,13 +202,29 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
       : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
     : undefined
   return {
-    id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
+    ...itemNo(m), id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
     text: cut(text, max), ...(text.length > max ? { chars: text.length } : {}),
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
     ...(m.readAt ? { read: true } : {}),
+    ...(m.replies?.some((r) => r.n) ? { replies: m.replies.map(replyRow) } : {}),
   }
 }
+
+/**
+ * A message's number in its thread as an agent reads it ("#3"), where it was before a move, and what
+ * it replies to (core/org/thread-message-numbers.ts): his message and the node's reply alike.
+ */
+function itemNo(x: { n?: number; was?: { thread: string; n: number }; replyTo?: { thread: string; id: string } }): Obj {
+  return {
+    ...(x.n ? { n: `#${x.n}` } : {}),
+    ...(x.was ? { was: `${x.was.thread} #${x.was.n}` } : {}),
+    ...(x.replyTo ? { reply_to: x.replyTo } : {}),
+  }
+}
+
+/** One reply of the node under a message, without its words (the answer or the summary carries them): its number, id, kind and line. */
+const replyRow = (r: ThreadReply): Obj => ({ ...itemNo(r), ...(r.id ? { id: r.id } : {}), kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}) })
 
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
 /** Thread_get's most: one whole message (his words up to THREAD_MESSAGE_MAX, 8,000) with its whole answer (THREAD_ANSWER_MAX, 16,000). */
@@ -247,7 +264,8 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.known ? { known_through: t.known.through } : {}),
     ...(t.follows ? { follows: t.follows } : {}),
     ...(t.movedFrom ? { moved_from: t.movedFrom.task } : {}),
-    ...(t.opener ? { opener: { from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max) } } : {}),
+    ...(t.opener ? { opener: { from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.replies?.some((r) => r.n) ? { replies: t.opener.replies.map(replyRow) } : {}) } } : {}),
+    ...(t.artifacts?.length ? { artifacts: t.artifacts } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.createdAt ? { created_at: t.createdAt } : {}),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),

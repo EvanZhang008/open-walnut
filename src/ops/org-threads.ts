@@ -335,6 +335,8 @@ const UPDATE_INPUT = {
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
   outdated: z.string().max(200).optional().describe('Its words no longer hold: one line why ("" clears); it stays open'),
+  // Its own route (routes/thread-items-v1.ts, threads_requests); bare types, the route checks each (thread-op-size.test.ts).
+  artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open one (same subject); alone in its call'),
   branch_of: BRANCH_OF_ARG,
   branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries now: its name'),
@@ -375,17 +377,21 @@ defineOp({
     let body: PatchAnswer
     try {
       // The Outdated flag has its own route (routes/org-organize-v1.ts): the thread's PATCH body does not carry it.
-      const { outdated, ...rest } = patch
+      const { outdated, artifacts, ...rest } = patch
       const others = Object.keys(rest).some((k) => rest[k] !== undefined)
+      // The artifacts have their own route too (routes/thread-items-v1.ts), asked first the same way: refused (its switch off, a bad item), nothing lands.
+      const items = (thread: string, check?: true) => call('POST', '/org/thread-items', { node: id, thread, artifacts: Array.isArray(artifacts) && artifacts.length ? artifacts : null, ...(check ? { check } : {}) }) as Promise<{ thread: ThreadView }>
+      if (artifacts !== undefined && (others || outdated !== undefined)) await items(String(threadId), true)
       // Two writes: with Organize off (or a flag the route refuses) the second would fail after the first
       // landed. The flag's route is asked first to check it (`check`: it writes nothing), so the whole call is refused.
       // `closes`: the other fields close the thread (a close, or its place in Closed). A flag with a close is refused there, before anything lands.
       if (others && outdated !== undefined) await call('POST', '/org/organize/outdated', { node: id, thread: String(threadId), why: outdated, check: true, ...(rest.close || rest.place === 'closed' ? { closes: true } : {}) })
-      body = others || outdated === undefined ? await patchThreadCall(call, id, String(threadId), rest) : { thread: undefined as unknown as ThreadView }
+      body = others || (outdated === undefined && artifacts === undefined) ? await patchThreadCall(call, id, String(threadId), rest) : { thread: undefined as unknown as ThreadView }
       if (outdated !== undefined) {
         const flagged = await call('POST', '/org/organize/outdated', { node: id, thread: body.thread?.id ?? String(threadId), why: outdated }) as { thread: ThreadView }
         body = { ...body, thread: flagged.thread }
       }
+      if (artifacts !== undefined) body = { ...body, thread: (await items(body.thread?.id ?? String(threadId))).thread }
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
     // A finished close of a thread that was closed already closed nothing (core/org/threads-model.ts
     // updateThread): the close it had stands and this reason was not kept, and the receipt says so.

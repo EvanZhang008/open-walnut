@@ -19,6 +19,8 @@
  * A write that only moves things (a move between nodes, a merge, a split: `move`) files no reply and
  * no act: a message that arrives there is not new words. A message that arrives from another node
  * keeps its number, marked as that node's (`reqNode`), and its thread gets a number here.
+ * 4. last, every message of a thread, his and the node's, gets its number in that thread and each
+ *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
@@ -31,6 +33,7 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
+import { numberItems, type ItemStamps } from './thread-message-numbers.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -62,6 +65,8 @@ export interface WithRequestsOpts {
   move?: { from?: string } | null;
   /** What the card lines of the turn this write is for said of their replies, one per thread (threads_reply_said; the caller reads the switch). */
   said?: readonly SaidLine[] | null;
+  /** What a door sets by id on one thread (thread-message-numbers.ts ItemStamps: a reply's TL;DR, reply-to or snooze, the artifacts). */
+  items?: ItemStamps | null;
 }
 
 /** `next` with its numbers, replies and acts (see the header), the marks it leaves, and the places of the lines' words it refused. Pure. */
@@ -167,6 +172,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
+  // Each message's number in its thread and each reply's id, on everything the write left (a move too).
+  numberItems(live, cur, { node: o.node, at: o.at, acting, stamps: o.items ?? null });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };

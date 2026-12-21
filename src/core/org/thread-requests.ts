@@ -23,6 +23,7 @@ import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js
 import { descriptionOf } from './thread-reply-view.js';
 import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck } from './thread-known.js';
+import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-numbers.js';
 
 /** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
 export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
@@ -36,7 +37,8 @@ export type ReplyAct = typeof REPLY_ACTS[number];
 export const REPLY_SOURCES = ['answer', 'summary', 'ask', 'opener'] as const;
 export type ReplySource = typeof REPLY_SOURCES[number];
 
-export interface ThreadReply {
+/** Its number in its thread, id, author, reply-to, TL;DR and snooze: thread-message-numbers.ts. */
+export interface ThreadReply extends ReplyItemFields {
   /** Round letter and place: A1, A2, B1. Given once, never changed or reused. */
   name: string;
   /** When the node said it (the answer's chat time, the summary's or the decision's time). */
@@ -83,8 +85,8 @@ export interface ThreadReply {
   said?: true;
 }
 
-/** Added to ThreadMessage and ThreadOpener. */
-export interface RequestFields {
+/** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
+export interface RequestFields extends ItemFields {
   /** The number of the request this message belongs to (every message of it carries it). */
   req?: number;
   /** The node that gave the number, when the thread came from another node (thread_move): numbers are per node. */
@@ -116,8 +118,8 @@ export interface RequestFields {
 /** The mark an answer slot carries once it is a reply (RequestFields.answerFiled): answer-mark.ts. */
 export { answerMark } from './answer-mark.js';
 
-/** Added to OrgThread: its number on its node (T12). */
-export interface RequestThreadFields { tno?: number }
+/** Added to OrgThread: its number on its node (T12); its messages' next number and artifacts (thread-message-numbers.ts). */
+export interface RequestThreadFields extends ItemThreadFields { tno?: number }
 
 /** One request's status. The ONE rule: requestStatus. */
 export const REQUEST_STATUSES = ['needs', 'fyi', 'working', 'done'] as const;

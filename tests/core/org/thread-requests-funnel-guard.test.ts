@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
+import { normalizeRequestFields, validReplies } from '../../../src/core/org/thread-requests.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8')
@@ -37,6 +38,17 @@ describe('the requests layer sits in the one threads write', () => {
     expect(fn).toMatch(/withRequests\(read, made,/)
     expect(fn).toMatch(/dbMutateThreads\(taskId, step,/)
     expect(fn).toMatch(/updateJsonFile<unknown>\(file, null, \(raw\) => step\(/)
+  })
+
+  it('the layer numbers every message last, on every write (a move too), with what a door named by id', () => {
+    const layer = read('src/core/org/thread-requests-write.ts')
+    const fn = layer.slice(layer.indexOf('export function withRequests('), layer.indexOf('function keepDecisions('))
+    // After every filing and act, before the answer: nothing the write filed is left without its number.
+    expect(fn.indexOf('numberItems(live, cur,')).toBeGreaterThan(fn.indexOf('keepDecisions(e,'))
+    expect(fn.indexOf('numberItems(live, cur,')).toBeLessThan(fn.indexOf('if (!edits.some((e) => e.changed))'))
+    expect(fn).toMatch(/numberItems\(live, cur, \{ node: o\.node, at: o\.at, acting, stamps: o\.items \?\? null \}\)/)
+    // The store hands the door's fields to the layer, so the switch that runs the layer is their only brake.
+    expect(read('src/core/org/threads-store.ts')).toMatch(/withRequests\(read, made, \{[^}]*items: opts\.items \?\? null \}\)/)
   })
 })
 
@@ -86,5 +98,30 @@ describe('an older build reads the fields back as it found them', () => {
     expect(t.opener).toMatchObject({ req: 2, round: 'A', replies: [] })
     expect(t.messages[0]).toMatchObject({ req: 4, reqNode: 'node-other', round: 'B', replies: [reply] })
     expect(t.messages[1].reactsTo).toEqual({ req: 4, reqNode: 'node-other' })
+  })
+
+  // Stage 1 of his thread design (core/org/thread-message-numbers.ts): every field it adds, on a message,
+  // a reply, a first post's reply and the thread, read back by the normalizer and the requests fields'
+  // own normalizers an older build runs on every rewrite (none of them knows these fields: each spreads).
+  it('a rewrite keeps the message numbers, reply ids, was, by, replyTo, tldr, snoozed, nextN and artifacts', () => {
+    const item = { n: 3, was: { thread: 'th-abcabc000009', n: 7 }, by: 'task:node-shed', replyTo: { thread: 'th-abcabc000001', id: 'rp-abcabc000001-1' } }
+    const reply = { name: 'A1', at: '2026-12-08T08:05:00.000Z', filedAt: '2026-12-08T08:05:01.000Z', kind: 'answer', text: 'Mulch with straw.', from: 'answer', id: 'rp-abcabc000001-4', ...item, n: 4, tldr: 'Straw mulch', snoozed: { until: '2026-12-08T09:15:00.000Z', at: '2026-12-08T09:05:00.000Z', by: 'human' } }
+    const opened = { name: 'A1', at: '2026-12-08T07:00:00.000Z', filedAt: '2026-12-08T07:00:00.000Z', kind: 'update', text: 'The frost alarm fired.', from: 'opener', id: 'rp-abcabc000001-1', n: 1, by: 'agent' }
+    const artifacts = [{ kind: 'link', ref: 'https://example.org/mulch', title: 'Mulch guide' }, { kind: 'file', ref: '/tmp/garden/plan.md' }, { kind: 'cr', ref: 'CR-0042' }]
+    const raw = {
+      version: 1, taskId: 'node-garden', threads: [{
+        id: 'th-abcabc000001', title: 'Strawberry bed', state: 'answered', tno: 4, nextN: 5, artifacts, createdAt: '2026-12-08T07:00:00.000Z', updatedAt: '2026-12-08T08:05:00.000Z',
+        opener: { text: 'The frost alarm fired.', at: '2026-12-08T07:00:00.000Z', from: 'trigger', by: 'agent', req: 2, round: 'A', replies: [opened] },
+        messages: [{ id: 'tm-abc001', at: '2026-12-08T08:00:00.000Z', text: 'Mulch the strawberries?', via: 'chat', req: 3, round: 'B', replies: [reply], ...item }],
+      }],
+    }
+    const back = JSON.parse(JSON.stringify(normalizeThreads(JSON.parse(JSON.stringify(raw)), 'node-garden')))
+    const t = back.threads[0]
+    expect(t).toMatchObject({ nextN: 5, artifacts })
+    expect(t.opener.replies).toEqual([opened])
+    expect(t.messages[0]).toMatchObject({ ...item, replies: [reply] })
+    // The requests fields' normalizers keep them too (a message, a first post, its replies).
+    expect(normalizeRequestFields(t.messages[0])).toMatchObject(item)
+    expect(validReplies([reply, opened])).toEqual([reply, opened])
   })
 })
