@@ -418,6 +418,23 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(link()?.getAttribute('class')).not.toContain('thread-link-missing')
     expect(over.drew).toEqual(['words-a'])
   })
+
+  it('an id no thread has, with the wall clock set back while it waits: a link again when its time is over by that clock', async () => {
+    vi.useFakeTimers()
+    threads.setThreadLinksOn(true)
+    await mount(createElement(Words, { key: 'a', name: 'words-a', text: `Thread ${threadOf(1)}.` }))
+    const link = () => host.querySelector('[data-row="words-a"] a')
+    await change(() => threads.noteThreadLookup(threadOf(1), null))
+    expect(link()?.getAttribute('class')).toContain('thread-link-missing')
+    // A time correction of ten seconds: the timer runs out while the id still reads as missing.
+    vi.setSystemTime(Date.now() - 10_000)
+    const early = await change(async () => { await vi.advanceTimersByTimeAsync(threads.MISSING_MS) })
+    expect(link()?.getAttribute('class')).toContain('thread-link-missing')
+    expect(early.drew).toEqual([])
+    const over = await change(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(link()?.getAttribute('class')).not.toContain('thread-link-missing')
+    expect(over.drew).toEqual(['words-a'])
+  })
 })
 
 describe('a reader keeps hearing of what it shows', () => {

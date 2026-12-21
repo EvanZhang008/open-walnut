@@ -45,7 +45,12 @@ function endsLater(id: string, fact: ThreadMissing, now: number): void {
   if (fact.gone) return;
   const timer = setTimeout(() => {
     ends.delete(id);
-    if (missing.get(id) === fact) noteLinkFactsChanged([id]);
+    if (missing.get(id) !== fact) return;
+    // The wall clock was set back while this waited: the id still reads as missing, so its readers
+    // are told when that is over, not now (told now they would draw it missing, and never again).
+    const at = Date.now();
+    if (holds(fact, at)) endsLater(id, fact, at);
+    else noteLinkFactsChanged([id]);
   }, Math.max(0, fact.at + MISSING_MS - now));
   // In a bare node env (the markdown tests) a timer still waiting must not hold the process open.
   (timer as unknown as { unref?: () => void }).unref?.();
