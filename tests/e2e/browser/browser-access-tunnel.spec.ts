@@ -233,8 +233,9 @@ test.describe('Open from a browser', () => {
       const query = new URL(ws.url).searchParams
       // The lean signature is public protocol negotiation, never a sign-in credential; `automated`
       // says a browser under automation drives this window (web/src/api/ws.ts), so its sends are
-      // framed as an agent's, never the person's; `bundle` is a public build id.
-      expect([...query.entries()]).toEqual([['lean', LEAN_SIGNATURE], ['automated', 'webdriver'], ...(bundle ? [['bundle', bundle]] : [])])
+      // framed as an agent's, never the person's; `client` names the app (web/src/api/send-client.ts);
+      // `bundle` is a public build id.
+      expect([...query.entries()]).toEqual([['lean', LEAN_SIGNATURE], ['automated', 'webdriver'], ['client', 'web'], ...(bundle ? [['bundle', bundle]] : [])])
       expect(ws.url).not.toContain('token=')
       const token = await phone.evaluate(() => localStorage.getItem('walnut.deviceToken'))
       expect(token).toBeTruthy()
