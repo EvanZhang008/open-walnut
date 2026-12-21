@@ -67,6 +67,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
@@ -315,7 +316,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}
+      {t && <CardIdWordsOf id={t.id}><CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
       {folded ? opened && <>

@@ -13,7 +13,7 @@ import { STAY_LIVE } from '@/utils/stay-live';
 
 /**
  * What a surface changes in the words before they are drawn (null: nothing). A thread card takes the
- * internal thread ids out of the words it shows (components/org/thread-id-words.ts cardRichWords).
+ * internal thread ids out of the words it shows (components/org/card-id-words.tsx CardIdWordsOf).
  * Applied to what is drawn only: the words themselves (and every comparison of them) stay as written.
  */
 export const AgentTextWords = createContext<((text: string) => string) | null>(null);

@@ -22,6 +22,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { cardAnswerWordsOn } from '@open-walnut/user-status';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
+import { HisOwnWords } from './card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 
 /** A clock time today, a day and time before: when an answer came, the way a chat shows it (every card part's one rule). */
@@ -155,7 +156,8 @@ export function Words({ m, t }: { m: OrgThreadMessage; t: Pick<OrgThread, 'ask' 
   const text = [hisWords(m, t), ...(m.images ?? [])].filter(Boolean).join('\n\n');
   return (
     <Fold className="org-thread-words-fold" testId="org-thread-words">
-      <AgentText text={text} className="org-thread-words" shortLinks {...THREAD_WORDS_SOURCE} />
+      {/* His words as he wrote them: an id he pasted stays (card-id-words.tsx). */}
+      <HisOwnWords><AgentText text={text} className="org-thread-words" shortLinks {...THREAD_WORDS_SOURCE} /></HisOwnWords>
     </Fold>
   );
 }

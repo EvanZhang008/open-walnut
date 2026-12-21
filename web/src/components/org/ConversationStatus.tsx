@@ -15,7 +15,7 @@ import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
-import { withoutThreadIds } from './thread-id-words';
+import { useCardIds } from './card-id-words';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
@@ -125,13 +125,16 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
 export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: boolean; line?: string | null; className?: string }) {
   const on = useCardNames();
   const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
-  const tldr = line !== undefined ? line : own;
+  // Its ids out before the line is asked whether it says anything: a pointer-only line keeps the empty slot.
+  const ids = useCardIds();
+  const shown = ids((line !== undefined ? line : own) ?? '');
   if (!on) return null;
+  const tldr = shown.trim() ? shown : null;
   return (
     <>
-      {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{t.title}</span>}
+      {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{ids(t.title)}</span>}
       {tldr
-        ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{withoutThreadIds(tldr, t.id)}</span>
+        ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
         : <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true">{'\u00a0'}</span>}
     </>
   );

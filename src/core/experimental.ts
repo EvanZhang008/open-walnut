@@ -411,7 +411,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_one_card',
     name: 'One card for what waits on you',
-    description: 'A thread that waits on you is one card everywhere it shows: its choices are buttons you click (the recommended one first), your typed reply goes in its box, and it has no Acknowledge, which is for a thread that asks no choice. A task\'s own question lives on its thread instead of a second card, an open thread with an answer reads To read (Done is one you closed), and words you type on a decision letter\'s thread answer that letter, a short yes picking the option it recommends.',
+    description: 'A thread that waits on you is one card everywhere it shows: its choices are buttons you click (the recommended one first), your typed reply goes in its box, and it has no Acknowledge, which is for a thread that asks no choice. A task\'s own question lives on its thread instead of a second card, an open thread with an answer reads To read (Done is one you closed), and words you type on a decision letter\'s thread answer that letter, a short yes picking the option it recommends. A card\'s words name no thread by its internal id (it reads "another thread", or "this thread" for its own; your own messages stay as you wrote them), and a reply you send from a card shows on it at once, marked Sending, until the thread holds it.',
     summary: 'A thread that waits on you is one card everywhere, with its choices as buttons and a box for your reply.',
     default: false,
     inThreadsSet: true,

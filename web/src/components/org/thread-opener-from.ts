@@ -12,10 +12,12 @@
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskToken } from '@/stores/entity-label-store';
 import { isTaskLookupToken } from '@/utils/task-id-shape';
-import { withoutThreadIds } from './thread-id-words';
+import { useCardIds } from './card-id-words';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
 const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
+/** The words of the node's own first post that points at nothing he can read. */
+export const NODE_FROM = FROM_LABEL.node!;
 
 /** What a line says for a task that cannot be read: never its id. */
 export const TASK_NOT_FOUND = 'From a task below';
@@ -39,10 +41,10 @@ export function openerTaskId(o: OpenerLike): string | null {
  * The opener's words. A task's: "From <its name>" when `taskName` is known, else "From a task below"
  * (an id is never shown); every other source: its label, then what it points at. Pure.
  */
-export function openerFrom(o: OpenerLike, taskName?: string | null): string {
+export function openerFrom(o: OpenerLike, taskName?: string | null, words: (text: string) => string = (s) => s): string {
   if (openerTaskId(o)) { const name = taskName?.trim(); return name ? `From ${name}` : TASK_NOT_FOUND; }
-  // A ref that is a thread's id says nothing he can read (thread-id-words.ts): the source alone.
-  const ref = withoutThreadIds(o.ref?.trim() ?? '').trim();
+  // `words`: the card's (card-id-words.tsx useCardIds): a ref that is only a thread's id says nothing he can read, the source alone.
+  const ref = words(o.ref?.trim() ?? '').trim();
   return `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${ref ? `: ${ref}` : ''}`;
 }
 
@@ -53,11 +55,12 @@ export function openerFrom(o: OpenerLike, taskName?: string | null): string {
  */
 export function useOpenerFrom(o: OpenerLike | undefined | null): string | null {
   const labels = useLabelReader();
-  return o ? labels.read(() => openerFromStore(o)) : null;
+  const words = useCardIds();
+  return o ? labels.read(() => openerFromStore(o, words)) : null;
 }
 
 /** The opener's words with its task's name as the store knows it now (the list, else the server's answer). Render path. */
-export function openerFromStore(o: OpenerLike): string {
+export function openerFromStore(o: OpenerLike, words?: (text: string) => string): string {
   const id = openerTaskId(o);
-  return openerFrom(o, id ? resolveTaskToken(id)?.label.title : null);
+  return openerFrom(o, id ? resolveTaskToken(id)?.label.title : null, words);
 }

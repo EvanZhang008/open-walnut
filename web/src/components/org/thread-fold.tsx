@@ -35,7 +35,7 @@ export const useSessionRunning = (sid: string | null | undefined): boolean => us
 import { AckFoldContext } from './useAckStay';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld } from './ack-stay';
-import { withoutThreadIds } from './thread-id-words';
+import { useCardIds } from './card-id-words';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -231,15 +231,19 @@ export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, descri
   const names = useCardNames();
   const descAt = desc?.at;
   const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
-  const latest = names ? tldr : given;
+  // Its ids out before the line is asked whether it says anything: a pointer-only line draws the title alone.
+  const ids = useCardIds();
+  const shown = ids((names ? tldr : given) ?? '');
+  const latest = shown.trim() ? shown : null;
+  const title = ids(t.title);
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
-        <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
-        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={withoutThreadIds(latest, t.id)}>
-          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{withoutThreadIds(latest, t.id)}</span>
+        <span className="org-thread-folded-subject" data-testid="org-thread-title">{title}</span>
+        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
+          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
         </span>
       </span>)
-    : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;
+    : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
   return (
     <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"

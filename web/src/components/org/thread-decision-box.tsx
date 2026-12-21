@@ -15,7 +15,7 @@ import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
-import { withoutThreadIds } from './thread-id-words';
+import { useCardIds } from './card-id-words';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -46,6 +46,9 @@ export interface DecisionParts {
  */
 export function DecisionBox({ parts, description, lead, label, stay, status }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode }) {
   const { controls } = parts;
+  // Its ids out before it is asked whether it says anything: a pointer-only question draws no row.
+  const ids = useCardIds();
+  const question = typeof parts.question === 'string' ? ids(parts.question).trim() && ids(parts.question) : parts.question;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
     <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
@@ -54,7 +57,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status }: {
         {/* `status`: its conversation's status word (threads_conversation_status), in the same head row. */}
         {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
         {lead}
-        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{typeof parts.question === 'string' ? withoutThreadIds(parts.question) : parts.question}</div>}
+        {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
         {description}
         {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
         {parts.status}

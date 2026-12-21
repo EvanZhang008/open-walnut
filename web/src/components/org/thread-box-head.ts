@@ -7,8 +7,7 @@
  * of a thread that came from a mail, a letter, a trigger or another task. Guard:
  * tests/web/thread-card-face-round2.test.ts (2). Pure.
  */
-import { openerTaskId, type OpenerLike } from './thread-opener-from';
-import { withoutThreadIds } from './thread-id-words';
+import { NODE_FROM, openerTaskId, type OpenerLike } from './thread-opener-from';
 
 /** The head of the node's update, and of one a newer summary replaced (its time line says when it was). */
 export const UPDATE_HEAD = 'Update';
@@ -24,7 +23,7 @@ export const DECISION_HEAD = 'Asks you';
  */
 export function openerHeadOf(o: OpenerLike | null | undefined, from: string | null, cardTask: string | undefined): string | null {
   if (!o || !from) return null;
-  if (o.from === 'node' && !withoutThreadIds(o.ref?.trim() ?? '').trim()) return null;
+  if (o.from === 'node' && from === NODE_FROM) return null;
   const task = openerTaskId(o);
   if (task && task === cardTask) return null;
   return from;

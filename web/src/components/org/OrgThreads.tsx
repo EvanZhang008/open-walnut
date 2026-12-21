@@ -144,7 +144,7 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
-import { cardRichWords } from './thread-id-words';
+import { CardIdWordsOf } from './card-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -611,7 +611,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && (live ? <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom> : <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>)}
             {/* The card's one reply place, usable in its stay too (FollowUp stayLive); no session to take it: why. */}
             {onFollowUp && !letter && !boxInput ? (
-              <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} stayLive messages={t.messages} />
+              <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} stayLive />
             ) : !onFollowUp && !letter ? <NoSessionReply owner={owner} /> : null}
             {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}
             {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}
@@ -671,17 +671,14 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   const drawn = useDrawnSoon(`card:${t.id}`, !!copy || !!(t.closed && t.mergedInto), focused);
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
-  // A merged thread's record: one quiet line with where it went, nothing to act on (MergedThreadRow.tsx).
-  // Every kind of card draws its rich words without an internal thread id (thread-id-words.ts).
-  if (t.closed && t.mergedInto) return <AgentTextWords.Provider value={cardRichWords}><MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /></AgentTextWords.Provider>;
+  // A merged record's one quiet line (MergedThreadRow.tsx) or a card; its words without thread ids under the one-card switch (card-id-words.tsx).
   return (
-    <AgentTextWords.Provider value={cardRichWords}>
+    <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
         ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
-    </ThreadCardId.Provider>
-    </AgentTextWords.Provider>
+    </ThreadCardId.Provider>)}</CardIdWordsOf>
   );
 }
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */

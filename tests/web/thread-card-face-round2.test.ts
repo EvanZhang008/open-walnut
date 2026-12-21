@@ -177,7 +177,7 @@ describe('1. no leaf of a card face is a thread id as text', () => {
     expect(withoutThreadIds(`Asked now in "Bark order" (${OTHER}).`)).toBe('Asked now in "Bark order".')
     expect(withoutThreadIds(`Spread the bark.\n\`${OTHER}\`\nWater it in.`)).toBe('Spread the bark.\nWater it in.')
     expect(withoutThreadIds(`Thread: ${OTHER}`)).toBe('')
-    expect(withoutThreadIds(`${OTHER} waits for your pick.`)).toBe('another thread waits for your pick.')
+    expect(withoutThreadIds(`${OTHER} waits for your pick.`)).toBe('Another thread waits for your pick.')
     expect(withoutThreadIds(`Kept on th-0c1d2e3f4a01 for now.`, 'th-0c1d2e3f4a01')).toBe('Kept on this thread for now.')
     expect(withoutThreadIds(`See /tmp/${OTHER}.json and https://x.test/${OTHER}`)).toBe(`See /tmp/${OTHER}.json and https://x.test/${OTHER}`)
     expect(withoutThreadIds('Three centimetres under the hedge.')).toBe('Three centimetres under the hedge.')
