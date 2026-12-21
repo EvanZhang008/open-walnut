@@ -35,7 +35,8 @@ import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { SWEEP_ID, sweepUnseen } from '../../src/core/org/thread-sweep.js'
-import { SWEEP_BATCH_MS, ageSweepBatches, forgetSweepBatches } from '../../src/core/org/thread-sweep-batch.js'
+import { SWEEP_BATCH_MS } from '../../src/core/org/thread-sweep-batch.js'
+import { ageSweepBatches, forgetSweepBatches } from '../../src/core/org/thread-sweep-batch-store.js'
 
 let base = ''
 let allotment = ''
@@ -118,7 +119,7 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  forgetSweepBatches()
+  await forgetSweepBatches()
   await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_sweep: false }).catch(() => {})
   await stopServer()
 })
@@ -240,7 +241,7 @@ describe('the sweep of a Threads view', () => {
     const none = await json<{ cards: number; answers: number }>(await call('POST', '/api/v1/org/threads-sweep/ack-older', { scope: 'all' }))
     expect(none).toMatchObject({ cards: 0, answers: 0 })
 
-    ageSweepBatches(SWEEP_BATCH_MS + 1000)
+    await ageSweepBatches(SWEEP_BATCH_MS + 1000)
     const late = await call('POST', '/api/v1/org/threads-sweep/undo', { batch: out.batch })
     expect(late.status).toBe(410)
     expect(readAts(await one(allotment, OLD_ONE)).every(Boolean)).toBe(true)

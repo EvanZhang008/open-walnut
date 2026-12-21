@@ -33,7 +33,7 @@ export function ackSweepOlder(scope: 'node' | 'all', node: string): Promise<Swee
  */
 export interface SweepUndone { cards: number; answers: number; gone?: number; reopened?: number }
 
-/** Takes that batch back; refused once the server no longer keeps it (15 minutes, or a restart). */
+/** Takes that batch back; refused once the server no longer keeps it (15 minutes; it is kept across a restart). */
 export function undoSweepOlder(batch: string): Promise<SweepUndone> {
   return apiPost<SweepUndone>('/api/v1/org/threads-sweep/undo', { batch });
 }

@@ -36,7 +36,7 @@ import { requestsOf, type ThreadReply } from '../../src/core/org/thread-requests
 import { settleNow } from '../../src/core/org/thread-settle.js'
 import { settleAllNodes, settleNode } from '../../src/core/org/thread-settle-run.js'
 import { SWEEP_ID } from '../../src/core/org/thread-sweep.js'
-import { forgetSweepBatches } from '../../src/core/org/thread-sweep-batch.js'
+import { forgetSweepBatches } from '../../src/core/org/thread-sweep-batch-store.js'
 
 let base = ''
 let allotment = ''
@@ -126,7 +126,7 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  forgetSweepBatches()
+  await forgetSweepBatches()
   await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_requests: false, threads_close_settled: false, threads_settle_seen_own: false, threads_sweep: false }).catch(() => {})
   await stopServer()
 })

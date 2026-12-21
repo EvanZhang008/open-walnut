@@ -15,7 +15,9 @@ import { FIRST_MARKS, pressActsOn, withRequests } from '../../../src/core/org/th
 import { sweepUnseen } from '../../../src/core/org/thread-sweep'
 import { completeClosedThread } from '../../../src/core/org/thread-complete-close'
 import { settledThread } from '../../../src/core/org/thread-settle'
-import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, forgetSweepBatches, keepSweepBatch, numbersDueIn, readOlderIn, takeSweepBatch, undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
+import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, numbersDueIn, readOlderIn, undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
+import fs from 'node:fs/promises'
+import { forgetSweepBatches, keepSweepBatch, sweepBatchesFile, takeSweepBatch } from '../../../src/core/org/thread-sweep-batch-store'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const SINCE = '2026-12-14T08:00:00.000Z'
@@ -27,7 +29,7 @@ const NEW_A = '2026-12-14T09:05:00.000Z'
 const NODE = 'task-allotment'
 
 beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); forgetSweepBatches() })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); return forgetSweepBatches() })
 beforeEach(() => forgetSweepBatches())
 
 type Msg = OrgThread['messages'][number]
@@ -330,22 +332,41 @@ describe('a session\'s batch', () => {
 
 describe('the batches kept for their Undo', () => {
   const batch = (id: string, at: number) => ({ id, at, by: 'human', read: [] })
-  it('a batch is taken back once', () => {
-    keepSweepBatch(batch('sb-1', NOW), NOW)
-    expect(takeSweepBatch('sb-1', NOW + 1000)?.id).toBe('sb-1')
-    expect(takeSweepBatch('sb-1', NOW + 2000)).toBeUndefined()
-    expect(takeSweepBatch('sb-none', NOW)).toBeUndefined()
+  const onDisk = async (): Promise<string[]> => {
+    const text = await fs.readFile(sweepBatchesFile(), 'utf8').catch(() => null)
+    return text === null ? [] : (JSON.parse(text) as { batches: Array<{ id: string }> }).batches.map((b) => b.id)
+  }
+  it('a batch is taken back once, and the file goes with the last batch', async () => {
+    await keepSweepBatch(batch('sb-1', NOW), NOW)
+    expect(await onDisk()).toEqual(['sb-1'])
+    expect(await takeSweepBatch('sb-1', NOW + 1000)).toMatchObject({ batch: { id: 'sb-1' } })
+    expect(await takeSweepBatch('sb-1', NOW + 2000)).toEqual({ gone: 'unknown' })
+    expect(await takeSweepBatch('sb-none', NOW)).toEqual({ gone: 'unknown' })
+    await expect(fs.stat(sweepBatchesFile())).rejects.toMatchObject({ code: 'ENOENT' })
   })
-  it('is in reach for 15 minutes, and gone after', () => {
+  it('is in reach for 15 minutes; after, it says expired and is cleaned from the file', async () => {
     expect(SWEEP_BATCH_MS).toBe(15 * 60_000)
-    keepSweepBatch(batch('sb-2', NOW), NOW)
-    keepSweepBatch(batch('sb-3', NOW), NOW)
-    expect(takeSweepBatch('sb-2', NOW + SWEEP_BATCH_MS)?.id).toBe('sb-2')
-    expect(takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 1)).toBeUndefined()
+    await keepSweepBatch(batch('sb-2', NOW), NOW)
+    await keepSweepBatch(batch('sb-3', NOW), NOW)
+    await keepSweepBatch(batch('sb-4', NOW), NOW)
+    expect(await takeSweepBatch('sb-2', NOW + SWEEP_BATCH_MS)).toMatchObject({ batch: { id: 'sb-2' } })
+    expect(await takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
+    // The expired ones left with that call: sb-4 was never asked for and is gone too.
+    expect(await onDisk()).toEqual([])
+    expect(await takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 2)).toEqual({ gone: 'unknown' })
   })
-  it('keeps at most SWEEP_BATCHES_MAX, the oldest going first', () => {
-    for (let i = 0; i <= SWEEP_BATCHES_MAX; i++) keepSweepBatch(batch(`sb-m${i}`, NOW), NOW)
-    expect(takeSweepBatch('sb-m0', NOW)).toBeUndefined()
-    expect(takeSweepBatch(`sb-m${SWEEP_BATCHES_MAX}`, NOW)?.id).toBe(`sb-m${SWEEP_BATCHES_MAX}`)
+  it('keeps at most SWEEP_BATCHES_MAX, the oldest going first', async () => {
+    for (let i = 0; i <= SWEEP_BATCHES_MAX; i++) await keepSweepBatch(batch(`sb-m${i}`, NOW), NOW)
+    expect(await takeSweepBatch('sb-m0', NOW)).toEqual({ gone: 'unknown' })
+    expect(await takeSweepBatch(`sb-m${SWEEP_BATCHES_MAX}`, NOW)).toMatchObject({ batch: { id: `sb-m${SWEEP_BATCHES_MAX}` } })
+  })
+  it('no file, an unreadable file and a newer shape all read as no batch, and the next batch replaces them', async () => {
+    expect(await takeSweepBatch('sb-x', NOW)).toEqual({ gone: 'unknown' })
+    for (const text of ['{ not json', JSON.stringify({ v: 99, batches: [batch('sb-new', NOW)] }), JSON.stringify([1, 2])]) {
+      await fs.writeFile(sweepBatchesFile(), text)
+      expect(await takeSweepBatch('sb-new', NOW)).toEqual({ gone: 'unknown' })
+      await keepSweepBatch(batch('sb-5', NOW), NOW)
+      expect(await onDisk()).toEqual(['sb-5'])
+    }
   })
 })

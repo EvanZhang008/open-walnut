@@ -1,7 +1,7 @@
 /**
  * One "Acknowledge all before <day>" of the sweep (experiment threads_sweep, thread-sweep.ts), as the
- * server files it and takes it back: the change to one node's threads file, and the batches kept for
- * their Undo. No store import: the route (src/web/routes/org-threads-sweep-v1.ts) runs these under
+ * server files it and takes it back: the change to one node's threads file, and what a batch kept for
+ * its Undo holds. No store import: the route (src/web/routes/org-threads-sweep-v1.ts) runs these under
  * the store's own locked write.
  *
  * The write only marks words read. For each thread named it reads exactly what olderAcks names now,
@@ -19,9 +19,10 @@
  * heldNamedOf), on either layer.
  *
  * What a batch changed is recorded the way one press of his is (thread-ack-undo.ts recordPress), the
- * replies it marked included, but kept here in memory, never on the thread: the Undo puts back each
- * mark only where it still stands as the batch left it (undoPress), so words read again since stay
- * as he left them. A batch is kept SWEEP_BATCH_MS (15 minutes); a restart of the server loses every batch.
+ * replies it marked included, but kept in the batches' own file (thread-sweep-batch-store.ts), never on
+ * the thread: the Undo puts back each mark only where it still stands as the batch left it (undoPress),
+ * so words read again since stay as he left them. A batch is kept SWEEP_BATCH_MS (15 minutes), across
+ * a restart of the server.
  *
  * The batch closes nothing, but its read marks may: with threads_close_settled on, a card whose every
  * answer is now seen and that waits on nobody closes at its node's next turn end (thread-settle.ts).
@@ -205,37 +206,5 @@ export function undoOlderIn(file: ThreadsFile, rows: readonly SweepRead[], at: s
   return cards ? { file: { ...file, threads }, cards, answers, gone: away, reopened } : { file, cards: 0, answers: 0, gone: away, reopened: 0 };
 }
 
-/** A batch kept for its Undo: when it was made, who made it, and what it read. */
+/** A batch kept for its Undo (thread-sweep-batch-store.ts): when it was made, who made it, and what it read. */
 export interface SweepBatch { id: string; at: number; by: string; read: SweepRead[] }
-
-const batches = new Map<string, SweepBatch>();
-
-/** Drop every batch out of reach at `now`. */
-function prune(now: number): void {
-  for (const [id, b] of batches) if (now - b.at > SWEEP_BATCH_MS) batches.delete(id);
-}
-
-/** Keep `batch` for its Undo (in memory only). */
-export function keepSweepBatch(batch: SweepBatch, now: number = Date.now()): void {
-  prune(now);
-  batches.set(batch.id, batch);
-  while (batches.size > SWEEP_BATCHES_MAX) batches.delete(batches.keys().next().value as string);
-}
-
-/** The batch `id` while it is in reach at `now`, taken out (an Undo runs once); undefined when unknown, taken back already or expired. */
-export function takeSweepBatch(id: string, now: number = Date.now()): SweepBatch | undefined {
-  prune(now);
-  const b = batches.get(id);
-  if (b) batches.delete(id);
-  return b;
-}
-
-/** Tests only: every kept batch reads as made `ms` earlier. */
-export function ageSweepBatches(ms: number): void {
-  for (const b of batches.values()) b.at -= ms;
-}
-
-/** Tests only: no batch kept. */
-export function forgetSweepBatches(): void {
-  batches.clear();
-}

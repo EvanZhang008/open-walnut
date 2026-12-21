@@ -22,8 +22,9 @@
  * (threads_close_settled). `undo` takes one batch back, each mark where it still stands as the batch
  * left it; a card Walnut closed as settled since is opened again first and counted with the rest
  * (`cards`; `reopened` says how many of them). A card he closed himself, one a node closed, and one
- * moved or merged away since stays as it is and is counted in `gone`. A batch is kept in memory for
- * 15 minutes and a restart of the server loses it: after that `undo` answers 410.
+ * moved or merged away since stays as it is and is counted in `gone`. A batch is kept on disk for
+ * 15 minutes (core/org/thread-sweep-batch-store.ts), so its Undo works across a restart of the server;
+ * after that, or once taken back, `undo` answers 410 undo_gone and says which.
  *
  * The user and a session call these alike; each write names its caller in its answer and in the log (`by`). Every
  * handler runs under its caller's deadline (org-threads-v1.ts route); the reads over every node go a
@@ -40,7 +41,8 @@ import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
 import { olderAcks } from '../../core/org/thread-sweep.js'
-import { keepSweepBatch, numbersDueIn, readOlderIn, takeSweepBatch, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
+import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
+import { keepSweepBatch, takeSweepBatch } from '../../core/org/thread-sweep-batch-store.js'
 import { sweepSince } from '../../core/org/thread-sweep-moment.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
 import { threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
@@ -194,7 +196,8 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
     }
   }
   const batch = `sb-${randomUUID().replace(/-/g, '').slice(0, 16)}`
-  keepSweepBatch({ id: batch, at: Date.now(), by, read })
+  // Kept on disk before the answer goes: the Undo he is offered works across a restart.
+  await keepSweepBatch({ id: batch, at: Date.now(), by, read })
   log.task.info('threads sweep: older cards acknowledged', { batch, scope: b.scope, ...(node ? { taskId: node } : {}), since, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
   res.json({ batch, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
 }))
@@ -204,8 +207,13 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
   if (typeof id !== 'string' || !id.trim()) throw new RouteError(400, 'bad_request', 'batch (the id ack-older answered) is required')
   primaryOnly()
   const { by } = await callerOf(req)
-  const batch = takeSweepBatch(id.trim())
-  if (!batch) throw new RouteError(410, 'undo_gone', 'Too late to undo: that batch can no longer be taken back (its 15 minutes ran out, it was taken back already, or Walnut restarted since).')
+  const taken = await takeSweepBatch(id.trim())
+  if ('gone' in taken) {
+    throw new RouteError(410, 'undo_gone', taken.gone === 'expired'
+      ? 'Too late to undo: that batch\'s 15 minutes ran out. The cards it read stay read.'
+      : 'Too late to undo: no batch by that id is kept (it was taken back already, or its 15 minutes ran out). Nothing was changed.')
+  }
+  const batch = taken.batch
   const byTask = new Map<string, SweepRead[]>()
   for (const r of batch.read) (byTask.get(r.task) ?? byTask.set(r.task, []).get(r.task)!).push(r)
   let cards = 0
@@ -231,7 +239,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
     }
   } catch (err) {
     // What was not taken back yet stays in reach of another try.
-    keepSweepBatch({ ...batch, read: [...left.values()].flat() })
+    await keepSweepBatch({ ...batch, read: [...left.values()].flat() }).catch((e: unknown) => log.task.warn('threads sweep: the rest of a batch could not be kept for another try', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
     throw err
   }
   log.task.info('threads sweep: older cards taken back', { batch: batch.id, cards, answers, gone, reopened, by })

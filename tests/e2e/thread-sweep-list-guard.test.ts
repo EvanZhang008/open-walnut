@@ -33,7 +33,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { nodeShared } from '../../src/core/org/thread-view.js'
 import { SWEEP_ID, olderAcks, type SweepThread } from '../../src/core/org/thread-sweep.js'
-import { forgetSweepBatches } from '../../src/core/org/thread-sweep-batch.js'
+import { forgetSweepBatches } from '../../src/core/org/thread-sweep-batch-store.js'
 import { nodeOlder } from '../../src/web/routes/org-threads-sweep-v1.js'
 
 let base = ''
@@ -111,7 +111,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
-  forgetSweepBatches()
+  await forgetSweepBatches()
   await stopServer()
   delete process.env.WALNUT_THREAD_FOLLOW
 }, 60_000)
