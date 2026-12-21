@@ -241,6 +241,58 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(read).toEqual({ told: 2, changed: 2, drew: ['pill-outside', 'words-outside'], parsed: 1 })
   })
 
+  it('a lookup that failed is asked again when its pause is over: the rows that wrote the id become its link, and no other row draws', async () => {
+    // A server restarting, a phone waking up. Nothing but the store's own timer asks again: no
+    // other name on the page changes, and the row's kept render says "not a link" until then.
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const asked: string[][] = []
+    let offline = true
+    labels.setTaskLabelFetcher(async (tokens) => {
+      asked.push([...tokens])
+      if (offline) throw new Error('offline')
+      return tokens.map((token) => (token === outside ? { token, task: { id: token, title: 'Fix the shed roof' } } : { token }))
+    })
+    const list = tasks()
+    labels.syncTasks(list)
+    await mount(
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+      createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
+      createElement(Pill, { key: 'pill', name: 'pill-outside', id: outside }),
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside]])
+    expect(shown('words-bare')).toBe(`It is ${outside} in full.`)
+    expect(shown('pill-outside')).toBe(outside)
+
+    // Still offline when the pause is over: asked once more, and nothing draws.
+    const still = await change(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    expect(asked).toHaveLength(2)
+    expect(still).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
+
+    offline = false
+    const read = await change(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    expect(asked).toHaveLength(3)
+    expect(shown('words-outside')).toBe('Then Fix the shed roof.')
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+    expect(shown('pill-outside')).toBe('Fix the shed roof')
+    expect(read.drew).toEqual(['pill-outside', 'words-bare', 'words-outside'])
+  })
+
+  it('a lookup that failed for an id no row shows any more is not asked again', async () => {
+    vi.useFakeTimers()
+    const asked: string[][] = []
+    labels.setTaskLabelFetcher(async (tokens) => { asked.push([...tokens]); throw new Error('offline') })
+    labels.syncTasks(tasks())
+    await mount(createElement(Words, { key: 'bare', name: 'words-bare', text: 'It is mvshed00-9c9c in full.' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toHaveLength(1)
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(asked).toHaveLength(1)
+  })
+
   it('a send\'s target that a new task settles: the row that reads that ref', async () => {
     const list = tasks()
     labels.syncTasks(list)

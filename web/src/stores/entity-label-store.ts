@@ -228,6 +228,8 @@ const undecidedRefs = new Set<string>();
 /** A token whose lookup failed: not asked again before this time. */
 const retryAt = new Map<string, number>();
 const RETRY_MS = 30_000;
+/** The timers that ask again (askAgainLater): one a batch of answers, ended by a test's reset. */
+const askAgainTimers = new Set<ReturnType<typeof setTimeout>>();
 const LOOKUP_BATCH = 50;
 const LOOKUP_DELAY_MS = 40;
 /** A page whose task list never loads (a surface outside TasksProvider) still looks up after this. */
@@ -392,6 +394,35 @@ function queueLookup(token: string): void {
   scheduleFlush();
 }
 
+/** Whether a mounted reader holds `key` among what it read (a row that wrote the token, a pill of the id). */
+function held(key: string): boolean {
+  for (const reader of readers) if (reader.keys.has(key)) return true;
+  return false;
+}
+
+/**
+ * When `ms` are over, the tokens of this batch that are still undecided, and that something on
+ * the page still shows, are asked again. A pause that ended used to be noticed by the next draw
+ * of the row, and every row drew for any name's change; a row hears of its own names alone now,
+ * so nothing would draw it and its token stayed text for good (a lookup that failed while the
+ * server restarted). The
+ * answer tells the rows as any answer does; an answer that changes nothing draws nothing. One
+ * timer a batch, and a token no mounted reader holds is let go.
+ */
+function askAgainLater(tokens: readonly string[], ms: number, pauseOver: (token: string) => void): void {
+  const timer = setTimeout(() => {
+    askAgainTimers.delete(timer);
+    for (const token of tokens) {
+      pauseOver(token);
+      if (taskLabels.has(token) || fetched.has(token) || !held(token)) continue;
+      queueLookup(token);
+    }
+  }, ms);
+  // In a bare node env (the markdown tests) a timer still waiting must not hold the process open.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  askAgainTimers.add(timer);
+}
+
 function scheduleFlush(): void {
   if (flushTimer || queued.size === 0) return;
   const wait = listLoaded ? LOOKUP_DELAY_MS : Math.max(LOOKUP_DELAY_MS, firstQueuedAt + LIST_WAIT_MS - Date.now());
@@ -458,6 +489,7 @@ function runLookups(): void {
     // answer) and are asked again only after a pause, never on every render.
     const at = Date.now() + RETRY_MS;
     for (const t of tokens) retryAt.set(t, at);
+    askAgainLater(tokens, RETRY_MS, (token) => { if (retryAt.get(token) === at) retryAt.delete(token); });
   }).finally(() => { for (const t of tokens) inFlight.delete(t); });
 }
 
@@ -681,6 +713,8 @@ export function resetEntityLabelsForTesting(): void {
   prefixChecked.clear();
   undecidedRefs.clear();
   retryAt.clear();
+  for (const timer of askAgainTimers) clearTimeout(timer);
+  askAgainTimers.clear();
   queued.clear();
   inFlight.clear();
   fetcher = null;
