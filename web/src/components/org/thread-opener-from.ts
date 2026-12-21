@@ -12,6 +12,7 @@
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskToken } from '@/stores/entity-label-store';
 import { isTaskLookupToken } from '@/utils/task-id-shape';
+import { withoutThreadIds } from './thread-id-words';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
 const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
@@ -40,7 +41,8 @@ export function openerTaskId(o: OpenerLike): string | null {
  */
 export function openerFrom(o: OpenerLike, taskName?: string | null): string {
   if (openerTaskId(o)) { const name = taskName?.trim(); return name ? `From ${name}` : TASK_NOT_FOUND; }
-  const ref = o.ref?.trim();
+  // A ref that is a thread's id says nothing he can read (thread-id-words.ts): the source alone.
+  const ref = withoutThreadIds(o.ref?.trim() ?? '').trim();
   return `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${ref ? `: ${ref}` : ''}`;
 }
 

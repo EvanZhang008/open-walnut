@@ -62,6 +62,7 @@ import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { AgentText } from '@/components/common/AgentText';
+import { AgentText, AgentTextWords } from '@/components/common/AgentText';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStandInSource, threadSummarySource } from './thread-text-source';
@@ -143,6 +144,7 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
+import { cardRichWords } from './thread-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -670,13 +672,16 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
   // A merged thread's record: one quiet line with where it went, nothing to act on (MergedThreadRow.tsx).
-  if (t.closed && t.mergedInto) return <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} />;
+  // Every kind of card draws its rich words without an internal thread id (thread-id-words.ts).
+  if (t.closed && t.mergedInto) return <AgentTextWords.Provider value={cardRichWords}><MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /></AgentTextWords.Provider>;
   return (
+    <AgentTextWords.Provider value={cardRichWords}>
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
         ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
     </ThreadCardId.Provider>
+    </AgentTextWords.Provider>
   );
 }
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */

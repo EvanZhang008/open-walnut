@@ -15,6 +15,7 @@ import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
+import { withoutThreadIds } from './thread-id-words';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -53,7 +54,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status }: {
         {/* `status`: its conversation's status word (threads_conversation_status), in the same head row. */}
         {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
         {lead}
-        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{parts.question}</div>}
+        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{withoutThreadIds(parts.question)}</div>}
         {description}
         {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
         {parts.status}

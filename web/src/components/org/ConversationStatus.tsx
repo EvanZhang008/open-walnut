@@ -15,6 +15,7 @@ import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
+import { withoutThreadIds } from './thread-id-words';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
@@ -130,7 +131,7 @@ export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false,
     <>
       {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{t.title}</span>}
       {tldr
-        ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
+        ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{withoutThreadIds(tldr, t.id)}</span>
         : <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true">{'\u00a0'}</span>}
     </>
   );

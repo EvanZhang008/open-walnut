@@ -1,4 +1,4 @@
-import { useMemo, useRef, type MouseEvent, type KeyboardEvent } from 'react';
+import { createContext, useContext, useMemo, useRef, type MouseEvent, type KeyboardEvent } from 'react';
 import { useLightbox } from '@/hooks/useLightbox';
 import { Lightbox } from './Lightbox';
 import type { Task } from '@open-walnut/core';
@@ -10,6 +10,13 @@ import { renderMarkdownWithRefs, type RenderMarkdownOptions } from '@/utils/mark
 import { claimAgentLinkClick } from '@/utils/open-anywhere';
 import { shortLinkLabelsHtml } from '@/utils/short-link-labels';
 import { STAY_LIVE } from '@/utils/stay-live';
+
+/**
+ * What a surface changes in the words before they are drawn (null: nothing). A thread card takes the
+ * internal thread ids out of the words it shows (components/org/thread-id-words.ts cardRichWords).
+ * Applied to what is drawn only: the words themselves (and every comparison of them) stay as written.
+ */
+export const AgentTextWords = createContext<((text: string) => string) | null>(null);
 
 /**
  * `task` / `host` / `sessionId` / `cwd` name where the words came from, so a path in them opens
@@ -44,15 +51,16 @@ export function AgentText({ text, className, testId, compact = false, inline = f
   onClick?: (e: MouseEvent<HTMLElement>) => void;
 }) {
   const labels = useLabelReader();
+  const words = useContext(AgentTextWords);
   const file = useAgentFileOpener({ task, host, sessionId, cwd, unknownSource: unknownSource ?? (!task && host === undefined && !sessionId) });
   const { cwd: renderCwd, host: renderHost, images } = file.render;
   const drawsPictures = (pictures ?? !compact) && images;
   const html = useMemo(
     () => {
-      const out = labels.read(() => renderMarkdownWithRefs(text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}), ...(paragraphClass ? { paragraphClass } : {}) }));
+      const out = labels.read(() => renderMarkdownWithRefs(words ? words(text) : text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}), ...(paragraphClass ? { paragraphClass } : {}) }));
       return shortLinks ? shortLinkLabelsHtml(out) : out;
     },
-    [text, drawsPictures, inline, labels, renderCwd, renderHost, taskIds, shortLinks, paragraphClass],
+    [text, words, drawsPictures, inline, labels, renderCwd, renderHost, taskIds, shortLinks, paragraphClass],
   );
   // A picture it drew opens whole on a click, as the chat's do (common/Lightbox.tsx).
   const { lightboxSrc, openLightbox, closeLightbox } = useLightbox();

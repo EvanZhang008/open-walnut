@@ -35,6 +35,7 @@ export const useSessionRunning = (sid: string | null | undefined): boolean => us
 import { AckFoldContext } from './useAckStay';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld } from './ack-stay';
+import { withoutThreadIds } from './thread-id-words';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -234,8 +235,8 @@ export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, descri
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
         <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
-        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
-          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
+        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={withoutThreadIds(latest, t.id)}>
+          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{withoutThreadIds(latest, t.id)}</span>
         </span>
       </span>)
     : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;
