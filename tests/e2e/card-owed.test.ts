@@ -11,8 +11,10 @@
  * restart between the write and the read loses nothing (the pass finds the card from what is
  * stored). A card let through after its refusals in a row, one read whole at the door, a person's
  * own line and the experiment off are never read again.
- * Mocked: constants, the daemon's file reads and the model (the read seam `whole`);
- * no CLI is started. The data is invented.
+ * Mocked: constants, the daemon's file reads and the model (the read seam `whole`). A note told to
+ * a session may start its CLI (the stand-in, tests/setup/claude-stand-in.ts), which takes the note
+ * out of the queue, so what each session was told is read from what its queue stored
+ * (tests/helpers/session-told.ts), never from the queue as it is now. The data is invented.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -29,7 +31,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { getQueue } from '../../src/core/session-message-queue.js'
+import { recordTold } from '../helpers/session-told.js'
 import { getLetter } from '../../src/core/human-inbox/store.js'
 import { getBoard } from '../../src/core/boards/board-store.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
@@ -76,8 +78,9 @@ async function call(method: string, url: string, body: unknown, callerSid?: stri
   try { json = JSON.parse(text) } catch { /* not JSON */ }
   return { status: res.status, text, json }
 }
-/** The card check's notes in a session's queue. */
-const notes = async (sid: string): Promise<string[]> => (await getQueue(sid)).filter((m) => m.message.includes('from="Walnut: card check"')).map((m) => m.message)
+/** The card check's notes its session was told, taken by its CLI or not. */
+const toldLog = recordTold()
+const notes = async (sid: string): Promise<string[]> => toldLog.told(sid, (message) => message.includes('from="Walnut: card check"'))
 async function setWhole(on: boolean): Promise<void> {
   expect((await call('PUT', '/api/config', { experimental: { threads_card_whole: on } })).status).toBe(200)
   await vi.waitFor(async () => expect(await cardWholeOn()).toBe(on), { timeout: 5000 })
@@ -93,6 +96,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => {
   setAuditReadOverride('whole', null)
+  toldLog.stop()
   _resetOrgEnabledForTesting()
   resetOwedReads()
   await stopServer()

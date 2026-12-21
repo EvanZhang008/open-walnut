@@ -23,7 +23,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js';
-import { getQueue } from '../../src/core/session-message-queue.js';
+import { recordTold } from '../helpers/session-told.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
 import { cardView } from '../../src/core/org/thread-view.js';
@@ -49,14 +49,16 @@ async function shownOnRoute(lead: Lead): Promise<Record<string, boolean>> {
   const body = await res.json() as { threads: Array<{ id: string; shown: boolean }> };
   return Object.fromEntries(body.threads.map((t) => [t.id, t.shown]));
 }
-const notes = async (lead: Lead) => (await getQueue(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+// What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold();
+const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true);
   server = await startServer({ port: 0, dev: true });
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
-afterAll(async () => { _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('a thread with no reply for too long', () => {
   it('wakes its lead once with the thread named, then shows to him; a pending one never', async () => {

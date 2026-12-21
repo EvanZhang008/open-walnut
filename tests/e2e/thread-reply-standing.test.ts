@@ -18,7 +18,7 @@ import { createSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, mergeThread, readThreads } from '../../src/core/org/threads-store.js';
 import { hisLastUnanswered } from '../../src/core/org/thread-reply-standing.js';
-import { getQueue } from '../../src/core/session-message-queue.js';
+import { recordTold } from '../helpers/session-told.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
 
@@ -38,7 +38,9 @@ const run = async (lead: Lead, name: string, args: Record<string, unknown>) => {
   return out.result as Record<string, any>;
 };
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-const notes = async (lead: Lead) => (await getQueue(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+// What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold();
+const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 async function shownOnRoute(lead: Lead, id: string): Promise<boolean | undefined> {
   const body = await (await fetch(`${root}/api/v1/tasks/${lead.id}/threads?open=1`)).json() as { threads: Array<{ id: string; shown: boolean }> };
   return body.threads.find((t) => t.id === id)?.shown;
@@ -49,7 +51,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true });
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
-afterAll(async () => { _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('his follow-ups answered by the node\'s summary alone', () => {
   it('the reminder names no "no reply", the thread stays out of his sight, and thread_get counts none unanswered', async () => {

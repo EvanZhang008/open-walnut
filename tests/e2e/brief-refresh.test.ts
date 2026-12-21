@@ -24,7 +24,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue } from '../../src/core/session-message-queue.js'
+import { recordTold } from '../helpers/session-told.js'
 import { briefSnapshot } from '../../src/core/sessions/brief-fresh.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
@@ -53,7 +53,9 @@ async function write(id: string, payload: unknown): Promise<Response> {
   return fetch(`${base}/api/v1/tasks/${id}/brief`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
 }
 
-const notes = async () => (await getQueue(LEAD_SID)).filter((m) => m.message.includes('Walnut: Brief refresh'))
+// What the lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold()
+const notes = async () => toldLog.rowsTo(LEAD_SID).filter((m) => m.message.includes('Walnut: Brief refresh'))
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -72,6 +74,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  toldLog.stop()
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })

@@ -20,6 +20,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-t
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { getQueue } from '../../src/core/session-message-queue.js'
+import { recordTold } from '../helpers/session-told.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { clearWholeVerdicts } from '../../src/core/org/card-whole.js'
@@ -46,12 +47,15 @@ beforeAll(async () => {
 }, 40_000)
 
 afterAll(async () => {
+  toldLog.stop()
   setAuditReadOverride('whole', null)
   await stopFlow()
 })
 
 const line = (tid: string, what: string) => `<walnut-card thread="${tid}" state="needs" title="${what}" ask="Which ${what.toLowerCase()} should I build first?" summary="${POINTING}" options="The first one (recommended); Wait a week" ${KIND}/>`
-const notes = async () => (await getQueue(SID)).filter((r) => r.message.includes('outcome="card-line-late"'))
+// What the session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold()
+const notes = async () => toldLog.rowsTo(SID).filter((r) => r.message.includes('outcome="card-line-late"'))
 
 describe('a decision line refused after the turn\'s status question', () => {
   it('slow: the question goes on without it, and the session gets one note now with the refusal\'s words', async () => {

@@ -25,7 +25,7 @@ import { addTask, completeTask, getTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js';
-import { getQueue } from '../../src/core/session-message-queue.js';
+import { recordTold } from '../helpers/session-told.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
 
@@ -56,7 +56,9 @@ const run = async (lead: Lead, name: string, args: Record<string, unknown>) => {
 };
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 // The same reader as the overdue note's e2e (thread-recheck.test.ts): by its source, or by the envelope's sender.
-const notes = async (lead: Lead) => (await getQueue(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+// What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold();
+const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 const flag = async (on: boolean) => {
   const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_work_ended_tell: on } }) });
   expect(res.status).toBe(200);
@@ -89,7 +91,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true });
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
-afterAll(async () => { _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('a thread whose child task completed', () => {
   it('with the switch off nothing is sent and nothing is marked', async () => {

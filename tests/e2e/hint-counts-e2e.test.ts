@@ -21,7 +21,8 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { addTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
-import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js';
+import { sendMessageToSession } from '../../src/core/session-message-queue.js';
+import { recordTold } from '../helpers/session-told.js';
 import { updateConfig } from '../../src/core/config-manager.js';
 import { prepareHintedSend, prepareStartHints } from '../../src/core/hints/hint-send.js';
 
@@ -33,6 +34,9 @@ const COMPACT_BEFORE = 6;
 function countKinds(text: string, into: Record<string, number>): void {
   for (const m of text.matchAll(/<system-reminder>\nWalnut \(([a-z-]+)[^)\n]*\):/g)) into[m[1]] = (into[m[1]] ?? 0) + 1;
 }
+
+// Every row the queue stores, whatever it does with it after.
+const toldLog = recordTold();
 
 async function tenMessages(sid: string): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
@@ -57,8 +61,8 @@ async function tenMessages(sid: string): Promise<Record<string, number>> {
       // A Walnut notice (a worker's status, a reply): the queue composes its hints itself.
       await sendMessageToSession(sid, text, { source: 'walnut-notify' });
     }
-    // Every new row, whatever the queue did with it since (no CLI here: a delivery try parks it).
-    const fresh = (await getQueue(sid)).filter((q) => !seen.has(q.id));
+    // Every new row the queue stored, whatever it did with it since (tests/helpers/session-told.ts).
+    const fresh = toldLog.rowsTo(sid).filter((q) => !seen.has(q.id));
     for (const q of fresh) seen.add(q.id);
     counts.messages = (counts.messages ?? 0) + fresh.length;
     countKinds(fresh.map((q) => q.message).join('\n'), counts);
@@ -82,7 +86,7 @@ beforeAll(async () => {
   if (process.env.HINT_COUNTS_OUT) await fs.writeFile(process.env.HINT_COUNTS_OUT, JSON.stringify(results, null, 2));
   console.log('hint blocks over 10 messages', JSON.stringify(results));
 }, 120_000);
-afterAll(async () => { await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterAll(async () => { toldLog.stop(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('hint blocks over 10 messages', () => {
   for (const role of ['worker', 'lead', 'main']) {

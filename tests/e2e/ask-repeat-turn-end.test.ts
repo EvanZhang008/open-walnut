@@ -40,6 +40,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
+import { recordTold } from '../helpers/session-told.js'
 import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
@@ -132,7 +133,10 @@ beforeAll(async () => {
   await (await card(pump, 'th-feed0101', 'ak-pump0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
 }, 120_000)
 
+// What each session was told, taken by a CLI or not (tests/helpers/session-told.ts).
+const toldLog = recordTold()
 afterAll(async () => {
+  toldLog.stop()
   for (const sid of sids) {
     await settleStatusQuestion(sid, 10_000)
     ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.delete(sid)
@@ -163,7 +167,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(note).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card')
     expect(note).toContain(`he chose \\"${CHOSE}\\"`)
     // The turn that note starts ends asking it again: stored as said, asked about no more, and no second note.
-    const notes = async () => (await getQueue(w.sid)).filter((m) => JSON.stringify(m).includes('the user already answered what your turn asked')).length
+    const notes = async () => toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked')).length
     expect(await notes()).toBe(1)
     const woken = w.answer([asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
