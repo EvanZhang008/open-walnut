@@ -97,9 +97,10 @@
    card (threads_ack_stays): the same field in the same place, usable, the grey a layer around it (FollowUp
    stayLive; thread-ack-stay.css gives it its pointer; the task owner, 2026-12-18). */
 .org-thread[data-ack-stay] > .org-thread-follow.is-card-field[data-stay-live] { visibility: visible; }
-/* Its fill as a box's field had it, over a box's white, never over the card's grey ground: the one field
-   look (S2), the family's own token for a grey ground (input-box.css --input-fill-on-ground), so its
-   placeholder keeps its 4.6:1. */
+/* Every thread card's reply field reads as a box to type in at a glance, empty or not: the shared edge
+   (input-box.css --input-edge-shown; 2026-12-21, the user: no input box at all, the same colour as the
+   background), and on the card's grey ground the input family's fill for a grey ground. */
+.org-thread-follow { --input-edge: var(--input-edge-shown); }
 .org-thread.is-boxed > .org-thread-follow.is-card-field { --input-fill: var(--input-fill-on-ground); }
 
 /* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision

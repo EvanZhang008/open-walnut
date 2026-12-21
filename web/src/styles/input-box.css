@@ -37,9 +37,15 @@
      step darker on a white card, a grey page and (lighter) on a dark card alike. On white it is
      the old --bg-secondary. */
   --input-fill: color-mix(in srgb, var(--fg) 4%, transparent);
-  /* The same fill as over a card's white, for a field drawn on a grey ground (a boxed thread card's one
-     field: thread-card-boxes.css): over the grey its placeholder read 4.3:1, over the white 4.6:1. */
-  --input-fill-on-ground: color-mix(in srgb, var(--fg) 4%, var(--card-bg));
+  /* A field drawn on a grey ground (a boxed thread card's one field: thread-card-boxes.css): the card's
+     white with the shared edge. The old 4% grey over white came out the ground's own grey (#F5F5F5 on
+     #F5F5F7), so the box did not read as a box (2026-12-21, the user: no input box at all, the same
+     colour as the background). Dark keeps its lighter fill below, over a ground of the card's colour. */
+  --input-fill-on-ground: var(--card-bg);
+  /* A box's edge when it is not focused: none by default; the shared edge where a box must read as one at
+     a glance though empty (a thread card's reply field: thread-card-boxes.css). */
+  --input-edge: transparent;
+  --input-edge-shown: var(--border);
   --input-focus-edge: var(--border-strong);
   --input-placeholder: var(--fg-notice); /* 4.6:1 on the fill over white (--fg-muted is 3.3:1) */
   --input-phone-text: 16px;           /* a phone zooms into a field whose words are smaller */
@@ -68,7 +74,7 @@
 .wn-input {
   border-radius: var(--input-radius);
   background: var(--input-fill);
-  border: 1px solid transparent;
+  border: 1px solid var(--input-edge);
   box-shadow: none;
 }
 .wn-input:focus-within { border-color: var(--input-focus-edge); }
