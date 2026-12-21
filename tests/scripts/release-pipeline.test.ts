@@ -1050,7 +1050,10 @@ describe('ci.yml', () => {
   })
 
   it('the slow and e2e tiers block, with retries for runner flakes', () => {
-    expect(runs('test-heavy')).toContain('bun run test:slow -- --maxWorkers=1 --retry=2')
+    // slow: two shards (one leg took up to 56 of its 60 minutes and run 50663764314 was cancelled at the limit); the limit is never raised instead.
+    expect(doc.jobs['test-heavy']!.strategy!.matrix.shard).toEqual([1, 2])
+    expect(runs('test-heavy')).toContain('bun run test:slow -- --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/2')
+    expect((doc.jobs['test-heavy'] as { 'timeout-minutes'?: number })['timeout-minutes']).toBe(60)
     expect(doc.jobs['test-heavy']!.steps.some((s) => s['continue-on-error'])).toBe(false)
     // e2e: twelve shards (six left the slowest at 39 minutes of a 40-minute limit, run 46493648033), each judged against the committed baseline, never tolerated.
     expect(doc.jobs['test-e2e']!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])

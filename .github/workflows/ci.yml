@@ -219,11 +219,20 @@ jobs:
   # 990 tests with real daemons, servers, git and embedders, zero failures since
   # 2026-10. A test that fails three times in a row is a real failure; one that
   # needs the retry is a flake to fix, and the log says so.
+  # Two shards: one leg took 46 to 56 minutes of its 60-minute limit (main runs of 2026-12-20),
+  # its model check alone 313 to 662 seconds as the runner's speed went, and run 50663764314 was
+  # cancelled at the limit while every test it had run passed, so no leg had room for a retry.
+  # vitest cuts a shard by file count; two leave each leg about half of the tier.
+  # Do not raise timeout-minutes: add shards.
   test-heavy:
-    name: Test (slow)
+    name: Test (slow ${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     needs: build
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -247,7 +256,7 @@ jobs:
           GIT_AUTHOR_EMAIL: open-walnut@localhost
           GIT_COMMITTER_NAME: Open Walnut CI
           GIT_COMMITTER_EMAIL: open-walnut@localhost
-        run: bun run test:slow -- --maxWorkers=1 --retry=2
+        run: bun run test:slow -- --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/2
 
   # ── Gate 4: the e2e tier ────────────────────────────────────────────────────
   # 134 files that start real servers, daemons, git and mock CLIs, judged against

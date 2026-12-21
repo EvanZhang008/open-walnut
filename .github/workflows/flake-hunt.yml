@@ -82,7 +82,8 @@ jobs:
           - { leg: e2e 11/12, build: all, config: vitest.e2e.config.ts, baseline: tests/setup/known-failures-e2e.json, min: '120', args: --maxWorkers=1 --retry=2 --shard=11/12 }
           - { leg: e2e 12/12, build: all, config: vitest.e2e.config.ts, baseline: tests/setup/known-failures-e2e.json, min: '120', args: --maxWorkers=1 --retry=2 --shard=12/12 }
           # The slow tier has no known failures, so its baseline is an empty one.
-          - { leg: slow, build: all, config: vitest.slow.config.ts, baseline: '', min: '50', args: --maxWorkers=1 --retry=2 }
+          - { leg: slow 1/2, build: all, config: vitest.slow.config.ts, baseline: '', min: '50', args: --maxWorkers=1 --retry=2 --shard=1/2 }
+          - { leg: slow 2/2, build: all, config: vitest.slow.config.ts, baseline: '', min: '50', args: --maxWorkers=1 --retry=2 --shard=2/2 }
     env:
       WALNUT_BASELINE_CONFIG: ${{ matrix.config }}
       WALNUT_BASELINE_MIN_FILES: ${{ matrix.min }}

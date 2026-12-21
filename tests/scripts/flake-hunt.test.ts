@@ -157,9 +157,13 @@ describe('flake-hunt.yml', () => {
       expect(leg.baseline).toBe('tests/setup/known-failures-e2e.json')
     }
     const slowRun = ci.jobs['test-heavy']!.steps.map((s) => s.run ?? '').find((r) => r.includes('test:slow'))!
-    const slow = legs.find((l) => l.leg === 'slow')!
-    expect(slowRun).toBe(`bun run test:slow -- ${slow.args}`)
-    expect(slow.config).toBe('vitest.slow.config.ts')
+    const slowShards = ci.jobs['test-heavy']!.strategy!.matrix.shard!
+    expect(slowShards.length).toBeGreaterThan(1)
+    for (const shard of slowShards) {
+      const slow = legs.find((l) => l.leg === `slow ${shard}/${slowShards.length}`)!
+      expect(slowRun.replace('${{ matrix.shard }}', String(shard))).toBe(`bun run test:slow -- ${slow.args}`)
+      expect(slow.config).toBe('vitest.slow.config.ts')
+    }
   })
 
   it('a leg that finds something stays green and reports it', () => {
