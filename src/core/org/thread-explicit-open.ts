@@ -97,9 +97,12 @@ export function chatTakes(threads: readonly OrgThread[], held: readonly OrgThrea
     if (t) { if (!takes.includes(t)) takes.push(t); continue; }
     const home = threads.find((x) => !held.includes(x) && x.messages.some((m) => ownReq(m) === n));
     const now = heldNos.length ? ` His messages held this turn: ${heldNos.map(named).join(', ')}.` : ' None of his messages is held this turn.';
-    return { refusal: home
-      ? `${named(n)} is on thread ${home.id} ${JSON.stringify(home.title)} already, not held as chat: nothing was taken.${now}`
-      : `${named(n)} is no message of his held this turn: nothing was taken.${now}` };
+    // Held chat of another turn or session is not this turn's to take; a card's message is that card's.
+    return { refusal: home?.chatOnly
+      ? `${named(n)} is his chat held outside this turn (thread ${home.id}), not this session's this turn: nothing was taken.${now}`
+      : home
+        ? `${named(n)} is on thread ${home.id} ${JSON.stringify(home.title)} already, not held as chat: nothing was taken.${now}`
+        : `${named(n)} is no message of his held this turn: nothing was taken.${now}` };
   }
   return { takes: held.filter((t) => takes.includes(t)), left: held.filter((t) => !takes.includes(t)) };
 }

@@ -264,7 +264,9 @@ describe('which of his held messages a chat open takes', () => {
   it('a number not held this turn, or on a thread already, is refused and takes nothing', () => {
     expect(chatTakes(threads, held, [22, 23])).toEqual({ refusal: '#23 is no message of his held this turn: nothing was taken. His messages held this turn: #20, #21, #22.' })
     expect(chatTakes(threads, held, [19])).toEqual({ refusal: '#19 is on thread th-cccc19 "Compost" already, not held as chat: nothing was taken. His messages held this turn: #20, #21, #22.' })
-    expect(chatTakes(threads, [], [22])).toEqual({ refusal: '#22 is no message of his held this turn: nothing was taken. None of his messages is held this turn.' })
+    expect(chatTakes(threads, held, [30])).toEqual({ refusal: '#30 is no message of his held this turn: nothing was taken. His messages held this turn: #20, #21, #22.' })
+    // Held chat, but not this turn's (another turn or session): named as that, still taken from nowhere.
+    expect(chatTakes(threads, [], [22])).toEqual({ refusal: '#22 is his chat held outside this turn (thread th-cccc22), not this session\'s this turn: nothing was taken. None of his messages is held this turn.' })
   })
   it('"#N" is read as a line\'s continues reads it', () => {
     expect(requestNumbers(['#22'])).toEqual([22])
