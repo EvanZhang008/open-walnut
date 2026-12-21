@@ -23,7 +23,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { PROD } from './thread-leave-stay-helpers'
+import { PROD, endTimer } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -119,6 +119,16 @@ async function still(page: Page, target: Locator, name: string): Promise<void> {
   await page.screenshot({ path: `${STILLS}/${name}.png`, clip: { x: Math.max(0, b.x), y, width: Math.min(1280, b.width), height: Math.max(1, Math.min(b.y + b.height, vp.height) - y) }, animations: 'disabled' })
 }
 
+/** The element that scrolls `el`'s list, and its rect on screen. */
+function scrollerRect(el: Locator) {
+  return el.evaluate((node) => {
+    let s: HTMLElement | null = node.parentElement
+    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement
+    const r = (s ?? document.documentElement).getBoundingClientRect()
+    return { top: Math.max(0, r.top), bottom: Math.min(window.innerHeight, r.bottom) }
+  })
+}
+
 test('3. a card taller than its list: the last line of its last box is never under "Acknowledge n replies"', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request)
   const card = await reach(view, T.tall)
@@ -149,4 +159,52 @@ test('3. a card taller than its list: the last line of its last box is never und
   const keyTop = await card.getByTestId('org-thread-ack-all').evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
   const lastBottom = await boxesOf(card).nth(2).evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY)
   expect(keyTop).toBeGreaterThanOrEqual(lastBottom - 0.5)
+})
+
+test('4. his press on a box\'s Acknowledge keeps that box in the list\'s view and the focus in the card', async ({ page, request }) => {
+  const view = await openThreadsOnly(page, request)
+  const card = await reach(view, T.ack)
+  await expect(boxesOf(card)).toHaveCount(2)
+  for (const which of ['first', 'last'] as const) {
+    // The first box he has not pressed yet: of two, then the one left.
+    const box = boxesOf(card).and(card.locator(':not([data-ack-stay-box])')).first()
+    await box.scrollIntoViewIfNeeded()
+    const id = await box.getAttribute('data-ack-id')
+    const entry = await box.getAttribute('data-entry')
+    const pressed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`)
+    await box.getByTestId('org-thread-entry-ack').click()
+    await expect(pressed).toHaveAttribute('data-ack-stay-box', '')
+    // Settled: two frames with nothing moving.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))))
+    const list = await scrollerRect(card)
+    const r = (await pressed.boundingBox())!
+    await still(page, view, `4-after-${which}-press`)
+    expect(r.y + r.height, `${which}: the pressed box's bottom is below the list's top`).toBeGreaterThan(list.top + 8)
+    expect(r.y, `${which}: the pressed box's top is above the list's bottom`).toBeLessThan(list.bottom - 8)
+    const focus = await page.evaluate((thread) => {
+      const el = document.activeElement as HTMLElement | null
+      return { body: !el || el === document.body, inCard: !!el?.closest(`[data-testid="org-thread"][data-thread-id="${thread}"]`), what: el ? `${el.tagName.toLowerCase()} ${el.dataset.testid ?? ''}` : 'none' }
+    }, T.ack)
+    expect(focus.body, `${which}: focus on the page: ${focus.what}`).toBe(false)
+    expect(focus.inCard, `${which}: focus in the card: ${focus.what}`).toBe(true)
+    // The stay runs out: the box he read takes its read place; the card and the focus stay where he is.
+    await endTimer(page)
+    await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0, { timeout: 10_000 })
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))))
+    await still(page, view, `4-after-${which}-stay`)
+    const after = await page.evaluate((thread) => {
+      const el = document.activeElement as HTMLElement | null
+      const c = document.querySelector(`[data-testid="org-thread"][data-thread-id="${thread}"]:not([data-copy])`)
+      return { body: !el || el === document.body, inCard: !!c && !!el && c.contains(el), what: el ? `${el.tagName.toLowerCase()} ${el.dataset.testid ?? ''}` : 'none' }
+    }, T.ack)
+    expect(after.body, `${which}, after the stay: focus on the page: ${after.what}`).toBe(false)
+    // The card read whole goes where its state puts it once its stay ends (the stay's own rule): the focus goes on, never to the page.
+    if (which === 'last') continue
+    expect(after.inCard, `${which}, after the stay: focus in the card: ${after.what}`).toBe(true)
+    const was = card.locator(`[data-entry="${entry}"]`)
+    const list2 = await scrollerRect(card)
+    const r2 = (await (await was.count() ? was : card).first().boundingBox())!
+    expect(r2.y + r2.height, `${which}, after the stay: the box he read is below the list's top`).toBeGreaterThan(list2.top + 8)
+    expect(r2.y, `${which}, after the stay: and above the list's bottom`).toBeLessThan(list2.bottom - 8)
+  }
 })
