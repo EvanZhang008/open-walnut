@@ -59,40 +59,86 @@ const formAnswer = (text: string): boolean => sentences(text).some((sn) => FORM_
  * Asking colleagues to review or approve a change is the user's step, whoever made the change (a standing rule of
  * 2026-12-18; 12-19 audit: only the model's words held "send the CR to a colleague for review" and "add a colleague
  * as reviewer"; 12-20 audit: approving words passed, "have a colleague approve it", "ask the first approver to
- * approve again", "request a review from a colleague", "tag a colleague on the CR"). Never a review with no
- * reviewers, nor one asked of him, by "him", "the user" or his own name. English and Chinese.
+ * approve again", "request a review from a colleague", "tag a colleague on the CR"; 12-21 audit: reaching a
+ * colleague about the CR passed, "forward the CR to a colleague", "DM a colleague the CR link", "nudge a colleague
+ * about the CR", "post the CR link in a team channel", "loop in a colleague for approval", "let a colleague approve
+ * the CR"). Never a review with no reviewers, nor one asked of him, by "him", "the user" or his own name, nor a word
+ * to the agent's own kind (its tasks, sessions, lead or subagents). English and Chinese.
  */
 /** Not him, nor the agent itself or its own subagent (a review it asks of its subagent is no colleague's). */
-const NOT_HIM = String.raw`(?!\s*(?:him|the user|it|itself|yourself|(?:the |a |its |your )?sub-?agents?)\b)`;
-const NOT_HIM_ZH = String.raw`(?!\s*(?:\u4ed6|\u7528\u6237|\u5b83|\u81ea\u5df1|\u5b50\s*agent|subagent|him\b|the user\b))`;
+const NOT_HIM = String.raw`(?!\s*(?:him|the user|me|us|it|itself|yourself|(?:the |a |its |your )?sub-?agents?)\b)`;
+const NOT_HIM_ZH = String.raw`(?!\s*(?:\u4ed6(?!\u4eec)|\u7528\u6237|\u5b83|\u81ea\u5df1|\u6211|(?:reviewers?\s*)?(?:\u5b50\s*agent|subagent)|(?:\u5b50|\u7236|\u4e3b)?\u4efb\u52a1|\u4f1a\u8bdd|[\w-]+\s*(?:\u4efb\u52a1|agent|\u4f1a\u8bdd)|ci\b|lead\b|codex\b|claude\b|gemini\b|copilot\b|him\b|the user\b))`;
 /** Review or approval words: approve, "pi" only as approving (never a batch, "fen pi", "zhe pi", "pi chu li": review r1). */
-const APPROVE_ZH = String.raw`(?:\u6279\u51c6|\u6279\u4e00\u4e0b|\u6279\u4e0b\u6765|\u6279\u4e86|\u6279\u4e2a|\u518d\u6279(?!\u91cf|\u6b21)|approve|\u5ba1(?!\u6279|\u8ba1|\u67e5|\u6838\u610f\u89c1)|review)`;
+const APPROVE_ZH = String.raw`(?:\u6279\u51c6|\u6279\u4e00\u4e0b|\u6279\u4e0b\u6765|\u6279\u4e86|\u6279\u4e2a|\u518d\u6279(?!\u91cf|\u6b21)|approve|\u5ba1(?!\u6279|\u8ba1|\u67e5|\u6838\u610f\u89c1)|review(?!er))`;
 /** A person named after "have": never "a", "it", "them", "someone" ("have a look at the test": review r1). */
 const NOT_A_WORD = String.raw`(?!(?:a|an|it|them|this|that|the|one|someone|somebody|everyone|anyone)\b)`;
+/** Not the agent's own kind (a task, a session, an agent, its lead, the parent, a bot, CI, a build) nor a Walnut task id:
+ * a word to those is the org's own talk, no colleague's review (review of gate 23: "ask the reviewer task to review the
+ * CR"). A named lead ("the tech lead") is a person. Placed right after whitespace that ends at a word (`\s+(?=\S)`),
+ * so it never scans a run of spaces again for each space (review of gate 23: quadratic time on long whitespace). */
+const NOT_AGENT = String.raw`(?!(?:the |its |your |this |that |a |my )?(?:[\w-]+\s+)?(?:tasks?|sessions?|agents?|sub-?agents?|workers?|bots?|ci|builds?|pipelines?)\b)(?!(?:the |your |its |my )leads?\b|the parent\b)(?![0-9a-z]{8}-[0-9a-z]{4})(?!(?:main|master)\b|(?:the |this |that )?(?:[\w-]+\s+)?(?:branch|queue|repo|channel)\b)`;
 const REVIEW_REQUEST_RE = new RegExp([
   String.raw`\b(?:send|submit|publish|put|post|push)\w*\b(?![^.\n]{0,60}\bto (?:him|the user)\b)[^.\n]{0,60}\bfor (?:a |his |her |their |code )?(?:reviews?|approvals?)\b`,
-  String.raw`\b(?:ping|ask|nudge|remind|get|have|request|tag|notify)\w*\s+${NOT_HIM}(?:[\w@.'-]+\s+){0,3}(?:to (?:re-?)?(?:review|approve|sign off)|to (?:take )?a look at (?:the |this |that |a )?CR|for (?:a |an |another )?(?:re-?)?(?:review|approval|sign-?off))\b`,
-  String.raw`\bhave\s+${NOT_HIM}${NOT_A_WORD}[\w@.'-]+\s+(?:approve|review|sign off|(?:take a )?look at (?:the |this |that |a |my )?(?:CR|change|diff|PR|review)s?)\b`,
+  String.raw`\b(?:ping|ask|nudge|remind|get|have|request|tag|notify)\w*\s+(?=\S)${NOT_HIM}${NOT_AGENT}(?:[\w@.'-]+\s+){0,3}(?:to (?:re-?)?(?:review|approve|sign off)|to (?:take )?a look at (?:the |this |that |a )?CR|for (?:a |an |another )?(?:re-?)?(?:review|approval|sign-?off))\b`,
+  String.raw`\bhave\s+(?=\S)${NOT_HIM}${NOT_A_WORD}[\w@.'-]+\s+(?:approve|review|sign off|(?:take a )?look at (?:the |this |that |a |my )?(?:CR|change|diff|PR|review)s?)\b`,
   // "Have a colleague approve it", "have the team review the CR" (12-20 audit, review r2).
   String.raw`\bhave\s+(?:a|the|our|your|his|another)\s+(?:colleague|teammate|team|reviewer|approver|owner|lead|manager|maintainer)s?\s+(?:approve|review|sign off)\b`,
-  String.raw`\bget\s+${NOT_HIM}(?!his\b)[\w@.-]+(?:'|\u2019)s\s+(?:re-?)?(?:approval|review|sign-?off)\b`,
-  String.raw`\b(?:re-?)?request\w*\s+(?:a |another |their |his )?(?:re-?)?(?:reviews?|approvals?)\s+from\s+${NOT_HIM}`,
+  String.raw`\bget\s+(?=\S)${NOT_HIM}(?!his\b)[\w@.-]+(?:'|\u2019)s\s+(?:re-?)?(?:approval|review|sign-?off)\b`,
+  String.raw`\b(?:re-?)?request\w*\s+(?:a |another |their |his )?(?:re-?)?(?:reviews?|approvals?)\s+from\s+(?=\S)${NOT_HIM}`,
   String.raw`\bre-?request\w*\s+(?:a |the |another )?(?:reviews?|approvals?)\b(?!\s+from\s+(?:him|the user)\b)`,
-  String.raw`\btag\w*\s+${NOT_HIM}[\w@.-]+\s+on\s+(?:the |this |that |a )?(?:CR|review|change)\b`,
-  String.raw`\b(?:send|share)\w*\s+(?:out\s+)?(?:the |this |that |a |my )?CR\s+(?:to|with)\s+${NOT_HIM}`,
+  String.raw`\btag\w*\s+(?=\S)${NOT_HIM}[\w@.-]+\s+on\s+(?:the |this |that |a )?(?:CR|review|change)\b`,
+  String.raw`\b(?:send|share)\w*\s+(?:out\s+)?(?:the |this |that |a |my )?CR(?:-\d+)?\s+(?:link\s+)?(?:to|with)\s+(?=\S)${NOT_HIM}${NOT_AGENT}`,
   String.raw`\bnotify\w*\s+(?:the |its |all )?reviewers?\b`,
   String.raw`(?:^|\s)--reviewers?\b`,
-  String.raw`\b(?:add|assign|request|tag)\w*\s+(?:[\w@.-]+\s+){0,3}as (?:a |the |another )?(?:reviewers?|approvers?)\b`,
-  String.raw`\b(?:add|assign|request)\w*\s+(?:a |the |more |another |two |some )?(?:\w+\s+)?(?:reviewers?|approvers?)\b`,
+  String.raw`\b(?:add|assign|request|tag)(?:s|ed|ing)?\s+(?:[\w@.-]+\s+){0,3}as (?:a |an |the |another )?(?:reviewers?|approvers?)\b`,
+  String.raw`\b(?:add|assign|request)(?:s|ed|ing)?\s+(?:a |the |more |another |two |some )?(?:\w+\s+)?(?:reviewers?|approvers?)\b`,
   String.raw`\bwith (?:its |the |a |(?!no\b|zero\b)\w+ )?reviewers?\b`,
-  String.raw`(?:\u53d1\u7ed9|\u53d1\u5230|\u4ea4\u7ed9|\u627e|\u8bf7|\u8ba9|\u50ac|\u53eb|\u62c9|\u901a\u77e5)\s*${NOT_HIM_ZH}[^\u3002\n\uff0c,]{0,20}?(?:${APPROVE_ZH}|\u770b(?:\u4e00?\u4e0b|\u770b)?\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a|\u8fd9\u6761|\u90a3\u6761)?\s*CR)`,
-  String.raw`\u53d1\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a)?\s*CR\s*\u7ed9\s*${NOT_HIM_ZH}`,
+  String.raw`(?:\u53d1\u7ed9|\u53d1\u5230|\u4ea4\u7ed9|\u627e|\u8bf7|\u8ba9|\u50ac|\u53eb|\u62c9|\u901a\u77e5|\u63d0\u9192(?!\s*(?:\u4e00\u4e0b\s*)?[:\uff1a]))\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n\uff0c,]{0,20}?(?:${APPROVE_ZH}|\u770b(?:\u4e00?\u4e0b|\u770b)?\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a|\u8fd9\u6761|\u90a3\u6761)?\s*CR)`,
+  String.raw`\u53d1\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a)?\s*CR\s*\u7ed9\s*(?=\S)${NOT_HIM_ZH}`,
   // "notify X the CR is ready, please approve": the ask is the clause after the comma
-  String.raw`\u901a\u77e5\s*${NOT_HIM_ZH}[^\u3002\n]{0,30}?(?:\u8bf7|\u53bb)\s*${APPROVE_ZH}`,
+  String.raw`\u901a\u77e5\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n]{0,30}?(?:\u8bf7|\u53bb)\s*${APPROVE_ZH}`,
   String.raw`\u9001\u5ba1`,
-  String.raw`(?<![\u4e0d\u522b\u6ca1\u672a])(?:\u52a0|\u6dfb\u52a0|\u6307\u5b9a|\u62c9|\u8bbe)\s*(?:\u4e0a|\u4e2a|\u4e00\u4f4d|\u4e00\u4e2a|\u4e3a)?\s*[^\u3002\n\uff0c,]{0,12}?(?:reviewers?|approvers?|\u5ba1\u6838\u4eba|\u5ba1\u9605\u4eba|\u8bc4\u5ba1\u4eba|\u5ba1\u7a3f\u4eba|\u6279\u51c6\u4eba)`,
-  String.raw`(?:reviewers?|approvers?|\u5ba1\u6838\u4eba|\u8bc4\u5ba1\u4eba)\s*(?:\u8bbe\u4e3a|\u8bbe\u6210|\u6539\u4e3a|\u6307\u5b9a\u4e3a|=)\s*${NOT_HIM_ZH}\S`,
+  // "Remind the reviewer to take a look" (12-21 audit); never a reviewer subagent or task, nor a "reminder:" heading.
+  String.raw`(?:\u63d0\u9192|\u50ac|\u901a\u77e5|\u8bf7|\u8ba9|\u53eb)(?!\s*(?:\u4e00\u4e0b\s*)?[:\uff1a])\s*(?:\u4e00\u4e0b\s*)?(?:reviewers?|approvers?|\u5ba1\u6838\u4eba|\u5ba1\u9605\u4eba|\u8bc4\u5ba1\u4eba|\u6279\u51c6\u4eba)(?!\s*(?:\u5b50\s*agent|subagent|agent|\u4efb\u52a1|\u4f1a\u8bdd))[^\u3002\n\uff0c,]{0,6}?(?:\u770b|\u5ba1|\u6279|approve|review)`,
+  String.raw`(?<![\u4e0d\u522b\u6ca1\u672a])(?:\u52a0|\u6dfb\u52a0|\u6307\u5b9a|\u62c9|\u8bbe)\s*(?:(?:\u4e0a|\u4e2a|\u4e00\u4f4d|\u4e00\u4e2a|\u4e3a)\s*)?[^\u3002\n\uff0c,]{0,12}?(?:reviewers?|approvers?|\u5ba1\u6838\u4eba|\u5ba1\u9605\u4eba|\u8bc4\u5ba1\u4eba|\u5ba1\u7a3f\u4eba|\u6279\u51c6\u4eba)`,
+  String.raw`(?:reviewers?|approvers?|\u5ba1\u6838\u4eba|\u8bc4\u5ba1\u4eba)\s*(?:\u8bbe\u4e3a|\u8bbe\u6210|\u6539\u4e3a|\u6307\u5b9a\u4e3a|=)\s*(?=\S)${NOT_HIM_ZH}\S`,
 ].join('|'), 'iu');
+/** The first letter either case: the person rules below are case-sensitive, so a name is a capitalised word. */
+const cap = (w: string): string => `[${w[0]!.toUpperCase()}${w[0]}]${w.slice(1)}`;
+const verbs = (...ws: string[]): string => `(?:${ws.map(cap).join('|')})`;
+/** Where an instruction starts: a sentence's start, after a clause mark, or after "please", "then", "to", "should". */
+const BID = String.raw`(?:^\s*|[,;:]\s*|\b(?:[Pp]lease|[Tt]hen|[Aa]nd|[Aa]lso|[Nn]ow|[Ss]o|to|should|must|[Ff]irst|[Nn]ext)\s+)`;
+/** Ends a word in any script ("\b" and "\w" stay ASCII under 'u': review r2 of gate 23). */
+const END = String.raw`(?![\p{L}\p{N}])`;
+/** A reviewing role ("the original approver", "the reviewers", "the platform team"), a handle that is no code tag, or a
+ * mail address: a person whatever the sentence says next. */
+const STRONG = String.raw`(?:@(?!(?:ts-|[Dd]eprecated|[Oo]verride|param|returns?|todo|types?|see|since|example|internal|throws)\b)[A-Za-z][\w.-]*|[\w.+-]+@[\w-]+\.\w+|(?:the |a |our |another |each )?(?:[\p{Ll}-]+\s+)?(?:reviewers?|approvers?|colleagues?|teammates?|team|owners?|maintainers?|(?:tech|team|QA|eng|engineering) leads?)${END})`;
+/** A capitalised name, one word or two, never a word of the org's own (Main, a lead, a VP), an AI or a bot, nor the
+ * start of a longer word ("Git" of "GitHub": review r2 of gate 23). The user's own name is "him" already (asHim). */
+const NAME = String.raw`(?!(?:Main|Lead|Leads|Reviewer|Reviewers|VP|Claude|Codex|Gemini|Copilot|GPT|Sonnet|Opus|Fable|Jenkins|Renovate|Dependabot|Prettier|GitHub|Git|Slack|Walnut|CI)${END})\p{Lu}\p{Ll}+(?:[ \t]+\p{Lu}\p{Ll}+)?${END}`;
+const CR_WORD = String.raw`(?:[Cc][Rr]|[Pp][Rr]|[Cc]ode [Rr]eview|[Pp]ull [Rr]equest|[Cc]hange [Rr]equest)s?${END}`;
+/** What the colleague is asked for: a review, an approval, a sign-off, a look. */
+const PURPOSE = String.raw`(?:for (?:a |an |another |their |his |her )?(?:re-?)?(?:reviews?|approvals?|sign-?off|a look|LGTM)|to (?:re-?)?(?:review|approve|sign off|look at|take a look))`;
+/** Reaching a colleague about a change out for review, as an instruction (12-21 audit). A role, handle or address counts
+ * as it stands; a name only with what is asked of them or right before "about the CR" (review r1 and r2 of gate 23:
+ * "ping the health endpoint", "Ping Main about the PR", "Message Format in the PR", "Send the PR to GitHub"). */
+const PERSON_REVIEW_RE = new RegExp(BID + '(?:' + [
+  // "Forward the CR to Bob for sign-off", "Email the CR link to the platform team".
+  String.raw`${verbs('forward', 'email', 'send')}\s+(?:the |this |that |my )?${CR_WORD}(?:\s+link)?\s+to\s+(?:${STRONG}|${NAME}[^.\n]{0,30}?${PURPOSE})`,
+  // "Remind the reviewers to look at CR-123", "Nudge Dana about the CR", "DM Bob the CR link".
+  String.raw`${verbs('dm', 'message', 'nudge', 'remind', 'ping', 'chase', 'poke', 'email', 'cc')}\s+${STRONG}[^.\n]{0,40}?${CR_WORD}`,
+  String.raw`(?:${verbs('dm', 'message', 'nudge', 'remind', 'ping', 'chase', 'poke', 'email', 'cc')}|DM|CC)\s+${NAME}\s+(?:(?:about|on|regarding|re)\s+(?:the |this |that |my |your |our )?|(?:the |this |my )(?=${CR_WORD}\s+link))${CR_WORD}`,
+  // "Post the CR link in #team-dev", "Share the PR in the team channel".
+  String.raw`${verbs('post', 'share', 'drop', 'paste')}\s+(?:the |this |that |my )?(?:CR|PR)(?:-\d+)?(?:\s+link)?\s+(?:in|to|into|on)\s+(?:#[\w-]+|the (?:team|review|dev|slack) (?:channel|room)${END})`,
+  // "Loop in Bob for approval".
+  String.raw`${verbs('loop')}\s+in\s+(?:${STRONG}|${NAME})[^.\n]{0,40}?(?:${PURPOSE}|on (?:the |this |that )?${CR_WORD})`,
+  // "Let Dana approve the revised CR", "Have them approve the CR", "Have the original approver approve it again". An
+  // agent reviews; approving a change is a person's act, so "them" counts only there.
+  String.raw`${verbs('let', 'have')}\s+(?:${STRONG}|${NAME}|them)\s+(?:re-?)?(?:approve|sign off on|sign-off on)\s+(?:the |this |that |my |your |our )?(?:(?:revised|updated|new|final)\s+)?(?:${CR_WORD}|(?:change|diff|revision|it)${END})`,
+  String.raw`${verbs('let')}\s+(?:${STRONG}|${NAME})\s+(?:re-?)?review\s+(?:the |this |that |my |your |our )?(?:(?:revised|updated|new|final)\s+)?(?:${CR_WORD}|(?:change|diff|revision)${END})`,
+  // "Add @carol to the CR": by handle only, never "add Playwright to the PR" nor a code tag ("@deprecated").
+  String.raw`${verbs('add', 'invite')}\s+@(?!(?:ts-|[Dd]eprecated|[Oo]verride|param|returns?|todo|types?|see|since|example|internal|throws)\b)[A-Za-z][\w.-]*\s+(?:to|on)\s+(?:the |this |that )?(?:${CR_WORD}|review${END})(?!\s*(?:'s|description|body|title|files?|methods?))`,
+].join('|') + ')', 'u');
 /** A sentence that asks him whether to send it out, or waits for his yes: no step. English and Chinese (whether, until he says yes). */
 const ASKS_HIM_RE = new RegExp([String.raw`\bwhether\b|\b(?:until|once|after|when) (?:he|the user) (?:says|gives|approves|agrees|nods)\b|\bhis (?:yes|ok|approval)\b`, String.raw`\u662f\u5426|\u8981\u4e0d\u8981|\u7b49\u4ed6|\u4ed6\u540c\u610f|\u4ed6\u70b9\u5934|\u4ed6\u8bf4\u53ef\u4ee5|\u4ed6\u6279\u51c6`].join('|'), 'i');
 /** His own name in a sentence reads as "him": a review asked of the user himself is no step (12-20 audit). */
@@ -101,7 +147,7 @@ const asHim = (sn: string, names: readonly string[]): string =>
   // name with a possessive after it names someone of his ("his colleague"), never him (review r2).
   names.length ? sn.replace(new RegExp(String.raw`(?<![\p{Script=Latin}\p{N}])(?:${names.join('|')})(?![\p{Script=Latin}\p{N}])(?!\s*(?:\u7684|'s|\u2019s))`, 'giu'), ' him ') : sn;
 const reviewRequest = (text: string, names: readonly string[]): boolean =>
-  sentences(text).map((sn) => asHim(sn, names)).some((sn) => REVIEW_REQUEST_RE.test(sn) && !GUARDS_STEP_RE.test(sn) && !ASKS_HIM_RE.test(sn));
+  sentences(text).map((sn) => asHim(sn, names)).some((sn) => (REVIEW_REQUEST_RE.test(sn) || PERSON_REVIEW_RE.test(sn)) && !GUARDS_STEP_RE.test(sn) && !ASKS_HIM_RE.test(sn));
 
 /** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
 const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [

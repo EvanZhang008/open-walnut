@@ -200,9 +200,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * others to review is held by fixed words, the model's verdict aside (step-words.ts); Chinese "towards" names a place
  * as "to" does, and a clause writing to the card or asking whether a count is right names no place (2026-12-19 audit).
  * 22: asking a colleague to approve a change is held as a review ask is, and one asked of the user by his own name is
- * none (2026-12-20 audit).
+ * none (2026-12-20 audit). 23: reaching a colleague about a change out for review (forwarding the CR, a direct
+ * message, a nudge, a channel post, looping them in, letting them approve, adding them to the CR by handle) is held as a review
+ * ask is, never a word to him or to the agent's own tasks and subagents (2026-12-21 audit).
  */
-export const GATE_VERSION = 22;
+export const GATE_VERSION = 23;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
