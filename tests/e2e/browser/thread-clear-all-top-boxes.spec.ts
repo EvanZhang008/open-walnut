@@ -29,11 +29,16 @@ const PROJECT = (width: number) => `Garden weeding ${width} ${STAMP}`
 const ON = [...PROD, 'threads_ack_clear']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_one_card: true, threads_ack_stays: true }
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
-/** Eighteen beds; two of every three with three unread replies (three boxes), the third with one. */
+/**
+ * Eighteen beds; two of every three with three unread replies (three boxes), the third with one. Each
+ * answer runs to several lines, so a card of three boxes is taller than the list's view with its head
+ * 60 px above it (633 px at 1440 x 775): with one reply field per card, at its end, three boxes of
+ * two lines made a card of 659 px, 34 px short of that (2026-12-21).
+ */
 const IDS = Array.from({ length: 18 }, (_, i) => `th-${hx(0xd1a0 + i + 1)}`)
 const bed = (id: string, i: number) => ({
   id, title: `Bed ${i + 1} ${STAMP}`, titled: true, state: 'answered', createdAt: at(200 - i), updatedAt: at(40 - i),
-  messages: (i % 3 === 2 ? [0] : [0, 1, 2]).map((k) => ({ id: `tm-${hx(0xe000 + i * 4 + k)}`, at: at(60 - i - k * 3), text: `Is row ${k + 1} of bed ${i + 1} weeded?`, via: 'chat', readsNothing: true, answer: { text: `Yes: row ${k + 1} is weeded, the hoe run through twice and the weeds barrowed off.`, at: at(59 - i - k * 3), part: true } })),
+  messages: (i % 3 === 2 ? [0] : [0, 1, 2]).map((k) => ({ id: `tm-${hx(0xe000 + i * 4 + k)}`, at: at(60 - i - k * 3), text: `Is row ${k + 1} of bed ${i + 1} weeded?`, via: 'chat', readsNothing: true, answer: { text: `Yes: row ${k + 1} is weeded, the hoe run through twice and the weeds barrowed off. The path beside it is swept, the edging clipped back to the board and the stones picked out.`, at: at(59 - i - k * 3), part: true } })),
 })
 
 /** A short list: a card he folds to one line and a card of one box he greys whole. */
@@ -173,8 +178,9 @@ for (const width of WIDTHS) {
       const card = el.querySelector<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${tall}"]:not([data-copy])`)!
       el.scrollTop += card.getBoundingClientRect().top - el.getBoundingClientRect().top + 60
       const v = el.getBoundingClientRect(), r = card.getBoundingClientRect()
-      return { inside: r.top < v.top && r.bottom > v.bottom, top: Math.round(el.scrollTop) }
+      return { inside: r.top < v.top && r.bottom > v.bottom, top: Math.round(el.scrollTop), card: Math.round(r.height), cardTop: Math.round(r.top - v.top), view: Math.round(v.height), max: el.scrollHeight - el.clientHeight, heights: Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')).map((c) => Math.round(c.getBoundingClientRect().height)) }
     }, tall)
+    console.log(`clear-all-top-boxes: ${width} px, the tall card: ${JSON.stringify(inside)}`)
     await framesDrawn(page, 30)
     expect(inside.inside, 'the tall card fills his view, its head above it').toBe(true)
     const k2 = (await key.boundingBox())!
