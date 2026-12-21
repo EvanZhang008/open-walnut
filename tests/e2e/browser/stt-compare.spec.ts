@@ -33,7 +33,7 @@ import path from 'node:path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { serverFlags } from './server-flags'
-import { expectDialogTitleType } from './dialog-title'
+import { expectDialogInset, expectDialogTitleType } from './dialog-title'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAG = 'stt_compare'
@@ -225,6 +225,7 @@ test('summary, a recording opened, a consent ticked, and the phone layout', asyn
   await expect(dialog.getByTestId('va-take-dialog-close')).toBeVisible()
   // A Settings detail dialog: its close key ends as far from the edge as its title starts.
   await expectDialogTitleType(dialog.locator('.settings-detail-dialog-title'), 'a Settings detail dialog')
+  await expectDialogInset(dialog, 'a Settings detail dialog')
   // The row never grows: the recording is in the dialog, and the dialog fits the window.
   expect((await row.boundingBox())!.height).toBeLessThanOrEqual(rowHeight + 1)
   const detail = dialog.getByTestId('va-take-detail')

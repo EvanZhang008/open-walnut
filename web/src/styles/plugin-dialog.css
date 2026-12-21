@@ -22,7 +22,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 14px var(--dialog-inset);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
 }
@@ -39,7 +39,7 @@
   flex: 0 0 auto;
 }
 .plugin-dialog-body {
-  padding: 18px;
+  padding: 18px var(--dialog-inset);
   overflow: auto;
   min-height: 0;
   min-width: 0;

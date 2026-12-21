@@ -75,12 +75,12 @@
 }
 /* The name wraps whole (.wn-title) beside the close key, which stays at its top: the head is marked
    `data-fit-top` (header-fit.css). */
-.router-settings-dialog-head { display: flex; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid var(--border); }
+.router-settings-dialog-head { display: flex; gap: 12px; padding: 16px var(--dialog-inset) 12px; border-bottom: 1px solid var(--border); }
 .router-settings-dialog-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .router-settings-dialog-title { margin: 0; }
 .router-settings-dialog-sub { font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .router-settings-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.router-settings-dialog .org-router-settings-body { max-width: none; padding: 4px 20px 0; }
+.router-settings-dialog .org-router-settings-body { max-width: none; padding: 4px var(--dialog-inset) 0; }
 .router-settings-dialog .org-router-actions {
   position: sticky; bottom: 0; z-index: 1; margin-top: 8px; padding: 12px 0 16px calc(var(--org-router-label-w) + var(--org-router-gap));
   background: var(--bg-elevated);

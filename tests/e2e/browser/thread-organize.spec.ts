@@ -68,7 +68,7 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { expectDialogHeadLine } from './dialog-title'
+import { expectDialogHeadLine, expectDialogInset } from './dialog-title'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -944,6 +944,7 @@ test('the prompt: view, edit, save, reset, a refusal in words, and a draft that 
   const name = dialog.getByTestId('thread-organize-prompt-name')
   const nameLines = () => name.evaluate((el) => Math.round((el.getBoundingClientRect().height - parseFloat(getComputedStyle(el).paddingTop)) / parseFloat(getComputedStyle(el).lineHeight)))
   await expectDialogHeadLine(head, 'the Organize prompt')
+  await expectDialogInset(dialog, 'the Organize prompt')
   expect(await nameLines()).toBe(1)
   await dialog.evaluate((el) => { el.style.width = '150px'; el.style.minWidth = '0' })
   await expect.poll(nameLines, { message: 'in a dialog 150 px wide the action\'s name takes two lines' }).toBe(2)

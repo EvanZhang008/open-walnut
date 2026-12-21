@@ -23,7 +23,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { expectTitleOnKeysLine } from './header-line'
-import { expectDialogTitleType } from './dialog-title'
+import { expectDialogInset, expectDialogTitleType } from './dialog-title'
 
 // Both browser projects load this file at about the same moment: the pid keeps them apart.
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -199,6 +199,7 @@ test('a drag onto another VP says what it does, asks first, and puts the project
   const confirm = page.getByTestId('org-chart-confirm')
   await expect(confirm).toContainText(`Put ${B} under the ${A} VP?`)
   await expectDialogTitleType(confirm.locator('.oc-confirm-title'), 'the Org chart\'s question')
+  await expectDialogInset(confirm, 'the Org chart\'s question')
   await expect(confirm).toContainText('no task changes project')
   await expect(confirm).toContainText('steps down')
 

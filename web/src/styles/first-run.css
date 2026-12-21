@@ -5,7 +5,7 @@
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  padding: 20px 22px 16px;
+  padding: 20px var(--dialog-inset) 16px;
 }
 /* Focus starts on the dialog itself (FirstRunDialog): no ring on the box. */
 .fr-modal:focus { outline: none; }

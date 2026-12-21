@@ -21,7 +21,7 @@
 .settings-detail-dialog-head {
   flex: none;
   gap: 12px;
-  padding: 12px 20px;
+  padding: 12px var(--dialog-inset);
   border-bottom: 1px solid var(--border);
 }
 
@@ -42,7 +42,7 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 16px 20px 20px;
+  padding: 16px var(--dialog-inset) 20px;
 }
 
 /* A group's sentence sits on the glass, which the scrim shows through (about #EAEAEA in light): the secondary

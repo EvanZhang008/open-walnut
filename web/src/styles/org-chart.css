@@ -279,7 +279,7 @@
 }
 .oc-confirm {
   width: min(440px, 100%);
-  padding: 14px 16px;
+  padding: 20px var(--dialog-inset) 16px;
   color: var(--fg);
 }
 .oc-confirm-title { margin: 0 0 6px; }

@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectDialogInset } from './dialog-title'
 import { draftComposer, draftCwdPill, openDraft, REAL_PANEL } from './draft-helpers'
 
 interface Fixture { port: number; root: string; project: string; remote: string }
@@ -96,6 +97,7 @@ async function openCommitView(page: Page, { sid, taskId }: { sid: string; taskId
   const dialog = page.locator('[data-testid="session-commit-dialog"]')
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('[data-testid="scd-repo"]')).toBeVisible({ timeout: 90_000 })
+  await expectDialogInset(dialog, 'the commit view')
   return dialog
 }
 

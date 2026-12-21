@@ -1,18 +1,18 @@
 /* "Edit name and avatar…" (OrgAvatarDialog.tsx). */
 .app-modal.org-avatar-dialog { display: flex; flex-direction: column; box-sizing: border-box; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; overflow: hidden; }
 .app-modal.org-avatar-dialog:focus { outline: none; }
-.org-avatar-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 6px; }
+.org-avatar-head { display: flex; align-items: center; gap: 10px; padding: 14px var(--dialog-inset) 6px; }
 .org-avatar-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-avatar-close { flex: none; width: 28px; height: 28px; border: none; border-radius: var(--radius-full); background: none; color: var(--fg-secondary); font-size: var(--font-size-xl); cursor: pointer; }
 .org-avatar-close:hover { background: var(--bg-secondary); color: var(--fg); }
-.org-avatar-who { display: flex; gap: 14px; align-items: center; padding: 6px 18px 4px; }
+.org-avatar-who { display: flex; gap: 14px; align-items: center; padding: 6px var(--dialog-inset) 4px; }
 .org-avatar-now { flex: none; width: 64px; height: 64px; border-radius: var(--radius-lg); }
 .org-avatar-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .org-avatar-name input, .org-avatar-ask input { box-sizing: border-box; width: 100%; font-size: var(--font-size-md); }
 .org-avatar-name input:disabled { opacity: .6; }
 .org-avatar-name small { font-size: var(--font-size-xs); }
-.org-avatar-tabs { margin: 6px 18px 6px; }
-.org-avatar-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 18px 6px; }
+.org-avatar-tabs { margin: 6px var(--dialog-inset) 6px; }
+.org-avatar-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px var(--dialog-inset) 6px; }
 .org-avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
 .org-avatar-cell { display: flex; align-items: center; justify-content: center; padding: 3px; border: 2px solid transparent; border-radius: var(--radius-lg); background: none; cursor: pointer; }
 .org-avatar-cell img { display: block; border-radius: var(--radius-md); }
@@ -30,5 +30,5 @@
 .org-avatar-drop input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .org-avatar-drop small { color: var(--fg-secondary); font-size: var(--font-size-sm); }
 .org-avatar-error { margin: 8px 0 0; font-size: var(--font-size-md); color: var(--error); }
-.org-avatar-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px 16px; border-top: 1px solid var(--border); }
+.org-avatar-foot { display: flex; gap: 8px; align-items: center; padding: 12px var(--dialog-inset) 16px; border-top: 1px solid var(--border); }
 .org-avatar-gap { flex: 1; }

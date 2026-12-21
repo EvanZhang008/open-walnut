@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { expectDialogInset } from './dialog-title';
 import { seedColumns } from './draft-helpers';
 import { startSessionAt, fixtureRoot, panelFor, openPlusMenu } from './engine-settings-popover-helpers';
 
@@ -23,6 +24,7 @@ async function openDrawing(page: Page, panel: Locator) {
   await menu.getByRole('menuitem', { name: 'Draw', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Drawing', exact: true });
   await expect(dialog).toBeVisible();
+  await expectDialogInset(dialog, 'the drawing pad');
   return dialog;
 }
 

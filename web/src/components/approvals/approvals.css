@@ -241,15 +241,15 @@
 .approval-dialog > .approval-dialog-close + .approval-note { margin-top: 0; }
 
 /* An approval has no head: its close key hangs where a head would hold it, as far from the
-   dialog's right edge as the dialog pads its sides (22 px) and level with the first line (20 px
-   down, 18 px tall: the key's centre on its centre). With nothing but the key in it (the moment
-   before its note comes) the dialog still holds the key whole.
+   dialog's right edge as the dialog pads its sides (--dialog-inset) and level with
+   the first line (20 px down, 18 px tall: the key's centre on its centre). With nothing but the
+   key in it (the moment before its note comes) the dialog still holds the key whole.
    tests/web/dialog-head-guard.test.ts ties `right` to the dialog's side padding. */
 .approval-dialog { min-height: 58px; }
 .approval-dialog-close {
   position: absolute;
   top: 15px;
-  right: 22px;
+  right: var(--dialog-inset);
 }
 
 /* A Needs you row, on Home and the Org page. */

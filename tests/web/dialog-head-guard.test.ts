@@ -174,7 +174,7 @@ function cornerKeyBreaks(decls: readonly Decl[], key: string, panel: string): st
   const mine = decls.filter((d) => subject(d, key));
   const rights = mine.filter((d) => d.prop === 'right');
   const out: string[] = [];
-  if (!side || !/^\d+px$/.test(side)) out.push(`.${panel} and .${PANEL} set no side padding in px`);
+  if (!side || !/^(?:\d+px|var\(--dialog-inset\))$/.test(side)) out.push(`.${panel} and .${PANEL} set no side padding in px or by the inset`);
   if (rights.length === 0) out.push(`.${key} has no right`);
   for (const d of rights) if (d.value.trim() !== side) out.push(`${d.file}:${d.line} ${d.selectors.join(', ')} { right: ${d.value} } is not the dialog's side padding (${side})`);
   for (const d of mine.filter((x) => MOVES.test(x.prop))) out.push(`${d.file}:${d.line} ${d.selectors.join(', ')} { ${d.prop}: ${d.value} } moves the key off its right`);

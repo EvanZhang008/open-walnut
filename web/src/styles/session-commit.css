@@ -6,7 +6,7 @@
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  padding: 16px 18px 14px;
+  padding: 16px var(--dialog-inset) 14px;
   box-sizing: border-box;
 }
 .scd-head {

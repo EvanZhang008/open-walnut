@@ -4,7 +4,7 @@ import path from 'node:path'
 import { loadHome } from './draft-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { useDrawingFixture } from './plugin-fixture'
-import { expectDialogHeadLine, expectDialogTitleType } from './dialog-title'
+import { expectDialogHeadLine, expectDialogInset, expectDialogTitleType } from './dialog-title'
 import { taskRowFromSearch, waitForSessionLink } from './home-search-open'
 
 // Its own server with the real Drawing plugin linked (plugin-mic-server.ts, PW_PLUGIN_FIXTURE=drawing),
@@ -455,6 +455,7 @@ test.describe('Drawing real plugin acceptance', () => {
     await expectDialogTitleType(browser.locator('.drawing-library-head h2'), 'the drawing libraries')
     // Its head is a tool row of its own: the close key still ends where the title starts.
     await expectDialogHeadLine(browser.locator('.drawing-library-head'), 'the drawing libraries', true)
+    await expectDialogInset(browser, 'the drawing libraries')
     await shot(page, 'round2-library-browser-all')
     await browser.getByRole('searchbox', { name: 'Search libraries' }).fill('database')
     await expect(browser.locator('.drawing-library-item')).toHaveCount(1)

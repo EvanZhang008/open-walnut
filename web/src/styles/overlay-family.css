@@ -46,6 +46,13 @@
   --overlay-row-pad-y: 6px;
   --overlay-row-pad-x: 12px;
   --dialog-radius: var(--radius-lg);
+  /* How far a dialog's words and keys stand from its two sides: the panel pads by it, or, when the
+     panel pads nothing (a head with a rule under it, a body that scrolls), each of its parts does
+     (tests/web/dialog-inset-guard.test.ts). A viewer, a reader and a palette are other kinds. */
+  --dialog-inset: 22px;
+  /* A head or a foot that runs to the panel's two edges from inside its padding (it stays in view
+     while the body scrolls under it) is set out by this margin, and pads by the inset again. */
+  --dialog-bleed: calc(-1 * var(--dialog-inset));
   --overlay-border: var(--border-strong);
   /* Light enough to lift a menu off the page, not to cover the work under it (2026-11-22 final audit:
      the Display menu and the Rhythm card read as heavy panels over the list). */

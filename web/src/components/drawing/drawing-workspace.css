@@ -332,19 +332,21 @@
   gap: 12px;
   height: 52px;
   flex: 0 0 auto;
-  padding: 0 20px;
+  padding: 0 var(--dialog-inset);
   border-bottom: 1px solid var(--border);
 }
 .drawing-library-head h2 { margin: 0; }
 .drawing-library-search-field { flex: 1; }
 .drawing-library-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.drawing-library-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 20px; color: var(--fg-muted); }
+.drawing-library-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 20px var(--dialog-inset); color: var(--fg-muted); }
 .drawing-library-note[role="alert"] { color: var(--error); }
-.drawing-library-list { list-style: none; margin: 0; padding: 8px 12px; }
+.drawing-library-list { list-style: none; margin: 0; padding: 8px var(--dialog-inset); }
 .drawing-library-item {
   display: flex;
   align-items: center;
   gap: 16px;
+  /* The hover fill reaches 8 px past the words, which stand at the dialog's inset. */
+  margin: 0 -8px;
   padding: 8px;
   border-radius: var(--radius-sm);
 }
@@ -371,7 +373,7 @@
   gap: 12px;
   height: 36px;
   flex: 0 0 auto;
-  padding: 0 20px;
+  padding: 0 var(--dialog-inset);
   border-top: 1px solid var(--border);
   color: var(--fg-muted);
   font-size: var(--font-size-xs);

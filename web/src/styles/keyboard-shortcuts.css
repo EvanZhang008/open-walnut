@@ -3,7 +3,7 @@
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 64px);
   overflow-y: auto;
-  padding: 18px 22px 18px;
+  padding: 18px var(--dialog-inset) 18px;
 }
 
 .shortcuts-help-head {

@@ -274,7 +274,7 @@
 .project-scripts-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   position: sticky; top: -20px; z-index: 2;
-  margin: -20px -22px 0; padding: 20px 22px 8px;
+  margin: -20px var(--dialog-bleed) 0; padding: 20px var(--dialog-inset) 8px;
   background: inherit; border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 /* The header rule (header-fit.css): the close keeps its size; the title cuts last. */

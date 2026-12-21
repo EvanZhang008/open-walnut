@@ -21083,7 +21083,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .app-modal {
   width: min(420px, calc(100vw - 48px));
   color: var(--fg);
-  padding: 20px 22px 16px;
+  padding: 20px var(--dialog-inset) 16px;
   -webkit-font-smoothing: antialiased;
 }
 /* The title of every dialog that is named by words, in its head (`wn-dialog-head`) or at its top: one type.

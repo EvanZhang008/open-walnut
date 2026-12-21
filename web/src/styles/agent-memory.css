@@ -10,12 +10,12 @@
    and 20 memories pushed them out of it. They paint the dialog's own surface over what scrolls under. */
 .app-modal.am-modal > .am-head {
   position: sticky; top: -20px; z-index: 1;
-  margin: -20px -22px 0; padding: 20px 22px 6px;
+  margin: -20px var(--dialog-bleed) 0; padding: 20px var(--dialog-inset) 6px;
   background: var(--bg-elevated, var(--card-bg));
 }
 .app-modal.am-modal > .wn-dialog-foot {
   position: sticky; bottom: -16px; z-index: 1;
-  margin: 20px -22px -16px; padding: 12px 22px 16px;
+  margin: 20px var(--dialog-bleed) -16px; padding: 12px var(--dialog-inset) 16px;
   background: var(--bg-elevated, var(--card-bg));
   border-top: 1px solid var(--border);
 }
@@ -76,9 +76,9 @@
    through the title). The body keeps 32 px at both edges for a focused row to scroll clear of the fades. */
 .app-modal.am-modal.am-split { display: flex; flex-direction: column; overflow: hidden; }
 .app-modal.am-modal.am-split > .am-head { position: static; flex: none; margin: 0; padding: 0 0 8px; }
-.app-modal.am-modal.am-split > .wn-dialog-foot { position: static; flex: none; margin: 0 -22px -16px; }
-.am-split > .am-body-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 -22px; }
-.am-split > .am-body-wrap > .am-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 16px; scroll-padding-block: 32px; }
+.app-modal.am-modal.am-split > .wn-dialog-foot { position: static; flex: none; margin: 0 var(--dialog-bleed) -16px; }
+.am-split > .am-body-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 var(--dialog-bleed); }
+.am-split > .am-body-wrap > .am-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--dialog-inset) 16px; scroll-padding-block: 32px; }
 .am-split > .am-body-wrap::before, .am-split > .am-body-wrap::after {
   content: ''; position: absolute; left: 0; right: 0; height: 24px; pointer-events: none; z-index: 1; display: none;
 }

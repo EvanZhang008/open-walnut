@@ -108,6 +108,61 @@ export async function expectDialogCornerKey(dialog: Locator, line: Locator, what
 }
 
 /**
+ * A dialog's words and keys stand one distance from its two sides, `--dialog-inset`: the head's
+ * first part (the title, in a dialog with no head) from the left, the close key and the foot's
+ * last key from the right. A first part that is a key or a field counts by its own box. `dialog`
+ * is the panel (`wn-dialog`) or an element around it; it shows a title or a head, and a close key
+ * or a foot (`wn-dialog-foot`).
+ * 2026-12-21: eleven dialogs padded their sides by a number of their own, 12 to 20 px beside the
+ * family's 22 (tests/web/dialog-inset-guard.test.ts reads the rules).
+ */
+export async function expectDialogInset(dialog: Locator, what: string): Promise<void> {
+  const at = await dialog.evaluate((node) => {
+    const el = node.matches('.wn-dialog') ? node : node.querySelector('.wn-dialog')
+    if (!el) return null
+    const r = (n: number) => Math.round(n * 10) / 10
+    const shown = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 }
+    // The first box of the first words under `root`, or of the first key, field or picture before
+    // them (its own box: a key's glyph stands inside it). Words cut down to a dot for a screen
+    // reader are not a part.
+    const firstPart = (root: Element): DOMRect | undefined => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.nodeType === Node.ELEMENT_NODE) {
+          if ((n as Element).matches('button, a[href], input, select, textarea, [role="button"], svg, img, canvas') && shown(n as Element)) return (n as Element).getBoundingClientRect()
+          continue
+        }
+        if (!(n.textContent ?? '').trim()) continue
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        const box = [...range.getClientRects()].find((x) => x.width > 1 && x.height > 1)
+        if (box) return box
+      }
+      return undefined
+    }
+    const left = el.getBoundingClientRect().left + el.clientLeft
+    const right = left + el.clientWidth
+    const lead = el.querySelector('.wn-dialog-head') ?? el.querySelector('.app-modal-title, [data-fit-title]')
+    const first = lead && shown(lead) ? firstPart(lead) : undefined
+    const close = [...el.querySelectorAll('.wn-dialog-close')].find(shown)?.getBoundingClientRect()
+    const keys = [...el.querySelectorAll('.wn-dialog-foot .btn')].filter(shown).map((k) => k.getBoundingClientRect().right)
+    return {
+      inset: parseFloat(getComputedStyle(el).getPropertyValue('--dialog-inset')),
+      first: first ? r(first.left - left) : null,
+      close: close ? r(right - close.right) : null,
+      foot: keys.length > 0 ? r(right - Math.max(...keys)) : null,
+    }
+  })
+  expect(at, `${what}: it is a dialog (wn-dialog)`).not.toBeNull()
+  expect(at!.inset, `${what}: --dialog-inset is set`).toBeGreaterThan(0)
+  const measured = ([['its first part starts', at!.first], ['its close key ends', at!.close], ['the last key of its foot ends', at!.foot]] as const)
+    .filter((m): m is readonly [typeof m[0], number] => m[1] !== null)
+  expect(at!.first, `${what}: it shows a head or a title, to measure its left side`).not.toBeNull()
+  expect(at!.close ?? at!.foot, `${what}: it shows a close key or a foot, to measure its right side`).not.toBeNull()
+  for (const [name, px] of measured) expect(Math.abs(px - at!.inset), `${what}: ${name} ${px} px from the dialog's side, the inset is ${at!.inset}`).toBeLessThanOrEqual(0.5)
+}
+
+/**
  * The keys in a dialog's foot (`wn-dialog-foot`) are the button family's: each is a family key,
  * the keys of words (not a link key, not an icon key) have a key's sides and one height, and the
  * main one has the family's main fill. 2026-12-21: the Unsubscribe dialog's four keys wore a class

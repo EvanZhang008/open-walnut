@@ -10,7 +10,7 @@
   width: min(1000px, 100%);
   max-height: calc(100dvh - 40px);
   overflow: auto;
-  padding: 16px;
+  padding: 20px var(--dialog-inset) 16px;
   color: var(--fg);
   outline: none;
 }
@@ -30,7 +30,7 @@
 .drawing-pad-paper {
   --drawing-scale: 1;
   position: relative;
-  width: min(100%, calc((100dvh - 230px) * 1.53846));
+  width: min(100%, calc((100dvh - 234px) * 1.53846));
   aspect-ratio: 1000 / 650;
   margin: 0 auto;
   background: #fff;
