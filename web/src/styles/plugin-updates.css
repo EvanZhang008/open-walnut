@@ -44,12 +44,7 @@
 }
 
 .plugin-update-chip--busy .plugin-update-icon--spinner {
-  animation: plugin-update-spin 0.9s linear infinite;
-}
-
-@keyframes plugin-update-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  animation: spin var(--spin-time) linear infinite;
 }
 
 /* ---- Update button (disabled wrapper carries the reason; see PluginUpdateButton) ---- */

@@ -96,9 +96,8 @@
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: mail-correct-spin 0.9s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-@keyframes mail-correct-spin { to { transform: rotate(360deg); } }
 
 .mail-correct-sample-list {
   list-style: none;

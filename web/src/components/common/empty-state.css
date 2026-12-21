@@ -72,7 +72,7 @@
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
 
 .empty-state-actions {

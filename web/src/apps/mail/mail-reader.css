@@ -205,11 +205,7 @@
   border: 1.5px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: mail-reader-unsub-spin 0.8s linear infinite;
-}
-
-@keyframes mail-reader-unsub-spin {
-  to { transform: rotate(360deg); }
+  animation: spin var(--spin-time) linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -118,10 +118,9 @@
   border: 1.5px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: workspace-spin 0.9s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
   flex-shrink: 0;
 }
-@keyframes workspace-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .workspace-pill-spin { animation: none; } }
 
 /* ── Kebab flyout ── */

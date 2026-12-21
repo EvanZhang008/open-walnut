@@ -37,10 +37,8 @@
   border: 1.5px solid var(--border);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: mail-grouped-spin 0.9s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-
-@keyframes mail-grouped-spin { to { transform: rotate(360deg); } }
 
 /* `Grouped ▾` / `All mail ▾`: a quiet family key with a caret, at the header's right. Its fill
    (drawn on hover) ends where a row's tint ends, 8px from the pane: the controls' group reaches

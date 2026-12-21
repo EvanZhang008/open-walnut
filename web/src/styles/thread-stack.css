@@ -222,8 +222,7 @@ html .thread-toast.wn-notice.wn-notice.is-bare { padding: 8px 10px 8px 14px; }
 .thread-status-word[data-kind="answering"] { color: var(--fg-secondary); }
 .thread-status-word[data-kind="check"] { color: var(--fg-secondary); }
 .thread-status-word[data-kind="answered"] svg { color: var(--fg-muted); opacity: 0.7; }
-.thread-status-word-spin { animation: thread-status-word-spin 1s linear infinite; }
-@keyframes thread-status-word-spin { to { transform: rotate(360deg); } }
+.thread-status-word-spin { animation: spin var(--spin-time) linear infinite; }
 @media (prefers-reduced-motion: reduce) { .thread-status-word-spin { animation: none; } }
 
 /* ── The mode pill (session header): the one question control up there ── */

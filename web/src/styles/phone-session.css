@@ -257,7 +257,7 @@
     border: 2px solid currentColor;
     border-color: var(--fg-muted) transparent var(--fg-muted) var(--fg-muted);
     border-radius: 50%;
-    animation: phone-busy-ring 0.8s linear infinite;
+    animation: spin var(--spin-time) linear infinite;
   }
   /* On the main action's fill the ring reads in the fill's text colour. */
   .app-shell-navigation .btn-primary.permission-request-btn.is-busy::after { border-color: var(--on-accent) transparent var(--on-accent) var(--on-accent); }
@@ -350,10 +350,6 @@
   .app-shell-navigation .ask-user-question-card .permission-request-actions > .permission-request-btn {
     width: 100%;
   }
-}
-
-@keyframes phone-busy-ring {
-  to { transform: rotate(360deg); }
 }
 
 /* Plan approval on a phone: the plan's head, then a full-screen layer. */

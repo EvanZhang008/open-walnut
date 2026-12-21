@@ -40,9 +40,8 @@
 .fr-spinner {
   width: 10px; height: 10px; border-radius: 50%; flex: none;
   border: 2px solid var(--border); border-top-color: var(--accent);
-  animation: fr-spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-@keyframes fr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fr-spinner { animation: none; } }
 
 .fr-failure { margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-secondary); font-size: var(--font-size-sm); line-height: 1.5; color: var(--fg); }

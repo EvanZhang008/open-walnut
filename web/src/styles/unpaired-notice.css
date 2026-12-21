@@ -352,7 +352,7 @@
   border-style: solid;
   border-color: currentColor;
   border-right-color: transparent;
-  animation: unpaired-notice-spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
 
 .unpaired-notice-ring {
@@ -367,10 +367,6 @@
   width: 16px;
   height: 16px;
   border-width: 2px;
-}
-
-@keyframes unpaired-notice-spin {
-  to { transform: rotate(360deg); }
 }
 
 /* No spin for reduced motion: a still dot says "working" without moving. */

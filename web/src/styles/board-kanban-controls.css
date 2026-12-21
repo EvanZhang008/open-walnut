@@ -46,9 +46,8 @@
 .kanban-lane-strip-item:focus-visible, .kanban-menu-row:focus-visible, .kanban-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kanban-spinner {
   display: inline-block; width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; vertical-align: -2px;
-  border: 2px solid var(--border); border-top-color: var(--accent); animation: kanban-spin 0.8s linear infinite;
+  border: 2px solid var(--border); border-top-color: var(--accent); animation: spin var(--spin-time) linear infinite;
 }
-@keyframes kanban-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .kanban-spinner { animation-duration: 2.4s; } }
 
 /* ── Header: rollup, chips, search, lane strip (fixed above the lanes) ── */

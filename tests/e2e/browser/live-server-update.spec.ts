@@ -196,7 +196,7 @@ test('a nightly reads "0.6.25 nightly" untruncated in the open rail; the collaps
   if (!(await page.locator('.sidebar.collapsed').count())) await page.locator('.sidebar-collapse-btn').click()
   await expect(page.locator('.sidebar.collapsed')).toHaveCount(1)
   expect(await busyWord()).toBe('Updating…')
-  expect(await spinning()).toBe('stale-build-pill-spin')
+  expect(await spinning()).toBe('spin')
   // The key fits the rail.
   const rail = (await page.locator('#primary-sidebar').boundingBox())!
   const word = (await pill(page).locator('.stale-build-pill-action.is-status').boundingBox())!
@@ -219,7 +219,7 @@ test('a nightly reads "0.6.25 nightly" untruncated in the open rail; the collaps
   await page.locator('.sidebar-collapse-btn').click()
   await expect(page.locator('.sidebar.collapsed')).toHaveCount(1)
   expect(await busyWord()).toBe('Restarting…')
-  expect(await spinning()).toBe('stale-build-pill-spin')
+  expect(await spinning()).toBe('spin')
   await shoot(page, '5-nightly-restarting-rail')
 })
 

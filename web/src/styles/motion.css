@@ -50,6 +50,15 @@
   }
 }
 
+/* Something is going on: a ring or an icon turns. ONE turn (`spin`) at ONE pace (--spin-time) for
+   every one of them: no rule brings a keyframe or a pace of its own
+   (tests/web/spin-guard.test.ts). What a turn does under Reduce Motion is still each rule's own:
+   most stop it, the loading state slows it. */
+:root { --spin-time: 0.8s; }
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 /* A ring that widens and fades from a key that is listening (the mic while it records or
    transcribes, the quick bar's mic): transform and opacity only, so it never repaints. */
 @keyframes wn-ring {

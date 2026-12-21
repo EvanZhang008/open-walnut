@@ -30,9 +30,8 @@
   border: 2px solid var(--border);
   border-top-color: var(--fg);
   border-radius: 50%;
-  animation: engine-switch-spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-@keyframes engine-switch-spin { to { transform: rotate(360deg); } }
 
 /* Earlier sessions above the current one (components/sessions/TaskEarlierSessions.tsx). */
 .task-earlier-sessions { margin: 8px 0 4px; }

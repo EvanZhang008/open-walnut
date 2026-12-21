@@ -446,9 +446,8 @@ html .notes-slash-group.wn-menu-heading {
 .notes-cmdk-spinner {
   color: var(--fg-muted);
   font-size: 14px;
-  animation: notes-cmdk-spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-@keyframes notes-cmdk-spin { to { transform: rotate(360deg); } }
 .notes-cmdk-degraded {
   padding: 6px 14px;
   font-size: var(--font-size-sm);

@@ -72,11 +72,7 @@
 }
 
 .voice-orb-spinner {
-  animation: voice-orb-spin 0.9s linear infinite;
-}
-
-@keyframes voice-orb-spin {
-  to { transform: rotate(360deg); }
+  animation: spin var(--spin-time) linear infinite;
 }
 
 /* A tight row with a voice conversation open: the dictation mic gives way before the voice

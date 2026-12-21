@@ -151,9 +151,8 @@
   border: 2px solid var(--border);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: hpb-spin 0.9s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
-@keyframes hpb-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .hpb-spinner { animation: none; } }
 .hpb-receipt, .host-connect-retry-msg { color: var(--fg-muted); font-size: var(--font-size-xs); }
 /* A receipt's × (HostReceipt): on its line, after its words. */

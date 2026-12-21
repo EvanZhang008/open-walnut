@@ -154,11 +154,10 @@
   border: 1.5px solid var(--fg-muted);
   border-right-color: transparent;
   border-radius: 50%;
-  animation: engine-setting-saving-spin 0.8s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
 
 @keyframes engine-setting-saving-in { to { opacity: 1; } }
-@keyframes engine-setting-saving-spin { to { transform: rotate(360deg); } }
 
 /* The value in force already comes from the write target (the status
    line names it); "Saves to <the same file>" would say it twice. */

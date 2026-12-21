@@ -657,6 +657,10 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   empty state of the home task panel.
 - A line that only looks like a state (a button's "Loading…", an option "No limit") carries
   `empty-state-ok` in a comment on that line.
+- A ring or an icon that turns while something is going on turns one way: `animation: spin
+  var(--spin-time) linear infinite`, the keyframe and the pace (0.8 s) set once in
+  `styles/motion.css`. Never a keyframe or a pace of its own (2026-12-21: 24 keyframes that were
+  the same turn, at eight paces from 0.6 s to 1.5 s). `tests/web/spin-guard.test.ts` holds it.
 
 ## Status labels
 

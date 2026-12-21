@@ -468,7 +468,7 @@
   border: 1.5px solid var(--border);
   border-top-color: var(--fg-muted);
   border-radius: 50%;
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--spin-time) linear infinite;
 }
 
 /* The panels locked on Home that do not fit beside the chat (a window that lays side panels over the

@@ -28,11 +28,7 @@
 }
 
 .settings-spinner {
-  animation: settings-spin 900ms linear infinite;
-}
-
-@keyframes settings-spin {
-  to { transform: rotate(360deg); }
+  animation: spin var(--spin-time) linear infinite;
 }
 
 /* ── Checkbox list row (SettingsCheckbox): the native input IS the box ──
