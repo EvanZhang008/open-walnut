@@ -9,6 +9,7 @@ import { openApps } from './apps-store-helpers'
 import { routeCosts } from './usage-costs-fixture'
 import { cssColorToRgba, withCssColor } from './css-color'
 import { openWay } from './devices-ways-helpers'
+import { OWN_CONTENT, waitForPaneContent } from './settings-pane-helpers'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 test.setTimeout(120_000)
@@ -90,32 +91,50 @@ test('F02: Remote Hosts still saves a real edit', async ({ page }) => {
 
 interface RowAudit { pane: string; what: string }
 
-/** Row geometry on the pane now showing: inset, control column, background. */
-async function auditRows(page: Page, pane: string): Promise<RowAudit[]> {
+/** Row geometry on the pane now showing: inset, control column, background. `rows` counts the rows audited. */
+async function auditRows(page: Page, pane: string): Promise<{ rows: number; problems: RowAudit[] }> {
   const found = await page.evaluate(() => {
     const out: string[] = []
+    let audited = 0
     const transparent = (c: string) => c === 'rgba(0, 0, 0, 0)' || c === 'transparent'
     for (const group of Array.from(document.querySelectorAll<HTMLElement>('.settings-pane .settings-group'))) {
       const g = group.getBoundingClientRect()
       if (g.width === 0) continue
       const rows = Array.from(group.querySelectorAll<HTMLElement>('.settings-row'))
         .filter((r) => r.closest('.settings-group') === group && r.getBoundingClientRect().height > 0)
+      audited += rows.length
       for (const row of rows) {
         const label = row.querySelector<HTMLElement>(':scope > .settings-row-copy > .settings-row-label')
         const name = (label?.textContent ?? row.textContent ?? '').trim().slice(0, 40)
         if (!transparent(getComputedStyle(row).backgroundColor) && !row.matches('.settings-anchor-flash')) {
           out.push(`${name}: row background ${getComputedStyle(row).backgroundColor}`)
         }
-        if (label && !row.hasAttribute('data-indent')) {
+        // A child row sits at the indent: one marked `indent`, or any row a disclosure shows
+        // (settings-rows.css indents every row of .settings-disclosure-content).
+        const indented = row.hasAttribute('data-indent') || !!row.parentElement?.matches('.settings-disclosure-content')
+        if (label && !indented) {
           const dx = label.getBoundingClientRect().left - g.left
           if (Math.abs(dx - 15) > 0.6) out.push(`${name}: label inset ${dx.toFixed(1)}`)
         }
+        const rowBox = row.getBoundingClientRect()
         for (const c of Array.from(row.querySelectorAll<HTMLElement>('input, select, button, textarea'))) {
           const r = c.getBoundingClientRect()
           if (r.width === 0 || c.closest('.settings-row') !== row) continue
-          // N11: a text button is measured at its glyphs (a link key has no padding now).
-          const text = c.matches('.btn-link')
-          const right = text ? r.right - parseFloat(getComputedStyle(c).paddingRight) : r.right
+          // N11: a text button is measured at its glyphs (a link key has no padding now). So is a
+          // button that is the row's own click area (a hook row's, spanning the row as a
+          // disclosure row's button is the row): with no fill or edge of its own, what it draws
+          // sits inside its padding. A full-width key that has a fill or an edge keeps its box.
+          const cs = getComputedStyle(c)
+          const rowArea = c.matches('button') && r.left <= rowBox.left + 0.5 && r.right >= rowBox.right - 0.5
+            && transparent(cs.backgroundColor) && parseFloat(cs.borderRightWidth) === 0
+          const text = c.matches('.btn-link') || rowArea
+          let right = text ? r.right - parseFloat(cs.paddingRight) : r.right
+          // What a box in the row clips is not drawn past it: a segmented strip too wide for a
+          // narrow pane scrolls inside its own box (choice-controls.css .wn-seg), so a segment
+          // scrolled out of view is measured at the strip's edge, which must itself keep the column.
+          for (let a = c.parentElement; a && a !== row; a = a.parentElement) {
+            if (getComputedStyle(a).overflowX !== 'visible') right = Math.min(right, a.getBoundingClientRect().right)
+          }
           if (right > g.right - 13.4) out.push(`${name}: control ends ${(g.right - right).toFixed(1)}px from group edge`)
         }
       }
@@ -127,9 +146,9 @@ async function auditRows(page: Page, pane: string): Promise<RowAudit[]> {
       const dx = h.getBoundingClientRect().left - group.getBoundingClientRect().left
       if (h.getBoundingClientRect().width && Math.abs(dx - 15) > 0.6) out.push(`heading ${h.textContent}: inset ${dx.toFixed(1)}`)
     }
-    return out
+    return { audited, out }
   })
-  return found.map((what) => ({ pane, what }))
+  return { rows: found.audited, problems: found.out.map((what) => ({ pane, what })) }
 }
 
 /** Opens every disclosure in the pane (not menus), so folded rows are audited too. */
@@ -162,15 +181,37 @@ for (const width of [1280, 900]) {
       const cw = Math.round(await page.locator('.settings-container').evaluate((e) => e.getBoundingClientRect().width))
       for (const id of await paneIds(page)) {
         await clickNav(page, id)
-        await page.waitForTimeout(300)
+        await waitForPaneContent(page, id)
         await expandAll(page)
-        problems.push(...(await auditRows(page, `${id}@${cw}`)))
+        const audit = await auditRows(page, `${id}@${cw}`)
+        // A pane audited with no rows proves nothing (its content not there yet): a finding.
+        if (!audit.rows && !(id in OWN_CONTENT)) problems.push({ pane: `${id}@${cw}`, what: 'no row audited' })
+        problems.push(...audit.problems)
       }
     }
     if (passes === 2) await page.locator('.sidebar-collapse-btn').first().click()
     expect(problems).toEqual([])
   })
 }
+
+test('F04 guard: the row audit waits for rows that come late and fails on rows that never come', async ({ page }) => {
+  // The hook list is held back: the pane shows its loading state, with no row to audit.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/hooks', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    await held
+    return route.fallback()
+  })
+  await openSettings(page)
+  await clickNav(page, 'hooks')
+  await expect(waitForPaneContent(page, 'hooks', 3_000)).rejects.toThrow(/never showed its rows[\s\S]*still loading/)
+  release()
+  await waitForPaneContent(page, 'hooks')
+  const hookRows = await page.locator('.settings-pane .hook-row').count()
+  expect(hookRows).toBeGreaterThan(0)
+  expect((await auditRows(page, 'hooks')).rows).toBeGreaterThanOrEqual(hookRows)
+})
 
 /** Bordered or filled boxes drawn inside a group (a group is the only surface). */
 async function nestedBoxes(page: Page): Promise<string[]> {
@@ -210,7 +251,7 @@ test('F10: no bordered or filled box inside any group, every pane expanded', asy
   const problems: string[] = []
   for (const id of await paneIds(page)) {
     await clickNav(page, id)
-    await page.waitForTimeout(400)
+    await waitForPaneContent(page, id)
     await expandAll(page)
     for (const p of await nestedBoxes(page)) problems.push(`${id}: ${p}`)
   }

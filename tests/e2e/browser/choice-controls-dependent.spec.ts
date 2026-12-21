@@ -11,6 +11,7 @@
  * switches stayed bright blue; a Sessions switch was off with live-looking boxes under it.
  */
 import { devices, test, expect, type Page } from '@playwright/test'
+import { waitForPaneContent } from './settings-pane-helpers'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 test.setTimeout(180_000)
@@ -126,7 +127,8 @@ test('every master switch that is off leaves its controls disabled and grey', as
     await item.scrollIntoViewIfNeeded()
     await item.click()
     await expect(item).toHaveAttribute('aria-current', 'page')
-    await page.waitForTimeout(600)
+    // Its masters are read once its rows are there (Hooks reads its list from the server).
+    await waitForPaneContent(page, id)
     const here = page.locator('.settings-pane [role="switch"][aria-controls]')
     const n = await here.count()
     for (let i = 0; i < n; i++) {

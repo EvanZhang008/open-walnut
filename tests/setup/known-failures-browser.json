@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 195,
+  "count": 193,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -149,8 +149,6 @@
     "settings-copy.spec.ts :: N21 N26: macOS Access help is a real sentence and every state tag ends on one column",
     "settings-copy.spec.ts :: N26 N28: Calendar heading links stay put, Voice names its command in code",
     "settings-layout.spec.ts :: F02 F03: opening any pane never writes config and never shows Saved",
-    "settings-layout.spec.ts :: F04 F05 F06 F07 F29: rows share one inset and control column at 1280px",
-    "settings-layout.spec.ts :: F04 F05 F06 F07 F29: rows share one inset and control column at 900px",
     "settings-layout.spec.ts :: F10: no bordered or filled box inside any group, every pane expanded",
     "settings-panes-addons.spec.ts :: C8 C10 C14 C19 C20 C80: owned panes are sentence case, glyph free, switches only",
     "settings-panes-configure.spec.ts :: C31: hooks are roomy rows with a level chevron; the label discloses Fires on, Action and Order",
@@ -346,8 +344,6 @@
     "settings-copy.spec.ts :: N21 N26: macOS Access help is a real sentence and every state tag ends on one column": "[fails on a clean main too (A/B 2026-10-31)] Test timeout of 120000ms exceeded.",
     "settings-copy.spec.ts :: N26 N28: Calendar heading links stay put, Voice names its command in code": "Error: expect(locator).toBeVisible() failed",
     "settings-layout.spec.ts :: F02 F03: opening any pane never writes config and never shows Saved": "Error: expect(locator).toBeVisible() failed",
-    "settings-layout.spec.ts :: F04 F05 F06 F07 F29: rows share one inset and control column at 1280px": "Error: expect(locator).toBeVisible() failed",
-    "settings-layout.spec.ts :: F04 F05 F06 F07 F29: rows share one inset and control column at 900px": "Error: expect(locator).toBeVisible() failed",
     "settings-layout.spec.ts :: F10: no bordered or filled box inside any group, every pane expanded": "Error: expect(locator).toBeVisible() failed",
     "settings-panes-addons.spec.ts :: C8 C10 C14 C19 C20 C80: owned panes are sentence case, glyph free, switches only": "Error: pane calendar",
     "settings-panes-configure.spec.ts :: C31: hooks are roomy rows with a level chevron; the label discloses Fires on, Action and Order": "Error: rows 57,57,57,57,57,57,57,57,57,57,57,57,57,57,57",
