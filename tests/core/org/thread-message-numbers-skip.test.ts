@@ -2,7 +2,8 @@
  * Cost guard of the message numbering (src/core/org/thread-message-numbers.ts numberItems, run on every
  * write of a node with threads_requests on): a thread the write did not touch whose every message
  * already has its number and id is skipped, with no work per message. On a node of 500 numbered
- * threads, a write that only marks one walks that one and numbers nothing. Invented garden data.
+ * threads, a write that only marks one walks that one and numbers nothing; a write that moves a message
+ * between two walks those two. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -39,6 +40,16 @@ describe('a write numbers only the threads it touched', () => {
     const r = run(cur, next)
     expect(r.walked).toBe(1)
     expect(r.edits.filter((e) => e.changed)).toEqual([])
+  })
+
+  it('a message moved between two of 500 threads (a merge, a split): two threads walked, not every one (review r2, finding C)', () => {
+    const cur = node(500)
+    const [a, b] = [cur.threads[3]!, cur.threads[4]!]
+    const next = { ...cur, threads: cur.threads.map((t) => (t === a ? { ...a, messages: [] } : t === b ? { ...b, messages: [...b.messages, ...a.messages] } : t)) }
+    const r = run(cur, next)
+    expect(r.walked).toBeLessThanOrEqual(2)
+    const moved = r.edits.find((e) => e.t.id === b.id)!.t.messages.find((m) => m.id === a.messages[0]!.id)!
+    expect(moved.was).toEqual({ thread: a.id, n: a.messages[0]!.n })
   })
 
   it('a copy of every thread (a door that rebuilt them all) is walked, and still numbers nothing', () => {

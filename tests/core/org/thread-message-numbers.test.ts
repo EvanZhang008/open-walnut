@@ -217,6 +217,40 @@ describe('review round 1 (stage 1)', () => {
   })
 })
 
+describe('review round 2 (stage 1)', () => {
+  it('words changed in place with no change of kind (a second update of one session) take the new line and writer, and drop the old words\' snooze', () => {
+    const S = '11111111-2222-4333-8444-555555555555'
+    let f = write(file([]), (x) => put(x, thread(A, 1, [msg('tm-a00061', 1, 'Is the soil dry enough to dig?')], { by: 'human' })), 1)
+    f = write(f, (x) => put(x, { ...get(x, A), latest: 'Checking soil', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'Checking the soil now.', at: at(2), interim: true, sid: S } })) } as OrgThread), 2)
+    const held = replies(get(f, A))[0]!
+    expect(held).toMatchObject({ tldr: 'Checking soil' })
+    f = write(f, (x) => x, 2.5, { items: { thread: A, by: 'human', replies: [{ id: held.id!, snooze: { until: at(30) } }] } })
+    expect(replies(get(f, A))[0]!.snoozed).toMatchObject({ until: at(30) })
+    // A minute later the same session says more: the same reply (thread-requests-replies.ts SAME_REPLY_MS), its words the new ones.
+    f = write(f, (x) => put(x, { ...get(x, A), latest: 'Soil: dry, digging', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'The soil is dry: digging the second bed now.', at: at(3), interim: true, sid: S } })) } as OrgThread), 3)
+    const r = replies(get(f, A))
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ id: held.id, n: held.n, kind: held.kind, text: 'The soil is dry: digging the second bed now.', tldr: 'Soil: dry, digging', by: `task:${NODE}` })
+    expect(r[0]!.snoozed).toBeUndefined()
+  })
+
+  it('a thread the write did not touch holding one number twice, or a field of a bad shape, is numbered again', () => {
+    // Stored as this build numbers it, then the published release merged a thread in and copied a numbered message beside B's own.
+    let f = conversation()
+    f = write(f, (x) => put(x, thread(B, 5, [msg('tm-b00051', 5, 'Is the hose drained?'), msg('tm-b00052', 6, 'And the rain barrel?'), msg('tm-b00053', 7, 'And the tap?')], { by: 'human' })), 8)
+    expect(get(f, B).messages.map((m) => m.n)).toEqual([1, 2, 3])
+    const bad = { ...get(f, B), messages: get(f, B).messages.map((m, i) => (i === 1 ? { ...m, n: 1 } : i === 2 ? { ...m, replyTo: { thread: 'nope', id: 'x' } } : m)) } as unknown as OrgThread
+    const cur = put(f, bad)
+    // A write that only marks A: B is the same record as read.
+    const out = withRequests(cur, put(cur, { ...get(cur, A), needsBuzzedAt: at(40) } as OrgThread), { node: NODE, marks: FIRST_MARKS, at: at(40) }).file
+    const t = get(out, B)
+    expect(t.messages.map((m) => m.n)).toEqual([1, 4, 3])
+    expect(t.messages[1]!.was).toEqual({ thread: B, n: 1 })
+    expect(t.messages[2]!.replyTo).toBeUndefined()
+    expect(t.nextN).toBe(5)
+  })
+})
+
 describe('what a door sets by id', () => {
   const stamps = (s: Omit<ItemStamps, 'thread' | 'by'>): ItemStamps => ({ thread: A, by: 'human', ...s })
 

@@ -17,12 +17,14 @@
  *   number here and keeps where it was (`was: {thread, n}`); a thread that came from another node
  *   came whole, its numbers and its mark with it; two items holding one number: the oldest keeps
  *   it, the other takes the next and keeps the one it gave up (`was`);
- * - an item new in this write says who wrote it (`by`); a reply it filed, or holding words it turned
- *   into the result in place, takes the thread's one line written with it (`tldr`) and no snooze of
+ * - an item new in this write says who wrote it (`by`); a reply it filed, or one whose words it
+ *   changed in place, takes the thread's one line written with it (`tldr`) and no snooze of
  *   the words it replaced; his words typed in a card's box reply to what that box showed
- *   (`replyTo`); a `replyTo` whose target moved in this write follows it;
+ *   (`replyTo`); a `replyTo` whose target moved in this write follows it, and one naming the first
+ *   post of a thread this write merged away names the kept thread's summary reply;
  * - what a door names by id (`stamps`, routes/thread-items-v1.ts).
- * A thread this write did not touch whose every message already has its number and id is skipped.
+ * A thread this write did not touch whose every message already has its own number (below the mark)
+ * and id, each field well-formed, is skipped.
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
@@ -89,13 +91,26 @@ const idOf = (it: Item): string | undefined => { const id = it.get().id; return 
  * with no closure, stopping at the first one missing (a thread the write did not touch is skipped then).
  */
 function complete(t: OrgThread): boolean {
-  if (!validN(t.nextN)) return false;
+  const mark = t.nextN;
+  if (!validN(mark)) return false;
+  // One number and one id per message, every field well-formed, each number below the mark.
+  const ns = new Set<number>();
+  const ids = new Set<string>();
+  const ok = (x: Rec, node: boolean): boolean => {
+    const n = x.n;
+    if (!validN(n) || n >= mark || ns.has(n) || cleanedItem(x, node) !== x) return false;
+    ns.add(n);
+    if (!node) return true;
+    if (!x.id || ids.has(x.id)) return false;
+    ids.add(x.id);
+    return true;
+  };
   const o = t.opener as Opener | undefined;
-  if (o && (!validN(o.n) || !o.id)) return false;
-  if (o?.replies) for (const r of o.replies) if (!isOpenerCopy(r) && (!validN(r.n) || !r.id)) return false;
+  if (o && !ok(o as unknown as Rec, true)) return false;
+  if (o?.replies) for (const r of o.replies) if (!isOpenerCopy(r) && !ok(r as unknown as Rec, true)) return false;
   for (const m of t.messages) {
-    if (!validN(m.n)) return false;
-    if (m.replies) for (const r of m.replies) if (!validN(r.n) || !r.id) return false;
+    if (!ok(m as unknown as Rec, false)) return false;
+    if (m.replies) for (const r of m.replies) if (!ok(r as unknown as Rec, true)) return false;
   }
   return true;
 }
@@ -119,7 +134,7 @@ export interface NumberItemsOpts {
 /**
  * Number the items of the live threads `edits` hold (see the header), in place on each Edit. `cur`:
  * the file as the write read it (the marks that never go back, the words a reply held). Answers how
- * many threads it walked.
+ * many threads it numbered (walked whole).
  */
 export function numberItems(edits: readonly Edit[], cur: ThreadsFile, o: NumberItemsOpts): { walked: number } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
@@ -130,19 +145,67 @@ export function numberItems(edits: readonly Edit[], cur: ThreadsFile, o: NumberI
   // The threads this write touched, the one a door names, and any thread with a message short of its number or id.
   const due = live.filter((e) => e.changed || curThreads.get(e.t.id) !== e.t || o.stamps?.thread === e.t.id || !complete(e.t));
   const seenIds = new Set<string>();
-  const movedTo = new Map<string, string>();
-  for (const e of due) numberThread(workOf(e), curThreads.get(e.t.id), seenIds, movedTo, newId, o);
-  // A reply-to whose target this write moved names the thread it is in now, wherever the reply-to is (a merge or split: rare).
-  if (movedTo.size) for (const e of live) for (const it of workOf(e).items) {
-    const ref = it.get().replyTo;
-    const now = ref ? movedTo.get(ref.id) : undefined;
-    if (ref && now && now !== ref.thread) set(it, { replyTo: { thread: now, id: ref.id } });
+  // Where a message this write moved is now (a merge, a split), or what took the place of one it ended (null: nothing).
+  const repoint = new Map<string, ItemRef | null>();
+  for (const e of due) numberThread(workOf(e), curThreads.get(e.t.id), seenIds, repoint, newId, o);
+  firstPostsMerged(edits, curThreads, workOf, repoint, o);
+  // A reply-to naming one of them follows it, wherever the reply-to is (a merge or split: rare). A
+  // thread holding none is read without a working copy.
+  if (repoint.size) for (const e of live) {
+    if (!namesAny(e.t, repoint)) continue;
+    for (const it of workOf(e).items) {
+      const ref = it.get().replyTo;
+      if (!ref || !repoint.has(ref.id)) continue;
+      const now = repoint.get(ref.id)!;
+      if (!now) set(it, { replyTo: undefined });
+      else if (now.thread !== ref.thread || now.id !== ref.id) set(it, { replyTo: now });
+    }
   }
   for (const w of works.values()) w.write();
-  return { walked: works.size };
+  return { walked: due.length };
 }
 
-function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>, movedTo: Map<string, string>, newId: (seed: string) => string, o: NumberItemsOpts): void {
+/** Whether a message of `t` (his, its first post, a reply) has a reply-to naming one of `ids`. No closure per message. */
+function namesAny(t: OrgThread, ids: ReadonlyMap<string, unknown>): boolean {
+  const hit = (x: { replyTo?: ItemRef } | null | undefined) => !!x?.replyTo && ids.has(x.replyTo.id);
+  const o = t.opener as Opener | undefined;
+  if (hit(o)) return true;
+  if (o?.replies) for (const r of o.replies) if (hit(r as Rec)) return true;
+  for (const m of t.messages) {
+    if (hit(m as Rec)) return true;
+    if (m.replies) for (const r of m.replies) if (hit(r as Rec)) return true;
+  }
+  return false;
+}
+
+/**
+ * A thread the node opened that this write merged into another (threads-model.ts mergeThreads): its
+ * first post becomes the kept card's summary and the closed record keeps none, so its id and the ids
+ * of the replies under it name the summary reply of the kept thread now (the one this write filed,
+ * else its newest), else the kept thread's own first post; with neither, nothing (the reply-to goes).
+ */
+function firstPostsMerged(edits: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, workOf: (e: Edit) => Work, repoint: Map<string, ItemRef | null>, o: NumberItemsOpts): void {
+  for (const e of edits) {
+    const into = e.t.mergedInto?.id;
+    const was = into ? curThreads.get(e.t.id) : undefined;
+    const first = was && !was.mergedInto && o.live(was) ? (was.opener as Opener | undefined) : undefined;
+    if (!first) continue;
+    const gone = [first.id, ...(first.replies ?? []).filter((r) => !isOpenerCopy(r)).map((r) => r.id)].filter((id): id is string => !!id);
+    if (!gone.length) continue;
+    const kept = edits.find((x) => x.t.id === into && o.live(x.t));
+    let to: ItemRef | null = null;
+    if (kept) {
+      const w = workOf(kept);
+      const summaries = w.items.filter((it) => it.kind === 'reply' && it.get().from === 'summary' && !!idOf(it));
+      const best = summaries.find((it) => it.get().filedAt === o.at) ?? summaries.reduce<Item | undefined>((a, b) => (!a || b.at >= a.at ? b : a), undefined);
+      const id = best ? idOf(best) : (w.opener as Opener | undefined)?.id;
+      if (id) to = { thread: kept.t.id, id };
+    }
+    for (const id of gone) repoint.set(id, to);
+  }
+}
+
+function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>, repoint: Map<string, ItemRef | null>, newId: (seed: string) => string, o: NumberItemsOpts): void {
   const e = w.e;
   const tid = e.t.id;
   for (const it of w.items) { const x = it.get(); const c = cleanedItem(x, ofNode(it)); if (c !== x) it.put(c); }
@@ -173,7 +236,7 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
     const b = from.get(it);
     set(it, { n: next++, ...(b ? { was: b } : {}) });
     const id = it.kind === 'msg' ? it.get().id : idOf(it);
-    if (b && b.thread !== tid && id) movedTo.set(id, tid);
+    if (b && b.thread !== tid && id) repoint.set(id, { thread: tid, id });
   }
   if (e.t.nextN !== next) e.setThread({ nextN: next });
   // The node's messages: an opaque id, kept once given; one with none (or a second holder of one) gets
@@ -195,16 +258,18 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
 }
 
 /**
- * The replies whose words this write turned into another kind in place (holding words merged into
- * the result: thread-requests-replies.ts fileOne): the same message, id and number kept, but its
- * snooze, TL;DR and writer were the holding words', so they go; the new words' come with this write.
+ * The replies whose words this write changed in place (thread-requests-replies.ts fileOne: holding
+ * words merged into the result, a second update of a session within SAME_REPLY_MS, a decision asked
+ * again): the same message, id and number kept, but its snooze, TL;DR and writer were the old words',
+ * so they go; the new words' come with this write.
  */
 function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
   const out = new Set<Item>();
   if (!was) return out;
   // The file as read: a record a hand edit or a bad sync broke is skipped, never thrown on.
   const kinds = new Map<string, string>();
-  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') kinds.set(r.id, String(r.kind)); };
+  const words = new Map<string, unknown>();
+  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') { kinds.set(r.id, String(r.kind)); words.set(r.id, r.text); } };
   each((was.opener as Opener | undefined)?.replies);
   for (const m of was.messages) if (m) each(m.replies);
   if (!kinds.size) return out;
@@ -212,7 +277,7 @@ function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
     if (it.kind !== 'reply') continue;
     const x = it.get();
     const before = x.id ? kinds.get(x.id) : undefined;
-    if (before === undefined || before === x.kind) continue;
+    if (before === undefined || (before === x.kind && words.get(x.id!) === (x as { text?: unknown }).text)) continue;
     out.add(it);
     if (x.snoozed || x.tldr || x.by) set(it, { snoozed: undefined, tldr: undefined, by: undefined });
   }

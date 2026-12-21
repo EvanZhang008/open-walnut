@@ -35,6 +35,12 @@ function items(t: OrgThread): Item[] {
   return out
 }
 const byId = (t: OrgThread) => new Map(items(t).map((x) => [x.id, x]))
+/** Every reply-to of the file naming a message the thread it names does not hold (none after any merge, split or move). */
+function dangling(f: ThreadsFile): Array<{ thread: string; id: string }> {
+  const held = new Map(f.threads.map((t) => [t.id, new Set(items(t).map((x) => x.id))]))
+  return f.threads.flatMap((t) => items(t)).map((x) => x.replyTo).filter((r): r is { thread: string; id: string } => !!r && !held.get(r.thread)?.has(r.id))
+}
+const SECOND = 'th-garden00sec1'
 
 /** Three threads numbered as a node's write numbers them, and a reply-to in OTHER naming a reply of OLD. */
 function before(): { f: ThreadsFile; marks: NumberMarks; target: string } {
@@ -78,6 +84,31 @@ describe('a merge', () => {
     expect(get(after, OTHER).messages[0]!.replyTo).toEqual({ thread: OPENED, id: target })
     // A write after it changes no number.
     expect(withRequests(after, after, { node: NODE, marks, at: at(101) }).file).toBe(after)
+    expect(dangling(after)).toEqual([])
+  })
+
+  it('a thread the node opened, merged into another: his reply-to to its first post names what the kept card carries it as (review r2, finding B)', () => {
+    const { f, marks } = before()
+    const second = {
+      id: SECOND, title: 'Garage shelf', state: 'answered', messages: [], createdAt: at(92), updatedAt: at(92), by: 'agent',
+      opener: { text: 'The garage shelf is free: the tubers could go on it.', at: at(92), from: 'task', by: 'agent' },
+    } as unknown as OrgThread
+    let g = withRequests(f, { ...f, threads: [...f.threads, second] }, { node: NODE, marks, at: at(92) })
+    const first = get(g.file, SECOND).opener!.id!
+    // He types in its first post's box: his words reply to it.
+    const typed = { ...get(g.file, SECOND), updatedAt: at(93), by: 'human', messages: [{ ...msg('tm-00000000e001', 93, 'Yes, the garage then.'), re: 'opener' }] } as OrgThread
+    g = withRequests(g.file, { ...g.file, threads: g.file.threads.map((t) => (t.id === SECOND ? typed : t)) }, { node: NODE, marks: g.marks, at: at(93) })
+    expect(get(g.file, SECOND).messages[0]!.replyTo).toEqual({ thread: SECOND, id: first })
+    const merged = mergeThreads(g.file, SECOND, OPENED, 'human', at(100)).file
+    const after = withRequests(g.file, merged, { node: NODE, marks: g.marks, at: at(100), move: {} }).file
+    const into = get(after, OPENED)
+    const mine = into.messages.find((m) => m.id === 'tm-00000000e001')!
+    expect(mine.replyTo?.thread).toBe(OPENED)
+    // The summary reply this merge filed there, else the kept card's own first post: never the first post that is gone.
+    const target = byId(into).get(mine.replyTo!.id) as (Item & { from?: string }) | undefined
+    expect(target).toBeDefined()
+    expect(target!.from === 'summary' || target === (into.opener as unknown)).toBe(true)
+    expect(dangling(after)).toEqual([])
   })
 })
 
@@ -100,6 +131,7 @@ describe('a split', () => {
     expect(left.nextN).toBe(8)
     const more = withRequests(after, { ...after, threads: after.threads.map((t) => (t.id === OLD ? { ...t, messages: [...t.messages, msg('tm-00000000c009', 101, 'And the irises?')], updatedAt: at(101), by: 'human' as const } : t)) }, { node: NODE, marks, at: at(101) }).file
     expect(get(more, OLD).messages.at(-1)!.n).toBe(8)
+    expect(dangling(after)).toEqual([])
   })
 })
 
@@ -114,6 +146,7 @@ describe('a move to another node', () => {
     expect(items(moved).map((x) => [x.id, x.n, x.was])).toEqual(items(get(f, OLD)).map((x) => [x.id, x.n, undefined]))
     expect(moved.nextN).toBe(get(f, OLD).nextN)
     expect(byId(moved).has(target)).toBe(true)
+    expect(dangling(after)).toEqual([])
     // The reply-to on the node it left still names its target by id (the thread id travels with it).
     expect(get(f, OTHER).messages[0]!.replyTo).toEqual({ thread: OLD, id: target })
     expect(was.length).toBeGreaterThan(0)

@@ -173,8 +173,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
-  // Each message's number in its thread and each reply's id, on everything the write left (a move too).
-  numberItems(live, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null });
+  // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
+  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
