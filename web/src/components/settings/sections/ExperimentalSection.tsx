@@ -5,11 +5,13 @@ import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { setHiddenPartsEngine, useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
+import { setHiddenPartsUnseen, useHiddenPartsUnseen } from '@/hooks/useHiddenPartsUnseen';
 import type { SettingsRowRef } from '../settings-filter';
 
 const EVERY_EXPERIMENT_LABEL = 'Every experiment on';
 const HIDDEN_PARTS_EXPERIMENT = 'chat_hidden_parts';
 const HIDDEN_PARTS_ENGINE_LABEL = "The engine's own lines too";
+const HIDDEN_PARTS_UNSEEN_LABEL = 'Lines the model does not see too';
 
 /**
  * One switch: `key` is an experiment's id, or EVERY_EXPERIMENT for the switch over all of them.
@@ -42,9 +44,24 @@ function ThreadsPartsNote() {
  */
 function HiddenPartsEngineRow() {
   const on = useHiddenPartsEngine();
-  return <SettingsRow indent label={HIDDEN_PARTS_ENGINE_LABEL} htmlFor="hidden-parts-engine" data-testid="experimental-hidden-parts-engine"
-    help="On: the engine's own lines show too (a turn's duration, hook summaries). Off: only what Walnut hides."
-    control={<ToggleSwitch id="hidden-parts-engine" checked={on} onChange={(v) => setHiddenPartsEngine(v)} />} />;
+  return <>
+    <SettingsRow indent label={HIDDEN_PARTS_ENGINE_LABEL} htmlFor="hidden-parts-engine" data-testid="experimental-hidden-parts-engine"
+      help="On: the engine's own lines show too (a turn's duration, hook summaries). Off: only what Walnut hides."
+      control={<ToggleSwitch id="hidden-parts-engine" checked={on} onChange={(v) => setHiddenPartsEngine(v)} />} />
+    {on && <HiddenPartsUnseenRow />}
+  </>;
+}
+
+/**
+ * Under the engine's switch, while it is on (only the engine writes a line the model does not
+ * see): those lines too, in grey, or left out (2026-12-21, the user: "a sub option to turn the
+ * modelnot see one hideen"). Its own write (`ui.hidden_parts_unseen`), read by every chat row.
+ */
+function HiddenPartsUnseenRow() {
+  const on = useHiddenPartsUnseen();
+  return <SettingsRow indent label={HIDDEN_PARTS_UNSEEN_LABEL} htmlFor="hidden-parts-unseen" data-testid="experimental-hidden-parts-unseen"
+    help="On: the lines the model does not see show too, in grey (request copies, a turn's duration). Off: they are left out."
+    control={<ToggleSwitch id="hidden-parts-unseen" checked={on} onChange={(v) => setHiddenPartsUnseen(v)} />} />;
 }
 
 /**
@@ -58,15 +75,15 @@ export const SETTINGS_EXPERIMENTS = EXPERIMENTAL_FEATURES.filter((feature) => !n
 /**
  * Find a setting's index of this page's rows, from the list it draws: a search for a row's name opens
  * the page at that row and flashes it (2026-12-20 QA: "thread" opened the page at its top, 85
- * switches down to look for one). The switch under Hidden parts is drawn only while that one is on,
- * so its hit lands on the row above it. tests/web/experimental-section-rows.test.ts holds every
+ * switches down to look for one). The switches under Hidden parts are drawn only while that one is on,
+ * so their hits land on the row above them. tests/web/experimental-section-rows.test.ts holds every
  * switch the page draws to an entry here.
  */
 export const EXPERIMENTAL_ROWS: readonly SettingsRowRef[] = [
   { rowLabel: EVERY_EXPERIMENT_LABEL, anchor: `experimental-${EVERY_EXPERIMENT}` },
   ...SETTINGS_EXPERIMENTS.flatMap((feature) => {
     const row = { rowLabel: feature.name, anchor: `experimental-${feature.id}` };
-    return feature.id === HIDDEN_PARTS_EXPERIMENT ? [row, { rowLabel: HIDDEN_PARTS_ENGINE_LABEL, anchor: row.anchor }] : [row];
+    return feature.id === HIDDEN_PARTS_EXPERIMENT ? [row, { rowLabel: HIDDEN_PARTS_ENGINE_LABEL, anchor: row.anchor }, { rowLabel: HIDDEN_PARTS_UNSEEN_LABEL, anchor: row.anchor }] : [row];
   }),
 ];
 

@@ -68,7 +68,7 @@ import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './
 import { finishedLines, ownLinesOf, replyDrawn, tagLinesSoFar } from './hidden-card-lines-model';
 import { liveHiddenLines } from '../../../../src/lib/card-lines-out';
 import { aboutTagLine } from '@open-walnut/message-about';
-import type { AsideEntry } from './hidden-asides-model';
+import { partsText, type AsideEntry, type AsidePart } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
@@ -358,18 +358,27 @@ export function SessionThinking({ text, live, disclosureId }: { text: string; li
 /** The one fold line of the timeline at rest: the chevron, then the words; its body once opened. */
 function FoldLine({ label, open, onToggle, testId, live, after, afterIds, hiddenTone, children }: {
   label: string; open: boolean; onToggle: () => void; testId: string; live?: boolean;
-  /** Words after the label that say what the fold holds: they cut first in a narrow column (their whole text on hover); `afterIds`: they are ids, in mono. */
-  after?: string; afterIds?: boolean;
+  /**
+   * Words after the label that say what the fold holds: they cut first in a narrow column (their whole text on hover); `afterIds`: they are ids, in mono.
+   * In parts: each part after a middle dot, one about lines the model does not see in that colour (hidden-marks.css).
+   */
+  after?: string | readonly AsidePart[]; afterIds?: boolean;
   /** The line folds something Walnut hides (experiment chat_hidden_parts): the same line in the hidden-mark colour. */
   hiddenTone?: boolean;
   children: ReactNode;
 }) {
+  const afterText = typeof after === 'string' ? after : after?.length ? partsText(after) : undefined;
   return (
     <div className={`tool-run-row process-fold${hiddenTone ? ' process-fold--hidden' : ''}`} data-testid={testId} data-open={open ? 'true' : 'false'} {...(live ? { 'data-running': 'true' } : {})}>
       <button type="button" data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={onToggle}>
         <DisclosureChevron open={open} className="tool-run-chevron process-fold-chevron" />
         <span className="tool-run-label">{label}</span>
-        {after && <span className={`process-fold-after${afterIds ? ' process-fold-after--ids' : ''}`} title={after}>{!afterIds && <span className="tool-run-sep" aria-hidden="true">{'\u00b7 '}</span>}{after}</span>}
+        {afterText && after && (
+          <span className={`process-fold-after${afterIds ? ' process-fold-after--ids' : ''}`} title={afterText}>
+            {!afterIds && <span className="tool-run-sep" aria-hidden="true">{'\u00b7 '}</span>}
+            {typeof after === 'string' ? after : after.map((part, i) => <span key={i} className="process-fold-after-part" data-reach={part.reach}>{i > 0 ? ' \u00b7 ' : ''}{part.text}</span>)}
+          </span>
+        )}
         {live && <span className="tool-run-live-dot" />}
       </button>
       {open && <div className="process-fold-body">{children}</div>}
@@ -416,7 +425,7 @@ export function HiddenHintsFold({ hints, disclosureId }: { hints: readonly { kin
  * the items, each whole.
  */
 export function HiddenPartFold({ label, after, afterIds, about, items, disclosureId, testId }: {
-  label: string; after?: string; afterIds?: boolean;
+  label: string; after?: string | readonly AsidePart[]; afterIds?: boolean;
   /** What the hidden part is and who wrote it, in one sentence: said first once it is open. */
   about?: string;
   items: readonly AsideEntry[]; disclosureId?: string; testId: string;

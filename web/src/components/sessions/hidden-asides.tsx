@@ -12,11 +12,15 @@
  * everything by default. Every line also says whether the model sees it (hidden-line-reach.ts;
  * 2026-12-18, the user, translated: "categorize them: which ones the model sees and which it does
  * not"): a line of its own in a few words after it, a count of bookkeeping lines by how many of
- * them the model sees and then its names in groups. Nothing with the experiment off.
+ * them the model sees and then its names in groups. A line the model does not see is drawn in the
+ * unseen colour, and so are that group's names in a mixed count and its lines once opened; the
+ * switch under the engine's one leaves those lines out (2026-12-21, the user: "can we make the
+ * mode see and not see different color, also has a sub option to turn the modelnot see one
+ * hideen"). Nothing with the experiment off.
  */
 import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';
-import { asideLines, sentBackPlace, type AsideLine } from './hidden-asides-model';
+import { asideLines, partsText, sentBackPlace, type AsideLine, type AsidePart } from './hidden-asides-model';
 import { REACH_WORDS } from './hidden-line-reach';
 import { replyWithoutCardLines } from '../../../../src/lib/card-lines-out';
 import { WALNUT_NAME, sentBackAbout, sentBackAfter } from './hidden-line-words';
@@ -25,8 +29,15 @@ import { disclosureIds } from './row-disclosure';
 import { HiddenPartFold } from './SessionMessage';
 import { useHiddenAsides } from './written-replies';
 
-/** The words after a line's name: its own detail, then whether the model sees it. */
-const afterWords = (line: AsideLine): string | undefined => [line.detail, line.reach && REACH_WORDS[line.reach].tag].filter(Boolean).join(' \u00b7 ') || undefined;
+/**
+ * The words after a line's name: of a count of bookkeeping lines its groups, each in its colour;
+ * of any other line its own detail, then whether the model sees it.
+ */
+function afterParts(line: AsideLine): readonly AsidePart[] | undefined {
+  if (line.detailParts) return line.detailParts;
+  const parts: AsidePart[] = [...(line.detail ? [{ text: line.detail }] : []), ...(line.reach ? [{ text: REACH_WORDS[line.reach].tag }] : [])];
+  return parts.length ? parts : undefined;
+}
 
 export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
   /** The rows whose lines are drawn here, by message id: one row, or the members of a run. */
@@ -41,13 +52,14 @@ export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
   const held = useHiddenAsides();
   const asides = held?.asides;
   const engine = held?.engine ?? true;
+  const unseen = held?.unseen ?? true;
   const engineName = held?.engineName ?? '';
   const key = ids.join('|');
   const lines = useMemo(() => {
     if (!asides) return [];
     const rows = [...new Set(key.split('|'))].flatMap((id) => { const list = asides.get(id); return list ? [{ id, asides: list }] : []; });
-    return asideLines(rows, { after, engine, engineName });
-  }, [asides, key, after, engine, engineName]);
+    return asideLines(rows, { after, engine, unseen, engineName });
+  }, [asides, key, after, engine, unseen, engineName]);
   // The reply as written, never a card line in it (review rawline r1 M1): the card, or the thread, is where it shows.
   const sentBackItems = useMemo(() => { if (!sentBack) return null; const shown = replyWithoutCardLines(sentBack); return shown.trim() ? [shown] : []; }, [sentBack]);
   if (!held || (!lines.length && !sentBackItems)) return null;
@@ -57,16 +69,19 @@ export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
   );
   return (
     <div className="chat-hidden-asides" data-testid="hidden-asides" data-find-skip="" {...(after ? { 'data-after': '' } : {})}>
-      {lines.map((line, i) => (
-        <Fragment key={line.at}>
-          {i === sentBackAt && sentBackFold}
-          <div className="chat-hidden-aside" data-testid="hidden-aside" data-who={line.who} data-kind={line.kind} data-reach={line.reach}>
-            {line.items
-              ? <HiddenPartFold label={line.label} after={afterWords(line)} about={line.about} items={line.items} disclosureId={disclosureIds.aside(line.at)} testId="hidden-aside-fold" />
-              : <HiddenMarks whole={[[line.label, afterWords(line)].filter(Boolean).join(' \u00b7 ')]} />}
-          </div>
-        </Fragment>
-      ))}
+      {lines.map((line, i) => {
+        const after = afterParts(line);
+        return (
+          <Fragment key={line.at}>
+            {i === sentBackAt && sentBackFold}
+            <div className="chat-hidden-aside" data-testid="hidden-aside" data-who={line.who} data-kind={line.kind} data-reach={line.reach}>
+              {line.items
+                ? <HiddenPartFold label={line.label} after={after} about={line.about} items={line.items} disclosureId={disclosureIds.aside(line.at)} testId="hidden-aside-fold" />
+                : <HiddenMarks whole={[[line.label, after && partsText(after)].filter(Boolean).join(' \u00b7 ')]} />}
+            </div>
+          </Fragment>
+        );
+      })}
       {sentBackAt >= lines.length && sentBackFold}
     </div>
   );

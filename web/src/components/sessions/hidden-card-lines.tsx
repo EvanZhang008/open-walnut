@@ -68,7 +68,7 @@ export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readon
         // A group's heading (the lines the model sees, the ones it does not): plain words above its lines, no box of its own.
         : 'heading' in item ? <p key={i} className="chat-hidden-group" data-testid="hidden-group" data-reach={item.reach}>{item.heading}</p>
         : (
-          <div key={i} className="chat-hidden-mark" data-testid="hidden-mark">
+          <div key={i} className="chat-hidden-mark" data-testid="hidden-mark" data-reach={item.reach}>
             <div className="chat-hidden-mark-head" data-testid="hidden-mark-head">
               <span className="chat-hidden-mark-name">{item.name}</span>
               {item.words && <span className="chat-hidden-mark-words">{item.words}</span>}

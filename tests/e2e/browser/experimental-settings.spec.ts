@@ -140,13 +140,15 @@ test('"Hidden parts shown in session chats" follows "Every experiment on", and i
   const everyId = '#experimental-every_experiment';
   const engineRow = page.getByTestId('experimental-hidden-parts-engine');
   const engine = page.locator('#hidden-parts-engine');
+  const unseenRow = page.getByTestId('experimental-hidden-parts-unseen');
+  const unseen = page.locator('#hidden-parts-unseen');
   const config = async () => (await (await request.get('/api/config')).json()).config;
   // The row's own key goes too (a merge write: a key sent as null is removed), so a run that
   // failed halfway leaves the shared fixture as shipped.
   const reset = { experimental: { every_experiment: false, chat_hidden_parts: null } };
   const restore = async () => {
     await request.put('/api/config', { data: reset });
-    await request.put('/api/config', { data: { ui: { hidden_parts_engine: null } }, headers: { 'x-walnut-config-write': 'merge' } });
+    await request.put('/api/config', { data: { ui: { hidden_parts_engine: null, hidden_parts_unseen: null } }, headers: { 'x-walnut-config-write': 'merge' } });
   };
   await restore();
   try {
@@ -175,19 +177,44 @@ test('"Hidden parts shown in session chats" follows "Every experiment on", and i
     await engine.click();
     await expect(engine).toHaveAttribute('aria-checked', 'false');
     await expect.poll(async () => (await config()).ui?.hidden_parts_engine).toBe(false);
+    // The switch under it (the lines the model does not see) is about the engine's lines: it leaves with them.
+    await expect(unseenRow).toHaveCount(0);
     await page.reload();
     await expect(engine).toHaveAttribute('aria-checked', 'false', AFTER_RELOAD);
+    await expect(unseenRow).toHaveCount(0);
     // Back on, by the keyboard.
     await engine.focus();
     await page.keyboard.press('Space');
     await expect(engine).toHaveAttribute('aria-checked', 'true');
     await expect.poll(async () => (await config()).ui?.hidden_parts_engine).toBe(true);
+    // 2026-12-21, the user: "a sub option to turn the modelnot see one hideen". On as shipped, right under the engine's
+    // row, one key written when it is switched, kept by a reload.
+    await expect(unseenRow).toBeVisible();
+    await expect(unseenRow).toContainText('Lines the model does not see too');
+    await expect(unseen).toHaveAttribute('aria-checked', 'true');
+    expect((await config()).ui?.hidden_parts_unseen).toBeUndefined();
+    const [engineBox, unseenBox] = [await engineRow.boundingBox(), await unseenRow.boundingBox()];
+    expect(unseenBox!.y).toBeGreaterThan(engineBox!.y);
+    expect(unseenBox!.y - engineBox!.y).toBeLessThan(140);
+    expect(unseenBox!.x).toBe(engineBox!.x);
+    await page.screenshot({ scale: 'css', path: `${SHOTS}/experimental-hidden-parts-unseen.png` });
+    await unseen.click();
+    await expect(unseen).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(async () => (await config()).ui?.hidden_parts_unseen).toBe(false);
+    await page.reload();
+    await expect(unseen).toHaveAttribute('aria-checked', 'false', AFTER_RELOAD);
+    await unseen.focus();
+    await page.keyboard.press('Space');
+    await expect(unseen).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await config()).ui?.hidden_parts_unseen).toBe(true);
     // The experiment off again: the row leaves with it.
     await parts.click();
     await expect(parts).toHaveAttribute('aria-checked', 'false');
     await expect(engineRow).toHaveCount(0);
+    await expect(unseenRow).toHaveCount(0);
   } finally {
     await restore();
     expect((await config()).ui?.hidden_parts_engine).toBeUndefined();
+    expect((await config()).ui?.hidden_parts_unseen).toBeUndefined();
   }
 });

@@ -11,8 +11,10 @@ import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.no
 import { EXPERIMENTAL_FEATURES, experimentalEnabled, needsThreads, type Config } from '../../src/core/types.js'
 import { EXPERIMENTAL_ROWS, ExperimentalSection, SETTINGS_EXPERIMENTS } from '../../web/src/components/settings/sections/ExperimentalSection'
 
-// The switch under Hidden parts reads a browser preference; drawn on the server it reads off.
-vi.mock('@/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngine: () => false, setHiddenPartsEngine: () => {} }))
+// The switches under Hidden parts read a browser preference; drawn on the server the first reads
+// on (the one under it is drawn only then) and the second off.
+vi.mock('@/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngine: () => true, setHiddenPartsEngine: () => {} }))
+vi.mock('@/hooks/useHiddenPartsUnseen', () => ({ useHiddenPartsUnseen: () => false, setHiddenPartsUnseen: () => {} }))
 
 const draw = (experimental: Record<string, boolean>): string =>
   renderToStaticMarkup(h(ExperimentalSection, { config: { experimental } as unknown as Config, onSave: async () => {} }))
@@ -63,15 +65,16 @@ describe('Settings, Experimental: Threads is one switch', () => {
   })
 
   it('Find a setting indexes every switch the page draws, by its label, and each entry lands on a drawn switch', () => {
-    // Every switch drawn, the conditional one under Hidden parts included: a row added by hand fails here.
+    // Every switch drawn, the conditional ones under Hidden parts included: a row added by hand fails here.
     const html = draw({ every_experiment: true, threads: true, chat_hidden_parts: true })
     const switches = [...html.matchAll(/<button id="([^"]+)" type="button" role="switch"/g)].map((m) => m[1])
     expect(switches).toContain('hidden-parts-engine')
-    expect(switches.length).toBe(SETTINGS_EXPERIMENTS.length + 2)
+    expect(switches).toContain('hidden-parts-unseen')
+    expect(switches.length).toBe(SETTINGS_EXPERIMENTS.length + 3)
     const anchors = new Set(EXPERIMENTAL_ROWS.map((r) => r.anchor))
     for (const id of switches) {
-      // The sub-row comes and goes with its parent: its entry lands on the parent's switch.
-      const landsOn = id === 'hidden-parts-engine' ? 'experimental-chat_hidden_parts' : id
+      // A sub-row comes and goes with its parent: its entry lands on the experiment's switch.
+      const landsOn = id === 'hidden-parts-engine' || id === 'hidden-parts-unseen' ? 'experimental-chat_hidden_parts' : id
       expect(anchors, id).toContain(landsOn)
     }
     for (const anchor of anchors) expect(switches, anchor).toContain(anchor)

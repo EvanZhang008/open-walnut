@@ -11,13 +11,16 @@ import { WALNUT_NAME, asideAbout, cliLineWords, isRunnerLine, isRunnerSubtype, l
  * One line of a fold with a head of its own: its name, what it is in a sentence (said once per
  * kind in a fold: the first of its name), then its text as written.
  */
-export interface AsideItem { name: string; words?: string; text?: string }
+export interface AsideItem { name: string; words?: string; text?: string; /** Whether the model sees this line: it is drawn in its group's colour. */ reach?: ModelReach }
 
 /** The heading of one group in a fold of bookkeeping lines: whether the model sees the lines under it, and how many they are. */
 export interface AsideHeading { heading: string; reach: ModelReach }
 
 /** What a fold opens to, one after the other: a text as written, a line with a head of its own, a group's heading. */
 export type AsideEntry = string | AsideItem | AsideHeading;
+
+/** A few words after a line's name; `reach`: they are about lines of that one group, and are drawn in its colour. */
+export interface AsidePart { text: string; reach?: ModelReach }
 
 /**
  * One drawn line: who wrote the hidden line (in its label: the session's engine by name, or
@@ -30,11 +33,17 @@ export interface AsideLine {
   kind: string;
   label: string;
   detail?: string;
+  /** The detail of a count of bookkeeping lines, group by group, so each group's names take its colour. */
+  detailParts?: readonly AsidePart[];
   /** What it is and who wrote it, in one sentence: said first in what the line opens to. */
   about?: string;
   /** What the line opens to; none: a plain line. */
   items?: readonly AsideEntry[];
-  /** Whether the model sees it (hidden-line-reach.ts). None for a count of bookkeeping lines: its text and its groups say it of each. */
+  /**
+   * Whether the model sees it (hidden-line-reach.ts), which is also its colour. Of a count of
+   * bookkeeping lines: the one answer all its lines share; none when they differ (its text and its
+   * groups say it of each).
+   */
   reach?: ModelReach;
 }
 
@@ -68,8 +77,8 @@ function asideBody(a: HistoryAside): readonly string[] | undefined {
 }
 
 /** One state line as the item its fold opens to: its name, what it is (`words`: none for a kind already said), then its own fields. */
-function stateLineItem(d: AsideLineDetail, words: string | undefined): AsideItem {
-  const head = { name: `${d.name}${d.count && d.count > 1 ? ` \u00d7${d.count}` : ''}`, ...(words ? { words } : {}) };
+function stateLineItem(d: AsideLineDetail, words: string | undefined, reach: ModelReach): AsideItem {
+  const head = { name: `${d.name}${d.count && d.count > 1 ? ` \u00d7${d.count}` : ''}`, ...(words ? { words } : {}), reach };
   if (!d.text) return d.size ? { ...head, text: `[not kept: ${d.size.toLocaleString('en-US')} characters]` } : head;
   return { ...head, text: d.more ? `${d.text}\n[cut: the first ${d.text.length.toLocaleString('en-US')} characters]` : d.text };
 }
@@ -119,12 +128,15 @@ function stateLinesByReach(a: HistoryAside): ReachGroups {
  * chat cuts this text short, and the count is what a reader looks for (2026-12-18, a column
  * 440 px wide showed "seen by the model: attachme..."). Then the names, group by group.
  */
-function stateLinesText(groups: ReachGroups): string {
-  if (!groups.size) return '';
+function stateLinesParts(groups: ReachGroups): AsidePart[] {
+  if (!groups.size) return [];
   const unknown = groupCount(groups.get('unknown'));
   const sees = `model sees ${groupCount(groups.get('seen')) || 'none'}${unknown ? `, ${unknown} not known` : ''}`;
-  return [sees, ...REACH_ORDER.flatMap((reach) => { const group = groups.get(reach); return group ? [`${REACH_WORDS[reach].short}: ${tallyText(group)}`] : []; })].join(' \u00b7 ');
+  return [{ text: sees }, ...REACH_ORDER.flatMap((reach) => { const group = groups.get(reach); return group ? [{ text: `${REACH_WORDS[reach].short}: ${tallyText(group)}`, reach }] : []; })];
 }
+
+/** Parts as one text, the way a line with no fold and a hover say them. */
+export const partsText = (parts: readonly AsidePart[]): string => parts.map((p) => p.text).join(' \u00b7 ');
 
 /**
  * What a count of state lines opens to: each line the parse kept, under the heading of its group
@@ -150,7 +162,7 @@ function stateLineItems(a: HistoryAside, engine: string, groups: ReachGroups): r
     if (!lines.length) return [];
     const here = lines.reduce((n, d) => n + (d.count ?? 1), 0);
     const all = groupCount(groups.get(reach));
-    return [{ heading: `${REACH_WORDS[reach].heading} (${all > here ? `${all}, ${here} shown` : here})`, reach }, ...lines.map((d) => stateLineItem(d, wordsOnce(d)))];
+    return [{ heading: `${REACH_WORDS[reach].heading} (${all > here ? `${all}, ${here} shown` : here})`, reach }, ...lines.map((d) => stateLineItem(d, wordsOnce(d), reach))];
   });
   return [...grouped, ...(rest > 0 ? [`${plural(rest, 'more line')}, in the groups named above`] : [])];
 }
@@ -163,8 +175,7 @@ function stateLineItems(a: HistoryAside, engine: string, groups: ReachGroups): r
 export function asideLine(a: HistoryAside, engine: string): AsideLine {
   // A system line of Walnut's own session runner reaches here among the engine's: it is named Walnut's.
   const by = a.who === 'walnut' || (a.kind.startsWith('system:') && isRunnerSubtype(a.kind.slice('system:'.length))) ? WALNUT_NAME : engine;
-  const reach = asideReach(a);
-  const line = (name: string, detail?: string, items: readonly AsideEntry[] | null | undefined = asideBody(a), about = asideAbout(a.who, a.kind, engine)): AsideLine => ({
+  const line = (name: string, detail?: string, items: readonly AsideEntry[] | null | undefined = asideBody(a), about = asideAbout(a.who, a.kind, engine), reach = asideReach(a)): AsideLine => ({
     who: a.who, kind: a.kind, label: `${by}: ${name}`, ...(detail ? { detail } : {}), ...(items ? { about, items } : {}), ...(reach ? { reach } : {}),
   });
   if (a.who === 'walnut') {
@@ -179,7 +190,10 @@ export function asideLine(a: HistoryAside, engine: string): AsideLine {
   if (a.kind === 'lines') {
     const runner = a.lines?.some((d) => isRunnerLine(d.name, d.text));
     const groups = stateLinesByReach(a);
-    return line(plural(a.count ?? 1, 'bookkeeping line'), stateLinesText(groups), stateLineItems(a, engine, groups), runner ? linesAboutWithRunner(engine) : undefined);
+    const parts = stateLinesParts(groups);
+    // Lines that all share one answer are one colour; the line of a mixed count keeps the hidden colour and its groups take theirs.
+    const shared = groups.size === 1 ? [...groups.keys()][0] : undefined;
+    return { ...line(plural(a.count ?? 1, 'bookkeeping line'), partsText(parts), stateLineItems(a, engine, groups), runner ? linesAboutWithRunner(engine) : undefined, shared), ...(parts.length ? { detailParts: parts } : {}) };
   }
   // Past the server's cap on one row: counted, not kept.
   if (a.kind === 'more') return line(`${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);
@@ -198,14 +212,33 @@ export function asideLine(a: HistoryAside, engine: string): AsideLine {
 }
 
 /**
+ * A count of state lines without the ones the model does not see: its names, its count and its
+ * kept lines, of the other groups alone. Null when it holds no other line.
+ */
+function seenStateLines(a: HistoryAside): HistoryAside | null {
+  const groups = stateLinesByReach(a);
+  if (!groups.has('unseen')) return a;
+  const tally = new Map<string, number>();
+  for (const [reach, group] of groups) if (reach !== 'unseen') for (const [name, n] of group) tally.set(name, (tally.get(name) ?? 0) + n);
+  const count = groupCount(tally);
+  if (!count) return null;
+  const lines = a.lines?.filter((d) => stateLineReach(d.name, d.text) !== 'unseen');
+  return { ...a, text: tallyText(tally), count, lines: lines?.length ? lines : undefined };
+}
+
+/**
  * The lines to draw at one place, for the rows drawn there in order: before them (`after` false)
  * or after the last one. `engine` false: only Walnut's (Settings > Experimental, "The engine's
- * own lines too"); `engineName`: the session's engine as the chat names it. Each line names its
- * row and its place there (`at`).
+ * own lines too"); `unseen` false: none the model does not see (the switch under that one;
+ * 2026-12-21, the user: "a sub option to turn the modelnot see one hideen"), so a count of
+ * bookkeeping lines counts the others alone and is left out when it holds no other;
+ * `engineName`: the session's engine as the chat names it. Each line names its row and its place
+ * there (`at`).
  */
-export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly HistoryAside[] }>, opts: { after: boolean; engine: boolean; engineName: string }): AsideLine[] {
+export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly HistoryAside[] }>, opts: { after: boolean; engine: boolean; unseen?: boolean; engineName: string }): AsideLine[] {
+  const unseen = opts.unseen ?? true;
   const kept = rows.flatMap(({ id, asides }) => asides.flatMap((a, n) => (
-    !!a.after === opts.after && (opts.engine || a.who === 'walnut') ? [{ at: `${id}:${n}`, aside: a }] : [])));
+    !!a.after === opts.after && (opts.engine || a.who === 'walnut') && (unseen || asideReach(a) !== 'unseen') ? [{ at: `${id}:${n}`, aside: a }] : [])));
   // The engine's state lines of rows drawn as one (the steps of a run) are one line, counted
   // together: a run of forty steps is not forty lines above it.
   const out: Array<{ at: string; aside: HistoryAside }> = [];
@@ -214,7 +247,10 @@ export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly Hi
     if (last && item.aside.kind === 'lines' && last.aside.kind === 'lines') last.aside = joinedStateLines(last.aside, item.aside);
     else out.push({ ...item });
   }
-  return out.map(({ at, aside }) => ({ at, ...asideLine(aside, opts.engineName) }));
+  return out.flatMap(({ at, aside }) => {
+    const shown = unseen || aside.kind !== 'lines' ? aside : seenStateLines(aside);
+    return shown ? [{ at, ...asideLine(shown, opts.engineName) }] : [];
+  });
 }
 
 /** Two counts of state lines as one: each name once, its counts added, in the order first met. */

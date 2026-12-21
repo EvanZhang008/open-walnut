@@ -2391,6 +2391,10 @@ export interface Config {
      *  not only what Walnut hides. Settings > Experimental, under that experiment. Default: true
      *  (2026-12-05, the user: a choice of everything or only Walnut's, everything by default). */
     hidden_parts_engine?: boolean;
+    /** With the engine's own lines shown there: also the ones the model does not see (request
+     *  copies, a turn's duration, hook summaries), drawn in grey. Settings > Experimental, under
+     *  that switch. Default: true (2026-12-21, the user asked for a switch that hides them). */
+    hidden_parts_unseen?: boolean;
     /** Completing a task from its session column (or with the keyboard) goes on to the next
      *  task that needs the person: its column opens and takes the caret. Default: true. */
     next_after_complete?: boolean;

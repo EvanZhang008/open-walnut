@@ -54,6 +54,14 @@
   line-height: 18px;
 }
 .chat-hidden-mark + .chat-hidden-group { margin-top: 4px; }
+/* A hidden line the model does not see (hidden-line-reach.ts) is the grey, not the hidden colour:
+   the line itself, that group's names on the line of a mixed count, and its heading and lines once
+   opened. The two tokens are set again there, so every rule above and below draws it. */
+.chat-hidden-asides [data-reach="unseen"] {
+  --hidden-mark: var(--hidden-unseen);
+  --hidden-mark-subtle: var(--hidden-unseen-subtle);
+}
+.process-fold-after-part[data-reach] { color: var(--hidden-mark); }
 /* A thread id in a mark is a link in the mark's own colour. */
 .chat-hidden-mark .msg-reply-thread-link[data-bare] { color: inherit; font: inherit; }
 

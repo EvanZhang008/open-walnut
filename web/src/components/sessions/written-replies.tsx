@@ -38,6 +38,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { fetchSessionHistory, fetchSessionHistoryBefore } from '@/api/sessions';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
+import { useHiddenPartsUnseen } from '@/hooks/useHiddenPartsUnseen';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
@@ -77,6 +78,8 @@ export interface WrittenReplies {
   asides: ReadonlyMap<string, readonly HistoryAside[]>;
   /** Whether the engine's own lines are drawn too, or only Walnut's (Settings > Experimental). */
   engine: boolean;
+  /** Whether the lines the model does not see are drawn too (the switch under that one). */
+  unseen: boolean;
   /** The session's engine as the chat names it ("Claude Code"): its hidden lines are labelled with it. */
   engineName: string;
   /** The replies a read has answered for (with or without a written text). */
@@ -112,7 +115,7 @@ export function useWrittenReply(msgId: string | undefined): { on: boolean; ready
 }
 
 /** The lines no chat draws beside the rows of the chat a row is in, and whether the engine's show; null with the experiment off. */
-export function useHiddenAsides(): Pick<WrittenReplies, 'asides' | 'engine' | 'engineName'> | null {
+export function useHiddenAsides(): Pick<WrittenReplies, 'asides' | 'engine' | 'unseen' | 'engineName'> | null {
   const held = useContext(WrittenRepliesContext);
   return held?.inPlace ? held : null;
 }
@@ -179,6 +182,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   const on = inPlace || cards;
   // Read once for the chat, not by every row.
   const engine = useHiddenPartsEngine();
+  const unseen = useHiddenPartsUnseen();
   // Moves when a turn ends, and once more a moment later: the last row's mark carries it.
   const [turnEnds, setTurnEnds] = useState(0);
   const wasQuiet = useRef(quiet);
@@ -326,7 +330,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   }, [sessionId, on]);
   // A chat of a session another chat read shows that read at once, until its own reads add to it.
   const held = entry && state.entry === entry ? state.held : seeded;
-  return useMemo(() => (on ? writtenReplies(held, live.current, engine, engineName, inPlace) : null), [on, held, engine, engineName, inPlace]);
+  return useMemo(() => (on ? writtenReplies(held, live.current, { engine, unseen }, engineName, inPlace) : null), [on, held, engine, unseen, engineName, inPlace]);
 }
 
 /**
@@ -375,12 +379,12 @@ function heldAfter(prev: Held, sessionId: string, marks: ReadonlyMap<string, str
 }
 
 /** The value a chat's rows read: what the reads hold, and the replies that streamed here (one map for the chat's life). */
-function writtenReplies(held: Held, live: Map<string, string>, engine: boolean, engineName: string, inPlace: boolean): WrittenReplies {
+function writtenReplies(held: Held, live: Map<string, string>, shown: { engine: boolean; unseen: boolean }, engineName: string, inPlace: boolean): WrittenReplies {
   return {
     inPlace,
     byId: held.byId,
     asides: held.asides,
-    engine,
+    ...shown,
     engineName,
     read: held.read,
     ready: held.ready,
