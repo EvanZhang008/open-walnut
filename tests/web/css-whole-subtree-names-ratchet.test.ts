@@ -19,8 +19,10 @@
  * margin, which names no state. An inherited variable that changes makes every element that takes
  * it compute its style again, in WebKit too, so the variable stops at the chat's box
  * (`.session-history`), which never reads it: a view opened or closed styles the body, its few
- * children and the box again, and nothing the box holds. It is pinned at the rows as well, like
- * the panel's other ones (panel-vars-stop-at-rows.test.ts).
+ * children and the box again, and, with the glass edges off, nothing the box holds. With the glass
+ * edges on, another variable (`--sp-cover`, session-scroll-glass.css) changes on the same body at
+ * the same moment; the box reads it, so the rows are styled again, and it stops at the rows. This
+ * one is pinned at the rows as well, like the panel's other ones (panel-vars-stop-at-rows.test.ts).
  *
  * One more state of the same kind went on 2026-12-20, with its rule:
  *
@@ -42,8 +44,11 @@
  * ones in css-whole-subtree-names-baseline.json. A new name fails with the rules that bring it; a
  * name that is gone fails until the baseline is lowered
  * (`CSS_SUBTREE_NAMES_RECORD=1 bun run test:focus tests/web/css-whole-subtree-names-ratchet.test.ts`),
- * and the baseline never holds more names than MAX, so the list only shrinks. A name taken out on
- * purpose stays out (TAKEN_OUT), record run or not.
+ * and the baseline holds exactly MAX names, so the number goes down with each name that goes and
+ * a name put in shows as a raised number. A name that is new on the list needs a reason: it has an
+ * entry in KEPT_STATES, or the test fails (the names that were sorted as costing nothing are a
+ * frozen list here, SORTED_2026_12_20, and nothing is added to it). A name taken out on purpose
+ * stays out (TAKEN_OUT), record run or not.
  *
  * What the list holds: most names are a class an element keeps for its whole life, which costs
  * nothing, or a state of a small box (a card, a row, a control). The states an element gains and
@@ -89,8 +94,8 @@ const TAKEN_OUT = [
 ]
 
 /**
- * The names the baseline may hold (2026-12-20). Lower it when one goes; never raise it. A name
- * put into the baseline by hand, past the record run, then needs this number raised as well.
+ * The names the baseline holds (2026-12-20), exactly. Lower it in the commit that takes a name
+ * out; a name put in needs it raised, and an entry in KEPT_STATES.
  */
 const MAX = 231
 
@@ -201,6 +206,68 @@ const KEPT_STATES: Record<string, { on: string; when: string; why: string }> = {
     when: 'a thread closes with the close motion on',
     why: 'the other half of the same rule',
   },
+}
+
+/**
+ * The names that were on the list on 2026-12-20 and need no reason: sorted that day by reading
+ * where the app writes each, as a constant piece of an element's class for its whole life or a
+ * state of a small box (a card, a row, a strip, a toast, a control). Frozen: nothing is added
+ * here. A name that comes onto the list later has an entry in KEPT_STATES, with the box that
+ * carries it, what turns it and why it stays. A name that left the sheets may stay here: this
+ * says what was sorted that day, not what the sheets hold.
+ */
+const SORTED_2026_12_20 = new Set(`
+  .App-toolbar__extra-tools-dropdown .ProseMirror .app-shell .app-shell-navigation .apps-home-chips
+  .ask-card .ask-card-answer .ask-card-detail .ask-card-question .ask-walnut-slot .badge .badge-paused
+  .board-kanban .btn-ghost .btn-link .btn-reserve .cal-form-card .camera-dock-refused
+  .chat-composer-overlay .chat-input-box .chat-input-controls .chat-thread-card-seat
+  .chat-thread-card-words .chat-tool-block .chat-tool-block-decision .chat-tool-block-header
+  .chat-tool-block-result .claude-stream-text .command-palette-wrap .corner-slot .corner-stack
+  .draft-session-body .draft-session-panel .draft-v6-field .draft-v6-wp-rows .draft-v6-wp-top
+  .drawing-assistant-chat .drawing-canvas-host .drawing-workspace-extra .ext-ask-approvals
+  .ext-home-composer .ext-panel .file-content-view .fv-doc-comments .fv-md-preview .fv-pdf-text
+  .fv-thread-layer .fv-wysiwyg-editor .global-notes-editor-inline .has-approval .has-close
+  .has-corner-close .has-decision .hf-card-body .hf-dash .hii-items .hii-selector .home-navigation-scroll
+  .hook-row .host-gate-bar .host-gate-close .hpb-btn-stack .is-collapsed .is-compact .is-decision
+  .is-grown .is-open .is-plain-chat .is-popped .kanban-card-detail .kanban-detail-block
+  .kanban-detail-session .kanban-prompt .kanban-toasts .mail-console .mail-correct .mail-learn-dialog
+  .mail-reader-when .mail-route-rest .mail-row .main-page-wrapper .markdown-body .markdown-rendered-gutter
+  .nfc-perm-card .nfc-perm-toast .note-item .notes-callout .notes-callout-content .notes-callout-foldable
+  .notes-editor .notes-editor-content .notification-toast .notification-toaster .oc-detail .oc-tree
+  .oc-vps .org-answer-inline .org-answer-menu .org-brief-body .org-chat-host .org-detail-body-board
+  .org-rail-board .org-router-setup .org-side .org-side-card .org-thread .org-thread-actions
+  .org-thread-answer-body .org-thread-box .org-thread-boxes .org-thread-boxes-ground
+  .org-thread-decision-question .org-thread-head .org-thread-held-ask .org-thread-summary
+  .org-thread-words .page-search-row .panel-notice-actions .panel-notice-body .passage-comment-card
+  .perm-options-stack .phone-topbar .plugin-store-installed .plugin-update-label .popout-root
+  .provenance-body .provenance-body-text .session-diff-ghost-body .session-diff-rendered-block
+  .session-history .session-host-error .session-live-row .session-mode-bar .session-msg-assistant
+  .session-msg-content .session-msg-user .session-panel .session-panel-body .session-panel-chat-col
+  .session-panel-header-top .session-panel-input .session-panel-title-meta .session-server-chip-open
+  .session-servers-strip-chips .session-taskbar-card .session-top .settings-card-body
+  .settings-control-cluster .settings-group .settings-layout .settings-pane-stickybar
+  .settings-pane-stickybar-inner .settings-row-actions .settings-row-copy .settings-section
+  .setup-other-ways .sidebar .status-card-meta .sug-card-body .task-group-chip .tdp .tdp-body
+  .thread-ack-stay-label .thread-card-body .thread-sweep .threads-only-view .threads-search-host
+  .tier-project-label .tier-solo-heading .tiptap .todo-detail-note .todo-focus-card
+  .todo-group-header-controls .todo-item-content .todo-item-title-row .todo-panel .todo-panel-toolbar
+  .todo-pinned-card .todo-pinned-list .todo-search-results .top-thread-line .top-thread-list
+  .top-thread-row .topic-stack .trr-rule-main .va-badges .voice-keys .wn-dialog-head .wn-list-box
+  .wn-notice-body .wn-notice-meta .wn-title .worker-fold-item :first-child :last-child [data-ack-stay-box]
+  [data-ack-stay] [data-agent-text] [data-dictation-wait] [data-fit-header] [data-fit-title] [data-fit]
+  [data-header-fit] [data-kept-anchor] [data-kept] [data-layer-release] [data-light] [data-peek-down]
+  [data-peek-open] [data-room] [data-search-meta] [data-testid]
+`.split(/\s+/).filter(Boolean))
+
+/**
+ * What is wrong with a baseline: its count against `max`, and each of its names that has neither
+ * an entry among `kept` nor a place among `sorted`.
+ */
+function faults(baseline: readonly string[], max: number, kept: readonly string[], sorted: ReadonlySet<string>): string[] {
+  const out: string[] = []
+  if (baseline.length !== max) out.push(`the baseline holds ${baseline.length} names and MAX says ${max}`)
+  for (const name of baseline) if (!kept.includes(name) && !sorted.has(name)) out.push(`${name} is new on the list and has no entry in KEPT_STATES`)
+  return out
 }
 
 const HOW = 'a change of this name on an element now restyles everything under it in Chromium: give the styled compound a class, a tag or an attribute of its own, or keep the name off its left side (say the state as a variable set on a box that has a class, read by a rule that names no state: globals.css, --sp-split-first-flow-top); see tests/web/css-subtree-names.ts'
@@ -334,6 +401,27 @@ describe('recorded: what a record run writes', () => {
   })
 })
 
+describe('faults: a baseline that grew, or holds a name with no reason', () => {
+  const kept = ['.kept']
+  const sorted = new Set(['.a', '.b'])
+  it('finds none in a baseline of MAX names, each kept by name or sorted', () => {
+    expect(faults(['.a', '.b', '.kept'], 3, kept, sorted)).toEqual([])
+  })
+  it('names a name that was put in with MAX as it was', () => {
+    expect(faults(['.a', '.b', '.kept', '.new'], 3, kept, sorted)).toEqual(['the baseline holds 4 names and MAX says 3', '.new is new on the list and has no entry in KEPT_STATES'])
+  })
+  it('names it still when MAX was raised for it and it has no entry in KEPT_STATES', () => {
+    expect(faults(['.a', '.b', '.kept', '.new'], 4, kept, sorted)).toEqual(['.new is new on the list and has no entry in KEPT_STATES'])
+  })
+  it('takes it with MAX raised and an entry in KEPT_STATES', () => {
+    expect(faults(['.a', '.b', '.kept', '.new'], 4, [...kept, '.new'], sorted)).toEqual([])
+  })
+  it('names a name that went with MAX not lowered, and a swap of one name for another', () => {
+    expect(faults(['.a', '.kept'], 3, kept, sorted)).toEqual(['the baseline holds 2 names and MAX says 3'])
+    expect(faults(['.a', '.kept', '.new'], 3, kept, sorted)).toEqual(['.new is new on the list and has no entry in KEPT_STATES'])
+  })
+})
+
 describe('the names that restyle a whole subtree are the ones the baseline lists', () => {
   const all = sheets()
   const written = all.flatMap(({ file, css }) => sheetSelectors(css).map((s) => ({ file, selector: s.selector })))
@@ -396,8 +484,19 @@ describe('the names that restyle a whole subtree are the ones the baseline lists
     expect(new Set(baseline).size).toBe(baseline.length)
   })
 
-  it('holds no more names than MAX, which only goes down', () => {
-    expect(baseline.length, `the baseline holds ${baseline.length} names and MAX says ${MAX}: a name was put in by hand. ${HOW}`).toBeLessThanOrEqual(MAX)
+  it('holds exactly MAX names, and none that is new without an entry in KEPT_STATES', () => {
+    const kept = Object.keys(KEPT_STATES)
+    expect(faults(baseline, MAX, kept, SORTED_2026_12_20), `MAX goes down with a name that went; a name that is new needs an entry in KEPT_STATES (the box that carries it, what turns it, why it stays). ${HOW}`).toEqual([])
+    // The same on this baseline with one name more: red with MAX as it is, red with MAX raised, green only with a reason.
+    const grown = [...baseline, '.zz-a-state-that-is-new']
+    expect(faults(grown, MAX, kept, SORTED_2026_12_20)).toEqual([`the baseline holds ${MAX + 1} names and MAX says ${MAX}`, '.zz-a-state-that-is-new is new on the list and has no entry in KEPT_STATES'])
+    expect(faults(grown, MAX + 1, kept, SORTED_2026_12_20)).toEqual(['.zz-a-state-that-is-new is new on the list and has no entry in KEPT_STATES'])
+    expect(faults(grown, MAX + 1, [...kept, '.zz-a-state-that-is-new'], SORTED_2026_12_20)).toEqual([])
+  })
+
+  it('keeps the sorted names frozen: the 212 of 2026-12-20, none of them kept by name or taken out', () => {
+    expect(SORTED_2026_12_20.size).toBe(212)
+    expect([...SORTED_2026_12_20].filter((name) => name in KEPT_STATES || TAKEN_OUT.includes(name))).toEqual([])
   })
 
   it('keeps out the names that were taken out on purpose', () => {

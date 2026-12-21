@@ -504,9 +504,9 @@ test('the terminal docked under Changed and Files; a path opens in Files; a sele
   await expect(dock).toHaveClass(/is-docked/)
   const toggle = panel.getByTestId('terminal-dock-toggle')
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  // Out from under the view and back: the view's column has a class for a docked terminal and no
-  // rule of the sheets reads it, so what stays in the panel through each change keeps its box
-  // (the view above, its own query containers, the chat beside it).
+  // Out from under the view and back: the view's column has no class and no rule for a docked
+  // terminal, so what stays in the panel through each change keeps its box (the view above, its
+  // own query containers, the chat beside it).
   await noteBoxes(panel)
   await toggle.click()
   await expect(panel.getByTestId('terminal-dock-frame')).toHaveCount(0)

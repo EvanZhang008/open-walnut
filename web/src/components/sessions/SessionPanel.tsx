@@ -4235,7 +4235,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               <>
                 {splitOpen && sessionId && activeView !== 'code' && (
                   // data-time-view: which part of the panel had the input (time tracking).
-                  <div className={`session-panel-diff-col${terminalDocked ? ' has-terminal-dock' : ''}`} data-time-view={activeView ?? undefined}>
+                  <div className="session-panel-diff-col" data-time-view={activeView ?? undefined}>
                     {/* While a view's code is on its way the column says so under the view's own bar (TaskViewWaiting).
                         Keyed by the view: a switch to a view whose code is not here yet starts a new boundary,
                         so the view it leaves goes at once. Unkeyed, React kept the old view mounted under

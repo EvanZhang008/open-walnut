@@ -23549,10 +23549,13 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    its style again, so this one stops at the chat's box. The box never reads it
    (the first flow child's rule leaves `.session-history` out), and pinned there
    a view opened or closed styles the body and its few children again, the box
-   among them, and nothing the box holds. Pinned at the rows only, as the
-   panel's other variables are (below), every row was styled again as well:
-   about 2 ms more a change in WebKit on a chat of 58 rows, with the glass
-   edges off (2026-12-20). */
+   among them, and, with the glass edges off, nothing the box holds. With the
+   glass edges on, `--sp-cover` changes on the same body at the same moment
+   (session-scroll-glass.css); the box reads that one, so its rows are styled
+   again, and it stops at the rows (below). Pinned at the rows only, as the
+   panel's other variables are, every row was styled again for this variable
+   as well: about 2 ms more a change in WebKit on a chat of 58 rows, with the
+   glass edges off (2026-12-20). */
 .session-panel-split.is-changed-open .session-panel-body {
   --sp-split-first-flow-top: 4px;
 }
