@@ -34,6 +34,7 @@ import path from 'node:path'
 import { transform } from 'esbuild'
 import { ENGINE_PSEUDO_CLASSES, ENGINE_PSEUDO_ELEMENTS, MAX_LIST_WRITTEN_AGAIN, READER_FORMS, declaresNamespace, formsRead, highlightRulePlace, keySubject, keySubjects, keyedSubjects, keyedSubjectsReach, readsWhole, sheetSelectors, specificityOf, subjectKey, subjectOf } from '../../web/css-subject-keys'
 import { walk } from './css-scan'
+import { BUILD_REWRITES, RUNTIME_SHEETS, recorded, shipped, without, type Debt } from './css-subject-debt'
 import { FORMS, generated } from './css-subject-forms'
 
 const WEB = path.resolve(__dirname, '../../web')
@@ -68,8 +69,6 @@ const EXEMPT: Record<string, Record<string, { times: number; why: string }>> = {
     '.session-panel-body .session-history > *': { times: 1, why: 'the code head\'s cover is pinned on the same rows of a chat: every direct child, whatever its name' },
   },
 }
-/** highlights.css is never linked: utils/highlight-rules.ts installs a family's rules while one of its names is registered (highlight-rules-guard.test.ts). */
-const RUNTIME_SHEETS = new Set(['styles/highlights.css'])
 
 /**
  * A selector's own parse by esbuild (the build's CSS minifier), which shares nothing with
@@ -349,26 +348,6 @@ describe('keyedSubjects: the PostCSS plugin', () => {
   })
 })
 
-/** The build takes list subjects apart only while vite.config.ts hands its style sheets to keyedSubjects, and checks that it did. */
-const CONFIG = fs.readFileSync(path.join(WEB, 'vite.config.ts'), 'utf8')
-const BUILD_REWRITES = /const keyedSheets = keyedSubjects\(\{\s*under:\s*path\.resolve\(__dirname,\s*'src'\),\s*real:\s*fs\.realpathSync\s*\}\)/.test(CONFIG)
-  && /css:\s*\{\s*postcss:\s*\{\s*plugins:\s*\[keyedSheets\b/.test(CONFIG) && /\bplugins:\s*\[.*\bkeyedSubjectsReach\(keyedSheets,/.test(CONFIG)
-
-interface Shipped { file: string; source: string; selector: string }
-/**
- * Every selector of web/src's style sheets with the selector it was written as: `rewrite` as the
- * build's plugin makes it (a sheet that declares a namespace is left as written), else as written.
- */
-function shipped(rewrite: boolean): Shipped[] {
-  const out: Shipped[] = []
-  for (const file of walk(SRC, ['.css']).sort()) {
-    const rel = path.relative(SRC, file)
-    const css = fs.readFileSync(file, 'utf8')
-    const taken = rewrite && !declaresNamespace(css)
-    for (const s of sheetSelectors(css)) for (const selector of taken ? keySubject(s.selector) : [s.selector.trim()]) out.push({ file: rel, source: s.selector.trim(), selector })
-  }
-  return out
-}
 
 describe('the build\'s rewrite, on every style sheet of web/src', () => {
   const all = shipped(true)
@@ -421,7 +400,6 @@ describe('the build\'s rewrite, on every style sheet of web/src', () => {
   })
 })
 
-type Debt = Record<string, string[]>
 
 describe('the forms the strict reader takes, each written out for the judges', () => {
   const all = generated()
@@ -455,33 +433,6 @@ describe('the forms the strict reader takes, each written out for the judges', (
   })
 })
 
-/** `list` with one of each entry of `other` taken out: what `list` holds that `other` does not (entries counted, not just named). */
-function without(list: string[], other: string[]): string[] {
-  const left = [...other]
-  return list.filter((entry) => { const at = left.indexOf(entry); if (at < 0) return true; left.splice(at, 1); return false })
-}
-
-/**
- * The baseline a record run writes. An entry that is gone from the sheets leaves it. An entry the
- * sheets hold and the baseline does not stays out, so a record run cannot be the way a new
- * universal selector gets in unseen; `add` (CSS_UNIVERSAL_RECORD_ADD=1, said on purpose, with the
- * names printed) puts those in too.
- */
-function recorded(baseline: Debt, debt: Debt, add: boolean): { next: Debt; added: string[]; dropped: string[] } {
-  const next: Debt = {}
-  const added: string[] = []
-  const dropped: string[] = []
-  for (const file of [...new Set([...Object.keys(baseline), ...Object.keys(debt)])].sort((a, b) => a.localeCompare(b))) {
-    const was = baseline[file] ?? []
-    const now = debt[file] ?? []
-    const fresh = without(now, was)
-    added.push(...fresh.map((selector) => `${file}: ${selector}`))
-    dropped.push(...without(was, now).map((selector) => `${file}: ${selector}`))
-    const kept = (add ? now : without(now, fresh)).slice().sort()
-    if (kept.length) next[file] = kept
-  }
-  return { next, added, dropped }
-}
 
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.
