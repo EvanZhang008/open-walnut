@@ -87,16 +87,29 @@ let attempts = 0
 const fakePids: number[] = []
 
 /**
+ * How often this thread has blocked in the kernel (voluntary context switches, Linux
+ * /proc/thread-self/status), or null where no such count exists: read exactly as the daemon reads
+ * its own around an append (offline-journal-core.ts threadBlocks), one thread of a Bun process on
+ * each side. The process's count (getrusage) is no match: it adds every thread of the runtime.
+ */
+function threadBlocks(): number | null {
+  try {
+    const m = /^voluntary_ctxt_switches:\s*(\d+)$/m.exec(fs.readFileSync('/proc/thread-self/status', 'utf8'))
+    return m ? Number(m[1]) : null
+  } catch { return null }
+}
+
+/**
  * What an append asks of the disk by design, done bare beside the journal: take a lock file (create
  * it, write a token), one durable (O_DSYNC) line of a record's size, release the lock (write the free
  * mark over the token, cut to its length, unlink). Sampled right after each daemon append, on the same
- * disk, with the same counter the daemon reads around its own append: how many times this process
- * blocked in the kernel (voluntary context switches). On a busy disk the lock file's create and unlink
- * wait for the filesystem's journal too, so a bare durable write alone is no match: beside it the
- * daemon's appends blocked 0.58 and 0.69 more times on average with no fault in them (a dev box at
- * load 55, other tests writing). Its wall time is only logged.
+ * disk, with the same counter the daemon reads around its own append: how many times this thread
+ * blocked in the kernel (threadBlocks; null where it cannot be counted). On a busy disk the lock
+ * file's create and unlink wait for the filesystem's journal too, so a bare durable write alone is no
+ * match: beside it the daemon's appends blocked 0.58 and 0.69 more times on average with no fault in
+ * them (a dev box at load 55, other tests writing). Its wall time is only logged.
  */
-function appendShapeBaseline(dir: string): { sample(): { blocks: number; ms: number }; close(): void } {
+function appendShapeBaseline(dir: string): { sample(): { blocks: number | null; ms: number }; close(): void } {
   const file = path.join(dir, 'disk-baseline.ndjson')
   const lockFile = path.join(dir, 'disk-baseline.lock')
   const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_DSYNC ?? 0)
@@ -104,8 +117,8 @@ function appendShapeBaseline(dir: string): { sample(): { blocks: number; ms: num
   const token = `${process.pid} - ${'0'.repeat(12)}`
   const fd = fs.openSync(file, flags, 0o600)
   return {
-    sample(): { blocks: number; ms: number } {
-      const u0 = process.resourceUsage()
+    sample(): { blocks: number | null; ms: number } {
+      const b0 = threadBlocks()
       const t0 = process.hrtime.bigint()
       const lock = fs.openSync(lockFile, 'wx', 0o600)
       fs.writeSync(lock, token)
@@ -115,7 +128,8 @@ function appendShapeBaseline(dir: string): { sample(): { blocks: number; ms: num
       fs.unlinkSync(lockFile)
       fs.closeSync(lock)
       const ms = Number(process.hrtime.bigint() - t0) / 1e6
-      return { blocks: process.resourceUsage().voluntaryContextSwitches - u0.voluntaryContextSwitches, ms }
+      const b1 = b0 === null ? null : threadBlocks()
+      return { blocks: b0 === null || b1 === null ? null : b1 - b0, ms }
     },
     close(): void {
       fs.closeSync(fd)
@@ -325,8 +339,9 @@ async function helloFollower(d: Daemon, out: string): Promise<WebSocket> {
   throw new Error('follower.hello refused: ' + JSON.stringify(hello))
 }
 
-function op(follower: WebSocket, name: string, args: Record<string, unknown>, opId: string, actor: Record<string, unknown> = DEVICE): Promise<Record<string, any>> {
-  return cmd(follower, { cmd: 'follower.op', op: name, args, actor, opId })
+/** `measure`: the daemon adds what the append cost (appendMs, appendCpuMs, appendIo), for this test only. */
+function op(follower: WebSocket, name: string, args: Record<string, unknown>, opId: string, actor: Record<string, unknown> = DEVICE, measure = false): Promise<Record<string, any>> {
+  return cmd(follower, { cmd: 'follower.op', op: name, args, actor, opId, ...(measure ? { measure: true } : {}) })
 }
 
 beforeAll(() => { base = fs.mkdtempSync(path.join(os.tmpdir(), 'jv2-')) })
@@ -342,7 +357,7 @@ afterAll(() => {
 })
 
 describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
-  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; at 1,000 records each append asks the disk for exactly the designed work, blocks no more often than that work done bare, CPU p99 under 2 ms', async () => {
+  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; at 1,000 records each append asks the disk for exactly the designed work, blocks no more often at its floor than that work done bare, CPU p99 under 2 ms', async () => {
     // Fresh dirs per attempt: CI retries a failed test (--retry=2), and a retry on
     // the first attempt's dirs found its 1,000 records and failed on them instead.
     const n = ++attempts
@@ -368,6 +383,8 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
       if (i % 2 === 0) {
         const r = await op(follower, 'task_move', { id: TASK_B, anchor: null, tier: `t${i}` }, `op-seq-${i}`)
         expect(r.ok, JSON.stringify(r)).toBe(true)
+        // What an append cost is this test's alone: an answer that did not ask for it carries none.
+        expect(Object.keys(r).filter((k) => k.startsWith('append'))).toEqual([])
         want.push({ via: 'follower', key: `op-seq-${i}` })
       } else {
         // Session A's CLI outlived the SIGKILL; the next daemon adopts it.
@@ -386,15 +403,15 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     // The append budget at a full journal: fill to 1,000 and read what each of the daemon's own appends cost.
     const costs: number[] = []
     const cpus: number[] = []
-    const blocks: number[] = []
+    const blocks: Array<number | undefined> = []
     const works: string[] = []
-    const baseBlocks: number[] = []
+    const baseBlocks: Array<number | null> = []
     const baseMs: number[] = []
     const baseline = appendShapeBaseline(jdir)
     try {
       for (let i = 40; i < 1000; i++) {
         // Many phones: the write budget is per device (30 a minute), the limit per Walnut.
-        const r = await op(follower, 'task_move', { id: i % 2 ? TASK_A : TASK_B, anchor: null, tier: `f${i}` }, `op-fill-${i}`, { kind: 'device', deviceId: `dev-fill-${i % 48}` })
+        const r = await op(follower, 'task_move', { id: i % 2 ? TASK_A : TASK_B, anchor: null, tier: `f${i}` }, `op-fill-${i}`, { kind: 'device', deviceId: `dev-fill-${i % 48}` }, true)
         expect(r.ok, JSON.stringify(r)).toBe(true)
         if (i >= 500) {
           const { blocks: blocked, ...disk } = r.appendIo as Record<string, number>
@@ -425,21 +442,30 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     //    p99 2.65 to 2.87 ms against 0.71 to 0.84); it now writes over the token and cuts to the
     //    mark's length;
     //  - a wait the journal's counts cannot see (one in the kernel, or outside the journal's own
-    //    helpers) shows in how often the append blocked (voluntary context switches): its floor, the
-    //    lower quartile, is no higher than that of the same disk work done bare beside it
-    //    (appendShapeBaseline, the same counter). One more wait on every append lifts the whole
-    //    distribution by one; a busy disk adds waits to some appends only (the lower quartile stayed
-    //    at 2 on both sides with 57% of the appends above it, while the means differed by 0.8);
+    //    helpers) shows in how often the appending thread blocked (its voluntary context switches,
+    //    Linux only): its floor, the 5th percentile, is no higher than that of the same disk work
+    //    done bare beside it, counted the same way on this test's thread (appendShapeBaseline). One
+    //    more wait on every append lifts the floor by one; a busy disk adds waits to some appends
+    //    only, never to all 500 (at load 87 on 48 cores, 23% of the appends and 25% of the bare
+    //    passes stayed at the floor of 2, so the lower quartile sat on that edge on both sides and
+    //    one pass more or less there would decide it). Not the fewest: a bare pass now and then
+    //    blocks only once (1 or 2 of 500 in three runs at load 53 to 60). Where the thread's count
+    //    cannot be read (macOS), this one comparison is skipped and says so;
     //  - the CPU p99 stays under 2 ms below one runnable process per core. Above that the same
     //    code takes more CPU (load 18.5 on 14 cores: p50 tripled, p99 2.28 ms), so it is not judged.
     const p = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)]
     const hist = (xs: Array<number | string>) => JSON.stringify(xs.reduce<Record<string, number>>((h, x) => ({ ...h, [x]: (h[x] ?? 0) + 1 }), {}))
     const load = os.loadavg()[0]
     const cores = os.cpus().length
-    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms (logged, not judged), cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms over ${costs.length} appends at 500 to 1,000 records; blocked ${hist(blocks)} times per append against ${hist(baseBlocks)} for the same disk work done bare (its wall p50 ${p(baseMs, 0.5).toFixed(3)} p99 ${p(baseMs, 0.99).toFixed(3)} ms); disk work ${hist(works)}; load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (CPU budget not judged at this load)'}`)
+    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms (logged, not judged), cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms over ${costs.length} appends at 500 to 1,000 records; blocked ${hist(blocks.map(String))} times per append against ${hist(baseBlocks.map(String))} for the same disk work done bare (its wall p50 ${p(baseMs, 0.5).toFixed(3)} p99 ${p(baseMs, 0.99).toFixed(3)} ms); disk work ${hist(works)}; load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (CPU budget not judged at this load)'}`)
     const designed = JSON.stringify({ flushes: 1, opens: 1, unlinks: 1, renames: 0, truncates: 1, truncatesToZero: 0, sleeps: 0 })
     expect(works.filter((w) => w !== designed), `disk work per append ${hist(works)}`).toEqual([])
-    expect(p(blocks, 0.25), `blocked ${hist(blocks)} against ${hist(baseBlocks)}`).toBeLessThanOrEqual(p(baseBlocks, 0.25))
+    const daemonCounts = blocks.every((b) => typeof b === 'number')
+    const hereCounts = baseBlocks.every((b) => typeof b === 'number')
+    expect(daemonCounts, 'the daemon and this test read the same per-thread count, or neither does').toBe(hereCounts)
+    if (process.platform === 'linux') expect(hereCounts, '/proc/thread-self/status names voluntary_ctxt_switches on Linux').toBe(true)
+    if (hereCounts) expect(p(blocks as number[], 0.05), `blocked ${hist(blocks.map(String))} against ${hist(baseBlocks.map(String))}`).toBeLessThanOrEqual(p(baseBlocks as number[], 0.05))
+    else console.log(`[journal-v2-twins] blocked-per-append comparison skipped on ${process.platform}: no per-thread count of voluntary context switches here (Linux /proc/thread-self/status); the exact disk work and the CPU bound still hold`)
     if (load < cores) expect(p(cpus, 0.99)).toBeLessThan(2) // wall-clock-ok: the daemon's own CPU time per append, not wall clock, judged only below one runnable process per core
     // The Mac is back: one drain round trip at a time, every record once, in append order.
     mac = await macConnects(d, JOURNAL_V2_DRAINS)

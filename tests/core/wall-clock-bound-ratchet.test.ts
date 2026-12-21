@@ -229,6 +229,14 @@ describe('no test holds wall clock under a fixed number', () => {
     // Not a bound: counts the code under test reported, kept and compared the same ways.
     expect(seen('const t0 = Date.now()\nflushes.push(r.appendIo.flushes)\nexpect(p(flushes, 0.5)).toBeLessThanOrEqual(1)')).toEqual([])
     expect(seen('costs.push(r.appendMs)\nblocks.push(io.blocks)\nexpect(p(blocks, 0.5)).toBeLessThanOrEqual(p(base, 0.5))')).toEqual([])
+    // Not a bound: settings someone chose, kept in a list and bounded the same way.
+    expect(seen('const t0 = Date.now()\nfor (const cfg of hosts) timeouts.push(cfg.timeoutMs)\nexpect(Math.max(...timeouts)).toBeLessThan(5_000)')).toEqual([])
+    expect(seen('const t0 = Date.now()\nfor (const h of hosts) gaps.push(h.retryAfterMs)\nexpect(p(gaps, 0.5)).toBeLessThan(60_000)')).toEqual([])
+    expect(seen('const t0 = Date.now()\nfor (const h of hosts) waits.push(opts.waitMs)\nexpect(Math.max(...waits)).toBeLessThan(500)')).toEqual([])
+    // A one-letter call is a statistic only when handed a list and a quantile: `p(samples).width` is
+    // some other helper's answer, a field of it no span.
+    expect(seen('const t0 = Date.now()\nsamples.push(r.tookMs)\nconst w = p(samples).width\nexpect(w).toBeLessThan(10)')).toEqual([])
+    expect(seen('const t0 = Date.now()\nsamples.push(r.tookMs)\nconst q = p(samples, 0.9)\nexpect(q).toBeLessThan(10)')).toEqual([4])
   })
 
   it('reads line by line only a file that has something a span is made of', () => {

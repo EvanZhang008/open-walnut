@@ -503,7 +503,11 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     // Warm: the tree comes from the copy's manifest alone, memoized per manifest hash. What each read
     // asked the daemon says so on any machine (the link's own requests, passed through): no note body
     // is ever read for the tree, and the read past the manifest window (2 s) lists again, the same hash.
-    // How long a read took is only logged (it held 1 s before, which a busy machine can outlast).
+    // The manifest is listed at most once per window (notes-source.ts getManifest: LIST_TTL_MS 2 s from
+    // the last list's answer, one list in flight at a time), so the reads may ask for at most one list
+    // at the start and one per whole window since: 2 on a quick machine, never one per read. How long a
+    // read took is only logged (it held 1 s before, which a busy machine can outlast).
+    const LIST_TTL_MS = 2_000
     const warm: number[] = []
     const asked: string[] = []
     const request = front.link.request
@@ -511,6 +515,7 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
       if (params?.kind === 'notes') asked.push(cmd)
       return request.call(front.link, cmd, params, timeoutMs)
     }
+    const warmFrom = Date.now()
     try {
       for (let i = 0; i < 5; i++) {
         await sleep(i === 2 ? 2_100 : 0) // one run after the manifest window: a list call, the same hash
@@ -523,6 +528,7 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     }
     expect(asked.length, asked.join(', ')).toBeGreaterThan(0)
     expect(new Set(asked), asked.join(', ')).toEqual(new Set(['replica.list']))
+    expect(asked.length, asked.join(', ')).toBeLessThanOrEqual(1 + Math.floor((Date.now() - warmFrom) / LIST_TTL_MS))
     const bytes = Object.values(NOTES).reduce((n, b) => n + Buffer.byteLength(b), 0)
     console.log(JSON.stringify({ probe: 'replica notes tree', notes: 3000, bytes, coldMs: Math.round(cold.ms), warmMs: warm.map((m) => Math.round(m)), warmAsked: asked, treeBytes: cold.text.length }))
     expect(bytes).toBeGreaterThan(13 * 1000 * 1000)

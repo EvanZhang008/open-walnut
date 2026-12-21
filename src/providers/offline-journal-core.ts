@@ -154,6 +154,7 @@ export const JOURNAL_STORE_STATE: Record<string, { fold: string } | { stays: str
   migrating: { stays: 'a v1 file a build older than journal v2 left (older than aliases too): retried for the home it was read for' },
   unknownHome: { stays: 'keyed by a v1 file\'s key, claimed by the home whose key it is' },
   aliasFolds: { stays: 'keyed by an alias home: the sweep\'s backoff after its fold failed, and the one log of a refused copy left as it is' },
+  syncFds: { stays: 'keyed by an open fd: a file this store holds open with a sync flag, counted for io(), not a Walnut' },
 }
 
 /** Options of one append (a type only: the factory below stays self-contained as text). */
@@ -225,20 +226,32 @@ interface HomeJournal {
 export function createOfflineJournal(deps: OfflineJournalDeps) {
   const { path } = deps
   /**
-   * What this store asked of the disk, counted from its start: each durable write (an O_DSYNC write,
-   * an fsync or fdatasync), each file opened, unlinked or renamed, each cut of a file (and those to
-   * zero: ext4 flushes a file cut to zero and written again when it is closed), and each sleep (a wait
-   * for another holder's lock). The offline host reads it around an append: the twins test's budget is
-   * this exact cost per append, since a clock there is the disk's.
+   * What this store asked of the disk, counted from its start: each durable write (a write on a file
+   * opened O_DSYNC or O_SYNC, an fsync or fdatasync), each file opened, unlinked or renamed, each cut
+   * of a file (and those to zero: ext4 flushes a file cut to zero and written again when it is
+   * closed), and each sleep (a wait for another holder's lock). The offline host reads it around an
+   * append: the twins test's budget is this exact cost per append, since a clock there is the disk's.
+   * Every count is taken here, at the call, so no durable write escapes it by being uncounted by hand.
    */
   const io = { flushes: 0, opens: 0, unlinks: 0, renames: 0, truncates: 0, truncatesToZero: 0, sleeps: 0 }
+  const SYNC_BITS = (deps.fs.constants?.O_DSYNC ?? 0) | (deps.fs.constants?.O_SYNC ?? 0)
+  /** The fds open with a sync flag: each write on one waits for the disk. */
+  const syncFds = new Set<number>()
+  const syncFlags = (flags: unknown) => (typeof flags === 'number' ? (flags & SYNC_BITS) !== 0 : typeof flags === 'string' && flags.includes('s'))
   const fs: typeof deps.fs = new Proxy(deps.fs, {
     get(target, key) {
       const value = Reflect.get(target, key) as unknown
       if (typeof value !== 'function') return value
       const fn = value as (...a: unknown[]) => unknown
       switch (key) {
-        case 'openSync': return (...a: unknown[]) => { io.opens++; return fn(...a) }
+        case 'openSync': return (...a: unknown[]) => {
+          io.opens++
+          const fd = fn(...a)
+          if (typeof fd === 'number' && syncFlags(a[1])) syncFds.add(fd)
+          return fd
+        }
+        case 'closeSync': return (...a: unknown[]) => { syncFds.delete(a[0] as number); return fn(...a) }
+        case 'writeSync': case 'write': return (...a: unknown[]) => { if (syncFds.has(a[0] as number)) io.flushes++; return fn(...a) }
         case 'unlinkSync': return (...a: unknown[]) => { io.unlinks++; return fn(...a) }
         case 'renameSync': return (...a: unknown[]) => { io.renames++; return fn(...a) }
         case 'ftruncateSync': case 'truncateSync': return (...a: unknown[]) => { io.truncates++; if (!((a[1] as number | undefined) ?? 0)) io.truncatesToZero++; return fn(...a) }
@@ -247,6 +260,18 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       }
     },
   })
+  /**
+   * How often this thread has blocked in the kernel (its voluntary context switches, Linux
+   * /proc/thread-self/status, about 30 us to read), or null where no such count exists. Read around
+   * an append only when its cost is asked for (offline-host-core.ts appendCost), past the counted fs.
+   * The thread's own count, not the process's: the runtime's other threads block on their own.
+   */
+  function threadBlocks(): number | null {
+    try {
+      const m = /^voluntary_ctxt_switches:\s*(\d+)$/m.exec(deps.fs.readFileSync('/proc/thread-self/status', 'utf8'))
+      return m ? Number(m[1]) : null
+    } catch { return null }
+  }
   const V1_KINDS = ['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']
   const MAX_RECORDS = deps.maxRecords ?? 1000
   const BLOB_BUDGET = deps.blobBudget ?? 200 * 1024 * 1024
@@ -670,8 +695,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     const fd = fs.openSync(tmp, WRITE_FLAGS, 0o600)
     try {
       fs.writeSync(fd, body)
-      if (DSYNC) io.flushes++
-      else if (DURABLE) syncFd(fd)
+      if (DURABLE && !DSYNC) syncFd(fd)
     } finally { fs.closeSync(fd) }
     fs.renameSync(tmp, target)
   }
@@ -802,8 +826,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     try {
       let put = 0
       while (put < buf.length) put += fs.writeSync(fd, buf, put, buf.length - put)
-      if (DSYNC) io.flushes++
-      else if (DURABLE) syncFd(fd)
+      if (DURABLE && !DSYNC) syncFd(fd)
       if (!kept && (fresh || KEEP_OPEN)) {
         const ino = fs.fstatSync(fd).ino
         if (fresh) j.ino = ino
@@ -1250,8 +1273,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       try {
         let put = 0
         while (put < body.length) put += fs.writeSync(fd, body, put, body.length - put)
-        if (DSYNC) io.flushes++
-        else if (DURABLE) syncFd(fd)
+        if (DURABLE && !DSYNC) syncFd(fd)
       } finally { fs.closeSync(fd) }
       fs.renameSync(tmp, target)
       blobSizes.set(sha, body.length)
@@ -2222,6 +2244,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     },
     /** What the store asked of the disk so far (counters only: reading them touches nothing). */
     io: () => ({ ...io }),
+    threadBlocks,
     compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords),
     /** A body stored on its own (no record names it yet: the hour-old orphan sweep may take it). */
     putBlob: on((home: string, body: Uint8Array): { ok: true; sha: string } | JournalRefusal => {

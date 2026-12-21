@@ -33,6 +33,9 @@
  * rather than wall clock (tests/helpers/loop-hold.ts holdMs), says so on the same line:
  * `// wall-clock-ok: <why, 10+ characters>`.
  *
+ * Not seen: a list of measured fields made by `.map()` (`const costs = replies.map((r) => r.appendMs)`,
+ * then `p(costs, 0.99)` under a number): only a list filled by `.push()` is followed.
+ *
  * Read by tests/core/wall-clock-bound-ratchet.test.ts.
  */
 
@@ -69,14 +72,19 @@ const STAMP_DELTA_LOOSE = /(?:[a-z]At(?:Ms)?|\bt\d|\bstarted|\bsince|\bend(?:ed)
 const AT_FIELD_DELTA = /\.(?:at|atMs)\b[\]!)]*\s*-|-\s*\(?[\w$.[\]]+\.(?:at|atMs)\b/
 /**
  * A field the code under test measured, kept in a list of samples (`costs.push(r.appendMs as number)`,
- * `cpus.push(r.appendCpuMs)`): a span named above, or any field named for milliseconds. A list holds
- * samples, never a setting, so a statistic of it under a number is a span under a number
- * (2026-12-20, journal-v2-twins: an append's wall p99 24 to 129 ms against a bound of 11 to 20).
+ * `cpus.push(r.appendCpuMs)`): a span named above, or any field named for milliseconds, so a statistic
+ * of the list under a number is a span under a number (2026-12-20, journal-v2-twins: an append's wall
+ * p99 24 to 129 ms against a bound of 11 to 20). Not a setting read off a configuration
+ * (`timeouts.push(cfg.timeoutMs)`): a field named for a limit or a period (CONFIGURED_FIELD), or read
+ * off an object named for settings (CONFIG_OBJECT), is a number someone chose, not one that was timed.
  */
-const SAMPLED_FIELD = /^(?:await\s+)?(?:Number\()?[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*|\[[^\]]*\])*\??\.([A-Za-z_$][\w$]*)\)?$/
+const SAMPLED_FIELD = /^(?:await\s+)?(?:Number\()?([A-Za-z_$][\w$]*)(?:\??\.[A-Za-z_$][\w$]*|\[[^\]]*\])*\??\.([A-Za-z_$][\w$]*)\)?$/
+const CONFIGURED_FIELD = /(?:timeout|interval|delay|limit|budget|ttl|deadline|max|min|quiet|window|retry|retryAfter|period|poll|grace|stale|idle|cap|every|backoff|debounce|throttle)(?:Ms|Millis)$/i
+const CONFIG_OBJECT = /^(?:cfg|conf|config|configs|opts|options|settings|defaults|params|spec|limits)$/i
 const sampledField = (arg: string) => {
-  const name = SAMPLED_FIELD.exec(arg.replace(/!(?!=)/g, '').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*$/, '').trim())?.[1]
-  return !!name && (SPAN_FIELD.test(name) || /[a-z0-9](?:Ms|Millis)$/.test(name))
+  const m = SAMPLED_FIELD.exec(arg.replace(/!(?!=)/g, '').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*$/, '').trim())
+  if (!m || CONFIG_OBJECT.test(m[1]) || CONFIGURED_FIELD.test(m[2])) return false
+  return SPAN_FIELD.test(m[2]) || /[a-z0-9](?:Ms|Millis)$/.test(m[2])
 }
 /** The prefilter's view of it: a push of a field so named. */
 const SAMPLED_FIELD_PUSH = new RegExp(String.raw`\.push\([^)\n]*\.(?:${SPAN_FIELD.source.slice(4, -2)}|[A-Za-z_$][\w$]*[a-z0-9](?:Ms|Millis))\b`)
@@ -165,7 +173,12 @@ const noComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^
 /** A call and its whole name, a namespace's included (`best(`, `timing.best(`, `Math.min(`). */
 const CALL = /(?<![\w.$])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\s*\(/g
 /** A statistic over a list of spans is a span too (`median(runs)`, `percentile(runs, 0.9)`, `p(costs, 0.99)`). */
-const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p|p\d\d)$/i
+const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p\d\d)$/i
+/**
+ * `p(costs, 0.99)`: a one-letter name is a statistic only when handed a list and a quantile (a number
+ * from 0 to 1), never `p(dir)` or `p(x, 3)`; it reads as `median(costs)`.
+ */
+const QUANTILE_P = /(?<![\w.$])p\(\s*([A-Za-z_$][\w$]*)\s*,\s*(?:0?\.\d+|0|1)\s*\)/g
 /** The names an expression reads, spread ones too, not the fields it reads off them (`r.ms` reads `r`). */
 const ownNames = (expr: string) => expr.replace(/\.\.\./g, ' ')
   // A list's length is a count, not a span (`runs.length`).
@@ -189,7 +202,7 @@ function closeOf(s: string, open: number): number {
  * and `(await call('POST', url)).status` are not, so no other work's result reads as a span.
  */
 function arithmetic(expr: string, callable: (name: string) => boolean): boolean {
-  let x = noStringsIn(expr).replace(new RegExp(CLOCK_READ, 'g'), '0').replace(/\bawait\s+/g, '')
+  let x = noStringsIn(expr).replace(new RegExp(CLOCK_READ, 'g'), '0').replace(/\bawait\s+/g, '').replace(QUANTILE_P, 'median($1)')
     // A number written with fewer digits is the same number (`(performance.now() - t0).toFixed(1)`).
     .replace(/\.(?:toFixed|toPrecision)\(\s*\d*\s*\)/g, '').trim()
   // What an allowed call is handed is its own business (`timePerCall(() => render(text))`).

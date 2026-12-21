@@ -3141,11 +3141,27 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * What one append cost, for the twins test: its wall time and this process's CPU, and what no
+   * machine can stretch: how often this thread blocked in the kernel (`blocks`, absent where it
+   * cannot be counted), and the disk work the journal asked for, by kind.
+   */
+  function appendCost(t0: bigint, u0: ReturnType<typeof process.resourceUsage>, io0: ReturnType<typeof journal.io>, b0: number | null): Record<string, unknown> {
+    const appendMs = Number(process.hrtime.bigint() - t0) / 1e6
+    const u1 = process.resourceUsage()
+    const io1 = journal.io()
+    const b1 = b0 === null ? null : journal.threadBlocks()
+    const appendCpuMs = (u1.userCPUTime - u0.userCPUTime + u1.systemCPUTime - u0.systemCPUTime) / 1000
+    const appendIo: Record<string, number> = b1 === null || b0 === null ? {} : { blocks: b1 - b0 }
+    for (const k of Object.keys(io1) as Array<keyof typeof io1>) appendIo[k] = io1[k] - io0[k]
+    return { appendMs: Math.round(appendMs * 1000) / 1000, appendCpuMs: Math.round(appendCpuMs * 1000) / 1000, appendIo }
+  }
+
+  /**
    * One write from the replica of `home` (the twin checked the socket's home, the quiet
    * window and the daemon dir's owner). Written only as a kind the leading Mac drains;
    * a task outside the copy is taken with the replica's base. Never throws.
    */
-  function handleFollower(home: string, req: { op?: unknown; args?: unknown; actor?: unknown; opId?: unknown; base?: unknown }): GatewayResult {
+  function handleFollower(home: string, req: { op?: unknown; args?: unknown; actor?: unknown; opId?: unknown; base?: unknown; measure?: unknown }): GatewayResult {
     try {
       const name = typeof req.op === 'string' ? req.op : ''
       const args = (req.args && typeof req.args === 'object' && !Array.isArray(req.args) ? req.args : {}) as Record<string, unknown>
@@ -3247,25 +3263,21 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const postId = typeof args.postId === 'string' && OP_ID_RE.test(args.postId) ? args.postId : `bm-host-${deps.randomHex(8)}`
         record = { kind: 'board', op: name, args: { ...prepared.args, task: boardId }, ...(name === 'board_post' ? { postId } : {}) }
       }
-      const io0 = journal.io()
-      const t0 = process.hrtime.bigint()
-      const u0 = process.resourceUsage()
+      // What the append cost, only when the caller asks (`measure: true`, the twins test): those
+      // numbers are the test's, never part of an answer a device or an agent reads.
+      const measure = req.measure === true
+      const b0 = measure ? journal.threadBlocks() : null
+      const io0 = measure ? journal.io() : null
+      const t0 = measure ? process.hrtime.bigint() : 0n
+      const u0 = measure ? process.resourceUsage() : null
       const saved = append(home, record, false, { actor, opId, coalesce: kind === 'task-fields', limit: true, admit: () => admitWrite(budgetKey) })
-      // What the append cost (lock, tail re-read, line, fdatasync), for the twins test: its wall
-      // time and this process's CPU, and what no machine can stretch: how often it blocked in the
-      // kernel (voluntary context switches), and the disk work the journal asked for, by kind.
-      const appendMs = Number(process.hrtime.bigint() - t0) / 1e6
-      const u1 = process.resourceUsage()
-      const io1 = journal.io()
-      const appendCpuMs = (u1.userCPUTime - u0.userCPUTime + u1.systemCPUTime - u0.systemCPUTime) / 1000
-      const appendIo: Record<string, number> = { blocks: u1.voluntaryContextSwitches - u0.voluntaryContextSwitches }
-      for (const k of Object.keys(io1) as Array<keyof typeof io1>) appendIo[k] = io1[k] - io0[k]
+      const cost = measure ? appendCost(t0, u0!, io0!, b0) : null
       const no = refusal(saved)
       if (no || !saved.ok) return no ?? fail('internal', 'not saved')
       deps.log('info', 'journal append', { home, op: name, kind, opId: saved.opId, seq: saved.seq, rev: saved.rev, actor: budgetKey, ...(saved.coalesced ? { coalesced: true } : {}), ...(saved.duplicate ? { duplicate: true } : {}) })
       return ok({
         queued: true, offline: true, kind, seq: saved.seq, opId: saved.opId, rev: saved.rev,
-        appendMs: Math.round(appendMs * 1000) / 1000, appendCpuMs: Math.round(appendCpuMs * 1000) / 1000, appendIo,
+        ...(cost ?? {}),
         ...(saved.coalesced ? { coalesced: true } : {}), ...(saved.duplicate ? { duplicate: true } : {}),
       })
     } catch (err) {
