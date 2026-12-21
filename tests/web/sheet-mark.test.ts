@@ -170,7 +170,11 @@ describe('the rules and their writers', () => {
     expect(side).toMatch(/\{expanded && \(\s*<div\s*ref=\{popoverRef\}\s*className=\{`side-question-popover side-question-popover--threads wn-overlay\$\{fullscreenClass\}`\}/)
   })
 
-  it('the sheet\'s width is measured again when a mark comes or goes', () => {
-    expect(read('components/sessions/SheetWidthEdges.tsx')).toMatch(/attributeFilter: \['class', 'style', 'data-sheet-width', REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR\]/)
+  it('the sheet\'s width is measured again when a mark comes or goes, and nothing under the sheet is watched for it', () => {
+    const edges = read('components/sessions/SheetWidthEdges.tsx')
+    expect(edges).toMatch(/attributeFilter: \['class', 'style', 'data-sheet-width', REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR\]/)
+    // The marks stand on the sheet: a watch of everything under it ran on every row that entered its chat.
+    expect(edges).not.toMatch(/subtree: true/)
+    expect(edges).not.toMatch(/querySelector\(/)
   })
 })

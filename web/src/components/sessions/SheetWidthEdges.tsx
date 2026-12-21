@@ -235,17 +235,15 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     if (!panel) return;
     panel.toggleAttribute('data-sheet-wide', wide);
     apply(panel, stored(widthKey));
-    // The sheet's box is the one source. A drag, a key, a window resize and the review column
-    // resize the panel or change its own attributes (measured at once by the observers, and watched
-    // after: the sidebar sliding it over writes --fullscreen-left in its style, which moves it without
-    // resizing it); a sheet opened over it hiding it (:has(.fv-fullscreen) in fullscreen-tab.css)
-    // reaches no observer on the panel, so after each thing that can move or cover it (its own style
-    // or an attribute on <html>, a press, a key, a transition starting) the box and visibility are
-    // read each frame until they hold still for
+    // The sheet's box is the one source. A drag, a key, a window resize, the review column and a
+    // sheet opened over it resize the panel or change its own attributes (measured at once by the
+    // observers, and watched after: the sidebar sliding it over writes --fullscreen-left in its
+    // style, which moves it without resizing it), so after each thing that can move or cover it (its
+    // own style or marks, an attribute on <html>, a press, a key, a transition starting) the box and
+    // visibility are read each frame until they hold still for
     // STILL_FRAMES frames. Never every frame for as long as the sheet is open: that read forced a
     // full style and layout of the page at every frame while the page's animations ran (2026-12-10,
     // the Mac app's page on Org: a quarter of its main thread; tests/e2e/browser/idle-frame-loops.spec.ts).
-    // A cover opened inside the panel by no press or key (a restore) is seen by the inner watch below.
     const measure = () => setRange((r) => {
       const n = rangeOf(panel);
       return r && (Object.keys(n) as Array<keyof Range>).every((k) => r[k] === n[k]) ? r : n;
@@ -266,22 +264,14 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
     const mo = new MutationObserver(() => { measure(); wake(); });
-    // The sheet's own marks among them (hooks/useSheetMark.ts): the open review column grows it, a sheet over it hides it.
+    // The sheet's own marks among them (hooks/useSheetMark.ts): the open review column grows it, or
+    // only changes the room a drag has where the window is too small to grow it (its grow counts
+    // against the range); a sheet over it hides it, opened by a press or by none (a restore). The
+    // marks stand on the panel, so nothing inside it is watched: a watch of everything under the
+    // sheet ran on every row that entered the chat.
     mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width', REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR] });
     const root = new MutationObserver(wake);
     root.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
-    // The covers fullscreen-tab.css hides the sheet under (its :has rule).
-    const coverSel = '.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen';
-    let covered = panel.querySelector(coverSel) !== null;
-    const inner = new MutationObserver((records) => {
-      const now = panel.querySelector(coverSel) !== null;
-      if (now !== covered) { covered = now; wake(); }
-      // The review column opening or closing changes the room a drag has (its grow counts against
-      // the range) even where the sheet keeps its size, a window too small to grow it: no observer
-      // on the panel sees that, so the range is read again here.
-      if (records.some((r) => r.attributeName === 'data-review-sidebar')) measure();
-    });
-    inner.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-review-sidebar'] });
     const nudges = ['pointerdown', 'pointerup', 'keydown', 'transitionrun'] as const;
     for (const t of nudges) document.addEventListener(t, wake, { capture: true, passive: true });
     window.addEventListener('resize', measure);
@@ -290,7 +280,6 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
       ro.disconnect();
       mo.disconnect();
       root.disconnect();
-      inner.disconnect();
       for (const t of nudges) document.removeEventListener(t, wake, { capture: true });
       window.removeEventListener('resize', measure);
       apply(panel, null);
