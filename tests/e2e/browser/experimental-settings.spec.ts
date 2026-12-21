@@ -200,6 +200,13 @@ test('"Hidden parts shown in session chats" follows "Every experiment on", and i
     await expect(unseenRow).toHaveAttribute('data-indent', '2');
     const labelX = async (id: string) => (await page.locator(`label[for="${id}"]`).first().boundingBox())!.x;
     expect(await labelX('hidden-parts-unseen') - await labelX('hidden-parts-engine')).toBe(22);
+    // What leaves with it is one click away on the row itself, for a keyboard and a phone too.
+    await unseenRow.getByTestId('settings-row-more').click();
+    await expect(unseenRow.getByTestId('settings-row-more-body')).toContainText('a branch you rewound');
+    await unseenRow.getByTestId('settings-row-more').click();
+    await expect(unseenRow.getByTestId('settings-row-more-body')).toHaveCount(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(0, 0);
     await page.screenshot({ scale: 'css', path: `${SHOTS}/experimental-hidden-parts-unseen.png` });
     await unseen.click();
     await expect(unseen).toHaveAttribute('aria-checked', 'false');

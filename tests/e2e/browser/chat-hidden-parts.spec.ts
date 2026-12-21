@@ -548,8 +548,8 @@ const ASIDES: Record<string, unknown[]> = {
 /** The hidden colour and its tint, and the duller colour of a hidden line the model does not see and its tint (globals.css, the light theme). */
 const HIDDEN = 'rgb(166, 43, 145)';
 const HIDDEN_TINT = 'rgba(214, 58, 184, 0.08)';
-const UNSEEN = 'rgb(115, 86, 112)';
-const UNSEEN_TINT = 'rgba(115, 86, 112, 0.09)';
+const UNSEEN = 'rgb(122, 79, 116)';
+const UNSEEN_TINT = 'rgba(122, 79, 116, 0.09)';
 const asideWords = (asides: ReturnType<Page['locator']>) => asides.getByTestId('hidden-aside').evaluateAll((els) => els.map((el) => {
   const fold = el.querySelector('[data-testid="hidden-aside-fold"]');
   const words = fold ? `${fold.querySelector('.tool-run-label')?.textContent} | ${fold.querySelector('.process-fold-after')?.textContent ?? ''}` : el.textContent;

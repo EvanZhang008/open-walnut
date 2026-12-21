@@ -60,7 +60,7 @@ function HiddenPartsEngineRow() {
 function HiddenPartsUnseenRow() {
   const on = useHiddenPartsUnseen();
   return <SettingsRow indent={2} label={HIDDEN_PARTS_UNSEEN_LABEL} htmlFor="hidden-parts-unseen" data-testid="experimental-hidden-parts-unseen"
-    title="The lines the model does not see: copies of its requests, a turn's duration, hook summaries, a hook's output that was not sent, its own records of the session (title, mode, costs), and a branch you rewound."
+    more="The lines the model does not see: copies of its requests, a turn's duration, hook summaries, a hook's output that was not sent, the engine's own records of the session (title, mode, costs), and a branch you rewound."
     help="On: the lines the model does not see show too, in a duller colour (request copies, a turn's duration). Off: they are left out."
     control={<ToggleSwitch id="hidden-parts-unseen" checked={on} onChange={(v) => setHiddenPartsUnseen(v)} />} />;
 }

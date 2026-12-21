@@ -216,7 +216,8 @@
   padding-left: var(--settings-row-indent);
 }
 /* The child of a child row (a switch that depends on the indented one above it): one more step
-   in, the same 22 px a child row stands in from the rows' own inset; its hairline starts there too. */
+   in, the same 22 px a child row stands in from the rows' own inset; its hairline starts there too.
+   Written for the pane's own 36 px: under a place that sets another inset, set this one with it. */
 .settings-row.settings-row-indent[data-indent="2"] { --settings-row-indent: 58px; }
 
 /* A ControlGroup's reason line (controls/ControlGroup.tsx) inside a settings box: at the rows'
