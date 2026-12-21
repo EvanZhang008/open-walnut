@@ -40,18 +40,21 @@ function newer(
 class RecapTipStore {
   private live = new Map<string, RecapTipFields>();
   private listeners = new Set<() => void>();
-  /** Bumped on every change; the value useSyncExternalStore compares. */
-  private revision = 0;
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   };
 
-  getRevision = (): number => this.revision;
+  /**
+   * One session's live copy: the same object until an event brings that session something new.
+   * The value useSyncExternalStore compares (useRecapTip), so a recap for one session draws the
+   * readers of that session. Until 2026-12-21 the value was one count for every session, and one
+   * session's recap ran the body of every open chat panel (tests/web/recap-tip-readers.test.ts).
+   */
+  liveOf = (sessionId: string): RecapTipFields | undefined => this.live.get(sessionId);
 
-  private bump(): void {
-    this.revision++;
+  private tell(): void {
     for (const fn of this.listeners) fn();
   }
 
@@ -62,14 +65,18 @@ class RecapTipStore {
     const d = data as { sessionId?: unknown } & Record<string, unknown>;
     if (typeof d.sessionId !== 'string' || !d.sessionId) return;
     const str = (k: string): string | undefined => (typeof d[k] === 'string' && d[k] ? d[k] as string : undefined);
-    const next: RecapTipFields = { ...this.live.get(d.sessionId) };
+    const before = this.live.get(d.sessionId);
+    const next: RecapTipFields = { ...before };
     const recap = str('recap');
     const overview = str('overview');
     if (recap) { next.recap = recap; next.recapAt = str('recapAt'); }
     if (overview) { next.overview = overview; next.overviewAt = str('overviewAt'); }
     if (!recap && !overview) return;
+    // The words it holds already, sent again: the session's readers keep the object they drew with.
+    if (before && before.recap === next.recap && before.recapAt === next.recapAt
+      && before.overview === next.overview && before.overviewAt === next.overviewAt) return;
     this.live.set(d.sessionId, next);
-    this.bump();
+    this.tell();
   }
 
   /** The tip to show for a record: record fields merged with the live copy. */
@@ -86,7 +93,7 @@ class RecapTipStore {
   /** Test seam: forget everything in memory. */
   reset(): void {
     this.live.clear();
-    this.bump();
+    this.tell();
   }
 }
 
@@ -102,9 +109,10 @@ export function initRecapTipStore(): void {
   try { localStorage.removeItem('walnut.recap-dismissed'); } catch { /* storage unavailable */ }
 }
 
-/** The recap for a session record, live. */
+/** The recap for a session record, live: drawn again when this session's live copy changes, not for another session's. */
 export function useRecapTip(sessionId: string, record: RecapTipFields | null | undefined): RecapTipFields {
-  useSyncExternalStore(recapTipStore.subscribe, recapTipStore.getRevision, recapTipStore.getRevision);
+  const live = () => recapTipStore.liveOf(sessionId);
+  useSyncExternalStore(recapTipStore.subscribe, live, live);
   const fields = recapTipStore.resolve(sessionId, record);
   return useMemo(
     () => fields,

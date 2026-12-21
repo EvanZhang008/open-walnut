@@ -42,28 +42,8 @@ import { join, relative } from 'node:path'
 const watch = vi.hoisted(() => ({ told: [] as Array<{ changed: boolean }> }))
 
 vi.mock('../../web/node_modules/react/index.js', async (orig) => {
-  const real = await orig<Record<string, unknown>>()
-  type Listener = () => void
-  type Uses = <T>(subscribe: (l: Listener) => () => void, get: () => T, getServer?: () => T) => T
-  const uses = real.useSyncExternalStore as Uses
-  const useRef = real.useRef as <T>(v: T) => { current: T }
-  const useCallback = real.useCallback as <F>(f: F, deps: unknown[]) => F
-  const over = {
-    useSyncExternalStore: (<T,>(subscribe: (l: Listener) => () => void, get: () => T, getServer?: () => T): T => {
-      const snap = useRef(get)
-      snap.current = get
-      const shown = useRef<T | undefined>(undefined)
-      const sub = useCallback((listener: Listener) => subscribe(() => {
-        watch.told.push({ changed: !Object.is(snap.current(), shown.current) })
-        listener()
-      }), [subscribe])
-      const value = uses(sub, get, getServer)
-      shown.current = value
-      return value
-    }) as Uses,
-  }
-  const def = (real as { default?: Record<string, unknown> }).default
-  return { ...real, ...over, ...(def ? { default: { ...def, ...over } } : {}) }
+  const { reactWithWatchedStores } = await import('./helpers/store-hook-watch')
+  return reactWithWatchedStores(await orig<Record<string, unknown>>(), watch)
 })
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
@@ -1000,6 +980,7 @@ function counterSnapshots(): string[] {
  * store holds and who reads it. `same`: a table keyed by something (a session, a card, a group)
  * behind one counter, read by many parts at once, so one entry's change draws the readers of the
  * others: to fix, then to take off this list. The rest draw nothing they should not.
+ * Fixed and taken off: the recap by session (stores/recap-tip-store.ts, tests/web/recap-tip-readers.test.ts).
  */
 const COUNTER_SNAPSHOTS: Record<string, { same: boolean; why: string }> = {
   'apps/mail/MailAccountFolders.tsx: unreadOnlyVersion': { same: false, why: 'the unread-only choice of each folder, changed by a click; read once per mail account' },
@@ -1017,7 +998,6 @@ const COUNTER_SNAPSHOTS: Record<string, { same: boolean; why: string }> = {
   'hooks/useSessionStatus.ts: sessionStatusStore.getEpoch': { same: true, why: 'every session\'s status: the pages that sum over all sessions need each change, and the phone\'s parent row pill (ParentNeedYouPill, one per row) draws for every session\'s' },
   'stores/op-call-store.ts: () => version': { same: true, why: 'the recorded calls by Bash row: one lookup\'s answer draws every outbound card of every open chat (useOpCallRecords)' },
   'stores/permission-request-store.ts: versionNow': { same: false, why: 'the permission requests, summed by one reader (the bell\'s count); a card reads its own request' },
-  'stores/recap-tip-store.ts: recapTipStore.getRevision': { same: true, why: 'the recap by session: one session\'s recap push runs the body of every open session panel (useRecapTip)' },
   'stream/step-translate.ts: () => version': { same: true, why: 'the translated progress lines: one answer runs the message memos of every open chat (useStepTranslations)' },
 }
 
