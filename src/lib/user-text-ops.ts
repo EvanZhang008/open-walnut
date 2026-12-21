@@ -133,7 +133,6 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   board_project_set: { fields: ['title', 'summary', 'latest', 'next'], what: 'Your Board section (board_project_set)' },
   board_card_set: { fields: ['summary'], what: 'Your Board card (board_card_set)', others: { waiting_on: 'who or what the card waits on: a name or an id' } },
   board_remind: { fields: ['note'], what: 'Your Board reminder (board_remind)' },
-  task_not_done_settle: { fields: ['note'], what: 'Your note on what a task left not done (task_not_done_settle)' },
   router_route: {
     fields: ['text', 'ask', 'options.label', 'options.description'], what: 'Your brief or question (router_route)',
     others: { 'source.message': 'the id of the mail or message it routes', reason: FOR_WALNUT },
@@ -153,6 +152,9 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   thread_move: 'hands a thread to another node; its why goes to that node',
   thread_parent: 'a parent\'s name of a few words over threads he already has, a title with no link or claim in it',
   thread_benchmark: 'reads the Threads benchmark\'s rows or counts one node: a node id and numbers, no prose',
+  // 2026-12-21: 43 of the gate's 346 refusals in a week were this note, which no screen of his shows
+  // (tests/lib/user-text-ops.test.ts keeps it so: a web or phone reader of settled.note fails there).
+  task_not_done_settle: 'how a task\'s not-done items were taken up or dropped: the tasks above read it (task_get), no screen of the user\'s shows it',
   task_ask_answer_withdraw: 'names the answer taken back and why, for the task that asked',
   task_sync_to_project: 'carries the user\'s own words only',
   project_create: 'a project\'s name and where it comes from',

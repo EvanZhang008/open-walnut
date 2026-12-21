@@ -117,3 +117,51 @@ describe('every item a close lists for the user is gated where it is written (gu
     expect(unread).toEqual([])
   })
 })
+
+/**
+ * An op exempt because no screen of the user's shows its words stays so: each names the stored
+ * field its words land in, and no web, phone or Mac app source reads that field. A screen that starts
+ * showing it fails here: put the op back in USER_TEXT_OPS. 2026-12-21: 43 of 346 refusals in a week
+ * were task_not_done_settle notes, read only by the tasks above (task_get).
+ */
+const UNSHOWN_FIELD: Record<string, { field: string; reader: RegExp }> = {
+  task_not_done_settle: { field: 'result_report.settled.note', reader: /\bsettled[?!]?\.note\b|\bsettled\??\[['"]note['"]\]/ },
+}
+const UNSHOWN = 'no screen of the user\'s shows it'
+
+describe('ops exempt as shown on no screen stay unshown (guard)', () => {
+  const ROOT = path.resolve(__dirname, '../..')
+  const SKIP = new Set(['node_modules', 'tests', 'WalnutTests', 'WalnutUITests', 'build', 'dist'])
+  const walk = (dir: string, out: string[] = []): string[] => {
+    if (!fs.existsSync(dir)) return out
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p, out) }
+      else if (/\.(ts|tsx|swift)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(p)
+    }
+    return out
+  }
+
+  it('each such exemption names the field its words land in', () => {
+    const claimed = Object.entries(USER_TEXT_EXEMPT).filter(([, why]) => why.includes(UNSHOWN)).map(([op]) => op).sort()
+    expect(claimed).toEqual(Object.keys(UNSHOWN_FIELD).sort())
+  })
+
+  it.each(Object.keys(UNSHOWN_FIELD))('no screen reads the words of %s', (op) => {
+    const { field, reader } = UNSHOWN_FIELD[op]!
+    const readers: string[] = []
+    for (const dir of ['web/src', 'ios-native', 'desktop']) {
+      for (const f of walk(path.join(ROOT, dir))) {
+        if (reader.test(fs.readFileSync(f, 'utf8'))) readers.push(path.relative(ROOT, f))
+      }
+    }
+    expect(readers, `${field} is shown there: move ${op} back to USER_TEXT_OPS`).toEqual([])
+    expect(USER_TEXT_OPS[op]).toBeUndefined()
+  })
+
+  it('the reader pattern finds a reader', () => {
+    expect(UNSHOWN_FIELD.task_not_done_settle!.reader.test('<p>{report.settled?.note}</p>')).toBe(true)
+    expect(UNSHOWN_FIELD.task_not_done_settle!.reader.test('Text(report.settled!.note ?? "")')).toBe(true)
+    expect(UNSHOWN_FIELD.task_not_done_settle!.reader.test('if report.settled == nil {')).toBe(false)
+  })
+})
