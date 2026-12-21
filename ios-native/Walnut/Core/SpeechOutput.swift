@@ -198,9 +198,12 @@ final class SpeechOutput: NSObject {
     }
 
     /// Where a test or an agent runs the app (`AudioSilence`): no session and no
-    /// synthesizer, only the time the words would take, piece by piece, so voice mode
-    /// reads, finishes and listens again as it does aloud. A stop or a newer reading
-    /// ends it early. One runner per reading (`silentRunner`).
+    /// synthesizer, only the time the words would take, word by word as the synthesizer
+    /// reports them (`willSpeakRangeOfSpeechString`), so voice mode reads, shows where it
+    /// is, is cut mid-sentence, finishes and listens again as it does aloud. (Piece by
+    /// piece, a cut during the last sentence found it read to its end and told the
+    /// session nothing.) A stop or a newer reading ends it early. One runner per reading
+    /// (`silentRunner`).
     private func speakSilently(_ text: String, start: Int, id: String, generation mine: Int) {
         speakingID = id
         silentQueue.append((text, start))
@@ -211,11 +214,19 @@ final class SpeechOutput: NSObject {
             var first = true
             while let self, self.generation == mine, !self.silentQueue.isEmpty {
                 let piece = self.silentQueue.removeFirst()
-                self.reading?.spoken = NSRange(location: piece.start, length: (piece.text as NSString).length)
                 let seconds = AudioSilence.speechSeconds(piece.text)
                 // A UI test's floor once per reading, so it can see "Reading"; not per piece.
-                try? await Task.sleep(for: .seconds(first ? NoticeTiming.seconds(seconds) : seconds))
+                let total = first ? NoticeTiming.seconds(seconds) : seconds
                 first = false
+                let words = Self.wordRanges(piece.text)
+                let length = Double(max(1, (piece.text as NSString).length))
+                for (index, word) in words.enumerated() {
+                    guard self.generation == mine else { break }
+                    self.reading?.spoken = NSRange(location: piece.start + word.location, length: word.length)
+                    // Each word takes its share of the piece's time, up to the next word.
+                    let next = index + 1 < words.count ? words[index + 1].location : Int(length)
+                    try? await Task.sleep(for: .seconds(total * Double(next - word.location) / length))
+                }
             }
             guard let self, self.silentRunner == mine else { return }
             self.silentRunner = nil
@@ -225,6 +236,16 @@ final class SpeechOutput: NSObject {
             }
             self.speakingID = nil
         }
+    }
+
+    /// The words of `text` (UTF-16 ranges); the whole text when it has none.
+    static func wordRanges(_ text: String) -> [NSRange] {
+        let ns = text as NSString
+        var ranges: [NSRange] = []
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: [.byWords, .substringNotRequired]) { _, range, _, _ in
+            ranges.append(range)
+        }
+        return ranges.isEmpty ? [NSRange(location: 0, length: ns.length)] : ranges
     }
 
     /// Stop now. `handoff`: the recorder is about to take the session, so leave
