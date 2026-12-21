@@ -206,11 +206,12 @@ describe('the answer reader reads older pages only when they can hold something 
     const mod = await restart()
     const { TRIES_MAX } = await import('../../../src/core/org/thread-answer-reach.js')
     for (let i = 0; i < TRIES_MAX; i++) await pass(mod)
-    // The last pass's write is the one that holds the give-up: wait for it, or it lands over the edit below.
-    await vi.waitFor(() => {
-      const t = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n: number }>
-      expect([t['tm-hose']?.n, t['tm-tulip']?.n]).toEqual([TRIES_MAX, TRIES_MAX])
-    })
+    // The last pass's write is the one that holds the give-up: wait for it, or it lands over the edit
+    // below. Every write a pass queued has landed once rowsReachSaved resolves; a poll that gave up
+    // after a second read an older write on a loaded host (3 of 6 landed).
+    await mod.rowsReachSaved()
+    const t = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n: number }>
+    expect([t['tm-hose']?.n, t['tm-tulip']?.n]).toEqual([TRIES_MAX, TRIES_MAX])
     expect(await pass(mod)).toBe(0)
     await mod.rowsReachSaved()
     const kept = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -322,14 +323,13 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     fs.rmSync(file, { force: true })
     mod = await restart()
     for (let i = 0; i < 2; i++) await pagePass(mod)
-    // Until the second pass's write is on disk: a fixed wait after the first write lost the race on a
-    // loaded host and read p: 1 (the queued write had not run yet).
-    await vi.waitFor(() => {
-      // The build before keeps a count only when `n` and `atMs` are numbers (its loadRowsReach).
-      const kept = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n?: unknown; atMs?: unknown; p?: unknown }>
-      expect(Object.keys(kept).sort()).toEqual(['tm-hose', 'tm-tulip'])
-      for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
-    })
+    // Until the second pass's write is on disk: every write queued so far has landed once
+    // rowsReachSaved resolves (a fixed wait, then a poll with a deadline, read an older write on a loaded host).
+    await mod.rowsReachSaved()
+    // The build before keeps a count only when `n` and `atMs` are numbers (its loadRowsReach).
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n?: unknown; atMs?: unknown; p?: unknown }>
+    expect(Object.keys(kept).sort()).toEqual(['tm-hose', 'tm-tulip'])
+    for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
   })
 
   it('a turn\'s end while the next turn runs does not count a message whose row may still reach the chat', async () => {
@@ -681,7 +681,8 @@ describe('a give-up is kept as it was reached, and the file is written only when
     expect(fs.readFileSync(file, 'utf8')).toBe(text)
     // One that has not given up moves its count, and that is written.
     expect(reach.noteTries(['tm-rake'], 'turn')).toBe(true)
-    await vi.waitFor(() => { expect(fs.readFileSync(file, 'utf8')).toContain('tm-rake') })
+    await reach.rowsReachSaved()
+    expect(fs.readFileSync(file, 'utf8')).toContain('tm-rake')
   })
 })
 
