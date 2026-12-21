@@ -15,6 +15,9 @@
  *   5. an Undo cut off part way (the process died after the first node's write): the batch is still
  *      kept, the next Undo writes the rest, and the node written already changes nothing again.
  *
+ *   6. the disk refuses the file, or a newer release wrote it: the act answers 200, the Undo works
+ *      from memory, and what is on disk is not touched.
+ *
  * The store keeps no copy in memory, so the second server can only answer from the file; (1) fails
  * on a server that keeps batches in memory.
  */
@@ -42,6 +45,8 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const SINCE = at(30)
 const ONE = 'th-0000000c7a01'
 const TWO = 'th-0000000c7a02'
+/** A batches file as a release after this one might write it. */
+const NEWER = JSON.stringify({ v: 99, batches: [{ id: 'sb-later', at: Date.now(), by: 'human', read: [], more: true }] })
 
 type Msg = OrgThread['messages'][number]
 const ask = (id: string, text: string, answer: string): Msg =>
@@ -170,5 +175,33 @@ describe('the Undo of a sweep batch across a restart of the server', () => {
     expect(await onDisk()).toBeNull()
     expect((await call('POST', '/api/v1/org/threads-sweep/undo', { batch })).status).toBe(410)
     expect(await whole()).toEqual(before)
+  }, 60_000)
+
+  it.each([
+    ['the disk refuses the file (its place is a folder)', async () => { await fs.mkdir(sweepBatchesFile(), { recursive: true }) }, async () => expect((await fs.stat(sweepBatchesFile())).isDirectory()).toBe(true)],
+    ['a newer release wrote the file', async () => { await fs.writeFile(sweepBatchesFile(), NEWER) }, async () => expect(await fs.readFile(sweepBatchesFile(), 'utf8')).toBe(NEWER)],
+  ])('%s: the act still answers 200, its Undo takes every mark back from memory, and what is on disk is as it was', async (_name, put, same) => {
+    const ids = (await store.threadTaskIds()).filter(Boolean)
+    const whole = async () => Promise.all(ids.map(async (n) => (await store.readThreads(n)).threads))
+    const before = await whole()
+    await fs.rm(sweepBatchesFile(), { recursive: true, force: true })
+    await put()
+    try {
+      const res = await call('POST', '/api/v1/org/threads-sweep/ack-older', { scope: 'all' })
+      expect(res.status).toBe(200)
+      const out = (await res.json()) as { batch: string; cards: number }
+      expect(out.cards).toBe(2)
+      expect(await whole()).not.toEqual(before)
+      await same()
+      // An id nobody kept, with the file unreadable: 410 in words, never a 500.
+      const none = await call('POST', '/api/v1/org/threads-sweep/undo', { batch: 'sb-0000000000000001' })
+      expect(none.status).toBe(410)
+      const undo = await call('POST', '/api/v1/org/threads-sweep/undo', { batch: out.batch })
+      expect(undo.status).toBe(200)
+      expect(await undo.json()).toMatchObject({ cards: 2, gone: 0 })
+      expect(await whole()).toEqual(before)
+      await same()
+      expect((await call('POST', '/api/v1/org/threads-sweep/undo', { batch: out.batch })).status).toBe(410)
+    } finally { await fs.rm(sweepBatchesFile(), { recursive: true, force: true }) }
   }, 60_000)
 })
