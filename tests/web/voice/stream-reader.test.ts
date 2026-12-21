@@ -70,6 +70,47 @@ describe('stream reader', () => {
     expect(feedChars(front, 'm', '---\ntitle: Plan\ntags:\n- a\n---\nHere is the plan. Step')).toEqual(['Here is the plan.'])
   })
 
+  it('front matter with nothing said below it is read when the message ends, once', () => {
+    // Held while words may still come below it; read from its top when none did.
+    const r = new StreamReader()
+    expect(feedChars(r, 'm', '---\nanswer: yes, it passed.\n---\n')).toEqual([])
+    expect(r.finish()).toEqual(['answer: yes, it passed.'])
+    expect(r.cut).toBe(false)
+    // A table below it cannot be said: the front matter is read, and the table is the rest on screen.
+    const table = new StreamReader()
+    expect(feedChars(table, 'm', '---\ntitle: Plan\n---\n| a | b |\n|---|---|\n| 1 | 2 |')).toEqual([])
+    expect(table.finish()).toEqual(['title: Plan'])
+    expect(table.cut).toBe(true)
+    // The same when another message closes it.
+    const two = new StreamReader()
+    expect(feedChars(two, 'm1', '---\nanswer: yes.\n---')).toEqual([])
+    expect(two.feed('m2', 'Next. ')).toEqual(['answer: yes.', 'Next.'])
+    // Words below it: only they are read, and nothing is read twice.
+    const words = new StreamReader()
+    expect(feedChars(words, 'm', '---\nsummary: the build passed.\n---\nDetail here.\n')).toEqual(['Detail here.'])
+    expect(words.finish()).toEqual([])
+    // Muted, it stays unsaid and is no cut.
+    const muted = new StreamReader()
+    feedChars(muted, 'm', '---\nanswer: yes.\n---\n| a |')
+    muted.mute()
+    expect(muted.finish()).toEqual([])
+    expect(muted.cut).toBe(false)
+  })
+
+  it('a name between angle brackets alone on its line, or right after a tag, is taken out; a placeholder is handed on', () => {
+    expect(feedChars(new StreamReader(), 'm', '<thinking>\nI think\n</thinking>\nThe answer is 4.\n')).toEqual(['I think', 'The answer is 4.'])
+    expect(feedChars(new StreamReader(), 'm', '<Card>\r\n  <Title>Report</Title>\r\n</Card>\r\nDone now.\r\n')).toEqual(['Report', 'Done now.'])
+    expect(feedChars(new StreamReader(), 'm', 'Here: <svg viewBox="0 0 1 1"><g><text>Label</text></g></svg> Done.\n')).toEqual(['Here: Label Done.'])
+    // A placeholder that begins a line waits for one character more, then goes with its sentence.
+    const r = new StreamReader()
+    expect(feedChars(r, 'm', '<branch>')).toEqual([])
+    expect(feedChars(r, 'm', ' is yours. Next')).toEqual(['<branch> is yours.'])
+    // One that ends the message is read: the end of the text is no line end.
+    const last = new StreamReader()
+    expect(feedChars(last, 'm', 'Then check out:\n<branch>')).toEqual(['Then check out:'])
+    expect(last.finish()).toEqual(['<branch>'])
+  })
+
   it('counts the start of a line as the server does: two widgets side by side, a style block after an empty pair of tags', () => {
     expect(feedChars(new StreamReader(), 'm', '<div>a</div><div>b</div>\nThe build passed.\n')).toEqual(['The build passed.'])
     expect(feedChars(new StreamReader(), 'm', '<span></span><style>.a{color:red}</style>Done now.\n')).toEqual(['Done now.'])

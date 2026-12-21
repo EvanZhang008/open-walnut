@@ -19,11 +19,13 @@
  *     on a later line (only a widget's tag that begins its line, or whose next line is an
  *     indented attribute, runs over lines, and none over a blank line); a name that is no
  *     element of HTML is a word between angle brackets (`<branch>`, `<your-token>`, `<Enter>`,
- *     `<y and z>`) unless it is written like markup, with an attribute or closing itself; and
- *     a type or a comparison written right after a name (`Option<String>`, `List<int>`,
- *     `Box<a>`, `a<b`) is words;
+ *     `<y and z>`) unless it is written like markup: with an attribute, closing itself, alone
+ *     on its line (`<thinking>` above the lines it wraps) or right after another tag (the
+ *     `<text>` of `<g><text>`); and a type or a comparison written right after a name
+ *     (`Option<String>`, `List<int>`, `Box<a>`, `a<b`) is words;
  *   - front matter at the very top (`---`, lines YAML is written in, the first a `key: value`
- *     with a lower case key, `---`) is not the answer; a sentence between two dividers is.
+ *     with a lower case key, `---`) is not the answer; a sentence between two dividers is, and
+ *     so is front matter with nothing that can be said below it (spoken-text.ts `spokenPart`).
  *
  * The cases every reader must agree on are tests/fixtures/spoken-text/cases.json.
  */
@@ -49,7 +51,9 @@ export interface Tag {
  * The other elements of HTML. A name that is none of them (nor a raw or block element, nor one
  * of Walnut's own, `walnut-...`) is a word someone wrote between angle brackets: `<branch>`,
  * `<your-token>`, `<Enter>`, `<T>`. `object` is left out: it is written with attributes, which
- * make any name markup, and `Array<object>` is a type.
+ * make any name markup, and `Array<object>` is a type. The last two lines are the parts of a
+ * drawing and of a formula that nobody writes as a placeholder; `text`, `path`, `line`, `use`
+ * and `ms` are left out because people do ("wait <ms> milliseconds").
  */
 const TEXT_ELEMENTS: ReadonlySet<string> = new Set([
   'a', 'abbr', 'address', 'area', 'audio', 'b', 'base', 'bdi', 'bdo', 'big', 'blockquote', 'body', 'br', 'button',
@@ -60,6 +64,8 @@ const TEXT_ELEMENTS: ReadonlySet<string> = new Set([
   'samp', 'search', 'select', 'slot', 'small', 'source', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'tbody',
   'td', 'template', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'tt', 'u', 'ul', 'var', 'video',
   'wbr',
+  'defs', 'g', 'tspan',
+  'mfrac', 'mi', 'mn', 'mo', 'mover', 'mroot', 'mrow', 'msqrt', 'msub', 'msubsup', 'msup', 'mtext', 'munder',
 ]);
 /** Walnut's own elements (`<walnut-card>`, `<walnut-choice>`): markup wherever they stand. */
 const OWN_ELEMENT = 'walnut-';
@@ -99,8 +105,9 @@ function attributeBelow(text: string, from: number): boolean | 'partial' {
  * The tag that starts at `text[i]` (a `<`): the tag, `'partial'` when the text ends before
  * it does (more may be on its way), or null when it is no tag ("a < b", "<3", "Option<String>").
  * `lineStart`: only white space stands before it on its line, as the caller counts lines.
+ * `afterTag`: the character before it is the `>` of a tag the caller took out.
  */
-export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)): Tag | 'partial' | null {
+export function tagAt(text: string, i: number, lineStart = beginsLine(text, i), afterTag = false): Tag | 'partial' | null {
   if (text.startsWith('<!--', i)) {
     const close = text.indexOf('-->', i + 4);
     return close < 0 ? 'partial' : { name: '!--', closing: false, selfClosing: true, end: close + 3 };
@@ -154,7 +161,20 @@ export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)):
     if (ch === '"' || ch === "'") quote = ch;
     else if (ch === '>') {
       const selfClosing = text[j - 1] === '/';
-      if (mustShow && !attribute && !selfClosing) return null;
+      if (mustShow && !attribute && !selfClosing) {
+        // A name and nothing else is a word ("git push origin <branch>"), except where only
+        // markup is written: right after another tag ("<g><text>Label</text></g>"), or alone on
+        // its line ("<thinking>" above the lines it wraps). The end of the text is no line end:
+        // a placeholder that ends a reply is still read.
+        if (j !== i + head[0].length) return null;
+        if (!afterTag) {
+          if (!lineStart) return null;
+          let k = j + 1;
+          while (text[k] === ' ' || text[k] === '\t' || text[k] === '\r') k++;
+          if (k >= text.length) return 'partial';
+          if (text[k] !== '\n') return null;
+        }
+      }
       return { name, closing: head[1] === '/', selfClosing, end: j + 1 };
     }
     else if (ch === '<') return null;
@@ -287,6 +307,8 @@ export function withoutMarkup(text: string, widgets = true): string {
   let out = '';
   let i = 0;
   let lineStart = true;
+  // Just after the last tag that was only taken out.
+  let tagEnd = -1;
   while (i < text.length) {
     const c = text[i]!;
     if (c === '`') {
@@ -294,10 +316,10 @@ export function withoutMarkup(text: string, widgets = true): string {
       if (close > 0) { out += text.slice(i, close); i = close; lineStart = false; continue; }
     }
     if (c === '<') {
-      const tag = tagAt(text, i, lineStart);
+      const tag = tagAt(text, i, lineStart, i === tagEnd);
       if (tag && tag !== 'partial') {
         const kind = opens(tag, lineStart);
-        if (!kind || (kind === 'block' && !widgets)) { out += ' '; i = tag.end; continue; }
+        if (!kind || (kind === 'block' && !widgets)) { out += ' '; i = tagEnd = tag.end; continue; }
         const scan = scanFrom(tag.name, tag.end);
         const end = kind === 'raw' ? rawEnd(text, scan) : blockEnd(text, scan);
         out += '\n';

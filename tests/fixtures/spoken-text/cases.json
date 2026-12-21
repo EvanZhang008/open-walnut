@@ -262,9 +262,9 @@
       "spoken": "status: green. The build passed."
     },
     {
-      "name": "only front matter",
+      "name": "only front matter: it is all there is to say",
       "raw": "---\ntitle: Plan\n---",
-      "spoken": null
+      "spoken": "title: Plan."
     },
     {
       "name": "a rule line inside a code fence",
@@ -332,9 +332,9 @@
       "spoken": "Here is the plan."
     },
     {
-      "name": "front matter, then only a table",
+      "name": "front matter, then only a table: the front matter is read",
       "raw": "---\ntitle: Plan\n---\n| a | b |\n|---|---|\n| 1 | 2 |",
-      "spoken": null
+      "spoken": "title: Plan. The rest is on screen."
     },
     {
       "name": "a widget tag after words, its next line an indented attribute",
@@ -480,6 +480,126 @@
       "name": "a style block after an empty pair of tags on its line",
       "raw": "<span></span><style>.a{color:red}</style>Done now.",
       "spoken": "Done now."
+    },
+    {
+      "name": "an answer written as a key and its value between two dividers, and nothing else",
+      "raw": "---\nanswer: yes, it passed.\n---",
+      "spoken": "answer: yes, it passed."
+    },
+    {
+      "name": "front matter of two keys with nothing below it",
+      "raw": "---\nsummary: the build passed.\nstatus: green\n---\n",
+      "spoken": "summary: the build passed. status: green."
+    },
+    {
+      "name": "front matter, then only a widget: the front matter is read",
+      "raw": "---\ntitle: Plan\n---\n<div>\n<b>42</b>\n</div>",
+      "spoken": "title: Plan. The rest is on screen."
+    },
+    {
+      "name": "front matter, then only code: the front matter is read",
+      "raw": "---\ntitle: Plan\n---\n```sh\nls\n```",
+      "spoken": "title: Plan. The rest is on screen."
+    },
+    {
+      "name": "front matter, a table, a rule, then words: the words are read",
+      "raw": "---\ntitle: Plan\n---\n| a |\n|---|\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a summary in front matter with words below it: only the words below are read",
+      "raw": "---\nsummary: the build passed.\n---\nDetail here.",
+      "spoken": "Detail here."
+    },
+    {
+      "name": "a Chinese answer written as a key and its value between two dividers",
+      "raw": "---\nanswer: \u6784\u5efa\u901a\u8fc7\u4e86\n---",
+      "spoken": "answer: \u6784\u5efa\u901a\u8fc7\u4e86\u3002"
+    },
+    {
+      "name": "a tag that is no element of HTML, alone on its line above the lines it wraps",
+      "raw": "<thinking>\nI think\n</thinking>\nThe answer is 4.",
+      "spoken": "I think. The answer is 4."
+    },
+    {
+      "name": "an answer wrapped in a tag of its own, each tag alone on its line",
+      "raw": "<answer>\nYes, it passed.\n</answer>",
+      "spoken": "Yes, it passed."
+    },
+    {
+      "name": "a component alone on its line around an element",
+      "raw": "<Card>\n  <Title>Report</Title>\n</Card>\nThe build passed.",
+      "spoken": "Report. The build passed."
+    },
+    {
+      "name": "a tag alone on its line, the lines ending in a carriage return and a line feed",
+      "raw": "<thinking>\r\nI think\r\n</thinking>\r\nThe answer is 4.",
+      "spoken": "I think. The answer is 4."
+    },
+    {
+      "name": "an indented tag alone on its line, white space after it",
+      "raw": "Steps:\n  <Step> \t\n  Open the file.\n  </Step>\nDone.",
+      "spoken": "Steps: Open the file. Done."
+    },
+    {
+      "name": "a tag of its own with its words on the same line: its name is read",
+      "raw": "<system-reminder>Be brief.</system-reminder>\nThe build passed.",
+      "spoken": "system-reminder Be brief. The build passed."
+    },
+    {
+      "name": "a placeholder that begins a line, words after it",
+      "raw": "<branch> is the name of your branch.",
+      "spoken": "branch is the name of your branch."
+    },
+    {
+      "name": "a line that is only a placeholder, under a sentence: it is not read",
+      "raw": "Replace this with the name of your branch:\n<branch>\nThen push.",
+      "spoken": "Replace this with the name of your branch: Then push."
+    },
+    {
+      "name": "a line that is only a placeholder at the very end: it is read",
+      "raw": "Then check out:\n<branch>",
+      "spoken": "Then check out: branch."
+    },
+    {
+      "name": "several words between angle brackets alone on their line",
+      "raw": "<y and z>\nw is next.",
+      "spoken": "<y and z>. w is next."
+    },
+    {
+      "name": "a drawing in the middle of a line, its parts written with no attributes",
+      "raw": "Here: <svg viewBox=\"0 0 1 1\"><g><text>Label</text></g></svg>",
+      "spoken": "Here: Label."
+    },
+    {
+      "name": "a drawing in the middle of a line, spaces between its parts",
+      "raw": "Chart: <svg width=\"9\"> <defs> </defs> <g> <text x=\"1\"> <tspan>Up</tspan> </text> </g> </svg> The build passed.",
+      "spoken": "Chart: Up The build passed."
+    },
+    {
+      "name": "a formula that begins a line",
+      "raw": "<math><mi>x</mi><mo>=</mo><mn>2</mn></math> is the answer.",
+      "spoken": "x = 2 is the answer."
+    },
+    {
+      "name": "a formula in the middle of a line, spaces between its parts",
+      "raw": "So <math> <mrow> <msup> <mi>x</mi> <mn>2</mn> </msup> </mrow> </math> is the area.",
+      "spoken": "So x 2 is the area."
+    },
+    {
+      "name": "two placeholders side by side",
+      "raw": "Press <Ctrl><C> to stop.",
+      "spoken": "Press Ctrl C to stop."
+    },
+    {
+      "name": "placeholders named like the parts of a drawing or a formula",
+      "raw": "Pass <path> and <line>, then <use> the <text> for <ms> milliseconds.",
+      "spoken": "Pass path and line, then use the text for ms milliseconds."
+    },
+    {
+      "name": "a placeholder right after a tag: it is not read",
+      "raw": "<b><branch></b> is yours.",
+      "spoken": "is yours."
     }
   ]
 }

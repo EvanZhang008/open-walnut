@@ -86,7 +86,7 @@ describe('a tag is taken whole', () => {
   })
 
   it('a name that is no element of HTML is a word between angle brackets, unless it is written like markup', () => {
-    for (const text of ['<branch> is new', '<your-token>', '<Enter> key', '<T> values', '<String> b', '<y and z> w', '<thinking>I think', '<T = string> is', '<y and z == 3> w', '<object>']) {
+    for (const text of ['<branch> is new', '<your-token>.', '<Enter> key', '<T> values', '<String> b', '<y and z> w', '<thinking>I think', '<T = string> is', '<y and z == 3> w', '<object> x']) {
       expect(tagAt(text, 0), text).toBeNull()
     }
     // An attribute, a tag that closes itself, one of Walnut's own, a closing tag.
@@ -97,6 +97,33 @@ describe('a tag is taken whole', () => {
     expect(tagAt('<branch', 0)).toBe('partial')
     expect(tagAt('<branch ', 0)).toBe('partial')
     expect(tagAt('<x-chart data=', 0)).toBe('partial')
+  })
+
+  it('such a name alone on its line is markup; one that only begins its line, or that ends the text, is a word', () => {
+    for (const text of ['<thinking>\nI think', 'Steps:\n  <Step> \t\r\n  Open', '<your-token>\n', '<Card>\r\n']) {
+      expect(tagAt(text, text.indexOf('<')), JSON.stringify(text)).toMatchObject({ end: text.indexOf('>') + 1 })
+    }
+    for (const text of ['<branch> is new\n', '<branch>.\n', 'Then run cd <dir>\nnext', '<y and z>\nw', '<T = string>\n']) {
+      expect(tagAt(text, text.indexOf('<')), JSON.stringify(text)).toBeNull()
+    }
+    // Told where its line ends, one character after the tag at the soonest: the end of the text is no line end.
+    for (const text of ['<branch>', '<branch> ', '<branch> \t', '<branch>\r']) expect(tagAt(text, 0), JSON.stringify(text)).toBe('partial')
+    expect(tagAt('<branch> i', 0)).toBeNull()
+    // The caller's count of lines decides, as for a widget.
+    expect(tagAt('<b></b><thinking>\n', 7, true)).toMatchObject({ name: 'thinking' })
+  })
+
+  it('such a name right after a tag that was taken out is markup; the parts of a drawing and of a formula always are', () => {
+    const text = 'Here: <svg viewBox="0 0 1 1"><g><text>Label</text></g></svg>'
+    const at = text.indexOf('<text>')
+    expect(tagAt(text, at)).toBeNull()
+    expect(tagAt(text, at, false, true)).toMatchObject({ name: 'text', end: at + 6 })
+    // Several words between angle brackets are still words there.
+    expect(tagAt('<b><y and z> w', 3, false, true)).toBeNull()
+    for (const name of ['g', 'defs', 'tspan', 'mi', 'mo', 'mn', 'mrow', 'msup', 'msub', 'mfrac', 'msqrt', 'mtext']) expect(tagAt(`a <${name}> b`, 2), name).toMatchObject({ name })
+    // Names people write as placeholders stay words.
+    for (const name of ['text', 'path', 'line', 'use', 'ms']) expect(tagAt(`a <${name}> b`, 2), name).toBeNull()
+    expect(withoutMarkup('Press <b>now</b><Enter> or <Ctrl><C>.')).toBe('Press  now   or <Ctrl><C>.')
   })
 
   it('a text that grows never changes its mind: each shared case, cut anywhere, is partial or what the whole says', () => {
@@ -229,6 +256,18 @@ describe('the rule that ends what is read', () => {
   it('is not the line that closes front matter, which is left out of what is read', () => {
     expect(spokenPart('---\ntitle: Plan\n---\nThe plan is ready.')).toEqual({ head: 'The plan is ready.', cutAtRule: false })
     expect(spokenPart('---\ntitle: Plan\n---\nThe plan is ready.\n---\nDetail.')).toEqual({ head: 'The plan is ready.', cutAtRule: true })
+  })
+
+  it('front matter with nothing that can be said below it is read itself, as a reply that opens with a divider', () => {
+    expect(spokenPart('---\nanswer: yes, it passed.\n---')).toEqual({ head: '---\nanswer: yes, it passed.', cutAtRule: false })
+    expect(spokenPart('---\nanswer: yes, it passed.\n---\n\n')).toEqual({ head: '---\nanswer: yes, it passed.', cutAtRule: false })
+    // What cannot be said below it is still left out, and said to be on screen.
+    for (const below of ['| a | b |\n|---|---|', '```sh\nls\n```', '<div>\n<b>42</b>\n</div>', '---']) {
+      expect(spokenPart(`---\ntitle: Plan\n---\n${below}`), below).toEqual({ head: '---\ntitle: Plan', cutAtRule: true })
+    }
+    // Words below it, at once or under a table and a rule: the front matter is left out as before.
+    expect(spokenPart('---\nsummary: the build passed.\n---\nDetail here.')).toEqual({ head: 'Detail here.', cutAtRule: false })
+    expect(spokenPart('---\ntitle: Plan\n---\n| a |\n\n---\n\nThe build passed.').head).toBe('| a |\n\n---\n\nThe build passed.')
   })
 })
 

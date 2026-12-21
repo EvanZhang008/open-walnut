@@ -86,16 +86,23 @@ export function prepareSpokenPiece(raw: string): SpokenText | null {
 
 /** Fenced code, closed or running to the end: what `plain` leaves out. */
 const FENCED = /```[\s\S]*?(```|$)|~~~[\s\S]*?(~~~|$)/g;
-/** One name between angle brackets, not glued to a name before it; the second group is a letter or digit right after it. */
-const PLACEHOLDER = /(?<!\w)<([A-Za-z][\w-]*)>(?=([\p{L}\p{N}])?)/gu;
+/**
+ * One name between angle brackets, not glued to a name before it; the second group is what
+ * stands right after it when that would glue onto the name: a letter, a digit, or the `<` of
+ * the next name ("<Ctrl><C>").
+ */
+const PLACEHOLDER = /(?<!\w)<([A-Za-z][\w-]*)>(?=([\p{L}\p{N}<])?)/gu;
 
 /**
  * The text before the first line that holds only `---`, when there is any; front matter at the
- * very top is left out of it.
+ * very top is left out of it, unless nothing below it can be said.
  */
 export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
-  // Front matter is not the answer, and the line that closes it is no cut.
-  const text = raw.slice(frontMatterEnd(raw, true));
+  // Front matter is not the answer, and the line that closes it is no cut. With nothing that
+  // can be said below it (an answer written as `key: value` between two dividers, or a table
+  // under a title), it is all there is to say: the reply is read as if it opened with a divider.
+  const below = raw.slice(frontMatterEnd(raw, true));
+  const text = below.length < raw.length && !plain(below) ? raw : below;
   const lines = text.split('\n');
   // A `---` inside fenced code is code (a YAML document), not the rule: the rule is looked
   // for with the code blanked, line for line.

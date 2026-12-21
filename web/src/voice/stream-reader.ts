@@ -16,7 +16,9 @@
  *   - front matter at the very top (`---`, `key: value` lines, `---`) is not read: a message
  *     that opens that way is held until the block closes, a line shows it is none (a
  *     sentence under a divider, told at its first words), the message ends, or it has run
- *     too long to be one;
+ *     too long to be one; a message that ends with nothing said below its front matter (an
+ *     answer written as `key: value` between two dividers) is read again from its top, so
+ *     it is never left silent;
  *   - fenced code (``` or ~~~) is skipped; an unclosed fence holds everything after it;
  *     a table row (a line starting with `|`) is skipped too;
  *   - raw HTML is not read, by the rule the server cleans a whole reply with
@@ -94,6 +96,10 @@ interface Message {
   skipped: boolean;
   /** Its top was looked at for front matter (`pos` is past any). */
   topSeen: boolean;
+  /** Index just after the front matter that was left out, or 0. */
+  front: number;
+  /** Index just after the last tag that was only taken out, or -1. */
+  tagEnd: number;
 }
 
 export type ResultOutcome = 'read' | 'muted' | 'unseen';
@@ -130,7 +136,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, bol: true, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, bol: true, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false, front: 0, tagEnd: -1 };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -228,6 +234,7 @@ export class StreamReader {
       const top = frontMatterEnd(t, final);
       if (top < 0) return out;
       m.topSeen = true;
+      m.front = top;
       i = top;
       m.lineStart = top;
     }
@@ -258,13 +265,13 @@ export class StreamReader {
       const c = t[i]!;
       if (c === '<') {
         const lineStart = m.bol;
-        const tag = tagAt(t, i, lineStart);
+        const tag = tagAt(t, i, lineStart, i === m.tagEnd);
         // A tag still being written: wait for its end, so nothing inside it is taken for a sentence.
         if (tag === 'partial' && !final) break;
         if (tag && tag !== 'partial') {
           const kind = opens(tag, lineStart);
           if (kind) { push(); m.skip = { ...scanFrom(tag.name, tag.end), raw: kind === 'raw' }; m.skipped = true; }
-          else seg += ' ';
+          else { seg += ' '; m.tagEnd = tag.end; }
           i = tag.end;
           continue;
         }
@@ -322,6 +329,13 @@ export class StreamReader {
       else push();
       m.seg = '';
       m.pos = t.length;
+      if (!m.spoke && m.front > 0) {
+        // Nothing below the front matter could be said: it is all there is to say, so the
+        // message is read again from its top, as one that opens with a divider (the server's
+        // spokenPart rule). Nothing of it was handed on, so nothing is said twice.
+        Object.assign(m, { pos: 0, lineStart: 0, bol: true, fence: null, skip: null, front: 0, tagEnd: -1 });
+        return this.scan(m, true);
+      }
     }
     return out;
   }
