@@ -67,8 +67,8 @@ const HELD: Record<string, Held> = {
   },
   'components/chat/useComposerPills.ts: useComposerPills': {
     reads: ['composerSegments'],
-    why: 'the pills over the composer\'s text: a source\'s name is read to tell it from the token\'s own words',
-    drawnAgainBy: 'the composer\'s next change of text or references; a source\'s name that comes later is told to NOBODY here. The same before readers (a source\'s name told nobody on 2b23e26542)',
+    why: 'the pills over the composer\'s text: a pill shows the token\'s own words, which are text in the box; a source\'s name is read only to draw the part of those words that is the name quieter',
+    drawnAgainBy: 'nothing to draw: the words do not change with the name. Which part is drawn quieter is worked out again at the composer\'s next change of text or references',
   },
   'components/common/FileMarkdownEditor.tsx: FileMarkdownEditor': { reads: ['entityRefsToMarkdownLinks', 'markdownKeepingSource', 'untouchedMarkdown'], ...NOTE_EDITOR },
   'components/notes/NotesEditor.tsx: NotesEditor': { reads: ['entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'loadsAs'], ...NOTE_EDITOR },
