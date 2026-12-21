@@ -102,9 +102,9 @@
       "spoken": "The build passed."
     },
     {
-      "name": "only a widget",
+      "name": "only a widget: the line that says the rest is on screen",
       "raw": "<div>\n<span>42</span>\n</div>",
-      "spoken": null
+      "spoken": "The rest is on screen."
     },
     {
       "name": "a comment",
@@ -115,6 +115,46 @@
       "name": "a rule right after a widget that a blank line ended",
       "raw": "The build passed.\n<div>\n<b>1</b>\n\n---\n\nDetail text.",
       "spoken": "The build passed. The rest is on screen."
+    },
+    {
+      "name": "a tag named in backticks in the middle of a sentence",
+      "raw": "Wrap it in a `<div>` and it lines up.\nThe build passed.",
+      "spoken": "Wrap it in a <div> and it lines up. The build passed."
+    },
+    {
+      "name": "a script tag named in backticks",
+      "raw": "The bug is in the `<script>` tag; I moved it.\n\nThe build passed.",
+      "spoken": "The bug is in the <script> tag; I moved it. The build passed."
+    },
+    {
+      "name": "a block tag named in the middle of a line",
+      "raw": "Use a <pre> block for logs. The build passed.",
+      "spoken": "Use a block for logs. The build passed."
+    },
+    {
+      "name": "a result line written as a widget and nothing else",
+      "raw": "<div style=\"color:green\">The build passed.</div>",
+      "spoken": "The rest is on screen."
+    },
+    {
+      "name": "only a widget with Chinese words in it",
+      "raw": "<div>\n<b>\u6d4b\u8bd5\u901a\u8fc7\u4e86</b>\n</div>",
+      "spoken": "\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002"
+    },
+    {
+      "name": "details and nothing else",
+      "raw": "<details><summary>Build passed, 2 warnings.</summary>\nLong text here.\n</details>",
+      "spoken": "The rest is on screen."
+    },
+    {
+      "name": "a less-than sign before a word, with no tag ever closing",
+      "raw": "If x <y then stop. Otherwise go on with the rest of it.",
+      "spoken": "If x <y then stop. Otherwise go on with the rest of it."
+    },
+    {
+      "name": "only a style block: nothing to say, and nothing on screen to point at",
+      "raw": "<style>\n.a { color: red; }\n</style>",
+      "spoken": null
     }
   ]
 }

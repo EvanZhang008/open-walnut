@@ -30,7 +30,7 @@
  *     comes next, until `resume()` (they sent something): messages after that are read.
  */
 
-import { blockEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
+import { blockEnd, codeSpanEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
 
 export const STREAM_BUDGET_SECONDS = 40;
 
@@ -79,6 +79,8 @@ interface Message {
   spoke: boolean;
   /** Inside an element that is skipped whole (a widget, a style block): where the search for its end is. */
   skip: (ElementScan & { raw: boolean }) | null;
+  /** An element of it was skipped whole. */
+  skipped: boolean;
 }
 
 export type ResultOutcome = 'read' | 'muted' | 'unseen';
@@ -115,7 +117,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -158,9 +160,15 @@ export class StreamReader {
     return this.messages.length === 0;
   }
 
-  /** Something was left out: a `---` rule with detail after it, or the budget ran out. */
+  /**
+   * Something was left out: a `---` rule with detail after it, the budget ran out, or the turn
+   * was nothing but a widget or a page (nothing of it could be said, so the line that says the
+   * rest is on screen is all there is to say).
+   */
   get cut(): boolean {
-    return this.overBudget || this.messages.some((m) => !m.muted && m.ruleEnd >= 0 && m.text.slice(m.ruleEnd).trim() !== '');
+    return this.overBudget
+      || this.messages.some((m) => !m.muted && m.ruleEnd >= 0 && m.text.slice(m.ruleEnd).trim() !== '')
+      || (this.released === 0 && this.messages.some((m) => !m.muted && m.skipped));
   }
 
   /** Every message's text, for the server to find the rest-on-screen line in. */
@@ -229,8 +237,8 @@ export class StreamReader {
         // A tag still being written: wait for its end, so nothing inside it is taken for a sentence.
         if (tag === 'partial' && !final) break;
         if (tag && tag !== 'partial') {
-          const kind = opens(tag);
-          if (kind) { push(); m.skip = { ...scanFrom(tag.name, tag.end), raw: kind === 'raw' }; }
+          const kind = opens(tag, t.slice(m.lineStart, i).trim() === '');
+          if (kind) { push(); m.skip = { ...scanFrom(tag.name, tag.end), raw: kind === 'raw' }; m.skipped = true; }
           else seg += ' ';
           i = tag.end;
           continue;
@@ -241,6 +249,13 @@ export class StreamReader {
         if (t.startsWith(mark, i)) { push(); m.fence = mark; i += mark.length; continue; }
         // One or two marks at the end: a fence may be starting.
         if (!final && mark.startsWith(t.slice(i))) break;
+        if (c === '`') {
+          // An inline code span is words, never markup: `<div>` in backticks names a tag.
+          const close = codeSpanEnd(t, i);
+          if (close > 0) { seg += t.slice(i, close); i = close; continue; }
+          // Still open on a line that has not ended: where it closes decides what a `<` after it is.
+          if (!final && t.indexOf('\n', i) < 0) break;
+        }
       }
       if (c === '\n') {
         if (t.slice(m.lineStart, i).trim() === '---') {

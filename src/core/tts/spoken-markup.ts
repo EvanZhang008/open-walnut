@@ -6,10 +6,13 @@
  *
  *   - a tag is taken whole, its quoted attributes included: a full stop or a `>` inside
  *     `latest="Fixed. A -> B"` never ends it, so a card line is never read in part;
- *   - `<style>`, `<script>` and `<svg>` run to their closing tag;
- *   - a block element (a widget: `<div>`, `<table>`, `<details>`) runs to its own
- *     closing tag, nested ones of the same name counted, or to the next blank line, whichever
- *     comes first (markdown ends an HTML block there, and a widget is written with none);
+ *   - at the start of a line (the markdown rule for an HTML block), `<style>`, `<script>` and
+ *     `<svg>` run to their closing tag, and a block element (a widget: `<div>`, `<table>`,
+ *     `<details>`) runs to its own closing tag, nested ones of the same name counted, or to
+ *     the next blank line, whichever comes first (markdown ends an HTML block there, and a
+ *     widget is written with none). The same tag in the middle of a line is only taken out:
+ *     "use a <pre> block" is a sentence about a tag;
+ *   - an inline code span is words, never markup: `<div>` in backticks names a tag;
  *   - any other tag (`<b>`, `<p>`, a list and its items, a heading, a card line) is only taken
  *     out: its words stay, since an answer is sometimes written inside one.
  *
@@ -62,6 +65,9 @@ export function tagAt(text: string, i: number): Tag | 'partial' | null {
     if (ch === '"' || ch === "'") quote = ch;
     else if (ch === '>') return { name, closing: head[1] === '/', selfClosing: text[j - 1] === '/', end: j + 1 };
     else if (ch === '<' || (ch === '\n' && !overLines)) return null;
+    // A sentence ends before any `>`: "if x <y then stop. Otherwise" is prose, and a reader of a
+    // stream must not hold its words back waiting for the tag to end.
+    else if (ch === '\u3002' || (ch === '.' && /\s/.test(text[j + 1] ?? ''))) return null;
   }
   return stop < i + MAX_TAG ? 'partial' : null;
 }
@@ -80,8 +86,10 @@ export const scanFrom = (name: string, from: number): ElementScan => ({ name, de
 
 /** How far back from the end of the text an unfinished closing tag or blank line may begin. */
 function safeEnd(text: string, scan: ElementScan): number {
-  const trailing = /\n[ \t]*$/.exec(text);
-  return Math.max(scan.at, Math.min(text.length - (scan.name.length + 3), trailing ? trailing.index : text.length));
+  // Only the end is looked at: this runs at every part of a text that grows.
+  const from = Math.max(0, text.length - 256);
+  const trailing = /\n[ \t]*$/.exec(text.slice(from));
+  return Math.max(scan.at, Math.min(text.length - (scan.name.length + 3), trailing ? from + trailing.index : text.length));
 }
 
 /** A raw element (`<style>`): the index just after its closing tag, or -1 when `text` does not hold it yet. */
@@ -113,28 +121,55 @@ export function blockEnd(text: string, scan: ElementScan): number {
   return -1;
 }
 
-/** What `tag` opens: an element skipped whole (`raw` or `block`), or nothing (the tag alone is taken out). */
-export function opens(tag: Tag): 'raw' | 'block' | null {
-  if (tag.closing || tag.selfClosing) return null;
+/**
+ * What `tag` opens: an element skipped whole (`raw` or `block`), or nothing (the tag alone is
+ * taken out). `lineStart`: only white space stands before it on its line.
+ */
+export function opens(tag: Tag, lineStart: boolean): 'raw' | 'block' | null {
+  if (!lineStart || tag.closing || tag.selfClosing) return null;
   return RAW_ELEMENTS.has(tag.name) ? 'raw' : BLOCK_ELEMENTS.has(tag.name) ? 'block' : null;
 }
 
-/** `text` with its markup taken out: each tag a space, each element skipped whole a line break. An element that never ends runs to the end. */
-export function withoutMarkup(text: string): string {
+/** The index just after the inline code span that opens at `text[i]` (a backtick) and closes on the same line; -1 when it does not. */
+export function codeSpanEnd(text: string, i: number): number {
+  const close = text.indexOf('`', i + 1);
+  if (close < 0) return -1;
+  const line = text.indexOf('\n', i);
+  return line < 0 || close < line ? close + 1 : -1;
+}
+
+/**
+ * `text` with its markup taken out: each tag a space, each element skipped whole a line break.
+ * An element that never ends runs to the end. `widgets: false` keeps what block elements hold
+ * (their tags still go): what a reply made of nothing but a widget has inside.
+ */
+export function withoutMarkup(text: string, widgets = true): string {
   let out = '';
   let i = 0;
+  let lineStart = true;
   while (i < text.length) {
-    const lt = text.indexOf('<', i);
-    if (lt < 0) break;
-    out += text.slice(i, lt);
-    const tag = tagAt(text, lt);
-    if (!tag || tag === 'partial') { out += '<'; i = lt + 1; continue; }
-    const kind = opens(tag);
-    if (!kind) { out += ' '; i = tag.end; continue; }
-    const scan = scanFrom(tag.name, tag.end);
-    const end = kind === 'raw' ? rawEnd(text, scan) : blockEnd(text, scan);
-    out += '\n';
-    i = end < 0 ? text.length : end;
+    const c = text[i]!;
+    if (c === '`') {
+      const close = codeSpanEnd(text, i);
+      if (close > 0) { out += text.slice(i, close); i = close; lineStart = false; continue; }
+    }
+    if (c === '<') {
+      const tag = tagAt(text, i);
+      if (tag && tag !== 'partial') {
+        const kind = opens(tag, lineStart);
+        if (!kind || (kind === 'block' && !widgets)) { out += ' '; i = tag.end; continue; }
+        const scan = scanFrom(tag.name, tag.end);
+        const end = kind === 'raw' ? rawEnd(text, scan) : blockEnd(text, scan);
+        out += '\n';
+        i = end < 0 ? text.length : end;
+        lineStart = true;
+        continue;
+      }
+    }
+    if (c === '\n') lineStart = true;
+    else if (c !== ' ' && c !== '\t') lineStart = false;
+    out += c;
+    i++;
   }
-  return out + text.slice(i);
+  return out;
 }

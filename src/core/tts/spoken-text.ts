@@ -52,7 +52,14 @@ const CHUNK_SECONDS = 8;
 export function prepareSpokenText(raw: string, budgetSeconds = SPOKEN_BUDGET_SECONDS, language?: string): SpokenText | null {
   const { head, cutAtRule } = spokenPart(raw);
   const plainText = plain(head);
-  if (!plainText) return null;
+  if (!plainText) {
+    // Nothing but a widget or a page: its words are on screen, and saying so beats silence.
+    const inside = plain(head, false);
+    if (!inside) return null;
+    language ??= languageOf(inside);
+    const rest = restOnScreen(language);
+    return { text: rest, language, truncated: true, chunks: [rest], rest };
+  }
   language ??= languageOf(plainText);
   const { text: capped, cut } = cap(plainText, budgetSeconds);
   // Any cut says the rest is on screen, here and not in the session's words: the phone
@@ -97,13 +104,13 @@ export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
  * Plain sentences, one per source line, each ending in punctuation so the voice
  * pauses between list items instead of running them together.
  */
-export function plain(text: string): string {
+export function plain(text: string, widgets = true): string {
   let s = text;
   // Blocks that have no spoken form at all.
   s = s.replace(/```[\s\S]*?(```|$)/g, '\n');
   s = s.replace(/~~~[\s\S]*?(~~~|$)/g, '\n');
   // Tags, drawings, styles and widgets: the one rule the web's stream reader uses too.
-  s = withoutMarkup(s);
+  s = withoutMarkup(s, widgets);
   s = s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   // Links keep their words; images and bare URLs go.
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, '');

@@ -103,6 +103,21 @@ describe('stream reader', () => {
       expect(r.cut).toBe(false)
     })
 
+    it('a turn that is nothing but a widget counts as cut, so the line that says the rest is on screen is said', () => {
+      const only = new StreamReader()
+      expect([...feedChars(only, 'm', '<div style="color:green">The build passed.</div>'), ...only.finish()]).toEqual([])
+      expect(only.cut).toBe(true)
+      // With words said, a skipped widget is no cut: nothing more is announced.
+      const withWords = new StreamReader()
+      expect([...feedChars(withWords, 'm', 'Done now.\n<div>\n<b>1</b>\n</div>'), ...withWords.finish()]).toEqual(['Done now.'])
+      expect(withWords.cut).toBe(false)
+      // A muted turn announces nothing.
+      const muted = new StreamReader()
+      muted.feed('m', '<div>\n<b>1</b>\n</div>')
+      muted.mute()
+      expect(muted.cut).toBe(false)
+    })
+
     it('a line that starts with a less-than sign and is no tag is read', () => {
       const r = new StreamReader()
       expect([...feedChars(r, 'm', '< 5 items are left. '), ...r.finish()]).toEqual(['< 5 items are left.'])
