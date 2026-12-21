@@ -3,7 +3,7 @@
  *
  * A person's Stop (the stop coordinator's confirm, the runner's own Stop, terminate) writes the row
  * stopped. The CLI or worker they stopped can still read lines it already had (a turn's end, a withheld
- * turn end, a team's timeout, a late mid-turn line, a new turn's init, an ACP turn end) before it ends,
+ * turn end, a late mid-turn line, a new turn's init, an ACP turn end) before it ends,
  * and each of those used to write 'idle' or 'running' over the stop: a row left live for a process
  * about to end (src/core/sessions/ended-since.ts endedByPerson). The session's status commit
  * (emitStatusChanged) judges every write by default; only new work opts out (a delivery the CLI took,
@@ -14,18 +14,28 @@
  *   (ClaudeCodeSession) and the runner writes a turn's end (SessionRunner):
  *   - emitStatusChanged writes its patch as it is only for a delivery, judges every other write
  *     through keepPersonEnd, and every conditional write in it is judged (keepPersonEnd, endedSince,
- *     or a predicate that reads endedByPerson);
+ *     or a predicate that reads endedByPerson); its three judgements (the default arrow, the decidedOn
+ *     condition, the merge path's person's-end line) read word for word as they do today;
  *   - keepPersonEnd keeps its one rule and its list of the fields a person's end keeps;
  *   - every emitStatusChanged call that opts out (decidedOn, a delivery) is on OPT_OUTS;
  * - that file, src/providers/acp-session.ts (an ACP session's own turn end) and
  *   src/providers/session-server-client.ts (an SDK worker's status): every object literal that names
  *   process_status, and every assignment to a process_status property, is on STATUS_WRITES, each judged
- *   by the row, an end (never a live status) or reviewed.
+ *   by the row, an end (never a live status) or reviewed; a judged function holds only its listed
+ *   number of plain updateSessionRecord calls (JUDGED_PLAIN).
  * A new status write, an opt-out, a new conditional write or a change of the rule fails it until it
  * is judged or listed with its reason.
- * Not seen: a patch built in another module and spread in, and status writes in other files (the
- * stop coordinator, the reconciler, the health monitor, the daemon connection's ACP recovery, the
- * tracker): those are no stream's report of a turn.
+ * Not seen:
+ * - a patch built in another module and spread in;
+ * - a tracker function called under another name (`const { updateSessionRecord: put } = ...`): calls
+ *   are matched by the callee's own name;
+ * - a quoted or computed key (`{ 'process_status': ... }`, `{ [STATUS]: ... }`);
+ * - an opt-out spread into emitStatusChanged's options (`{ ...decision }` carrying decidedOn);
+ * - a status a tracker function these files call writes itself: createSessionRecord through
+ *   persistSessionRecord (running when the pid changes) and acceptAcpPrompt (an ACP prompt's
+ *   acceptance writes running), both driven by stream lines;
+ * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
+ *   connection's ACP recovery).
  * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
  * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that can replace a
  * person's Stop with an error; it is outside this rule and is the next change's first step.
@@ -75,6 +85,14 @@ const STATUS_WRITES = new Map<string, { count: number; kind: Kind; reason: strin
     reason: 'an ACP session\'s own turn end: a person\'s end keeps its status, the read position still moves' }],
   ['src/providers/session-server-client.ts > SessionServerClient > commitStatusEvent', { count: 1, kind: 'reviewed',
     reason: 'the SDK worker\'s own status: running only when it takes a message (new work, as a delivery), otherwise stopped (an end)' }],
+])
+
+/** Plain updateSessionRecord calls each judged function may hold (the delivery path, in the commit). */
+const JUDGED_PLAIN = new Map<string, number>([
+  [`${MAIN} > ClaudeCodeSession > emitStatusChanged`, 1],
+  [`${MAIN} > ClaudeCodeSession > _onTurnStartEdge`, 0],
+  [`${MAIN} > SessionRunner > init > writeTurnEnd > write`, 0],
+  ['src/providers/acp-session.ts > AcpSession > commitTerminal', 0],
 ])
 
 const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, fs.readFileSync(path.join(repoRoot, file), 'utf8'), ts.ScriptTarget.Latest, true)
@@ -167,8 +185,27 @@ describe('a session\'s status writes judge a row a person ended', () => {
       // What decides: only a delivery opts out.
       expect(identifiersIn(rule.condition)).toEqual(['delivery', 'opts'])
       expect(calls(rule.whenTrue, 'keepPersonEnd').length, `line ${line(rule)}: the judged side calls keepPersonEnd`).toBe(1)
-      expect(calls(rule.whenTrue, 'updateSessionRecordConditionally').length).toBe(1)
+      const judged = calls(rule.whenTrue, 'updateSessionRecordConditionally')
+      expect(judged.length).toBe(1)
+      // The judged side's updates are keepPersonEnd itself, nothing around it.
+      expect(squash(judged[0].arguments[1])).toBe('(row)=>keepPersonEnd(row,patch,sessionId,phase)')
     }
+  })
+
+  it('the status commit\'s other two judgements read as they do today', () => {
+    const emit = method('ClaudeCodeSession', 'emitStatusChanged')
+    // The decidedOn side: a live status lands unless the row ended since the decision, or a person's
+    // end holds when asked.
+    const decided = calls(emit, 'endedSince').map((c) => {
+      let n: ts.Node = c
+      while (!ts.isIfStatement(n)) n = n.parent
+      return squash((n as ts.IfStatement).expression)
+    })
+    expect(decided).toEqual(['!endedSince(row,decidedOn)&&!(opts?.personEndHolds&&endedByPerson(row))'])
+    // The merge path after the runner's write: a person's end drops every field it keeps.
+    const merges: string[] = []
+    walk(emit, (n) => { if (ts.isIfStatement(n) && squash(n.expression) === 'endedByPerson(current)') merges.push(squash(n)) })
+    expect(merges).toEqual(['if(endedByPerson(current))for(constkeyofPERSON_END_KEEPS)deletepatch[key]'])
   })
 
   it('every conditional write in the status commit is judged by the row', () => {
@@ -273,6 +310,8 @@ describe('a session\'s status writes judge a row a person ended', () => {
           // Judged inside the write: the conditional write, and the person's end read on its row.
           expect(at.fn && calls(at.fn, 'updateSessionRecordConditionally').length > 0, `${site} line ${at.line}: a conditional write`).toBe(true)
           expect(at.fn && mentions(at.fn, ['endedByPerson', 'keepPersonEnd']), `${site} line ${at.line}: judges a person's end`).toBe(true)
+          // No plain write beside it but the listed ones (one reusing the judged patch would pass the above).
+          expect(at.fn ? calls(at.fn, 'updateSessionRecord').length : -1, `${site}: plain updateSessionRecord calls`).toBe(JUDGED_PLAIN.get(site))
         } else if (kind === 'end') {
           const status = ts.isObjectLiteralExpression(at.node) ? propNamed(at.node, 'process_status') : undefined
           const value = status && ts.isPropertyAssignment(status) && ts.isStringLiteral(status.initializer) ? status.initializer.text : null
