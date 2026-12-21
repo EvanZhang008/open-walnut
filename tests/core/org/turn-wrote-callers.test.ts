@@ -87,6 +87,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-parents.ts writeThreadsFor': [2, PLACE],
   'src/core/org/thread-tree-merge.ts mergeThread': [1, MERGE],
   'src/core/org/thread-tree-merge.ts markMergedThere': [1, MERGE],
+  'src/core/org/thread-readable-write.ts setRequestReadable': [3, BOOK],
   'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-answered-check.ts writeThreadsFor': [1, ANSWER],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [3, BOOK],

@@ -1,6 +1,6 @@
 /* The bar row of a Threads list (components/org/ThreadListBar.tsx), on both Threads screens: the first
    row of the list. At its left what the sweep says (experiment threads_sweep, thread-sweep.css), at
-   its right the list's keys ("Clear all (n)"). With neither, and no key
+   its right the list's keys ("Clear all (n)", experiment threads_ack_clear). With neither, and no key
    that may come, there is no row: every rule here hangs on the row. */
 
 /* Two columns: what is said takes the room, the keys keep theirs at the right and never move down. A

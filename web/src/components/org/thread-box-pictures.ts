@@ -1,5 +1,5 @@
 /**
- * A box he acknowledged stays greyed as he saw it (ack-stay.ts Stay
+ * A box he acknowledged stays greyed as he saw it (experiment threads_ack_stays, ack-stay.ts Stay
  * `seen`), also when its entry was filed anew since (the node rewrote its update, an answer came in
  * its place): its picture, drawn from the card as it stood at his press, keeps its place greyed, and
  * the new words are a live box of their own where the card draws them (2026-12-07: his press on an

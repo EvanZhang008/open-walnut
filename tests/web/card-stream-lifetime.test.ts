@@ -19,7 +19,7 @@ const stores: unknown[] = []
 vi.mock('../../web/src/api/ws', () => ({ wsClient: { onEvent: () => {}, offEvent: () => {} } }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, useThreadsOn: () => true, experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 vi.mock('../../web/src/components/org/card-stream-model', async (orig) => ({ ...(await orig<object>()), cardStreamIn: () => true }))
 vi.mock('../../web/src/hooks/useSessionSend', () => ({ useSessionSend: () => ({ send: () => {} }) }))
 vi.mock('../../web/src/utils/view-memory', () => ({ isBoolean: () => true, usePageView: (_p: string, _n: string, init: unknown) => useState(init), usePageViewOf: (_p: string, _n: string, _id: string, init: unknown) => [...useState(init), () => {}] }))

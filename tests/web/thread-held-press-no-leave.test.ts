@@ -1,6 +1,6 @@
 /**
  * A press the list holds greyed in place for the stay (web/src/components/org/useAckStay.tsx `hold`,
- * reached by the card's leave.words, with the store's leave or without it) takes the card nowhere, so it
+ * reached by the card's leave.words with threads_leave_at_once on or off) takes the card nowhere, so it
  * is no leave of his (leave-motion-parts.ts heldNoLeave). The old list, 2026-12-10: news moved a card he
  * had followed up to another group within the own-leave window; its leave was read as his, so no greyed
  * copy stayed in the old place (leave-motion-stay.ts staysForMove), only a one-line "Moved to" note, the
@@ -54,7 +54,7 @@ describe('a press the list holds for the stay is no leave of his', () => {
     root = createRoot(document.getElementById('root')!) as never
     const t = row('th-0000bean0001')
     const state = await draw(t, true)
-    noteOwnLeave(t.id)
+    noteOwnLeave(t.id, true)
     let undo: (() => void) | undefined
     await act(async () => { undo = state.hold!(t.id, 'follow-up', 'Tie them at the top?') })
     expect(undo, 'held').toBeTypeOf('function')
@@ -65,7 +65,7 @@ describe('a press the list holds for the stay is no leave of his', () => {
     root = createRoot(document.getElementById('root')!) as never
     const t = row('th-0000bean0002')
     const state = await draw(t, false)
-    noteOwnLeave(t.id)
+    noteOwnLeave(t.id, true)
     let undo: (() => void) | undefined
     await act(async () => { undo = state.hold!(t.id, 'follow-up', 'Tie them at the top?') })
     expect(undo, 'not held').toBeUndefined()

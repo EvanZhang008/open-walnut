@@ -113,7 +113,7 @@ const FEATURE: Record<string, string> = {
   'same-ask-meaning': 'Checks that a new ask is not a decision already asked in other words',
   'thread-answered-check': 'Checks of whether a reply answers his question',
   'thread-seen-check': 'Checks that his words react to an answer an agent marks seen',
-  'thread-readable': 'Readable titles and summaries of his long or other-language requests (retired)',
+  'thread-readable': 'Writes a readable title and summary of his long or other-language requests',
   'thread-audit': 'Small-model reads of thread cards',
   'thread-benchmark': 'Threads benchmark reads of a day\'s threads (retired)',
   'thread-done-check': 'Checks that a Done card holds something for him',

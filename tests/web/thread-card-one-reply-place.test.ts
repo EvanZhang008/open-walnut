@@ -11,8 +11,8 @@
  * every card shape (each box kind, each decision kind, each gate of the card, several boxes, Earlier
  * only, closed) drawn every way a surface draws it (in a Threads list, compact above a chat, greyed
  * whole, one box greyed, with a reply being written, with a stored compact, a decision press held with
- * new words above it, a thread of a task below), with threads_box_input, threads_card_boxes and
- * threads_reply_is_card each on and off. A card's places to reply:
+ * new words above it, a thread of a task below), with threads_box_input, threads_card_boxes,
+ * threads_ack_stays and threads_reply_is_card each on and off. A card's places to reply:
  *   - the card's own: its Follow up field, the decision's own field, a letter's or a Board choice's
  *     answer, a held ask's answer row, the field of a thread of a task below; on a closed card, Reopen;
  *   - with threads_box_input on a boxed card: the card's one field, and nothing else.
@@ -25,8 +25,9 @@
  * all counted, inert and hidden ones too): not inert or hidden, not taken out of the keyboard's way, and on
  * a greyed card marked live, by the class rules the stay's sheets use (stayHides, read from the sheets).
  * After his Acknowledge he can still reply (the task owner, 2026-12-18): a card greyed in its stay keeps
- * its place. A card of a task with no session says why and opens it (`bare`). A card waiting on his decision
- * held by his own answer to it keeps the card's one field too (review r1 A2).
+ * its place. A card of a task with no session says why and opens it (`bare`), with threads_ack_stays on; off, it
+ * is drawn as before, with no such line (review r2, finding 3). A card waiting on his decision held by his
+ * own answer to it keeps the card's one field too (review r1 A2).
  *
  * The shapes and the place reader are shared (helpers/reply-place-walk.ts) with the walk of the chat card
  * and of a task's own Threads pane (thread-card-one-reply-place-surfaces.test.ts).
@@ -129,8 +130,8 @@ const MANY = ['threads_modes', 'threads_pop_up', 'threads_kept_by_walnut', 'thre
   'threads_holding_ack', 'threads_ack_every_card', 'threads_requests', 'threads_reply_said', 'threads_below', 'threads_node_closes_finished', 'threads_complete_task_closes',
   'threads_request_readable', 'threads_one_matter_open', 'threads_search', 'threads_conversation_status', 'threads_chat_cards', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_sweep']
 const EXTRAS = { few: {}, many: Object.fromEntries(MANY.map((k) => [k, true])) } as const
-/** The three switches, every combination. */
-const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_reply_is_card'] as const
+/** The four switches, every combination. */
+const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card'] as const
 const COMBOS = Array.from({ length: 1 << SWITCHES.length }, (_, n) => Object.fromEntries(SWITCHES.map((k, i) => [k, !!(n & (1 << i))])) as Record<(typeof SWITCHES)[number], boolean>)
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
@@ -206,7 +207,7 @@ function placesOf() {
 }
 
 describe('every thread card has one place to reply', () => {
-  // Each shape under each combination of the three switches, drawn every way: one test each, so a failure names both.
+  // Each shape under each combination of the four switches, drawn every way: one test each, so a failure names both.
   const seen = { kinds: new Set<string>(), drew: new Set<string>() }
   const cases = Object.keys(SHAPES).flatMap((shape) => (Object.keys(EXTRAS) as Array<keyof typeof EXTRAS>).flatMap((extra) => COMBOS.map((c) => [shape, extra, Object.entries(c).map(([k, v]) => `${k.replace('threads_', '')} ${v ? 'on' : 'off'}`).join(', '), c] as const)))
   it.each(cases)('%s, %s other experiments, %s', async (shape, extra, _name, combo) => {
@@ -231,6 +232,13 @@ describe('every thread card has one place to reply', () => {
         if (!p) { wrong.push(`${shape} / ${way}: not one card drawn`); continue }
         for (const k of p.kinds) seen.kinds.add(k)
         for (const k of p.drew) seen.drew.add(k)
+        // With threads_ack_stays off a card of a task with no session is drawn as before: no line saying why
+        // (2026-12-18 review r2, finding 3: the old view unchanged); its reply place is that switch's.
+        if (BARE_WAYS.has(way) && !combo.threads_ack_stays) {
+          if (host.querySelector('[data-testid="org-thread-no-session"]')) wrong.push(`${shape} / ${way}: the no-session line drawn with threads_ack_stays off`)
+          await act(async () => { root!.render(null) })
+          continue
+        }
         // The card's one field at its end: a boxed card (threads_card_boxes on a reply card) that takes words (not closed), with a session to take them.
         // A task below's card answers a letter by the letter's own buttons, no field (PoppedThreadCard.tsx ThreadLetterAnswer).
         const below = way === 'below' || way === 'belowGreyed'
@@ -270,7 +278,7 @@ describe('every thread card has one place to reply', () => {
   // The chat card itself and a task's own Threads pane are rendered in thread-card-one-reply-place-surfaces.test.ts.
   it('the chat card of every shape finds the thread its Reply goes to', async () => {
     const { replyTargetOf } = await import('../../web/src/components/sessions/chat-card-reply-model')
-    Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true })
+    Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true })
     for (const shape of Object.keys(SHAPES)) {
       const t = threadOf(shape, 'list') as never
       expect(replyTargetOf(t, new Set(), NOW, null).threadId, shape).toBe(ID)

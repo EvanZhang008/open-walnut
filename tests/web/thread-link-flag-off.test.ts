@@ -1,5 +1,5 @@
 /**
- * With Threads off (thread id links are part of Threads, once experiment thread_id_links), nothing of the thread id link runs (web/src/utils/open-anywhere.ts):
+ * With the experiment thread_id_links off, nothing of the thread id link runs (web/src/utils/open-anywhere.ts):
  * a model can still write the anchor itself as raw HTML (`<a class="thread-link" data-thread-link="th-...">`,
  * which the sanitizer keeps), and a click on it must start no lookup. On, the same anchor opens its thread.
  */
@@ -30,8 +30,8 @@ function anchor(): HTMLAnchorElement {
   return holder.querySelector('a') as HTMLAnchorElement
 }
 
-describe('a thread link anchor with Threads off', () => {
-  it('starts no lookup; with Threads on, the same anchor opens its thread', () => {
+describe('a thread link anchor with thread_id_links off', () => {
+  it('starts no lookup; with the switch on, the same anchor opens its thread', () => {
     setThreadLinksOn(false)
     openAgentLink(anchor())
     expect(spy.open).not.toHaveBeenCalled()

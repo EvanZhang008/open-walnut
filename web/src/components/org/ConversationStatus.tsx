@@ -1,12 +1,13 @@
 /**
- * A conversation's status word on a thread card (part of Threads; once experiment
- * threads_conversation_status; conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus,
+ * A conversation's status word on a thread card (experiment threads_conversation_status;
+ * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus,
  * a dot and a word), never a style of its own.
  */
 import { useMemo, useState } from 'react';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
+import { useExperimental } from '@/hooks/useExperimental';
 import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
@@ -15,7 +16,8 @@ import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 
 /**
- * What a card draws of its conversations' status words and its Description row, `value` as the card drew it just before his press while his stay on thread `id` holds (its
+ * What a card draws of the parts this switch adds (its conversations' status words, its Description
+ * row), `value` as the card drew it just before his press while his stay on thread `id` holds (its
  * list's store: none outside a list), `value` itself otherwise. His press is itself a write: it can
  * file the thread's first numbered requests (a thread that drew no status words), mark replies read
  * (a word changes, a summary read moves into a Description row), so what is drawn from the row now
@@ -36,23 +38,24 @@ export function useStayHeld<T>(id: string, value: T): T {
  * or choice on the decision of thread `id` holds the card as at his press (ack-stay-draw.ts drawStays;
  * a stay with `said`). The turn his reply starts writes words at once, and the head read them as
  * Working under his hand (2026-12-18: "Needs you" turned "Working" while another box still waited;
- * the stored conversations went too). Its own word comes when the stay ends.
+ * with the switch on the stored conversations went too). Its own word comes when the stay ends.
  */
 export function useStayLive<L>(id: string, live: L | null): L | null {
   const said = useAckStaysOf((m) => !!id && !!m.stays.get(id)?.said);
   return said ? null : live;
 }
 
-/** The thread's conversations with request data stored; else null (the card as before). Held for his stay (useStayHeld). */
+/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held for his stay (useStayHeld). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
-  const now = useMemo(() => (t ? conversationsOf(t) : null), [t]);
+  const on = useExperimental('threads_conversation_status');
+  const now = useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
   return useStayHeld(t?.id ?? '', now);
 }
 
 /**
  * The card head's badge (headBadgeOf), the same object while its inputs hold (a card's badge is made anew
- * on every render: the memo reads its fields). With no conversations (no request data, or `null` handed
- * in while a reply is written: the live word wins), the badge as it came.
+ * on every render: the memo reads its fields). With no conversations (the switch off, no request data,
+ * or `null` handed in while a reply is written: the live word wins), the badge as it came.
  */
 export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: ThreadConversations | null): B {
   const status = badge && c ? c.status : null;
@@ -71,17 +74,21 @@ export function ConversationWord({ status }: { status: RequestStatus }) {
   );
 }
 
+/** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */
+export const useCardNames = (): boolean => useExperimental('threads_conversation_status');
+
 /** What a card head reads its line from (CardHeadName's props, useHeadLine). */
 export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean }
 
 /**
- * The line a card head draws (headTldrOf, held as it was while `hold`: heldTldrOf). A card calls it once and hands the line both to its CardHeadName (`line`) and to the
+ * The line a card head draws (headTldrOf, held as it was while `hold`: heldTldrOf), with the switch
+ * on; else null. A card calls it once and hands the line both to its CardHeadName (`line`) and to the
  * replies drawn under it (thread-card-text.tsx CardHeadLine), so a box drops its opening only while
  * the head draws that very sentence (review r1 of 2026-12-19: a held head drew nothing while the box
  * dropped the new latest, read nowhere). `off`: not read (a head handed its line).
  */
 export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
-  const on = !!t && !off;
+  const on = useCardNames() && !!t && !off;
   // The card makes its list anew on every render: the memo reads its words.
   const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, drawn.questionWords, ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');
   // Only the description's time is read (freshLatest): the memo keys on it.
@@ -96,8 +103,7 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
 }
 
 /**
- * A card head's name of its thread (amendment 1; thread-tldr.ts): every card's head names its thread
- * with its title and TLDR, request data or not: `title` on a card
+ * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
  * whose head draws none of its own (a thread of a task below), then its line (headTldrOf: its stored
  * `latest`, else the fallback; never empty while the thread has words besides its title), in body
  * text, whole (org-threads.css .org-thread-tldr; the one line: no grey latest line beside it). `drawn`:
@@ -109,11 +115,13 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
  * these same props, the one its replies read too (drawn as given). A head with no line keeps the line's
  * room, empty (`org-thread-tldr-slot`), so the line that comes later (the ask of a decision the node opens
  * on a thread with no `latest`: a reply written without one clears it, threads-model.ts setReply) moves no
- * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down).
+ * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). Off: nothing.
  */
 export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: boolean; line?: string | null; className?: string }) {
+  const on = useCardNames();
   const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
   const tldr = line !== undefined ? line : own;
+  if (!on) return null;
   return (
     <>
       {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{t.title}</span>}

@@ -66,8 +66,8 @@ const face = (t: OrgThread) => { const { ackUndo: _r, ...rest } = t; return rest
  */
 const filed = (before: OrgThread, pressed: OrgThread, named: string[] = []) => recordPress(before, face(pressed) as OrgThread, pressAt(pressed), named)
 
-/** The switches in force, beside Threads (on for the run: greyed cards stay with them, the only time a press is recorded). */
-const switches = (more: Record<string, boolean> = {}) => updateConfig({ experimental: { ...more } })
+/** The switches in force: greyed cards stay (the only time a press is recorded), and the others named. */
+const switches = (more: Record<string, boolean> = {}) => updateConfig({ experimental: { threads_ack_stays: true, ...more } })
 const NODE_BY = `task:${NODE}` as const
 /** Refused as gone: no record left in reach, or nothing left to take back. */
 const GONE = /Too late to undo/
@@ -381,11 +381,11 @@ describe('the record is taken after every wrapper of the write', () => {
 })
 
 describe('the records', () => {
-  it('a press is recorded only while Threads are on (greyed cards stay), and only for an Acknowledge alone', async () => {
+  it('a press is recorded only while greyed cards stay, and only for an Acknowledge alone', async () => {
     await seed([card(3)])
     const mixed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], title: 'Vents and heater' }, 'human')
     expect(mixed.ackUndo).toBeUndefined()
-    await updateConfig({ experimental: { threads: false } })
+    await updateConfig({ experimental: { threads_ack_stays: false } })
     const off = await store.patchThread(NODE, ID, { ack_answers: [{ id: M2, at: at(12) }], ack_skip_stale: true }, 'human')
     expect(off.ackUndo).toBeUndefined()
   })

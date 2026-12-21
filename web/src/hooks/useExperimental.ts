@@ -155,10 +155,9 @@ function bindConfigChanges() {
  * by the server only: core/org/holding-ack-switch.ts), from the page's last read, else as the page kept
  * it at its last visit; undefined when none is recorded or known. Read with the flags, so a view that
  * redraws on them sees it. `threads_held_read_by_him`: no experiment, the moment recorded beside one
- * (core/org/thread-answer-facts.ts HELD_READ_BY_HIM_KEY). `threads_sweep`: the moment the sweep came on,
- * kept since it became part of Threads (core/org/thread-sweep-moment.ts).
+ * (core/org/thread-answer-facts.ts HELD_READ_BY_HIM_KEY).
  */
-export function experimentOnAt(id: ExperimentalFeatureId | 'threads_held_read_by_him' | 'threads_sweep'): string | undefined {
+export function experimentOnAt(id: ExperimentalFeatureId | 'threads_held_read_by_him'): string | undefined {
   const v = moments()[id];
   return typeof v === 'string' ? v : undefined;
 }

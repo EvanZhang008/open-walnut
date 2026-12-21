@@ -1,4 +1,4 @@
-/* A card his Acknowledge greyed in place (components/org/ack-stay.ts):
+/* A card his Acknowledge greyed in place (experiment threads_ack_stays, components/org/ack-stay.ts):
    it keeps its size and place, and its words stay readable on a grey ground. Ground and words are set
    each on their own, never one see-through layer over the card, so the words keep 4.5:1 or more on
    the ground in both themes (tests/e2e/browser/thread-ack-stays.spec.ts reads it) and still read as
@@ -192,6 +192,15 @@
 /* The key is the family's own small key (buttons.css .btn .btn-sm), untouched: the stay's grey rules
    above leave it out by name, and here it only takes the pointer back from the label that holds it. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-key { pointer-events: auto; }
+/* Drawn at his press (stay-label.tsx StayLabel): absolutely in the card
+   or box it greys, which holds it in its own box (each such root is positioned already; this is its floor). */
+:where(:has(> .thread-ack-stay-label[data-at-press])) { position: relative; }
+/* Where the Undo would be, on a press no Undo takes back (stay-label.tsx StayLabel `final`): plain words in the card's grey, no key and no pill, so nothing reads as pressable. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-final {
+  color: var(--ack-stay-words) !important;
+  font-weight: 400;
+  white-space: nowrap;
+}
 /* A card its node closed (node-close-stay.ts): who closed it, why and where it went, over the hidden
    row of its controls, up to three lines (that row's room), so the card keeps its height; Reopen beside it. */
 .org-thread[data-ack-stay] .thread-ack-stay-label.is-went { min-width: 0; max-width: 100%; white-space: normal; border-radius: var(--radius-md); padding-block: 4px; }
@@ -257,3 +266,8 @@
    .ask-card-tools .btn), one look with Snooze beside them. */
 .ask-card-tools:has(> .thread-ack-stay-label.is-tools) { flex: 1 1 auto; min-width: 0; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools > .thread-ack-stay-label.is-tools { position: static; transform: none; order: -1; margin-right: auto; }
+/* Greyed by his x (stay-label.tsx FoldStayHead): "Folded" and its Undo stand where the x was, at the card's
+   top right over the head's end, the Undo at the x's corner. Never in the head's flow, so the card keeps
+   its height; drawn after the x, so it stacks over it. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot.is-head { top: 2px; right: 4px; transform: none; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card.has-close > .thread-ack-stay-label.is-slot.is-head { top: -6px; right: -6px; }

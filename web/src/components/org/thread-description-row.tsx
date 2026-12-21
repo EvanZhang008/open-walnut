@@ -12,6 +12,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { DisclosureButton } from '@/components/controls';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
+import { useCardNames } from './ConversationStatus';
 import { chatDescriptionOf, type ThreadDescription } from './thread-description';
 import { threadSummarySource } from './thread-text-source';
 import '@/styles/thread-card-boxes.css';
@@ -34,10 +35,11 @@ export function ThreadDescriptionRow({ threadId, row, description, source }: { t
 /**
  * The chat card's Description (sessions/chat-thread-card.tsx), decided once for its head and its row
  * (review r1 of 2026-12-18, P3): the thread's own description (never its summary), unless the card's own
- * words are those words already (chatDescriptionOf). None without a thread.
+ * words are those words already (chatDescriptionOf). None without a thread, or off (threads_conversation_status).
  */
 export function useChatCardDescription(t: OrgThread | undefined, words: string | null | undefined): ThreadDescription | null {
-  return useMemo(() => (t ? chatDescriptionOf(t, words) : null), [t, words]);
+  const on = useCardNames();
+  return useMemo(() => (on && t ? chatDescriptionOf(t, words) : null), [on, t, words]);
 }
 
 /** The chat card's Description row under its head's TLDR: the one useChatCardDescription decided. */

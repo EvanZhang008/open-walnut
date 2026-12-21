@@ -11,8 +11,8 @@
  * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
  * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also"),
  * the group standing after the cards for him and before In progress (2026-12-03: "should be after the
- * need before inprogress"), the card brought into view. Every group folds (once experiment
- * threads_fold_by_state): Pending triage is the last group, folded, and a message he sends opens it for
+ * need before inprogress"), the card brought into view. With every group folding (experiment
+ * threads_fold_by_state) Pending triage is the last group, folded, and a message he sends opens it for
  * this visit so the card is in view all the same (useThreadListFolds.ts).
  * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
  * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
@@ -228,7 +228,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     <ThreadsSearchHost search={search}>
       <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
         {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} now={now} pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
+        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </div>
     </ThreadsSearchHost>
   </>);

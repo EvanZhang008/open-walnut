@@ -147,7 +147,7 @@ const cut = (a: Box, b: Box): Box => ({ left: Math.max(a.left, b.left), top: Mat
  * it, innermost first: each box is cut by every one outside it and by `outer` (none given: no bound), on
  * the axes it clips. A box with no size (display: contents) clips nothing. The one "visible box of this
  * element" measure: the toolbar over a selection (toolbar-bounds.ts), the live lines of a thread
- * (thread-live-lines.ts), the stay's focus (ack-stay-focus.ts).
+ * (thread-live-lines.ts), the old cards' stay label and focus (stay-press-place.ts, ack-stay-focus.ts).
  */
 export function visibleBoxes(node: Node | null, opts: ClipAncestorsOptions & { outer?: Box } = {}): Box[] {
   const clips = clippingAncestors(node, opts);

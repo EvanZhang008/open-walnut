@@ -1,7 +1,7 @@
 /**
  * Guard: every control on a thread card that takes the card out of his sight goes through the one
- * shared path, useLeaveCard (web/src/components/org/useLeaveCard.ts), so it leaves in the frame of his
- * action and comes back when the write fails (once experiment threads_leave_at_once, part of Threads now)
+ * shared path, useLeaveCard (web/src/components/org/useLeaveCard.ts), so with
+ * threads_leave_at_once on it leaves in the frame of his action and comes back when the write fails
  * (2026-12-01: a Follow up waited for the server, the event and a read before its card went).
  *
  * The class, read from the source of the web (comments left out):
@@ -152,11 +152,9 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
     for (const { why } of Object.values(LEAVE_SITES)) expect(why.length).toBeGreaterThan(10)
   })
 
-  it('the path is part of Threads: no switch of its own, reported on with Threads', () => {
+  it('the path reads the experiment as the neighbouring thread experiments do', () => {
     const hook = fs.readFileSync('web/src/components/org/useLeaveCard.ts', 'utf8')
-    expect(hook).not.toMatch(/threads_leave_at_once/)
-    const registry = fs.readFileSync('src/core/experimental.ts', 'utf8')
-    expect(registry).not.toMatch(/id: 'threads_leave_at_once'/)
-    expect(registry).toMatch(/export const GRADUATED_THREADS_EXPERIMENTS: readonly string\[\] = \[[^\]]*'threads_leave_at_once'/)
+    expect(hook).toMatch(/useExperimental\('threads_leave_at_once'\)/)
+    expect(fs.readFileSync('src/core/experimental.ts', 'utf8')).toMatch(/id: 'threads_leave_at_once'/)
   })
 })

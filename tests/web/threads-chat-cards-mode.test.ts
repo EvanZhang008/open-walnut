@@ -1,5 +1,5 @@
 /**
- * "On, as cards" is a Threads mode of the + menu's Threads row (once experiment threads_chat_cards, part of Threads since 2026-12-20;
+ * "On, as cards" is a Threads mode of the + menu's Threads row (experiment threads_chat_cards;
  * web/src/components/sessions/session-threads-model.ts threadsModeChoice, chat-cards-mode.ts).
  * 2026-12-11, the user: with Threads On the chat is as it was before; only a separate choice draws
  * the parts of a reply that answer threads as cards. The task's stored Threads stay On; the cards
@@ -18,7 +18,7 @@ const ids = (mode: ThreadsMode, cards: ChatCardsView | null) => threadsModeChoic
 const picked = (mode: ThreadsMode, cards: ChatCardsView | null) => threadsModeChoice(mode, () => {}, cards).options.filter((o) => o.picked).map((o) => o.id)
 
 describe('the + menu\'s Threads row', () => {
-  it('offers four while Threads are on ("On, as cards" between On and Threads only), three with none offered', () => {
+  it('offers four with the experiment on ("On, as cards" between On and Threads only), three with it off', () => {
     for (const mode of MODES) {
       expect(ids(mode, null), mode).toEqual(['off', 'on', 'only'])
       expect(ids(mode, 'plain'), mode).toEqual(['off', 'on', 'cards', 'only'])
@@ -91,15 +91,16 @@ describe('whether a chat draws cards', () => {
   const viewOf = (task: string): ChatCardsView => storedView(store.get(key) ?? null, task, isView) ?? 'plain'
 
   it('is plain by default, and cards only for the task whose choice is cards', () => {
-    expect(chatCardsOn('task-roses', viewOf('task-roses'))).toBe(false)
+    expect(chatCardsOn(true, 'task-roses', viewOf('task-roses'))).toBe(false)
     writeView(key, 'task-roses', 'cards')
-    expect(chatCardsOn('task-roses', viewOf('task-roses'))).toBe(true)
-    expect(chatCardsOn('task-tulips', viewOf('task-tulips'))).toBe(false)
-    // No thread host (the task keeps no Threads): never.
-    expect(chatCardsOn(null, viewOf('task-roses'))).toBe(false)
+    expect(chatCardsOn(true, 'task-roses', viewOf('task-roses'))).toBe(true)
+    expect(chatCardsOn(true, 'task-tulips', viewOf('task-tulips'))).toBe(false)
+    // No thread host (the task keeps no Threads), or the experiment off: never.
+    expect(chatCardsOn(true, null, viewOf('task-roses'))).toBe(false)
+    expect(chatCardsOn(false, 'task-roses', viewOf('task-roses'))).toBe(false)
     // On again: the task's entry is taken out, which reads plain.
     writeView(key, 'task-roses', chatCardsKept(false))
-    expect(chatCardsOn('task-roses', viewOf('task-roses'))).toBe(false)
+    expect(chatCardsOn(true, 'task-roses', viewOf('task-roses'))).toBe(false)
   })
 
   it('keeps nothing for plain: On takes the task\'s entry out, so defaults never push real choices out of the list', () => {
@@ -118,6 +119,6 @@ describe('whether a chat draws cards', () => {
   it('ignores the old choice kept for every chat (Cards by default then)', () => {
     store.set(viewKey('session', 'chat.threadCards'), '"cards"')
     expect(key).not.toBe(viewKey('session', 'chat.threadCards'))
-    expect(chatCardsOn('task-roses', viewOf('task-roses'))).toBe(false)
+    expect(chatCardsOn(true, 'task-roses', viewOf('task-roses'))).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 /**
  * The bar row of a Threads list (web/src/components/org/ThreadListBar.tsx, thread-list-bar-model.ts):
  * the sweep's count at its left (experiment threads_sweep), the list's keys at its right, "Clear all
- * (n)" first of them, rendered with real React on a DOM:
+ * (n)" first of them (experiment threads_ack_clear), rendered with real React on a DOM:
  *  - nothing in it and no key that may come draws no row at all; a key alone draws the row with only
  *    the key; the sweep and the key share one row;
  *  - where a key may come the row keeps its room while nothing is in it: the same element, empty and
@@ -21,7 +21,8 @@ import { createElement, act, useState, type ReactNode } from '../../web/node_mod
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => true, experimentOnAt: () => undefined }))
+const flags = { clear: true }
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => (id === 'threads_ack_clear' ? flags.clear : true), experimentalOn: () => true, experimentOnAt: () => undefined }))
 vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: async () => null, fetchSweepOlder: async () => ({ since: null, node: 0, all: 0 }), ackSweepOlder: async () => ({ batch: 'sb-1', cards: 0, answers: 0 }), undoSweepOlder: async () => ({ cards: 0, answers: 0 }) }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () => null, menuPlacementStyle: () => ({}) }))
@@ -32,7 +33,6 @@ vi.mock('../../web/src/utils/clip-ancestors', async (orig) => ({ ...(await orig<
 const { ThreadListBar, StayListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-model')
 const { AckClearContext, AckStayDrawnContext } = await import('../../web/src/components/org/useAckStay')
-const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { CLEAR_ALL_WORD, clearAllName } = await import('../../web/src/components/org/stay-words')
 
@@ -50,6 +50,7 @@ beforeEach(() => {
   const g = globalThis as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.HTMLElement = dom.HTMLElement; g.Element = dom.Element; g.Node = dom.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  flags.clear = true
   host = dom.document.getElementById('host') as unknown as HTMLElement
   root = createRoot(host)
 })
@@ -295,14 +296,11 @@ describe('more keys of the list', () => {
 })
 
 describe('in a list that greys', () => {
-  /** A list under its keeper: `holds`, it holds his presses (useAckStay provides AckStayDrawnContext). */
+  /** A list under its keeper: `holds`, it holds his presses (threads_ack_stays on: useAckStay provides AckStayDrawnContext). */
   const inList = async (clear: Clear | null, o: { sweep?: unknown; cards?: boolean; holds?: boolean } = {}): Promise<HTMLElement> => {
     const bar = createElement('div', { 'data-testid': 'list' }, createElement(StayListBar, { cards: o.cards ?? false, ...(o.sweep ? { sweep: o.sweep } : {}) } as never))
     const held = o.holds === false ? bar : createElement(AckStayDrawnContext.Provider, { value: () => {} }, bar)
-    // The list's run in its context, its count read from its store: `n` cards greyed whole.
-    const m = { stays: new Map(Array.from({ length: clear?.n ?? 0 }, (_, i) => [`th-grey${i}`, { whole: true, boxes: new Map() }])), deadline: null, presses: new Map() }
-    const store = { get: () => m, subscribe: () => () => {} }
-    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear?.run ?? null }, createElement(AckStaysStoreContext.Provider, { value: store as never }, held))) })
+    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear }, held)) })
     return host.querySelector('[data-testid="list"]') as HTMLElement
   }
 
@@ -328,7 +326,10 @@ describe('in a list that greys', () => {
     expect(row.hasAttribute(LIST_BAR)).toBe(false)
   })
 
-  it('no room is kept where no Clear all can come: a list that does not hold his presses', async () => {
+  it('no room is kept where no Clear all can come: threads_ack_clear off, or a list that does not hold his presses', async () => {
+    flags.clear = false
+    expect((await inList(null, { cards: true })).innerHTML).toBe('')
+    flags.clear = true
     expect((await inList(null, { cards: true, holds: false })).innerHTML).toBe('')
   })
 })

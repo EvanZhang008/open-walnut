@@ -82,7 +82,7 @@ describe('every place that draws the stay label offers Clear all', () => {
           if (given && !/\b(?:null|undefined)\b/.test(given)) continue
           const key = `${f} ${name} clear={${given}}`
           if (given && EXEMPT[key]) { used.add(key); continue }
-          missing.push(`${f}: <${name} ...> draws the stay label with no Clear all: pass clear={useStayClear(threadId)} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
+          missing.push(`${f}: <${name} ...> draws the stay label with no Clear all: pass clear={useStayClear()} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
         }
       }
     }
@@ -93,7 +93,7 @@ describe('every place that draws the stay label offers Clear all', () => {
 
   it('every list that greys provides it, through the one provider', () => {
     const hook = codeOf('web/src/components/org/useAckStay.tsx')
-    expect(hook).toMatch(/<AckClearContext\.Provider value=\{clearNow\}>/)
+    expect(hook).toMatch(/<AckClearContext\.Provider value=\{clear\}>/)
     const lists = FILES.filter((f) => /(?<!function )\buseAckStay\(/.test(codeOf(f)))
     // The Threads list (OrgThreads.tsx) and the session's action strip.
     expect(lists.length).toBeGreaterThanOrEqual(2)
@@ -152,7 +152,7 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
     function Box() { return useBoxStay(ID, BOX).label as never }
     const host = document.createElement('div')
     const root = createRoot(host)
-    const tree = createElement(AckClearContext.Provider, { value: () => {} },
+    const tree = createElement(AckClearContext.Provider, { value: { n: 1, run: () => {} } },
       createElement(AckStaysStoreContext.Provider, { value: { get: () => m, subscribe: () => () => {} } },
         createElement(AckUndoContext.Provider, { value: () => {} },
           createElement('div', null, createElement(AckStayLabel, { m, threadId: ID }), createElement(Box), createElement(CardStayTools, { threadId: ID })))))

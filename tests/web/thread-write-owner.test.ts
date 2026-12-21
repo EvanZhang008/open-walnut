@@ -27,8 +27,8 @@ function listOfBoth(): { state: OrgThreadsState; sent: WriteOpts[] } {
 describe('a card names the task whose record it drew', () => {
   it('the task\'s card sends its owner, the node\'s own card of the same id sends none', async () => {
     const { state, sent } = listOfBoth()
-    await patchCard(state, 'th-aa0001', { snooze: '2026-01-02T00:00:00.000Z' }, undefined, undefined, undefined, 'task-trays')
-    await patchCard(state, 'th-aa0001', { snooze: '2026-01-02T00:00:00.000Z' })
+    await patchCard(state, 'th-aa0001', { snooze: '2026-01-02T00:00:00.000Z' }, false, undefined, undefined, undefined, 'task-trays')
+    await patchCard(state, 'th-aa0001', { snooze: '2026-01-02T00:00:00.000Z' }, false)
     expect(sent.map((o) => o.owner)).toEqual(['task-trays', undefined])
   })
 

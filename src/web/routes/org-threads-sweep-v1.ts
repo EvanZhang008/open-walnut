@@ -1,6 +1,6 @@
 /**
- * The sweep of a Threads view (core/org/thread-sweep.ts; part of Threads since experiment threads_sweep
- * graduated on 2026-12-20): the moment the switch came on, and the one act that reads the cards left unread from before it.
+ * The sweep of a Threads view (experiment threads_sweep, core/org/thread-sweep.ts): the moment the
+ * switch came on, and the one act that reads the cards left unread from before it.
  *
  *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
  *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }

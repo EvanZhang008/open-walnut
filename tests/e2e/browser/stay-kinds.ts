@@ -21,10 +21,11 @@ export const STAY_KINDS: Record<string, StayKind> = {
   snooze: { press: ['staySnoozed'], words: ['SNOOZED_WORD'], left: 'not walked yet (2026-12-11 time box): his Snooze greys the card whole as at his press, thread-list-every-press-stays.spec.ts', clear: true },
   approval: { press: ['stayApproved'], words: ['APPROVED_WORD', 'DENIED_WORD'], left: 'not walked yet (2026-12-11 time box): an approval on a card needs an approval fixture, thread-approval.spec.ts', clear: true },
   nodeClose: { press: [], words: ['MOVED_WORD', 'MERGED_WORD', 'CLOSED_WORD'], left: 'no press of his: the node closed or moved the card (node-close-stay.ts, leave-motion-stay.ts)' },
+  fold: { press: ['stayFolded'], words: ['FOLDED_WORD'], left: 'his \u00d7 greys a card "Folded" only in a list that holds folds (useAckStay `folds`), which no list draws now' },
 }
 
 /**
- * Words of stay-words.ts that name no stay: the keys beside the word, the hidden status his Undo leaves,
- * and the ring's hover text.
+ * Words of stay-words.ts that name no stay: the keys beside the word, the words where an Undo would be on
+ * a press none takes back, the hidden status his Undo leaves, and the ring's hover text.
  */
-export const NOT_A_STAY = ['UNDO_WORD', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'REOPEN_WORD', 'RING_AFTER_ACK', 'RING_AFTER_PRESS', 'RING_AFTER_CLOSE', 'CHOSE_LABEL_MAX']
+export const NOT_A_STAY = ['UNDO_WORD', 'NO_UNDO_WORDS', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'REOPEN_WORD', 'RING_AFTER_ACK', 'RING_AFTER_PRESS', 'RING_AFTER_CLOSE', 'CHOSE_LABEL_MAX']

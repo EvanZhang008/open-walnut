@@ -2,7 +2,8 @@
  * A greyed card's stay label never stands over the reply field the card keeps usable in its stay
  * (2026-12-18 review r2, finding 1). After his Acknowledge or Follow up the card's one reply place stays
  * usable (FollowUp stayLive, utils/stay-live.ts), drawn where it was; the label is drawn by its row's rules
- * (thread-ack-stay.css: at the row's start, centred on it), which could put it over that field: at 390 px a boxed card's field shares its line with the hidden Acknowledge
+ * (thread-ack-stay.css: at the row's start, centred on it) or at his press (stay-press-place.ts), and both
+ * could put it over that field: at 390 px a boxed card's field shares its line with the hidden Acknowledge
  * and Snooze, 63 px wide with its mic and Send stacked, and "Followed up" with Clear all lay on them; the
  * composer's box, positioned and later in the row, then took the clicks meant for the label's Undo and
  * Clear all (thread-ack-stays.spec.ts, three reds). So once the label is placed, a label that crosses a

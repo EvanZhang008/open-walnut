@@ -1,6 +1,6 @@
 /**
- * A card the NODE takes from where he reads it stays in its place for the stay he knows (the stay with
- * the close motion; 2026-12-07, the user: a card went to Needs you under
+ * A card the NODE takes from where he reads it stays in its place for the stay he knows (experiment
+ * threads_ack_stays with threads_close_motion; 2026-12-07, the user: a card went to Needs you under
  * his eyes as a striped grey box, looking acknowledged though nothing of his was): greyed the way his
  * own Acknowledge greys a card (thread-ack-stay.css), saying where it went, then the plain fade and
  * glide (close-motion.ts). Nothing he looks at moves at the change; its live copy enters its new group

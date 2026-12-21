@@ -172,7 +172,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
     return () => setTopThreads(task.id, null);
   }, [task.id, hidden, list]);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Its card that leaves fades over the next one (the close motion): one root for
+  // Its card that leaves fades over the next one (threads_close_motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.
   useLeaveMotion(rootRef, task.id, 'early');
   // In the row an ask only names the thread: Show all's own ask (it opens the Threads view) is taken here too.

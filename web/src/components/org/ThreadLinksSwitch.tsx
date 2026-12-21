@@ -1,7 +1,6 @@
 /**
- * The switch of thread id links, handed to the renderer: Threads as a whole (thread_id_links was its
- * own experiment, part of Threads since 2026-12-20; utils/thread-link-facts.ts: off, no thread id links
- * and the text is drawn as before), with the
+ * The switch of thread id links (experiment thread_id_links), handed to the renderer
+ * (utils/thread-link-facts.ts: off, no thread id links and the text is drawn as before), with the
  * memory of what earlier clicks learned (utils/thread-link-memory.ts), taken in before the links are
  * first drawn so a reload draws a deleted task's thread as it was left. Mounted in every window: the
  * app's (inside ThreadLinkOpener.tsx) and a pop-out's (popout/PopoutShell.tsx), whose clicks are sent
@@ -9,12 +8,12 @@
  * opener's code (tests/web/popout-light-entry-guard.test.ts).
  */
 import { useEffect } from 'react';
-import { useThreadsOn } from '@/hooks/useExperimental';
+import { useExperimental } from '@/hooks/useExperimental';
 import { keepThreadLinkFacts, setThreadLinksOn } from '@/utils/thread-link-facts';
 import { threadLinkMemory } from '@/utils/thread-link-memory';
 
 export function ThreadLinksSwitch() {
-  const on = useThreadsOn();
+  const on = useExperimental('thread_id_links');
   useEffect(() => {
     if (on) keepThreadLinkFacts(threadLinkMemory);
     setThreadLinksOn(on);

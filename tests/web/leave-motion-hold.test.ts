@@ -157,7 +157,7 @@ describe('one leave', () => {
   it('a refusal while it fades brings the card back at once, with no copy left', async () => {
     const ul = list(4, 'refused-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('refused-1')
+    parts.noteOwnLeave('refused-1', true)
     const card = ul.children[1]!
     const next = ul.children[2]!
     const back = card.cloneNode(true) as HTMLElement
@@ -244,7 +244,7 @@ describe('a card held for his pointer', () => {
     page.pointAt = ul.children[3]!
     page.hoverOn = page.pointAt
     document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200, pointerType: 'mouse' }))
-    parts.noteOwnLeave('own-1')
+    parts.noteOwnLeave('own-1', true)
     ul.children[1]!.remove()
     await flush()
     expect(copies(ul)).toHaveLength(1)
@@ -304,7 +304,7 @@ describe('one answer he acknowledged alone', () => {
   it('fades in its card, then the rest of the card closes up; the row says it was an answer', async () => {
     const { ul, card, ol } = cardWithEntries('entry-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('entry-0', ['m1'])
+    parts.noteOwnEntryAcks('entry-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     const copy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
@@ -339,7 +339,7 @@ describe('one answer he acknowledged alone', () => {
   it('a refusal brings the answer back at once', async () => {
     const { ul, ol } = cardWithEntries('noack-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('noack-0', ['m1'])
+    parts.noteOwnEntryAcks('noack-0', ['m1'], true)
     const entry = ol.children[1]!
     const back = entry.cloneNode(true) as HTMLElement
     entry.remove()
@@ -355,11 +355,11 @@ describe('one answer he acknowledged alone', () => {
   it('when its card leaves while it fades, only the card\'s close plays, the answer going with it', async () => {
     const { ul, card, ol } = cardWithEntries('both-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('both-0', ['m1'])
+    parts.noteOwnEntryAcks('both-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     // His Acknowledge of the card (its last answer, or the card's own) takes the card.
-    parts.noteOwnLeave('both-0')
+    parts.noteOwnLeave('both-0', true)
     card.remove()
     await flush()
     expect(copies(ul), 'one copy: the card\'s').toHaveLength(1)
@@ -386,7 +386,7 @@ describe('one answer he acknowledged alone', () => {
   it('its card taken a moment later by the server\'s answer (no click on the card): one close, timed from his click, one row', async () => {
     const { ul, card, ol } = cardWithEntries('late-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('late-0', ['m1'])
+    parts.noteOwnEntryAcks('late-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
@@ -414,7 +414,7 @@ describe('one answer he acknowledged alone', () => {
   it('his own Acknowledge of the card inside the answer\'s fade: the card\'s close runs from that newer click', async () => {
     const { ul, card, ol } = cardWithEntries('again-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('again-0', ['m1'])
+    parts.noteOwnEntryAcks('again-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
@@ -422,7 +422,7 @@ describe('one answer he acknowledged alone', () => {
     const real = performance.now.bind(performance)
     vi.spyOn(performance, 'now').mockImplementation(() => real() + 500)
     try {
-      parts.noteOwnLeave('again-0')
+      parts.noteOwnLeave('again-0', true)
       card.remove()
       await flush()
       const copy = copies(ul)[0] as HTMLElement
@@ -439,7 +439,7 @@ describe('one answer he acknowledged alone', () => {
     // A root with its one card, as a task row's or the chat's top is.
     while (ul.children.length > 1) ul.lastElementChild!.remove()
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('hand-0', ['m1'])
+    parts.noteOwnEntryAcks('hand-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
@@ -452,7 +452,7 @@ describe('one answer he acknowledged alone', () => {
   it('a card taken after his answer\'s copy left the flow closes on its own clock', async () => {
     const { ul, card, ol } = cardWithEntries('after-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('after-0', ['m1'])
+    parts.noteOwnEntryAcks('after-0', ['m1'], true)
     ol.children[1]!.remove()
     await flush()
     await runTimers((ms) => ms === COVER)
@@ -494,7 +494,7 @@ describe('a card another one takes the place of', () => {
   it('drawn a frame later beside the fading card (the next thread above a chat), it waits unseen until the card leaves the flow', async () => {
     const ul = list(1, 'late-next-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('late-next-0')
+    parts.noteOwnLeave('late-next-0', true)
     ul.children[0]!.remove()
     await flush()
     expect(copies(ul)).toHaveLength(1)

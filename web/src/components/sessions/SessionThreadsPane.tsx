@@ -63,7 +63,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
           {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
           <SessionCardStream sessionId={sessionId}>
             {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
-            <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} /></ChatBeside.Provider>
+            <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} place="chat-pane" /></ChatBeside.Provider>
           </SessionCardStream>
         </div>
       </ThreadsSearchHost>

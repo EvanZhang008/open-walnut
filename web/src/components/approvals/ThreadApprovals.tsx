@@ -13,9 +13,9 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStayClear } from '@/components/org/useAckStay';
 import { useAckStaysFor } from '@/components/org/ack-stay-store';
-import { StayLabel } from '@/components/org/stay-label';
+import { AtPressRoot, StayLabel } from '@/components/org/stay-label';
 import { STAY_GREYED } from '@/utils/stay-live';
-import { approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
+import { approvalBox, approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf, pressFinal } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { useLeaveCard } from '@/components/org/useLeaveCard';
@@ -174,7 +174,8 @@ function ThreadApprovalList({ t, list, whole, boxed, answered, holds }: { t: Org
             {s.errors[a.id] ? <div className="approval-error">{s.errors[a.id]}</div> : null}
           </div>
         ) : (
-          <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id}>
+          // A press anywhere in it puts a label drawn at his press over its Approve and Deny row (stay-press-place.ts spotOf).
+          <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id} data-stay-press-at=".approval-actions">
             <ApprovalBody a={pic?.a ?? s.items.get(a.id)!} s={pic?.s ?? s} now={pic?.now ?? now} onOpen={() => openApproval(a.id)} />
           </div>
         );
@@ -191,7 +192,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered, holds }: { t: Org
  */
 function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: boolean; errors: ApprovalsState['errors'] }) {
   const m = useAckStaysFor(t.id);
-  const clear = useStayClear(t.id);
+  const clear = useStayClear();
   const scope = `[data-approval-held="${d.a.id}"]`;
   // Its words as at his press, its failure as it is now (an "Approve, and stop asking me" whose switch
   // could not be turned off says so here: 2026-12-10 review M-B), never a failure from before his press.
@@ -200,7 +201,7 @@ function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: bool
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (
     <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} {...STAY_GREYED} data-ack-until={String(m.deadline)}>
-      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} />}>{body}</ApprovalStayLabelContext.Provider>
+      <AtPressRoot scope={scope}><ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} final={pressFinal(m, t.id, approvalBox(d.a.id))} />}>{body}</ApprovalStayLabelContext.Provider></AtPressRoot>
     </div>
   );
 }

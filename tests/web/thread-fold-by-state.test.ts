@@ -36,8 +36,9 @@ import { NOW, threadShapes } from '../core/org/thread-shapes'
 
 // The browser's storage, as text per key, the way view-memory keeps it.
 const store = new Map<string, string>()
+let byStateOn = false
 vi.mock('../../web/src/hooks/useExperimental', () => ({
-  useExperimental: () => false,
+  useExperimental: (id: string) => id === 'threads_fold_by_state' && byStateOn,
   useExperimentalFlags: () => ({}),
   // The switches thread-badge.ts reads at its import (reads-nothing, done-kind, at-work): off.
   experimentalOn: () => false,
@@ -62,17 +63,13 @@ describe('each word a card shows starts open or folded', () => {
     for (const g of ['working', 'waiting', 'known', 'finished', 'done', 'archived'] as const) expect(cardStartsFolded(badge(g)), g).toBe(true)
   })
 
-  it('a card drawn for him for an unread reply reads its work\'s word, its choice kept under that word, and starts open in the results group', () => {
+  it('a card drawn for him for an unread reply reads its work\'s word and starts folded, its choice kept under that word', () => {
     const waiting = badge('read', { label: 'Waiting', stands: 'waiting' })
     const working = badge('read', { label: 'Working', stands: 'working' })
     expect(cardWord(waiting)).toBe('waiting-unread')
     expect(cardWord(working)).toBe('working-unread')
-    expect(CARD_STARTS[cardWord(waiting)]).toBe('folded')
-    expect(CARD_STARTS[cardWord(working)]).toBe('folded')
-    // Every card he has not seen has Acknowledge (threads_ack_every_card, graduated 2026-12-20): drawn
-    // in the results group it starts open, whatever its word (OPEN_GROUPS).
-    expect(cardStartsFolded(waiting)).toBe(false)
-    expect(cardStartsFolded(working)).toBe(false)
+    expect(cardStartsFolded(waiting)).toBe(true)
+    expect(cardStartsFolded(working)).toBe(true)
     // News on a Waiting card keeps his choice: the same group as the Waiting card it was.
     expect(foldGroupOf(waiting)).toBe(foldGroupOf(badge('waiting')))
     // Its result in: the review group's default applies.
@@ -132,10 +129,11 @@ describe('threads_holding_ack in force: where he must act, a card starts open wh
     return [{ w, b: badge(w as ThreadBadge['group']) }]
   })
 
-  it('every word crossed with the group it is drawn in: open in the results group and Needs you, its word\'s default elsewhere', () => {
+  it('every word crossed with the group it is drawn in: open in the results group and Needs you, its word\'s default elsewhere; off, as before', () => {
     expect([...OPEN_GROUPS].sort()).toEqual(['needs', 'read'])
     const cases = words()
     expect(cases.length).toBeGreaterThan(30)
+    for (const { w, b } of cases) expect(cardStartsFolded(b), `off ${w} in ${b.group}`).toBe(CARD_STARTS[w] === 'folded' && b.label !== TRIAGE_LABEL)
     setHoldingAckRead(() => MOMENT)
     for (const { w, b } of cases) {
       const want = OPEN_GROUPS.includes(b.group) ? false : CARD_STARTS[w] === 'folded' && b.label !== TRIAGE_LABEL
@@ -183,6 +181,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => { store.set(k, v) },
     removeItem: (k: string) => { store.delete(k) },
   }
+  byStateOn = false
   mount()
 })
 afterEach(async () => {
@@ -273,15 +272,23 @@ describe('useThreadFold', () => {
   const at = async (b: ThreadBadge, more: { focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean } = {}): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, ...more })) }); return got }
   const waitingUnread = badge('read', { label: 'Waiting', stands: 'waiting' })
 
-  it('a Waiting card with an unread reply, a Needs you and a review card start open; a Waiting one starts folded', async () => {
-    expect(await at(waitingUnread)).toMatchObject({ folded: false, byDefault: false })
-    expect(await at(badge('waiting'))).toMatchObject({ folded: true, byDefault: true })
+  it('off: every card starts open and the signature is its group, as before', async () => {
+    expect((await at(waitingUnread)).folded).toBe(false)
+    await run(got.fold)
+    expect(kept(FOLD)).toBe('read||')
+    expect(store.has(OPEN)).toBe(false)
+  })
+
+  it('on: a Waiting card with an unread reply starts folded; a Needs you and a review card start open', async () => {
+    byStateOn = true
+    expect(await at(waitingUnread)).toMatchObject({ folded: true, byDefault: true, byState: true })
     expect((await at(badge('needs'))).folded).toBe(false)
     expect((await at(badge('read'))).folded).toBe(false)
     expect((await at(badge('waiting'), { place: { approval: true } })).folded).toBe(false)
   })
 
-  it('news on a Waiting card keeps his choice; a card that comes to need him opens, and one back in Waiting folds', async () => {
+  it('on: news on a Waiting card keeps his choice; a card that comes to need him opens, and one back in Waiting folds', async () => {
+    byStateOn = true
     await run((await at(badge('waiting'))).show)
     expect(kept(OPEN)).toBe('waiting||')
     // A reply he has not read arrives: still the Waiting word, still open.
@@ -291,13 +298,15 @@ describe('useThreadFold', () => {
     expect((await at(badge('waiting'))).folded).toBe(true)
   })
 
-  it('a card opened from a chat\'s thread link opens, and stays open', async () => {
+  it('on: a card opened from a chat\'s thread link opens, and stays open', async () => {
+    byStateOn = true
     expect((await at(badge('waiting'), { focused: true })).folded).toBe(false)
     expect(kept(OPEN)).toBe('waiting||')
     expect((await at(badge('waiting'))).folded).toBe(false)
   })
 
   it('a place where the card does not fold (the top of a chat) never folds it', async () => {
+    byStateOn = true
     expect((await at(badge('waiting'), { on: false })).folded).toBe(false)
   })
 })
@@ -321,6 +330,7 @@ describe('threads_holding_ack in force: his fold holds for what the card showed,
   const Probe = ({ t }: { t: Parameters<typeof useThreadFold>[0] }) => { got = useThreadFold(t, threadBadge(t as never, true, Date.parse('2026-12-09T12:00:00.000Z')), true); return null }
   const view = async (t: Parameters<typeof useThreadFold>[0]): Promise<TF> => { await act(async () => { root!.render(h(Probe, { t })) }); return got }
   beforeEach(async () => {
+    byStateOn = true
     setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
     const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
     const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
@@ -470,7 +480,7 @@ describe('every kind of thread card folds through the one fold', () => {
     expect(web('web/src').filter((f) => /<ThreadFoldedItem\b/.test(read(f)) && !/useThreadFold\(/.test(read(f)))).toEqual([])
     // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts),
     // with the places his stay holds kept inside them (holdStayPlaces).
-    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => (?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? (?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
     // top-thread-model.ts only counts the Working threads for the top bar's words: it draws no card.
     expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/top-thread-model.ts`])
   })

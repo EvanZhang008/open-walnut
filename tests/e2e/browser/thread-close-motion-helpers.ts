@@ -386,8 +386,8 @@ export const DENSE_FRAME_MS = 100
 export const MEASURE_TRIES = 3
 
 /**
- * Where frames are judged. Each spec file measures once, in its beforeAll, the same click on a page of
- * its own (the close motion has no switch now; it had one till 2026-12-20) and the longest the page then went without a frame
+ * Where frames are judged. Each spec file measures once, in its beforeAll, the same click with the
+ * motion switch off (the card leaves at once) and the longest the page then went without a frame
  * (frameControl); every sample prints that beside its own. Frames are judged in Chromium and in
  * macOS WebKit, the engine of the Mac app he uses (dense there: 19 to 43 ms on, 22 to 40 ms off,
  * 2026-12-02). Linux WebKit's build paints in software (about 200 ms a repaint after a click, the
@@ -414,14 +414,14 @@ const controls = new Map<string, number>()
 /** Per test: whether every sample it took was judged on its frames. */
 const judged = new Map<string, boolean>()
 
-/** In a spec file's beforeAll: `run` does the same click on a page of its own and records it. */
+/** In a spec file's beforeAll: `run` does the same click with the motion switch off on a page of its own and records it. */
 export async function frameControl(browser: Browser, run: (page: Page) => Promise<Timed>): Promise<number> {
   const use = test.info().project.use as { baseURL?: string }
   const page = await browser.newPage({ baseURL: use.baseURL, viewport: { width: 1280, height: 900 } })
   try {
     const gap = Math.round(frameGap(await run(page), CONTROL_MS))
     controls.set(test.info().file, gap)
-    console.log(`frame control (the same click, a page of its own): longest gap ${gap} ms in ${CONTROL_MS} ms`)
+    console.log(`frame control (motion off, the same click): longest gap ${gap} ms in ${CONTROL_MS} ms`)
     return gap
   } finally {
     await page.close()

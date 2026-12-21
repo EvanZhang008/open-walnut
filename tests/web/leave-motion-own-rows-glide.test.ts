@@ -71,7 +71,7 @@ describe('a row that waited unseen is one of the rows that glide', () => {
   it('drawn after the last card that moves, it glides with it: the same offset and time', async () => {
     const ul = list(4, 'end-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('end-1')
+    parts.noteOwnLeave('end-1', true)
     const head = item('org-thread-group-head')
     ul.children[1]!.remove()
     ul.appendChild(head)
@@ -90,7 +90,7 @@ describe('a row that waited unseen is one of the rows that glide', () => {
   it('drawn between a row that moves and one that stays, it has no room there: unseen until every glide ended', async () => {
     const ul = list(4, 'mid-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('mid-1')
+    parts.noteOwnLeave('mid-1', true)
     const head = item('org-thread-group-head')
     ul.children[1]!.remove()
     ul.insertBefore(head, ul.children[2]!)
@@ -106,7 +106,7 @@ describe('a row that waited unseen is one of the rows that glide', () => {
   it('drawn above his answer in its card, nothing before it moving, it stands at its place', async () => {
     const { ul, ol } = cardWithAnswers('above-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('above-0', ['m0'])
+    parts.noteOwnEntryAcks('above-0', ['m0'], true)
     const asked = item('org-thread-asked')
     ol.children[0]!.remove()
     ol.insertBefore(asked, ol.firstChild)
@@ -123,7 +123,7 @@ describe('a row that waited unseen is one of the rows that glide', () => {
     it(`${file} ${name}: drawn in the card of his answer, it glides with a row beside it or waits for the glide's end`, async () => {
       const { ul, card, ol } = cardWithAnswers(`gc-${name}-`)
       const run = motion.attachLeaveMotion(ul)
-      parts.noteOwnEntryAcks(`gc-${name}-0`, ['m0'])
+      parts.noteOwnEntryAcks(`gc-${name}-0`, ['m0'], true)
       const above = rowOf(name)
       const below = rowOf(name)
       ol.children[0]!.remove()
@@ -143,7 +143,7 @@ describe('a row that waited unseen is one of the rows that glide', () => {
     it(`${file} ${name}: drawn after his card's copy, it glides with a row beside it or waits for the glide's end`, async () => {
       const { root, ul } = listInRoot(`gr-${name}-`)
       const run = motion.attachLeaveMotion(root)
-      parts.noteOwnLeave(`gr-${name}-1`)
+      parts.noteOwnLeave(`gr-${name}-1`, true)
       const row = rowOf(name)
       ul.children[1]!.remove()
       root.appendChild(row)
@@ -180,7 +180,7 @@ describe('every row in the flow below the copy glides with it, whatever its posi
     const after = ul.children[3] as HTMLElement
     sticky.style.position = 'sticky'
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('stick-1')
+    parts.noteOwnLeave('stick-1', true)
     ul.children[1]!.remove()
     await flush()
     const copy = leaving(ul)!
@@ -206,7 +206,7 @@ describe('a row kept as it stood fades with the copy and goes as the copy leaves
     const head = item('org-thread-group-head')
     ul.appendChild(head)
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('kept-1')
+    parts.noteOwnLeave('kept-1', true)
     ul.children[1]!.remove()
     head.remove()
     await flush()
@@ -236,8 +236,8 @@ describe('a row kept as it stood fades with the copy and goes as the copy leaves
         ol.children[1]!.appendChild(row)
       } else ul.appendChild(row)
       const run = motion.attachLeaveMotion(root)
-      if (inCard) parts.noteOwnEntryAcks(`gk-${name}-0`, ['m0'])
-      else parts.noteOwnLeave(`gk-${name}-1`)
+      if (inCard) parts.noteOwnEntryAcks(`gk-${name}-0`, ['m0'], true)
+      else parts.noteOwnLeave(`gk-${name}-1`, true)
       if (inCard) ol.children[0]!.remove(); else ul.children[1]!.remove()
       row.remove()
       await flush()

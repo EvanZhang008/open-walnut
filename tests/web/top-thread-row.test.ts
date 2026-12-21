@@ -29,13 +29,14 @@ describe('the top of a chat: one row in its cards mode, today\'s card otherwise'
     expect(topForm(false, true)).toBe('line')
   })
 
-  it('cards mode is on only with a thread host and the task\'s cards choice', () => {
-    const cases: [string | null, 'cards' | 'plain', 'row' | 'card'][] = [
-      ['task-garden', 'cards', 'row'],
-      [null, 'cards', 'card'],
-      ['task-garden', 'plain', 'card'],
+  it('cards mode is on only with the experiment, a thread host and the task\'s cards choice', () => {
+    const cases: [boolean, string | null, 'cards' | 'plain', 'row' | 'card'][] = [
+      [true, 'task-garden', 'cards', 'row'],
+      [false, 'task-garden', 'cards', 'card'],
+      [true, null, 'cards', 'card'],
+      [true, 'task-garden', 'plain', 'card'],
     ]
-    for (const [host, view, form] of cases) expect(topForm(chatCardsOn(host, view), false), `${host} ${view}`).toBe(form)
+    for (const [experiment, host, view, form] of cases) expect(topForm(chatCardsOn(experiment, host, view), false), `${experiment} ${host} ${view}`).toBe(form)
   })
 })
 

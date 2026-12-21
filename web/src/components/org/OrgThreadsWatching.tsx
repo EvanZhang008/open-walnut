@@ -6,8 +6,9 @@
  * AND in its own group, by the same card (OrgThreads ThreadItem with a `copy`); nothing else about
  * it moves. The list is oldest watch first and he drags a card by its grip to reorder it, written as
  * the thread's `watched.at` (the task Watching's order, tasks/status-sections.ts watchReorder). It
- * The list gives its fold (`fold`, thread-group-folds.ts; once experiment threads_fold_by_state):
- * folded at first, kept with the list's other groups, its folded head carrying the unread dot (`news`).
+ * opens unfolded and keeps his fold (utils/view-memory.ts). With every group folding (experiment
+ * threads_fold_by_state) the list gives its fold (`fold`, thread-group-folds.ts): folded at first,
+ * kept with the list's other groups, its folded head carrying the unread dot (`news`).
  */
 import { memo, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { DndContext, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -18,6 +19,7 @@ import { SameOrderSortableContext } from '@/components/common/SameOrderSortableC
 import { ICON_EYE_FILLED } from '@/components/common/Icons';
 import type { OrgThread } from '@/api/org-threads';
 import { watchReorder } from '../tasks/status-sections';
+import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ThreadLayersContext } from './thread-layers-context';
 import { ThreadGroupHead } from './ThreadGroupHead';
@@ -60,12 +62,15 @@ export function OrgThreadsWatching({ threads, card, onReorder, fold, news = fals
   threads: readonly OrgThread[];
   card: (t: OrgThread, copy: WatchingCopy) => ReactNode;
   onReorder: (writes: { id: string; watch_at: string }[]) => void;
-  /** Its fold as the list keeps it. */
-  fold: Fold;
+  /** Its fold as the list keeps it (threads_fold_by_state); left out, its own. */
+  fold?: Fold;
   /** Something in it is for him (thread-group-folds.ts groupHasNews): the folded head's dot. */
   news?: boolean;
 }) {
-  const { open, set: setOpen } = fold;
+  // Folded or open stays as he left it, like the task panel's Watching (utils/view-memory.ts).
+  const [ownOpen, setOwnOpen] = usePageView('org', 'threads.watchingOpen', true, isBoolean);
+  const open = fold ? fold.open : ownOpen;
+  const setOpen = fold ? fold.set : setOwnOpen;
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   const ids = useMemo(() => threads.map((t) => t.id), [threads]);
   const onDragEnd = useLeanCallback((e: DragEndEvent) => {

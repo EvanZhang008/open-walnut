@@ -229,7 +229,7 @@ describe('his own leave redrawn as a line of its thread', () => {
   it('his Acknowledge of a card\'s answer moves it to its line in another group: the copy fades, the line waits unseen until it leaves the flow', async () => {
     const ul = list(4, 'moved-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('moved-1', ['m1'])
+    parts.noteOwnEntryAcks('moved-1', ['m1'], true)
     // The card goes, and its move's line ("Moved to Working") is drawn in its place, in one commit.
     const card = ul.children[1]!
     const note = document.createElement('li')
@@ -254,7 +254,7 @@ describe('his own leave redrawn as a line of its thread', () => {
   it('the line his leave drew, taken away while it waits unseen, goes with no copy of its own', async () => {
     const ul = list(4, 'unseen-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('unseen-1', ['m1'])
+    parts.noteOwnEntryAcks('unseen-1', ['m1'], true)
     const card = ul.children[1]!
     // The card goes, and its thread's folded line is drawn further down, in one commit.
     const line = document.createElement('li')
@@ -288,7 +288,7 @@ describe('his own leave redrawn as a line of its thread', () => {
   it('every animation on the close\'s clock starts at its resting look or fills its first keyframe backwards', async () => {
     const ul = list(4, 'clock-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('clock-1', ['m1'])
+    parts.noteOwnEntryAcks('clock-1', ['m1'], true)
     const from = page.played.length
     ul.children[1]!.remove()
     await flush()

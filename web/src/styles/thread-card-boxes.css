@@ -94,7 +94,7 @@
 .org-thread-box-follow { gap: 2px; }
 /* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box
    (styles/input-box.css), on the card's ground right after its last box, before its foot. Greyed with the
-   card (the list's stay): the same field in the same place, usable, the grey a layer around it (FollowUp
+   card (threads_ack_stays): the same field in the same place, usable, the grey a layer around it (FollowUp
    stayLive; thread-ack-stay.css gives it its pointer; the task owner, 2026-12-18). */
 .org-thread[data-ack-stay] > .org-thread-follow.is-card-field[data-stay-live] { visibility: visible; }
 /* Its fill as a box's field had it, over a box's white, never over the card's grey ground: the one field

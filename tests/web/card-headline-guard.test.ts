@@ -131,8 +131,8 @@ describe('every folded row draws its line from the thread\'s data (amendment 05:
     const src = read('web/src/components/org/thread-fold.tsx')
     // It draws nothing but skips the open card's Description sentences, as that card's head does (review of 2026-12-18).
     expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(description, boxWords\), desc: /)
-    expect(src).toMatch(/const latest = useMemo\(\(\) => headTldrOf\(t, /)
-    expect(src).toContain('<span data-testid="org-thread-latest" data-tldr="">{latest}</span>')
+    expect(src).toContain('const latest = names ? tldr : given;')
+    expect(src).toContain("{...(names ? { 'data-tldr': '' } : {})}")
     // Its callers with a description hand its time (freshLatest): the node's own card and a thread of a task below.
     expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<ThreadFoldedItem [^\n]*desc=\{desc\}/)
     expect(read('web/src/components/org/PoppedThreadCard.tsx')).toMatch(/<ThreadFoldedItem [^\n]*desc=\{desc\}/)
@@ -170,20 +170,21 @@ function drawnOnPopped({ decision }: { decision: string }): CardDrawn {
 describe('the cards use the rule', () => {
   it('a thread of a task below: its decision box drops only a question its title says', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
-    expect(src).toMatch(/\.\.\.\(questionSaysTitle\(question, t\.title\) \? \{\} : \{ question:/)
+    expect(src).toMatch(/names && questionSaysTitle\(question, t\.title\) \? \{\} : \{ question:/)
     expect(src).not.toContain('questionRepeatsHead')
     // Its head and its folded row read the latest by one description (freshLatest).
     expect(src).toContain('drawn={headDrawn} desc={desc} line={headLine} />')
-    expect(src).toContain('<ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc}')
+    expect(src).toContain('latestLine(t, desc)')
   })
-  it('the node\'s own card: its decision boxes drop a question its title says, and no latest line is drawn beside the head\'s', () => {
+  it('the node\'s own card: its decision boxes know the head names it, and its latest line is drawn neither twice nor as the title', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
-    expect(src).not.toMatch(/\bheadLatest\b|<ThreadLatest\b/)
+    expect(src).toMatch(/<CardDecisionBoxes [^\n]*\{\.\.\.\(names \? \{ head: true \} : \{\}\)\}/)
+    expect(src).toContain('!sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title)')
     expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />')
     // The line the head draws, held as it holds it (useHeadLine, review r1 of 2026-12-19), the one the latest line is compared with.
     expect(src).toContain('const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });')
     const dec = read('web/src/components/org/thread-card-decision.tsx')
-    expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => questionSaysTitle(q, t.title);')
+    expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);')
     expect(dec).toContain('const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;')
     expect(dec).toContain('heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask)')
     expect(dec).toMatch(/const heldAbove = !!heldWords\?\.questionInTitle \|\| repeats\(/)
@@ -312,7 +313,7 @@ describe('every after-work group and row kind: a line that is not the title, or 
 /** The title once per card (2026-12-18, QA: 2 cards drew their title twice): no row names it again. */
 describe('no row of a card says its title again', () => {
   it('a question row of a thread of a task below, a moved-to line and a merged-into link whose words are the title', () => {
-    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('const askRow = questionSaysTitle(ownAsk, t.title) ? \'\' : ownAsk;')
+    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('const askRow = names && questionSaysTitle(ownAsk, t.title) ? \'\' : ownAsk;')
     expect(read('web/src/components/org/OrgThreads.tsx')).toContain("Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}")
     expect(read('web/src/components/org/MergedThreadRow.tsx')).toContain("const intoName = sameWords(into.title, t.title) ? 'the thread of the same name' : into.title;")
   })

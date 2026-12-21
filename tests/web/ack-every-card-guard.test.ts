@@ -2,9 +2,8 @@
  * Guard, the class "a card with words for him he has not read draws no Acknowledge" (2026-12-15, the
  * user, on a Working card in For your information: "why this has no action I can take"; his read rule:
  * every card he has not seen has Acknowledge, whatever the thread's state; it marks seen only what the
- * card shows, never closes the thread or changes its state; once experiment threads_ack_every_card,
- * part of Threads since 2026-12-20). On the real model functions the Threads card asks (OrgThreads.tsx
- * ThreadCard):
+ * card shows, never closes the thread or changes its state). With threads_ack_every_card in force, on
+ * the real model functions the Threads card asks (OrgThreads.tsx ThreadCard):
  *
  *  - over generated threads of every state (new, pending, working, answered, needs; closed by its node;
  *    acknowledged before a reply), answers of every kind, read or not, with and without threads_holding_ack,
@@ -13,7 +12,8 @@
  *    (everyCardAckSeen), drawn in the card's key row (none on a decision card: its rows carry theirs);
  *  - the card's own key reads exactly the unread words drawn, never a close, a state, or a decision;
  *    reading them leaves a thread that is not answered in its state and open (thread-left.ts answersReadOn),
- *    but for the server's own rule on a hand-off read (Working to Waiting for the task's result).
+ *    but for the server's own rule on a hand-off read (Working to Waiting for the task's result);
+ *  - off, every model reads as before.
  * Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -26,6 +26,7 @@ import { boxesOfCard, BOX_KINDS, type BoxKind, type CardBoxes } from '../../web/
 import { cardAckDrawn, cardAckPatch, cardDrawn, entryAckDrawn, everyBoxAck, everyCardAckSeen, holdAckDrawn, unreadDrawn } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions'
 import { cardStartsFolded } from '../../web/src/components/org/thread-fold-default'
+import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
 import { answersReadOn } from '../../web/src/components/org/thread-left'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -46,7 +47,7 @@ const STATES = ['new', 'pending', 'working', 'answered', 'needs'] as const
 type T = ViewThread & { id: string; title: string; state: string; createdAt: string; updatedAt: string; closed?: { how: string; at: string; by: string; why?: string } }
 
 beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setAckEveryCard(() => false) })
 
 function shapes(): Array<{ name: string; t: T }> {
   const out: Array<{ name: string; t: T }> = []
@@ -99,11 +100,11 @@ function unboxed(t: T) {
   return { card, g, drawn, ackEach, cardAck, every }
 }
 
-describe('every card he has not read: every card with unread words for him has an Acknowledge (generated threads)', () => {
+describe('threads_ack_every_card: every card with unread words for him has an Acknowledge (generated threads)', () => {
   const all = shapes()
   for (const hold of [false, true]) {
     it(`a box with unread words carries its own Acknowledge, every state${hold ? ', threads_holding_ack in force' : ''}`, () => {
-      setHoldingAckRead(() => (hold ? MOMENT : undefined))
+      setHoldingAckRead(() => (hold ? MOMENT : undefined)); setAckEveryCard(() => true)
       const loose: string[] = []
       let n = 0
       const kinds = new Set<string>()
@@ -120,7 +121,7 @@ describe('every card he has not read: every card with unread words for him has a
     })
 
     it(`a card drawn without boxes: every unread word drawn has a key, its row's or the card's${hold ? ', threads_holding_ack in force' : ''}`, () => {
-      setHoldingAckRead(() => (hold ? MOMENT : undefined))
+      setHoldingAckRead(() => (hold ? MOMENT : undefined)); setAckEveryCard(() => true)
       const loose: string[] = []
       let n = 0
       for (const { name, t } of all) {
@@ -128,7 +129,7 @@ describe('every card he has not read: every card with unread words for him has a
         const unread = unreadDrawn(drawn, g.needs)
         if (!unread.length) continue
         n++
-        const rowsKeyed = drawn.entries.every((e) => (g.needs && e.described) || entryAckDrawn(e, { ackEach, decision: g.needs })) && drawn.holding.every((h) => !unreadReplyOf(h) || holdAckDrawn(h, ackEach))
+        const rowsKeyed = drawn.entries.every((e) => (g.needs && e.described) || entryAckDrawn(t, e, { ackEach, decision: g.needs })) && drawn.holding.every((h) => !unreadReplyOf(h) || holdAckDrawn(t, h, ackEach))
         // The card's key row is not drawn on a card waiting on his decision (its ask row answers it).
         if (!rowsKeyed && !cardAck && !(every && !g.needs)) loose.push(`${name}: unread words with no Acknowledge`)
         if (every) expect(every).toEqual(unread)
@@ -141,7 +142,7 @@ describe('every card he has not read: every card with unread words for him has a
   // Only the keys this switch adds: a box's own Acknowledge that was there before keeps the server's rules
   // (a hand-off's read leaves its thread Waiting for the result: thread-answer-ack.ts ackOwedState).
   it('the keys it adds read words only: a thread not answered keeps its state and stays open; a closed one stays closed', () => {
-    setHoldingAckRead(() => MOMENT)
+    setHoldingAckRead(() => MOMENT); setAckEveryCard(() => true)
     let n = 0
     for (const { name, t } of all) {
       if (t.state === 'answered') continue
@@ -161,30 +162,47 @@ describe('every card he has not read: every card with unread words for him has a
     }
     expect(n).toBeGreaterThan(20)
   })
+
+  it('off: the boxes, the rows and the card read as before', () => {
+    setHoldingAckRead(() => undefined); setAckEveryCard(() => false)
+    for (const { t } of all) {
+      const boxes = boxesOf(t)
+      expect(everyBoxAck(boxes)).toBe(boxes)
+      expect(unboxed(t).every).toBeNull()
+      if (t.closed) expect(entryAcks(t, { entries: 1, holding: 0, needs: false })).toBe(false)
+    }
+  })
 })
 
-describe('every card he has not read: every box kind is placed', () => {
+describe('threads_ack_every_card: every box kind is placed', () => {
   it('the guard names every box kind', () => {
     expect(Object.keys(UNREAD_OF).sort()).toEqual([...BOX_KINDS].sort())
   })
 })
 
-describe('every card he has not read: the unit rules', () => {
+describe('threads_ack_every_card: the unit rules', () => {
   const working = { closed: undefined }
-    it('a closed card\'s rows take their own Acknowledge', () => {
-    expect(entryAckDrawn({ ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(true)
-    expect(entryAcks({ closed: { how: 'acked' }, state: 'answered' }, { entries: 1, holding: 0, needs: false })).toBe(true)
+  const closed = { closed: { how: 'acked' } }
+  it('a closed card\'s rows take their own Acknowledge only with the switch on', () => {
+    setAckEveryCard(() => false)
+    expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(false)
+    setAckEveryCard(() => true)
+    expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(true)
+    expect(entryAcks({ ...closed, state: 'answered' }, { entries: 1, holding: 0, needs: false })).toBe(true)
   })
   it('the card\'s key reads a node entry with no message to name, never a decision\'s question', () => {
+    setAckEveryCard(() => true)
     const desc = { key: 'description', kind: 'description', text: 'The beds are planned for spring.', at: T1 } as never
     const decision = { key: 'description', kind: 'description', text: 'Which bed?', at: T1, described: true } as never
     expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: false })).toEqual([{ id: 'description', at: T1 }])
     expect(everyCardAckSeen(working, { entries: [decision], holding: [] }, { ackEach: true, decision: true, cardAck: false })).toBeNull()
     expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: true })).toBeNull()
+    setAckEveryCard(() => false)
+    expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: false })).toBeNull()
   })
   // A sub-thread's card (PoppedThreadCard.tsx) draws its rows through ThreadReplyBody with ackEach =
-  // unreadReplyAbove: the rule reaches its row keys through entryAckDrawn, as on the Threads card.
-  it('a sub-thread card\'s row key: its unread follow-up reply has one; a closed one only where its rows say so', () => {
+  // unreadReplyAbove: the switch reaches its row keys through entryAckDrawn, as on the Threads card.
+  it('a sub-thread card\'s row key: its unread follow-up reply has one, switch on or off; a closed one only where its rows say so', () => {
     setHoldingAckRead(() => undefined)
     const sub = (closed: boolean) => ({
       id: 'th-000000a11002', title: 'The herb spiral', state: 'working', createdAt: T0, updatedAt: T2,
@@ -193,18 +211,28 @@ describe('every card he has not read: the unit rules', () => {
     }) as unknown as T
     const rowKeys = (t: T) => {
       const ackEach = unreadReplyAbove(t, NOW)
-      return (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => entryAckDrawn(e, { ackEach, decision: false }))
+      return (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => entryAckDrawn(t, e, { ackEach, decision: false }))
     }
-    expect(rowKeys(sub(false)), 'open').toEqual([true])
-    // Closed: unreadReplyAbove counts no reply on a closed thread, so its rows draw no key of their own.
-    expect(rowKeys(sub(true)).every((k) => !k), 'closed').toBe(true)
-    // A closed card's row draws its key once its rows say each reads alone.
-    expect(entryAckDrawn({ ackId: 'tm-h1' }, { ackEach: true, decision: false })).toBe(true)
+    for (const on of [false, true]) {
+      setAckEveryCard(() => on)
+      expect(rowKeys(sub(false)), `open, switch ${on}`).toEqual([true])
+      // Closed: unreadReplyAbove counts no reply on a closed thread, so its rows draw no key of their own either way.
+      expect(rowKeys(sub(true)).every((k) => !k), `closed, switch ${on}`).toBe(true)
+    }
+    // The switch is what lets a closed card's row draw its key once its rows say each reads alone.
+    const closedEntry = { ackId: 'tm-h1' }
+    setAckEveryCard(() => false)
+    expect(entryAckDrawn(sub(true), closedEntry, { ackEach: true, decision: false })).toBe(false)
+    setAckEveryCard(() => true)
+    expect(entryAckDrawn(sub(true), closedEntry, { ackEach: true, decision: false })).toBe(true)
   })
-  it('a card in For your information starts open; a Working card out of it still starts folded', () => {
+  it('a card in For your information starts open with the switch on; a Working card out of it still starts folded', () => {
     setHoldingAckRead(() => undefined)
     const fyi = { group: 'read', stands: 'working', label: 'Working' } as never
     const work = { group: 'working', label: 'Working' } as never
+    setAckEveryCard(() => false)
+    expect(cardStartsFolded(fyi)).toBe(true)
+    setAckEveryCard(() => true)
     expect(cardStartsFolded(fyi)).toBe(false)
     expect(cardStartsFolded(work)).toBe(true)
   })

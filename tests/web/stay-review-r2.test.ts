@@ -2,10 +2,11 @@
  * The old-card stay after review r2 (2026-12-12), pure cases on invented garden data:
  * m1 a choice the server filed uses up one press of his, never more, so his question beside it ends the
  * stay; m2 a card whose place alone is held keeps its row off the list till the list's timer (main's
- * 262cd5dfa1 rule), an approval on a card its node closed is drawn as it is; UI medium: a decision greyed whole keeps its question as the server drops it.
+ * 262cd5dfa1 rule), an approval on a card its node closed is drawn as it is; m3 the fold openers his × left go with
+ * the fold's stay; UI medium: a decision greyed whole keeps its question as the server drops it.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, approvalRow, placeAfterUndo, stayChose, staySnoozed, type AckStays, type Stay } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, approvalRow, keepHeldFolds, placeAfterUndo, stayChose, stayFolded, staySnoozed, type AckStays, type Stay } from '../../web/src/components/org/ack-stay'
 import { drawStays, dropStay, hisActSince, releaseAtTimer, settleStays } from '../../web/src/components/org/ack-stay-draw'
 
 const AT = '2026-12-12T08:00:00.000Z'
@@ -74,6 +75,17 @@ describe('m2: a place-only stay whose row left the list is held as last read til
     const his = { ...whole!, filed: true }
     expect(approvalRow(closedByNode, his)).toEqual({ row: t, own: true })
     expect(approvalRow(t, his)).toEqual({ row: t, own: false })
+  })
+})
+
+describe('m3: the openers his × left', () => {
+  it('are kept only for the cards his fold still holds', () => {
+    const folded = stayFolded(NO_STAYS, t, 1_000)
+    const opens = new Map([['th-kale', () => {}], ['th-gone', () => {}]])
+    keepHeldFolds(opens, folded)
+    expect([...opens.keys()]).toEqual(['th-kale'])
+    keepHeldFolds(opens, NO_STAYS)
+    expect(opens.size, 'the stay ended: its opener goes').toBe(0)
   })
 })
 

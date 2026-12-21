@@ -1,7 +1,8 @@
 /**
  * A thread card that leaves the list fades where it stands from the moment it goes, then the cards
- * below glide up (part of Threads, once experiment threads_close_motion: web/src/components/org/close-motion.ts,
- * leave-motion.ts); the solid striped grey box and its 3 s hold were retired on 2026-12-07. Measured frame by frame in the page:
+ * below glide up (experiment threads_close_motion: web/src/components/org/close-motion.ts,
+ * leave-motion.ts); the solid striped grey box and its 3 s hold were retired on 2026-12-07 (the stay
+ * of his Acknowledge is threads_ack_stays, off here). Measured frame by frame in the page:
  *  1. His Acknowledge: no grey layer, the copy in its place fading out steadily from his press, the
  *     cards below moving only once it is at 0.15 opacity and never faster than the glide's plan
  *     (expectGlide), all gone by closeEnd; the card above and the scroll never move.
@@ -11,14 +12,15 @@
  *  4. A close by keyboard: the focus is on a control in view in the list at every frame.
  *  5. The last card at the end of a scrolled list: the scroll and the cards above stay.
  *  6. Reduce Motion: it only fades where it is; nothing slides.
- *  7. The card above the chat fades in place, the next thread waiting unseen in its place until then.
- *  8. The only card left: its list goes with it and it still fades whole in its place.
- *  9. A refusal brings the card back as it was, with the reason on the card; news (the answer to his
+ *  7. The switch off: the card is gone in the frame of his action, as before.
+ *  8. The card above the chat fades in place, the next thread waiting unseen in its place until then.
+ *  9. The only card left: its list goes with it and it still fades whole in its place.
+ * 10. A refusal brings the card back as it was, with the reason on the card; news (the answer to his
  *     Follow up) brings it back with the news.
- * 10. Stills of one close (mid fade, after) for a person to look at.
- * 11. A card with a part of a pixel in its height: the cards below drawn the same before his click and
+ * 11. Stills of one close (mid fade, after) for a person to look at.
+ * 12. A card with a part of a pixel in its height: the cards below drawn the same before his click and
  *     once its copy left the flow (pixel for pixel in Chromium).
- * 12. A card folded to one line (thread-fold.tsx): the fold plays nothing; when its thread closes the
+ * 13. A card folded to one line (thread-fold.tsx): the fold plays nothing; when its thread closes the
  *     line fades as a card does, the card below still until then, then it takes the line's place.
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged on frames only where they are dense enough to show it (denseSample, in the steps that
@@ -38,8 +40,8 @@ import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-
 import { copiesHeld, holdCopyClocks, leaveFlowNow, releaseCopyClocks } from './thread-close-motion-clocks'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
-const FLAGS = ['threads_one_card']
-const ON = FLAGS
+const FLAGS = ['threads_one_card', 'threads_leave_at_once']
+const ON = [...FLAGS, 'threads_close_motion']
 const ids = { task: '', sid: '' }
 const made: string[] = []
 const measured: Record<string, unknown> = {}
@@ -99,7 +101,7 @@ test.beforeAll(async ({ browser, request }) => {
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
   await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  // The control: the same Acknowledge on a page of its own, so frames are judged only where the page can show them.
+  // The control: the same Acknowledge with the motion switch off, so frames are judged only where the page can show them.
   await frameControl(browser, async (page) => {
     await fresh(request, 'Control', 4)
     await openPane(page, FLAGS, 'full')
@@ -392,7 +394,7 @@ test('the last card at the end of a scrolled list: the scroll and the cards abov
   expect(errors).toEqual([])
 })
 
-/** Acknowledge on the second of four fresh cards, recorded: for the plainer checks (Reduce Motion, the frame control). `waitMs` null: until the close is over. */
+/** Acknowledge on the second of four fresh cards, recorded: for the plainer checks (Reduce Motion, the switch off). `waitMs` null: until the close is over. */
 async function ackSecond(page: Page, request: Parameters<typeof fresh>[0], label: string, n: number, waitMs: number | null) {
   if (n) await fresh(request, `${label}${n}`, 4)
   const [above, target, below] = await cardIds(page, 4)
@@ -428,6 +430,28 @@ test('Reduce Motion: it only fades where it is and nothing slides', async ({ pag
   expect(gone).toBeLessThan(FADE_AT_MS + 250)
   measured.reduced = { belowPlaces: tops.size, goneMs: Math.round(gone), held }
   console.log('close motion, Reduce Motion', JSON.stringify(measured.reduced))
+})
+
+test('the switch off: the card is gone in the frame of his action, as before', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await fresh(request, 'Seven', 4)
+  const video = await startProofVideo(page)
+  await openPane(page, FLAGS, 'full')
+  await video.caption('The switch off: the card is gone at once, as before')
+  // Dense until well into what would have been its hold: a copy, had there been one, is seen.
+  const { r, target } = await denseSample('the switch off', (n) => ackSecond(page, request, 'Seven', n, 600), (x) => [[x.r, 400]])
+  await video.hold(800)
+  await video.stop('close-motion-off')
+  expect(r.frames.at(-1)!.cards[target], 'gone').toBeNull()
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
+  expect(r.frames.every((f) => f.ghosts.length === 0), 'no card on its way out').toBe(true)
+  const firstAfter = r.frames.find((f) => since(r, f) > 0)!
+  expect(firstAfter.cards[target], 'gone in the first frame after the press').toBeNull()
+  measured.off = { ghosts: 0, goneInFirstFrame: true, longestFrameMs: Math.round(longestFrame(r)) }
+  console.log('close motion, switch off', JSON.stringify(measured.off))
 })
 
 interface TopFrame { at: number; ghost: { opacity: number; fill: number | null; top: number; height: number } | null; card: string | null; cardShown: boolean | null; chat: number | null }

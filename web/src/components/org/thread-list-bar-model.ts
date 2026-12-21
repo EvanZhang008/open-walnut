@@ -29,9 +29,9 @@ export type BarRowState = 'bar' | 'place' | 'none';
 export const barRow = (sweep: boolean, keys: number, kept: boolean): BarRowState => (sweep || keys > 0 ? 'bar' : kept ? 'place' : 'none');
 
 /**
- * The list's Clear all may come: the list greys what he presses and offers Clear all (`clears`: a
- * list that holds his presses) and it has a card to grey (`cards`). An empty list keeps no room:
- * nothing in it can be pressed. Pure.
+ * The list's Clear all may come: the list greys what he presses and offers Clear all (`clears`:
+ * threads_ack_clear on, in a list that holds his presses) and it has a card to grey (`cards`). An
+ * empty list keeps no room: nothing in it can be pressed. Pure.
  */
 export const keyMayCome = (clears: boolean, cards: boolean): boolean => clears && cards;
 

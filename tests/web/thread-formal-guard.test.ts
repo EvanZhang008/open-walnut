@@ -241,17 +241,19 @@ describe('every surface draws the formal thread', () => {
     expect(rule, 'the TLDR rule').toMatch(/font-size: var\(--font-size-md\)/)
     expect(rule).toMatch(/color: var\(--fg\);/)
     expect(rule, 'the TLDR is cut or drawn as small grey meta').not.toMatch(/ellipsis|nowrap|font-size-(xs|sm)|fg-secondary|fg-muted/)
-    // No card draws a grey latest line under its head (the head names the thread); its latest is not counted as drawn.
+    // The node's own card: no ThreadLatest, nor its room, while the head names the thread; its latest is not counted as drawn then.
     const node = read('web/src/components/org/OrgThreads.tsx')
-    expect(node).toContain('folded, body: bodyWhole, latest: null,')
-    for (const f of ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/PoppedThreadCard.tsx', 'web/src/components/sessions/chat-thread-card.tsx']) expect(read(f), f).not.toMatch(/<ThreadLatest\b|<LiveLatestRoom\b/)
+    expect(node).toContain('{!names && (latestShown && headLatest ? <ThreadLatest')
+    expect(node).toContain('latest: names || fold.latestHeld ? null : headLatest?.text')
+    // No other card draws a grey latest line under its head.
+    for (const f of ['web/src/components/org/PoppedThreadCard.tsx', 'web/src/components/sessions/chat-thread-card.tsx']) expect(read(f), f).not.toMatch(/<ThreadLatest\b/)
   })
   it('the Description: folded by default, above the conversations, on the node\'s cards, a thread of a task below and the chat card', () => {
     const row = read('web/src/components/org/thread-description-row.tsx')
     expect(row).toMatch(/const \[open, setOpen\] = useRowDisclosure\(`thread-description\\n\$\{threadId\}[^\n]*, false\);/)
     expect(row).toMatch(/\{open && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
-    expect(boxes).toContain('const formal = !compact;')
+    expect(boxes).toContain('const formal = useCardNames() && !compact;')
     expect(boxes).toContain('formal ? withDescription(given, described)')
     // Decided once per card and handed to its head and its boxes (review r1, P3).
     const node = read('web/src/components/org/OrgThreads.tsx')

@@ -3,10 +3,10 @@
  * Undo), and the quiet it puts on the controls around it while it is drawn: the label UI of a list
  * that greys (useAckStay.tsx holds the list's model and his presses; ack-stay.ts the model itself).
  */
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CLEAR_ALL_WORD, FOLLOWED_WORD, REOPEN_WORD, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, snoozeHeld, undoOf, type AckStays } from './ack-stay';
+import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, REOPEN_WORD, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckUndoContext, useStayClear } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
@@ -15,7 +15,9 @@ import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
+import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
+import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -39,7 +41,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
     // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
     // past the box (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed
     // whole offers it, the one greyed by this box's Acknowledge in its tools row (CardStayTools).
-    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={null} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
+    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={null} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
     on,
   };
 }
@@ -108,7 +110,7 @@ function quietControls(card: HTMLElement): () => void {
 export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: string; writers?: Writers }) {
   const undo = useContext(AckUndoContext);
   const reopen = useContext(AckReopenContext);
-  const clear = useStayClear(threadId);
+  const clear = useStayClear();
   // Its node closed it: who and why, where it went, and Reopen (node-close-stay.ts). No Clear all
   // here: beside Reopen it cut the note to a few words at the side rail's narrowest (2026-12-11
   // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
@@ -117,9 +119,11 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in
   // the tools row; held by his typed reply: its label stands in the tools row (CardStayTools), not here.
   if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
-  const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
+  // Greyed by his x: its label stands where the x was (FoldStayHead), never in the row.
+  if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
+  const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId));
   if (undoneLive(m, threadId)) return <UndoneWord />;
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
@@ -145,13 +149,18 @@ export function UndoneWord() {
  */
 export function DecisionStayLabel({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear(threadId);
+  const clear = useStayClear();
   if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
   const word = choseWordOf(m, threadId, DECISION_BOX);
-  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} place="start" clear={clear} {...(word ? { word } : {})} />;
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place="start" clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
+
+/** The root of a decision box (thread-decision-box.tsx DecisionBox), whose slot its label is drawn in at his press. */
+export const DECISION_ROWS = '[data-decision-box]';
+/** A decision's label at his press: in its box's slot, else (a card not drawn as boxes: thread-card-answer.tsx) the card's (review ov6 r2 m4). */
+const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
 
 /**
  * "Acknowledged" while `on`, drawn in the row of controls it stands in for (a card's, or a box's
@@ -159,24 +168,86 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile;
  * what its words link to still opens (quietControls isLive).
- * `clear`: his Clear all of the list's greyed cards, after Undo, on the side away from the row's edge,
- * so Undo keeps its place; every caller passes its list's (null: none drawn).
- * The label is one element whether its keys are drawn or not, and carries the focus it holds, so the
- * focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
+ * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away
+ * from the row's edge, so Undo keeps its place; every caller passes its list's (null: none drawn).
+ * In a list that keeps the stay's keys in sight (StayKeysInViewContext): `final` (a press no Undo takes
+ * back: ack-stay-place.ts pressFinal) says so in words where the Undo would be, and nothing scrolls the
+ * list for the stay: a label its place draws out of his view is drawn where his press was, in the slot
+ * of the root of the card or box it greys (`scope`, AtPressRoot), a plain child of that root, absolutely,
+ * as FoldStayHead is drawn at the card's top (the task owner, 2026-12-14: "no change just grey out
+ * overlay"; stay-press-place.ts placeAtPress). Never a portal: React takes a portal's children out of
+ * the card as the card goes, before the close motion copies it, so the copy would leave without it.
+ * `head`: at the card's top right, where his x was (FoldStayHead). `roots`: the roots whose slot it is drawn in,
+ * the first drawn around it (default: `scope`'s). A label with none around it there is marked `data-stay-rootless`,
+ * a fault the stay look guard notes (tests/e2e/browser/stay-look-guard.ts; review ov6 r2 m4: a decision box had none).
+ * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
+ * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
  */
-export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear }: { on: boolean; scope: string; place: 'start' | 'end' | 'tools'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined }) {
+export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
     const host = ref.current?.closest<HTMLElement>(scope);
     return host ? quietControls(host) : undefined;
   }, [on, scope]);
-  // Drawn as a slot of keys, or as its word alone, in one element either way.
-  const keyed = !!(undo || reopen || clear);
+  // A press no Undo takes back says so in words where the Undo would be.
+  const noted = !!presses && final && !undo && !reopen;
+  // Drawn as a slot of keys, or as its word alone, in one element either way (draw).
+  const keyed = !!(undo || reopen || clear || noted);
+  // Once its usual place is out of his view: drawn in the slot of the root of the card or box it greys (AtPressRoot), at his press.
+  const slots = useContext(AtPressSlotsContext);
+  const root = (roots ?? [scope]).find((r) => !!slots[r]) ?? roots?.[0] ?? scope;
+  const slot = slots[root];
+  const id = useId();
+  const [moved, setMoved] = useState(false);
+  // The label as the slot draws it (a callback ref: the slot draws it after this label's own effects ran).
+  const [at, setAt] = useState<HTMLSpanElement | null>(null);
+  const atPress = on && !!presses && !!slot;
+  if (!atPress && moved) setMoved(false);
+  // The render that moves it into the slot, while the label in place still stands: whether it holds the focus, which the slot's then takes.
+  const carry = useRef(false);
+  const drawnMoved = useRef(false);
+  if (moved && !drawnMoved.current && typeof document !== 'undefined') carry.current = !!ref.current?.contains(document.activeElement);
+  useLayoutEffect(() => { drawnMoved.current = moved; });
+  useLayoutEffect(() => {
+    if (!moved || !at || !carry.current) return;
+    carry.current = false;
+    const a = document.activeElement;
+    const target = !a || a === document.body ? ownLabelIn(at) : null;
+    if (target) focusLabel(target);
+  }, [moved, at]);
+  useLayoutEffect(() => {
+    const drawnNow = () => (moved ? at : ref.current);
+    const card = atPress ? drawnNow()?.closest<HTMLElement>(CARD_ROWS) : null;
+    const press = card?.dataset.threadId ? () => presses!.placeOf(card.dataset.threadId!) : null;
+    if (!card || !press) return;
+    const host = moved ? at!.closest<HTMLElement>(root) : null;
+    // At his press: placed before it is painted, then again when its size or its host's changes (its Undo comes, a font).
+    const place = () => { const p = press(); if (host && at && p) placeAtPress(at, host, p); };
+    if (host) place();
+    let frame = 0;
+    // In its usual place, read after each draw of it and of its card (the answer's "Sent to" line comes after
+    // his send and pushes the row down: QA 800 px reply), once the list's own keepers ran.
+    const read = () => { if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const el = drawnNow();
+      if (host) place();
+      else if (el && press() && el.closest(root) && outOfView(el)) setMoved(true);
+    }); };
+    if (!host) read();
+    const watch = host || typeof MutationObserver === 'undefined' ? null : new MutationObserver(read);
+    watch?.observe(card, { childList: true, subtree: true, characterData: true });
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+    const el = drawnNow();
+    if (el) sized?.observe(el);
+    if (host) sized?.observe(host);
+    return () => { watch?.disconnect(); sized?.disconnect(); if (frame) cancelAnimationFrame(frame); };
+  }, [atPress, moved, at, presses, root, keyed]);
   // In its row's place, never over the reply field the card keeps usable in its stay: beside it, after each
-  // draw and each change of size (stay-label-clear.ts).
+  // draw and each change of size (stay-label-clear.ts; at his press placeAtPress does the same).
   useLayoutEffect(() => {
     const el = ref.current;
-    const host = on ? el?.closest<HTMLElement>(scope) : null;
+    const host = on && !moved ? el?.closest<HTMLElement>(scope) : null;
     if (!el || !host) return;
     let frame = 0;
     const clear = () => { frame = 0; clearOfFields(el, host, true); };
@@ -188,21 +259,43 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
     for (const f of Array.from(fields)) sized.observe(f);
     return () => { sized.disconnect(); if (frame) cancelAnimationFrame(frame); };
   });
-  if (!on) return null;
-  const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
-  const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>;
-  // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
-  // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
-  if (!keyed) return <span ref={ref} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;
-  const label = <StayWord className={cls} testId="thread-ack-stay-label" {...(went ? { title: word } : {})}>{words}</StayWord>;
-  // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, then his
-  // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
-  const key = reopen
-    ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
-    : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : null;
-  const all = clear ? <ClearKey clear={clear} /> : null;
-  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : <>{label}{key}{all}</>}</span>;
+  const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
+  const rootless = on && !!presses && !slot;
+  const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
+    const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
+    const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>;
+    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}) };
+    // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
+    // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
+    if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;
+    const label = <StayWord className={cls} testId="thread-ack-stay-label" {...(went ? { title: word } : {})}>{words}</StayWord>;
+    // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, then his
+    // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
+    const key = reopen
+      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
+      : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
+    const all = clear ? <ClearKey clear={clear} /> : null;
+    return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
+  };
+  // Drawn at his press: put in its root's slot after every draw (its words, its Undo), taken out when it goes.
+  const held = on && moved ? draw(setAt, true) : null;
+  useLayoutEffect(() => { slot?.put(id, held); });
+  useLayoutEffect(() => () => slot?.put(id, null), [slot, id]);
+  if (!on || held) return null;
+  return draw(ref, false);
 }
+
+/**
+ * His Undo (or Reopen) drawn into a label that holds the focus (it came after his press was filed, on the old
+ * cards): the focus goes on to it, the key the label names (ack-stay-focus.ts OWN_LABEL). Run as the key is
+ * drawn, so a label drawn in its root's slot, whose keys come a render later, gets it too.
+ */
+function takeLabelFocus(key: HTMLButtonElement | null): void {
+  if (key && typeof document !== 'undefined' && document.activeElement === key.closest('[data-testid="thread-ack-stay-slot"]')) key.focus({ preventScroll: true });
+}
+
+/** A label drawn at his press (StayLabel): out of every row's place rules, from the host's top left, over its keys; placeAtPress moves it. */
+const AT_PRESS: { style: CSSProperties; 'data-at-press': '' } = { style: { position: 'absolute', top: 0, left: 0, right: 'auto', bottom: 'auto', transform: 'none', zIndex: 2 }, 'data-at-press': '' };
 
 /** His Clear all of the list's greyed cards and boxes: the one key, wherever a stay offers it. */
 function ClearKey({ clear }: { clear: StayClear }) {
@@ -216,19 +309,43 @@ function ClearKey({ clear }: { clear: StayClear }) {
  * (useBoxStay), where no Clear all fits; it offers Clear all here, so every card greyed whole offers it
  * (2026-12-11 review M4: a list whose greyed cards all came this way had none). A card held by his typed
  * reply says its word ("Replied") here with its Clear all, not over his words in the held field (stay-said.tsx;
- * 2026-12-11 picture review). Null for any other card.
+ * 2026-12-11 picture review), and, in a list that keeps the stay's keys in sight, that no Undo takes it back
+ * (StayLabel `final`). Null for any other card.
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear(threadId);
+  const clear = useStayClear();
   const undo = useContext(AckUndoContext);
   if (cardGreyed(m, threadId) && typedOf(m, threadId)) {
     const can = !!undo && !!undoOf(m, threadId);
-    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+    // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
+    // word (2026-12-12: the old cards' reply stay lost it in that move).
+    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
   }
   if (!clear || !cardLabelBox(m, threadId)) return null;
   return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
 }
+
+/**
+ * A card greyed by his x (ack-stay-place.ts stayFolded): "Folded" with its Undo and his Clear all at the
+ * card's top right, over the hidden x, so the Undo is where his press was and nothing scrolls the list to
+ * it (the task owner, 2026-12-14: on a tall card the row's label sat 446 to 680 px below his view). Drawn
+ * beside the card's x (AskCardFrame `closeStay`, OrgThreads.tsx ThreadCard). Null for any other card.
+ */
+export function FoldStayHead({ threadId }: { threadId: string }) {
+  const m = useAckStaysFor(threadId);
+  const clear = useStayClear();
+  const undo = useContext(AckUndoContext);
+  if (!cardGreyed(m, threadId) || !foldHeld(m, threadId)) return null;
+  return <StayLabel on scope={CARD_ROWS} place="head" word={FOLDED_WORD} clear={clear} {...(undo ? { undo: () => undo(threadId) } : {})} />;
+}
+
+/**
+ * A list whose greyed cards keep their stay's keys in his sight and say when a press has none: his
+ * presses there (stay-press-place.ts), which StayLabel reads. No list provides it now (the section that
+ * did went with the request view), so StayLabel draws every label in its row's place.
+ */
+export const StayKeysInViewContext = createContext<StayPresses | null>(null);
 
 /**
  * The stay's one live line: its word while the card or box is greyed ("Acknowledged", "Chose ..."), and
@@ -237,6 +354,49 @@ export function CardStayTools({ threadId }: { threadId: string }) {
  */
 function StayWord({ className, testId, title, children }: { className: string; testId: string; title?: string; children: ReactNode }) {
   return <span className={className} data-testid={testId} role="status" {...(title ? { title } : {})}>{children}</span>;
+}
+
+/**
+ * The slot of a root a greyed card's or box's label is drawn in at his press (StayLabel): what the labels
+ * in it put there, drawn as plain children of the root, so the close motion's copy of the card keeps them
+ * (a portal's children are taken out before it copies the card: 2026-12-14, 800 px approve-only).
+ */
+interface AtPressSlot { put(id: string, node: ReactNode): void; subscribe(fn: () => void): () => void; drawn(): readonly (readonly [string, ReactNode])[] }
+
+function atPressSlot(): AtPressSlot {
+  let drawn: readonly (readonly [string, ReactNode])[] = [];
+  const fns = new Set<() => void>();
+  return {
+    put(id, node) {
+      const i = drawn.findIndex(([k]) => k === id);
+      if (node === null && i < 0) return;
+      drawn = node === null ? drawn.filter(([k]) => k !== id) : i < 0 ? [...drawn, [id, node]] : drawn.map((d, j) => (j === i ? [id, node] as const : d));
+      for (const fn of fns) fn();
+    },
+    subscribe(fn) { fns.add(fn); return () => { fns.delete(fn); }; },
+    drawn: () => drawn,
+  };
+}
+
+/** The slots of the roots around a label, by the root's selector (a StayLabel's `scope`). */
+const AtPressSlotsContext = createContext<Readonly<Record<string, AtPressSlot>>>({});
+
+/**
+ * Inside a card's or box's root element (the one its labels' `scope` names): its slot for a label drawn at
+ * his press, drawn before its children, as BoxStayLabelContext carries a box's label to its row. Draws
+ * nothing unless a label in it is out of his view in a list that keeps the stay's keys in sight.
+ */
+export function AtPressRoot({ scope, children }: { scope: string; children: ReactNode }) {
+  const around = useContext(AtPressSlotsContext);
+  const [slot] = useState(atPressSlot);
+  const slots = useMemo(() => ({ ...around, [scope]: slot }), [around, scope, slot]);
+  // The slot first: drawn absolutely it takes no room, and the root's own `:last-child` rules still see its last child (review ov6 r2 m6).
+  return <AtPressSlotsContext.Provider value={slots}><AtPressDrawn slot={slot} />{children}</AtPressSlotsContext.Provider>;
+}
+
+function AtPressDrawn({ slot }: { slot: AtPressSlot }) {
+  const drawn = useSyncExternalStore(slot.subscribe, slot.drawn, slot.drawn);
+  return <>{drawn.map(([id, node]) => <Fragment key={id}>{node}</Fragment>)}</>;
 }
 
 /** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */

@@ -264,8 +264,8 @@ describe('every card and box offers what it must (generated threads)', () => {
     expect(fs.readFileSync(path.join(ROOT, 'src/core/org/choice-reads-switch.ts'), 'utf8')).toMatch(/setChoiceReadsRead\(\(\) => choiceReadsNow\(\) && cardBoxesNow\(\)\)/)
     // Its rows still ask the one rule (thread-card-ack.ts), never a judgement of their own.
     const rows = fs.readFileSync(path.join(ROOT, 'web/src/components/org/thread-reply-entries.tsx'), 'utf8')
-    expect(rows).toMatch(/entryAckDrawn\(e, \{ ackEach, decision \}\)/)
-    expect(rows).toMatch(/holdAckDrawn\(h, ackEach\)/)
+    expect(rows).toMatch(/entryAckDrawn\(t, e, \{ ackEach, decision \}\)/)
+    expect(rows).toMatch(/holdAckDrawn\(t, h, ackEach\)/)
     expect(rows).not.toMatch(/unreadReplyOf\(/)
     const popped = fs.readFileSync(path.join(ROOT, 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
     expect(popped).toMatch(/poppedCardAck\(t, group, badge\.stands\)/)

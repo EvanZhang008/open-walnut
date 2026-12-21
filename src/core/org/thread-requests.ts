@@ -106,8 +106,9 @@ export interface RequestFields {
    */
   answerFiled?: string;
   /**
-   * On a request's head only (thread-readable.ts): a readable title and summary of his words, written
-   * while the retired experiment threads_request_readable was on. Kept as data; nothing writes one now.
+   * On a request's head only (threads_request_readable, thread-readable.ts): a readable title and
+   * summary of his words, for display; nothing else reads it. Shown only while `of` is the mark of the
+   * request's words as they are (wordsMark).
    */
   readable?: ReadableVersion;
 }

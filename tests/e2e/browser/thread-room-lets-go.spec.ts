@@ -31,8 +31,7 @@ const SECOND = 'thirty centimetres apart, under a thin layer of soil.'
 const made: string[] = []
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SERVER_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true, threads_modes: true }
-/** The close motion is part of Threads: the counts below wait out its copy (it carries data-copy, read as a card till it goes). */
-const PAGE_FLAGS = { threads_fold_by_state: true }
+const PAGE_FLAGS = { threads_close_motion: false, threads_fold_by_state: true }
 let releaseServer: RestoreServerFlags | null = null
 const gates = gateFiles(STAMP)
 

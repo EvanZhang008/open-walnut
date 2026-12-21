@@ -11,8 +11,7 @@
  * A settle seam is a `*ForTesting` export of src/ whose first parameter is named `settle...`. A test
  * gives it nothing (the real window, which no run outlasts), a window that outlasts the test
  * (60 s or more), or runs on fake timers; it ends the wait through the module's own seam that fires
- * it now (as the readable writer's _readableSettledForTesting did, before threads_request_readable
- * retired on 2026-12-20 and took its seams with it). A line that only ever waits the
+ * it now (thread-readable-write.ts _readableSettledForTesting). A line that only ever waits the
  * window out before it asserts says so: `// settle-window-ok: <why>`.
  */
 import { describe, expect, it } from 'vitest'
@@ -83,7 +82,7 @@ describe('no test shortens a settle window on the real clock', () => {
 
   it('no test file gives a settle seam a short window on the real clock', () => {
     const seams = tracked('src', /\.tsx?$/).flatMap((f) => settleSeams(readFileSync(path.join(ROOT, f), 'utf8')))
-    // None today (the readable writer's went with threads_request_readable): the check waits for the next one.
+    expect(seams).toContain('_resetReadableForTesting')
     const found = tracked('tests', /\.(test|spec)\.[cm]?[jt]sx?$/).filter((f) => f !== SELF).flatMap((f) =>
       shortSettles(readFileSync(path.join(ROOT, f), 'utf8'), seams).map((s) => `${f}:${s.line}: ${s.text}`))
     expect(found, 'end the wait through the module\'s seam, or give a window that outlasts the test (see this file\'s header)').toEqual([])

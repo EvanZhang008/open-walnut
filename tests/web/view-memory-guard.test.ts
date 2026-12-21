@@ -241,8 +241,8 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   // key, and with every group folding (threads_fold_by_state, 2026-12-06) an Org node's per node.
   { file: 'components/org/thread-group-folds.ts', state: 'opened', key: /usePageViewOf<string\[\]>\(page, name, id, \[\], isNames\)/, what: 'the groups he opened on one Threads list' },
   { file: 'components/org/thread-group-folds.ts', state: 'shut', key: /usePageViewOf<string\[\]>\(page, `\$\{name\}Shut`, id, \[\], isNames\)/, what: 'the groups that start open he folded on one Threads list' },
-  // 2026-11-23, the user: Watching is "its own category" like the task panel's, whose fold is kept: since
-  // threads_fold_by_state graduated (2026-12-20) in the groups' memory above, as every other group's.
+  // 2026-11-23, the user: Watching is "its own category" like the task panel's, whose fold is kept.
+  { file: 'components/org/OrgThreadsWatching.tsx', state: 'ownOpen', key: /usePageView\('org', 'threads\.watchingOpen', true, isBoolean\)/, what: 'the Threads view\'s Watching group folded or open' },
   { file: 'pages/AppsPage.tsx', state: 'kept', key: /usePageView<AppsFilter>\('apps', 'filter'/, what: 'the Apps category chip' },
   // Kept as KeptStatusFilter: a To read chip an older build kept opens as Needs you (statusFilterShown).
   { file: 'components/board/BoardStatusView.tsx', state: 'kept', key: /usePageViewOf<KeptStatusFilter \| null>\('board', 'statusFilter2', ownerId,/, what: 'a board\'s status filter, per board' },

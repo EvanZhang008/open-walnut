@@ -88,6 +88,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'thread_id_links',
+    name: 'Thread ids open their thread',
+    description: 'A thread id written in a reply, a message, a thread card or a letter (th-..., or [words](thread:th-...)) is a link: a click opens the Threads view of the task that holds it, at that card, a closed one too. An id no thread has stays plain text and a click says so. Off: thread ids are plain text, as before.',
+    summary: 'A thread id written in text is a link that opens that thread in its task\'s Threads view.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'router_tidies_noise_mail',
     name: 'Mail router tidies noise',
     description: 'When a mail router judges an email to be noise, Walnut marks it read and moves it from the inbox to the archive. Nothing is deleted or sent, and its recorded reason says what was done.',
@@ -274,6 +282,14 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'What a task needs from you (an approval, a question, a letter, a choice) also shows in a strip under its session\'s title bar. It is the same item as on the task\'s row: answer or snooze it in either and it goes from both.',
     summary: 'What a task needs from you also shows in a strip under its session\'s title bar.',
     default: false,
+  },
+  {
+    id: 'top_thread',
+    name: 'The first thread above the chat',
+    description: 'A chat whose task keeps Threads (Main, a VP, a lead, or a task with Threads on) shows the first of its Threads above the chat, the same card as in Threads with its own reply box: "1 / 16" and the arrows step through every one, the ones that need you first. Hide it to one line that counts them; Show brings it back. Asks that are not threads yet, like a permission prompt, still show above it.',
+    summary: 'A chat that keeps Threads shows the first one above the chat, with its own reply box and arrows to step through.',
+    default: false,
+    inThreadsSet: true,
   },
   {
     id: 'org_leaders',
@@ -625,6 +641,40 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
+    id: 'threads_leave_at_once',
+    name: 'A card you act on leaves at once',
+    description: 'When you send a Follow up on a thread card (typed or spoken), type your answer on a card that waits on you, click one of its choices, answer the question or letter it holds, Acknowledge it or Snooze it, the card leaves your view in the same moment, everywhere it shows, without waiting for the server. It leaves no "Moved to" line, as your Acknowledge never did. If the server refuses, the card comes back where it was with your words still in its box and the reason. It comes back by itself when there is news on it after your action, such as the answer to your Follow up. Off: a Follow up or an answer leaves only once the server has filed it, as before.',
+    summary: 'A thread card you follow up, answer, acknowledge or snooze leaves your view at once, without waiting for the server.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
+    id: 'threads_close_motion',
+    name: 'A thread card fades and the cards below glide up as it leaves',
+    description: 'When a thread card leaves a list (you acknowledged, answered or snoozed it, the agent closed or merged it, or its state changed), it fades where it stands and the cards below it glide up into its place. Nothing is drawn over the card. One answer you acknowledge alone inside a card does the same inside the card. If the server refuses your action, or there is news on that thread, the card comes back as it was. The cards above it and the scroll never move. When the agent closes a card above the one under your pointer, the faded card keeps its place until your pointer leaves the list or you scroll, so the card you read stays still. After a close from the keyboard the focus goes to the nearest card you can see. A card above the chat or under a task row does the same. With the system\'s Reduce Motion on, it only fades, and nothing slides. With "An acknowledged card stays in place" on, a card first stays greyed for a few minutes, also one the agent moved, merged or closed while you looked (it says where it went). Off: a card is gone in one frame, as before.',
+    summary: 'A thread card or answer that leaves fades where it stands, then the cards below glide up.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
+    id: 'threads_ack_stays',
+    name: 'An acknowledged card stays in place for a few minutes',
+    description: 'When you acknowledge a card in a Threads list, it stays where it is, greyed, its words still readable and "Acknowledged" at its foot, so nothing you read moves. Its group\'s head counts it out at once and shows a small ring with how many you acknowledged. Every further Acknowledge in that list starts that wait again (five minutes); when it runs out, every greyed card of the list leaves together, in one motion (a plain fade with "A thread card fades and the cards below glide up as it leaves" on). A card the agent moves to another group, merges or closes while you look stays in place the same way, saying where it went ("Moved to Needs you", a link to it there), so nothing vanishes under your eyes. Walnut saves each Acknowledge at once, as before, so your other screens and the agents see it straight away; leaving the list or reloading shows no greyed cards. A greyed card that gets news is drawn as a live card again. The card above a chat greys the same way; a task row\'s card keeps leaving as before. Off: a card leaves the list as before.',
+    summary: 'An acknowledged card stays in place, greyed, for a few minutes after your last Acknowledge; then they leave together.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
+    id: 'threads_ack_clear',
+    name: 'Clear all greyed cards by hand',
+    description: 'With "An acknowledged card stays in place for a few minutes" on, a greyed card gets a "Clear all" key beside its Undo: on the Threads list, on the card above a chat, and on an approval you answered. It lets every greyed card and box of that list go now, in the same one motion as when the wait runs out, instead of waiting the five minutes. The same key stands at the top of the Threads list too, "Clear all" with the number of greyed cards, beside the count of cards to acknowledge when that is on, for as long as anything there is greyed, so you need not find a greyed card first. A card whose press or Undo is still on its way stays until Walnut answers. Nothing is sent to Walnut (each one was saved when you pressed it), and no other list changes. A greyed box inside a card has no key of its own (a narrow list has no room for it), nor has a card its task closed, which keeps Reopen: Clear all on another card lets those go too. Off: greyed cards leave only when the wait runs out.',
+    summary: 'A "Clear all" key at the top of the Threads list and on its greyed cards lets them go now, without the wait.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'threads_compact',
     name: 'Several replies you have not seen on one thread become one card',
     description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs four other switches to be on: "A thread card is a stack of boxes, one per follow-up", "The reply is the card", "A reply is its thread\'s reply" and "One matter, one card". Off: every reply is its own box, as before.',
@@ -901,6 +951,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_fold_by_state',
+    name: 'Thread cards and groups fold, quiet ones start folded',
+    summary: 'Needs you and For your information start open; other cards and groups start folded, Pending triage last.',
+    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and For your information come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_feed_stable',
     name: 'Threads lists keep still, new cards go last',
     summary: 'A card keeps its place in its group and a new one goes last; one that would push what you see waits at a dot.',
@@ -951,6 +1010,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_ack_every_card',
+    name: 'Every card with words you have not read has an Acknowledge',
+    summary: 'On the Threads list, a card with a reply you have not read always has an Acknowledge, whatever its state.',
+    description: 'On the Threads list, every card that shows words for you that you have not read offers an Acknowledge, whatever the thread\'s state: Working, Waiting, acknowledged, answered, waiting on your decision, or closed by its agent. Each reply keeps its own Acknowledge where it has one; a card whose unread words have none gets one Acknowledge of its own that reads exactly those words. It only marks them read: it never closes the thread and never changes its state, and a decision is still answered only by its choices. The card greys in place with Undo, as any Acknowledge does, and leaves For your information once nothing on it is unread. A card in For your information starts open, so its Acknowledge is never behind a folded line. Off: as before, a card still at work or closed can have words for you with no Acknowledge.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'threads_choice_reads_box',
     name: 'Your choice on a decision reads only the decision',
     summary: 'A choice or a typed answer on a decision reads the decision box alone; every other box keeps its Acknowledge.',
@@ -992,6 +1059,14 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
+    id: 'threads_request_readable',
+    name: 'A readable version of your long or other-language requests',
+    description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet. Off: none is made; what was made is kept and ignored.',
+    summary: 'A short title and summary of your long or other-language requests, in your reply language.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'threads_one_matter_open',
     name: 'One thread per matter: an agent writes on the open thread about the same thing',
     description: 'When an agent, a cron job or a trigger opens a thread about something an open thread of its task already names (the same code review, pull request, ticket, letter or task), Walnut writes its words on that open thread as its update instead of opening a second one, and tells the agent which thread took them. A thread waiting on your decision takes nothing: beside one, the new thread opens as before. An agent never makes one thread a sub-thread of another about the same thing. A reply written before your question is never filed as its answer. Your own new threads are never joined. Off: threads open as before.',
@@ -1006,6 +1081,14 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
     inThreadsSet: false,
+  },
+  {
+    id: 'threads_conversation_status',
+    name: 'Each conversation in a thread shows its own status',
+    description: 'On the Threads cards and the thread cards in the chat, each conversation (your message with its replies, or the first post an agent opened the thread with) shows its own status: Needs you, For your information, In progress or Done. The card\'s head shows the thread\'s status, taken from its conversations: the most urgent one wins. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
+    summary: 'Each conversation shows its own status; the thread shows the most urgent of them.',
+    default: false,
+    inThreadsSet: true,
   },
   {
   id: 'phone_plugin_apps',
@@ -1057,6 +1140,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_chat_cards',
+    name: 'Thread cards in the chat',
+    summary: 'In a task\'s chat, the part of a reply that answers a thread is drawn as that thread\'s card.',
+    description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. It is a mode of the + menu\'s Threads row, On, as cards, picked per task; On alone draws the chat as before. Off: the chat draws every reply as before.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'companion_owns_asks',
     name: 'The cloud companion asks you while your Mac is away',
     summary: 'While your Mac is away, an approval a session asks for reaches your phone through the cloud companion.',
@@ -1088,6 +1179,15 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'A hidden Walnut window or tab stops drawing what its chats stream and stops reading the server on each change.',
     description: 'While the app\'s window is hidden or covered (or the tab is in the background), its open chats keep what streams in without drawing it, and the reads a change asks for (a tool\'s decision labels, a session\'s record, a routine, a node\'s threads, the update check) wait. Shown again, the chats show everything that came meanwhile, and each waiting read runs once. Off: a hidden window draws and reads as a shown one does, as before.',
     default: false,
+  },
+  {
+    id: 'threads_sweep',
+    name: 'Sweep the Threads view: one key to the next card you have not seen',
+    summary: 'A key at the top of the Threads view counts the cards you have not seen and goes to the next; Enter acknowledges it.',
+    description: 'The Threads view gets a bar at its top that counts the cards with words you have not seen ("3 to acknowledge"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen". The decisions still open stand beside it as a key of their own ("2 decisions open"), which goes to the next card that waits on your decision, where the number keys pick an option. Cards that were already unread when you turned this on are not in the count: they are one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. Off: the Threads view as before.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
   },
   {
     id: 'safari_extension',
@@ -1130,9 +1230,7 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 
 /**
  * Experiments of Threads that were removed (2026-12-18, the simpler Threads design; 2026-12-20,
- * threads_related, threads_one_id and threads_request_view, never turned on by their own switch, and
- * threads_request_readable, whose readable version nothing showed once the request view went; what it
- * wrote stays on the requests as data, read by nothing): the
+ * threads_related, threads_one_id and threads_request_view, never turned on by their own switch): the
  * behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
@@ -1142,22 +1240,6 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
   'threads_related', 'threads_one_id', 'threads_request_view',
-  'threads_request_readable',
-];
-
-/**
- * Parts of Threads that ended on (2026-12-20, the web and phone list): each one's on path is now part
- * of Threads itself, so it is on exactly when Threads are on (threadsExperimentOn), whatever an old
- * choice of it on disk says. A stored choice stays in the config as an unknown flag; one turned on
- * still says its config chose Threads (threadsExperimentOn), and every client is told it is on with
- * Threads (effectiveExperimentalFlags), so an older phone or page that reads one by id keeps its rule.
- * threads_sweep counts from the moment kept in config.yaml `experimental_on.threads_sweep`
- * (core/org/thread-sweep-moment.ts): that moment stays data.
- */
-export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
-  'threads_close_motion', 'threads_leave_at_once', 'threads_ack_stays', 'threads_ack_clear', 'threads_ack_every_card',
-  'threads_fold_by_state', 'threads_conversation_status', 'threads_chat_cards', 'thread_id_links', 'top_thread',
-  'threads_sweep',
 ];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
@@ -1236,10 +1318,8 @@ export function needsThreads(id: string): boolean {
   return id !== THREADS_EXPERIMENT && (id.includes('thread') || THREADS_EXPERIMENTS_BY_NAME_ONLY.has(id));
 }
 
-/** Every id whose choice says a config chose Threads: the registered experiments of Threads, and the graduated and retired ones. */
-const THREADS_EXPERIMENT_IDS: readonly string[] = [
-  ...EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads), ...GRADUATED_THREADS_EXPERIMENTS, ...RETIRED_THREADS_EXPERIMENTS,
-];
+/** Every id whose choice says a config chose Threads: the registered experiments of Threads, and the retired ones. */
+const THREADS_EXPERIMENT_IDS: readonly string[] = [...EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads), ...RETIRED_THREADS_EXPERIMENTS];
 
 /**
  * Experiments this run reads as on where nobody chose: WALNUT_EXPERIMENTS_ON, ids separated by
@@ -1262,8 +1342,7 @@ const threadsOnBy = new WeakMap<ExperimentalFlags, boolean>();
 /**
  * Whether Threads are on. The user's own choice of `threads` wins. Never chosen, they are on for a
  * config that already chose Threads before this switch existed: "Every experiment on", or any
- * Threads experiment turned on by hand, a graduated or retired one included
- * (GRADUATED_THREADS_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS).
+ * Threads experiment turned on by hand, a retired one included (RETIRED_THREADS_EXPERIMENTS).
  * Anyone else's are off.
  */
 export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boolean {
@@ -1303,8 +1382,8 @@ export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: Ex
 
 /**
  * What a client that only reads `flags[id] === true` (the phone) should see: every stored boolean
- * as it is, each registered experiment as `experimentalEnabled` reads it, each graduated one on (a
- * graduated part of Threads with Threads) and each retired one off.
+ * as it is, each registered experiment as `experimentalEnabled` reads it, each graduated one on and
+ * each retired one off.
  */
 export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined): ExperimentalFlags {
   const out: ExperimentalFlags = {};
@@ -1312,9 +1391,6 @@ export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined)
   for (const feature of EXPERIMENTAL_FEATURES) out[feature.id] = experimentalEnabled(flags, feature.id);
   // A switch that ended on is on for every client, whatever an old choice on disk says.
   for (const id of GRADUATED_EXPERIMENTS) out[id] = true;
-  // A part of Threads that ended on is on with Threads, as it read while it was a part in the set.
-  const threadsOn = threadsExperimentOn(flags);
-  for (const id of GRADUATED_THREADS_EXPERIMENTS) out[id] = threadsOn;
   // A removed switch is off for every client, whatever an old choice on disk says.
   for (const id of RETIRED_THREADS_EXPERIMENTS) out[id] = false;
   return out;

@@ -33,6 +33,9 @@ describe('an unread answer drawn as its own entry reads on its own in every open
     expect(entryAcks({ state }, { ...one, entries: 2 })).toBe(true)
     expect(entryAcks({ state }, { ...one, holding: 1 })).toBe(true)
   })
+  it('a closed card has none', () => {
+    for (const state of STATES) expect(entryAcks({ state, closed: { how: 'acked' } }, { entries: 3, holding: 1, needs: false })).toBe(false)
+  })
   it('every mount of the entries takes the rule', () => {
     const org = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
     expect(org).toMatch(/ackEach=\{entryAcks\(t, /)

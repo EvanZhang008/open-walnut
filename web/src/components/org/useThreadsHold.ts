@@ -38,11 +38,11 @@ import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 
-/** The plain list's sections that fold, each with its fold line (the flat list the web drew before threads_fold_by_state graduated; still read by feedSections). */
+/** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
 const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
 const NO_FOR_HIM = () => false;
 
-/** What the plain list drew below his open cards, for the feed's sections. */
+/** What the plain list draws below his open cards (OrgThreadsFlat.tsx), for the feed's sections. */
 export interface FlatRest { hidden: readonly OrgThread[]; snoozed: readonly OrgThread[]; closed: readonly OrgThread[]; folds: Pick<ThreadListFolds, 'hidden' | 'snoozed' | 'closed'> }
 
 /** What feedSections reads of the plain list's rest: its three lists and whether each fold is open (a FlatRest is one). */

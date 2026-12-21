@@ -1,5 +1,5 @@
 /**
- * After his Undo the card holds its place live (ack-stay-place.ts placeAfterUndo) and his Undo key is
+ * After his Undo on the old cards the card is live at once (ack-stay-place.ts undoAtOnce) and his Undo key is
  * gone with the grey, so the focus stays on the card's own label: "Undone", a status said to a screen reader
  * where the label stood (ack-stay-focus.ts focusOwnLabel). Every place a card's own label is drawn says it
  * (2026-12-14, ov6g: a Snooze's Undo on a decision card left no label at all, so the focus fell to the page:
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement as h } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 
-const { NO_STAYS, placeAfterUndo, stayAcked } = await import('../../web/src/components/org/ack-stay')
+const { NO_STAYS, stayAcked, undoAtOnce } = await import('../../web/src/components/org/ack-stay')
 const { dropStay } = await import('../../web/src/components/org/ack-stay-draw')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { AckStayLabel, CardStayLabel, DecisionStayLabel } = await import('../../web/src/components/org/stay-label')
@@ -35,7 +35,7 @@ const undones = (html: string) => html.split('data-testid="thread-stay-undone"')
 
 describe('"Undone" where the card\'s label stood, once his Undo made it live', () => {
   const was = stayAcked(NO_STAYS, POTS, T0)
-  const out = placeAfterUndo(was, dropStay(was, POTS.id), POTS.id)
+  const out = undoAtOnce(was, dropStay(was, POTS.id), POTS.id)
   for (const site of Object.keys(SITES)) {
     it(`${site}: once, after his Undo; never while it is greyed or never pressed`, () => {
       expect(undones(drawn(site, out)), 'after his Undo').toBe(1)

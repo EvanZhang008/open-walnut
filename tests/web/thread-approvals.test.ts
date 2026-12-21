@@ -97,13 +97,13 @@ describe('a folded card with an approval comes into sight', () => {
 
   it('the Threads view and the phone open the fold for it', () => {
     const view = fs.readFileSync(path.join(ROOT, 'web/src/components/org/OrgThreads.tsx'), 'utf8');
-    // The groups' folds and Pending triage, plain state of this visit: never his kept show-this choices
-    // (every group folds since threads_fold_by_state graduated on 2026-12-20: no flat list's lists).
+    // The grouped view's folds and the flat list's lists, plain state of this visit: never his kept show-this choices.
     expect(view).toMatch(/useRevealApprovalThreads\(foldNode, all, tasks, revealCard\)/);
     const reveal = /const revealCard = useLeanCallback\(([^]*?)\}, \[/.exec(view)?.[1] ?? '';
     // `false`: for this visit only, never kept (Threads only keeps the folds he opened himself).
     expect(reveal).toMatch(/openFold\(g, true, false\)/);
-    expect(reveal).toMatch(/openList\('triage', true\)/);
+    expect(reveal).toMatch(/openList\('hidden', true\)/);
+    expect(reveal).toMatch(/openList\('snoozed', true\)/);
     expect(reveal).not.toMatch(/setShow/);
     const phone = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Org/OrgThreadsView.swift'), 'utf8');
     expect(phone).toMatch(/\.onChange\(of: folded, initial: true\)/);
@@ -139,8 +139,7 @@ describe('a line never says nothing is for him while an approval waits there', (
       }
     };
     for (const r of roots) walk(r);
-    // The web's quiet title and the phone's (the web's flat list had a third until threads_fold_by_state graduated).
-    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits.length).toBeGreaterThanOrEqual(3);
     expect(hits.filter((h) => !/waiting/.test(h.slice(h.indexOf(': ') + 2)))).toEqual([]);
   });
 });

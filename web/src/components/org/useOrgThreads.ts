@@ -10,6 +10,7 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { statusWithThreads } from '@/hooks/status-prediction';
+import { useExperimental } from '@/hooks/useExperimental';
 import { threadCounts } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
@@ -419,6 +420,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   // The store's writes only, never its rows: an open chat keeps this hook mounted, and the full
   // context changes on every task write (TaskStoreActions).
   const tasks = useTaskStoreActions();
+  // His own action takes its card away at once (thread-left.ts): an Acknowledge or a Snooze marks it too.
+  const leaveAtOnce = useExperimental('threads_leave_at_once');
   const threads = useSyncExternalStore(subscribe, () => (!enabled ? null : taskId ? nodes.get(taskId)?.drawn ?? null : NO_THREADS));
   const failed = useSyncExternalStore(subscribe, () => !!(enabled && taskId && nodes.get(taskId)?.failed));
   // A write that did not go is said on its own card (thread-write-failure.tsx), never above the list.
@@ -485,8 +488,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const node = nodeOf(taskId);
     // His new action on the card: the reason an earlier one failed is no longer what he reads there.
     if (!opts?.quiet && node.failures.delete(threadId)) notifyLeft();
-    // His own action takes its card away at once (thread-left.ts): an Acknowledge or a Snooze marks it too.
-    const predicted = patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined);
+    const predicted = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
     // A press a stay draws (`held`: its box greys) takes the card only once the server says it read it:
     // the page's row may be stale, the node having rewritten that box since he saw it (2026-12-08 review R1).
@@ -568,7 +570,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     } finally {
       landed();
     }
-  }, [taskId, tasks, load]);
+  }, [taskId, tasks, load, leaveAtOnce]);
 
   // `request`: Branch out of a whole request into a sub-thread (retired request view); `made` hears the thread it made.
   const split = useCallback(async (threadId: string, messageId: string, opts: { request?: boolean; made?: (t: OrgThread) => void } = {}): Promise<boolean> => {

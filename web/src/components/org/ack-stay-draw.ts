@@ -8,7 +8,7 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -30,8 +30,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
   let next: Map<string, Stay> | null = null;
   const edit = () => (next ??= new Map(m.stays));
   for (const [id, s] of m.stays) {
-    // His press on its last box is out: the server's answer decides it (boxPressAnswered).
-    if (s.pending) continue;
+    // His press on its last box is out: the server's answer decides it (boxPressAnswered). So does his
+    // Undo still out (`undoOut`): the card stays drawn as before his press, whatever is read meanwhile.
+    if (s.pending || s.undoOut) continue;
     const row = live.find((t) => t.id === id);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
     // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf),
@@ -221,7 +222,7 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   // A box his Follow up greyed ("Followed up") is drawn live too: his words a new box at the card's end
   // at once, the focus in its field, nothing above the box he pressed moving, the card growing below
   // (main's rule, review C2; the task owner's decision 2026-12-13 took back the 2026-12-10 hold of them).
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return t.closed && !s.row.closed && s.ownClose ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
@@ -316,19 +317,20 @@ export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s])
  * it, greyed whole or by the boxes he pressed (`kept`), so when the stay lets it go to its real group
  * the move is his and leaves no "Moved to" line; `held`, any other stay: one that only holds its place
  * (news or his Undo ended its grey, drawn live), one with greyed boxes drawn live, one its node closed
- * (`closer`: the node's move keeps its "Moved to Done" line, node-close-stay.ts). Pure.
+ * (`closer`: the node's move keeps its "Moved to Done" line, node-close-stay.ts). A place held while his
+ * Undo is out (`undoOut`) is his too: drawn as before his press, its move at a release is his Undo's. Pure.
  */
 export function stayHold(m: AckStays, id: string): StayHold | undefined {
   const s = m.stays.get(id);
   if (!s) return undefined;
-  return !s.closer && !placeOnly(s) && (s.whole || !!s.kept) ? 'his' : 'held';
+  return !s.closer && (s.undoOut || (!placeOnly(s) && (s.whole || !!s.kept))) ? 'his' : 'held';
 }
 
 /** The boxes that leave then, of cards that stay: `[thread id, ack id]`. Pure. */
 export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stays].filter(([, s]) => !s.whole).flatMap(([id, s]) => [...s.boxes].map((b) => [id, b] as [string, string]));
 
 /**
- * The one release of a list, at its timer's end or by his Clear all: every greyed
+ * The one release of a list, at its timer's end or by his Clear all (threads_ack_clear): every greyed
  * card and box of `m` lets go together (`ids`, `boxes`: what the close motion is told, ack-stay-release.ts),
  * a card that holds only its place too, and the list then holds none (`next`). Another list's stays are
  * another model, untouched. Pure.
@@ -359,12 +361,13 @@ export function releaseAtTimer(m: AckStays, keep: (s: Stay, id: string) => boole
  * is `m` itself when none goes. Pure.
  */
 export function letPlacesGo(m: AckStays, inside: ReadonlySet<string>): { ids: string[]; next: AckStays } {
-  const ids = placedIds(m).filter((id) => !inside.has(id));
+  // One whose Undo is still out (`undoOut`) keeps it till the server answers: let go now, the list's row (his press yet) would draw it.
+  const ids = placedIds(m).filter((id) => !inside.has(id) && !m.stays.get(id)?.undoOut);
   return { ids, next: ids.reduce(dropStay, m) };
 }
 
 /**
- * The model after his Clear all, read from the model as it stands now: every stay
+ * The model after his Clear all (threads_ack_clear), read from the model as it stands now: every stay
  * lets go (releaseAll) but a card whose write is still on its way (`out`: his press or his Undo not yet
  * answered, a press made in the same frame as the click) and one whose press on its last box is not
  * answered (`pending`). Those keep their stay, the list's timer and their presses' ends, and leave or
@@ -390,13 +393,23 @@ export function clearPast(m: AckStays, out: ReadonlySet<string>): { ids: string[
  */
 export const greyedCount = (m: AckStays): number => [...m.stays.values()].filter((s) => !placeOnly(s)).length;
 
+/** Whose Undo is still out (useAckStay `liveUndo`): kept past the list's timer till the server answers (undoAnswered, undoRefused). */
+export const undoStillOut = (s: Stay): boolean => !!s.undoOut;
+
 /**
- * His Undo of the press greying `id` (useAckStay undo): the model at the server's answer (`ok`: taken;
- * refused, the grey stays as it is). `press`: the press the server filed (none, or `snooze`: his Snooze's
- * or an unfiled stay, dropped). `every`: the card keeps its place after (placeAfterUndo). Pure.
+ * His Undo of the press greying `id` (useAckStay undo), from the model he saw (`was`). `press`: the press
+ * the server filed (none, or `snooze`: his Snooze's or an unfiled stay, dropped). `live`: the list makes
+ * the card live at once (useAckStay `liveUndo`, the card's own press): `atOnce` is the model to draw now,
+ * the card live in its place while the write is out (undoAtOnce), else null. `settle`: the model at the
+ * server's answer (`ok` taken). `every`: the card keeps its place after (placeAfterUndo). Pure.
  */
-export function undoSettle(m: AckStays, id: string, ok: boolean, o: { press: FiledPress | undefined; snooze: boolean; every: boolean }): AckStays {
-  if (!ok) return m;
-  const taken = o.snooze || !o.press ? dropStay(m, id) : undoStay(m, id, o.press);
-  return o.every ? placeAfterUndo(m, taken, id) : taken;
+export function undoSteps(was: AckStays, id: string, o: { press: FiledPress | undefined; snooze: boolean; live: boolean; every: boolean }): { atOnce: AckStays | null; settle: (m: AckStays, ok: boolean, now: number) => AckStays } {
+  const take = (m: AckStays): AckStays => (o.snooze || !o.press ? dropStay(m, id) : undoStay(m, id, o.press));
+  const undone = (m: AckStays): AckStays => (o.every ? placeAfterUndo(m, take(m), id) : take(m));
+  const first = o.live ? undoAtOnce(was, take(was), id) : null;
+  const atOnce = first?.stays.get(id)?.undoOut ? first : null;
+  return {
+    atOnce,
+    settle: (m, ok, now) => (atOnce ? (ok ? undoAnswered(m, id, now) : undoRefused(m, was, id, now)) : ok ? undone(m) : m),
+  };
 }

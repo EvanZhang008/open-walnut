@@ -1,7 +1,7 @@
 /**
  * The one bar row at the top of a Threads list (OrgThreads.tsx). At its left, what the sweep says
- * (ThreadSweepBar.tsx, the count key and the lines under it); at its right, the list's keys:
- * "Clear all (n)", the list's own Clear all, the one a
+ * (experiment threads_sweep: ThreadSweepBar.tsx, the count key and the lines under it); at its right,
+ * the list's keys: "Clear all (n)" (experiment threads_ack_clear), the list's own Clear all, the one a
  * greyed card's foot offers (stay-label.tsx), so he finds it without hunting for a greyed card. More
  * keys of the list go in the same slot as children, after Clear all (the Organize key, experiment
  * threads_organize: ThreadOrganize.tsx): Clear all comes and goes with the greyed cards, so a key
@@ -24,6 +24,7 @@
  * leaves the page (keepFocusAfterClear).
  */
 import { Children, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { CLEAR_ALL_WORD, clearAllName } from './stay-words';
@@ -152,5 +153,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
  * read theirs (AckClearContext). `cards`: the list has a card to draw, so the key may come.
  */
 export function StayListBar({ cards, ...props }: Omit<ThreadListBarProps, 'clear' | 'kept'> & { cards: boolean }) {
-  return <ThreadListBar {...props} clear={useStayClear()} kept={keyMayCome(useHoldsPresses(), cards)} />;
+  const clears = useExperimental('threads_ack_clear');
+  return <ThreadListBar {...props} clear={useStayClear()} kept={keyMayCome(useHoldsPresses() && clears, cards)} />;
 }

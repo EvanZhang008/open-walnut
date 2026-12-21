@@ -3,17 +3,18 @@
  * sight goes through here (tests/web/thread-leave-guard.test.ts), wherever the card is drawn (the
  * Threads view and Threads only, the card above the chat, a task row's card, a node's rail).
  *
- * The card leaves in the frame of the action (the store's mark, thread-left.ts) and comes back with
- * the reason when the write fails; his words stay in the box (the composer keeps a refused send's
- * words under the card's draft key). A state with no `leave` of its own (none that useOrgThreads
- * makes) draws as the write goes: Acknowledge and Snooze through the list's write, a reply or a choice
- * sent first and drawn once it went (state.heard), a plain Follow up left to the server.
+ * With threads_leave_at_once on, the card leaves in the frame of the action (the store's mark,
+ * thread-left.ts) and comes back with the reason when the write fails; his words stay in the box
+ * (the composer keeps a refused send's words under the card's draft key). Off, each control does
+ * what it did before: Acknowledge and Snooze through the list's write, a reply or a choice sent
+ * first and drawn once it went (state.heard), a plain Follow up left to the server.
  *
- * A list that holds its cards (useAckStay.tsx) keeps the card of his choice on a decision (a choice, a
- * reply typed in its field, an answer) greyed in place for the stay, as his Acknowledge does: its
- * `leave` holds it, and `hold` for a state with no `leave`.
+ * A list that holds its cards (useAckStay.tsx, threads_ack_stays) keeps the card of his choice on a
+ * decision (a choice, a reply typed in its field, an answer) greyed in place for the stay, as his
+ * Acknowledge does, either way: its `leave` holds it, and `hold` with threads_leave_at_once off.
  */
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
@@ -62,15 +63,17 @@ export const ThreadCardId = createContext<string | undefined>(undefined);
 
 /** `owner`: the task whose record the card drew (its row's `owner.task_id`: a card of a task below); every write it sends names it (WriteOpts.owner). */
 export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: string): CardLeave {
+  const atOnce = useExperimental('threads_leave_at_once');
+  const motion = useExperimental('threads_close_motion');
   const card = useContext(ThreadCardId);
   const failure = useSyncExternalStore(state.subscribeLeft ?? NOOP_SUBSCRIBE, state.failureOf ? () => state.failureOf!(threadId) : NO_FAILURE);
-  const on = !!state.leave;
+  const on = atOnce && !!state.leave;
   return {
     words: async (how, words, send, pictures) => {
-      // His own close (leave-motion.ts): never held for a card under the pointer.
-      const undo = noteOwnLeave(threadId);
+      // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
+      const undo = noteOwnLeave(threadId, motion);
       const settle = on ? state.leave!(threadId, how, words, card, pictures) : null;
-      // No `leave`: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
+      // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
       const held = settle ? undefined : state.hold?.(threadId, how, words, pictures);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
@@ -81,11 +84,11 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
       if (!ok) undo();
       held?.(ok);
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
-      // No `leave`: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
+      // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
       return ok;
     },
-    patch: (patch, box, saved) => patchCard(state, threadId, patch, card, box, saved, owner),
+    patch: (patch, box, saved) => patchCard(state, threadId, patch, motion, card, box, saved, owner),
     boxWords: async (box, words, send) => {
       // Before the send: it empties the field and disables a clicked Send (ack-stay-focus.ts BoxPress).
       const dropPress = state.boxPress?.(threadId, box);
@@ -96,14 +99,14 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
         const row = state.threads?.find((t) => t.id === threadId);
         const how = patchLeaves(ackAnswersPatch([box.seen]), row, state.threads ?? undefined);
-        if (how) noteOwnLeave(threadId);
-        else noteOwnEntryAcks(threadId, [box.seen.id]);
+        if (how) noteOwnLeave(threadId, motion);
+        else noteOwnEntryAcks(threadId, [box.seen.id], motion);
       }
       state.heard(threadId, undefined, words, box);
       return true;
     },
     answer: (said) => {
-      noteOwnLeave(threadId);
+      noteOwnLeave(threadId, motion);
       if (!on) {
         const held = state.hold?.(threadId, 'answer', said);
         return held ? (f) => held(!f) : noSettle;
@@ -114,7 +117,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
     approval: (how, approvalId, others) => {
       return state.approved?.(threadId, how, approvalId, others);
     },
-    // Every write of his that did not go, said on its card (thread-write-failure.tsx).
+    // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
     failure,
   };
 }
@@ -126,22 +129,22 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
  * it named filed anew since he saw it: `skipped`) takes it back too. `box`: the box whose own
  * Acknowledge sent it (its failure is said there); `owner`, the task whose record the card drew. The hook's `patch`.
  */
-export async function patchCard(state: OrgThreadsState, threadId: string, patch: OrgThreadPatch, card?: string, box?: string, saved?: (t: OrgThread | undefined) => void, owner?: string): Promise<boolean> {
+export async function patchCard(state: OrgThreadsState, threadId: string, patch: OrgThreadPatch, motion: boolean, card?: string, box?: string, saved?: (t: OrgThread | undefined) => void, owner?: string): Promise<boolean> {
   const row = state.threads?.find((t) => t.id === threadId);
   const how = patchLeaves(patch, row, state.threads ?? undefined);
   let undo: () => void = () => {};
   if (how) {
-    undo = noteOwnLeave(threadId);
+    undo = noteOwnLeave(threadId, motion);
   }
   // One answer read alone, the card staying: that answer leaves the card with the close motion.
-  else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id));
+  else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
   const named = (patch.ack_answers?.length ?? 0) + (patch.ack_answer !== undefined ? 1 : 0);
   let none = false;
   const ok = await state.update(threadId, patch, card, { ...(box !== undefined ? { box } : {}), ...(owner ? { owner } : {}), ...(saved ? { saved } : {}), skipped: (s) => { none = named > 0 && s.length >= named; } });
   // Refused, or read nothing: whatever leaves next is not his (the node's move a moment later is the node's).
   if (!ok || none) undo();
   // Taken: the card his read takes away goes now; one that goes later is the node's (ANSWERED_MS).
-  else if (!how && patch.ack_answers) entryAcksAnswered(threadId);
+  else if (!how && patch.ack_answers && motion) entryAcksAnswered(threadId);
   return ok;
 }
 

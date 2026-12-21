@@ -102,11 +102,11 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
 
 const word = (box: Locator) => box.getByTestId('org-conversation-status')
 
-test('the old Threads list: each conversation its own status, the head the thread\'s', async ({ page }) => {
+test('the old Threads list: each conversation its own status, the head the thread\'s; off: as before', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+  const flags = await pinPageFlags(page, FLAGS, ['top_thread'])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -114,15 +114,11 @@ test('the old Threads list: each conversation its own status, the head the threa
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   const card = page.locator(`[data-testid="org-thread"][data-thread-id="${T}"]:not([data-copy])`).first()
-  // A thread whose only words for him are interim sits in a folded group (every group folds since
-  // threads_fold_by_state graduated): open each folded group until the card shows.
-  const folded = detail.locator('section[data-testid="org-thread-group"][data-open="false"]')
-  await expect(card.or(folded.first())).toBeVisible({ timeout: 30_000 })
-  for (let i = 0; i < 8 && !(await card.isVisible()) && (await folded.count()) > 0; i++) await folded.first().getByTestId('org-thread-group-head').click()
+  // A thread whose only words for him are interim sits in the folded "in progress" line (OrgThreadsFlat): open it.
+  const hidden = detail.getByTestId('org-threads-hidden')
+  await expect(card.or(hidden)).toBeVisible({ timeout: 30_000 })
+  if (!(await card.isVisible()) && (await hidden.getAttribute('aria-expanded')) !== 'true') await hidden.click()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  // In its group the card starts folded by its word: its Show opens it whole.
-  if (await card.getByTestId('org-thread-show').isVisible()) await card.getByTestId('org-thread-show').click()
-  await expect(card.getByTestId('org-thread-head')).toBeVisible({ timeout: 15_000 })
   // The head: the thread's status, the most urgent of its conversations.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
   // Amendment 1: the head names its thread, its title and one TLDR line under it. The formal card
@@ -154,6 +150,12 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(box(M.fyi)).toContainText('three times as deep')
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
   await shot(page, card, 'old-threads-card')
+  // Off: no conversation word, and the head reads today's word.
+  await flags.set({ threads_conversation_status: false })
+  await expect(card.getByTestId('org-conversation-status')).toHaveCount(0, { timeout: 15_000 })
+  await expect(card.getByTestId('org-thread-tldr')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('For your information')
   expect(errors).toEqual([])
 })
 

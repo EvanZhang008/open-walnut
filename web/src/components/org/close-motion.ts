@@ -1,5 +1,5 @@
 /**
- * The plan of one thread card's leave (part of Threads; once experiment threads_close_motion): a plain fade where it
+ * The plan of one thread card's leave (experiment threads_close_motion): a plain fade where it
  * stands, then the cards below glide up into its place. One rule for every surface and every kind of
  * leave (2026-12-07, the user, after a card left as a solid striped grey box: he wants the card or
  * box he acknowledged to stay greyed in place for a few minutes, then go; nothing slides off):

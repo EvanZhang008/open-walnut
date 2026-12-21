@@ -79,16 +79,16 @@ describe('every card kind names its thread in its head', () => {
     }
   })
 
-  it('a thread of a task below: its title and TLDR, before any decision check', () => {
+  it('a thread of a task below: with the switch on, its title and TLDR before any decision check', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
     expect(line, 'the popped card draws its name').toBeDefined()
-    // Always (threads_conversation_status graduated on 2026-12-20): no gate of any kind before the name.
-    expect(line).toMatch(/^\s*question=\{<><CardHeadName t=\{t\} title /)
+    expect(line).toMatch(/\{\.\.\.\(names \? \{ question: <><CardHeadName t=\{t\} title /)
     // The question row stays whole beside it (its links), drawn after the name.
     expect(line!.slice(line!.indexOf('<CardHeadName'))).toMatch(/testId="org-thread-popped-ask"/)
+    // The switch is the only gate before the name: a decision is checked only on the line's other branch.
     expect(line!.slice(0, line!.indexOf('<CardHeadName'))).not.toMatch(STATE_GATES)
-    expect(src).not.toMatch(/useCardNames/)
+    expect(src).toMatch(/const names = useCardNames\(\);/)
   })
 
   it('the chat card: its title in the head row and its TLDR under it, full or light', () => {

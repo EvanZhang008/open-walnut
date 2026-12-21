@@ -5,16 +5,17 @@
  * fold this way: the node's own (OrgThreads ThreadCard) and a thread of a task below
  * (PoppedThreadCard). The top of a chat folds as a whole instead (TopThread's ×).
  *
- * A card also starts folded by the word it shows (thread-fold-default.ts; once experiment
- * threads_fold_by_state): his Show or × wins and is kept, and its line says when a reply waits unread
- * (the unread dot) with the newest words.
+ * With experiment threads_fold_by_state a card also starts folded by the word it shows
+ * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
+ * unread (the unread dot) with the newest words.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
-import { useExperimentalFlags } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
+import { useCardNames } from './ConversationStatus';
 import { drawnOnFoldedRow, headTldrOf } from './thread-tldr';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
@@ -31,7 +32,9 @@ const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status 
  * write is a new snapshot, so a card reading the whole status drew again for each one of a turn.
  */
 export const useSessionRunning = (sid: string | null | undefined): boolean => useSessionStatusOf(sid, runningOf);
+import { AckFoldContext } from './useAckStay';
 import { useAckStaysOf } from './ack-stay-store';
+import { foldHeld } from './ack-stay';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -76,25 +79,41 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * come by two channels in either order, and a message queued to a stopped session starts later
  * (inTurn with `running` true). His own fold or Show still wins, and a card folded before stays one line.
  *
- * `nameHeld`: with threads_card_stream in force, a card in a Threads list (`inList`, THREADS_LIST: where
- * his input lets it go) holds its head's TLDR line while the session runs the turn (inTurn as the
- * groups read it), and past it when the stored card took the live card's place, until his next input
- * in a Threads list outside this card (useLetGoOnInput) or the node's next change of the card
- * (nodeChanged; thread-tldr.ts heldTldrOf). `cardRef` (the card's own element): kept as long, the card
- * keeps at least the height its live words last drew, so a stored answer that draws fewer controls
- * than the live rooms kept (an Acknowledge a reply that ends Working or Waiting does not bring: 46 px,
- * 2026-12-12) shrinks nothing at the swap either. A card drawn folded holds nothing: its row's line
- * is its only news.
+ * `room`: with threads_card_stream in force, the head keeps its latest line's room while the session
+ * runs the turn (inTurn as the groups read it), and past it when the stored card took the live
+ * card's place, until his next input in a Threads list outside this card (useLetGoOnInput) or the
+ * node's next change of the card (nodeChanged): a stored answer with no latest
+ * line of its own (one that ends Working, or with none) then moves nothing at the swap
+ * (card-live-words.tsx LiveLatestRoom; a stored latest line takes the room's place). `cardRef` (the
+ * card's own element): kept as long, the card keeps at least the height its live words last drew, so
+ * a stored answer that draws fewer controls than the live rooms kept (an Acknowledge a reply that
+ * ends Working or Waiting does not bring: 46 px, 2026-12-12) shrinks nothing at the swap either.
+ * The head's latest line is drawn, or not, as it was when the turn began, for as long as the room is
+ * kept (`latest`: the stored card's head draws one of its own). A head that drew one gets the room in
+ * the turn and the stored line takes it at the swap; a head that drew none gets no room at his press
+ * (2026-12-12: a decision's own field grew 21 px above the box he typed in) and `latestHeld`: a line
+ * the stored answer brings stays undrawn past the swap, until the room's release (review F2: 21 px at
+ * the swap). A turn that starts while kept reads what the head draws then, a held line counting as
+ * none (review F1). A card drawn folded holds nothing: its row's line is its only news. Only a card
+ * drawn in a Threads list (`inList`, THREADS_LIST: where his input lets it go) holds the line; any
+ * other place (the compact card above a chat) draws it at the swap, and a turn starting while kept
+ * there reads that drawn line (2026-12-12 review G1: nothing let a held line go above a chat).
  */
-export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, inList = false }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; inList?: boolean } = {}) {
-  const group = foldGroupOf(badge);
+export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, latest = false, inList = false }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; latest?: boolean; inList?: boolean } = {}) {
+  const byState = useExperimental('threads_fold_by_state');
+  const group = byState ? foldGroupOf(badge) : badge.group;
   // His press holds it in its list's stay: read here from the store its data-ack-stay reads (FoldPlace `stay`).
   const pressHeld = useAckStaysOf((m) => m.stays.has(t.id));
-  const starts = !line && cardStartsFolded(badge, place, pressHeld);
+  const starts = byState ? !line && cardStartsFolded(badge, place, pressHeld) : undefined;
   const sig = `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', sig, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
-  const { byDefault, show, folded } = fold;
+  // In a list that holds folds (the retired request view's old cards) his × greys the card in place, kept
+  // open till the stay ends (ack-stay.ts stayFolded); his fold is kept at once, his Undo shows it again.
+  const holdFold = useContext(AckFoldContext);
+  const stayHeld = useAckStaysOf((m) => foldHeld(m, t.id));
+  const { byDefault, show } = fold;
+  const folded = fold.folded && !stayHeld;
   const id = on ? t.id : '';
   const holding = inTurn(t, live, true);
   const bound = id ? turnHolds.get(id) : undefined;
@@ -113,15 +132,18 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   }, [id, holding, drawnFolded, bound, sig]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
-  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
+  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
   const kept = useKeptRoom(t, roomNow, useLiveSwapped(t));
-  // The stretch the head's TLDR line is held in a Threads list (nameHeld, thread-tldr.ts heldTldrOf).
+  const had = useLineAtStart(latest, kept, roomNow, !inList);
+  const room = kept && had;
+  // The stretch the head's lines are held in a Threads list: its latest line (latestHeld) and its TLDR line (nameHeld, thread-tldr.ts heldTldrOf).
   const nameHeld = inList && kept && !drawnFolded;
+  const latestHeld = nameHeld && !had;
   const cardRef = useKeptHeight(roomNow, kept && !roomNow);
-  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, nameHeld, cardRef };
+  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
 }
 
 /**
@@ -151,7 +173,7 @@ function useKeptHeight(now: boolean, past: boolean) {
 }
 
 /**
- * The held stretch of the head's TLDR line (useThreadFold `nameHeld`): on while `now`, then kept past it only when the
+ * The head's latest line's room (useThreadFold `room`): on while `now`, then kept past it only when the
  * stored card took the live card's place (`swapped`): words that went with no stored write (an error,
  * his stop) take the room and the kept height with them. Kept until his next input in a Threads list
  * outside this card, or the node's next change of the card (nodeChanged; his own Acknowledge is no
@@ -170,31 +192,46 @@ function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
   return now || (kept === '' ? swapped : kept !== null);
 }
 
+/**
+ * Whether the head drew a latest line when `kept` began: `latest` while not kept, then held while it
+ * stays, so a second turn (`now` coming on) in the same kept stretch reads what the head draws: a
+ * held line draws nothing, a line `shown` past the swap (no hold where it is drawn) counts.
+ */
+function useLineAtStart(latest: boolean, kept: boolean, now: boolean, shown: boolean): boolean {
+  const [at, setAt] = useState({ had: latest, now });
+  const had = !kept ? latest : now && !at.now ? at.had || (shown && latest) : at.had;
+  // Derived from the last render (React's "information from previous renders").
+  if (had !== at.had || now !== at.now) setAt({ had, now });
+  return had;
+}
+
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
 
 /**
- * The row with a line reads "subject \u00b7 line", the subject
+ * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
  * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
  * it would be all that fits beside the subject; Show opens the card to read it whole.
- * `unread`: a reply he has not read waits on it, the one unread dot every
+ * `unread` (threads_fold_by_state): a reply he has not read waits on it, the one unread dot every
  * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
  * `writing` (threads_card_stream): its session writes its words now; the line keeps its one line and
  * says so with the quiet "Writing" mark the open card's live entry uses. It never opens by itself.
- * Every card head names its thread (once experiment threads_conversation_status): the row's line is the thread's
+ * With every card head naming its thread (threads_conversation_status), the row's line is the thread's
  * TLDR from its data (headTldrOf over a row that draws nothing: its fresh latest, else the fallback),
  * on every folded row whatever folded it, never only what the open card happened to draw (`desc`: the
  * description the card draws, its time, for freshLatest). It is marked `data-tldr`. `description`: the
  * words of the open card's Description row (cardDescriptionOf), which its line never says, as the open
  * card's head never does, nor a sentence of its boxes' words (`boxWords`, the open card's everyBoxText): folded and open, the card says the same line.
  */
-export function ThreadFoldedItem({ t, badge, onShow, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+  const names = useCardNames();
   const descAt = desc?.at;
-  const latest = useMemo(() => headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }), [t, descAt, description, boxWords]);
+  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
+  const latest = names ? tldr : given;
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
         <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
         <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
-          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" data-tldr="">{latest}</span>
+          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
         </span>
       </span>)
     : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;

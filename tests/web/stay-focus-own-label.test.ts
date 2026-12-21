@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { focusOwnLabel } = await import('../../web/src/components/org/ack-stay-focus')
+const { focusAfterUndo, focusOwnLabel } = await import('../../web/src/components/org/ack-stay-focus')
 
 const CARD = `<li data-testid="org-thread" data-thread-id="th-beds0001"><ul>
   <li id="a" data-testid="org-thread-entry" data-entry="tm-a" data-ack-id="tm-a" data-ack-stay-box=""><span class="thread-ack-stay-label is-slot" data-testid="thread-ack-stay-slot"><button id="undo-a" data-testid="thread-ack-stay-undo">Undo</button></span></li>
@@ -88,5 +88,13 @@ describe('focusOwnLabel: the label of the box he pressed', () => {
     focusOwnLabel(d.card, { pressed: d.$('b'), from: null })
     frame()
     expect(d.document.activeElement).toBe(d.$('field'))
+    // His Undo refused after he clicked into the field: focusAfterUndo leaves it there too.
+    const home = vi.fn()
+    focusAfterUndo('th-beds0001', { keys: '', list: '', cards: '', head: '', home })
+    expect(home).not.toHaveBeenCalled()
+    // On "Undone" (his Undo key went with the grey), it is the card's own: home runs.
+    d.set(d.$('undone'))
+    focusAfterUndo('th-beds0001', { keys: '', list: '', cards: '', head: '', home })
+    expect(home).toHaveBeenCalledTimes(1)
   })
 })

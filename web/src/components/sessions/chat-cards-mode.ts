@@ -1,14 +1,14 @@
 /**
- * Whether a session chat draws the parts of a reply that answer threads as their cards
- * (chat-thread-card.tsx; once experiment threads_chat_cards, part of Threads since 2026-12-20): only in the chat of a task that keeps Threads (the chat
+ * Whether a session chat draws the parts of a reply that answer threads as their cards (experiment
+ * threads_chat_cards, chat-thread-card.tsx): only in the chat of a task that keeps Threads (the chat
  * has a thread host, reply-thread-line.tsx ReplyThreadContext), and only while that task's choice
  * says cards: the + menu's Threads row "On, as cards" (session-threads-model.ts threadsModeChoice).
  * The task's stored Threads setting stays On; the choice is a view kept per task (view-memory.ts),
  * plain until picked, so Threads On alone reads the chat as before (2026-12-11, the user).
  */
 import { useContext } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useThreadsOn } from '@/hooks/useExperimental';
 import { usePageViewOf } from '@/utils/view-memory';
 import { ReplyThreadContext } from './reply-thread-line';
 
@@ -38,15 +38,15 @@ export function useChatCardsView(taskId: string): [ChatCardsView, (cards: boolea
   return [view, pick];
 }
 
-/** The rule: the chat has a thread host (its task keeps Threads), and its task's choice is cards. */
-export function chatCardsOn(hostTask: string | null | undefined, view: ChatCardsView): boolean {
-  return !!hostTask && view === 'cards';
+/** The rule: the experiment is on, the chat has a thread host, and its task's choice is cards. */
+export function chatCardsOn(experiment: boolean, hostTask: string | null | undefined, view: ChatCardsView): boolean {
+  return experiment && !!hostTask && view === 'cards';
 }
 
-/** This chat draws thread cards now: Threads are on, and the choice of the chat's own task (its thread host names it). */
+/** This chat draws thread cards now: the choice of the chat's own task (its thread host names it). */
 export function useChatCardsOn(): boolean {
-  const on = useThreadsOn();
+  const on = useExperimental('threads_chat_cards');
   const host = useContext(ReplyThreadContext);
   const [view] = useChatCardsView(host?.chat ?? '');
-  return on && chatCardsOn(host?.chat, view);
+  return chatCardsOn(on, host?.chat, view);
 }

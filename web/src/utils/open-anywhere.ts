@@ -70,7 +70,7 @@ export function claimAgentLinkClick(e: Event): void {
 }
 
 const LINK_SELECTOR = 'a.file-link, a.letter-link';
-/** A thread link is one only while Threads are on (utils/thread-link-facts.ts): off, an anchor
+/** A thread link is one only while thread_id_links is on (utils/thread-link-facts.ts): off, an anchor
  *  that names one (raw HTML a model wrote) is left to the page, and nothing is looked up. */
 const linkSelector = () => (threadLinksOn() ? `${LINK_SELECTOR}, a.thread-link` : LINK_SELECTOR);
 

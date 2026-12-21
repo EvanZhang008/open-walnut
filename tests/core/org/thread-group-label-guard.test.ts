@@ -64,8 +64,8 @@ describe('the group of finished results has one word, in one constant', () => {
 
   it('the experiment texts that name the group spell the constant\'s words, and a summary stays short', () => {
     const named = EXPERIMENTAL_FEATURES.filter((e) => [e.description, 'summary' in e ? e.summary : ''].some((t) => t.includes(FOR_INFO_LABEL)))
-    // threads_done_group names it today (threads_fold_by_state did until it graduated); a new one that does is welcome.
-    expect(named.map((e) => e.id)).toEqual(expect.arrayContaining(['threads_done_group']))
+    // threads_done_group and threads_fold_by_state name it today; a new one that does is welcome.
+    expect(named.map((e) => e.id)).toEqual(expect.arrayContaining(['threads_done_group', 'threads_fold_by_state']))
     const source = readFileSync(path.join(ROOT, 'src/core/experimental.ts'), 'utf8')
     // Bundled into the session daemon: an import here would put the label's file in the daemon's version.
     expect(source).not.toMatch(/thread-group-label/)

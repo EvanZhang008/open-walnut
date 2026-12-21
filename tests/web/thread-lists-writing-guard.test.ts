@@ -39,7 +39,7 @@ const placesOf = (lists: ThreadLists, id: string) =>
 
 describe('a card being written keeps the list it is drawn in, except in progress, which it leaves to be listed', () => {
   it('each fixture card stands where its name says while nothing is written', () => {
-    const lists = threadLists(ALL, NOW, false, new Set())
+    const lists = threadLists(ALL, NOW, false, false, new Set())
     expect(inPendingTriage(CARDS.triage, ALL, NOW)).toBe(true)
     expect(placesOf(lists, CARDS.triage.id)).toEqual(['triage'])
     expect(placesOf(lists, CARDS.needs.id)).toEqual(['open'])
@@ -49,8 +49,8 @@ describe('a card being written keeps the list it is drawn in, except in progress
 
   for (const [name, card] of Object.entries(CARDS)) {
     it(`${name}: its words being written move it only from in progress to the listed ones`, () => {
-      const still = threadLists(ALL, NOW, false, new Set())
-      const written = threadLists(ALL, NOW, false, new Set([card.id]))
+      const still = threadLists(ALL, NOW, false, false, new Set())
+      const written = threadLists(ALL, NOW, false, false, new Set([card.id]))
       const before = placesOf(still, card.id)
       expect(placesOf(written, card.id)).toEqual(before.includes('hidden') ? ['open'] : before)
       // Nothing else moves.
@@ -59,7 +59,7 @@ describe('a card being written keeps the list it is drawn in, except in progress
   }
 
   it('the card the agent has not placed is still in Pending triage and counted there, not among the listed ones', () => {
-    const written = threadLists(ALL, NOW, false, new Set([CARDS.triage.id]))
+    const written = threadLists(ALL, NOW, false, false, new Set([CARDS.triage.id]))
     expect([...written.triageIds]).toEqual([CARDS.triage.id])
     expect(written.listedIds.has(CARDS.triage.id)).toBe(false)
     expect(written.forHimIds.has(CARDS.triage.id)).toBe(false)

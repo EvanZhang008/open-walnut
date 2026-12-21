@@ -290,7 +290,7 @@ export async function keyClashes(card: Locator): Promise<{ keys: string[]; clash
   await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
   await framesDrawn(card.page(), 3)
   return card.evaluate((root) => {
-    const KEYS = 'button, [role="button"], a.btn, input:not([type="hidden"]), textarea, [contenteditable="true"], [data-testid="thread-ack-stay-label"]'
+    const KEYS = 'button, [role="button"], a.btn, input:not([type="hidden"]), textarea, [contenteditable="true"], [data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"]'
     const drawn = Array.from(root.querySelectorAll<HTMLElement>(KEYS)).filter((k) => {
       if (k.closest('.org-thread-head')) return false
       const r = k.getBoundingClientRect()

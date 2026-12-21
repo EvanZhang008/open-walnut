@@ -8,9 +8,10 @@
  * (tests/web/thread-fold-by-state.test.ts reads threadBadge's returns). Pure.
  */
 import type { ThreadGroup } from '@open-walnut/thread-groups';
-import { summaryUnread, unreadReplies, waitsForAnswer, type ViewThread } from '@open-walnut/thread-view';
+import { holdingAckRead, summaryUnread, unreadReplies, waitsForAnswer, type ViewThread } from '@open-walnut/thread-view';
 import type { ThreadBadge } from './thread-badge';
 import { TRIAGE_LABEL } from './thread-triage';
+import { ackEveryCard } from './ack-every-card';
 
 /**
  * The word a card shows, one per kind threadBadge returns: its group's, a card drawn for him for a
@@ -58,15 +59,15 @@ export interface FoldPlace { triage?: boolean; approval?: boolean; stay?: boolea
 /**
  * The groups where he must act: a card drawn there starts open whatever its word (threads_holding_ack in
  * force; 2026-12-08, the user, paraphrased: what is for him to act on is open by default, and a folded
- * row has no button), and every card he has not seen has Acknowledge (the user's read rule of
- * 2026-12-15, once experiment threads_ack_every_card). Every other group keeps the default of its word.
+ * row has no button). So with threads_ack_every_card in force (ack-every-card.ts: every card he has
+ * not seen has Acknowledge). Every other group keeps the default of its word.
  */
 export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
 
-/** Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's stay). Pure. */
+/** Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's stay). Pure but for the switch. */
 export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false): boolean {
   if (place.triage || place.approval || (place.stay && held)) return false;
-  if (OPEN_GROUPS.includes(b.group)) return false;
+  if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';
 }
 

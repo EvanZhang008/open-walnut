@@ -1,6 +1,6 @@
 /**
  * His own action on a thread card takes the card out of his sight in the frame of the action
- * (part of Threads, once experiment threads_leave_at_once; 2026-12-01: a card he followed up on stayed on screen until the
+ * (experiment threads_leave_at_once, 2026-12-01: a card he followed up on stayed on screen until the
  * server answered, the event came and the list was read again, 2 to 3 s with a slow server).
  *
  * The node's thread store (useOrgThreads) keeps one mark per thread he just acted on and draws the

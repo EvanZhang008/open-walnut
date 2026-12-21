@@ -23,6 +23,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { BRANCH_NEEDS_LAYERS, NESTED_STAYS } from '../../../src/core/org/thread-branch-out.js'
+import { requestWords, wordsMark } from '../../../src/core/org/thread-readable.js'
 import { BRANCH_OUT, boxOfWire } from '../../../src/core/org/box-ref.js'
 import { ThreadError } from '../../../src/core/org/threads-model.js'
 
@@ -139,6 +140,17 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await reply('Loose, then.', 'tm-a1b2c302', 'A0')
     reqs = requestsOf((await read(SOURCE))!)
     expect(reqs.map((r) => r.no), 'another box: a request of its own').toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('a request moved by a Branch out keeps the readable version started before the move: it is found where it is now', async () => {
+    const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
+    const file = await store.readThreads(NODE)
+    const words = requestWords(file, SOURCE, 2)
+    expect(words?.threadId, 'followed to the sub-thread').toBe(out.thread.id)
+    const version = { title: 'Compost for the rose bed', summary: 'How much compost the bed needs.', lang: 'his own', at: new Date().toISOString(), of: wordsMark(words!.text) }
+    expect(await store.setRequestReadable(NODE, SOURCE, 2, undefined, version)).toBe(true)
+    const head = (await read(out.thread.id))!.messages.find((m) => m.id === 'tm-a1b2c302') as { readable?: { title: string } }
+    expect(head.readable?.title).toBe('Compost for the rose bed')
   })
 
   it('with threads_layers off a request\'s Branch out is refused whole (409): nothing moves, not even the one message', async () => {

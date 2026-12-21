@@ -24,9 +24,13 @@ export const APPROVED_WORD = 'Approved';
 export const DENIED_WORD = 'Denied';
 /** His Snooze of the thread (a list that holds every press keeps the card in place, greyed, till the stay ends). */
 export const SNOOZED_WORD = 'Snoozed';
+/** A card his × folds to one line, greyed in place till the stay ends. */
+export const FOLDED_WORD = 'Folded';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
-/** The key after Undo on every greyed card or box: every greyed card and box of the list leaves now. */
+/** Where the Undo would be, on a greyed card or box whose press no Undo takes back (ack-stay-place.ts pressFinal): his choice, his Follow up, his answer to an approval. */
+export const NO_UNDO_WORDS = "Can't be undone";
+/** The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
 export const CLEAR_ALL_WORD = 'Clear all';
 /** Its name for a screen reader: the visible words first (said aloud, "click Clear all" finds it), then how many it lets go. Pure. */
 export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} greyed card${n === 1 ? '' : 's'} of this list`;

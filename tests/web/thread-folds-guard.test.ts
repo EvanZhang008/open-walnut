@@ -21,7 +21,6 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
 import { blankComments, quotedStrings } from '../helpers/source-literals.js'
-import { FOLD_ORDER } from '../../web/src/components/org/thread-group-folds'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -43,10 +42,8 @@ describe('every Threads group has its place: open or folded', () => {
 
   it('the web draws the open groups, then the folded ones, with no filter row', () => {
     const view = read(BY_STATE)
-    // One order, every group folding (threads_fold_by_state, graduated 2026-12-20): the groups for him,
-    // Watching, the folded ones, then Pending triage last (thread-group-folds.ts FOLD_ORDER).
-    expect(FOLD_ORDER).toEqual([...FOR_HIM_GROUPS, 'watching', ...FOLDED_GROUPS, 'triage'])
-    expect(view).toContain('{FOLD_ORDER.map((f) => (f === \'watching\' || f === \'triage\' ? <Fragment key={f}>{f === \'watching\' ? watching : triage}</Fragment> : section(f)))}')
+    // Pending triage between them (2026-12-03, the user: "should be after the need before inprogress").
+    expect(view).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
     // Each fold head is the shared Disclosure (ThreadGroupHead.tsx), in the list after Done: it scrolls
     // with the list and is never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
     expect(view).toContain('<ThreadGroupHead open={open}')
@@ -62,19 +59,19 @@ describe('every Threads group has its place: open or folded', () => {
     }
   })
 
-  it('a group fold is kept in one memory, the groups\' own: no part of the list keeps a view choice of its own', () => {
+  it('with the switch off an opened group fold is never kept: its one kept memory is read only with the switch on', () => {
     expect(read(BY_STATE)).not.toMatch(/usePageView|useView\b/)
     expect(read(THREADS)).not.toMatch(/usePageView|useView\b/)
     // The list's folds live in one hook: the flat lists' page-wide toggles, and the groups' memory
-    // (groupMemory) that every group, Watching and Pending triage included, reads.
+    // that only the switch reads (groupMemory), every other group fold plain state of the visit.
     const folds = read('web/src/components/org/useThreadListFolds.ts')
-    expect(folds).toContain("const groupMemory = foldMemory ?? ownMemory;")
-    expect(folds).toContain("new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)))")
+    expect(folds).toContain("const groupMemory = foldMemory ?? (foldsOn ? ownMemory : undefined);")
+    expect(folds).toContain("if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)));")
     // Every kept choice of the list is one of these: a new one (a second memory for a group's fold,
     // a kept filter) fails here until it is named. The groups' memory is the one key with "Folds".
     const kept = quotedStrings(blankComments(folds), /^threads\./).sort()
-    expect(kept).toEqual(['threads.groupFolds', 'threads.showClosed', 'threads.showInProgress', 'threads.showSnoozed'])
-    for (const f of [BY_STATE, THREADS, 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/ThreadGroupHead.tsx', 'web/src/components/org/ThreadTriageGroup.tsx']) {
+    expect(kept).toEqual(['threads.groupFolds', 'threads.showClosed', 'threads.showDone', 'threads.showInProgress', 'threads.showSnoozed', 'threads.showTriage'])
+    for (const f of [BY_STATE, THREADS, 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/ThreadGroupHead.tsx', 'web/src/components/org/ThreadTriageGroup.tsx']) {
       expect(read(f), `${f} keeps no view choice of its own`).not.toMatch(/usePageView|useView\b/)
     }
   })

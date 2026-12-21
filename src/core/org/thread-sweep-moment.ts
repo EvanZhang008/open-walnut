@@ -1,11 +1,8 @@
 /**
- * The moment the sweep of the Threads view came on (thread-sweep.ts): an ISO time in config.yaml
- * (`experimental_on.threads_sweep`), the store and the pure rule of threads_holding_ack
- * (holding-ack-switch.ts holdingAckMoment). The sweep was its own experiment, threads_sweep, and is
- * part of Threads since 2026-12-20 (GRADUATED_THREADS_EXPERIMENTS): its switch is Threads as a whole
- * (threadsExperimentOn), and the moment recorded while it was an experiment is kept as it is, so the
- * cards counted stay the ones counted before. Cards unread from before it are the older ones, cleared
- * in one act; so the moment follows the switch:
+ * The moment the sweep of the Threads view came on (experiment threads_sweep, thread-sweep.ts): an
+ * ISO time in config.yaml beside the switch (`experimental_on.threads_sweep`), the store and the
+ * pure rule of threads_holding_ack (holding-ack-switch.ts holdingAckMoment). Cards unread from
+ * before it are the older ones, cleared in one act; so the moment follows the switch:
  *
  *   - a write of the switches that turns it on records now, whatever an earlier time it was on left
  *     recorded (a moment the same write set itself is kept: the operator's);
@@ -21,7 +18,7 @@
  * time in this process: two pages that call `start` together get the same moment.
  */
 import { log } from '../../logging/index.js';
-import { threadsExperimentOn } from '../experimental.js';
+import { experimentalEnabled } from '../experimental.js';
 import { isFollower } from '../server-role.js';
 import type { Config } from '../types.js';
 import { holdingAckMoment } from './holding-ack-switch.js';
@@ -59,7 +56,7 @@ async function keep(moment: string | null, tell: boolean): Promise<void> {
 }
 
 /**
- * The moment the sweep came on, or null with Threads off. `record` (the page's `start`): with
+ * The moment threads_sweep came on, or null with the switch off. `record` (the page's `start`): with
  * the switch on and no moment recorded this call records now, and with it off a moment left recorded
  * is taken off (the leader only); else nothing is written and an unrecorded moment reads as null.
  */
@@ -67,7 +64,7 @@ export function sweepSince(record: boolean, by?: string): Promise<string | null>
   return oneAtATime(async () => {
     const { getConfig, isFallbackConfig } = await import('../config-manager.js');
     const config = await getConfig();
-    const on = threadsExperimentOn(config.experimental);
+    const on = experimentalEnabled(config.experimental, SWEEP_ID);
     const moment = holdingAckMoment(on, config.experimental_on?.[SWEEP_ID], new Date().toISOString());
     if (moment.write === undefined) return moment.since ?? null;
     // A fallback config (config.yaml unreadable) is no reading: nothing is recorded or removed for it.
@@ -80,7 +77,7 @@ export function sweepSince(record: boolean, by?: string): Promise<string | null>
 
 /**
  * A write of the switches is down (PUT /api/config, after its write): the moment follows what it did
- * to Threads as a whole (sweepMomentAfter). `was`: the switches as stored before the write; `sent`: the
+ * to threads_sweep (sweepMomentAfter). `was`: the switches as stored before the write; `sent`: the
  * `experimental_on` the same write carried, if any. The door's own change event carries the moment, so
  * none is sent here. Never throws: the switches are written already, and `start` records a moment
  * this could not.
@@ -93,8 +90,8 @@ export function sweepSwitchWritten(was: Config['experimental'], sent: unknown, b
       const config = await getConfig();
       if (isFallbackConfig(config)) return;
       const sentMoment = sent && typeof sent === 'object' ? (sent as Record<string, unknown>)[SWEEP_ID] : undefined;
-      const wasOn = threadsExperimentOn(was);
-      const on = threadsExperimentOn(config.experimental);
+      const wasOn = experimentalEnabled(was, SWEEP_ID);
+      const on = experimentalEnabled(config.experimental, SWEEP_ID);
       const moment = sweepMomentAfter(wasOn, on, config.experimental_on?.[SWEEP_ID], sentMoment, new Date().toISOString());
       if (moment.write === undefined) return;
       await keep(moment.write, false);

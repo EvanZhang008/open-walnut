@@ -17,13 +17,13 @@
  *  - with no turn, a word change no longer brings the default back (today's rule);
  *  - a card in a turn leaves the group it was drawn in (his filed follow-up made it Working, a
  *    folded group: it left his sight for the whole write), or one not in a turn is held (keepTurnGroups);
- *  - an open card folds at the swap when the answer ends in a word that starts folded (Acknowledged,
- *    Done), or the hold hangs on whether his message filed or "running"
+ *  - an open card folds at the swap when the answer ends in a word that starts folded (Waiting with an
+ *    unread reply, Acknowledged, Done), or the hold hangs on whether his message filed or "running"
  *    came first (2026-12-12 review F1, F2), or is kept over a reload as if it were his Show;
- *  - the head's TLDR line's hold (nameHeld) goes at the swap rather than at his next input in a list or the
+ *  - the head's latest line's room goes at the swap rather than at his next input in a list or the
  *    node's next change of the card, or a card's group is let go of by itself after its turn
  *    (useTurnGroups); or either is let go at a press's start (before its click lands), by an input
- *    inside that card, or by his own Acknowledge; or a card keeps the hold when its words went with no
+ *    inside that card, or by his own Acknowledge; or a card keeps the room when its words went with no
  *    stored write (an error, his stop); or a card the node closes after answering waits for his input
  *    to leave its old group; or a place that draws the thread folded ends another place's hold
  *    (2026-12-12 review 2: findings 1 to 4);
@@ -101,12 +101,8 @@ afterEach(async () => {
 const badge = (group: ThreadBadge['group'], stands?: ThreadBadge['stands']): ThreadBadge => ({ group, label: group, dot: '', ...(stands ? { stands } : {}) })
 const READ = badge('read')
 const WORKING = badge('working')
-/**
- * The words the turn can end on that start folded: Acknowledged, Done. (Waiting with a reply he has not
- * read was one until threads_ack_every_card graduated on 2026-12-20: drawn in the results group, it
- * starts open, thread-fold-default.ts OPEN_GROUPS.)
- */
-const ENDS = { acknowledged: badge('known'), done: badge('done') } as const
+/** The words the turn can end on that start folded: Waiting with a reply he has not read, Acknowledged, Done. */
+const ENDS = { waiting: badge('read', 'waiting'), acknowledged: badge('known'), done: badge('done') } as const
 type Thread = Parameters<typeof useThreadFold>[0]
 /** The card: in a turn its live words are being written (`live`, as OrgThreads hands useLiveFor's read on). */
 const card = { id: 't1', heldAsk: undefined, ask_id: undefined, messages: [], updatedAt: '2026-12-11T09:00:00.000Z' } as unknown as Thread
@@ -122,10 +118,11 @@ const filedAfter = { ...answered, latest: 'Tied at the top.', latest_at: '2026-1
 const nodeNews = { ...filedAfter, latest: 'Canes tied, peas next.', latest_at: '2026-12-11T09:04:00.000Z', updatedAt: '2026-12-11T09:04:00.000Z' } as unknown as Thread
 type TF = ReturnType<typeof useThreadFold>
 let got: TF
+/** `latest`: the stored card's head draws a latest line of its own (OrgThreads hands it on); the room's cases model one that does. */
 /** Whether the probe's card is drawn in a Threads list (OrgThreads passes `inList` there): every case but G1's. */
 let inList = true
-const Probe = ({ b, turn, th }: { b: ThreadBadge; turn: boolean; th: Thread }) => { got = useThreadFold(th, b, true, { live: turn, sid: 's1', inList }); return null }
-const at = async (b: ThreadBadge, turn: boolean, th: Thread = card): Promise<TF> => { await act(async () => { root!.render(h(CardStreamContext.Provider, { value: fctx }, h(Probe, { b, turn, th }))) }); return got }
+const Probe = ({ b, turn, th, latest }: { b: ThreadBadge; turn: boolean; th: Thread; latest: boolean }) => { got = useThreadFold(th, b, true, { live: turn, sid: 's1', latest, inList }); return null }
+const at = async (b: ThreadBadge, turn: boolean, th: Thread = card, latest = true): Promise<TF> => { await act(async () => { root!.render(h(CardStreamContext.Provider, { value: fctx }, h(Probe, { b, turn, th, latest }))) }); return got }
 const run = async (f: () => void) => { await act(async () => { f() }) }
 /** A reload: the page's memory goes, what is stored stays. */
 const reload = async () => {
@@ -188,9 +185,9 @@ describe('the hold through the swap: whatever word the answer ends in', () => {
   it('after a reload a card the hold opened follows its word\'s rule again', async () => {
     await at(READ, false)
     await at(WORKING, true, asked)
-    expect((await at(ENDS.done, false, answered)).folded).toBe(false)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(false)
     await reload()
-    expect(await at(ENDS.done, false, answered)).toMatchObject({ folded: true, byDefault: true })
+    expect(await at(ENDS.waiting, false, answered)).toMatchObject({ folded: true, byDefault: true })
   })
 
   it('his own fold in the turn lets the hold go: the swap leaves it folded', async () => {
@@ -198,13 +195,13 @@ describe('the hold through the swap: whatever word the answer ends in', () => {
     await at(WORKING, true, asked)
     await run(got.fold)
     expect((await at(WORKING, true, asked)).folded).toBe(true)
-    expect((await at(ENDS.done, false, answered)).folded).toBe(true)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
   })
 
   it('a card folded before the turn stays one line through it and its end', async () => {
     expect((await at(ENDS.acknowledged, false)).folded).toBe(true)
     expect((await at(WORKING, true, asked)).folded).toBe(true)
-    expect((await at(ENDS.done, false, answered)).folded).toBe(true)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
   })
 })
 
@@ -217,7 +214,7 @@ describe('the hold does not hang on which comes first, his message filed or "run
     expect((await at(WORKING, false, asked)).folded).toBe(false)
     expect((await at(WORKING, true, asked)).folded).toBe(false)
     page.running = false
-    expect((await at(ENDS.done, false, answered)).folded).toBe(false)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(false)
   })
 
   it('running first, then the record: never folded', async () => {
@@ -267,24 +264,24 @@ const swapped = async () => {
   const w = liveWords()
   await at(READ, false)
   await w.writing()
-  expect((await at(WORKING, true, asked)).nameHeld).toBe(true)
+  expect((await at(WORKING, true, asked)).room).toBe(true)
   await w.done()
-  expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+  expect((await at(WORKING, false, answered)).room).toBe(true)
   return w
 }
 
-describe('the head\'s TLDR line is held past the turn, until his next input (nameHeld)', () => {
+describe('the head\'s latest line keeps its room past the turn, until his next input', () => {
   it('kept through the swap, let go by his wheel in a Threads list, never by input outside one', async () => {
     page.flags = STREAM_ON
     await swapped()
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     // A press outside every Threads list is not his reading of it.
     const out = document.createElement('p')
     document.body.appendChild(out)
     await pressOn(out)
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     await fire(listOf().list, 'wheel')
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
   })
 
   it('a press lets go at its end and the frame after, never at its start (finding 1)', async () => {
@@ -292,12 +289,12 @@ describe('the head\'s TLDR line is held past the turn, until his next input (nam
     await swapped()
     const { other } = listOf()
     await fire(other, 'pointerdown')
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     await fire(other, 'pointerup')
     // The click lands in this task: nothing moved yet.
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     await run(flush)
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
   })
 
   it('a key lets go when it comes up, never as it goes down', async () => {
@@ -305,9 +302,9 @@ describe('the head\'s TLDR line is held past the turn, until his next input (nam
     await swapped()
     const { other } = listOf()
     await fire(other, 'keydown')
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     await fire(other, 'keyup')
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
   })
 
   it('an input inside the held card lets nothing of it go; one in another card does (decision 2)', async () => {
@@ -318,48 +315,48 @@ describe('the head\'s TLDR line is held past the turn, until his next input (nam
     await fire(own, 'keydown')
     await fire(own, 'keyup')
     await fire(own, 'wheel')
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, answered)).room).toBe(true)
     await pressOn(other)
-    expect((await at(WORKING, false, answered)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
   })
 
-  it('his own Acknowledge keeps the hold; the node\'s next change lets it go (decision 3)', async () => {
+  it('his own Acknowledge keeps the room; the node\'s next change lets it go (decision 3)', async () => {
     page.flags = STREAM_ON
     await swapped()
     // His press writes the card: its answer read, his close, a later updatedAt. Not the node's change.
     const read = { ...answered, messages: answered.messages.map((m) => ({ ...m, readAt: '2026-12-11T09:03:00.000Z' })), closed: { how: 'acked', at: '2026-12-11T09:03:00.000Z', by: 'human' }, updatedAt: '2026-12-11T09:03:00.000Z' } as unknown as Thread
-    expect((await at(WORKING, false, read)).nameHeld).toBe(true)
+    expect((await at(WORKING, false, read)).room).toBe(true)
     // The node writes a new latest line on it.
     const news = { ...answered, latest: 'Canes tied, peas next.', latest_at: '2026-12-11T09:04:00.000Z', updatedAt: '2026-12-11T09:04:00.000Z' } as unknown as Thread
-    expect((await at(WORKING, false, news)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, news)).room).toBe(false)
   })
 
-  it('the turn\'s lines stored before its answer: the answer filed on a later read keeps the hold, the node\'s next change lets it go (2026-12-18)', async () => {
+  it('the turn\'s lines stored before its answer: the answer filed on a later read keeps the room, the node\'s next change lets it go (2026-12-18)', async () => {
     page.flags = STREAM_ON
     const w = liveWords()
     await at(READ, false)
     await w.writing()
-    expect((await at(WORKING, true, asked)).nameHeld).toBe(true)
+    expect((await at(WORKING, true, asked)).room).toBe(true)
     await w.done()
-    expect((await at(WORKING, false, linesFirst)).nameHeld).toBe(true)
-    expect((await at(WORKING, false, filedAfter)).nameHeld).toBe(true)
-    expect((await at(WORKING, false, filedAfter)).nameHeld).toBe(true)
-    expect((await at(WORKING, false, nodeNews)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, linesFirst)).room).toBe(true)
+    expect((await at(WORKING, false, filedAfter)).room).toBe(true)
+    expect((await at(WORKING, false, filedAfter)).room).toBe(true)
+    expect((await at(WORKING, false, nodeNews)).room).toBe(false)
   })
 
-  it('a turn whose words go with no stored write (an error, his stop) keeps no hold (decision 4)', async () => {
+  it('a turn whose words go with no stored write (an error, his stop) keeps no room (decision 4)', async () => {
     page.flags = STREAM_ON
     const w = liveWords()
     await at(READ, false)
     await w.writing()
-    expect((await at(WORKING, true, asked)).nameHeld).toBe(true)
+    expect((await at(WORKING, true, asked)).room).toBe(true)
     // The error: the words go at once, the stored card is still the Working one.
     await w.gone()
-    expect((await at(WORKING, false, asked)).nameHeld).toBe(false)
-    expect((await at(WORKING, false, asked)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, asked)).room).toBe(false)
+    expect((await at(WORKING, false, asked)).room).toBe(false)
   })
 
-  it('words done whose answer is not stored yet keep the hold only while they stand', async () => {
+  it('words done whose answer is not stored yet keep the room only while they stand', async () => {
     page.flags = STREAM_ON
     const w = liveWords()
     await at(READ, false)
@@ -367,16 +364,156 @@ describe('the head\'s TLDR line is held past the turn, until his next input (nam
     await at(WORKING, true, asked)
     await w.done()
     // Still the live card (no stored answer yet): its words stand.
-    expect((await at(WORKING, true, asked)).nameHeld).toBe(true)
+    expect((await at(WORKING, true, asked)).room).toBe(true)
     // END_WAIT_MS later they are dropped, nothing stored.
     await w.gone()
-    expect((await at(WORKING, false, asked)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, asked)).room).toBe(false)
   })
 
-  it('his message waiting with no turn running keeps no hold (the hold is the turn\'s, as the groups read it)', async () => {
+  it('his message waiting with no turn running keeps no room (the room is the turn\'s, as the groups read it)', async () => {
     page.flags = STREAM_ON
     await at(READ, false)
-    expect((await at(WORKING, false, asked)).nameHeld).toBe(false)
+    expect((await at(WORKING, false, asked)).room).toBe(false)
+  })
+})
+
+describe('the room keeps a latest line the head drew before the turn, and only that', () => {
+  it('a head with no latest line of its own gains none at his press, in the turn or past it (2026-12-12: 21 px above the decision box he typed in)', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false, card, false)
+    // His message filed while the session runs: the turn, before any word of it.
+    page.running = true
+    expect((await at(WORKING, false, asked, false)).room).toBe(false)
+    await w.writing()
+    expect((await at(WORKING, true, asked, false)).room).toBe(false)
+    await w.done()
+    page.running = false
+    expect((await at(WORKING, false, answered, false)).room).toBe(false)
+  })
+
+  it('a head that drew one keeps its room through the turn, also when the stored answer ends with none', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false, card, true)
+    await w.writing()
+    expect((await at(WORKING, true, asked, true)).room).toBe(true)
+    await w.done()
+    // The end line wrote no latest line: the room the head had is kept, so the head moves nothing.
+    expect((await at(WORKING, false, answered, false)).room).toBe(true)
+  })
+})
+
+/** The stored answer writes a latest line of its own (the decision spec's answer does). */
+const answeredLine = { ...answered, latest: 'A hard frost is likely on Friday night', latest_at: '2026-12-11T09:02:00.000Z' } as unknown as Thread
+/** His second message on the same card, filed while the room is still kept: the stored latest line stays on it. */
+const askedAgain = { ...answeredLine, state: 'working', messages: [...(answeredLine as unknown as { messages: unknown[] }).messages, { id: 'tm-2', text: 'Shall I fleece the beans?', at: '2026-12-11T09:05:00.000Z' }], updatedAt: '2026-12-11T09:05:00.000Z' } as unknown as Thread
+const answeredAgain = { ...askedAgain, state: 'answered', messages: (askedAgain as unknown as { messages: Array<Record<string, unknown>> }).messages.map((m) => (m.id === 'tm-2' ? { ...m, answer: { text: 'Yes, fleece them.', at: '2026-12-11T09:06:00.000Z' } } : m)), updatedAt: '2026-12-11T09:06:00.000Z' } as unknown as Thread
+/**
+ * The head's latest row as OrgThreads draws it (`headLatest && !latestHeld ? line : room && room`):
+ * 1 when a line or its room is drawn, 0 when neither. `line`: the head has a latest line of its own
+ * then (the live head draws none in the turn, card-live-thread.ts liveHeadOf).
+ */
+const rows = (f: TF, line: boolean): number => ((line && !f.latestHeld) || f.room ? 1 : 0)
+
+describe('the head\'s latest line is drawn, or not, as it was when the turn began, while the card is kept', () => {
+  it('a head with none: no row at his press, none at the swap though the answer brings a line, the line drawn at the release (review F2)', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    expect(rows(await at(READ, false, card, false), false)).toBe(0)
+    page.running = true
+    expect(rows(await at(WORKING, false, asked, false), false)).toBe(0)
+    await w.writing()
+    expect(rows(await at(WORKING, true, asked, false), false)).toBe(0)
+    await w.done()
+    page.running = false
+    // The swap: the stored answer brings a latest line; it is held undrawn, so the head moves nothing.
+    expect(rows(await at(READ, false, answeredLine, true), true)).toBe(0)
+    expect(rows(await at(READ, false, answeredLine, true), true)).toBe(0)
+    // His next input in a Threads list outside the card: the line is drawn then.
+    await fire(listOf().list, 'wheel')
+    const f = await at(READ, false, answeredLine, true)
+    expect(f.latestHeld).toBe(false)
+    expect(rows(f, true)).toBe(1)
+  })
+
+  it('a head with one: its room in the turn, the stored line in its place at the swap (unchanged)', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    expect(rows(await at(READ, false, card, true), true)).toBe(1)
+    await w.writing()
+    expect(rows(await at(WORKING, true, asked, true), false)).toBe(1)
+    await w.done()
+    expect(rows(await at(READ, false, answeredLine, true), true)).toBe(1)
+    await fire(listOf().list, 'wheel')
+    expect(rows(await at(READ, false, answeredLine, true), true)).toBe(1)
+  })
+
+  for (const before of [false, true]) {
+    it(`a second turn while the card is kept reads what the head draws then (${before ? 'a line' : 'none'} before the first): it moves nothing (review F1)`, async () => {
+      page.flags = STREAM_ON
+      const w = liveWords()
+      await at(READ, false, card, before)
+      await w.writing()
+      await at(WORKING, true, asked, before)
+      await w.done()
+      const drawn = rows(await at(READ, false, answeredLine, true), true)
+      // His reply in the same card: his message and "running" in one render, so the room is never let go between the turns.
+      // Its words not live yet, the head draws askedAgain's stored line (liveHeadOf), held or not (review G4).
+      const w2 = liveWords()
+      page.running = true
+      expect(rows(await at(WORKING, false, askedAgain, true), true)).toBe(drawn)
+      await w2.writing()
+      expect(rows(await at(WORKING, true, askedAgain, true), false)).toBe(drawn)
+      await w2.done()
+      page.running = false
+      expect(rows(await at(READ, false, answeredAgain, true), true)).toBe(drawn)
+      await fire(listOf().list, 'wheel')
+      expect(rows(await at(READ, false, answeredAgain, true), true)).toBe(1)
+    })
+  }
+
+  it('a card outside a Threads list (the compact card above a chat) holds no line: drawn at each swap, over two turns in a row with no input of his (review G1)', async () => {
+    inList = false
+    page.flags = STREAM_ON
+    const w = liveWords()
+    expect(rows(await at(READ, false, card, false), false)).toBe(0)
+    page.running = true
+    expect(rows(await at(WORKING, false, asked, false), false)).toBe(0)
+    await w.writing()
+    expect(rows(await at(WORKING, true, asked, false), false)).toBe(0)
+    await w.done()
+    page.running = false
+    // The swap: the stored answer's line is drawn at once, as nothing there could let a held line go.
+    let f = await at(READ, false, answeredLine, true)
+    expect(f.latestHeld).toBe(false)
+    expect(rows(f, true)).toBe(1)
+    // A second turn with no input of his between: the room the drawn line had is kept through it.
+    const w2 = liveWords()
+    page.running = true
+    expect(rows(await at(WORKING, false, askedAgain, true), true)).toBe(1)
+    await w2.writing()
+    expect(rows(await at(WORKING, true, askedAgain, true), false)).toBe(1)
+    await w2.done()
+    page.running = false
+    f = await at(READ, false, answeredAgain, true)
+    expect(f.latestHeld).toBe(false)
+    expect(rows(f, true)).toBe(1)
+  })
+
+  it('a card drawn folded holds nothing: its row\'s line is its only news', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false, card, false)
+    await w.writing()
+    await at(WORKING, true, asked, false)
+    // His fold in the turn: the swap leaves it folded (as above), its row drawing the stored line.
+    await run(got.fold)
+    expect((await at(WORKING, true, asked, false)).folded).toBe(true)
+    await w.done()
+    const f = await at(ENDS.waiting, false, answeredLine, true)
+    expect(f.folded).toBe(true)
+    expect(f.latestHeld).toBe(false)
   })
 })
 
@@ -394,7 +531,7 @@ describe('two places drawing one thread: only his fold ends the hold (finding 4)
     await both(WORKING, true, asked, true)
     expect(a!.folded).toBe(true)
     expect(b!.folded).toBe(false)
-    await both(ENDS.done, false, answered, true)
+    await both(ENDS.waiting, false, answered, true)
     expect(b!.folded).toBe(false)
   })
 })

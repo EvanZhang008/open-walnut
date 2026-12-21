@@ -28,19 +28,19 @@ function stateOf(t: OrgThread, ok: boolean): OrgThreadsState {
 describe('a press noted as his is taken back when its write is refused', () => {
   it('a box\'s Acknowledge refused: the box is not his any more', async () => {
     const t = row('th-00000000aa01')
-    expect(await patchCard(stateOf(t, false), t.id, { ack_answers: [{ id: 'description', at: at(9) }] })).toBe(false)
+    expect(await patchCard(stateOf(t, false), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(false)
     expect(entryLeftByHimAt(t.id, 'description')).toBeNull()
   })
 
   it('a box\'s Acknowledge accepted: it stays his', async () => {
     const t = row('th-00000000aa02')
-    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] })).toBe(true)
+    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(true)
     expect(entryLeftByHimAt(t.id, 'description')).not.toBeNull()
   })
 
   it('the card\'s Acknowledge refused: its leave is not his', async () => {
     const t = row('th-00000000aa03')
-    expect(await patchCard(stateOf(t, false), t.id, { close: 'acked' })).toBe(false)
+    expect(await patchCard(stateOf(t, false), t.id, { close: 'acked' }, true)).toBe(false)
     expect(leftByHimAt([t.id])).toBeNull()
   })
 
@@ -48,10 +48,10 @@ describe('a press noted as his is taken back when its write is refused', () => {
     const t = row('th-00000000aa04')
     let refuse: (ok: boolean) => void = () => {}
     const state: OrgThreadsState = { ...stateOf(t, false), update: () => new Promise<boolean>((r) => { refuse = r }) }
-    const first = patchCard(state, t.id, { close: 'acked' })
+    const first = patchCard(state, t.id, { close: 'acked' }, true)
     // His second press, while the first is out (a stamp of its own).
     await new Promise((r) => setTimeout(r, 5))
-    noteOwnLeave(t.id)
+    noteOwnLeave(t.id, true)
     const second = leftByHimAt([t.id])
     refuse(false)
     await first
@@ -68,7 +68,7 @@ describe('a card that leaves long after his accepted press on one of its answers
     const t = row('th-00000000aa05')
     let now = 1_000_000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] })).toBe(true)
+    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(true)
     // The read his write starts takes the card: his.
     now += 200
     expect(answersLeftByHimAt([t.id])).not.toBeNull()

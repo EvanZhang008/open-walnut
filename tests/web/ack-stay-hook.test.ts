@@ -1,19 +1,22 @@
 /**
- * A list's hold of the cards he acknowledges (web/src/components/org/useAckStay.tsx), with real React on a DOM and the timer on fake clocks: the server hears the
+ * A list's hold of the cards he acknowledges (web/src/components/org/useAckStay.tsx, experiment
+ * threads_ack_stays), with real React on a DOM and the timer on fake clocks: the server hears the
  * Acknowledge at once and the card is never taken away in his frame, the greyed card is drawn from
  * its row at his click, one timer per list starts again at each Acknowledge and lets them all go
  * together, news takes one card out without moving the others' timer, a refused write brings the card
  * back (and the timer's end its press replaced), unmounting or another node drops every greyed card,
  * a hidden tab or a sleep past the end lets them go at once with no motion when the page is shown,
  * two lists on one page keep a timer each, his words from a box's own field grey that box and never
- * the card whole (from its last box the card keeps its place until the timer). Invented garden data.
+ * the card whole (from its last box the card keeps its place until the timer), and with the switch
+ * off the list's own state is passed on untouched. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
+let flagOn = true
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays' && flagOn, experimentalOn: () => false }))
 
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ACK_STAY_MS } = await import('../../web/src/components/org/ack-stay')
@@ -68,6 +71,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
+  flagOn = true
   ok = true
   update.mockClear()
   heard.mockClear()
@@ -88,7 +92,17 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('a list that greys', () => {
+describe('switch off', () => {
+  it('passes the list\'s own state on untouched, the card he acted on named as before', async () => {
+    flagOn = false
+    const given = await draw([BEANS, SHED])
+    expect(out!.state).toBe(given)
+    await ackOn(BEANS.id)
+    expect(update).toHaveBeenCalledWith(BEANS.id, ACK, 'card-1')
+  })
+})
+
+describe('switch on', () => {
   it('hears the Acknowledge at once and draws the card from its row at his click, never taken away in his frame', async () => {
     await draw([BEANS, SHED])
     await ackOn(BEANS.id)

@@ -46,7 +46,7 @@ export const isThreadMissing = (v: unknown): v is ThreadMissing =>
 /** Whether a kept fact still holds: a deleted task's always, an id no thread has for MISSING_MS. */
 const holds = (m: ThreadMissing | undefined, now: number): m is ThreadMissing => m !== undefined && (m.gone || now - m.at < MISSING_MS);
 
-/** The switch (Threads as a whole), set by the app (ThreadLinksSwitch.tsx); off, no thread id links. */
+/** The switch (thread_id_links), set by the app (ThreadLinkOpener.tsx); off, no thread id links. */
 export function setThreadLinksOn(next: boolean): void {
   if (on === next) return;
   on = next;

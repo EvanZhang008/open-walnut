@@ -506,3 +506,12 @@ test('Threads only: his message in the box is a card in Pending triage at once, 
   expect((await drawn(root)).map((g) => g.group).at(-1)).toBe('triage')
   await checkRuns(root)
 })
+
+test('the switch off: both views draw the flat list as before', async ({ page, request }) => {
+  for (const view of ['pane', 'only'] as const) {
+    const { root } = await open(page, request, view, { flags: { ...PROD_FLAGS, threads_fold_by_state: false } })
+    await expect(root.locator('[data-testid="org-thread-list"][data-show="open"]')).toBeVisible({ timeout: 30_000 })
+    await expect(root.getByTestId('org-thread-groups')).toHaveCount(0)
+    await expect(root.locator('section[data-testid="org-thread-group"]:not([data-group="triage"]):not([data-group="watching"])')).toHaveCount(0)
+  }
+})

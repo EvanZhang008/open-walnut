@@ -217,7 +217,7 @@ describe('the app-level opener', () => {
     expect(anywhere).toMatch(/document\.addEventListener\('click', onClick, true\)/)
     expect(anywhere).toMatch(/if \(!claimed\.has\(e\)\) openAgentLink\(anchor\)/)
     expect(anywhere).toContain("const LINK_SELECTOR = 'a.file-link, a.letter-link';")
-    // A thread link is taken only while Threads are on (tests/web/thread-link-flag-off.test.ts).
+    // A thread link is taken only while thread_id_links is on (tests/web/thread-link-flag-off.test.ts).
     expect(anywhere).toMatch(/threadLinksOn\(\) \? `\$\{LINK_SELECTOR\}, a\.thread-link` : LINK_SELECTOR/)
     expect(anywhere).toMatch(/closest\?\.\(linkSelector\(\)\)/)
   })

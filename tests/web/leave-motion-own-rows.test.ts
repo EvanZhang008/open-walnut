@@ -47,7 +47,7 @@ describe('a row drawn in the card of an answer he read alone waits until the ans
     it(`${file} ${name}: above and below the answer, unseen until the copy leaves the flow, then shown in that commit`, async () => {
       const { ul, card, ol } = cardWithAnswers(`c-${name}-`)
       const run = motion.attachLeaveMotion(ul)
-      parts.noteOwnEntryAcks(`c-${name}-0`, ['m0'])
+      parts.noteOwnEntryAcks(`c-${name}-0`, ['m0'], true)
       const above = rowOf(name)
       const below = rowOf(name)
       // One commit: the answer goes, the card draws its Earlier line below and "You asked" above.
@@ -70,7 +70,7 @@ describe('a row drawn in the card of an answer he read alone waits until the ans
   it('a row taken away in that card stays as it stood, inert and out of every query, and goes as the copy leaves the flow', async () => {
     const { ul, ol } = cardWithAnswers('taken-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('taken-0', ['m0'])
+    parts.noteOwnEntryAcks('taken-0', ['m0'], true)
     // The other answer's own Acknowledge gives way to the card's as one answer is left.
     const other = ol.children[1] as HTMLElement
     const key = other.querySelector('[data-testid="org-thread-entry-ack"]') as HTMLElement
@@ -92,7 +92,7 @@ describe('a row drawn in the card of an answer he read alone waits until the ans
   it('its card leaving meanwhile (his Acknowledge all, a fold by its word): the card\'s copy draws those rows as they were on screen', async () => {
     const { ul, card, ol } = cardWithAnswers('gone-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('gone-0', ['m0'])
+    parts.noteOwnEntryAcks('gone-0', ['m0'], true)
     const key = ol.children[1]!.querySelector('[data-testid="org-thread-entry-ack"]') as HTMLElement
     const line = rowOf('org-thread-history')
     ol.children[0]!.remove()
@@ -101,7 +101,7 @@ describe('a row drawn in the card of an answer he read alone waits until the ans
     await flush()
     expect([hidden(line), key.isConnected]).toEqual([true, true])
     // Then the card goes: his close of the whole card.
-    parts.noteOwnLeave('gone-0')
+    parts.noteOwnLeave('gone-0', true)
     card.remove()
     await flush()
     const copy = ul.querySelector('[data-testid="thread-leaving"]') as HTMLElement
@@ -116,7 +116,7 @@ describe('a row drawn in the card of an answer he read alone waits until the ans
   it('a row drawn in another card, or a row in its card for an answer that is no leave of his, shows at once', async () => {
     const { ul, card, ol } = cardWithAnswers('other-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('other-0', ['m0'])
+    parts.noteOwnEntryAcks('other-0', ['m0'], true)
     ol.children[0]!.remove()
     const inOther = rowOf('org-thread-history')
     ul.children[1]!.appendChild(inOther)
@@ -144,7 +144,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
       it(`${file} ${name}, drawn ${late ? 'a commit later (the server\'s answer)' : 'in the commit of his click'}: unseen until the copy leaves the flow`, async () => {
         const { root, ul } = listInRoot(`r-${name}-${late}-`)
         const run = motion.attachLeaveMotion(root)
-        parts.noteOwnLeave(`r-${name}-${late}-1`)
+        parts.noteOwnLeave(`r-${name}-${late}-1`, true)
         const row = rowOf(name)
         ul.children[1]!.remove()
         if (!late) root.appendChild(row)
@@ -167,7 +167,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     it(`${file} ${name}: a card drawn after his copy shows at once (news, or the thread's other look)`, async () => {
       const { root, ul } = listInRoot(`k-${name}-`)
       const run = motion.attachLeaveMotion(root)
-      parts.noteOwnLeave(`k-${name}-1`)
+      parts.noteOwnLeave(`k-${name}-1`, true)
       const box = rowOf(name)
       const news = document.createElement('li')
       news.setAttribute('data-testid', 'org-thread')
@@ -193,7 +193,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     root.appendChild(head)
     root.appendChild(other)
     const run = motion.attachLeaveMotion(root)
-    parts.noteOwnLeave('swap-row-1')
+    parts.noteOwnLeave('swap-row-1', true)
     ul.children[1]!.remove()
     await flush()
     const copy = leaving(ul)!
@@ -219,7 +219,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     const above = rowOf('org-thread-group-head')
     root.insertBefore(above, ul)
     const run = motion.attachLeaveMotion(root)
-    parts.noteOwnLeave('up-2')
+    parts.noteOwnLeave('up-2', true)
     ul.children[2]!.remove()
     above.remove()
     await flush()
@@ -243,7 +243,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
   it('a row drawn past where the close is seen shows at once, and the copy still leaves the flow early', async () => {
     const ul = list(40, 'far-')
     const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnLeave('far-1')
+    parts.noteOwnLeave('far-1', true)
     const row = document.createElement('li')
     row.setAttribute('data-testid', 'org-thread-group-head')
     ul.children[1]!.remove()
@@ -266,7 +266,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     const opacityWaits = (el: HTMLElement) => page.played.filter((a) => a.el === el && !a.cancelled && a.frames.length === 2 && a.frames.every((k) => k.opacity === 0))
     const { root, ul } = listInRoot('glided-')
     const run = motion.attachLeaveMotion(root)
-    parts.noteOwnLeave('glided-1')
+    parts.noteOwnLeave('glided-1', true)
     ul.children[1]!.remove()
     await flush()
     const copy = leaving(ul)!
@@ -316,7 +316,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     run.stop()
     const mine = listInRoot('above-')
     const run2 = motion.attachLeaveMotion(mine.root)
-    parts.noteOwnLeave('above-2')
+    parts.noteOwnLeave('above-2', true)
     const head = rowOf('org-thread-group')
     mine.ul.children[2]!.remove()
     mine.root.insertBefore(head, mine.ul)
@@ -336,7 +336,7 @@ describe('every other ending shows what waited at once and keeps nothing', () =>
     document.getElementById('app')!.appendChild(root)
     root.appendChild(ul)
     const run = motion.attachLeaveMotion(root)
-    parts.noteOwnEntryAcks(`${prefix}0`, ['m0'])
+    parts.noteOwnEntryAcks(`${prefix}0`, ['m0'], true)
     const entry = ol.children[0]! as HTMLElement
     const back = entry.cloneNode(true) as HTMLElement
     const key = ol.children[1]!.querySelector('[data-testid="org-thread-entry-ack"]') as HTMLElement

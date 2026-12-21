@@ -29,6 +29,7 @@ const KEEPS: Record<string, string> = {
   markNeedsBuzzed: 'the phone push\'s own mark',
   markAskRead: 'the mark that his ask was read',
   markFullTold: 'the mark of what the session was told in full',
+  setRequestReadable: 'the readable version of his request, made by Walnut',
   updateReplyDeliveries: 'the delivery state of his message to the session',
   noteSentToSession: 'the session his message was sent to',
   noteClosesTold: 'the mark that a close was told',

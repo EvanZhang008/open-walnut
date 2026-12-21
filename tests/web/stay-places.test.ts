@@ -51,13 +51,13 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
     messages: [{ id: 'tm-bean1', at: '2026-12-10T08:00:00.000Z', text: 'Are the beans staked?', via: 'chat', answer: { text: 'Staked with hazel poles.', at: '2026-12-10T08:30:00.000Z' } }], ...over })
   const mine = { id: 'tm-bean2', at: '2026-12-10T09:05:00.000Z', text: 'And the peas?', via: 'chat' }
   it('his question from the chat on a card greyed whole, a box greyed, or one whose place alone is held: the stay is gone', async () => {
-    const { NO_STAYS, stayAcked, stayBoxes, staySnoozed, placeOf } = await import('../../web/src/components/org/ack-stay')
+    const { NO_STAYS, stayAcked, stayBoxes, staySnoozed, stayFolded, placeOf } = await import('../../web/src/components/org/ack-stay')
     const { settleStays } = await import('../../web/src/components/org/ack-stay-draw')
     const t = row()
     const live = [row({ messages: [...t.messages, mine], state: 'working' })] as never
     const listed = new Set(['th-bean'])
-    // His Snooze says a word but files none of his (the old list, 2026-12-10: his question left a snoozed card greyed).
-    for (const m of [stayAcked(NO_STAYS, t as never, 1_000), stayBoxes(NO_STAYS, t as never, ['tm-bean1'], 1_000), staySnoozed(NO_STAYS, t as never, 1_000)]) {
+    // His Snooze and his fold say a word but file none of his (the old list, 2026-12-10: his question left a snoozed card greyed).
+    for (const m of [stayAcked(NO_STAYS, t as never, 1_000), stayBoxes(NO_STAYS, t as never, ['tm-bean1'], 1_000), staySnoozed(NO_STAYS, t as never, 1_000), stayFolded(NO_STAYS, t as never, 1_000)]) {
       expect(settleStays(m, live, listed, true).stays.has('th-bean')).toBe(false)
     }
     const placed = { ...NO_STAYS, stays: new Map([['th-bean', placeOf(t as never, stayAcked(NO_STAYS, t as never, 1_000).stays.get('th-bean')!)]]) }

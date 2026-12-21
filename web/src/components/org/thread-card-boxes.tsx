@@ -34,8 +34,8 @@
  * delta redraws them alone. Once the stored card takes their place (storedTookOver) the same box draws
  * the stored answer in the same commit.
  *
- * A formal thread (title, TLDR, Description, then its conversations; 2026-12-18, once experiment
- * threads_conversation_status): the conversations read as a chat, ONE time line oldest at the top: a box
+ * With threads_conversation_status on (a formal thread: title, TLDR, Description, then its
+ * conversations; 2026-12-18) the conversations read as a chat, ONE time line oldest at the top: a box
  * he read sits among the others by when it was asked (white, no Acknowledge), and only the read ones
  * older than every box shown hide behind the chat's "Load earlier" at the top (timeLineOf; review r1,
  * P1). His press shows them above, the boxes shown keep their place on screen, and his focus goes to
@@ -71,7 +71,7 @@ import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
 import { AckStayDrawnContext } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
-import { DecisionStayLabel, useBoxStay } from './stay-label';
+import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
@@ -85,7 +85,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
-import { ConversationWord, useConversations, useStayHeld } from './ConversationStatus';
+import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -178,6 +178,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, st
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} {...(earlier ? { tabIndex: -1 } : {})} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+      <AtPressRoot scope={ENTRY_ROWS}>
       {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {/* Its conversation's status first (threads_conversation_status), then the quiet head of the node's own words. */}
@@ -205,6 +206,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, st
           {!b.history && !b.part && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>
+      </AtPressRoot>
     </li>
   );
 }
@@ -284,10 +286,10 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   // the card when it draws a head (CardEarlierOpen: its head line counts them only while they show).
   const own = useState(false);
   const [earlierOpen, setEarlierOpen] = useContext(CardEarlierOpen) ?? own;
-  // A formal thread (the card above a chat keeps its one bounded room as before): the Description row
-  // the card decided above the conversations, folded, a read box saying its words out of Earlier
-  // (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
-  const formal = !compact;
+  // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
+  // before): the Description row the card decided above the conversations, folded, a read box saying its
+  // words out of Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
+  const formal = useCardNames() && !compact;
   const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
   // Loading earlier ones above keeps what he reads where it was (WebKit has no scroll anchoring, and
   // the list's keeper holds whole cards, not a box inside one): the first open box's top is read at
@@ -336,7 +338,7 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
   const beside = useChatBeside();
   const toast = useThreadToast();
-  // Each box's conversation status: none with no request data.
+  // Each box's conversation status (threads_conversation_status): none with the switch off or no request data.
   const conv = useConversations(t);
   const statusOf = (b: Box) => (conv ? boxStatusOf(conv, b) : null);
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };

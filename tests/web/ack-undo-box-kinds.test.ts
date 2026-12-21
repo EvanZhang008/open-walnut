@@ -69,13 +69,13 @@ const read = async (): Promise<OrgThread> => (await store.readThreads(NODE)).thr
 const drawn = (t: OrgThread) => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }) as never, new Set(), false, Date.now()).open.map((b) => ({ kind: b.kind, key: b.key, ack: b.ack }))
 /** The thread as a person reads it: everything but the records of his presses and the write's own time. */
 const face = (t: OrgThread) => { const { ackUndo: _r, updatedAt: _u, ...rest } = t; return rest }
-/** Threads off for one write (a press then keeps no Undo record: greyed cards stay only with Threads), and back as the run has them. */
-const threadsFor = (on: boolean) => updateConfig({ experimental: { threads: on ? undefined : false } as Record<string, boolean> })
+const stays = (on: boolean) => updateConfig({ experimental: { threads_ack_stays: on } })
 
 beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await stays(true)
   setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
   // Holding words with words for him carry their own Acknowledge (threads_holding_ack in force since before every word here).
   setHoldingAckRead(() => at(-60)); setReadsNothingRead(() => true)
@@ -109,9 +109,9 @@ for (const [kind, make] of Object.entries(KINDS)) {
         const id = box!.ack!.id
         // Read already by a write the server keeps no Undo record of (his choice reads the answers above it).
         if (answer === 'already_read') {
-          await threadsFor(false)
+          await stays(false)
           await store.patchThread(NODE, ID, { ack_answers: [{ id, at: box!.ack!.at }], ack_skip_stale: true }, 'human')
-          await threadsFor(true)
+          await stays(true)
         }
         const server = await read()
         const skipped: string[] = []

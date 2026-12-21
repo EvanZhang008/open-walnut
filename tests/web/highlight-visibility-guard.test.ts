@@ -181,8 +181,9 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-at] .org-answer-options .org-answer-option-n': CONTROL,
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
-  // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom): no words in it.
-  'web/src/components/org/card-live-words.tsx :: inline (1)': CONTROL,
+  // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom),
+  // and the head's latest line keeps an empty room while the card's answer is on its way (LiveLatestRoom): no words in either.
+  'web/src/components/org/card-live-words.tsx :: inline (2)': CONTROL,
   // The card field's quiet line after his send (thread-card-field.tsx, FollowUp note): its room kept hidden while the card stays greyed;
   // its words are the app's own ("Reply to the newest message"), never a message's a painter marks.
   'web/src/components/org/thread-card-answer.tsx :: inline (1)': SLOT,

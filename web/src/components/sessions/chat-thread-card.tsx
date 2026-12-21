@@ -66,7 +66,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
@@ -130,8 +130,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
   // The description its thread's card draws, its time: the head's line reads its `latest` by it, as the Threads list does (freshLatest).
-  const replyCard = replyIsCardIn(useExperimentalFlags());
-  const headDesc = useMemo(() => { if (!replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [replyCard, t, shared]);
+  const names = useCardNames(), replyCard = replyIsCardIn(useExperimentalFlags());
+  const headDesc = useMemo(() => { if (!names || !replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [names, replyCard, t, shared]);
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // Its thread's Description, decided once for its head and its row (thread-description-row.tsx).
   const description = useChatCardDescription(t, words);
@@ -164,7 +164,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
-  // A full card's head says the thread's status from its conversations, and
+  // threads_conversation_status: a full card's head says the thread's status from its conversations, and
   // the conversation this part answers (its box) says its own above the words; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
   const badge = useHeadBadge(fullBadge, conv);
@@ -314,7 +314,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
-      {/* Its thread's TLDR under the head, on every card the chat reads here (amendment 1). */}
+      {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
       {t && <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
