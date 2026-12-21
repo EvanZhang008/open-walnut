@@ -116,6 +116,7 @@ const LOCAL_ENTRIES: readonly HomeEntry[] = [
   lead('local.drafts', 'local/drafts.json', 'file', 'Unsent message drafts'),
   mach('local.led-asks', 'local/led-asks.json', 'file', 'Approvals this server asked for a host it led while the leader was away (the cloud companion); only this server answers them, so they never move with the leader\'s data', { sensitive: true }),
   mach('local.focus-active', 'local/focus-active.json', 'file', 'The focus space the person is in now, and until when'),
+  mach('local.sweep-batches', 'local/sweep-batches.json', 'file', 'What each "Acknowledge all before" of the Threads sweep read, kept 15 minutes for its Undo'),
   lead('local.stt-learned', 'local/stt-learned-corrections.json', 'file', 'Voice input corrections learned from sends'),
   lead('local.page-visits', 'local/page-visits.json', 'file', 'When the user last opened each page'),
   lead('local.usage-watch', 'local/usage-watch.sqlite', 'sqlite', 'Real use on this server: hourly counts of tool calls, requests and page errors, the watches of shipped changes and the notes sent (names, sizes, times and codes only)'),

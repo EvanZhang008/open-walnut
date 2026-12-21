@@ -1,6 +1,6 @@
 /**
  * Where the sweep's batches are kept for their Undo (thread-sweep-batch.ts: what a batch is and how
- * it is taken back): `WALNUT_HOME/org/sweep-batches.json`, compact JSON `{ v: 1, batches: SweepBatch[] }`,
+ * it is taken back): `WALNUT_HOME/local/sweep-batches.json`, compact JSON `{ v: 1, batches: SweepBatch[] }`,
  * oldest first, read and written under the file's lock (withFileLock) and replaced atomically
  * (writeJsonText: a temp file renamed in). On disk so an Undo inside its 15 minutes still works after
  * the server restarted (a deploy restarts it up to once an hour; kept in memory only, 2026-12, a
@@ -29,7 +29,12 @@ import { withFileLock } from '../../utils/file-lock.js';
 import { ensureDir, writeJsonText } from '../../utils/fs.js';
 import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, type SweepBatch, type SweepRead } from './thread-sweep-batch.js';
 
-export const sweepBatchesFile = (): string => path.join(WALNUT_HOME, 'org', 'sweep-batches.json');
+/**
+ * Under `local/`, the data home's per-machine folder: 15 minutes of one server's state, which git-sync
+ * never commits (`/local/` in its ignore rules) and a move of the leader's data never carries
+ * (home-manifest: `local.sweep-batches`, machine). Not under `org/`, which is the leader's data.
+ */
+export const sweepBatchesFile = (): string => path.join(WALNUT_HOME, 'local', 'sweep-batches.json');
 /** The store's shape version (`v`). */
 export const SWEEP_BATCHES_VERSION = 1;
 

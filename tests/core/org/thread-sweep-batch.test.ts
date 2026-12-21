@@ -17,6 +17,10 @@ import { completeClosedThread } from '../../../src/core/org/thread-complete-clos
 import { settledThread } from '../../../src/core/org/thread-settle'
 import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, numbersDueIn, readOlderIn, undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
 import fs from 'node:fs/promises'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../../src/constants'
+import { GITIGNORE_CONTENT } from '../../../src/integrations/git-sync'
+import { classifyHomePath, homePathClass } from '../../../src/core/home-manifest/index'
 import { log } from '../../../src/logging/index'
 import { findSweepBatch, forgetSweepBatches, keepSweepBatch, leaveSweepBatch, oneSweepUndo, sweepBatchesFile } from '../../../src/core/org/thread-sweep-batch-store'
 
@@ -401,6 +405,14 @@ describe('the batches kept for their Undo', () => {
     for (let i = 0; i <= SWEEP_BATCHES_MAX; i++) await keepSweepBatch(batch(`sb-m${i}`, NOW), NOW)
     expect(await take('sb-m0', NOW)).toEqual({ gone: 'unknown' })
     expect(await take(`sb-m${SWEEP_BATCHES_MAX}`, NOW)).toMatchObject({ batch: { id: `sb-m${SWEEP_BATCHES_MAX}` } })
+  })
+  it('the file is this machine\'s own state: under local/, which git-sync never commits and the home manifest classes machine', () => {
+    const rel = path.relative(WALNUT_HOME, sweepBatchesFile()).split(path.sep).join('/')
+    expect(rel).toBe('local/sweep-batches.json')
+    expect(GITIGNORE_CONTENT.split('\n')).toContain('/local/')
+    expect(classifyHomePath(rel)).toMatchObject({ id: 'local.sweep-batches', path: rel })
+    expect(homePathClass(rel)).toBe('machine')
+    expect(homePathClass('org/sweep-batches.json')).not.toBe('machine')
   })
   it('no file reads as no batch; text that is not JSON reads as none, is said once and is replaced by the next batch', async () => {
     expect(await take('sb-x', NOW)).toEqual({ gone: 'unknown' })

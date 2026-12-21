@@ -41,7 +41,7 @@ const STORE_LOCKS = new Set<string>([
   'src/core/deferred-door-work.ts: file',                       // WALNUT_HOME/cache/leader-deferred-work.json
   'src/core/boards/board-store.ts: file',                       // WALNUT_HOME/boards/<task>.json
   'src/core/org/card-seen-store.ts: file',                     // WALNUT_HOME/org/card-seen.json, the cards' seen marks (Walnut's own)
-  'src/core/org/thread-sweep-batch-store.ts: file',            // WALNUT_HOME/org/sweep-batches.json, the sweep's batches kept for their Undo (Walnut's own)
+  'src/core/org/thread-sweep-batch-store.ts: file',            // WALNUT_HOME/local/sweep-batches.json, the sweep's batches kept for their Undo (Walnut's own)
   'src/core/topics/topics-store.ts: file',                     // WALNUT_HOME/topics/<id>.json
   'src/core/bounded-memory.ts: this.filePath',                  // an agent's memory under WALNUT_HOME
   'src/core/cron/timer.ts: state.deps.storePath',               // the cron jobs store
