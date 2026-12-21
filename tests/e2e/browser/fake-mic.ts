@@ -85,6 +85,11 @@ export interface SyntheticMicOptions {
   holdStartMs?: number
   /** Answer a stream with no track and make no AudioContext: for a spec about the press, in an engine whose recorder is a stand-in. */
   bare?: boolean
+  /**
+   * The stream's track says the browser does to its sound what the call asked for (echo cancelling,
+   * noise suppression, gain control), as a real device's track does. Left out, it says nothing of them.
+   */
+  asAsked?: boolean
 }
 
 /**
@@ -150,6 +155,14 @@ export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}
         }
       } else gain.gain.value = o.gain ?? 0.3
       osc.start()
+      if (o.asAsked && constraints?.audio && typeof constraints.audio === 'object') {
+        const asked = constraints.audio as Record<string, unknown>
+        const said = Object.fromEntries(['echoCancellation', 'noiseSuppression', 'autoGainControl'].filter((k) => typeof asked[k] === 'boolean').map((k) => [k, asked[k]]))
+        for (const track of dst.stream.getAudioTracks()) {
+          const own = track.getSettings.bind(track)
+          track.getSettings = () => ({ ...own(), ...said })
+        }
+      }
       const w = window as unknown as { __micStreams?: MediaStream[]; __micGain?: (g: number) => void; __syntheticMicGain?: GainNode }
       w.__micStreams = [...(w.__micStreams ?? []), dst.stream]
       w.__micGain = (g: number) => { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(g, ctx.currentTime) }

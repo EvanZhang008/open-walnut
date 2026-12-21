@@ -42,7 +42,9 @@ interface Captured { sends: { message: string; hints?: unknown }[]; speaks: stri
 
 async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], cuts: [] }
-  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined })
+  // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
+  // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
+  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: true })
   // The session:send RPC is answered here, so the message is "accepted" with no server session.
   await page.addInitScript(() => {
     const send = WebSocket.prototype.send
@@ -199,7 +201,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(column.getByTestId('voice-talk-entry')).toBeVisible()
   })
 
-  test('talking over the answer stops it and listens; the line shows how far it read, and the server is told what was heard', async ({ page }) => {
+  test('talking over the answer stops it and listens; the line shows how far it read, and the server is told what was heard', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)
@@ -220,8 +222,9 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     await expect(line).toHaveCount(0)
     // The voice stopped, and the answer is only held: whether it is cut is for the take to say.
+    // (A mic that hears the speaker, WebKit's here, cuts it at once: the cut is told before the words.)
     const askedBefore = captured.speaks.length
-    expect(captured.cuts).toHaveLength(0)
+    if (testInfo.project.name !== 'webkit') expect(captured.cuts).toHaveLength(0)
     // Still talking: the take hears it, and its words go out after the pause.
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     await micGain(page, QUIET)
@@ -243,7 +246,8 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-21: with the softer levels for a mic the browser cancels, typing or a cough stops the voice. It must not lose the answer.
-  test('a noise over the answer only holds it: the take holds no words, and the answer is read on from the piece it was in, nothing sent, no cut told', async ({ page }) => {
+  test('a noise over the answer only holds it: the take holds no words, and the answer is read on from the piece it was in, nothing sent, no cut told', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'webkit', 'only a mic the browser cancels the output from holds the answer; WebKit is not asked to')
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)
@@ -288,7 +292,8 @@ export function registerVoiceConversationScenarios(): void {
     expect(await sends(page)).toHaveLength(1)
   })
 
-  test('a noise over a streaming answer: the pieces that came meanwhile are read after the held one, and the turn\'s end still listens', async ({ page }) => {
+  test('a noise over a streaming answer: the pieces that came meanwhile are read after the held one, and the turn\'s end still listens', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'webkit', 'only a mic the browser cancels the output from holds the answer; WebKit is not asked to')
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)

@@ -596,6 +596,10 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped')")
   })
 
+  it('only a mic the browser cancels the output from holds the answer; one that hears the speaker cuts it at once', () => {
+    expect(hook).toContain("dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) })")
+  })
+
   it('a new conversation and a change of audio device forget the room, and say what a cancelled mic is taken to leak', () => {
     expect(hook).toContain('activityRef.current.forgetRoom(mic.echoCancelled ? CANCELLED_ROOM_LEAK : null)')
     expect(hook).toContain('activityRef.current.forgetRoom(micRef.current?.echoCancelled ? CANCELLED_ROOM_LEAK : null)')

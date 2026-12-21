@@ -113,8 +113,14 @@ export type VoiceEvent =
   | { type: 'run-stopped' }
   /** Read the last answer again (the Replay button). */
   | { type: 'replay'; spoken: string }
-  /** The person talked while the answer was being read, or while the session worked on it. */
-  | { type: 'barge-in' }
+  /**
+   * The person talked while the answer was being read, or while the session worked on it.
+   * `cut`: the mic hears the speaker (no browser cancels it), so it took a long, loud stretch
+   * to get here and a short word ("stop") is over by now with nothing of it in the take: the
+   * answer is cut at once, as it always was there. Without it the answer is held for the take
+   * to decide.
+   */
+  | { type: 'barge-in'; cut?: boolean }
   /** A take the person asked for (talked over, tapped while it worked) heard nothing for a while. */
   | { type: 'take-quiet' }
   | { type: 'speech-done' }
@@ -328,7 +334,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'barge-in':
       // The voice stops at once; whether the answer is cut is for the take to say (words) or not (a noise).
-      if (state.phase === 'speaking') return hold(state);
+      if (state.phase === 'speaking') return event.cut ? interrupt(state) : hold(state);
       // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
       if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true });
       return same(state);

@@ -470,7 +470,10 @@ export function useVoiceConversation(
       } else if (s.phase === 'speaking' || s.phase === 'waiting') {
         // Talking over the answer, or while the session works on it, is heard the same way.
         const echo = speakerRef.current ? speakerRef.current.outputLevel() : 0;
-        if (activityRef.current.push(rms, now, echo) === 'speech-start') dispatch({ type: 'barge-in' });
+        // Only a mic the browser cancels the output from holds the answer for the take to decide: there a
+        // soft, short sound sets it off. A mic that hears the speaker needs a long loud stretch, so a short
+        // "stop" is over when it does and would be taken for a noise: there the answer is cut at once.
+        if (activityRef.current.push(rms, now, echo) === 'speech-start') dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) });
       }
     }, SAMPLE_MS);
     return () => clearInterval(timer);

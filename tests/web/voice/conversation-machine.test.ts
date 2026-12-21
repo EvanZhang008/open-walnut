@@ -526,6 +526,18 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(step.state).toMatchObject({ phase: 'listening', hold: true, listenFirst: true, heard: false, turn: true, lastSpoken: 'First part.' })
   })
 
+  // Review of 2026-12-21: a mic that hears the speaker needs a long loud stretch to get here, so a short "stop" was over
+  // by then, the take held nothing of it, and the answer went on 1.5 s later. There the answer is cut at once, as before.
+  it('through a mic that hears the speaker the answer is cut at once: nothing is held, the turn is muted', () => {
+    const step = reduceVoice(speaking, { type: 'barge-in', cut: true })
+    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }, { type: 'start-take', take: speaking.take + 1 }])
+    expect(step.state).toMatchObject({ phase: 'listening', listenFirst: true, heard: false })
+    expect(step.state.hold).toBeFalsy()
+    // A take with no words after it leaves the answer cut: nothing goes on.
+    const quiet = reduceVoice(step.state, { type: 'take-quiet' })
+    expect(quiet.effects.some((e) => e.type === 'resume-speaking')).toBe(false)
+  })
+
   it('words in the take cut it, as before: the voice stops for good, the turn is muted, what waited is dropped, the words are sent', () => {
     const said = run([{ type: 'piece', spoken: 'Second part.' }, { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: heldTake.take, text: 'no, the other one' }], heldTake)
     expect(said.effects).toEqual(['finish-take', 'stop-speaking', 'mute-turn', 'send'])
