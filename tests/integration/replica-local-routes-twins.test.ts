@@ -450,7 +450,7 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     expect(mac.opened).toBe(opened)
   })
 
-  it('while the Mac is away: the terminal needs the Mac, and the notes come from the daemon\'s copy (3,000 notes, 13 MB: tree under 1 s warm)', async () => {
+  it('while the Mac is away: the terminal needs the Mac, and the notes come from the daemon\'s copy (3,000 notes, 13 MB: a warm tree reads no note body)', async () => {
     const server = await import('../../src/web/server.js')
     const front = server.getHostReplicaFront()!
     // This host's session, read while the Mac answers (WP6's routes, through the daemon) ...
@@ -500,17 +500,32 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     const countNotes = (nodes: Array<{ type: string; children?: unknown[] }>): number =>
       nodes.reduce((n, x) => n + (x.type === 'folder' ? countNotes(x.children as never) : 1), 0)
     expect(countNotes(cold.json.tree)).toBe(3000)
+    // Warm: the tree comes from the copy's manifest alone, memoized per manifest hash. What each read
+    // asked the daemon says so on any machine (the link's own requests, passed through): no note body
+    // is ever read for the tree, and the read past the manifest window (2 s) lists again, the same hash.
+    // How long a read took is only logged (it held 1 s before, which a busy machine can outlast).
     const warm: number[] = []
-    for (let i = 0; i < 5; i++) {
-      await sleep(i === 2 ? 2_100 : 0) // one run after the manifest window: a list call, the same hash
-      const r = await get(port, '/api/notes-v2')
-      expect(r.text).toBe(cold.text)
-      warm.push(r.ms)
+    const asked: string[] = []
+    const request = front.link.request
+    front.link.request = (cmd, params, timeoutMs) => {
+      if (params?.kind === 'notes') asked.push(cmd)
+      return request.call(front.link, cmd, params, timeoutMs)
     }
+    try {
+      for (let i = 0; i < 5; i++) {
+        await sleep(i === 2 ? 2_100 : 0) // one run after the manifest window: a list call, the same hash
+        const r = await get(port, '/api/notes-v2')
+        expect(r.text).toBe(cold.text)
+        warm.push(r.ms)
+      }
+    } finally {
+      front.link.request = request
+    }
+    expect(asked.length, asked.join(', ')).toBeGreaterThan(0)
+    expect(new Set(asked), asked.join(', ')).toEqual(new Set(['replica.list']))
     const bytes = Object.values(NOTES).reduce((n, b) => n + Buffer.byteLength(b), 0)
-    console.log(JSON.stringify({ probe: 'replica notes tree', notes: 3000, bytes, coldMs: Math.round(cold.ms), warmMs: warm.map((m) => Math.round(m)), treeBytes: cold.text.length }))
+    console.log(JSON.stringify({ probe: 'replica notes tree', notes: 3000, bytes, coldMs: Math.round(cold.ms), warmMs: warm.map((m) => Math.round(m)), warmAsked: asked, treeBytes: cold.text.length }))
     expect(bytes).toBeGreaterThan(13 * 1000 * 1000)
-    expect(Math.max(...warm)).toBeLessThan(1000)
     // A body, byte for byte, and the v1 shape of the same read.
     const key = 'Area 07/Note 0712.md'
     const body = await get(port, `/api/notes-v2/content/${encodeURIComponent(key.replace(/\.md$/, ''))}`)

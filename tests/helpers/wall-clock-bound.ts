@@ -67,6 +67,19 @@ const SPAN_FIELD_SUBJECT = new RegExp(String.raw`\b(?:${SPAN_FIELD.source.slice(
 const STAMP_DELTA_LOOSE = /(?:[a-z]At(?:Ms)?|\bt\d|\bstarted|\bsince|\bend(?:ed)?|\bstart)[\]!)]*(?:\s+as\s+[\w.<>|[\]]+)?\s*-\s*\(?[\w.[\]]*(?:[a-z]At(?:Ms)?|\bt\d|\bstarted|\bsince|\bend(?:ed)?|\bstart)\b/
 /** A stamp field subtracted (`fire.atMs - slot`, `now - st.at`). */
 const AT_FIELD_DELTA = /\.(?:at|atMs)\b[\]!)]*\s*-|-\s*\(?[\w$.[\]]+\.(?:at|atMs)\b/
+/**
+ * A field the code under test measured, kept in a list of samples (`costs.push(r.appendMs as number)`,
+ * `cpus.push(r.appendCpuMs)`): a span named above, or any field named for milliseconds. A list holds
+ * samples, never a setting, so a statistic of it under a number is a span under a number
+ * (2026-12-20, journal-v2-twins: an append's wall p99 24 to 129 ms against a bound of 11 to 20).
+ */
+const SAMPLED_FIELD = /^(?:await\s+)?(?:Number\()?[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*|\[[^\]]*\])*\??\.([A-Za-z_$][\w$]*)\)?$/
+const sampledField = (arg: string) => {
+  const name = SAMPLED_FIELD.exec(arg.replace(/!(?!=)/g, '').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*$/, '').trim())?.[1]
+  return !!name && (SPAN_FIELD.test(name) || /[a-z0-9](?:Ms|Millis)$/.test(name))
+}
+/** The prefilter's view of it: a push of a field so named. */
+const SAMPLED_FIELD_PUSH = new RegExp(String.raw`\.push\([^)\n]*\.(?:${SPAN_FIELD.source.slice(4, -2)}|[A-Za-z_$][\w$]*[a-z0-9](?:Ms|Millis))\b`)
 /** What makes a span with no clock read in the file: a loop delay histogram or a cure's own pass. */
 const SPAN_WORDS = ['monitorEventLoopDelay', 'timeBase', 'timePerCall', 'timeOnProcess']
 
@@ -83,6 +96,7 @@ export const hasUpperBound = (src: string): boolean => ANY_BOUND.test(src)
 export function mayHoldBound(src: string, timers: ReadonlySet<string> = new Set()): boolean {
   if (!ANY_BOUND.test(src)) return false
   if (timers.size > 0 || mayReadClock(src) || SPAN_WORDS.some((w) => src.includes(w))) return true
+  if (src.includes('.push(') && SAMPLED_FIELD_PUSH.test(src)) return true
   // No clock read here: a span can only be a field the code under test measured or stamps it made,
   // and the read below takes a bound's subject and limit from its own line and the four above it.
   const lines = src.split('\n')
@@ -150,8 +164,8 @@ const noStringsIn = (s: string) => s.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*
 const noComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
 /** A call and its whole name, a namespace's included (`best(`, `timing.best(`, `Math.min(`). */
 const CALL = /(?<![\w.$])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\s*\(/g
-/** A statistic over a list of spans is a span too (`median(runs)`, `percentile(runs, 0.9)`). */
-const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p\d\d)$/i
+/** A statistic over a list of spans is a span too (`median(runs)`, `percentile(runs, 0.9)`, `p(costs, 0.99)`). */
+const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p|p\d\d)$/i
 /** The names an expression reads, spread ones too, not the fields it reads off them (`r.ms` reads `r`). */
 const ownNames = (expr: string) => expr.replace(/\.\.\./g, ' ')
   // A list's length is a count, not a span (`runs.length`).
@@ -387,7 +401,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
     for (const m of line.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\.push\(/g)) {
       const arg = argAt(line, m.index + m[0].length) ?? ''
       pushedInto.push([m[1], arg])
-      if (CLOCK_DELTA.test(arg) || [...arg.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) measured.add(m[1])
+      if (CLOCK_DELTA.test(arg) || [...arg.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y)) || sampledField(arg)) measured.add(m[1])
     }
   }
   const loopDelays = new Set<string>()

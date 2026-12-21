@@ -172,10 +172,10 @@ describe('health at 90 days of 5-minute heart rate', () => {
 
     // Budgets on CPU time: a max-size call is one short transaction, one date's
     // recompute is small, and the cold call that creates the store stays bounded.
-    expect(pct(warmCpu, 0.5)).toBeLessThan(20)
-    expect(pct(warmCpu, 0.99)).toBeLessThan(60)
+    expect(pct(warmCpu, 0.5)).toBeLessThan(20) // wall-clock-ok: this process's CPU time for the call (measure().cpuMs), not wall clock
+    expect(pct(warmCpu, 0.99)).toBeLessThan(60) // wall-clock-ok: this process's CPU time for the call (measure().cpuMs), not wall clock
     expect(Math.max(...stepCpu)).toBeLessThan(40)
-    expect(coldCpu).toBeLessThan(500)
+    expect(coldCpu).toBeLessThan(500) // wall-clock-ok: this process's CPU time for the call (measure().cpuMs), not wall clock
     // The 90-day series against a 9-day one, both timed per call on this machine now (slowerBy):
     // ten times the rows costs about ten times the time when the read scans its range once; a read
     // that does per-row work over the whole range again (a lost index, a scan per point) is far past 30.

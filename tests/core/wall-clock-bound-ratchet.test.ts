@@ -212,6 +212,25 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('const t0 = Date.now()\nconst inner = stopwatch()\nexpect(inner.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: a span inside one timed around it')).toEqual([])
   })
 
+  it('sees a field the code under test measured, kept in a list of samples and bounded through a statistic', () => {
+    const seen = (src: string) => wallClockBounds(src).map((b) => b.line)
+    // The shape that went red at 24 to 129 ms (2026-12-20, journal-v2-twins): a daemon's own timing of
+    // each append pushed into a list, and the list's p99 under a number, fixed or a same-run pass.
+    const sampled = [
+      'const p = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)]',
+      'for (const r of replies) { costs.push(r.appendMs as number); cpus.push(r.appendCpuMs) }',
+      'expect(p(costs, 0.99)).toBeLessThan(2 + machine)',
+      'expect(p(cpus, 0.99)).toBeLessThan(2)',
+      'expect(Math.max(...costs)).toBeLessThan(50)',
+    ].join('\n')
+    expect(seen(sampled)).toEqual([3, 4, 5])
+    expect(mayHoldBound('costs.push(r.appendMs)\nexpect(p(costs, 0.99)).toBeLessThan(2)')).toBe(true)
+    expect(seen('waits.push(Number(r.waitedFor.ms))\nexpect(median(waits)).toBeLessThan(5)')).toEqual([2])
+    // Not a bound: counts the code under test reported, kept and compared the same ways.
+    expect(seen('const t0 = Date.now()\nflushes.push(r.appendIo.flushes)\nexpect(p(flushes, 0.5)).toBeLessThanOrEqual(1)')).toEqual([])
+    expect(seen('costs.push(r.appendMs)\nblocks.push(io.blocks)\nexpect(p(blocks, 0.5)).toBeLessThanOrEqual(p(base, 0.5))')).toEqual([])
+  })
+
   it('reads line by line only a file that has something a span is made of', () => {
     // With no clock read in the file: a field the code under test measured, stamps it made, a loop
     // delay histogram, a cure's pass, a span helper imported, each in the bound's own lines.

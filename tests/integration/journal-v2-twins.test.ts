@@ -87,31 +87,40 @@ let attempts = 0
 const fakePids: number[] = []
 
 /**
- * What this machine charges for an op shaped like a journal append, without the
- * daemon: `cpuMs` of CPU, then one O_DSYNC append of a record's size to a file in
- * `dir`, `n` times. Its wall p99 less `cpuMs` is the disk plus the scheduler's tail.
+ * What an append asks of the disk by design, done bare beside the journal: take a lock file (create
+ * it, write a token), one durable (O_DSYNC) line of a record's size, release the lock (write the free
+ * mark over the token, cut to its length, unlink). Sampled right after each daemon append, on the same
+ * disk, with the same counter the daemon reads around its own append: how many times this process
+ * blocked in the kernel (voluntary context switches). On a busy disk the lock file's create and unlink
+ * wait for the filesystem's journal too, so a bare durable write alone is no match: beside it the
+ * daemon's appends blocked 0.58 and 0.69 more times on average with no fault in them (a dev box at
+ * load 55, other tests writing). Its wall time is only logged.
  */
-/**
- * The same op without the daemon, one sample at a time: burn `cpuMs` of CPU, then one
- * durable (O_DSYNC) append to a file beside the journal. Taken right after each daemon
- * append, so a disk stall on the runner lands in both samples alike.
- */
-function machineAppendBaseline(dir: string): { sample(cpuMs: number): number; close(): void } {
+function appendShapeBaseline(dir: string): { sample(): { blocks: number; ms: number }; close(): void } {
   const file = path.join(dir, 'disk-baseline.ndjson')
+  const lockFile = path.join(dir, 'disk-baseline.lock')
   const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_DSYNC ?? 0)
   const line = Buffer.from(`${JSON.stringify({ seq: 0, op: 'task_move', pad: 'x'.repeat(240) })}\n`)
+  const token = `${process.pid} - ${'0'.repeat(12)}`
   const fd = fs.openSync(file, flags, 0o600)
   return {
-    sample(cpuMs: number): number {
+    sample(): { blocks: number; ms: number } {
+      const u0 = process.resourceUsage()
       const t0 = process.hrtime.bigint()
-      const c0 = process.cpuUsage()
-      for (;;) { const c = process.cpuUsage(c0); if ((c.user + c.system) / 1000 >= cpuMs) break }
+      const lock = fs.openSync(lockFile, 'wx', 0o600)
+      fs.writeSync(lock, token)
       fs.writeSync(fd, line)
-      return Number(process.hrtime.bigint() - t0) / 1e6
+      fs.writeSync(lock, 'free', 0)
+      fs.ftruncateSync(lock, 4)
+      fs.unlinkSync(lockFile)
+      fs.closeSync(lock)
+      const ms = Number(process.hrtime.bigint() - t0) / 1e6
+      return { blocks: process.resourceUsage().voluntaryContextSwitches - u0.voluntaryContextSwitches, ms }
     },
     close(): void {
       fs.closeSync(fd)
       fs.rmSync(file, { force: true })
+      fs.rmSync(lockFile, { force: true })
     },
   }
 }
@@ -333,7 +342,7 @@ afterAll(() => {
 })
 
 describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
-  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; append p99 under 2 ms at 1,000 records', async () => {
+  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; at 1,000 records each append asks the disk for exactly the designed work, blocks no more often than that work done bare, CPU p99 under 2 ms', async () => {
     // Fresh dirs per attempt: CI retries a failed test (--retry=2), and a retry on
     // the first attempt's dirs found its 1,000 records and failed on them instead.
     const n = ++attempts
@@ -374,20 +383,25 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     expect(status.drainablePending).toBe(40)
     const pend = await cmd(follower, { cmd: 'follower.pending', sinceSeq: 0 })
     expect(pend.records).toHaveLength(40)
-    // The append budget at a full journal: fill to 1,000 and time the daemon's own appends.
+    // The append budget at a full journal: fill to 1,000 and read what each of the daemon's own appends cost.
     const costs: number[] = []
     const cpus: number[] = []
-    const shape: number[] = []
-    const baseline = machineAppendBaseline(jdir)
+    const blocks: number[] = []
+    const works: string[] = []
+    const baseBlocks: number[] = []
+    const baseMs: number[] = []
+    const baseline = appendShapeBaseline(jdir)
     try {
       for (let i = 40; i < 1000; i++) {
         // Many phones: the write budget is per device (30 a minute), the limit per Walnut.
         const r = await op(follower, 'task_move', { id: i % 2 ? TASK_A : TASK_B, anchor: null, tier: `f${i}` }, `op-fill-${i}`, { kind: 'device', deviceId: `dev-fill-${i % 48}` })
         expect(r.ok, JSON.stringify(r)).toBe(true)
         if (i >= 500) {
+          const { blocks: blocked, ...disk } = r.appendIo as Record<string, number>
           costs.push(r.appendMs as number); cpus.push(r.appendCpuMs as number)
-          // At the appends' median CPU so far, so the baseline's own tail is the disk's.
-          shape.push(baseline.sample([...cpus].sort((a, b) => a - b)[cpus.length >> 1]))
+          blocks.push(blocked); works.push(JSON.stringify(disk))
+          const b = baseline.sample()
+          baseBlocks.push(b.blocks); baseMs.push(b.ms)
         }
         if (i % 25 === 0) await sleep(1)
       }
@@ -395,36 +409,38 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
       baseline.close()
     }
     expect(await op(follower, 'task_move', { id: TASK_A, anchor: null }, 'op-over')).toMatchObject({ ok: false, errorKind: 'queue_full' })
-    // The budget, CPU and wall time of the daemon's own appends (lock, line, O_DSYNC
-    // write), is judged below one runnable process per core, where each clock measures
-    // the append and not the machine. Above that the same code is slower on both clocks:
-    // at load 18.5 on 14 cores the CPU p50 tripled (1.01 ms against 0.3 at load 8 to 13)
-    // and its p99 was 2.28 ms (shared cores and caches, efficiency cores).
-    // Both numbers and the load are always logged.
-    //
-    // The wall clock also holds what the machine adds to any op: the O_DSYNC write
-    // (the disk's time) and the scheduler's tail. On a CI runner at load 0.5 to 1.2 on
-    // 4 cores the wall p99 was 2.23 and 2.55 ms with the CPU p99 at 1.3 and 1.4, and
-    // the disk's own durable append at p99 0.4 (CI runs 39381410474, 39388152389).
-    // So the wall budget is 2 ms over what this machine adds, measured here beside
-    // the journal with an op of the same shape (the appends' median CPU, then one
-    // durable write), sampled right after each append: measured after the fill instead, it
-    // missed the disk stalls the appends met (CI run 40312224237: wall p99 4.3 to 87
-    // ms with the CPU p99 under 1.2, the later baseline p99 1.2 to 28). The CPU budget
-    // stays 2 ms flat. A miss beyond that is the code's:
-    // in CI run 39392417001 the wall p99 was 2.65 to 2.87 ms against 0.71 to 0.84 for
-    // the same-shaped op, because the lock release cut its file to zero and wrote it
-    // again, which ext4 flushes at close (0.9 ms per append, p99 3.4, on a Linux dev
-    // box). The release now writes over the token and cuts to the mark's length.
+    // The budget is the daemon's own work per append (lock, tail re-read, line, O_DSYNC write). An
+    // append's wall time is its CPU, plus each time it blocks in the kernel times what the disk takes
+    // then. The disk's part is the machine's: on a 4-core CI runner at load 1.5 the CPU p99 stayed
+    // 1.0 to 1.2 ms while the wall p99 was 24, 129 and 81 ms (CI run 50700254095, three tries), and a
+    // bare durable write beside the journal had a p99 of 9 to 19 ms. On a loaded Linux dev box the
+    // time blocked was 20 of the 23 ms wall p99, the run queue 0.5. No same-run wall baseline holds
+    // that tail: a stall that meets the append and misses the sample after it decides the p99.
+    // So the wall clock is logged, never judged, and the work is judged as counts no machine changes:
+    //  - every one of the 500 appends asks the disk for exactly what the design does, by the
+    //    journal's own count: one durable write, one file opened (the lock), one unlinked (the lock),
+    //    one cut (the lock's free mark, never to zero: ext4 flushes a file cut to zero and written
+    //    again when it is closed), nothing renamed, no sleep (no wait for the lock). That was a real
+    //    fault: in CI run 39392417001 the lock release cut its file to zero and wrote it again (wall
+    //    p99 2.65 to 2.87 ms against 0.71 to 0.84); it now writes over the token and cuts to the
+    //    mark's length;
+    //  - a wait the journal's counts cannot see (one in the kernel, or outside the journal's own
+    //    helpers) shows in how often the append blocked (voluntary context switches): its floor, the
+    //    lower quartile, is no higher than that of the same disk work done bare beside it
+    //    (appendShapeBaseline, the same counter). One more wait on every append lifts the whole
+    //    distribution by one; a busy disk adds waits to some appends only (the lower quartile stayed
+    //    at 2 on both sides with 57% of the appends above it, while the means differed by 0.8);
+    //  - the CPU p99 stays under 2 ms below one runnable process per core. Above that the same
+    //    code takes more CPU (load 18.5 on 14 cores: p50 tripled, p99 2.28 ms), so it is not judged.
     const p = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)]
-    const machine = Math.max(0, p(shape, 0.99) - p(cpus, 0.5))
+    const hist = (xs: Array<number | string>) => JSON.stringify(xs.reduce<Record<string, number>>((h, x) => ({ ...h, [x]: (h[x] ?? 0) + 1 }), {}))
     const load = os.loadavg()[0]
     const cores = os.cpus().length
-    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms, cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms over ${costs.length} appends at 500 to 1,000 records; the same op without the daemon p50 ${p(shape, 0.5).toFixed(3)} p99 ${p(shape, 0.99).toFixed(3)} ms (the machine adds ${machine.toFixed(3)}); load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (budget not judged at this load)'}`)
-    if (load < cores) {
-      expect(p(cpus, 0.99)).toBeLessThan(2)
-      expect(p(costs, 0.99)).toBeLessThan(2 + machine)
-    }
+    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms (logged, not judged), cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms over ${costs.length} appends at 500 to 1,000 records; blocked ${hist(blocks)} times per append against ${hist(baseBlocks)} for the same disk work done bare (its wall p50 ${p(baseMs, 0.5).toFixed(3)} p99 ${p(baseMs, 0.99).toFixed(3)} ms); disk work ${hist(works)}; load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (CPU budget not judged at this load)'}`)
+    const designed = JSON.stringify({ flushes: 1, opens: 1, unlinks: 1, renames: 0, truncates: 1, truncatesToZero: 0, sleeps: 0 })
+    expect(works.filter((w) => w !== designed), `disk work per append ${hist(works)}`).toEqual([])
+    expect(p(blocks, 0.25), `blocked ${hist(blocks)} against ${hist(baseBlocks)}`).toBeLessThanOrEqual(p(baseBlocks, 0.25))
+    if (load < cores) expect(p(cpus, 0.99)).toBeLessThan(2) // wall-clock-ok: the daemon's own CPU time per append, not wall clock, judged only below one runnable process per core
     // The Mac is back: one drain round trip at a time, every record once, in append order.
     mac = await macConnects(d, JOURNAL_V2_DRAINS)
     const drained = await macDrains(mac, JOURNAL_V2_DRAINS)

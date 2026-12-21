@@ -223,7 +223,30 @@ interface HomeJournal {
 }
 
 export function createOfflineJournal(deps: OfflineJournalDeps) {
-  const { fs, path } = deps
+  const { path } = deps
+  /**
+   * What this store asked of the disk, counted from its start: each durable write (an O_DSYNC write,
+   * an fsync or fdatasync), each file opened, unlinked or renamed, each cut of a file (and those to
+   * zero: ext4 flushes a file cut to zero and written again when it is closed), and each sleep (a wait
+   * for another holder's lock). The offline host reads it around an append: the twins test's budget is
+   * this exact cost per append, since a clock there is the disk's.
+   */
+  const io = { flushes: 0, opens: 0, unlinks: 0, renames: 0, truncates: 0, truncatesToZero: 0, sleeps: 0 }
+  const fs: typeof deps.fs = new Proxy(deps.fs, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown
+      if (typeof value !== 'function') return value
+      const fn = value as (...a: unknown[]) => unknown
+      switch (key) {
+        case 'openSync': return (...a: unknown[]) => { io.opens++; return fn(...a) }
+        case 'unlinkSync': return (...a: unknown[]) => { io.unlinks++; return fn(...a) }
+        case 'renameSync': return (...a: unknown[]) => { io.renames++; return fn(...a) }
+        case 'ftruncateSync': case 'truncateSync': return (...a: unknown[]) => { io.truncates++; if (!((a[1] as number | undefined) ?? 0)) io.truncatesToZero++; return fn(...a) }
+        case 'fsyncSync': case 'fdatasyncSync': return (...a: unknown[]) => { io.flushes++; return fn(...a) }
+        default: return fn
+      }
+    },
+  })
   const V1_KINDS = ['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']
   const MAX_RECORDS = deps.maxRecords ?? 1000
   const BLOB_BUDGET = deps.blobBudget ?? 200 * 1024 * 1024
@@ -277,6 +300,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
 
   /** Block this thread for `ms` (a runtime without Atomics.wait spins for the same bound). */
   function sleep(ms: number): void {
+    io.sleeps++
     try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); return } catch { /* no Atomics.wait here */ }
     const end = Date.now() + ms
     while (Date.now() < end) { /* bounded spin */ }
@@ -646,7 +670,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     const fd = fs.openSync(tmp, WRITE_FLAGS, 0o600)
     try {
       fs.writeSync(fd, body)
-      if (DURABLE && !DSYNC) syncFd(fd)
+      if (DSYNC) io.flushes++
+      else if (DURABLE) syncFd(fd)
     } finally { fs.closeSync(fd) }
     fs.renameSync(tmp, target)
   }
@@ -777,7 +802,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     try {
       let put = 0
       while (put < buf.length) put += fs.writeSync(fd, buf, put, buf.length - put)
-      if (DURABLE && !DSYNC) syncFd(fd)
+      if (DSYNC) io.flushes++
+      else if (DURABLE) syncFd(fd)
       if (!kept && (fresh || KEEP_OPEN)) {
         const ino = fs.fstatSync(fd).ino
         if (fresh) j.ino = ino
@@ -1224,7 +1250,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       try {
         let put = 0
         while (put < body.length) put += fs.writeSync(fd, body, put, body.length - put)
-        if (DURABLE && !DSYNC) syncFd(fd)
+        if (DSYNC) io.flushes++
+        else if (DURABLE) syncFd(fd)
       } finally { fs.closeSync(fd) }
       fs.renameSync(tmp, target)
       blobSizes.set(sha, body.length)
@@ -2193,6 +2220,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       if (typeof sha !== 'string' || !SHA_RE.test(sha)) return null
       try { return fs.readFileSync(path.join(blobDir(), sha)) } catch { return null }
     },
+    /** What the store asked of the disk so far (counters only: reading them touches nothing). */
+    io: () => ({ ...io }),
     compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords),
     /** A body stored on its own (no record names it yet: the hour-old orphan sweep may take it). */
     putBlob: on((home: string, body: Uint8Array): { ok: true; sha: string } | JournalRefusal => {

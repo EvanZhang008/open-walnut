@@ -3247,20 +3247,25 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const postId = typeof args.postId === 'string' && OP_ID_RE.test(args.postId) ? args.postId : `bm-host-${deps.randomHex(8)}`
         record = { kind: 'board', op: name, args: { ...prepared.args, task: boardId }, ...(name === 'board_post' ? { postId } : {}) }
       }
+      const io0 = journal.io()
       const t0 = process.hrtime.bigint()
-      const c0 = process.cpuUsage()
+      const u0 = process.resourceUsage()
       const saved = append(home, record, false, { actor, opId, coalesce: kind === 'task-fields', limit: true, admit: () => admitWrite(budgetKey) })
-      // What the append cost (lock, tail re-read, line, fdatasync): the twins test's budget,
-      // in wall time and in this process's CPU (a saturated machine stretches only the first).
+      // What the append cost (lock, tail re-read, line, fdatasync), for the twins test: its wall
+      // time and this process's CPU, and what no machine can stretch: how often it blocked in the
+      // kernel (voluntary context switches), and the disk work the journal asked for, by kind.
       const appendMs = Number(process.hrtime.bigint() - t0) / 1e6
-      const cpu = process.cpuUsage(c0)
-      const appendCpuMs = (cpu.user + cpu.system) / 1000
+      const u1 = process.resourceUsage()
+      const io1 = journal.io()
+      const appendCpuMs = (u1.userCPUTime - u0.userCPUTime + u1.systemCPUTime - u0.systemCPUTime) / 1000
+      const appendIo: Record<string, number> = { blocks: u1.voluntaryContextSwitches - u0.voluntaryContextSwitches }
+      for (const k of Object.keys(io1) as Array<keyof typeof io1>) appendIo[k] = io1[k] - io0[k]
       const no = refusal(saved)
       if (no || !saved.ok) return no ?? fail('internal', 'not saved')
       deps.log('info', 'journal append', { home, op: name, kind, opId: saved.opId, seq: saved.seq, rev: saved.rev, actor: budgetKey, ...(saved.coalesced ? { coalesced: true } : {}), ...(saved.duplicate ? { duplicate: true } : {}) })
       return ok({
         queued: true, offline: true, kind, seq: saved.seq, opId: saved.opId, rev: saved.rev,
-        appendMs: Math.round(appendMs * 1000) / 1000, appendCpuMs: Math.round(appendCpuMs * 1000) / 1000,
+        appendMs: Math.round(appendMs * 1000) / 1000, appendCpuMs: Math.round(appendCpuMs * 1000) / 1000, appendIo,
         ...(saved.coalesced ? { coalesced: true } : {}), ...(saved.duplicate ? { duplicate: true } : {}),
       })
     } catch (err) {
