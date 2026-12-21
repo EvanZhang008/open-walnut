@@ -12,11 +12,10 @@
  *     own Acknowledge is the last; after that press the card is still in the DOM, greyed whole, same height;
  *  3. a write the server refuses (rail and pane): every box live again, the button back with its count,
  *     the card's line saying why;
- *  4. a card taller than its list: the actions row stays in sight at the list's bottom edge and takes its
- *     normal place once the card's end is in view (position: sticky, never a fixed overlay); his press
- *     there greys the card with the row where it was, "Acknowledged" in sight (2026-12-08 review, B1:
- *     the row jumped to the card's end), and the same after the last of his presses box by box; a box's
- *     own Acknowledge reached with Tab scrolls above the stuck row, never under it (N2);
+ *  4. a card taller than its list: the actions row is a row of its own at the card's end, in the flow,
+ *     never stuck over the card's words (QA round 2 of 2026-12-20); his press there greys the card with
+ *     the row where it was, "Acknowledged" in sight (2026-12-08 review, B1), and the same after the last
+ *     of his presses box by box; a box's own Acknowledge reached with Tab is in view;
  *  5. the card of a task below (PoppedThreadCard.tsx) on the rail: the same press, the same facts (N3);
  *  6. a waiting card with reply boxes and the node's update: after his press and the stay, no box he
  *     acknowledged is drawn again, also on a fresh page (D1: the update came back with its Acknowledge).
@@ -38,7 +37,7 @@ import { PROD, RAIL, endTimer, openLead, preparePage, type View } from './thread
 import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
-import { atSend, rowPlace, scrollCard, stuck, type RowPlace } from './thread-card-ack-all-rows'
+import { atSend, rowPlace, scrollCard, type RowPlace } from './thread-card-ack-all-rows'
 /** The card's one reply field at its end, and its Send (thread-card-field.tsx). */
 const CARD_FIELD = '.org-thread-follow.is-card-field [data-testid="org-thread-follow-input"]'
 const CARD_SEND = '.org-thread-follow.is-card-field [data-testid="org-thread-follow-send"]'
@@ -311,9 +310,9 @@ for (const where of WHERES) {
     })
   }
 
-  // 2026-12-19, QA: the card's one field low in it (at its end), its Send under the stuck row; his click
-  // on the field's visible top scrolls its whole box, Send too, clear of the row. Writes nothing.
-  test(`${where}: a field low in a tall card: his click on it leaves its Send clear of the stuck row`, async ({ page }) => {
+  // 2026-12-19, QA: the card's one field low in it (at its end), its Send under the stuck row. The row is
+  // stuck no more (QA round 2 of 2026-12-20): low in the list, nothing lies over its Send. Writes nothing.
+  test(`${where}: a field low in a tall card: nothing lies over its Send, and his click on it keeps the focus there`, async ({ page }) => {
     await openList(page, where)
     const card = page.locator(cardSelIn(where, tid(where, CARDS.tall)))
     await expect(card).toHaveCount(1, { timeout: 30_000 })
@@ -322,28 +321,26 @@ for (const where of WHERES) {
     await expect(field, 'the card\'s one field').toHaveCount(1)
     expect((await scrollCard(card, 40)).tall).toBe(true)
     await framesDrawn(page, 4)
-    // The field's middle (its Send's) 8 px under the stuck row's top: its top line still in sight.
-    const row = await rowPlace(card)
-    await scrollCard(card, { at: CARD_FIELD, px: Math.round(row.listBottom - row.rowTop) - 8 })
+    // The field's middle (its Send's) just above the list's bottom edge.
+    await scrollCard(card, { at: CARD_FIELD, px: 24 })
     await framesDrawn(page, 4)
-    expect(stuck(await rowPlace(card)), 'the row is stuck').toBe(true)
     const before = await atSend(card)
-    expect(before.hit, `its Send starts under the row: ${JSON.stringify(before)}`).not.toBe('send')
-    // As he does: a click on the part of the field in sight.
+    expect(before.hit, `nothing lies over its Send: ${JSON.stringify(before)}`).toBe('send')
+    // As he does: a click on the field.
     const f = (await field.boundingBox())!
     await page.mouse.click(f.x + 12, Math.max(f.y, before.fieldTop) + 4)
     await expect(field).toBeFocused()
     await framesDrawn(page, 6)
     const after = await atSend(card)
-    expect(after.hit, `its Send is clear of the stuck row: ${JSON.stringify(after)}`).toBe('send')
+    expect(after.hit, `its Send is clear: ${JSON.stringify(after)}`).toBe('send')
     expect(after.focused, 'the focus stays in the field').toBe(true)
     await stills(page, page.locator(rootSel(where)), `${where}-send-clear`)
   })
 
-  // Review r1 B1 (2026-12-20): his press on the half of a Send still in sight above the stuck row, its down and
-  // up a frame apart (a real press), the field not focused: the list moves only once the press ends, so the
-  // press is the click he aimed and his words go. The send is answered here on the page's own socket, never filed.
-  test(`${where}: a press on a half-hidden Send, down and up a frame apart, sends his words`, async ({ page }) => {
+  // Review r1 B1 (2026-12-20): his press on a Send low in the list, its down and up a frame apart (a real
+  // press), the field not focused: the press is the click he aimed and his words go. The send is answered
+  // here on the page's own socket, never filed.
+  test(`${where}: a press on a Send low in the list, down and up a frame apart, sends his words`, async ({ page }) => {
     const sends: string[] = []
     await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
       const server = socket.connectToServer()
@@ -369,17 +366,13 @@ for (const where of WHERES) {
     await field.evaluate((el) => (el as HTMLElement).blur())
     expect((await scrollCard(card, 40)).tall).toBe(true)
     await framesDrawn(page, 4)
-    // The Send's middle at the stuck row's top: its upper half in sight, its lower half under the row.
-    const row = await rowPlace(card)
-    await scrollCard(card, { at: CARD_SEND, px: Math.round(row.listBottom - row.rowTop) })
+    // The Send's middle just above the list's bottom edge.
+    await scrollCard(card, { at: CARD_SEND, px: 20 })
     await framesDrawn(page, 4)
-    const now = await rowPlace(card)
-    expect(stuck(now), 'the row is stuck').toBe(true)
+    expect((await atSend(card)).hit, 'nothing lies over its Send').toBe('send')
     const send = (await card.locator(CARD_SEND).boundingBox())!
-    expect(send.y, 'its Send starts above the row').toBeLessThan(now.rowTop)
-    expect(send.y + send.height, 'and ends under it').toBeGreaterThan(now.rowTop)
-    // His press on its part in sight: down, a frame, up.
-    await page.mouse.move(send.x + send.width / 2, (send.y + now.rowTop) / 2)
+    // His press on it: down, a frame, up.
+    await page.mouse.move(send.x + send.width / 2, send.y + send.height / 2)
     await page.mouse.down()
     await framesDrawn(page, 1)
     await page.mouse.up()
@@ -391,7 +384,7 @@ for (const where of WHERES) {
     expect(sends[0]).toContain('Are the tall rows tied?')
   })
 
-  test(`${where}: a card taller than its list keeps its actions row at the list's bottom edge, in its place at the card's end, and there when he presses it`, async ({ page }) => {
+  test(`${where}: a card taller than its list has its actions row at its end, never over its words, and there when he presses it`, async ({ page }) => {
     await openList(page, where)
     const id = tid(where, CARDS.tall)
     const card = page.locator(cardSelIn(where, id))
@@ -401,32 +394,26 @@ for (const where of WHERES) {
     expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
     await framesDrawn(page, 6)
     const heightAtTop = (await rowPlace(card)).cardHeight
-    // The card's end is below the list: the row sits on the list's bottom edge, in sight.
+    // The card's end is below the list: the row is there with it, under the last box, out of sight; nothing lies over the words.
     let r = await rowPlace(card)
-    expect(r.position).toBe('sticky')
+    expect(r.position).not.toBe('sticky')
     expect(r.cardBottom, 'the card\'s end is out of sight').toBeGreaterThan(r.listBottom + 40)
-    await expect.poll(async () => { const x = await rowPlace(card); return Math.round(x.rowBottom - x.listBottom) }, { timeout: 5_000 }).toBeLessThanOrEqual(0)
-    r = await rowPlace(card)
-    await stills(page, page.locator(rootSel(where)), `${where}-sticky-mid`)
-    expect(r.rowTop, 'the row is inside the list').toBeGreaterThanOrEqual(r.listTop)
-    expect(r.listBottom - r.rowBottom, 'the row is at the list\'s bottom edge').toBeLessThanOrEqual(2)
-    await expect(card.getByTestId('org-thread-ack-all')).toBeInViewport({ ratio: 1 })
-    // The row is on the card's own ground: no band of another colour at the card's foot (N1).
-    expect(await groundsOf(card), 'the row and the card share one ground').toEqual({ same: true })
-    // The card's end in view: the row is in its normal place, under its last box, inside the card.
+    expect(r.rowTop, 'under the last box').toBeGreaterThanOrEqual(r.lastBoxBottom - 1)
+    expect(r.rowTop, 'below the list, with the card\'s end').toBeGreaterThan(r.listBottom)
+    await stills(page, page.locator(rootSel(where)), `${where}-tall-mid`)
+    // The card's end in view: the row in its place, under its last box, inside the card, on the card's own ground (N1).
     await scrollCard(card, 'end')
     await framesDrawn(page, 6)
     r = await rowPlace(card)
     expect(r.cardBottom).toBeLessThanOrEqual(r.listBottom)
     expect(r.rowTop, 'under the last box').toBeGreaterThanOrEqual(r.lastBoxBottom - 1)
     expect(r.rowBottom, 'inside the card').toBeLessThanOrEqual(r.cardBottom + 1)
-    expect(r.cardHeight, 'the sticky row changes no height').toBeCloseTo(heightAtTop, 0)
-    await stills(page, page.locator(rootSel(where)), `${where}-sticky-end`)
-    // Back to the middle, the row stuck: his press there greys the card, the row where it was (B1).
-    await scrollCard(card, 40)
-    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
-    await stills(page, page.locator(rootSel(where)), `${where}-sticky-before-press`)
-    await pressStuck(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), `${where}-sticky-after-press`, rootSel(where))
+    expect(r.cardHeight, 'the row changes no height').toBeCloseTo(heightAtTop, 0)
+    await expect(card.getByTestId('org-thread-ack-all')).toBeInViewport({ ratio: 1 })
+    expect(await groundsOf(card), 'the row and the card share one ground').toEqual({ same: true })
+    await stills(page, page.locator(rootSel(where)), `${where}-tall-end`)
+    // His press there greys the card, the row where it was (B1).
+    await pressInPlace(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), `${where}-tall-after-press`, rootSel(where))
   })
 
   test(`${where}: on a tall card pressed box by box, the stuck row stays where it was through the last press`, async ({ page }) => {
@@ -443,35 +430,29 @@ for (const where of WHERES) {
       expect((await answered).status()).toBe(200)
     }
     if (where === 'rail') {
-      // N2: the first box's own Acknowledge, under the stuck row, reached with Tab: it scrolls above the row.
+      // N2: the first box's own Acknowledge, low in the list, reached with Tab: in view, nothing over it.
       const target = `[data-testid="org-thread-entry"][data-ack-id="${msgs[0]}"] [data-testid="org-thread-entry-ack"]`
       await scrollCard(card, { at: target, px: 18 })
       await framesDrawn(page, 4)
-      const under = await rowPlace(card)
-      expect(stuck(under), 'the row is stuck').toBe(true)
-      const hidden = (await ownAck(card, msgs[0]!).boundingBox())!
-      expect(hidden.y + hidden.height, 'the Acknowledge starts under the row').toBeGreaterThan(under.rowTop)
       await focusBefore(card, target)
       await page.keyboard.press('Tab')
       await expect(ownAck(card, msgs[0]!)).toBeFocused()
       await framesDrawn(page, 6)
       const shown = (await ownAck(card, msgs[0]!).boundingBox())!
       const after = await rowPlace(card)
-      expect(stuck(after), 'the row is still stuck').toBe(true)
-      expect(shown.y + shown.height, 'the focused Acknowledge is above the stuck row').toBeLessThanOrEqual(after.rowTop + 0.5)
+      expect(shown.y + shown.height, 'the focused Acknowledge is inside the list').toBeLessThanOrEqual(after.listBottom + 0.5)
       expect(shown.y, 'and inside the list').toBeGreaterThanOrEqual(after.listTop)
     }
-    // From the card's end up: the last box, then the second; the count follows to the one left, the row stays sticky.
+    // From the card's end up: the last box, then the second; the count follows to the one left, the row stays at the card's end.
     await press(msgs[2]!)
     await expect(all).toHaveText(ackRepliesLabel(2))
     await press(msgs[1]!)
     await expect(all).toHaveText(ackRepliesLabel(1))
-    expect((await rowPlace(card)).position, 'the row keeps its sticky place with one left').toBe('sticky')
-    // The first box's Acknowledge in sight above the stuck row: his last press greys the card whole, the row where it was.
+    expect((await rowPlace(card)).position, 'the row is never stuck').not.toBe('sticky')
+    // The first box's Acknowledge in sight: his last press greys the card whole, the row where it was.
     await scrollCard(card, { at: `[data-testid="org-thread-entry"][data-ack-id="${msgs[0]}"] [data-testid="org-thread-entry-ack"]`, px: 200 })
-    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
     await stills(page, page.locator(rootSel(where)), `${where}-steps-tall-before-last`)
-    await pressStuck(page, card, id, () => pointerClick(page, ownAck(card, msgs[0]!)), `${where}-steps-tall-after-last`, rootSel(where))
+    await pressInPlace(page, card, id, () => pointerClick(page, ownAck(card, msgs[0]!)), `${where}-steps-tall-after-last`, rootSel(where))
   })
 }
 
@@ -540,7 +521,7 @@ async function noAckLeft(page: Page, id: string): Promise<number> {
  * place, the row's top where it was (1 px) and still at the list's bottom edge, "Acknowledged" inside
  * the viewport, and the card's height and every other row where they were (B1).
  */
-async function pressStuck(page: Page, card: Locator, id: string, click: () => Promise<void>, still: string, root: string): Promise<void> {
+async function pressInPlace(page: Page, card: Locator, id: string, click: () => Promise<void>, still: string, root: string): Promise<void> {
   const before: RowPlace = await rowPlace(card)
   const rows = await layoutOf(card)
   const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/threads/${id}`), { timeout: 30_000 })
@@ -549,14 +530,13 @@ async function pressStuck(page: Page, card: Locator, id: string, click: () => Pr
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await framesDrawn(page, 10)
   const after = await rowPlace(card)
-  expect(after.position, 'the row keeps its sticky place for the stay').toBe('sticky')
+  expect(after.position, 'the row is never stuck, in the stay too').not.toBe('sticky')
   expect(Math.abs(after.rowTop - before.rowTop), 'the row\'s top moved').toBeLessThanOrEqual(1)
-  expect(after.listBottom - after.rowBottom, 'the row is still at the list\'s bottom edge').toBeLessThanOrEqual(2)
   expect(Math.abs(after.cardTop - before.cardTop), `the card moved: ${JSON.stringify({ before, after })}`).toBeLessThanOrEqual(1)
   const label = card.locator('.org-thread-actions, .ask-card-answer').filter({ has: page.locator('.org-thread-ack-all') }).getByTestId('thread-ack-stay-label')
   await expect(label).toHaveText(ACK_WORD)
   await expect(label).toBeInViewport({ ratio: 1 })
-  sameLayout(rows, await layoutOf(card), 'greyed whole on the stuck row')
+  sameLayout(rows, await layoutOf(card), 'greyed whole, the row in its place')
   expect(await groundsOf(card), 'the greyed row and the greyed card share one ground').toEqual({ same: true })
   await stills(page, page.locator(root), still)
 }

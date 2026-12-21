@@ -106,10 +106,13 @@ describe('the card button of a card drawn as boxes', () => {
     }
   })
 
-  it('the card button is a plain primary key of the actions row, never a fixed overlay', () => {
+  it('the card button is a plain primary key of the actions row, a row of its own at the card\'s end: never stuck over the card\'s words, never a fixed overlay', () => {
+    // QA round 2 of 2026-12-20: the row stuck at the list's bottom edge lay over the last lines of a tall card.
     const css = read('web/src/styles/org-threads.css')
-    expect(css).toMatch(new RegExp(`${esc(STICKY_ROW)}\\s*\\{[^}]*position: sticky`))
-    expect(css).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
+    expect(css).toMatch(new RegExp(`${esc(STICKY_ROW)}\\s*\\{[^}]*position: relative`))
+    const all = fs.readdirSync(path.join(ROOT, 'web/src/styles')).filter((n) => n.endsWith('.css')).map((n) => read(`web/src/styles/${n}`).replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
+    expect(all).not.toMatch(/(?:org-thread-actions|ask-card-answer)[^{}]*ack-all[^{}]*\{[^}]*position:\s*(?:sticky|fixed)/)
+    expect(all).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
   })
 
   // 2026-12-08 review, B1: the greyed stay's `position: relative` for its label's row won over the

@@ -1,5 +1,5 @@
 /**
- * The sticky actions row of a card taller than its list (thread-card-ack-all.spec.ts): where the list
+ * The actions row of a card taller than its list (thread-card-ack-all.spec.ts): where the list
  * ends on screen, where the row and the card stand, and the list scrolled to a place. Read in the page,
  * scroll-free numbers in CSS pixels. The row is found by the card button's class, so its kept room (the
  * button hidden while boxes grey one by one) finds it too.
@@ -73,11 +73,6 @@ export async function scrollCard(card: Locator, to: number | 'end' | { at: strin
   }, { to, repick: SCROLL_REPICK_EVENT })
   if (Math.abs(r.kept - r.moved) >= 0.5) throw new Error(`the list's scroll keeper took the scroll back (${r.moved} to ${r.kept}): the scroll had not landed`)
   return { tall: r.tall }
-}
-
-/** The row is stuck: in sight at the list's bottom edge while the card's end is below it. */
-export function stuck(r: RowPlace): boolean {
-  return r.position === 'sticky' && r.cardBottom > r.listBottom + 8 && r.rowTop >= r.listTop && r.listBottom - r.rowBottom <= 2 && r.listBottom - r.rowBottom >= -1
 }
 
 /**

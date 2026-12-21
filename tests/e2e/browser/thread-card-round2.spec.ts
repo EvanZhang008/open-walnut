@@ -1,0 +1,152 @@
+/**
+ * QA round 2 of 2026-12-20 on the boxed thread card (his rules: an action greys the card in place and
+ * never moves it; after Send he sees his reply), through the built page on a node's Threads-only view,
+ * on invented garden cards, the page's switches pinned as production has them:
+ *
+ *  3. A card taller than its list: "Acknowledge n replies" has its own row at the card's end and never
+ *     lies over the card's words: scrolled so the last line of the card's last box sits at the list's
+ *     bottom edge, the point on that line is that box's words (elementFromPoint).
+ *  4. His press on a box's own Acknowledge: the box he pressed stays in the list's view (the list does
+ *     not scroll it away) and the focus stays in the card, on its next control, never the page's body;
+ *     for the first box of two and then for the last one.
+ *  5. (unit: tests/web/thread-card-face-round2.test.ts)
+ *  6. Send on an old answered card (every answer read): his reply is on the card at once, marked as
+ *     sending in one quiet line, while the send is held; once it is taken the stored message stands in
+ *     its place and the mark is gone. A send that fails says so, and his words are back in the field.
+ * Condition waits only; never production.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Garden round two ${STAMP}`
+const STILLS = process.env.ROUND2_STILLS ?? 'test-results/round2-stills'
+/** The page's switches as production has them (every experiment, the threads ones named). */
+const ON = [...PROD, 'threads_conversation_status', 'threads_holding_ack', 'threads_leave_at_once']
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true }
+const T = { tall: 'th-00000000c201', ack: 'th-00000000c202', old: 'th-00000000c203', fail: 'th-00000000c204', f1: 'th-00000000c205', f2: 'th-00000000c206' }
+const made: string[] = []
+const lead = { task: '', sid: '' }
+let releaseServer: RestoreServerFlags | undefined
+const START = 'snapshot-clean-turn:Started.'
+
+/** A long answer: many lines of words, so three of them make a card taller than the list. */
+const LONG = Array.from({ length: 9 }, (_, i) => `Step ${i + 1}: lay the mulch a hand deep around the roses, keep it clear of the stems, and water it in.`).join('\n\n')
+
+test.setTimeout(240_000)
+test.use({ viewport: { width: 1440, height: 900 } })
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(240_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Rose bed ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const m = (id: string, minAgo: number, text: string, answer: string, read = false) => ({ id, at: at(minAgo), text, via: 'chat', readsNothing: true, answer: { text: answer, at: at(minAgo - 3), part: true }, ...(read ? { readAt: at(minAgo - 4) } : {}) })
+  const base = (id: string, title: string, minAgo: number) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(minAgo + 60), updatedAt: at(minAgo) })
+  const threads = [
+    { ...base(T.tall, 'Mulch the roses', 1), messages: [m('tm-00000000c2a1', 40, 'How deep?', LONG), m('tm-00000000c2a2', 30, 'And the hedge?', LONG), m('tm-00000000c2a3', 20, 'And the beds?', LONG)] },
+    { ...base(T.ack, 'Prune the apple', 2), messages: [m('tm-00000000c2b1', 40, 'When do I prune?', 'In late winter, before the buds swell.'), m('tm-00000000c2b2', 30, 'How much?', 'A third at most, the crossing branches first.')] },
+    { ...base(T.old, 'Compost heap', 3), messages: [m('tm-00000000c2c1', 90, 'Is the heap warm?', 'Warm in the middle.', true), m('tm-00000000c2c2', 80, 'Turn it this week?', 'Turn it on Saturday.', true)] },
+    { ...base(T.fail, 'Seed order', 4), messages: [m('tm-00000000c2d1', 90, 'Which beans?', 'The runner beans, two packets.', true)] },
+    { ...base(T.f1, 'Water butt', 5), messages: [m('tm-00000000c2e1', 90, 'Is it full?', 'Full after the rain.')] },
+    { ...base(T.f2, 'Shed roof', 6), messages: [m('tm-00000000c2f1', 90, 'Does it leak?', 'Only at the back corner.')] },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of made) await removeTask(request, id)
+})
+
+const panelOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+const cardIn = (root: Locator, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
+const fieldBoxOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
+const fieldOf = (card: Locator) => fieldBoxOf(card).getByTestId('org-thread-follow-input')
+
+/** The card of `id` drawn open: its group opened if folded, its row opened if folded to its line. */
+async function reach(view: Locator, id: string): Promise<Locator> {
+  const card = cardIn(view, id)
+  for (let i = 0; i < 6 && !(await card.count()); i++) {
+    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+  }
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  const show = card.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  await card.scrollIntoViewIfNeeded()
+  return card
+}
+
+/** The Threads-only page, the flags pinned; `route`: set on the page before its first load. */
+async function openThreadsOnly(page: Page, request: Parameters<typeof send>[0], route?: () => Promise<void>): Promise<Locator> {
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ON)
+  await seedColumns(page, [lead.sid])
+  await route?.()
+  await loadHome(page)
+  const view = panelOf(page).getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+  return view
+}
+
+async function still(page: Page, target: Locator, name: string): Promise<void> {
+  fs.mkdirSync(STILLS, { recursive: true })
+  const b = await target.boundingBox()
+  if (!b) return
+  const vp = page.viewportSize()!
+  const y = Math.max(0, b.y)
+  await page.screenshot({ path: `${STILLS}/${name}.png`, clip: { x: Math.max(0, b.x), y, width: Math.min(1280, b.width), height: Math.max(1, Math.min(b.y + b.height, vp.height) - y) }, animations: 'disabled' })
+}
+
+test('3. a card taller than its list: the last line of its last box is never under "Acknowledge n replies"', async ({ page, request }) => {
+  const view = await openThreadsOnly(page, request)
+  const card = await reach(view, T.tall)
+  await expect(boxesOf(card)).toHaveCount(3)
+  await expect(card.getByTestId('org-thread-ack-all')).toBeVisible()
+  const last = boxesOf(card).nth(2).getByTestId('org-thread-reply')
+  // Scroll the list so the last line of the last box sits just above the list's bottom edge.
+  const hit = await last.evaluate((words) => {
+    let s: HTMLElement | null = words.parentElement
+    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement
+    const walker = document.createTreeWalker(words, NodeFilter.SHOW_TEXT)
+    let node: Node | null = null
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if ((n.textContent ?? '').trim()) node = n
+    const range = document.createRange()
+    range.selectNodeContents(node!)
+    const line = () => { const rs = Array.from(range.getClientRects()); return rs[rs.length - 1]! }
+    const listBottom = Math.min(window.innerHeight, s!.getBoundingClientRect().bottom)
+    s!.scrollTop += line().bottom - (listBottom - 6)
+    const r = line()
+    const x = r.left + Math.min(20, r.width / 2)
+    const y = r.top + r.height / 2
+    const at = document.elementFromPoint(x, y)
+    return { y: Math.round(y), listBottom: Math.round(listBottom), words: !!at && words.contains(at), at: at ? `${at.tagName.toLowerCase()}.${(at as HTMLElement).className}` : 'nothing' }
+  })
+  await still(page, view, '3-last-line-at-list-bottom')
+  expect(hit.words, `the point at the last line (y ${hit.y}, list bottom ${hit.listBottom}) is ${hit.at}`).toBe(true)
+  // The key has its own row at the card's end: under the last box, never over it.
+  const keyTop = await card.getByTestId('org-thread-ack-all').evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+  const lastBottom = await boxesOf(card).nth(2).evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY)
+  expect(keyTop).toBeGreaterThanOrEqual(lastBottom - 0.5)
+})

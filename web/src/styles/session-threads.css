@@ -54,9 +54,6 @@
    (threads-view-search.css): a found card stands where its card stands in the list. */
 .session-threads-body,
 .session-threads-pane .threads-search-layer.is-cards { padding: 4px 4px 12px; }
-/* A sticky actions row (org-threads.css, "Acknowledge n replies") sticks inside this scroller's padding, so
-   it gives the bottom padding back and rests on the pane's own edge. */
-:is(.session-threads-body, .session-threads-pane .threads-search-layer.is-cards) .org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { bottom: -12px; }
 
 /* Nothing in the view (ThreadsEmpty, no card at all): the pane narrows to its one line, and the chat beside it takes the rest of the row over its dragged width (2026-11-22, UI
    audit: the empty pane still took half the window). A phone shows one pane at a time, and a

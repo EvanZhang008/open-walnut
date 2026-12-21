@@ -194,15 +194,15 @@
 
 .org-thread-link { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; font-size: var(--font-size-xs); cursor: pointer; }
 .org-thread-actions { display: flex; align-items: center; column-gap: 8px; flex-wrap: wrap; }
-/* A card drawn as boxes with its own "Acknowledge n replies" (CardAckAll.tsx): taller than the list,
-   its actions row stays in sight at the list's bottom edge, on the card's own ground out to its edges
-   (the card's padding, given back by the margin: nothing moves), and takes its normal place once the
-   card's end is in view. It sticks inside the card, in the list's own scroller; never a fixed overlay.
+/* A card drawn as boxes with its own "Acknowledge n replies" (CardAckAll.tsx): its actions row is a row
+   of its own at the card's end, in the flow, never over the card's words (QA round 2 of 2026-12-20: the
+   row stuck at the list's bottom edge lay over the last lines of a card taller than the list). On the
+   card's own ground out to its edges (the card's padding, given back by the margin: nothing moves).
    This rule alone places the row, for as long as it holds the button or its kept room (boxes greyed one
    by one), through the greyed stay too: the stay's own rule leaves such a row's position alone
-   (thread-ack-stay.css), a sticky row being the "Acknowledged" label's containing block already, so
-   the key he pressed greys where it was (2026-12-08 review, B1: the row jumped to the card's end). */
-.org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { position: sticky; bottom: 0; z-index: 1; background-color: var(--thread-ground, var(--bg)); }
+   (thread-ack-stay.css), this row being the "Acknowledged" label's containing block already, so the
+   key he pressed greys where it was (2026-12-08 review, B1). */
+.org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { position: relative; background-color: var(--thread-ground, var(--bg)); }
 /* The node's own card: its row is the card's last, so it takes the card's padding to its edges and the card's own bottom corners.
    A reply written onto the card keeps that room for the key its stored answer brings (CardAckAll.tsx
    LiveRoom `all`): the same size, never sticky, so it covers no words being written (2026-12-10 review, M5). */
@@ -210,13 +210,6 @@
   margin-inline: -10px; padding-inline: 10px; margin-bottom: -8px; padding-bottom: 8px;
   border-bottom-left-radius: inherit; border-bottom-right-radius: inherit;
 }
-/* While a list holds such a row, what the keyboard reaches in it (a box's own Acknowledge, its field)
-   scrolls into view above the row, never under it: the list's bottom scroll padding is the row's room
-   (the row measured 50px: its line of keys and its bottom padding; plus a gap). The layer of cards
-   the list's search found scrolls the same cards (threads-view-search.css). */
-:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread-ack-all) { scroll-padding-bottom: 58px; }
-/* The card of a task below sticks its whole answer row (the key, its reply field, Snooze: about 120px). */
-:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread.is-popped .org-thread-ack-all) { scroll-padding-bottom: 136px; }
 /* The "Acknowledged" label sits at the content's edge, not at the row's wider one. */
 .org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all) .thread-ack-stay-label.is-start { left: 10px; }
 /* Greyed for the stay, it keeps that place on the greyed ground (thread-ack-stay.css). */

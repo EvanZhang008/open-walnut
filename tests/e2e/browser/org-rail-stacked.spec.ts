@@ -10,8 +10,10 @@
  *     the list fades while cards are below it and stops fading at the list's end;
  *  2. the same at 800 x 900;
  *  3. opened at 390 x 844 from the start: the same sizes as narrowed to it;
- *  4. a card's "Acknowledge n replies" row kept at the foot of the view is the foot: it rests on the
- *     pane's edge and nothing fades over it, so its key is never dimmed;
+ *  4. a card's "Acknowledge n replies" row is a row of its own at the card's end (QA round 2 of
+ *     2026-12-20: never stuck at the foot over the card's words): read from the card's top, the row is
+ *     below the foot with the card's end and the foot fades as any cut list's; read to its end, the row
+ *     is in sight above the foot;
  *  5. the pane's height is the node's alone: with the list at its top and at its end, and on Tasks,
  *     the chat under it stands at the same place (2026-11-22: a pane as tall as its cards moved it);
  *  6. the list as a tree stands in the same pane (same height, the chat at the same place) and fades
@@ -199,8 +201,8 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   await shot(page, `${name}-end`)
   expect(end.chatTop, 'the chat stands where it stood').toBe(top.chatTop)
   expect(end.sideways).toEqual([])
-  // A card read from its top, its "Acknowledge n replies" row kept at the foot of the view: the row is
-  // the foot, and nothing fades over its key.
+  // A card read from its top: its "Acknowledge n replies" row is at the card's end, below the foot, and the
+  // foot fades as any cut list's (the row is never stuck there over the card's words).
   // From a foot that fades (the list at its top), so the read below is the hook's own, not what the list's end left.
   await scrollList(page, 'top')
   await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, mask ${s.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, mask fades')
@@ -216,17 +218,15 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
     const fades = (style.maskImage && style.maskImage !== 'none') || (style.getPropertyValue('-webkit-mask-image') && style.getPropertyValue('-webkit-mask-image') !== 'none')
     return { more: body.getAttribute('data-more'), fades: !!fades, left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop), position: getComputedStyle(row).position, rowToFoot: Math.round(foot - row.getBoundingClientRect().bottom), keyToFoot: Math.round(foot - key.getBoundingClientRect().bottom), cardBelowFoot: Math.round(card.getBoundingClientRect().bottom - foot) }
   }, cardSel(T.multi))
-  // One read says all of it: the row stands on the foot, rows are below, and nothing fades.
+  // One read says all of it: the row is below the foot with the card's end, rows are below, and the foot fades.
   let row = await rowAt()
-  await expect.poll(async () => { row = await rowAt(); return row ? `row ${row.rowToFoot} from the foot, ${row.more ?? 'no more'}, ${row.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row 0 from the foot, no more, no fade')
-  console.log(`[org-rail-stacked] ${name} sticky row ${JSON.stringify(row)}`)
-  await shot(page, `${name}-sticky-row`)
+  await expect.poll(async () => { row = await rowAt(); return row ? `row ${row.rowToFoot < 0 ? 'below' : 'on or above'} the foot, ${row.more ?? 'no more'}, ${row.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row below the foot, true, fades')
+  console.log(`[org-rail-stacked] ${name} row at the card's end ${JSON.stringify(row)}`)
+  await shot(page, `${name}-row-at-end`)
   expect(row, 'the card draws its "Acknowledge n replies" row').not.toBeNull()
-  expect(row!.position).toBe('sticky')
-  expect(row!.cardBelowFoot, 'the card runs on below the view, so its row is kept at the foot').toBeGreaterThan(40)
+  expect(row!.position).not.toBe('sticky')
+  expect(row!.cardBelowFoot, 'the card runs on below the view').toBeGreaterThan(40)
   expect(row!.left, 'rows are below the view').toBeGreaterThan(40)
-  expect(row!.rowToFoot, 'the row rests on the pane\'s foot').toBe(0)
-  expect(row!.more, 'nothing fades over the row').toBeNull()
   // The card read to its end, its row back in its own place above the foot: the cards under it are
   // cut again, and the foot fades again.
   await page.locator(cardSel(T.multi)).evaluate((card) => { const body = card.closest<HTMLElement>('.org-rail-body')!; body.scrollTop += Math.round(card.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) + 60 })
