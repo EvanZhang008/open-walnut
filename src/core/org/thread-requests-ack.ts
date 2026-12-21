@@ -9,12 +9,16 @@
  * the old card that holds its words when that entry is unread now (an answer to the message of his it
  * answers, a first post to `opener`, a summary to `description`, also where an answer drawn after it
  * carries it as its `previous`: thread-answer-ack.ts nodeEntriesOn, the one lookup). A decision is
- * never read by an Acknowledge. Pure.
+ * never read by an Acknowledge, but for a question in words when the caller asks it (`asksInWords`: his
+ * own press with threads_conversation_status on; his design: "Need you to read (Acknowledge or a
+ * reply-to it makes it Acknowledged)"; thread-status5.ts askInWords): read like any reply for him. A
+ * decision with choices is still read only by his choice. Pure.
  */
 import type { OrgThread } from './threads-model.js';
 import { replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { heldForHisAct } from './thread-view.js';
+import { askInWords } from './thread-status5.js';
 import type { NamedReply } from './thread-requests-write.js';
 
 /** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
@@ -29,16 +33,24 @@ export interface NamedRead {
   code?: AckRefusal;
   /** Holding words with real words (heldForHisAct): his own act alone reads them. */
   held?: boolean;
+  /** A question in words his Acknowledge reads (`asksInWords`). */
+  ask?: true;
 }
 
-export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>): NamedRead[] {
+export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>, opts: { asksInWords?: boolean } = {}): NamedRead[] {
   const requests = requestsOf(t as unknown as RequestThread);
   return named.map((n): NamedRead => {
     const box = replyBox(n);
     const r = requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined));
     const x = r?.replies.find((y) => y.name === n.name);
     if (!r || !x) return { n, box, code: 'no_message' };
-    if (x.kind === 'ask') return { n, box, reply: x, code: 'no_answer' };
+    if (x.kind === 'ask') {
+      if (!opts.asksInWords || !askInWords(x, t)) return { n, box, reply: x, code: 'no_answer' };
+      if (x.acted) return { n, box, reply: x, code: 'already_read' };
+      // Its words as the thread's summary: the old entry that holds them is read with it, when unread now.
+      const got = x.from === 'summary' ? nodeEntriesOn(t, [{ id: 'description', at: x.at }], shared) : null;
+      return { n, box, reply: x, ask: true, ...(got?.read.description !== undefined ? { seen: { id: 'description', at: x.at } } : {}) };
+    }
     if (x.from === 'opener' || x.from === 'summary') {
       const id = x.from === 'opener' ? 'opener' : 'description';
       const got = nodeEntriesOn(t, [{ id, at: x.at }], shared);

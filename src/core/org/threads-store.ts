@@ -1308,11 +1308,14 @@ async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullab
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   const { namedRepliesRead } = await import('./thread-requests-ack.js');
-  const reads: Array<import('./thread-requests-ack.js').NamedRead> = cur ? namedRepliesRead(cur, named, sharedAnswers(file.threads)) : named.map((n) => ({ n, box: replyBox(n), code: 'no_message' as const }));
   const human = by === 'human';
-  const ok = reads.filter((r) => (human ? !!r.reply && r.reply.kind !== 'ask' : !!r.seen && !r.held && !r.reply?.acted));
+  // threads_conversation_status: his Acknowledge reads a question in words like any reply for him (thread-requests-ack.ts).
+  const asksInWords = human && await (await import('./thread-status5-served.js')).conversationStatusOn();
+  const reads: Array<import('./thread-requests-ack.js').NamedRead> = cur ? namedRepliesRead(cur, named, sharedAnswers(file.threads), { asksInWords }) : named.map((n) => ({ n, box: replyBox(n), code: 'no_message' as const }));
+  const hisRead = (r: import('./thread-requests-ack.js').NamedRead) => !!r.reply && (r.reply.kind !== 'ask' || !!r.ask);
+  const ok = reads.filter((r) => (human ? hisRead(r) : !!r.seen && !r.held && !r.reply?.acted));
   const skipped: AckSkipped = reads
-    .filter((r) => !ok.includes(r) && !(human && r.reply && r.reply.kind !== 'ask'))
+    .filter((r) => !ok.includes(r) && !(human && hisRead(r)))
     .map((r) => ({ id: r.box, code: !human && r.held ? 'he_has_it' : r.code ?? 'already_read' }));
   // His press naming only decisions (held by a request, never read by an Acknowledge): a 200 that
   // says so in `skipped`, nothing written; one naming nothing any request holds is refused.
@@ -1325,7 +1328,7 @@ async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullab
   const have = rest.ack_answers ?? [];
   const more = seen.filter((s) => !have.some((h) => h.id === s.id));
   if (more.length) rest.ack_answers = [...have, ...more];
-  return { replies: ok.map((r) => r.n), skipped };
+  return { replies: ok.map((r) => (r.ask ? { ...r.n, ask: true as const } : r.n)), skipped };
 }
 
 /**

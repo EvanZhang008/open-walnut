@@ -23,6 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
+import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -40,8 +41,12 @@ import type { ItemStamps } from './thread-message-fields.js';
 export interface NumberMarks { req: number; thread: number }
 export const FIRST_MARKS: NumberMarks = { req: 1, thread: 1 };
 
-/** One reply he acknowledged by its name (`ack_replies`): its request's number, the node that gave it, the name. */
-export interface NamedReply { req: number; node?: string; name: string }
+/**
+ * One reply he acknowledged by its name (`ack_replies`): its request's number, the node that gave it, the
+ * name. `ask`: a question in words his Acknowledge reads (thread-requests-ack.ts namedRepliesRead); no
+ * other decision is ever marked by an Acknowledge.
+ */
+export interface NamedReply { req: number; node?: string; name: string; ask?: true }
 
 /**
  * His press on a card the door knows (an Acknowledge of some replies, or of the whole card). `replies`:
@@ -595,19 +600,26 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, on
  * already, changes nothing.
  */
 function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
-  const byKey = new Map<string, Set<string>>();
-  for (const n of named) { const k = requestKey(n.req, n.node); (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(n.name); }
-  for (const [key, names] of byKey) actOnNamedKey(e, key, names, at, 'ack');
+  const byKey = new Map<string, { names: Set<string>; asks: Set<string> }>();
+  for (const n of named) {
+    const k = requestKey(n.req, n.node);
+    const g = byKey.get(k) ?? byKey.set(k, { names: new Set(), asks: new Set() }).get(k)!;
+    g.names.add(n.name);
+    if (n.ask) g.asks.add(n.name);
+  }
+  for (const [key, g] of byKey) actOnNamedKey(e, key, g.names, at, 'ack', g.asks);
 }
 
-/** Mark the replies of request `key` named `names` acted on (`how`), each one not acted on yet; never a decision. */
-function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply'): void {
+const NO_ASKS: ReadonlySet<string> = new Set();
+
+/** Mark the replies of request `key` named `names` acted on (`how`), each one not acted on yet; never a decision but a question in words named in `asks`. */
+function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply', asks: ReadonlySet<string> = NO_ASKS): void {
   const head = e.head(key);
   const replies = head?.replies();
   if (!head || !replies?.length) return;
   let changed = false;
   const next = replies.map((r) => {
-    if (!names.has(r.name) || r.acted || r.kind === 'ask') return r;
+    if (!names.has(r.name) || r.acted || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)))) return r;
     changed = true;
     return { ...r, acted: { at, how } };
   });
