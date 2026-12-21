@@ -377,7 +377,6 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
   // which card it read, and merges them itself.
   // An answer's new subject (FOR_USER_THREAD_NEW, asked of no session since threads_explicit_open became everyone's) opens
   // nothing, whatever it says: thread_create alone opens a thread (a brake, QA 2026-12-18 N2).
-  const opened: StatusThreadNew[] = [];
   const lines = [...(report.threads ?? [])];
   const marks: ThreadMarks = { ...(report.thread_titles?.length ? { titles: report.thread_titles } : {}), ...(report.threads_seen?.length ? { seen: report.threads_seen } : {}) };
   const marked = !!(marks.titles || marks.seen);
@@ -390,11 +389,11 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
   const ask = reported && asks?.ask_more?.trim() ? { ...reported, more: asks.ask_more.trim() } : reported;
   // The node spoke for these threads now: Walnut's own judges leave them alone for a reply no newer (org/lines-spoken.ts).
   if (lines.length) (await import('../org/lines-spoken.js')).noteLinesSpoken(taskId, lines.map((l) => l.id));
-  if (!lines.length && !opened.length && !marked && !joins && !checks && ask === undefined) return [];
+  if (!lines.length && !marked && !joins && !checks && ask === undefined) return [];
   try {
     const { askThreadsPlaced, writeOwnThreads, readThreads } = await import('../org/threads-store.js');
     // Only the ask, and its place would not move: no write.
-    if (!lines.length && !opened.length && !marked && !joins && !checks) {
+    if (!lines.length && !marked && !joins && !checks) {
       const cur = await readThreads(taskId);
       if (askThreadsPlaced(taskId, cur, ask ?? null, new Date().toISOString(), report.ask_thread, scope) === cur) return [];
     }
@@ -426,7 +425,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       // (thread-chat-first.ts placeTurn: opened), so it is written: its state and title are kept, never dropped.
       const notChat = <T extends { id: string }>(of: readonly T[]) => (from ? [...of] : notOnHeldChat(cur.threads, of));
       const a = { lines: notChat(now(said.lines)), marks: { ...(said.marks.titles ? { titles: notChat(now(said.marks.titles)) } : {}), ...(said.marks.seen ? { seen: notChat(now(said.marks.seen)) } : {}) } };
-      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
+      const p = planThreadWrites(cur, a.lines, [], a.marks, !from, from ? undefined : op);
       held = p.held;
       asked = p.asked;
       restated = p.restated;
@@ -446,7 +445,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     if (did.proposed.length && sid) await (await import('../org/thread-for-now.js')).proposeRead(taskId, sid, did.proposed, 'the status answer read it as that subject', 'status_answer');
     // An answer with no thread line still places the task's ask on a thread: said as that, so the
     // log never reads as a thread line written (2026-11-25, a live check read it so).
-    const onlyAsk = !lines.length && !opened.length && !marked && !joins && !checks;
+    const onlyAsk = !lines.length && !marked && !joins && !checks;
     if (out) out.outcomes = outcomes;
     // The lines that wrote nothing, and why (ids and reasons only); a reply's are on its own row (reply-card.ts).
     const unwritten = from ? [] : unwrittenOf(outcomes);

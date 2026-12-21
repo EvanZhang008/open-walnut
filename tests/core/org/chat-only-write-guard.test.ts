@@ -47,7 +47,7 @@ const CLEARS: Record<string, string> = {
   takeHandQuoted: 'a hand-off\'s settle',
   branchOutFiled: 'his Branch out',
   openNodeThread: 'the node opens a thread',
-  patchThread: 'the node\'s thread_update (state, ask, options, title, tasks, snooze, ...)',
+  patchThread: 'the node\'s thread_update (state, ask, options, title, tasks, snooze, ...); Walnut\'s own patch keeps it (WALNUT_KEEPS)',
   undoAckPress: 'his Undo',
   mergeThread: 'a merge into it, or of it',
   markMergedThere: 'a merge across nodes',
@@ -60,6 +60,8 @@ const CLEARS: Record<string, string> = {
   sweepClosedThreads: 'a closed thread swept',
   writeThreadsFor: 'Walnut\'s own write: takes the mark off unless its caller keeps it (listed below)',
 }
+/** The store's writes that keep the mark only when Walnut itself writes (`by === 'agent'`): its own write never makes his held chat a card (review 2026-12-20 C14). */
+const WALNUT_KEEPS = new Set(['patchThread'])
 /** Other source files that pass keepsChatOnly to writeThreadsFor, and why. */
 const KEEPS_ELSEWHERE: Record<string, string> = {
   'src/core/org/turn-wrote.ts': 'the turn\'s marks (markTurnLines)',
@@ -75,7 +77,10 @@ function storeWrites(src: string): Map<string, boolean> {
     if (name === 'mutateThreads') return
     const body = src.slice(m.index!, starts[i + 1]?.index ?? src.length)
     if (!/\bmutateThreads\(/.test(body)) return
-    out.set(name, /\bkeepsChatOnly: true\b/.test(body))
+    // Kept only on Walnut's own write: the node's and his still take the mark off.
+    const walnutOnly = /by === 'agent' \? \{ keepsChatOnly: true as const \} : \{\}/.test(body)
+    out.set(name, !walnutOnly && /\bkeepsChatOnly: true\b/.test(body))
+    if (walnutOnly && !WALNUT_KEEPS.has(name)) out.set(`${name} keeps the mark on Walnut's write and is not in WALNUT_KEEPS`, true)
   })
   return out
 }

@@ -83,12 +83,13 @@ export function writeClosedLabel(cur: OrgThread, patch: { latest?: string; descr
 /**
  * A node's close by a call (not a card line, which carries its latest= anyway) of a thread with no
  * TL;DR names one, so every closed thread keeps a line of its own: the refusal says how, or null.
- * Walnut's own closes and his are never held, nor a close on his own words (user_words: his ask to
- * close it, as a card line's words= carries it, which may carry no latest=). Pure.
+ * Walnut's own closes and his are never held, nor a close on his own words (user_words his message on
+ * this node holds, `hisWords`: his ask to close it, as a card line's words= carries it, which may carry
+ * no latest=). Words that are not his free no close (review 2026-12-20 C9). Pure.
  */
-export function closeNeedsTldr(cur: OrgThread, patch: { close?: unknown; latest?: unknown; user_words?: unknown }, by: ThreadWriter, opts: { line?: boolean; author?: boolean }): string | null {
+export function closeNeedsTldr(cur: OrgThread, patch: { close?: unknown; latest?: unknown; user_words?: unknown }, by: ThreadWriter, opts: { line?: boolean; author?: boolean; hisWords?: boolean }): string | null {
   if (!patch.close || by === 'human' || opts.line || (by === 'agent' && !opts.author) || cur.closed) return null;
-  if (typeof patch.user_words === 'string' && patch.user_words.trim()) return null;
+  if (opts.hisWords) return null;
   if (cur.latest?.trim() || (typeof patch.latest === 'string' && patch.latest.trim())) return null;
   return `Thread ${cur.id} has no TL;DR yet: close it with its tldr in the same call (one line: what it was and how it ended).`;
 }

@@ -100,7 +100,7 @@ async function listed(id: string): Promise<Listed> {
 }
 /** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
 const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
-/** The lead's session opens a thread for his chat of this turn with thread_create from chat: the one door that makes his held chat a thread (a line naming it writes nothing). */
+/** The lead's session opens a thread for his chat of this turn with thread_create from chat: the door that opens a thread for his held chat (a status answer's line naming it writes nothing; a reply's own line still writes it). */
 const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: LEAD_SID })
 
 beforeAll(async () => {

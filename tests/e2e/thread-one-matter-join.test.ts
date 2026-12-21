@@ -70,7 +70,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     await switches(true)
     await say(Q1)
     let rows = await cliTakesAndAnswers()
-    // The session opens a thread for it with thread_create from chat (the one door: a line naming his held chat writes nothing).
+    // The session opens a thread for it with thread_create from chat (a status answer's line naming his held chat writes nothing; a reply's own line still writes it).
     pear = await opensHisChat('Pear tree winter cut', { tldr: 'Cut a third, not yet done.' })
     expect(pear).toBe(await filedUnderNow(rows[0]!))
     await turnEnds(rows, `${A1}\n\n<walnut-card thread="${pear}" state="answered"/>`)

@@ -115,7 +115,7 @@ async function onChild(): Promise<void> {
 async function decisionOnSubCard(tag: string): Promise<{ m: string; s: string; before: ReadonlySet<string> }> {
   const before = new Set((await threads()).map((t) => t.id))
   const first = await asks(`${tag}: how much compost does the new bed take?`)
-  // The session opens each of his chat messages with thread_create from chat (a line naming his held chat writes nothing).
+  // The session opens each of his chat messages with thread_create from chat (a status answer's line naming his held chat writes nothing; a reply's own line still writes it).
   const m = await opensHisChat(`Compost for the ${tag} bed`, { tldr: 'Four barrows, answered.' })
   expect(m).toBe(first.id)
   await turn(first.rows, `About four barrows for a three metre bed.\n\n${line(m)}`)

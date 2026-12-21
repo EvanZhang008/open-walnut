@@ -16,7 +16,7 @@ import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
 import type { SessionHintState } from '../../../src/core/types.js'
-import { setReply, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, setReply, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadRead, threadRow } from '../../../src/ops/org-answer-shapes.js'
 
 const SID = 'sess-a'
@@ -69,6 +69,15 @@ describe('the open', () => {
     const { out } = openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, { ...input, apart: { reason: ' Mulch is not compost. ', from: ['th-aaaa01'] } }, undefined, 'task:task-1', at(5), fresh)
     expect(out.thread.apart).toEqual({ reason: 'Mulch is not compost.', at: at(5), by: 'task:task-1', from: ['th-aaaa01'] })
     expect(openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, input, undefined, 'task:task-1', at(5), fresh).out.thread.apart).toBeUndefined()
+  })
+  // Review 2026-12-20 C10: the reason is the node's word that it is another matter (as a line's apart=):
+  // Walnut's joins and placements leave it alone, and the node's own merge still joins it.
+  it('kept apart by its reason, it still merges by the node\'s own merge', () => {
+    const other = { ...fresh(), id: 'th-aaaa02', title: 'Mulch', state: 'answered', messages: [msg('tm-aaaa02', 1)] } as unknown as OrgThread
+    const opened = openForChat({ taskId: 'task-1', threads: [other] } as unknown as ThreadsFile, { ...input, apart: { reason: 'Compost is not the mulch.', from: [other.id] } }, undefined, 'task:task-1', at(5), fresh)
+    const id = opened.out.thread.id
+    const r = mergeThreads(opened.file, id, other.id, 'task:task-1', at(6))
+    expect(r.file.threads.find((t) => t.id === id)?.mergedInto?.id).toBe(other.id)
   })
   it('refuses a create missing a field, naming it', () => {
     expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr:')

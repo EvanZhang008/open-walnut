@@ -2248,7 +2248,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
     return { file: replace(file, next, cur.updatedAt), thread: next };
   }
-  const tldrAsked = closeNeedsTldr(cur, patch, by, opts);
+  const tldrAsked = closeNeedsTldr(cur, patch, by, { ...opts, hisWords: typeof patch.user_words === 'string' && askedToCombine(file, patch.user_words) });
   if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
   // A node's close that closes nothing (the thread is closed that way already) frees no write from the
   // rules of a thread he closed or Walnut settled over a day ago (review of 2026-12-17: the same words

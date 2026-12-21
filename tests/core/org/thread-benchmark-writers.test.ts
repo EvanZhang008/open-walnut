@@ -5,7 +5,12 @@
  * writes them (thread-merged-record.ts mergedRecord, thread-explicit-open.ts openForChat,
  * threads-model.ts mergeThreads with `record: false` as thread-chat-first.ts joinTurn calls it).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+// The benchmark's modules import the constants (its store's folder): a temp home, never the real one (tests/AGENTS.md).
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-benchmark-writers'))
+
 import type { OrgThread, ThreadMessage, ThreadWriter } from '../../../src/core/org/threads-model.js'
 import { addCounts, chatJoinsIn, dayCounts, dayWindow, zeroCounts, type BenchCounts } from '../../../src/core/org/thread-benchmark-rules.js'
 import { normalizeBench, totalsOf } from '../../../src/core/org/thread-benchmark-store.js'

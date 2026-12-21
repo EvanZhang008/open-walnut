@@ -1145,7 +1145,11 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const placed = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     const out = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}) });
+  }, {
+    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}),
+    // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
+    ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
+  });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });

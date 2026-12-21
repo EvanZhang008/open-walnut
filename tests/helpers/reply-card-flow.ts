@@ -200,27 +200,38 @@ export const filedUnder = (row: QueuedMessage): string => {
   return m
 }
 
+/** The fewest characters a message's words may be matched by containment alone (filedUnderNow's fallback). */
+const CONTAINED_MIN = 12
+
 /**
- * The thread his message went to, for any message: the one its hint names, else the open thread of the
- * flow's node (or `taskId`) whose messages hold his words (his chat held while the turn runs names no id).
+ * The thread his message went to, for any message: the one its hint names, else the one open thread
+ * of the flow's node (or `taskId`) whose messages hold his words (his chat held while the turn runs
+ * names no id). Exactly one: two open threads holding the same words fail the test, never one picked
+ * (review 2026-12-20 C15). Matched whole first; by containment only for words of CONTAINED_MIN or more.
  */
 export async function filedUnderNow(row: QueuedMessage, taskId: string = flow.taskId): Promise<string> {
   const named = homeNamed(hintOf(row))
   if (named) return named
   const words = parseHinted(row.message).text.trim()
   if (!words) throw new Error(`no words of his in:\n${row.message}`)
-  const threads = (await readThreads(taskId)).threads.filter((t) => !t.closed)
-  const held = [...threads].reverse().find((t) => t.messages.some((m) => m.text.trim() === words))
-    ?? [...threads].reverse().find((t) => t.messages.some((m) => words.includes(m.text.trim()) || m.text.includes(words)))
+  const threads = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.mergedInto && !t.movedTo)
+  const one = (holders: typeof threads, how: string): string | undefined => {
+    if (holders.length > 1) throw new Error(`his words are on ${holders.length} open threads (${how}: ${holders.map((t) => t.id).join(', ')}):\n${row.message}`)
+    return holders[0]?.id
+  }
+  const whole = one(threads.filter((t) => t.messages.some((m) => m.text.trim() === words)), 'whole')
+  if (whole) return whole
+  const contains = (a: string, b: string) => b.length >= CONTAINED_MIN && a.includes(b)
+  const held = one(threads.filter((t) => t.messages.some((m) => contains(words, m.text.trim()) || contains(m.text, words))), 'contained')
   if (!held) throw new Error(`no thread holds his words:\n${row.message}`)
-  return held.id
+  return held
 }
 
 /**
  * The flow's session opens a thread for his chat of this turn, as a session does: thread_create
  * {from: "chat"} (src/core/org/thread-explicit-open.ts), with a separate reason so it opens even beside
- * open threads. His held chat names no id a line could write (a line naming it is dropped:
- * src/core/sessions/status-threads.ts notOnHeldChat). Call it once the CLI took his line (cliStarts or
+ * open threads. His held chat names no id a line could write (a status answer's line naming it is
+ * dropped: src/core/sessions/status-threads.ts notOnHeldChat; a reply's own line still writes it). Call it once the CLI took his line (cliStarts or
  * cliTakesAndAnswers): a line still waiting is not his message of this turn, and the open makes a thread of
  * its own beside it. `on`: another server, task and session than the
  * flow's (`base`: the server root). Answers the opened thread's id.

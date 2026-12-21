@@ -54,6 +54,8 @@ describe('the status answer writes no thread\'s one line, nor its card\'s words'
     on()
     const plan = planThreadWrites(f, say, [], {}, true, OP)
     expect(JSON.stringify(plan.writes)).not.toContain(INVENTED)
+    // It still moves the state (review 2026-12-20 C16: the test asserted only what it does not write).
+    expect(plan.writes.find((w) => w.id === id)?.patch).toMatchObject({ state: 'answered' })
     // Nothing it planned to write is told as written when it wrote nothing.
     for (const o of plan.outcomes) if (o.why === 'written') expect(plan.writes.some((w) => w.id === o.id)).toBe(true)
   })
@@ -64,6 +66,8 @@ describe('the status answer writes no thread\'s one line, nor its card\'s words'
       const f = twelve()
       const plan = planThreadWrites(f, lines(f, state), [], {}, true, OP)
       expect(JSON.stringify(plan.writes)).not.toContain(INVENTED)
+      // The state alone moves: each working thread an answered line names is answered now; one already working stays.
+      expect(plan.writes.filter((w) => w.patch.state === 'answered').map((w) => w.id).sort()).toEqual(state === 'answered' ? f.threads.map((t) => t.id).sort() : [])
       for (const o of plan.outcomes) if (o.why === 'written') expect(plan.writes.some((w) => w.id === o.id)).toBe(true)
     })
   }

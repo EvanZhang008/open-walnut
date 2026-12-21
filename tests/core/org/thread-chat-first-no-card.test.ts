@@ -1,8 +1,9 @@
 /**
  * Walnut never makes a card of his held chat by itself (src/core/org/thread-chat-first.ts
- * settleChatFirst, 2026-12-19): a chat-only thread whose join the store refuses, and one filed with no
- * session id, stay chat at the turn end (the thread removed, his words counted as kept as chat), where
- * both once became a card of their own. On a real threads store. Made-up garden data.
+ * settleChatFirst, 2026-12-19): a chat-only thread whose join the store refuses stays chat at the turn
+ * end (the thread removed, his words counted as kept as chat), and one filed with no session id, or
+ * with another session's, is left held for the session that got it (review 2026-12-20 B4): each once
+ * became a card of its own. On a real threads store. Made-up garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -20,12 +21,13 @@ vi.mock('../../../src/core/org/threads-store.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { emptyThreads, fileMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { readChatKept } from '../../../src/core/org/thread-chat-kept.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
+import { log } from '../../../src/logging/index.js'
 
 const SID = 'sess-garden-no-card'
 // Yesterday 09:00 UTC: inside the 8 days the chat-kept record keeps, whatever the clock says.
@@ -45,11 +47,14 @@ async function node(text: string, sid?: string): Promise<{ taskId: string; compo
   await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
   return { taskId, compost: one.thread.id, held: r.thread.id }
 }
+/** The placement rows the turn end logged for `taskId` (thread-chat-first.ts settleChatFirst). */
+const rows = (taskId: string) => vi.mocked(log.task.info).mock.calls.filter(([m, d]) => m === 'one matter: placed' && (d as { taskId?: string }).taskId === taskId).map(([, d]) => d as Record<string, unknown>)
 const end = (taskId: string, reply: string) => settleForNow({ taskId, sessionId: SID, reply, stopRan: false, after: at(30), turn, judge: true })
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   setOneMatter(true); setReplyTag(true)
+  vi.spyOn(log.task, 'info')
 })
 afterAll(async () => {
   setOneMatter(false); setReplyTag(false); refuse.on = false; clearRiding()
@@ -66,6 +71,8 @@ describe('his held chat is never made a card by Walnut', () => {
     const file = await readThreads(taskId)
     expect(file.threads.find((t) => t.id === held), 'removed as chat, not kept as a card').toBeUndefined()
     expect((await readChatKept(taskId)).map((k) => k.at)).toEqual([at(40)])
+    // The join was tried and refused: not a turn that never placed it.
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: held, how: 'join_refused' }), expect.objectContaining({ provisional: held, how: 'chat' })])
   })
 
   it('the same join the store takes: it goes on the turn\'s one card', async () => {
@@ -76,10 +83,25 @@ describe('his held chat is never made a card by Walnut', () => {
     expect(file.threads.find((t) => t.id === compost)?.messages.map((m) => m.text)).toContain('and the acme order')
   })
 
-  it('filed with no session id: after its words came it stays chat, never a card', async () => {
-    const { taskId, held } = await node('thanks, how is the weather')
-    await end(taskId, 'Sunny all week.')
-    expect((await readThreads(taskId)).threads.find((t) => t.id === held), 'removed as chat').toBeUndefined()
-    expect((await readChatKept(taskId)).map((k) => k.at)).toEqual([at(40)])
+  it('filed with no session id, or another session\'s: this end leaves it held, tells nothing and keeps no chat record', async () => {
+    const none = await node('thanks, how is the weather')
+    await end(none.taskId, 'Sunny all week.')
+    expect((await readThreads(none.taskId)).threads.find((t) => t.id === none.held)?.chatOnly, 'still held').toBe(at(40))
+    expect(await readChatKept(none.taskId)).toEqual([])
+    const other = await node('and the shed key', 'sess-garden-other')
+    await end(other.taskId, 'Sunny all week.')
+    expect((await readThreads(other.taskId)).threads.find((t) => t.id === other.held)?.chatOnly, 'the other session\'s to place').toBe(at(40))
+    expect(await readChatKept(other.taskId)).toEqual([])
+  })
+
+  // Review 2026-12-20 C14: a write of Walnut's own changed his held chat and so made it a card.
+  it('Walnut\'s own write never makes his held chat a card; the node\'s write does', async () => {
+    const { taskId, held } = await node('and the shed key', SID)
+    await patchThread(taskId, held, { title: 'Shed key' }, 'agent')
+    const kept = (await readThreads(taskId)).threads.find((t) => t.id === held)!
+    expect(kept.title).toBe('Shed key')
+    expect(kept.chatOnly, 'still held as chat').toBe(at(40))
+    await patchThread(taskId, held, { title: 'The shed key' }, `task:${taskId}`)
+    expect((await readThreads(taskId)).threads.find((t) => t.id === held)!.chatOnly, 'the node\'s word makes it a card').toBeUndefined()
   })
 })
