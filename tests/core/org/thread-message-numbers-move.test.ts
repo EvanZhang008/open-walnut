@@ -87,7 +87,7 @@ describe('a merge', () => {
     expect(dangling(after)).toEqual([])
   })
 
-  it('a thread the node opened, merged into another: his reply-to to its first post names what the kept card carries it as (review r2, finding B)', () => {
+  it('a thread the node opened, merged into another: its first post is filed on the kept card as a reply of its own, and his reply-to names exactly that reply (review r2 B, r3 1)', () => {
     const { f, marks } = before()
     const second = {
       id: SECOND, title: 'Garage shelf', state: 'answered', messages: [], createdAt: at(92), updatedAt: at(92), by: 'agent',
@@ -103,12 +103,34 @@ describe('a merge', () => {
     const after = withRequests(g.file, merged, { node: NODE, marks: g.marks, at: at(100), move: {} }).file
     const into = get(after, OPENED)
     const mine = into.messages.find((m) => m.id === 'tm-00000000e001')!
-    expect(mine.replyTo?.thread).toBe(OPENED)
-    // The summary reply this merge filed there, else the kept card's own first post: never the first post that is gone.
-    const target = byId(into).get(mine.replyTo!.id) as (Item & { from?: string }) | undefined
-    expect(target).toBeDefined()
-    expect(target!.from === 'summary' || target === (into.opener as unknown)).toBe(true)
+    // The first post he answered, filed on the kept card by the merge write: its id, the next number there, its words, where it was.
+    expect(mine.replyTo).toEqual({ thread: OPENED, id: first })
+    const carried = byId(into).get(first) as unknown as ThreadReply
+    const held = [...byId(get(g.file, OPENED)).values()].map((x) => x.n!)
+    expect(carried).toMatchObject({ from: 'summary', text: 'The garage shelf is free: the tubers could go on it.', was: { thread: SECOND, n: 1 }, by: 'agent', filedAt: at(100) })
+    expect(carried.n).toBeGreaterThan(Math.max(...held))
+    expect(carried.n).toBeLessThan(into.nextN!)
     expect(dangling(after)).toEqual([])
+    // A write after it changes nothing, and the closed record holds no first post.
+    expect(withRequests(after, after, { node: NODE, marks: g.marks, at: at(101) }).file).toBe(after)
+    expect(get(after, SECOND).opener).toBeUndefined()
+  })
+
+  it('a thread moved away and back, its reply renewed and snoozed while away: the move back keeps its line, writer and snooze (review r3, finding 2)', () => {
+    const { f, marks } = before()
+    const t = get(f, OLD)
+    const r = (t.messages[0]!.replies as ThreadReply[])[0]!
+    // The copy the move away left here (every message, as the switch's default leaves it).
+    const here = moveThreadOut(f, OLD, { task: 'node-shed', title: 'Shed' }, 'agent', at(110)).file
+    const copy = get(here, OLD)
+    expect(copy.movedTo).toBeDefined()
+    expect(copy.messages.map((m) => m.id)).toEqual(t.messages.map((m) => m.id))
+    // On the other node its words were changed in place, with a new line, and he snoozed it.
+    const away = { ...t, messages: t.messages.map((m, i) => (i === 0 ? { ...m, replies: (m.replies as ThreadReply[]).map((x, j) => (j === 0 ? { ...x, text: 'After the first frost, in late October; label each tuber.', tldr: 'Lift after frost, label', by: 'task:node-shed', snoozed: { until: at(200), at: at(120), by: 'human' } } : x)) } : m)) } as OrgThread
+    const back = moveThreadIn(here, away, { task: 'node-shed', title: 'Shed' }, 'agent', at(130)).file
+    const after = withRequests(here, back, { node: NODE, marks, at: at(130), move: { from: 'node-shed' } }).file
+    const kept = (get(after, OLD).messages[0]!.replies as ThreadReply[]).find((x) => x.id === r.id)!
+    expect(kept).toMatchObject({ tldr: 'Lift after frost, label', by: 'task:node-shed', snoozed: { until: at(200) } })
   })
 })
 

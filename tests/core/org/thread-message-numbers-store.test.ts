@@ -86,4 +86,24 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(JSON.stringify(t.messages.map((m) => [m.id, m.n, (m.replies ?? []).map((r) => [r.id, r.n])]))).toBe(ids)
     expect(t.nextN).toBe(4)
   })
+
+  it('a merge through the store door: the first post of the thread that goes is filed on the kept card, and his reply-to to it names that reply (review r3, finding 1)', async () => {
+    const at = ago(40)
+    const opened = (id: string, text: string): OrgThread => ({ id, title: text, state: 'answered', messages: [], createdAt: at, updatedAt: at, by: 'agent', opener: { text, at, from: 'task', by: 'agent' } } as unknown as OrgThread)
+    const K = 'th-cafe00000001', S = 'th-cafe00000002'
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, opened(K, 'The compost bin is full.'), opened(S, 'The leaf mould bin is half full.')] }, out: undefined }))
+    const first = (await read(S)).opener!.id!
+    expect(first).toMatch(/^rp-/)
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === S ? { ...t, updatedAt: ago(30), by: 'human', messages: [{ id: 'tm-cafe0001', at: ago(30), text: 'Turn it this week.', via: 'chat', re: 'opener' }] } as OrgThread : t)) }, out: undefined }))
+    expect((await read(S)).messages[0]!.replyTo).toEqual({ thread: S, id: first })
+    await store.mergeThread(NODE, S, K, 'human')
+    const kept = await read(K)
+    const mine = kept.messages.find((m) => m.id === 'tm-cafe0001')!
+    expect(mine.replyTo).toEqual({ thread: K, id: first })
+    const carried = [...(kept.opener?.replies ?? []), ...kept.messages.flatMap((m) => m.replies ?? [])].find((r) => r.id === first)!
+    expect(carried).toMatchObject({ from: 'summary', text: 'The leaf mould bin is half full.', was: { thread: S, n: 1 } })
+    const ns = numbersOf(kept).concat(kept.opener?.n).filter((n) => n !== undefined)
+    expect(new Set(ns).size).toBe(ns.length)
+  })
+
 })

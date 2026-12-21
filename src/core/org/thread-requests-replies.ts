@@ -298,7 +298,11 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, sa
       merge(replies.length - 1);
     } else append();
   }
-  // The cap drops the oldest replies he acted on first, never the newest answer (the request's result: R3-6).
+  head.set({ replies: capped(replies) });
+}
+
+/** The cap drops the oldest replies he acted on first, never the newest answer (the request's result: R3-6). In place. */
+function capped(replies: ThreadReply[]): ThreadReply[] {
   const result = findLast(replies, (r) => r.kind === 'answer');
   const kept = result >= 0 ? replies[result] : undefined;
   while (replies.length > REQUEST_REPLIES_MAX) {
@@ -306,5 +310,18 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, sa
     if (i < 0) i = replies.findIndex((r) => r !== kept);
     replies.splice(i, 1);
   }
-  head.set({ replies });
+  return replies;
+}
+
+/**
+ * Files `reply` as a reply of its own under `head` (named next in `round`, capped as every filing),
+ * never merged into one before it: the first post of a thread a merge ended, carried onto the kept
+ * card (thread-message-numbers.ts). Answers the reply as filed.
+ */
+export function fileCarried(head: HeadRef, round: string, reply: Omit<ThreadReply, 'name'>): ThreadReply {
+  const replies = head.replies();
+  const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
+  const filed = { ...reply, name: `${round}${place}` } as ThreadReply;
+  head.set({ replies: capped([...replies, filed]) });
+  return filed;
 }
