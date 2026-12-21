@@ -4,8 +4,9 @@
  * on invented garden cards, the page's switches pinned as production has them:
  *
  *  3. A card taller than its list: "Acknowledge n replies" has its own row at the card's end and never
- *     lies over the card's words: scrolled so the last line of the card's last box sits at the list's
- *     bottom edge, the point on that line is that box's words (elementFromPoint).
+ *     lies over the card's words: scrolled so the last line of the card's last box sits just above the
+ *     card's one field (which stays at the list's bottom edge while the card's body is in view: QA round 3,
+ *     thread-card-qa3.spec.ts Q1), the point on that line is that box's words (elementFromPoint).
  *  4. His press on a box's own Acknowledge: the box he pressed stays in the list's view (the list does
  *     not scroll it away) and the focus stays in the card, on its next control, never the page's body;
  *     for the first box of two and then for the last one.
@@ -153,7 +154,11 @@ test('3. a card taller than its list: the last line of its last box is never und
     range.selectNodeContents(node!)
     const line = () => { const rs = Array.from(range.getClientRects()); return rs[rs.length - 1]! }
     const listBottom = Math.min(window.innerHeight, s!.getBoundingClientRect().bottom)
+    // The card's one field sticks at the list's bottom edge (QA round 3, Q1): the line just above it.
+    const field = words.closest('[data-testid="org-thread"]')!.querySelector('.org-thread-follow.is-card-field')
+    const above = (top: number) => Math.min(listBottom, top)
     s!.scrollTop += line().bottom - (listBottom - 6)
+    if (field) s!.scrollTop += line().bottom - (above(field.getBoundingClientRect().top) - 6)
     const r = line()
     const x = r.left + Math.min(20, r.width / 2)
     const y = r.top + r.height / 2
