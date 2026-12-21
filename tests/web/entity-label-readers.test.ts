@@ -911,10 +911,15 @@ function argsAt(src: string, open: number): string[] {
 
 /** The words a store's counter goes by. */
 const WORDS = /(?:version|generation|revision|epoch|tick|seq|stamp|nonce|count)(?:now)?$/i
+/** Whether a snapshot is one bare read named like a counter: `() => version`, `getRevision`, `store.getEpoch`, `() => store.getVersion()`. */
+function isCounterSnapshot(snapshot: string): boolean {
+  const read = snapshot.replace(/^\(\)\s*=>\s*/, '').replace(/\(\)$/, '')
+  return /^[\w$.]+$/.test(read) && WORDS.test(read)
+}
 
 /**
  * Every useSyncExternalStore call under web/src whose snapshot is a bare variable or getter
- * named like a counter (`() => version`, `getRevision`, `store.getEpoch`), as `file: snapshot`.
+ * named like a counter (isCounterSnapshot), as `file: snapshot`.
  */
 function counterSnapshots(): string[] {
   const out: string[] = []
@@ -922,8 +927,7 @@ function counterSnapshots(): string[] {
     const src = readFileSync(file, 'utf8')
     for (const m of src.matchAll(/(?<![\w$])(?:React\.)?useSyncExternalStore\s*(?:<[^>()]*>)?\s*\(/g)) {
       const snapshot = (argsAt(src, m.index! + m[0].length - 1)[1] ?? '').replace(/\s+/g, ' ')
-      const read = snapshot.replace(/^\(\)\s*=>\s*/, '')
-      if (/^[\w$.]+$/.test(read) && WORDS.test(read)) out.push(`${relative(webSrc, file)}: ${snapshot}`)
+      if (isCounterSnapshot(snapshot)) out.push(`${relative(webSrc, file)}: ${snapshot}`)
     }
   }
   return out.sort()
@@ -967,11 +971,21 @@ describe('no reader takes one counter for a whole store', () => {
 
   it('the label store says what changed: everything at once only from a test\'s reset', () => {
     const store = readFileSync(join(webSrc, 'stores/entity-label-store.ts'), 'utf8')
-    expect(store.match(/\bemit\(null\)/g) ?? [], 'emit(null) in the store').toHaveLength(1)
-    expect(store).toMatch(/export function resetEntityLabelsForTesting\(\)[\s\S]*?emit\(null\);\n\}/)
+    // The two functions that end in emit(null), and no other emit(null): both are a test's reset.
+    const tellsAll = [...store.matchAll(/export function (\w+)\(\): void \{(?:(?!\n\}\n)[\s\S])*?\bemit\(null\);\n\}/g)].map((m) => m[1])
+    expect(tellsAll).toEqual(['noteLinkFactsResetForTesting', 'resetEntityLabelsForTesting'])
+    expect(store.match(/\bemit\(null\)/g) ?? [], 'emit(null) in the store').toHaveLength(2)
+    // The link facts' changes always name their keys: the parameter is required, so
+    // `noteLinkFactsChanged()` and `(undefined)` do not typecheck. Their reset is called by their own
+    // test reset alone.
+    expect(store).toMatch(/export function noteLinkFactsChanged\(keys: readonly string\[\]\): void \{\n  emit\(new Set\(keys\)\);\n\}/)
+    const resets = sources().filter((f) => relative(webSrc, f) !== 'stores/entity-label-store.ts' && /\bnoteLinkFactsResetForTesting\b/.test(readFileSync(f, 'utf8'))).map((f) => relative(webSrc, f))
+    expect(resets, 'who tells every link fact at once').toEqual(['utils/thread-link-facts.ts'])
+    const facts = readFileSync(join(webSrc, 'utils/thread-link-facts.ts'), 'utf8')
+    expect(facts.match(/\bnoteLinkFactsResetForTesting\(/g) ?? []).toHaveLength(1)
+    expect(facts).toMatch(/export function resetThreadLinkFactsForTesting\(\)[\s\S]*?noteLinkFactsResetForTesting\(\);\n\}/)
     const tellAll = sources().flatMap((f) => (readFileSync(f, 'utf8').match(/\bnoteLinkFactsChanged\(\s*\)/g) ?? []).map(() => relative(webSrc, f)))
-    expect(tellAll, 'noteLinkFactsChanged() with no keys').toEqual(['utils/thread-link-facts.ts'])
-    expect(readFileSync(join(webSrc, 'utils/thread-link-facts.ts'), 'utf8')).toMatch(/export function resetThreadLinkFactsForTesting\(\)[\s\S]*?noteLinkFactsChanged\(\);\n\}/)
+    expect(tellAll, 'noteLinkFactsChanged() with no keys').toEqual([])
   })
 
   it('the store tells by key through one door, and only the label hooks reach it', () => {
@@ -981,6 +995,17 @@ describe('no reader takes one counter for a whole store', () => {
     expect(count('tell(null)'), 'tell(null): every reader told at once').toBe(0)
     expect(count('listeners.add('), 'a subscription to every change (subscribeEntityLabels, for tests)').toBe(1)
     expect(count('readers.add('), 'a subscription by key (subscribeLabelKeys)').toBe(1)
+    // Every place the store tells from, the two functions' own lines among them. One more is a new
+    // way to tell: read what keys it names (all the observed ids is everybody under another spelling)
+    // before this number moves.
+    expect(count('emit('), 'the places that call emit, and its own line').toBe(7)
+    expect(count('tell('), 'the places that call tell, and its own line').toBe(4)
+    // The channel that hears every change, and the store's count, go by one name each: no second export of either.
+    expect(count('subscribeEntityLabels'), 'subscribeEntityLabels, its own line alone').toBe(1)
+    expect(count('getEntityLabelsVersion'), 'getEntityLabelsVersion, its own line alone').toBe(1)
+    // Nor do the two that tell everybody: a second name for one in the store would pass every list here.
+    expect(count('noteLinkFactsResetForTesting'), 'noteLinkFactsResetForTesting, its own line alone').toBe(1)
+    expect(count('resetEntityLabelsForTesting'), 'resetEntityLabelsForTesting, its own line alone').toBe(1)
     // A subscription by key, a set of reads and a reader's scope are made by the label hooks alone.
     const importers = sources()
       .filter((f) => relative(webSrc, f) !== 'stores/entity-label-store.ts')
@@ -990,6 +1015,9 @@ describe('no reader takes one counter for a whole store', () => {
   })
 
   it('every hook whose snapshot is a store\'s counter is listed, and the list only shrinks', () => {
+    // What counts as a counter: a bare name, a getter, and a getter called.
+    const spellings = ['() => version', 'getRevision', 'store.getEpoch', '() => store.getVersion()', '() => replies.pendingAll().get(cardKey)', '() => store.rowsOf(id)', 'getSnapshot']
+    expect(spellings.filter(isCounterSnapshot)).toEqual(['() => version', 'getRevision', 'store.getEpoch', '() => store.getVersion()'])
     const found = counterSnapshots()
     // The scan reads something: the hooks listed are there.
     expect(found.length).toBeGreaterThan(0)

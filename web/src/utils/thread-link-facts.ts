@@ -20,7 +20,7 @@
  * (stores/entity-label-store.ts LabelReads): one id's lookup draws no other chat's rows. The switch
  * is read by every render that holds a thread id (utils/id-links.ts asks it last), and tells those.
  */
-import { noteLinkFactRead, noteLinkFactsChanged } from '../stores/entity-label-store';
+import { noteLinkFactRead, noteLinkFactsChanged, noteLinkFactsResetForTesting } from '../stores/entity-label-store';
 
 export interface ThreadFound { node: string; title?: string; closed?: boolean }
 
@@ -144,5 +144,5 @@ export function resetThreadLinkFactsForTesting(): void {
   missing.clear();
   for (const timer of ends.values()) clearTimeout(timer);
   ends.clear();
-  noteLinkFactsChanged();
+  noteLinkFactsResetForTesting();
 }

@@ -746,9 +746,14 @@ export function noteLinkFactRead(key: string): void {
   note(key);
 }
 
-/** Those facts changed: `keys` as they were read; none given says every one may have (a test's reset). */
-export function noteLinkFactsChanged(keys?: readonly string[]): void {
-  emit(keys ? new Set(keys) : null);
+/** Those facts changed: `keys` as they were read. */
+export function noteLinkFactsChanged(keys: readonly string[]): void {
+  emit(new Set(keys));
+}
+
+/** Every such fact may have changed: the reset of a test (utils/thread-link-facts.ts), and nothing else. */
+export function noteLinkFactsResetForTesting(): void {
+  emit(null);
 }
 
 export function resetEntityLabelsForTesting(): void {
