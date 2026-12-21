@@ -13,6 +13,10 @@
  * The state word is discharging, charging, charged, finishing charge or "AC attached; not
  * charging"; the estimate is `H:MM remaining` or `(no estimate)` while macOS still measures. A
  * desktop Mac prints the source line and no battery line.
+ *
+ * On a charger too weak for the load (2026-12-21: an 18 W one) pmset says 'AC Power' and the
+ * charge still falls; the state word then reads discharging or "not charging", which `charging`
+ * keeps.
  */
 import { execFile as execFileCb } from '../lib/spawn-off-thread.js'
 import { promisify } from 'node:util'
@@ -26,6 +30,11 @@ export interface BatteryReading {
   onAc: boolean
   /** macOS's estimate of the minutes left on battery; null when it has none (or on AC). */
   remainingMin: number | null
+  /**
+   * The state word: true for charging, finishing charge or charged; false for discharging or "not
+   * charging"; null when the line has none of them.
+   */
+  charging: boolean | null
 }
 
 /** One `pmset -g batt` output read; null when it names no battery (a desktop Mac) or is not pmset's. */
@@ -40,7 +49,8 @@ export function parsePmsetBatt(stdout: string): BatteryReading | null {
   const minutes = est ? Number(est[1]) * 60 + Number(est[2]) : null
   // "0:00 remaining" is what pmset prints on AC and, for a moment after unplugging, before it has an
   // estimate: never a real "nothing left" reading (the Mac sleeps at about 1% with minutes on it).
-  return { pct, onAc, remainingMin: !onAc && minutes ? minutes : null }
+  const charging = /not charging|discharging/i.test(line) ? false : /charging|charged|finishing charge/i.test(line) ? true : null
+  return { pct, onAc, remainingMin: !onAc && minutes ? minutes : null, charging }
 }
 
 export type PmsetExec = (cmd: string, args: string[]) => Promise<{ ok: boolean; stdout: string }>

@@ -3,6 +3,8 @@
  * macOS puts it to sleep (battery-alert.ts). Walnut on it stops there, so the user hears it before.
  * One letter per episode, marked `mac-battery-low:<episode>`; its phone notification and the second
  * one near empty are sent by the alert itself (they go out through quiet: push/quiet-hold.ts).
+ * On power that does not keep up (a charger too weak for the load) the words say so: a stronger
+ * charger, not "plug it in".
  */
 import type { ByLang, LetterLang } from './languages.js';
 import { heldByAlert } from './alert-held.js';
@@ -14,6 +16,8 @@ export interface MacBatteryLowParams {
   pct: number;
   /** macOS's estimate of the minutes left; absent when it has none. */
   remainingMin?: number;
+  /** Plugged in, and the charge still falls or does not rise: the power does not keep up. */
+  weakPower?: boolean;
 }
 
 interface Words {
@@ -28,6 +32,11 @@ interface Words {
   pushCriticalBody: string;
   pushRepeat: (pct: number) => string;
   pushRepeatBody: string;
+  weakSubject: (pct: number) => string;
+  weakStops: string;
+  weakArchives: string;
+  pushWeak: (pct: number) => string;
+  pushWeakBody: string;
 }
 
 function minutes(lang: LetterLang, min: number): string {
@@ -50,6 +59,11 @@ const WORDS: ByLang<Words> = {
     pushCriticalBody: 'Plug it in now, or Walnut on it stops when it goes to sleep.',
     pushRepeat: (pct) => `Mac battery at ${pct}%: still not plugged in`,
     pushRepeatBody: 'At about 1% it goes to sleep and Walnut on it stops.',
+    weakSubject: (pct) => `Your Mac is plugged in but its battery is not charging (${pct}%)`,
+    weakStops: 'The power it is plugged into does not keep up with it: the charge is not rising. macOS still puts it to sleep at about 1% while plugged in, and Walnut on it stops then. Plug it into a stronger charger (the one that came with it), or let it do less until it charges.',
+    weakArchives: 'This letter archives itself once the Mac charges.',
+    pushWeak: (pct) => `Mac at ${pct}%: plugged in but not charging`,
+    pushWeakBody: 'The charger is too weak for it: use a stronger one. At about 1% it goes to sleep and Walnut on it stops.',
   },
   zh: {
     subject: (pct) => `Mac 电量只剩 ${pct}%，请接上电源`,
@@ -63,12 +77,18 @@ const WORDS: ByLang<Words> = {
     pushCriticalBody: '现在接上电源，不然它睡眠后 Mac 上的 Walnut 会停下。',
     pushRepeat: (pct) => `Mac 电量 ${pct}%，还没接上电源`,
     pushRepeatBody: '到 1% 左右会睡眠，Mac 上的 Walnut 随之停下。',
+    weakSubject: (pct) => `Mac 插着电源，电量却没在涨（${pct}%）`,
+    weakStops: '它插着的电源功率不够：电量没有往上涨。插着电时电量到 1% 左右，macOS 照样会让它睡眠，Mac 上的 Walnut 也随之停下。请换一个功率更大的充电器（比如它原配的那个），或者先让它少干点活，等电量涨起来。',
+    weakArchives: 'Mac 开始充进电后，这封信会自动归档。',
+    pushWeak: (pct) => `Mac 电量 ${pct}%：插着电但没在充`,
+    pushWeakBody: '充电器功率不够，请换一个功率更大的。到 1% 左右它会睡眠，Mac 上的 Walnut 随之停下。',
   },
 };
 
 /** The phone notification for a level, in the user's language. */
-export function batteryPushWords(lang: LetterLang, level: BatteryLevel, p: MacBatteryLowParams, opts: { repeat?: boolean } = {}): { title: string; body: string } {
+export function batteryPushWords(lang: LetterLang, level: BatteryLevel, p: MacBatteryLowParams, opts: { repeat?: boolean; weak?: boolean } = {}): { title: string; body: string } {
   const w = WORDS[lang];
+  if (opts.weak) return { title: w.pushWeak(p.pct), body: w.pushWeakBody };
   if (opts.repeat) return { title: w.pushRepeat(p.pct), body: w.pushRepeatBody };
   if (level === 'critical') return { title: w.pushCritical(p.pct), body: w.pushCriticalBody };
   return { title: w.pushLow(p.pct), body: w.pushBody(p.remainingMin ? w.left(minutes(lang, p.remainingMin)) : '') };
@@ -81,10 +101,11 @@ export const MAC_BATTERY_LOW = letterKind<MacBatteryLowParams>({
   marked: true,
   render: (lang, p) => {
     const w = WORDS[lang];
+    if (p.weakPower) return { subject: w.weakSubject(p.pct), markdown: [w.weakStops, w.weakArchives].join('\n\n') };
     const left = p.remainingMin ? w.left(minutes(lang, p.remainingMin)) : w.noEstimate;
     return { subject: w.subject(p.pct), markdown: [w.stops, left, w.archives].join('\n\n') };
   },
-  samples: [{ pct: 14, remainingMin: 31 }, { pct: 15 }, { pct: 9, remainingMin: 75 }],
+  samples: [{ pct: 14, remainingMin: 31 }, { pct: 15 }, { pct: 9, remainingMin: 75 }, { pct: 4, weakPower: true }],
   // battery-alert.ts archives it once the Mac is on power; one open again after that is settled here.
   stillNeeded: heldByAlert('battery', [], {
     en: 'The Mac is on power again: nothing waits on this letter any more.',

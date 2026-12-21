@@ -27,16 +27,17 @@ const line = (rest: string) => ` -InternalBattery-0 (id=23461987)\t${rest} prese
 
 describe('parsePmsetBatt: every shape pmset prints', () => {
   it.each<[string, string, BatteryReading | null]>([
-    ['discharging with an estimate', ON_BATTERY + line('14%; discharging; 0:31 remaining'), { pct: 14, onAc: false, remainingMin: 31 }],
-    ['discharging, hours left', ON_BATTERY + line('80%; discharging; 3:05 remaining'), { pct: 80, onAc: false, remainingMin: 185 }],
-    ['discharging, no estimate yet', ON_BATTERY + line('62%; discharging; (no estimate)'), { pct: 62, onAc: false, remainingMin: null }],
-    ['just unplugged: 0:00 is no estimate', ON_BATTERY + line('99%; discharging; 0:00 remaining'), { pct: 99, onAc: false, remainingMin: null }],
-    ['at 1%, the moment macOS sleeps', ON_BATTERY + line('1%; discharging; 0:02 remaining'), { pct: 1, onAc: false, remainingMin: 2 }],
-    ['charged on AC', ON_AC + line('100%; charged; 0:00 remaining'), { pct: 100, onAc: true, remainingMin: null }],
-    ['charging on AC', ON_AC + line('40%; charging; 1:10 remaining'), { pct: 40, onAc: true, remainingMin: null }],
-    ['AC attached, not charging (battery health hold)', ON_AC + line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null }],
-    ['finishing charge', ON_AC + line('98%; finishing charge; 0:05 remaining'), { pct: 98, onAc: true, remainingMin: null }],
-    ['AC attached on the battery line only', line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null }],
+    ['discharging with an estimate', ON_BATTERY + line('14%; discharging; 0:31 remaining'), { pct: 14, onAc: false, remainingMin: 31, charging: false }],
+    ['discharging, hours left', ON_BATTERY + line('80%; discharging; 3:05 remaining'), { pct: 80, onAc: false, remainingMin: 185, charging: false }],
+    ['discharging, no estimate yet', ON_BATTERY + line('62%; discharging; (no estimate)'), { pct: 62, onAc: false, remainingMin: null, charging: false }],
+    ['just unplugged: 0:00 is no estimate', ON_BATTERY + line('99%; discharging; 0:00 remaining'), { pct: 99, onAc: false, remainingMin: null, charging: false }],
+    ['at 1%, the moment macOS sleeps', ON_BATTERY + line('1%; discharging; 0:02 remaining'), { pct: 1, onAc: false, remainingMin: 2, charging: false }],
+    ['charged on AC', ON_AC + line('100%; charged; 0:00 remaining'), { pct: 100, onAc: true, remainingMin: null, charging: true }],
+    ['charging on AC', ON_AC + line('40%; charging; 1:10 remaining'), { pct: 40, onAc: true, remainingMin: null, charging: true }],
+    ['AC attached, not charging (battery health hold)', ON_AC + line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null, charging: false }],
+    ['finishing charge', ON_AC + line('98%; finishing charge; 0:05 remaining'), { pct: 98, onAc: true, remainingMin: null, charging: true }],
+    ['AC attached on the battery line only', line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null, charging: false }],
+    ['a charger too weak for the load (2026-12-21): AC and discharging', ON_AC + line('5%; discharging; (no estimate)'), { pct: 5, onAc: true, remainingMin: null, charging: false }],
     ['a desktop Mac: no battery line', ON_AC, null],
     ['empty output', '', null],
   ])('%s', (_name, stdout, want) => {
@@ -44,8 +45,10 @@ describe('parsePmsetBatt: every shape pmset prints', () => {
   })
 })
 
-const bat = (pct: number, remainingMin: number | null = null): BatteryReading => ({ pct, onAc: false, remainingMin })
-const ac = (pct: number): BatteryReading => ({ pct, onAc: true, remainingMin: null })
+const bat = (pct: number, remainingMin: number | null = null): BatteryReading => ({ pct, onAc: false, remainingMin, charging: false })
+const ac = (pct: number): BatteryReading => ({ pct, onAc: true, remainingMin: null, charging: true })
+/** On a charger too weak for the load: AC, and pmset says it is not charging. */
+const weakAc = (pct: number): BatteryReading => ({ pct, onAc: true, remainingMin: null, charging: false })
 
 describe('batteryLevelOf', () => {
   it('reads the charge alone, at once', () => {
@@ -71,7 +74,7 @@ describe('createBatteryAlert', () => {
   let enabled: boolean
   let reads: number
   let letters: Array<{ subject: string; markdown: string; opKey: string }>
-  let pushes: Array<{ title: string; level: string; letterId?: string; seq?: number; at?: number }>
+  let pushes: Array<{ title: string; level: string; letterId?: string; seq?: number; at?: number; weak?: boolean }>
   let archived: string[]
   let pushOutcome: () => BatteryPushOutcome
   let sendFails: boolean
@@ -101,7 +104,7 @@ describe('createBatteryAlert', () => {
       if (same < 0) letters.push(l)
       return `lt-${l.opKey}`
     },
-    push: async (n) => { const out = pushOutcome(); if (out.sent > 0) pushes.push({ title: n.title, level: n.level, at: clock, ...(n.letterId ? { letterId: n.letterId } : {}), ...(n.seq ? { seq: n.seq } : {}) }); return out },
+    push: async (n) => { const out = pushOutcome(); if (out.sent > 0) pushes.push({ title: n.title, level: n.level, at: clock, ...(n.letterId ? { letterId: n.letterId } : {}), ...(n.seq ? { seq: n.seq } : {}), ...(n.weak ? { weak: true } : {}) }); return out },
     archive: async ({ opKey }) => { archived.push(opKey) },
     language: async () => 'en',
     statePath: path.join(dir, 'battery-alert.json'),
@@ -222,6 +225,100 @@ describe('createBatteryAlert', () => {
     pushOutcome = () => ({ sent: 1 })
     clock += REPEAT_EVERY_MS; await other.check()
     expect(pushes.map((p) => [p.seq, p.title])).toEqual([[1, 'Mac battery at 5%: it stops in minutes']])
+  })
+
+  it('replays 2026-12-21: told on battery, then on an 18 W charger that does not keep up: told to use a stronger one, and the episode stays open', async () => {
+    const alert = make()
+    reading = bat(9, 7); await alert.check()
+    clock += 60_000; reading = bat(5, 5); await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['low', 'critical'])
+    // Plugged into the weak charger: pmset says AC, and discharging.
+    for (const pct of [5, 5, 4, 4, 3]) { clock += 60_000; reading = weakAc(pct); await alert.check() }
+    const weak = pushes.filter((p) => p.weak)
+    expect(weak.map((p) => p.level)).toEqual(['critical'])
+    expect(weak[0]!.title).toBe('Mac at 5%: plugged in but not charging')
+    expect(pushes.filter((p) => !p.weak).every((p) => !/plugged in but/.test(p.title))).toBe(true)
+    // Five minutes on that power: the episode is still open.
+    expect(archived).toHaveLength(0)
+    expect((await alert.episode())?.opKey).toBe(letters[0]!.opKey)
+    // A stronger charger: it charges; the episode closes once the charge is above the low level.
+    for (let pct = 4; pct <= 15; pct++) { clock += 60_000; reading = ac(pct); await alert.check() }
+    expect(archived).toHaveLength(0)
+    clock += 60_000; reading = ac(16); await alert.check()
+    expect(archived).toEqual([letters[0]!.opKey])
+    expect(letters).toHaveLength(1)
+  })
+
+  it('a charge that rises and falls on a weak charger (12-21: 3% to 6% for 45 minutes) is one letter and at most two notices', async () => {
+    const alert = make()
+    let pct = 6
+    reading = ac(pct); await alert.check()
+    for (let minute = 0; minute < 45; minute++) {
+      clock += 60_000
+      // Four minutes up while it idles, six minutes down under load, between 4% and 8%.
+      const up = minute % 10 < 4
+      pct = Math.min(8, Math.max(4, pct + (up ? 1 : -1)))
+      reading = up ? ac(pct) : weakAc(pct)
+      await alert.check()
+    }
+    expect(letters).toHaveLength(1)
+    expect(pushes.filter((p) => p.weak).length).toBeLessThanOrEqual(2)
+    expect(archived).toHaveLength(0)
+  })
+
+  it('"not charging" for one reading as the charger is plugged in tells nothing', async () => {
+    const alert = make()
+    reading = bat(12, 40); await alert.check()
+    clock += 60_000; reading = bat(11, 38); await alert.check()
+    const before = pushes.length
+    clock += 60_000; reading = weakAc(11); await alert.check()
+    clock += 60_000; reading = ac(12); await alert.check()
+    clock += 60_000; reading = ac(13); await alert.check()
+    expect(pushes.slice(before).filter((p) => p.weak)).toHaveLength(0)
+  })
+
+  it('on power at the low level it checks every minute, so a falling charge is seen on two readings', async () => {
+    const alert = make()
+    reading = ac(60); await alert.check()
+    expect(timers.at(-1)!.ms).toBe(ON_AC_EVERY_MS)
+    reading = ac(14); await alert.check()
+    expect(timers.at(-1)!.ms).toBe(ON_BATTERY_EVERY_MS)
+  })
+
+  it('first seen on power that does not keep up: its own letter, low then critical once each, never "plug it in"', async () => {
+    const alert = make()
+    // Plugged in at 14% and pmset says charging, but the charge falls: the power does not keep up.
+    reading = ac(14); await alert.check()
+    expect(pushes).toHaveLength(0)
+    clock += 60_000; reading = ac(13); await alert.check()
+    expect(letters).toHaveLength(1)
+    expect(letters[0]!.subject).toBe('Your Mac is plugged in but its battery is not charging (13%)')
+    expect(letters[0]!.markdown).toContain('stronger charger')
+    expect(letters[0]!.markdown).not.toContain('plug it in')
+    for (const pct of [12, 10, 8, 6, 5, 4, 3]) { clock += 60_000; reading = ac(pct); await alert.check() }
+    expect(pushes.map((p) => [p.level, !!p.weak])).toEqual([['low', true], ['critical', true]])
+    expect(pushes.every((p) => /plugged in but not charging/.test(p.title))).toBe(true)
+    expect(archived).toHaveLength(0)
+  })
+
+  it('on power that charges, at a low charge, or holding at 80%: nothing is told', async () => {
+    const alert = make()
+    for (const r of [ac(3), ac(3), ac(4), ac(5), weakAc(80), weakAc(80), { pct: 16, onAc: true, remainingMin: null, charging: false }]) {
+      clock += 60_000; reading = r; await alert.check()
+    }
+    expect(letters).toHaveLength(0)
+    expect(pushes).toHaveLength(0)
+  })
+
+  it('the weak power words, in each letter language; a weak notice is its own banner', () => {
+    expect(batteryPushWords('en', 'critical', { pct: 4 }, { weak: true })).toEqual({
+      title: 'Mac at 4%: plugged in but not charging',
+      body: 'The charger is too weak for it: use a stronger one. At about 1% it goes to sleep and Walnut on it stops.',
+    })
+    // Simplified Chinese test data, written as escapes: "...plugged in but not charging".
+    expect(batteryPushWords('zh', 'low', { pct: 12 }, { weak: true }).title).toBe('Mac \u7535\u91cf 12%\uff1a\u63d2\u7740\u7535\u4f46\u6ca1\u5728\u5145')
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/battery-alert.ts'), 'utf8')
+    expect(src).toContain("collapseId: `mac-battery:${n.opKey}:${n.level}${n.weak ? ':weak' : ''}")
   })
 
   it('a loose cable that drops AC for a minute is the same episode: no second letter or notification', async () => {
@@ -445,7 +542,7 @@ describe('where it runs', () => {
 
 describe('fuzz: random days on and off power keep the promises', () => {
   /** Days that drained to 1% and days with an episode: the fuzz is not empty (checked after the last seed). */
-  const seen = { flat: 0, episodes: 0 }
+  const seen = { flat: 0, episodes: 0, weak: 0 }
   /** A small seeded generator, so a failing day can be replayed by its seed. */
   const rng = (seed: number) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
 
@@ -455,7 +552,7 @@ describe('fuzz: random days on and off power keep the promises', () => {
     let clock = Date.UTC(2026, 11, 17, 0, 0)
     let r: BatteryReading = ac(100)
     const letters = new Map<string, number>()
-    const pushes: Array<{ opKey: string; level: string; seq: number }> = []
+    const pushes: Array<{ opKey: string; level: string; seq: number; weak: boolean }> = []
     const archived: string[] = []
     const deps: BatteryAlertDeps = {
       read: async () => r,
@@ -463,34 +560,49 @@ describe('fuzz: random days on and off power keep the promises', () => {
       send: async (l) => { letters.set(l.opKey, (letters.get(l.opKey) ?? 0) + 1); return `lt-${l.opKey}` },
       push: async (n) => {
         if (rand() < 0.15) return { sent: 0, failed: 'flaky network' }
-        pushes.push({ opKey: n.opKey, level: n.level, seq: n.seq ?? 0 })
+        pushes.push({ opKey: n.opKey, level: n.level, seq: n.seq ?? 0, weak: !!n.weak })
         return { sent: 1 }
       },
       archive: async ({ opKey }) => { archived.push(opKey) },
       language: async () => (rand() < 0.5 ? 'en' : 'zh'),
       statePath: path.join(dir, 'battery-alert.json'),
       now: () => clock,
-      setTimer: () => ({}),
+      // The check runs on the clock it sets itself (every minute or every 5 minutes), never more often.
+      setTimer: (_fn, ms) => { due = clock + ms; return {} },
       clearTimer: () => {},
     }
+    let due = 0
     let alert = createBatteryAlert(deps)
     let pct = 100
     let warnedThisDrain = false
     let unplugs = 0
+    let weakMode: 'not-charging' | 'falling' | null = null
+    /** Weak charger stretches: each may bring at most one letter and two weak notices. */
+    let weakStretch = 0
     try {
       for (let minute = 0; minute < 24 * 60; minute++) {
         clock += 60_000
         // Unplug, plug in, a loose cable, a restart, a heavy load: each at random.
         const roll = rand()
-        if (r.onAc && roll < 0.01) { r = bat(pct); unplugs++ }
-        else if (!r.onAc && roll < 0.006) { r = ac(pct) }
-        else if (roll < 0.008) { alert.stop(); alert = createBatteryAlert(deps) }
-        if (r.onAc) pct = Math.min(100, pct + (rand() < 0.5 ? 1 : 0))
-        else pct = Math.max(1, pct - (rand() < 0.6 ? 1 : 0))
+        // A weak charger (2026-12-21): AC, and the charge falls; pmset says not charging, or (falling)
+        // still says charging. A plug-in may read "not charging" once before it charges.
+        if (r.onAc && roll < 0.01) { r = bat(pct); unplugs++; weakMode = null }
+        else if (!r.onAc && roll < 0.004) { r = rand() < 0.3 ? weakAc(pct) : ac(pct); weakMode = null }
+        else if (!r.onAc && roll < 0.006) { weakMode = rand() < 0.5 ? 'not-charging' : 'falling'; weakStretch++; r = weakAc(pct) }
+        else if (roll < 0.008) { alert.stop(); alert = createBatteryAlert(deps); due = 0 }
+        const weak = weakMode !== null
+        if (r.onAc && !weak) pct = Math.min(100, pct + (rand() < 0.5 ? 1 : 0))
+        else pct = Math.max(1, pct - (rand() < (weak ? 0.3 : 0.6) ? 1 : 0))
         const est = !r.onAc && rand() < 0.8 ? Math.max(1, Math.round((pct - 1) * (1.5 + rand() * 2))) : null
-        r = r.onAc ? ac(pct) : bat(pct, est)
-        await alert.check()
-        if (!r.onAc && pct <= 15) warnedThisDrain ||= pushes.length > 0
+        r = weak ? (weakMode === 'falling' ? ac(pct) : weakAc(pct)) : r.onAc ? ac(pct) : bat(pct, est)
+        if (clock >= due) await alert.check()
+        if ((!r.onAc || weak) && pct <= 15) warnedThisDrain ||= pushes.length > 0
+        if (weak && pct <= 5) {
+          // On power that does not keep up and near empty: told so, in its own words.
+          const told = pushes.some((p) => p.weak)
+          if (pct === 1) expect(told, `seed ${seed}: on a weak charger at 1% at minute ${minute} with no weak notice`).toBe(true)
+          if (pct === 1) { seen.weak++; r = ac(1); weakMode = null }
+        }
         if (!r.onAc && pct === 1) {
           // At the moment macOS would sleep, the user has been told (PUSH_TRIES covers a flaky network).
           expect(warnedThisDrain, `seed ${seed}: reached 1% at minute ${minute} with no notification`).toBe(true)
@@ -503,7 +615,13 @@ describe('fuzz: random days on and off power keep the promises', () => {
       for (const [opKey, n] of letters) expect(n, opKey).toBeGreaterThanOrEqual(1)
       const perEpisode = new Map<string, string[]>()
       // Levels told (seq 0); the near-empty repeats (seq 1 and on) are bounded on their own.
-      for (const p of pushes) if (!p.seq) perEpisode.set(p.opKey, [...(perEpisode.get(p.opKey) ?? []), p.level])
+      for (const p of pushes) if (!p.seq && !p.weak) perEpisode.set(p.opKey, [...(perEpisode.get(p.opKey) ?? []), p.level])
+      // Weak power notices: a level once an episode, again only after an unplug with more charge.
+      const weakBy = new Map<string, number>()
+      for (const p of pushes) if (p.weak) weakBy.set(p.opKey, (weakBy.get(p.opKey) ?? 0) + 1)
+      for (const [opKey, n] of weakBy) expect(n, opKey).toBeLessThanOrEqual(2 * (1 + unplugs))
+      // Across episodes too: never a stream of letters from a charge that rises and falls.
+      expect(pushes.filter((p) => p.weak).length, `seed ${seed}`).toBeLessThanOrEqual(2 * weakStretch)
       const repeatsBy = new Map<string, number>()
       for (const p of pushes) if (p.seq) repeatsBy.set(p.opKey, (repeatsBy.get(p.opKey) ?? 0) + 1)
       for (const [opKey, n] of repeatsBy) expect(n, opKey).toBeLessThanOrEqual(REPEATS_MAX * (1 + unplugs))
@@ -524,5 +642,6 @@ describe('fuzz: random days on and off power keep the promises', () => {
   it('the random days reached 1% and opened episodes (the fuzz is not empty)', () => {
     expect(seen.flat).toBeGreaterThanOrEqual(10)
     expect(seen.episodes).toBeGreaterThanOrEqual(20)
+    expect(seen.weak).toBeGreaterThanOrEqual(3)
   })
 })

@@ -77,7 +77,7 @@ describe('low battery letter, end to end through the store and the push path', (
     const alert = runningBatteryAlert()!
     expect(alert).not.toBeNull()
 
-    reading = { pct: 14, onAc: false, remainingMin: 31 }
+    reading = { pct: 14, onAc: false, remainingMin: 31, charging: false }
     expect(await alert.check()).toBe('low')
     await settle()
     const live = await mine()
@@ -97,7 +97,7 @@ describe('low battery letter, end to end through the store and the push path', (
     // The server restarts while still low: nothing more.
     stop(); stop = null
     stop = await startBatteryAlert({ platform: 'darwin', isolated: false, deps: deps() })
-    reading = { pct: 13, onAc: false, remainingMin: 28 }
+    reading = { pct: 13, onAc: false, remainingMin: 28, charging: false }
     clock += 60_000
     await runningBatteryAlert()!.check()
     await settle()
@@ -105,7 +105,7 @@ describe('low battery letter, end to end through the store and the push path', (
     expect(sendApns).toHaveBeenCalledTimes(1)
 
     // Near empty: the second notification, the same letter.
-    reading = { pct: 5, onAc: false, remainingMin: 9 }
+    reading = { pct: 5, onAc: false, remainingMin: 9, charging: false }
     clock += 60_000
     expect(await runningBatteryAlert()!.check()).toBe('critical')
     await settle()
@@ -114,7 +114,7 @@ describe('low battery letter, end to end through the store and the push path', (
     expect(await mine()).toHaveLength(1)
 
     // Plugged in: after AC_CLOSE_MS the letter leaves the live feed, the episode file goes.
-    reading = { pct: 5, onAc: true, remainingMin: null }
+    reading = { pct: 5, onAc: true, remainingMin: null, charging: true }
     await runningBatteryAlert()!.check()
     clock += AC_CLOSE_MS
     await runningBatteryAlert()!.check()
@@ -126,7 +126,7 @@ describe('low battery letter, end to end through the store and the push path', (
   it('with the experiment off nothing is read, written or pushed', async () => {
     writeConfig(false)
     let reads = 0
-    stop = await startBatteryAlert({ platform: 'darwin', isolated: false, deps: { read: async () => { reads++; return { pct: 3, onAc: false, remainingMin: 5 } }, now: () => clock } })
+    stop = await startBatteryAlert({ platform: 'darwin', isolated: false, deps: { read: async () => { reads++; return { pct: 3, onAc: false, remainingMin: 5, charging: false } }, now: () => clock } })
     expect(await runningBatteryAlert()!.check()).toBe('off')
     expect(reads).toBe(0)
     expect(await mine()).toHaveLength(0)
