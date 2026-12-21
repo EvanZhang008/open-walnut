@@ -83,4 +83,18 @@ describe('Settings, Experimental: Threads is one switch', () => {
     const text = html.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
     for (const { rowLabel } of EXPERIMENTAL_ROWS) expect(text, rowLabel).toContain(rowLabel)
   })
+  it('draws one titled box per category, each switch once and in its own box', () => {
+    const html = draw({ threads: true, chat_hidden_parts: false })
+    const boxes = [...html.matchAll(/data-testid="experimental-category-([a-z]+)"/g)].map((m) => m[1])
+    expect(boxes).not.toContain('more')
+    expect(boxes.length).toBeGreaterThanOrEqual(8)
+    const ids = rowIds(html).filter((id) => id !== 'every_experiment' && id !== 'builders')
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.length).toBe(SETTINGS_EXPERIMENTS.length)
+    // A switch sits after its own box's heading and before the next box starts.
+    const at = (testid: string) => html.indexOf(`data-testid="experimental-category-${testid}"`)
+    const voice = html.slice(at('voice'), at('agents'))
+    expect(voice).toContain('id="experimental-voice_conversation"')
+    expect(voice).not.toContain('id="experimental-chat_save_for_later"')
+  })
 })

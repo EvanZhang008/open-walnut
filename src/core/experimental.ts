@@ -6,6 +6,7 @@
 export const EXPERIMENTAL_FEATURES = [
   {
     id: 'leader_status_follows_workers',
+    category: 'teams',
     name: 'Leader status follows workers',
     description: 'Show Working while any worker works, Waiting while all open workers wait, and To read when every worker has finished. Requests that need you keep priority.',
     summary: 'A leader\'s status shows what its workers do: Working, Waiting or To read. Requests that need you come first.',
@@ -13,6 +14,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'leader_hears_outside_direction',
+    category: 'teams',
     name: 'Leaders hear when another leader directs their worker',
     description: 'When Main, a VP or another lead gives a worker direction directly, the worker\'s own leader gets one Walnut notice at once: who, what and the request id.',
     summary: 'A worker\'s leader hears at once when another leader gives that worker direction.',
@@ -20,12 +22,14 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'usage_task_breakdown',
+    category: 'notes',
     name: 'Task costs by day, week or month',
     description: 'On Usage & Costs, open a task in Most expensive tasks to see what it cost each day, week or month of the period.',
     default: false,
   },
   {
     id: 'chat_save_for_later',
+    category: 'chats',
     name: 'Save for later in session chats',
     description: 'A "Save for later" item in the Send menu puts the words aside instead of sending them. Saved messages wait above the composer in one line (how many, and the first one); open it to send one, edit, delete or send them all. They never go out until you send them: Stop, a restart or a reconnect never touches them.',
     summary: 'Put a message aside and send it yourself later; several can wait.',
@@ -33,6 +37,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_reading_split',
+    category: 'chats',
     name: 'Reading split in session chats',
     description: 'Read a message on top while you ask below: "Send in split" in the Send menu, and "Read in split" on a message (its hover strip and its right-click menu). The pane on top keeps its place while the chat below goes on.',
     summary: 'Read a message in a pane on top of the chat while you keep asking below.',
@@ -40,6 +45,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_glass_edges',
+    category: 'chats',
     name: 'Glass edges in session chats',
     summary: 'A session chat scrolls on behind its header and the box you type in, which turn to frosted glass.',
     description: 'A session chat scrolls on behind its header, Tree Mode\'s path bar, the threads line above the chat and the box you type in, which turn to frosted glass the text shows softly through, with no hard line where the text meets them. At rest the newest line still ends above the box, and the scroll bar still stops where the box and the header begin. Off: the chat ends at a straight edge above the box, as before. On the phone, the chat scrolls on behind the box you type in the same way.',
@@ -47,6 +53,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'stable_chat_scrollers',
+    category: 'chats',
     name: 'Session chats keep their scroll box',
     summary: 'A session switch keeps the chat\'s scroll box.',
     description: 'When a panel shows another session (a pick in the chat spot, the Org page, a Notes tab, a Home column that takes the place of the one it replaces), the chat\'s scroll box and the boxes around it stay the same page elements and only their contents change. The Mac app then keeps one scrolling layer per box instead of leaving one behind, with its picture memory, every time you switch. Off: every switch builds the chat\'s scroll box again, as before.',
@@ -54,6 +61,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_render_window_bound',
+    category: 'chats',
     name: 'Lighter long session chats',
     summary: 'A long session chat keeps only the turns around where you read, so it stays light.',
     description: 'A session chat you read away from its newest message keeps about 500 rows around where you read: "Load earlier turns" opens older turns as before, and the turns far below drop until you scroll back down to them, where they come back in order. A long history read from its start then stays light, also in the Mac app. Off: every turn the chat opened stays drawn until you leave it.',
@@ -61,6 +69,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_reader_anchor',
+    category: 'chats',
     name: 'Session chats keep the line you read',
     summary: 'When something above the line you are reading changes height, that line stays where it is.',
     description: 'When you read a session chat away from its newest message, the line you are reading stays still while things above it change height after they appeared: a thread card that gains replies, a picture that finishes loading, a code block that finishes formatting, hidden lines shown later. Right after you click a button or a link in the chat, what you clicked stays under the pointer instead. Nothing is corrected while the chat is scrolling. Off: only some of these changes keep your place, as before.',
@@ -68,6 +77,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_send_keeps_place',
+    category: 'chats',
     name: 'A send keeps your place',
     summary: 'A message you send while reading earlier in a conversation leaves it where you read.',
     description: 'When you send a message while reading earlier in a conversation, the conversation stays where you read instead of going to its newest message: a session chat (every page of Tree Mode too), a letter\'s conversation, a review card\'s conversation and the quick bar\'s answers. The phone\'s chats and session chats do the same. At the newest message, a send still shows what you sent and its answer. A quote you put in the composer leaves the chat where you read too. Your own scroll takes you to the newest message, and so does the arrow at the bottom of a session chat or of a phone chat; the arrow carries a red dot while a message you sent from earlier was not sent. Off: every send goes to the newest message, as before.',
@@ -75,6 +85,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'phone_session_page_copy',
+    category: 'chats',
     name: 'Session chats open at once on the phone',
     summary: 'A session chat you opened before shows its messages the moment you tap it, then catches up.',
     description: 'On the phone, a session chat you opened before shows the messages it had when you left it the moment you tap it, instead of a blank page while the Mac answers (half a second to two seconds for a long session). The newest messages then come in from the Mac as before, and nothing you read moves while they do. The phone keeps a copy of the last 200 messages of each chat you opened, up to 24 MB in all, and forgets them when you disconnect it. Off: every session chat waits for the Mac before it shows a message, as before.',
@@ -82,6 +93,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'chat_hidden_parts',
+    category: 'chats',
     name: 'Hidden parts shown in session chats',
     summary: 'What Walnut hides in a session chat shows where it was written, in its own colour.',
     description: 'What Walnut hides in a session chat shows where it was written, in its own colour: the lines an agent writes for Walnut (the tasks line, the turn-end marker, the status report) stay at their place in its reply, while it is written and after, and a run of thread lines (card lines, a status block a session wrote and its tag) is one line there that opens to them, a turn that only acknowledged a note opens to the marker itself, and what is long is one line that opens in place: the hints Walnut sent with a message of yours, under it, a reply sent back for its language, above its rewrite, and beside the message they stand by the lines no chat draws: a note Walnut wrote for the agent alone, and the engine\'s own bookkeeping (a turn\'s duration, hook summaries, background task notices, its state lines counted). A line the model does not see is duller, the rest keep the hidden colour. A switch under this one keeps the engine\'s lines or shows only what Walnut hides, and one under that leaves out the lines the model does not see. A way to check what an agent wrote and what Walnut added. Copying a reply still copies only its words. With it on, the "Hidden by Walnut" fold under a reply is not drawn: its lines are in place. Off: the chat shows only the words, as before.',
@@ -97,6 +109,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'router_tidies_noise_mail',
+    category: 'mail',
     name: 'Mail router tidies noise',
     description: 'When a mail router judges an email to be noise, Walnut marks it read and moves it from the inbox to the archive. Nothing is deleted or sent, and its recorded reason says what was done.',
     summary: 'Mail the router judges to be noise is marked read and archived. Nothing is deleted or sent.',
@@ -104,6 +117,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'isolated_workspace_by_default',
+    category: 'code',
     name: 'Code tasks start in an isolated workspace',
     description: 'Each new code task gets its own copy of the code, so two tasks never edit the same files. It applies when the task\'s folder is in a git repository (the copy is a git worktree) or a workspace plugin manages it. A project\'s own settings can turn it on or off for that project.',
     summary: 'A new code task in a git repository gets its own copy of the code, unless its project turns this off.',
@@ -111,6 +125,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'workspace_fresh_base',
+    category: 'code',
     name: 'New code tasks start from the newest main',
     description: 'When a code task gets its own copy of the code by default, the copy starts from the newest main of that repository on the machine: the main of the folder\'s own checkout, or of another checkout of the same repository there whose main is newer (one earlier tasks\' copies were made from, or the project\'s folder). A folder on a branch built on that main keeps its branch. Off: the copy starts from whatever the folder has checked out, as before. A base branch you pick yourself always wins.',
     summary: 'A code task\'s own copy of the code starts from the newest main of its repository on that machine.',
@@ -118,6 +133,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'apps_stay_open',
+    category: 'screens',
     name: 'Open apps stay on the sidebar',
     description: 'An app you open keeps a row on the sidebar until you close it, wherever you go next. A plugin app is pinned on the sidebar only when you pin it, never by itself when it is installed. The Apps page shows the apps you used recently and the ones you pinned there, to open again in one click.',
     summary: 'An app you open keeps a row on the sidebar until you close it.',
@@ -125,6 +141,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'apps_home',
+    category: 'screens',
     name: 'Apps as a home screen',
     description: 'The Apps page shows everything installed together, built-in apps and plugins, as icons or a list, opening on the ones you used recently. Each app has one Open button and one menu; the Store beside it holds what you can add and your sources.',
     summary: 'The Apps page shows built-in apps and plugins together, opening on the ones you used recently.',
@@ -132,6 +149,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'quiet_rail',
+    category: 'screens',
     name: 'Fewer icons on the sidebar',
     description: 'Tasks, Routines, Passwords and Calendar leave the sidebar and open from the Apps page instead. Each keeps its address and its links; turn its switch on in Apps to put it back on the sidebar.',
     summary: 'Tasks, Routines, Passwords and Calendar leave the sidebar and open from the Apps page instead.',
@@ -139,6 +157,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'router_chat_sources',
+    category: 'mail',
     name: 'Router reads chat messages',
     description: 'On: new chat messages (Slack) go to the router that reads your mail, which passes each one, with its link, to the task or VP that owns it. Direct messages, mentions and watched channels count; Router settings can filter each chat account. Off: the chat plugin writes its own letters, as before.',
     summary: 'New Slack messages go to the router that reads your mail, which passes each to the task or VP that owns it.',
@@ -146,6 +165,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'router_wechat_source',
+    category: 'mail',
     name: 'WeChat router',
     description: 'On: new WeChat messages from a WeChat plugin go to a WeChat router of their own (it appears under Routers on the Org page), which passes each one to the task or VP that owns its subject. Direct messages and unmuted groups count by default; Router settings can change which chats it reads. It only reads: it never replies for you. Off: WeChat messages stay in WeChat, as before.',
     summary: 'New WeChat messages go to a WeChat router, which passes each to the task or VP that owns it. It never replies.',
@@ -153,6 +173,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'plugin_ai_configure',
+    category: 'agents',
     name: 'Configure plugins with AI',
     description: 'A "Configure with AI" button on each plugin\'s page in Apps opens a chat beside it: say what to change and Walnut changes the plugin\'s settings, which the page shows at once. Any chat can configure a plugin the same way, with this switch on or off.',
     summary: 'Adds Configure with AI to each plugin\'s page: say what to change and Walnut changes its settings.',
@@ -160,6 +181,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'payments_always_ask',
+    category: 'agents',
     name: 'A step that pays always asks',
     description: 'With approvals off, an agent\'s browser step that buys or pays (a Pay, Buy or Place order button, a form with card details) still waits for your yes. Everything else goes ahead and is listed under Approvals.',
     summary: 'With approvals off, an agent\'s browser step that buys or pays still waits for your yes.',
@@ -167,12 +189,14 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
   id: 'drawing_app',
+  category: 'screens',
   name: 'Drawing app',
   description: 'An editable hand-drawn whiteboard saved in Notes, as an app and beside a session.',
   default: false,
 },
   {
     id: 'voice_conversation',
+    category: 'voice',
     name: 'Voice conversation',
     description: 'A Talk button in a session\'s chat box: speak, and a pause sends what you said; the answer comes back as a short spoken reply read aloud (the full answer stays on screen), and talking again stops it. Uses ElevenLabs when a key is set in Settings, else this device\'s own voice. On the phone, voice mode listens on its own once it is on: a pause sends what you said, the words show in the box as they are heard, the answer is read from its first sentence while it is still written (the words being read show above the mic), a tap or Stop cuts it short and the session hears where, and it listens again after the answer.',
     summary: 'Adds a Talk button to the chat box: speak, pause to send, and hear a short spoken answer.',
@@ -180,6 +204,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'voice_talk_over',
+    category: 'voice',
     name: 'Talk over the voice',
     description: 'On the phone, hands-free voice mode keeps the microphone open while it reads an answer, with the phone\'s own voice taken out of what it hears: start talking and the voice stops, and the session hears where you cut in. Needs Voice conversation on. Off: tap the mic or Stop to cut in.',
     summary: 'On the phone, talking over the voice stops it and records you.',
@@ -187,6 +212,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'drawing_narration',
+    category: 'screens',
     name: 'Record a walkthrough of a drawing',
     description: 'A Record button in the Drawing app: talk while you draw, and Walnut keeps each sentence with the time you said it and the shapes you drew, selected or pointed at then, so the drawing\'s assistant knows which part you meant (for example which table you called the core table).',
     summary: 'Adds a Record button to the Drawing app: talk while you draw, and its assistant knows which part you meant.',
@@ -194,6 +220,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'agent_window_hides_while_sharing',
+    category: 'agents',
     name: 'Hide the agent window while you share your screen',
     description: 'While this Mac shares or records its screen (a meeting app sharing a window, an app or the whole screen), the browser on this Mac keeps Walnut\'s agent window minimized, so an agent\'s pages never show in the share. It stays minimized after the share: open it from the Dock.',
     summary: 'While this Mac shares or records its screen, the agent window stays minimized, so agents\' pages never show.',
@@ -201,6 +228,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'service_launcher',
+    category: 'hosts',
     name: 'A launcher keeps each host\'s Walnut server running',
     description: 'Each remote host runs its Walnut server under a small launcher script (systemd, launchd or cron starts it): it restarts the server when it exits or stops answering, tries each new version first and puts the previous one back when the new one does not start or keeps failing in its first 15 minutes. Settings shows each host\'s current version, the one it would go back to, and the last put-back. With it, each host that runs this Walnut\'s server there also runs its sessions in that same Walnut service; hosts.<name>.service_offer: false in the config keeps one host on two programs. On unless you turn it off. Off: hosts keep their plain service, and one that has the launcher gets the plain service back at its next update.',
     summary: 'A launcher restarts each remote host\'s Walnut server when it stops, and puts the old version back if a new one fails.',
@@ -209,6 +237,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'host_call_entry',
+    category: 'hosts',
     name: 'A host\'s calls go through its own Walnut, also while this computer answers',
     description: 'On a host that runs its own copy of Walnut, a session or plugin job started there from now on sends its Walnut calls straight to that copy, whether or not this computer is there, instead of through the host\'s local session socket; and a message between two sessions on that host is delivered by that copy while this computer answers too, in place of the socket. Sessions already running keep the socket, and a call falls back to it (and a message to this computer) whenever the host\'s copy cannot take it. The answers are the same either way. On unless you turn it off. Off: every call goes through the host\'s local session socket, as before.',
     summary: 'Sessions on a host that runs its own Walnut send their calls to that copy, also while this computer answers.',
@@ -217,6 +246,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'service_without_copy',
+    category: 'hosts',
     name: 'Small hosts run the one Walnut service, without a copy of your data',
     description: 'A Linux host with too little memory or disk for a copy of your data, or one whose Walnut you turned off, runs the one Walnut service anyway: it runs and keeps its sessions and their writes while this computer is away, but keeps no copy of your data, opens no port and has no console. While this computer is away, its sessions read their own tasks, Boards and requests there; anything else waits for this computer. It needs about 170 MB of memory there, against about 80 MB for a Walnut server that only runs sessions. Needs the service launcher. Off: such a host runs a Walnut server that only runs sessions, as before. "Every experiment on" does not turn this on: it changes what runs on your other computers, so it keeps its own switch.',
     summary: 'Small Linux hosts, and ones you turned off, run the Walnut service with no copy of your data, no port and no console.',
@@ -225,6 +255,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'change_status',
+    category: 'code',
     name: 'Change status in link tags',
     description: 'A task\'s change links (pull requests, code reviews, commits) show how far each got inside its link pill: in review, approved, merged, deploying, deployed or blocked. Click the pill for the review and every deploy stage; Walnut tells the task\'s session when a change is approved, fails, is blocked or finishes deploying.',
     summary: 'Link pills for pull requests, reviews and commits show how far each got: in review, approved, merged or deployed.',
@@ -232,6 +263,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads',
+    category: 'chats',
     name: 'Threads',
     description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every part of Threads stays off. On, its parts come on together as one set; they have no switch of their own in Settings, and each can still be set in config.yaml (experimental.<id>). Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
     summary: 'Early preview: your requests as cards, one per subject. Off: a plain chat, and your threads are kept.',
@@ -255,6 +287,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'pure_leader',
+    category: 'teams',
     name: 'Pure leader',
     description: 'A Pure leader row in the session box\'s + menu and in the draft that makes a task or session, for any task but Main, a VP or an ask: Auto (the default: on while the task has 3 or more subtasks, one still open), On or Off. On, the task plans, splits and hands the work you gave it to subagents and subtasks, runs no command and draws no conclusion of its own (its workers read and conclude; a doubt goes back to them or to a fresh agent), has each piece verified before it tells you it is done, and Walnut reminds it at its first command of its own in a turn, never stopping one. Off, the task works as before, however many subtasks it has.',
     summary: 'Pure leader, Auto, On or Off: a task with 3+ subtasks, or one you turn On, plans, hands on and has it verified.',
@@ -278,6 +311,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'action_needed_everywhere',
+    category: 'teams',
     name: 'Action needed in sessions',
     description: 'What a task needs from you (an approval, a question, a letter, a choice) also shows in a strip under its session\'s title bar. It is the same item as on the task\'s row: answer or snooze it in either and it goes from both.',
     summary: 'What a task needs from you also shows in a strip under its session\'s title bar.',
@@ -293,6 +327,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'org_leaders',
+    category: 'teams',
     name: 'Directors under each VP',
     description: 'On the Org page and in the Org chart, a VP gets one line under it, "6 directors", folded. A Director is a task that leads its own team, or any task you made one. Open the line to see them by project and the Directors under each; right-click one to take it off, add one with "+ New Director", or make any task one from its menu (Team). Settings → Org picks the layout. Every fold stays as you left it.',
     summary: 'On the Org page, each VP gets a folded line with the Directors under it, by project.',
@@ -316,6 +351,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'project_first_start',
+    category: 'code',
     name: 'Start new tasks from a project',
     description: 'A new task asks one question, "Work in": a project or a folder. A project that knows where its code comes from (a git checkout, or a workspace plugin with its list of packages) and its host gives every new task a fresh isolated workspace from there, and removes it once the task is done and its work is merged. A folder is tagged with the project whose code it holds, which offers a fresh workspace instead. Projects without a code source, and the Inbox, work in a folder.',
     summary: 'A new task asks where to work: a project or a folder. A project with a code source gives it a fresh workspace.',
@@ -323,6 +359,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'notes_unified',
+    category: 'notes',
     name: 'Notes and artifacts in one tree',
     description: 'Your notes and what Walnut\'s agents keep live in one folder, by project: each project gets its notes, skills, task memory and drawings in artifacts/projects/<project>/, and what belongs to no project sits at the top (notes, skills, memory, drawings). Turning it on moves your notes there at the next restart (a byte-for-byte checked copy first, the old folders kept whole as a backup); turning it off moves everything back. Old note paths keep opening.',
     summary: 'Your notes and what agents keep live in one folder, by project. Switching moves your notes at the next restart.',
@@ -338,6 +375,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'quick_bar',
+    category: 'screens',
     name: 'Quick bar (Control-Option-Command-Space)',
     description: 'Press Control-Option-Command-Space to open a small bar: it listens at once, shows your words as you speak, and sends them to the CEO, a VP or any task you pick (Tab, or start with "to Walnut VP, ..."). Two seconds after you stop it sends; Esc cancels and any key lets you edit. A small note in the corner shows when the message arrived and the first line of the reply. Command-K opens the same bar with the microphone as you last left it, and Command-Shift-K turns the microphone on or off (Control instead of Command off a Mac). In the Mac app the key works from any app once your Mac app has this version; in a browser, while Walnut is open.',
     summary: 'Control-Option-Command-Space opens a small bar: speak, and your words go to the CEO, a VP or any task you pick.',
@@ -361,6 +399,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'task_list_cards_hidden',
+    category: 'screens',
     name: 'Task lists show rows only',
     description: 'The task lists (Home\'s sections and the other tabs) show each task as its row only: the cards under a row (its thread\'s card, its decision with its choices, its reply box, Acknowledge and its other items for you) are hidden: open the task to answer, Acknowledge or snooze. The row stays where it was and keeps its red mark while it waits on you; in By status with "Show task status line" on it says what it asks on its line. A search still shows a row\'s ask as its one folded line. "Show thread cards" in the Display menu brings them back under every row, and the list keeps that choice. Off: every row that asks you something shows its cards under it, as before. "Every experiment on" does not turn this on: it changes how the lists you use every day look, so it keeps its own switch.',
     summary: 'Task lists show rows only; "Show thread cards" in the Display menu brings the cards under each row back.',
@@ -473,6 +512,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'needs_his_kinds_only',
+    category: 'teams',
     name: 'Only your own decisions reach Needs you, with the exact words',
     description: 'While "A card that asks you carries what it names" is on, a card an agent hands you as your own decision gets two more reads by a small model. The first asks whether it really is one of yours (an outward step, spending, credentials, permissions, a cloud delete, a hard-to-reverse step, a fact only you have, your own matter). Picking between ways that can be changed back, a check the agent can read or try itself, the next step of work you gave or agreed to, putting back what an agent changed, or something you already turned down is sent back to the agent to decide and do, and it tells you after. When the choice is the agent\'s and only your Touch ID, passkey, phone code or an approve click is left, the agent makes the choice and hands you that press alone, as a card that says only your press is left. The second asks whether a step that sends words in your name carries those words as they will go out, with the link of where they go: a card with only a summary is sent back to add them. A refused close of a task whose own note still names you in an open line no longer puts that line on your Needs you: it goes to the task\'s lead, who settles it. Each card is sent back at most twice, then goes as written. "Every experiment on" does not turn this on: it holds back cards meant for you, so it keeps its own switch. Off: cards are read as before.',
     summary: 'A decision that is not yours goes back to its agent; a reply in your name shows its exact words and link.',
@@ -720,6 +760,7 @@ export const EXPERIMENTAL_FEATURES = [
 },
   {
     id: 'topics',
+    category: 'notes',
     name: 'Topics: group chats of tasks',
     description: 'A topic is a group chat you start with tasks, Main, a VP or people by email. What you write wakes every task in it (or only the ones you @mention), and each one\'s answer is posted back as its own message. Tasks wake each other only by @mention, at most three wakes between your messages, so two agents never talk in a loop.',
     summary: 'Start a group chat with tasks, Main, a VP or people by email. What you write wakes every task in it.',
@@ -735,6 +776,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'work_survives_restart',
+    category: 'hosts',
     name: 'Work on a host survives a restart',
     description: 'A command an agent runs on a host (host_exec), a plugin\'s script there and an agent such as Codex keep running when Walnut\'s service on that host restarts or updates, and the next service picks each one up where it was: its whole output, its exit code, the turn it was in. Only hosts whose Walnut is new enough do it; others run them as before. On unless you turn it off. Off: they run as before, and an update there waits for them or ends them.',
     summary: 'Commands, plugin scripts and agents on a host keep running when Walnut\'s service there restarts or updates.',
@@ -743,6 +785,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'in_process_daemon',
+    category: 'hosts',
     name: 'Sessions run inside Walnut\'s own process',
     description: 'This computer\'s sessions, host commands and triggers are run by Walnut\'s own process instead of a separate background program: Walnut calls them directly, with nothing between. Running sessions are picked up when you turn this on or off (it applies at the next start of Walnut). It changes nothing on your hosts. On unless you turn it off. Off: a separate background program runs them, as before.',
     summary: 'Walnut runs this computer\'s sessions and triggers itself, not in a separate program. Applies when Walnut next starts.',
@@ -751,6 +794,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'host_runs_sessions',
+    category: 'hosts',
     name: 'Each computer runs its own sessions',
     description: 'A new session on another computer is run and watched by Walnut\'s service on that computer, which sends this Walnut what happened in it, so the session keeps going and keeps being watched while this Walnut is away. On unless you turn it off. Only computers whose Walnut is new enough take it; others run their sessions as before. Off: new sessions run as before, and sessions started before you turn it off keep reporting. "Every experiment on" does not change it: it changes which machine runs your sessions, so it keeps its own switch.',
     summary: 'A new session on another computer is run by that computer\'s Walnut, so it keeps going while this one is away.',
@@ -761,6 +805,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'host_service_sets',
+    category: 'hosts',
     name: 'Own service on a shared computer',
     description: 'When another person\'s Walnut already runs the service on a computer you both use under one account, this Walnut installs its own service there beside it, with its own files, start-up item and sessions, instead of sharing the other one, and its own network address and key for that service. Off: a second Walnut shares the service that is there, as before. "Every experiment on" does not turn this on: it changes which service runs your sessions on those computers, so it keeps its own switch.',
     summary: 'On a computer another Walnut already serves, this Walnut installs its own service beside it instead of sharing.',
@@ -769,6 +814,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'macos_one_service',
+    category: 'hosts',
     name: 'Macs you add as hosts run one Walnut service',
     description: 'A Mac you added as a host (joined with a link, or reached over SSH) is offered the one Walnut service the way a Linux host is: the Walnut server that runs its sessions and this Walnut\'s copy there run as one program, kept running by its launch agent; this Walnut\'s own service on a computer shared with another Walnut is installed that way at once. A Mac that cannot run it (the file does not start there, the new version fails its trial, or the copy does not come up) goes back to the two programs by itself, and Walnut Health says why. Off: Macs keep the two programs, and SSH hosts must be Linux. "Every experiment on" does not turn this on: it changes what runs on other people\'s machines, so it keeps its own switch.',
     summary: 'A Mac you added as a host runs its sessions and this Walnut\'s copy there as one program.',
@@ -777,6 +823,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'restore_drill',
+    category: 'hosts',
     name: 'Weekly restore drill',
     description: 'Once a week Walnut restores your newest backup into a temporary folder, checks every file and database in it, compares it with the list of what a backup must hold, then deletes the folder. Your data and your backups are only read. A drill that fails shows in Walnut Health. "Every experiment on" does not turn this on: it copies or downloads all of your data, so it keeps its own switch.',
     summary: 'Once a week Walnut restores your newest backup into a temporary folder and checks it. Your data is only read.',
@@ -785,6 +832,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'focus_workspace',
+    category: 'notes',
     name: 'Focus spaces',
     description: 'Make a focus space from a few projects or one task, and while you are in it Walnut shows only what is inside: Home, the Tasks page and the board list only its tasks, chat columns of other tasks are covered, the quick bar lists only its tasks, and everything else waits behind one number with its notices and pushes held. Search and the Org page still show everything. A Rhythm focus block on a task enters a focus on that task. Your tasks never move: a space is a list read beside the board, and Main still sees everything.',
     summary: 'Make a focus space from a few projects or one task: Walnut shows only what is inside and holds the rest.',
@@ -792,6 +840,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'switchable_leader',
+    category: 'hosts',
     name: 'Standby copy of this Walnut',
     description: 'Every 30 seconds this Walnut copies its whole data folder, as it was at one moment, to the folder set as standby.dir in config.yaml (on this machine), keeps only complete copies there, and repairs and reports any file changed there directly. Off: nothing is copied and nothing runs. "Every experiment on" does not turn this on: it copies or downloads all of your data, so it keeps its own switch.',
     summary: 'Every 30 seconds Walnut copies its whole data folder to a standby folder on this machine, set in its config file.',
@@ -800,6 +849,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'move_carries_engine_data',
+    category: 'hosts',
     name: 'Moves carry Claude Code\'s own data',
     description: 'When a task moves to another machine, Claude Code\'s own data of its folder goes along: the memory it keeps for the folder (placed under the new folder, never over a file already there), the old conversation\'s raw transcript, its subagents\' transcripts and its task list (kept beside the moved work), and the pictures, plans and scheduled tasks the conversation names. The new session is told what came and what did not, and the move checks the memory arrived. Off: a move carries the task\'s work and the conversation as text, as before.',
     summary: 'A task that moves to another machine takes Claude Code\'s memory, task list, plans, pictures and scheduled tasks along.',
@@ -807,6 +857,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'machine_descriptions',
+    category: 'hosts',
     name: 'Fuller machine descriptions for agents',
     summary: 'Agents read each machine\'s note and which plugins run on which machine.',
     description: 'The list of machines every agent reads (which machines Walnut can run work on and what each has) also carries each machine\'s note from Settings > Remote Hosts: its first line, cut to 120 characters, the whole note a tool call away. It also says the person\'s own signed-in browser is reached through the browser tool on whichever machine it runs, not by picking a machine. A machine\'s description (host_profile_get) names the plugins whose backend or background jobs run on it, and where a plugin that needs what the machine lacks (a Mac-only plugin when Walnut runs on Linux) belongs. Off: the list names only what each machine has, and a description names no plugins.',
@@ -814,6 +865,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'wait_for_capable_host',
+    category: 'hosts',
     name: 'Starts wait for a machine that has what they need',
     summary: 'An agent\'s start that asks for what a machine has (@ios) waits while every such machine is asleep or offline.',
     description: 'An agent can start work by naming what the machine must have instead of the machine ("@ios", "@macos", "@mcp:<server>"). When every machine that has it is asleep or out of reach (the Mac when Walnut runs in the cloud), the start waits in Walnut\'s queue for one to come back, up to 12 hours, and runs there; the task reads queued and says which machine it waits for. A start that asks for something no machine has is still refused at once. Off: such a start is refused while every machine that has it is out of reach.',
@@ -821,6 +873,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'move_resumes_transcript',
+    category: 'hosts',
     name: 'Moves continue the conversation itself',
     description: 'When a task that carries Claude Code\'s own data moves to another machine, the new session continues the old conversation itself instead of reading it as text: a copy of the old transcript is placed under the new folder and Claude Code forks a new session from it. Only on a Claude Code version checked to do this; any other version, or a copy that could not be placed, moves the conversation as text, as before. Off: always as text.',
     summary: 'A moved Claude Code session continues the old conversation itself, not a text copy (checked versions only).',
@@ -828,6 +881,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'reply_language_gate',
+    category: 'agents',
     name: 'Hold sends that are not in your reply language',
     summary: 'An agent\'s sends to you that are not in your Reply language are held until it writes them in it. Chat replies are not.',
     description: 'When your Reply language setting names a language, words an agent sends you (a message to another task, a thread, a letter, the Board, the Brief, a task report, a question it asks you) that are not in that language are not sent: the agent is told to write them again in it. Code, commands, paths and quoted words do not count. Its chat replies are never held or corrected. Off: every send goes out as written.',
@@ -835,6 +889,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'real_use_watch',
+    category: 'agents',
     name: 'Real-use watch',
     description: 'When a real-use alarm rings (a tool answer the agent got cut, tool errors, slow reads, server errors, page failures), Walnut tells the task that shipped the change and watches it, or the project lead when none does, at most one note every 4 hours. A task that shipped a change cannot complete before it names what real use should show (usage_watch). Off: Walnut still records real use and shows it in Settings, and tells nobody.',
     summary: 'When a real-use alarm rings, Walnut tells the task that shipped the change, at most once every 4 hours.',
@@ -842,6 +897,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mcp_tools_by_role',
+    category: 'agents',
     name: 'Fewer Walnut tools listed per role',
     description: 'A Claude Code session lists only the Walnut tools its role uses: a task lists its work tools (tasks, notes, memory, hosts, watches, subagents, the browser and Boards) and the tools of the plugin it comes from, and Main, the VPs and Ask Walnut also list Threads, the Brief, the inbox, the org and the tools of every plugin. Every other tool still runs through the walnut CLI, and the walnut tools list command shows them all by group. It applies when a session next starts its Walnut tools. Off: every session lists every tool, as before.',
     summary: 'A Claude Code session lists only the Walnut tools its role uses. The others still run from the walnut command.',
@@ -849,6 +905,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'replica_takeover',
+    category: 'hosts',
     name: 'Letter replies reach a session while the Mac is away',
     description: 'When your Mac has not answered for 5 minutes (asleep, offline or shut down) and the cloud companion has taken over for it (Settings, Phones & Cloud, Cloud companion: "Cloud companion takes over"), your replies to letters and the options you pick on them go straight to the session that sent the letter, if that session runs on another host such as a dev box. Without it they wait on the companion and reach the session when the Mac is back. Either way, the Mac records them on their letters when it returns and sends nothing twice. Replies with pictures, and sessions that run on the Mac itself, always wait for the Mac.',
     summary: 'While the cloud companion stands in for your Mac, your replies to letters reach sessions on other hosts at once.',
@@ -856,6 +913,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'plugin_backend_on_host',
+    category: 'hosts',
     name: 'Plugins on other machines',
     description: 'A plugin whose "Runs on" is set to another of your machines runs there. On the machine that led before a switch it uses the settings and sign-in that machine still keeps; on any other machine you sign it in there, and nothing is copied. This machine runs it until that machine says it runs there, and a plugin whose sends nothing counts stops on one machine before it starts on the other. Its pages and tools are reached through this machine, what it writes to Walnut is written here, and each message it sends to your accounts is counted here first, so it goes once and nothing goes while that machine cannot reach this one. Off: every plugin runs on this machine, as before, except one whose sign-in changed on another machine: it waits until you sign it in here again. "Every experiment on" does not turn this on: it changes which machine uses a plugin\'s credentials, so it keeps its own switch.',
     summary: 'A plugin can run on another of your machines, with that machine\'s own sign-in.',
@@ -864,6 +922,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mail_calendars',
+    category: 'mail',
     name: 'Calendars of mail accounts',
     description: 'A mail account set up in Walnut can bring its calendar too: Apps > Calendar offers "Add its calendar" on each mail account, which finds the account\'s calendars on its mail provider (CalDAV: iCloud, Fastmail, Yahoo and most mail hosts) with the password already saved for its mail. Its events then show in the Calendar page and the Agenda beside the Mac\'s. Gmail and Outlook calendars need their own sign-in and say so. Off: Walnut reads only the Mac\'s calendars, as before.',
     summary: 'A mail account in Walnut can add its calendar from Apps > Calendar, so its events show beside the Mac\'s.',
@@ -871,6 +930,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'stt_compare',
+    category: 'voice',
     name: 'Voice Accuracy',
     description: 'Settings › Diagnostics › Voice Accuracy hears your recent voice takes again with other speech-to-text engines and shows how often each one gets your words wrong, against a reference an AI judge writes from all their texts. Engines that run on this computer start right away; an engine or the judge that sends audio or text to a cloud service runs only after you tick its consent. Off: nothing is run or uploaded and nothing new is kept; to remove what it kept, use Delete comparison data in its pane before turning it off.',
     summary: 'Replays your recent voice takes through other speech engines and shows how often each gets your words wrong.',
@@ -878,6 +938,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'walnut_connect',
+    category: 'hosts',
     name: 'Walnut Connect',
     summary: 'Your paired phone reaches this Mac from anywhere, end to end encrypted, with no cloud companion.',
     description: 'The Walnut app on a paired phone reaches this computer from any network, through Walnut\'s host network: an encrypted connection straight to this computer when the two can see each other, else through a relay that passes on what it cannot read (your cloud companion\'s when one is paired, otherwise public relays). Switching it on turns the host network on; while the host network is off (Settings > Remote Hosts), Walnut Connect is off too. A phone paired from now on gets its key in the pairing code; a phone paired before gets its own the next time it reaches this computer. The computer must be awake. Off: the phone reaches this computer only on the same Wi-Fi, over Tailscale or through a cloud companion, as before.',
@@ -885,6 +946,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'local_chinese_voice',
+    category: 'voice',
     name: 'Local Chinese voice',
     summary: 'Voice mode reads Chinese answers in a local Mandarin voice on this Mac (Apple Silicon, about 2.5 GB once).',
     description: 'Voice mode reads Chinese answers with Qwen3-TTS on this Mac, a male standard Mandarin voice by default (tts.qwen_voice in the config names another speaker). Needs a Mac with Apple Silicon: the first time it is on, Walnut sets up the voice model in the background (about 2.5 GB to download), and until it is ready Chinese is read the way it is today. English keeps its voice. Off: every answer is read as before.',
@@ -892,6 +954,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'locked_notes',
+    category: 'notes',
     name: 'Locked notes',
     summary: 'A Lock button in a note\'s header hides the note from AI, or encrypts it with your Passwords master password.',
     description: 'A Lock button in a note\'s header offers Hide from AI and Encrypt. Hide from AI keeps the text plain on disk, but no agent tool reads or changes it, and the Notes page shows it after Show, with no password. Encrypt locks it with your Passwords master password: agents, search and sync see only that it is locked, and its text shows after Show and the master password. A note already hidden or locked always opens covered with Show, and stays protected, with this switch on or off. Off: no Lock button.',
@@ -899,6 +962,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'asks_same_by_meaning',
+    category: 'teams',
     name: 'One decision once, in any words',
     summary: 'Before an agent puts a decision before you, a fast model checks whether its team already asks you the same.',
     description: 'Before an agent puts a decision in front of you (a status ask, a card on its Threads, a decision letter, a Board choice), and no open ask of its team uses the same words, Walnut asks the fast model once whether one of those open asks is the same decision in other words. When it is, the agent is told which one asks it already and leaves it to that one, so you see the decision once. The model can be wrong either way: then you see a decision twice, as before, or the agent says why its decision is another one and asks it anyway. Off: only the same words count, as before.',
@@ -906,6 +970,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'asks_once_across_org',
+    category: 'teams',
     name: 'A decision is put to you once, in any team',
     summary: 'An agent asking what you answered in the last 7 days, or what another team asks you now, is told where instead.',
     description: 'When an agent puts a decision before you (a status it sets or says at the end of a turn, a VP\'s or Main\'s question in its chat, a card on its Threads, a decision letter, a Board choice) that you answered on a card in the last 7 days, or that another task is asking you right now, in any team, Walnut holds it back and tells the agent where: the card, what it asks, and what you chose when you answered. One you answered is held back once; asked again, it goes through. One still in front of you is held back until the agent says how its decision differs, and the task that asked first keeps its question. A card a task puts up for the decision its own Needs you already asks, in other words with the same choices, or a Needs you it sets for the decision its own card asks, is held back the same way until it uses the same words (then you see one). It is found by the same decision id, the same or alike words, or, with "One decision once, in any words" on, by the fast model judging that it is the same decision. A private task is never told and its words are never shown to another task. Off: nothing is checked across teams, as before.',
@@ -913,6 +978,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'browser_opens_itself',
+    category: 'agents',
     name: 'Walnut opens your browser for agents',
     summary: 'When an agent needs your browser and it is closed, Walnut opens it in the background by itself.',
     description: 'When an agent needs your browser and the browser with the Walnut extension was quit or has no window open, Walnut opens it by itself in the background on this Mac, in the profile the extension is in, without bringing it to the front. It never does when you turned agents off in the extension or disconnected it. Off: the agent stops and asks you to open the browser.',
@@ -920,6 +986,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'passkey_given_hands_back',
+    category: 'agents',
     name: 'A tab goes back to the agent once your passkey is given',
     summary: 'A tab an agent handed you goes back by itself once you signed in with a passkey Walnut keeps and left it alone.',
     description: 'When a page in an agent\'s tab asks for a passkey, Walnut brings the tab to you and the agent waits for your Done. With this on, once you signed in there with a passkey that Walnut keeps (in Walnut\'s own passkey window) and then leave that tab alone for 20 seconds, the tab goes back to the agent by itself: the tab says so in a short line, and the agent is told you did not press Done so it looks at the page first. A key, a click or a scroll of yours in the tab after the passkey means you are still using it: it stays yours until you press Done, as before. Only from that passkey on, and only in that tab, the extension notes that you pressed or scrolled, never what. Not covered: a passkey the browser itself gives (Touch ID in Chrome, a security key, your phone), and a new passkey being saved. Off: the agent always waits for your Done or your yes on the reminder. "Every experiment on" does not turn this on: it gives a tab back to an agent without your Done, so it keeps its own switch.',
@@ -928,6 +995,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'door_daemon_calls',
+    category: 'hosts',
     name: 'Agent tools on machines that dial in',
     summary: 'Agents run commands, web requests and MCP tools on a machine that dialed in while its usual link is down.',
     description: 'Every machine that runs sessions dials in to Walnut. With this on, any machine that dialed in also takes host_exec and its reads and stops, host_http, host_mcp and the check of what the machine has over that same connection, whenever no usual link to it is up at that moment (Walnut just restarted, the link is reconnecting, or the machine has no other way in, like an old leader after a switch or a Mac behind a home router). It is decided by this switch: a machine that keeps a copy of your settings reads it from that copy, one that keeps none (the old leader after a switch) follows this switch, and a machine whose copy says off still refuses. Your grant for each task and machine is asked and checked as before, a Walnut that does not hold the write permission now gets a refusal and sends nothing this way, and nothing runs in a data folder that was handed over to another machine. Wherever this way cannot carry a call for another reason, Walnut uses its usual link as before. Off: those tools use only the usual link, as before. "Every experiment on" does not turn this on: it changes what agents can run on your other computers, so it keeps its own switch.',
@@ -936,6 +1004,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'antigravity_engine',
+    category: 'agents',
     name: 'Antigravity engine',
     summary: 'Sessions can run on Antigravity (agy), as its terms allow. Off: Walnut never starts agy acp.',
     description: 'On: Walnut can install Antigravity (Google\'s agy), sign it in and run sessions on it, listed under Settings > Sessions. Antigravity\'s terms permit running the unmodified agy through a third-party UI over the agent client protocol, which is how Walnut runs it; a breach of them may suspend your Antigravity access, with no impact on your Google account. Off: Walnut never runs agy acp (no session, model list, sign-in, sign-out or sign-in check; only its version check and its installer still run), and the pickers say the engine is off here. It is on until you turn it off, and it keeps its own switch: "Every experiment on" never changes it.',
@@ -944,6 +1013,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'sessions_attach_read_on',
+    category: 'hosts',
     name: 'Sessions read on after a restart',
     summary: 'After Walnut restarts, a running session reads what it wrote meanwhile, so no reply is missed.',
     description: 'When Walnut restarts while a session it runs keeps working, the session reads on from the last turn end Walnut handled, so a reply or a turn end it wrote while Walnut was down is read once (its card lines reach their threads) and nothing is shown twice. A gap larger than a few megabytes is skipped as before. Off: after a restart a running session reads only what it writes next, as before. "Every experiment on" does not turn this on: it is watched over one restart first, so it keeps its own switch.',
@@ -970,6 +1040,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'person_line_backgrounds_tool',
+    category: 'chats',
     name: 'Your message is read while a long step runs',
     summary: 'A command or helper agent a session waits on goes on in the background, so your message is read in seconds.',
     description: 'When you write to a session while it waits on one long command or helper agent, Walnut asks the session after a few seconds to let that step run on in the background. The session reads your message at once instead of after the step, and hears when the step ends. Messages from other tasks wait as before.',
@@ -977,6 +1048,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'compaction_hold_note',
+    category: 'chats',
     name: 'Your message says when it waits for a compaction',
     summary: 'A message you write while a session compacts its context says at once that it is read when the compaction ends.',
     description: 'A session that compacts its context reads nothing for 1 to 3 minutes. A message you write meanwhile shows a note under it right away: the session is compacting, and it reads the message as soon as that ends. The note goes when the compaction ends, and the generic \u201cnot sent yet\u201d note with Send now stays away meanwhile.',
@@ -1092,6 +1164,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
   id: 'phone_plugin_apps',
+  category: 'screens',
   name: 'Plugin apps on the phone',
   summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',
   description: 'The Walnut app on a paired phone gets an Apps row in its Settings. It lists every app a plugin added to this Walnut, and a tap opens that app on the phone, signed in as the phone, doing what it does in the console: the same plugin, the same data. Back returns to the list and Done closes it. A plugin added or turned off on the computer shows up or leaves the list by itself. Off: the phone has no Apps row; plugin apps open only in the console.',
@@ -1099,6 +1172,7 @@ export const EXPERIMENTAL_FEATURES = [
 },
   {
     id: 'pin_family_moves',
+    category: 'notes',
     name: 'Subtasks move with their parent\'s pin',
     summary: 'Pin, unpin or move a task to another tier and its pinned subtasks go with it.',
     description: 'When you pin a task, unpin it or move it to another tier (Focus, Satellite, a tier of your own), every pinned subtask of it goes to the same place, and so do theirs: from the task menu, a drag, the board, an agent or the phone. A subtask that is not pinned stays unpinned, and moving a subtask never moves its parent. Undo puts each task back where it was. Off: only the task you picked moves, except on the Home board, which moves the subtasks drawn in its card.',
@@ -1106,6 +1180,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'sync_masks_credentials',
+    category: 'agents',
     name: 'Codes and passwords stay out of shared task services',
     summary: 'A task service others read gets a task\'s notes and summary with codes and passwords hidden.',
     description: 'When a task syncs to a service others read (one whose check is on in Settings > Task providers), a code, a password or a key in its notes or its summary goes out as •••. Your notes in Walnut keep every word, and a hidden line that comes back from the service never replaces yours. A service only you read gets them as written. Off: notes and summaries go out as written.',
@@ -1113,6 +1188,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'held_notes_visible',
+    category: 'chats',
     name: 'Messages that wait show in the session chat',
     summary: 'A session chat says how many held messages wait for its next message, and lists them when you open it.',
     description: 'Notes sent to a session with no reply wanted (a task\'s quiet note, a script\'s no-reply note, Walnut\'s own notices) ride the session\'s next message, or go on their own once the oldest waited 15 minutes or 10 wait (Walnut\'s own notices only ride the next message). At the bottom of the chat one quiet line says "N held messages"; open it to read each one\'s title, its sender, when it came and when it goes, and close it again. Nothing shows when nothing waits. Off: the notes wait and go the same way, unseen in the chat.',
@@ -1120,6 +1196,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mail_preview_skips_warning',
+    category: 'mail',
     name: 'Mail previews skip the outside-sender warning',
     summary: 'A mail\'s preview starts at its own words, not at a "this came from outside" warning.',
     description: 'In the Mail list, a preview that begins with the warning some organizations add to mail from outside ("CAUTION: This email originated from outside...") shows the message\'s own first words instead. The message is not changed: the reader still shows the warning.',
@@ -1127,6 +1204,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'org_rules_panel',
+    category: 'teams',
     name: 'ORG rules and memory on the Org page',
     summary: 'Read and edit the rules and memory of the CEO, each VP and each Director.',
     description: 'The Memory & instructions panel of the CEO and of each VP gets an ORG rules & memory section: up to 20 rules (what every session under it must do) and 20 memories (what the org learned, with its proof), each 1 to 3 sentences, each saved as you add, edit or delete it. A Director\'s right-click menu on the Org page opens the same lists for its team. The sessions read them whatever this switch says. Off: agents still read and write them (org_rules, org_rule_write); you see them as the org-rules.md note of each node.',
@@ -1134,6 +1212,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'session_context_layers',
+    category: 'chats',
     name: 'See what a task session reads',
     summary: 'A session\'s menu shows each part of what it reads, with its size and its words.',
     description: 'A task session\'s menu (on the phone too) gets "What it reads", in three groups. At its start: each part of the prompt it started with, as stored (its opening and settings, where work lives, how we work, your USER.md, any core instructions). With its messages: a preview of what its next message would carry now (Walnut\'s tool instructions, the ORG rules and memory, team guidance and the other notes due then), and when each was last told. After a compaction: a preview of what Walnut would add if it compacted now. Its first request\'s measured size is said at the foot. A click on a row shows its words. A Director\'s menu also gets Memory & instructions, to read its own MEMORY.md. Off: neither shows; the sessions read the same either way.',
@@ -1149,6 +1228,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'companion_owns_asks',
+    category: 'hosts',
     name: 'The cloud companion asks you while your Mac is away',
     summary: 'While your Mac is away, an approval a session asks for reaches your phone through the cloud companion.',
     description: 'While your Mac is away and the cloud companion leads a host, an approval a session on that host asks for (walnut approve, a Git push) is kept by the companion: your phone lists it, and your answer lets the command go on without waiting for your Mac. The companion then judges those asks in your Mac\'s place; it does so only when it also has the lead-approvals capability and your Mac can take the asks back. While it is on, your Mac also gives the companion a copy of your phones\' notification rows, so a companion that holds an APNs key of its own can ring your phone for such an ask. Off: such an ask waits until your Mac is back, and the companion\'s copy of the rows is emptied, as before. Turning it off stops new asks only: one the companion already keeps stays in your lists, and you can still answer it, until it ends. "Every experiment on" does not turn this on: it changes which machine judges an approval, so it keeps its own switch.',
@@ -1157,6 +1237,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'restart_handover',
+    category: 'hosts',
     name: 'Restarts without a disconnect',
     summary: 'A restart of this computer\'s Walnut server hands over to the new one, so open pages stay connected.',
     description: 'When a deploy or an update restarts the Walnut server on this computer, the new server starts beside the old one, takes the same port, and the old one hands over its work and exits. Pages and the app wait a moment for the new server instead of losing their connection and backing off. A server that cannot hand over restarts as before. Off: a restart stops the old server first, then starts the new one. "Every experiment on" does not turn this on: it changes how this computer\'s Walnut server is replaced, so it keeps its own switch.',
@@ -1166,6 +1247,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'net_survives_restart',
+    category: 'hosts',
     name: 'Host links stay up through a restart',
     summary: 'Links to your other machines stay up while this computer\'s Walnut server restarts.',
     description: 'When a deploy or an update restarts the Walnut server on this computer, its host network connection keeps running and the new server takes it over, so links to your other machines do not drop for several seconds. A connection that no server takes over within 45 seconds ends by itself, and a new version of it still starts fresh. Off: the connection stops and starts again with the server, as before. "Every experiment on" does not turn this on: it changes how a process on this computer outlives the server, so it keeps its own switch.',
@@ -1175,6 +1257,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'hidden_page_rests',
+    category: 'screens',
     name: 'A hidden window rests',
     summary: 'A hidden Walnut window or tab stops drawing what its chats stream and stops reading the server on each change.',
     description: 'While the app\'s window is hidden or covered (or the tab is in the background), its open chats keep what streams in without drawing it, and the reads a change asks for (a tool\'s decision labels, a session\'s record, a routine, a node\'s threads, the update check) wait. Shown again, the chats show everything that came meanwhile, and each waiting read runs once. Off: a hidden window draws and reads as a shown one does, as before.',
@@ -1191,6 +1274,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'safari_extension',
+    category: 'screens',
     name: 'Walnut in Safari',
     summary: 'Settings, Browser extension shows how to turn on the Walnut extension the Mac app carries for Safari.',
     description: 'The Walnut Mac app carries the Walnut browser extension for Safari: passwords from your vault, the quick question about a page, and Walnut agents, as in Chrome and Firefox (Safari has no side panel: the toolbar popup is the same page). With this on, Settings, Browser extension offers Safari beside Chrome and Firefox with its steps (open the Walnut app once, then turn Walnut on in Safari\'s Settings, Extensions), and the connect page shows them in Safari. Off: Safari is not offered there, as before; the extension stays in the app, off until you turn it on in Safari.',
@@ -1198,6 +1282,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mac_battery_alert',
+    category: 'hosts',
     name: 'Tell me before my Mac runs out of battery',
     summary: 'A letter and a phone notification when the Mac on battery gets low, before it goes to sleep.',
     description: 'While the Mac runs on battery, Walnut reads its charge every minute. At 15% (or when macOS estimates 30 minutes or less, twice in a row) you get one letter and a phone notification saying to plug it in, and a second notification at 5% (or 10 minutes). macOS puts the Mac to sleep at about 1%, and Walnut on it stops there: its scheduled jobs, alerts and sessions wait until it is back. This notification goes out while quiet holds the others, since after quiet it would come too late, and it is marked time-sensitive, so your phone\'s Focus settings decide whether it rings. The letter archives itself once the Mac is on power. Off: nothing is read or sent, as before.',
@@ -1205,6 +1290,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'trigger_ack_streak_note',
+    category: 'agents',
     name: 'A trigger that keeps waking an agent for nothing says so',
     summary: 'After three fires in a row that its agent answered with nothing to do, the next fire asks the agent to fix the check.',
     description: 'Walnut notes how the agent ended each turn a trigger fire started. When three fires in a row ended with only the agent\'s acknowledgement line and no change made (nothing needed doing), the next fire carries one more line, inside Walnut\'s own message, asking the agent to move what it checked into the trigger\'s own check script, so it fires only when something is found, or to delete the trigger; while that goes on it says so again about every 11th fire, and a change to the trigger starts the count over. Off: the counting goes on (the log and trigger_list show it), and no fire carries the line.',
@@ -1212,6 +1298,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'trigger_unreadable_reports',
+    category: 'agents',
     name: 'Triggers say when they cannot read',
     summary: 'A trigger that could not read what it watches says "could not read", not "no change", and its task hears it.',
     description: 'A trigger check that could not read its source this time (a sign-in expired, a source refused it) shows "could not read" with the reason on its card and in trigger_list, instead of a quiet check that looks like nothing changed. The check says so itself ("unreadable" in its answer), or Walnut reads it from what the check wrote, such as an expired token or a sign-in line. These never count toward stopping the trigger, so it goes on by itself once it reads again, and its task hears once when it has not read for 30 minutes. Off: such a check is a quiet one, as before. Takes effect at the next push of a host\'s triggers (a restart or a trigger change).',
@@ -1243,6 +1330,35 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
 ];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
+
+/**
+ * The groups Settings, Experimental draws its switches in (2026-12-21, the user: "can u category the
+ * experimental, too messy": 87 switches in one list). Every registered experiment carries a
+ * `category`, except the parts of Threads, which have no row (`needsThreads`):
+ * tests/core/experimental-categories.test.ts fails on one without it, so a new experiment is placed
+ * when it is added. The order here is the order on the page; inside a group the switches keep the
+ * registry's order.
+ */
+export const EXPERIMENT_CATEGORIES = [
+  { id: 'chats', title: 'Session chats' },
+  { id: 'teams', title: 'Leaders, teams and decisions' },
+  { id: 'screens', title: 'Sidebar, apps and screens' },
+  { id: 'notes', title: 'Tasks, notes and usage' },
+  { id: 'mail', title: 'Mail and calendars' },
+  { id: 'code', title: 'Code tasks' },
+  { id: 'hosts', title: 'Hosts, machines and restarts' },
+  { id: 'voice', title: 'Voice' },
+  { id: 'agents', title: 'Agents and tools' },
+] as const;
+
+export type ExperimentCategoryId = (typeof EXPERIMENT_CATEGORIES)[number]['id'];
+
+/** The group an experiment is drawn in; `undefined` for one nobody placed (the page draws it under "More"). */
+export function experimentCategory(id: string): ExperimentCategoryId | undefined {
+  const found = (EXPERIMENTAL_FEATURES as readonly { id: string; category?: ExperimentCategoryId }[]).find((f) => f.id === id);
+  return found?.category;
+}
+
 
 /** Unknown boolean flags stay on disk for newer versions, but have no effect here. */
 export type ExperimentalFlags = Record<string, boolean>;

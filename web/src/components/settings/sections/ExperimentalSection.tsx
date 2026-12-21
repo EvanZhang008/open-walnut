@@ -1,4 +1,4 @@
-import { EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, everyExperimentOn, experimentalEnabled, experimentSummary, needsThreads, THREADS_EXPERIMENT, threadsExperimentOn, type Config } from '@open-walnut/core';
+import { EXPERIMENT_CATEGORIES, experimentCategory, EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, everyExperimentOn, experimentalEnabled, experimentSummary, needsThreads, THREADS_EXPERIMENT, threadsExperimentOn, type Config } from '@open-walnut/core';
 import type { ReactNode } from 'react';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../SettingsSection';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
@@ -106,15 +106,20 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
         help="Turns on every experiment below, new ones too, except ones you switch off and ones that copy your data or move sessions."
         value={everyExperimentOn(config.experimental)} save={write} />
     </SettingsGroup>
-    <SettingsGroup>
-      {SETTINGS_EXPERIMENTS.flatMap((feature) => {
-        const on = experimentalEnabled(config.experimental, feature.id);
-        const row = <ExperimentalRow key={feature.id} label={feature.name}
-          help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
-          flagKey={feature.id} value={on} save={write}
-          note={feature.id === THREADS_EXPERIMENT && on ? <ThreadsPartsNote /> : undefined} />;
-        return feature.id === HIDDEN_PARTS_EXPERIMENT && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
-      })}
-    </SettingsGroup>
+    {/* One box per category (2026-12-21, the user: "can u category the experimental, too messy"); a switch nobody placed goes last, under More. */}
+    {[...EXPERIMENT_CATEGORIES, { id: 'more', title: 'More' }].map((category) => {
+      const features = SETTINGS_EXPERIMENTS.filter((feature) => (experimentCategory(feature.id) ?? 'more') === category.id);
+      if (!features.length) return null;
+      return <SettingsGroup key={category.id} heading={category.title} data-testid={`experimental-category-${category.id}`}>
+        {features.flatMap((feature) => {
+          const on = experimentalEnabled(config.experimental, feature.id);
+          const row = <ExperimentalRow key={feature.id} label={feature.name}
+            help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
+            flagKey={feature.id} value={on} save={write}
+            note={feature.id === THREADS_EXPERIMENT && on ? <ThreadsPartsNote /> : undefined} />;
+          return feature.id === HIDDEN_PARTS_EXPERIMENT && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
+        })}
+      </SettingsGroup>;
+    })}
   </SettingsSection>;
 }
