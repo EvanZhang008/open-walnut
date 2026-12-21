@@ -45,6 +45,7 @@ import * as held from '../../src/core/org/host-held-lines.js'
 import { composeHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
 import { bus } from '../../src/core/event-bus.js'
 import type { Database as DatabaseType } from '../../src/lib/sqlite.js'
+import { MEASURES_WORK } from '../setup/section-rerun.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SID = (n: number) => `71000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -230,6 +231,15 @@ describe('every session write section gives the same result run again', () => {
     const driven = new Set(DRIVES.map((d) => d.label))
     expect(labelsInSrc().filter((l) => !driven.has(l) && !(l in NOT_DRIVEN))).toEqual([])
     expect(Object.keys(NOT_DRIVEN).filter((l) => driven.has(l))).toEqual([])
+  })
+
+  it('the files a two-pass run leaves at one pass (tests/setup/section-rerun.ts MEASURES_WORK) exist, each with its reason', () => {
+    for (const [file, reason] of Object.entries(MEASURES_WORK)) {
+      expect(fs.existsSync(path.join(ROOT, file)), file).toBe(true)
+      expect(reason.trim(), file).not.toBe('')
+    }
+    // One more exemption changes this number too.
+    expect(Object.keys(MEASURES_WORK).length).toBe(7)
   })
 
   for (const d of DRIVES) {
