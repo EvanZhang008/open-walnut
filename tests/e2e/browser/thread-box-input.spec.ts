@@ -339,6 +339,10 @@ test('switch off: the card\'s own field as today, in its actions row, no field i
   await expect(c.getByTestId('org-thread-follow')).toHaveCount(1)
   await expect(c.locator('.org-thread-actions [data-testid="org-thread-follow"]')).toHaveCount(1)
   await expect(c.getByTestId('org-thread-follow-input')).toHaveAttribute('placeholder', 'Follow up on this request')
+  // On a white card too, the empty field reads as a box: its fill steps off the white and its edge shows (2026-12-21).
+  const g = await fieldBoxOnGround(c.getByTestId('org-thread-follow-input'))
+  expect(g.step, 'the field\'s fill stands off the card').toBeGreaterThanOrEqual(8)
+  expect(g.edgeWidth > 0 && g.edgeAlpha > 0.05, 'the field\'s edge shows').toBe(true)
   await still(c, '7-switch-off-1440-light')
 })
 
