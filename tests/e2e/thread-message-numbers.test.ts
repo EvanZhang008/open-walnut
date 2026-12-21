@@ -6,7 +6,8 @@
  * sets by id (POST /api/v1/org/thread-items: a snooze, a reply-to, the artifacts) stored and served;
  * thread_get's shape shows "#1" and "#2"; with the switch off that door writes nothing (409); a TL;DR
  * that is no line is refused (400) and the stored one stays; a thread that moved to another node
- * answers 409 naming where it went, never 200 for fields not stored (review r1, findings 1 and 2).
+ * answers 409 naming where it went, never 200 for fields not stored (review r1, findings 1 and 2);
+ * one id named twice in a call is refused (400, review r2, finding D).
  * Only the Claude CLI is absent (no session runs). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -126,6 +127,10 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
       expect(bad.status, JSON.stringify(bad.json)).toBe(400)
       expect(JSON.stringify(bad.json)).toContain('400 characters')
     }
+    // One id named twice (review r2, finding D): 400, never a 409 for a write that landed.
+    const twice = await api('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Pine straw' }, { id: rid, tldr: 'Wheat straw' }] }, asLead)
+    expect(twice.status, JSON.stringify(twice.json)).toBe(400)
+    expect(JSON.stringify(twice.json)).toContain(`${rid} twice`)
     expect((await getThread(id)).messages[0]!.replies!.find((x) => x.id === rid)!.tldr).toBe('Straw mulch')
 
     const moved = await api('POST', `/api/v1/tasks/${lead}/threads/${id}/move`, { to: child, why: 'The mulching task does this.' }, asLead)

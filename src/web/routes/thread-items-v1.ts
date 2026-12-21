@@ -75,6 +75,14 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     return { id: x.id, ...(replyTo !== undefined ? { replyTo } : {}) }
   })
   if (out.artifacts === undefined && !out.replies && !out.messages) throw new RouteError(400, 'bad_request', 'Name at least one of artifacts, replies, messages.')
+  // One entry per message: a second would be stored over the first, and the answer could not say which held.
+  for (const [key, list] of [['replies', out.replies], ['messages', out.messages]] as const) {
+    const seen = new Set<string>()
+    for (const x of list ?? []) {
+      if (seen.has(x.id)) throw new RouteError(400, 'bad_request', `${key} names ${x.id} twice: name each message once, with every field for it in that one entry.`)
+      seen.add(x.id)
+    }
+  }
   return out
 }
 
