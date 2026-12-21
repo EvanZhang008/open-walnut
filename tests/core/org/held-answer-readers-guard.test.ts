@@ -92,8 +92,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-answer-off.ts > normalizedAnswerOff': 'the stored shape of a mark that took a reply off',
   'src/core/org/thread-answer-refs.ts > expandAnswerRefs': 'the database reads an answer back whole, holding marks and all',
   'src/core/org/thread-answer-refs.ts > storedMessages': 'the database keeps an answer by reference, holding marks and all',
-  'src/core/org/thread-answered-check.ts > answerCandidates': 'an answer filed after the reply judged means a newer word stands: the check never goes over it',
-  'src/core/org/thread-answered-check.ts > readByNode': 'the node read his question when it wrote anything under it, holding words included',
   'src/core/org/thread-answers.ts > pendingBySession': 'which messages still wait for the chat\'s whole reply to be read: a holding part is a part, which the whole reply never replaces',
   'src/core/org/thread-answers.ts > resolveOnce': 'the same: the chat\'s whole reply is read only for messages with no answer',
   'src/core/org/thread-answers.ts > rowsFromFor': 'how far back the chat is read: only for messages with no answer, as resolveOnce reads them; a holding part is never replaced by the whole reply',
@@ -147,7 +145,7 @@ describe('every reader of a message\'s answer in the thread code asks the held f
     expect(Object.keys(NOT_OWED).filter((k) => !plain.includes(k)), 'listed but no longer a plain reader: take it off').toEqual([])
     // The readers that ask the held fact, found the same way (at least the rule's own readers).
     expect([...all].filter(([, held]) => held).map(([k]) => k)).toEqual(expect.arrayContaining([
-      'src/core/org/thread-view.ts > cardView', 'src/core/org/thread-view.ts > overdueBy', 'src/core/org/thread-answered-check.ts > answerOne',
+      'src/core/org/thread-view.ts > cardView', 'src/core/org/thread-view.ts > overdueBy',
     ]))
     for (const why of Object.values(NOT_OWED)) expect(why.length).toBeGreaterThan(20)
   })

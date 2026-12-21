@@ -432,8 +432,8 @@ describe('a line of a thread the turn never opened', () => {
   })
 })
 
-// Review round 3: the text outside every pair of a turn that opened cards is the only text that can
-// answer a thread it never opened (org/thread-answered-check.ts unpairedAnswer).
+// Review round 3: the text outside every pair of a turn that opened cards is the only text that could
+// answer a thread it never opened (read by the answered check, removed 2026-12-19).
 describe('the turn\'s text outside every pair', () => {
   const j = (...l: string[]) => l.join('\n')
   const outside = (msgs: string[]) => turnTextOutsidePairs(readCardTurn(msgs, { reply: true }), msgs)

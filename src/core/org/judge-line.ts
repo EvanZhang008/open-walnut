@@ -1,6 +1,6 @@
 /**
  * Reading a small model's one-line verdict, shared by the Threads judges that ask it to quote what
- * it rests on (thread-answered-check.ts: the words of a reply that answer his question). The quote comes first and the verdict after an arrow, so the
+ * it rests on (the card read's confirm, card-full-confirm.ts). The quote comes first and the verdict after an arrow, so the
  * model commits to its evidence before its word, and what it quotes can be checked against the text
  * it read. Pure.
  */

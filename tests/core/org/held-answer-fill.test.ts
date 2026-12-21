@@ -2,8 +2,8 @@
  * Holding words under a question of his (threads_reply_is_card, review rounds 2 and 3): a later
  * answer is filed under the question it answers and never under an older held one while a newer
  * question waits (M1); with no turn start known a part goes under his newest message at most (M2);
- * holding words are no answer, whatever the thread's state (M3, round 3); with the switch off the
- * answered check reads his messages as main does (M4). Invented garden data. The round-3 cases
+ * holding words are no answer, whatever the thread's state (M3, round 3). (M4, the answered check's
+ * read, went with that check, removed 2026-12-19.) Invented garden data. The round-3 cases
  * (the window, the restart, the held groups, the answered card) are in held-question-owed.test.ts.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -16,7 +16,6 @@ import { cardView } from '../../../src/core/org/thread-view.js'
 import { heldOpen, mayFillHeld, waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
-import { answerCandidates } from '../../../src/core/org/thread-answered-check.js'
 import { threadRead } from '../../../src/ops/org-answer-shapes.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -179,21 +178,5 @@ describe('M3: holding words are no answer, whatever the thread\'s state', () => 
     const { f, id } = held()
     const closed = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, closed: { how: 'acked' as const, at: at(4), by: 'agent', settled: 'chat' as const } } : t)) }
     expect(partAnswers(closed, cardsOf(`The fence is 1.2 metres.\n<walnut-card thread="${id}" state="answered"/>`), () => true, { after: at(3), upTo: at(6) }, at(6))).toEqual([])
-  })
-})
-
-describe('M4: with the switch off the answered check reads his messages as main does', () => {
-  const iso = (m: number) => new Date(Date.UTC(2026, 11, 3, 9, m)).toISOString()
-  const fileWith = (extra: Record<string, unknown>) => ({ version: 1, taskId: 'lead-1', threads: [{
-    id: 'th-aaaaaa', title: 'Fence', state: 'answered', createdAt: iso(0), updatedAt: iso(2),
-    messages: [
-      { id: 'tm-aaaaaa', at: iso(0), via: 'chat', text: 'what is the fence plan?', answer: { text: 'Posts every two metres.', at: iso(1), judged: true } },
-      { id: 'tm-bbbbbb', at: iso(2), via: 'chat', text: 'and the gate?', ...extra },
-    ],
-  }] }) as unknown as ThreadsFile
-
-  it('a message joined for its timing counts as his word after the judged answer, as a plain one does', () => {
-    const plain = answerCandidates(fileWith({}), iso(3), Date.parse(iso(3))).length
-    expect(answerCandidates(fileWith({ joined: 'recent' }), iso(3), Date.parse(iso(3))).length).toBe(plain)
   })
 })

@@ -5,7 +5,7 @@
 import './reads-nothing-switch';
 import type { ActionItem } from '@open-walnut/user-status';
 import { decidesHere, orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
-import { HELD_BY_THREAD, groupThreads, threadsForHim, type WorkingTasks } from '@open-walnut/thread-groups';
+import { HELD_BY_THREAD, threadsForHim } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';
 import type { OrgThread } from '@/api/org-threads';
@@ -89,40 +89,19 @@ export function holdingThreads<T extends OrgThread>(list: readonly T[], items: r
 }
 
 /**
- * The chat's threads in the Working group (threadGroupOf: the node's move, `new` or `working`), in
- * the Threads view's order: what the top counts after his own
- * (2026-11-25: a question still being worked on sat in the folded Working group, and the line read
- * "1 thread (1 needs you)", so he concluded his question had no thread). Never part of any count
-
- * of threads for him (threadsForHim). `working`: the tasks he reads as Working now and `node`: the chat's task (threads_working_by_task). Pure.
+ * The hidden line's parts: the threads for him ("16 threads (1 needs you)", "3 threads (2 need you)",
+ * "2 threads"; none with none). The count of those being worked on after them was the experiment
+ * threads_each_question, removed 2026-12-19. Pure.
  */
-export function workingThreads(threads: readonly OrgThread[] | null, now: number, working?: WorkingTasks, node?: string): OrgThread[] {
-  return threads ? groupThreads(threads, now, working, node).working : [];
-}
-
-/** The working part of the bar's words, after its pager ("1 / 2 › 1 more · 2 working"); empty with none. Pure. */
-export function workingLabel(working: number): string {
-  return working > 0 ? `${working} working` : '';
-}
-
-/**
- * The hidden line's parts, in order: the threads for him ("16 threads (1 needs you)", "3 threads
- * (2 need you)", "2 threads"; none with none), then how many are being worked on (`working`,
- * workingThreads). After threads for him they are "2 more
- * working", so the count before them never reads as their total ("1 thread · 1 working" read as
- * one thread in all; a review, 2026-11-25); alone they are "2 threads working". Pure.
- */
-export function hiddenParts(list: readonly Pick<OrgThread, 'state' | 'above'>[], working = 0): string[] {
+export function hiddenParts(list: readonly Pick<OrgThread, 'state' | 'above'>[]): string[] {
   // A decision asked in this list (decidesHere): a completed task's card below is his to read, never "needs you".
   const k = list.filter((t) => decidesHere(t)).length;
-  const forHim = list.length ? `${threadCountLabel(list.length)}${k ? ` (${k} ${k === 1 ? 'needs' : 'need'} you)` : ''}` : '';
-  const worked = working > 0 ? (forHim ? `${working} more working` : `${threadCountLabel(working)} working`) : '';
-  return [forHim, worked].filter(Boolean);
+  return list.length ? [`${threadCountLabel(list.length)}${k ? ` (${k} ${k === 1 ? 'needs' : 'need'} you)` : ''}`] : [];
 }
 
-/** The hidden line's words as one string (hiddenParts): "3 threads (1 needs you) · 2 more working". Pure. */
-export function hiddenLine(list: readonly Pick<OrgThread, 'state'>[], working = 0): string {
-  return hiddenParts(list, working).join(' · ');
+/** The hidden line's words as one string (hiddenParts): "3 threads (1 needs you)". Pure. */
+export function hiddenLine(list: readonly Pick<OrgThread, 'state'>[]): string {
+  return hiddenParts(list).join(' · ');
 }
 
 /**

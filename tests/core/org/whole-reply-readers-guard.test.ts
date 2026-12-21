@@ -51,9 +51,7 @@ const SRC = walk('src')
 /** Each reader, and how a reply holding an opening line stays whole off every card there. */
 const READERS: Record<string, string> = {
   'answerOfRow src/core/org/thread-answer-rows.ts': 'answerAfter: the reply run after his message; answerOfRow refuses a turn whose rows hide an opening line',
-  'answerOfRow src/core/org/thread-answered-check.ts': 'the answered check: answerOfRow refuses it, and the check writes nothing',
   'rowsSinceRead src/core/org/thread-answers.ts': 'answersIn (and rowsSince for the readers below): rows read rich (their hidden lines kept), then answersFromRows through answerOfRow',
-  'rowsSince src/core/org/thread-answered-check.ts': 'the answered check reads rows the same way, then answerOfRow',
   'rowsSince src/core/topics/topic-replies.ts': 'a topic\'s replies, never a thread\'s answer or part',
   'answerPage src/core/org/thread-answers.ts': 'rowsSince itself: its pages read rich (sessions/turn-end-transcript.ts answerPage)',
   'buildSessionTranscript src/core/org/reflection/context.ts': 'reflection reads a session to learn from it, never a thread\'s answer',
@@ -66,7 +64,6 @@ const WRITERS: Record<string, string> = {
   'setThreadAnswers src/core/org/reply-part-answers.ts': 'filePartAnswers: each line\'s part, read by pairs when the turn opens cards (readCardTurn), never the whole reply',
   'setThreadAnswers src/core/org/thread-answers.ts': 'the transcript\'s answers: answersFromRows, through answerOfRow, which refuses a turn that opened cards',
   'setThreadAnswers src/core/org/thread-handed-settle.ts': 'settleHandedHolds: the answer already standing under his later message on that card, filed again under the handed question it answers; never words read from a chat',
-  'setAnswers src/core/org/thread-answered-check.ts': 'the answered check: its answer is answerOfRow\'s, and it writes nothing when that refuses',
   'setAnswers src/core/org/threads-store.ts': 'setThreadAnswers itself: writes what its callers above give it',
   'fileAnswer src/core/org/thread-answer-write.ts': 'setAnswers itself: one answer per message as given',
   'fileAnswer src/core/org/threads-model.ts': 'updateThread: a thread\'s own summary (a line\'s part or thread_update reply) fills his holding words; never a reply\'s text',

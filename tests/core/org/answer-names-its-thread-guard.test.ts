@@ -4,14 +4,13 @@
  * of a reply row were stored as M's answer on Y). M gets an answer only from a part that names Y (or a
  * merge line into Y), never from a part naming another thread. Text outside every part (after the last
  * line) may still answer M (review of the fix): Y's line with no words of its own takes it (the line
- * first, the answer below), and on a thread no line names the answered check may file it, judged. A
- * reply whose words all sit in other threads' parts leaves M unanswered, and the reminder asks for its line.
+ * first, the answer below). (The answered check that once filed it, judged, on a thread no line
+ * names was removed 2026-12-19 with threads_each_question.) A reply whose words all sit in other threads' parts leaves M unanswered, and the reminder asks for its line.
  *
  * Every door that files an answer under his message is listed here with the case that holds it to the
  * rule; a new module that writes answers fails the ratchet until it is listed with its case. The turn
- * end's chat read and part filing run in tests/e2e/reply-card-other-threads-answer.test.ts; the answered
- * check never runs there (no status answer is stored), so its door is held by answerOfRow's cases and
- * the unpairedOf case below, and run whole by tests/core/org/thread-answered-verdict.test.ts. Invented garden data.
+ * end's chat read and part filing run in tests/e2e/reply-card-other-threads-answer.test.ts. Invented
+ * garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -119,7 +118,7 @@ describe('text outside every part (review of the fix): it may still answer M, ne
     expect(mOf(filed(f, j(cardTagLine(y, 'answered'), plain(x1, X1_WORDS))), y, m).answer).toBeUndefined()
   })
 
-  // Item 2: the answered check's text (ReplyTurn.unpaired) on a reply of end lines only, the switch rule turnNamesThreads uses.
+  // Item 2: the text outside every part (ReplyTurn.unpaired) on a reply of end lines only, the switch rule turnNamesThreads uses.
   for (const stream of [true, false]) {
     it(`stream ${stream ? 'on' : 'off'}: Y's progress and line, then M's answer below: the check may file the words below only`, () => {
       switches(true, stream)
@@ -147,7 +146,7 @@ function row(role: string, text: string, min: number): AnswerRow {
   return { role, text: h.text, timestamp: at(min), ...(h.hidden ? { hidden: h.hidden } : {}) }
 }
 
-describe('the chat\'s read (thread-answers.ts) and the answered check (thread-answered-check.ts): answerOfRow', () => {
+describe('the chat\'s read (thread-answers.ts): answerOfRow', () => {
   const his = { id: 'tm-m', at: at(23), text: M, via: 'chat' as const }
   const UNTIL = { wholeUntil: at(50) }
   for (const { name, line } of SHAPES) {
@@ -158,7 +157,6 @@ describe('the chat\'s read (thread-answers.ts) and the answered check (thread-an
           const r = rows === 1
             ? [row('user', M, 23), row('assistant', j(line('th-aaaaaaaaaaaa', X1_WORDS), line('th-bbbbbbbbbbbb', X2_WORDS)), 37)]
             : [row('user', M, 23), row('assistant', line('th-aaaaaaaaaaaa', X1_WORDS), 30), row('assistant', line('th-bbbbbbbbbbbb', X2_WORDS), 37)]
-          // The answered check files answerOfRow of the turn's last reply row (or the text outside every pair).
           expect(answerOfRow(r, r.length - 1)).toBeNull()
           expect(answersFromRows([his], r, UNTIL).size).toBe(0)
           // Known to be on Y, M still takes nothing of X1's and X2's words.
@@ -207,7 +205,6 @@ const DOORS: Record<string, string> = {
   'src/core/org/threads-model.ts': 'updateThread: a summary answers only the thread written (case above)',
   'src/core/org/reply-part-answers.ts': 'the part door (cases above)',
   'src/core/org/thread-answers.ts': 'the chat\'s read, through answerOfRow (cases above)',
-  'src/core/org/thread-answered-check.ts': 'the answered check, through answerOfRow and the text outside every part (unpairedOf case above; run whole with a judge in thread-answered-verdict.test.ts)',
   'src/core/org/thread-handed-settle.ts': 'a hand-off\'s result fills holding words on the same thread, never words of another thread',
 }
 

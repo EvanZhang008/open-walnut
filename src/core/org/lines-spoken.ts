@@ -5,7 +5,7 @@
  * Walnut's own judges that move a thread's state on a reply leave such a thread alone for any reply
  * no newer than the line: the node knows what it meant, and its line wins (2026-11-29, real use: a
  * reply's card line said waiting for a thread the node had handed to a task; seconds later the
- * answered check, thread-answered-check.ts, read the same reply, found it explained what he had
+ * answered check (removed 2026-12-19 with threads_each_question) read the same reply, found it explained what he had
  * asked, and marked the thread answered, so his Done showed it with the work still going).
  *
  * In memory, bounded: after a restart nothing is kept, which only lets the check judge as before.

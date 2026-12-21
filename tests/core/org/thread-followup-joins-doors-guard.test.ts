@@ -50,7 +50,6 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   type ApartCheck = { check: RegExp; before?: true; in?: string } | { none: string }
   const WALNUT_MERGES: Record<string, { calls: number; why: string; apart: ApartCheck }> = {
     'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'losesNothing: a pure trial of the merge on a copy, nothing written', apart: { none: 'a trial on a copy: no thread of his is merged' } },
-    'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer', apart: { check: /walnutMayMerge\(/, before: true } },
   }
   it('every merge or move Walnut writes as its own writer is listed with the word it rests on', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto)\s*\(/g
@@ -124,7 +123,6 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
     'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; only one with its reply turn or `asked` mark, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
-    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; none of his, below)' },
     'src/core/org/thread-audit-merge.ts': { calls: 1, word: 'a pure trial (losesNothing) on a copy: nothing written' },
     'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
     'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
@@ -273,7 +271,6 @@ describe('only the agent files his messages', () => {
   const GATE = /\bholdsHisWords\(/
   const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
     'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
-    'src/core/org/thread-answered-check.ts#markAnsweredGroup': { gate: true },
   }
   it('every merge or split Walnut writes as its own writer has the switch\'s gate or a reason', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto|splitOutRun)\s*\(/g

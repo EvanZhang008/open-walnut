@@ -16,10 +16,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import { listedForHim, orderedForHim } from '../../src/core/org/thread-view.js'
-import { groupThreads, threadCounts } from '../../src/core/org/thread-groups.js'
+import { threadCounts } from '../../src/core/org/thread-groups.js'
 import type { ActionItem } from '../../src/core/action-needed.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, stripItems, topIndex, topThreads, workingLabel, workingThreads } from '../../web/src/components/org/top-thread-model'
+import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
 import { ACTION_KINDS } from '../../src/core/action-needed.js'
 import { isBoolean, shownText, storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
 
@@ -313,61 +313,28 @@ describe('Hide is kept', () => {
   })
 })
 
-// 2026-11-25 (once threads_each_question, for every chat since 2026-12-19): a question of his still being worked on sat in the folded
-// Working group, the line read "1 thread (1 needs you)", and he concluded it had no thread. The
-// line says how many are worked on after its own words; no count for him changes.
-describe('the top also says how many threads are being worked on', () => {
-  it('the words: none, one and many working, with and without threads for him', () => {
+// The count of threads being worked on ("· 2 working") was the experiment threads_each_question,
+// removed 2026-12-19 with its off behaviour for everyone: the top counts the threads for him only,
+// and a chat with none for him has no top (review 2026-12-20: the removal had shown the count to all).
+describe('the top counts the threads for him only', () => {
+  it('the words never name threads being worked on', () => {
     const list = topThreads(realNode(), NOW)
-    // None working: today's words, exactly.
-    expect(hiddenLine(list, 0)).toBe(hiddenLine(list))
     expect(hiddenLine(list)).toBe('18 threads (3 need you)')
-    expect(hiddenLine(list, 1)).toBe('18 threads (3 need you) · 1 more working')
-    expect(hiddenLine(list, 2)).toBe('18 threads (3 need you) · 2 more working')
-    expect(hiddenLine(list.filter((t) => t.state !== 'needs'), 3)).toBe('15 threads · 3 more working')
-    // Nothing for him: the working part alone.
-    expect(hiddenLine([], 1)).toBe('1 thread working')
-    expect(hiddenLine([], 2)).toBe('2 threads working')
-    expect(hiddenLine([], 0)).toBe('')
-    // The bar, after its pager, says only how many.
-    expect(workingLabel(0)).toBe('')
-    expect(workingLabel(4)).toBe('4 working')
-    // The line draws the same words part by part (its own dot between them).
-    expect(hiddenParts(list, 2)).toEqual(['18 threads (3 need you)', '2 more working'])
-    expect(hiddenParts([], 1)).toEqual(['1 thread working'])
-    expect(hiddenParts([], 0)).toEqual([])
-  })
-
-  it('counts the Threads view\'s Working group, never a thread for him, waiting, snoozed or closed', () => {
+    expect(hiddenParts(list)).toEqual(['18 threads (3 need you)'])
+    expect(hiddenParts([])).toEqual([])
     seq = 600
-    const all = [
-      thread('new', 100), thread('working', 101), thread('needs', 102), thread('answered', 103), thread('pending', 104),
-      thread('working', 105, { snoozed: { until: new Date(NOW + 3600_000).toISOString(), at: at(105), by: 'human' } }),
-      thread('working', 106, { closed: { how: 'acked', at: at(106), by: 'human' } }),
-    ]
-    const working = workingThreads(all, NOW)
-    expect(working.map((t) => t.id)).toEqual(groupThreads(all, NOW).working.map((t) => t.id))
-    expect(working.map((t) => t.state).sort()).toEqual(['new', 'working'])
-    expect(hiddenLine(topThreads(all, NOW), working.length)).toBe('2 threads (1 needs you) · 2 more working')
-    // It never enters a count for him (2026-11-21: "It show 1 but there isn't any").
-    expect(threadCounts(all, NOW).shown).toBe(2)
-    expect(workingThreads(null, NOW)).toEqual([])
-    // The user's VP: one of its own working, the task below's finished wait is not.
-    expect(workingThreads(realNode(), NOW).map((t) => t.state)).toEqual(['working'])
+    const all = [thread('new', 100), thread('working', 101), thread('needs', 102), thread('answered', 103)]
+    expect(hiddenLine(topThreads(all, NOW))).toBe('2 threads (1 needs you)')
   })
 
-  it('for every chat, and the words are built in one place', () => {
+  it('no working count is drawn, and a chat with none for him shows no top', () => {
     const top = fs.readFileSync('web/src/components/org/TopThread.tsx', 'utf8')
-    expect(top).not.toContain("useExperimental('threads_each_question')")
-    expect(top).toContain('working: workingThreads(all, at, atWork, node)')
-    for (const f of ['web/src/components/org/TopThread.tsx', 'web/src/components/actions/SessionActionStrip.tsx']) {
-      expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/\} (?:more )?working`/)
+    const strip = fs.readFileSync('web/src/components/actions/SessionActionStrip.tsx', 'utf8')
+    for (const [f, text] of [['TopThread.tsx', top], ['SessionActionStrip.tsx', strip]] as const) {
+      expect(text, f).not.toMatch(/workingThreads|workingLabel|top-thread-working|data-working/)
     }
-    // The bar's dot stands only between "N more" and the working count, never after the pager alone
-    // (TopLeft, the bar's and the row's one count; `left` is n - i - 1).
-    expect(top).toMatch(/<TopLeft left=\{n - i - 1\}/)
-    expect(top).toMatch(/left > 0 && <span className="top-thread-sep"/)
-    // Open goes to the Threads view: it is no disclosure.
-    expect(top).toContain("action === 'Show' ? { 'aria-expanded': false } : {}")
+    expect(top).toContain('if (!t) return null;')
+    expect(strip).toContain('const topShown = list.length > 0 && !threadsOpen;')
+    expect(top).toMatch(/<TopLeft left=\{n - i - 1\} \/>/)
   })
 })

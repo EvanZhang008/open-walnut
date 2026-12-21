@@ -30,10 +30,6 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
-import { checkTurnVerdict, setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
-import { replyTurnOf } from '../../src/core/org/reply-card.js'
-import { unpairedOf } from '../../src/core/org/turn-unpaired.js'
-import { getTask } from '../../src/core/task-manager.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
 
@@ -195,7 +191,7 @@ describe('the words after the last line, outside every part', () => {
     await vi.waitFor(async () => { expect(await answerOn(y, mWords)).toMatchObject({ text: below, part: true }) }, { timeout: 15_000 })
   }, 120_000)
 
-  it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s progress and line, then M\'s answer below the last line: M is answered with those words only, judged', async ({ stream }) => {
+  it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s progress and line, then M\'s answer below the last line: M takes no words of Y\'s part', async ({ stream }) => {
     await setFlags(stream)
     const k = `after-${stream ? 'on' : 'off'}`
     const y = await hisMessage(`when does the compost get turned, ${k}?`)
@@ -203,8 +199,6 @@ describe('the words after the last line, outside every part', () => {
     await nextTurn(`${k} a`)
     // M on a thread of its own, which no line of the reply names.
     const mWords = `and does the rain barrel need a lid, ${k}?`
-    // Where this turn starts, as its end hands it on (the end before it); the read mark moves to M itself at this end.
-    const after = new Date(Date.now() - 1).toISOString()
     const z = await hisMessage(mWords)
     expect(z).not.toBe(y)
     // The session titles Z while the turn runs: a node write makes his held chat a card of its own
@@ -215,24 +209,13 @@ describe('the words after the last line, outside every part', () => {
     const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
     const reply = `${progress}\n${line(y, 'working', 'Turning')}\n\n${below}`
     await replies([reply])
-    const endedMs = Date.now()
-    // The chat's read and the part filing file nothing whole under M.
+    // The chat's read and the part filing file nothing whole under M, and never Y's part. (The answered
+    // check that once filed the words below the last line under M, judged, was removed 2026-12-19 with
+    // threads_each_question: no line named Z, so M stays unanswered.)
     await resolveThreadAnswers(chat.leadId)
     expect(await answerOn(z, mWords)).toBeUndefined()
-    // The answered check, which this chat never reaches on its own (no status answer is stored), run on this
-    // very turn as its end hands it on (reply-card.ts turnEndedWith), with a judge that says yes to anything.
-    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => `"${progress}" => YES`)
-    try {
-      const turn = { ...replyTurnOf(SID, await getTask(chat.leadId), endedMs), after, unpaired: unpairedOf({ reply }) }
-      const v = await checkTurnVerdict(chat.leadId, SID, endedMs, endedMs, Promise.resolve(turn))
-      expect(v.marked).toBe(1)
-    } finally {
-      setAnsweredJudgeOverride(null)
-    }
-    const stored = await answerOn(z, mWords)
-    expect(stored, `M: ${JSON.stringify(stored)}`).toMatchObject({ text: below, judged: true })
     await nextTurn(`${k} b`)
     await resolveThreadAnswers(chat.leadId)
-    expect((await answerOn(z, mWords))?.text).toBe(below)
+    expect((await answerOn(z, mWords))?.text ?? '').not.toContain(progress)
   }, 120_000)
 })

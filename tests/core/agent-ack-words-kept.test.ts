@@ -2,8 +2,8 @@
  * Words a session wrote before the agent-ack line (`<walnut-turn status="agent-ack"/>`) are never
  * dropped: only a turn whose answer is the line ALONE is an acknowledgement (lib/turn-end-marker.ts).
  * 2026-11-30, the org reflection: four agents ended a real answer (one with a decision for the user)
- * with the line; the chats showed it, but the thread check (core/org/thread-answered-check.ts
- * replyProse) read the whole reply as an acknowledgement.
+ * with the line; the chats showed it, but the thread check (the answered check, removed 2026-12-19)
+ * read the whole reply as an acknowledgement.
  *
  * Class guard: every source file that reads the line is listed with how it keeps the words; a new
  * reader fails here until it is classed, and the readers that decide on a whole turn are checked on
@@ -13,7 +13,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NO_ACTION_TAG, noActionRows, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
-import { replyProse } from '../../src/core/org/thread-answered-check.js'
 import { noticeWordsOf } from '../../src/core/sessions/session-request-notify.js'
 import { isAckOnly } from '../../src/core/sessions/ack-on-person.js'
 
@@ -25,7 +24,6 @@ const MARKED = `${WORDS}\n\n${NO_ACTION_TAG}`
 const READERS: Record<string, string> = {
   'src/lib/turn-end-marker.ts': 'the one reader: readTurnMarker returns the words, noActionRows folds only a line alone',
   'src/lib/internal-lines.ts': 'leaves the line to turn-end-marker.ts (HELD_ELSEWHERE): strips no words',
-  'src/core/org/thread-answered-check.ts': 'replyProse judges the words before the line',
   'src/core/peers/envelope-kit.ts': 'a notice quotes the words, the trailing line stripped',
   'src/core/sessions/session-request-notify.ts': 'noticeWordsOf: the words first, ack only when there are none',
   'src/core/org/reply-part.ts': 'a card line\'s part of the reply is the words, the line stripped (stripTurnMarker)',
@@ -77,8 +75,6 @@ describe('words before the agent-ack line are kept (guard)', () => {
     const notice = { role: 'user' as const, text: 'A task you follow replied.' }
     expect([...noActionRows([notice, { role: 'assistant' as const, text: MARKED }], false)]).toEqual([])
     expect([...noActionRows([notice, { role: 'assistant' as const, text: NO_ACTION_TAG }], false)]).toEqual([1])
-    expect(replyProse(MARKED)).toBe(WORDS)
-    expect(replyProse(NO_ACTION_TAG)).toBeNull()
     expect(noticeWordsOf(MARKED)?.text).toContain('one thing is left for you to decide')
     expect(noticeWordsOf(NO_ACTION_TAG)).toEqual({ text: '', ack: true })
     expect(isAckOnly(MARKED)).toBe(false)

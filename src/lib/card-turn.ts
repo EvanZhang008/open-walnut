@@ -223,8 +223,8 @@ export function turnPairsRow(reads: readonly CardRead[]): { pairs?: string[]; in
  * words after its last line (2026-12-16 review of the misanswer fix); a message with no line, its whole
  * text. In order, a blank line between messages, '' for none. Words of a pair that is not read (a
  * thread opened again, a malformed opening) are inside a pair, never outside. The only text of a turn
- * whose lines name threads that can be the answer to a thread no line names
- * (org/thread-answered-check.ts). `texts`: the messages `reads` were read from, in order. Pure.
+ * whose lines name threads that could be the answer to a thread no line names (read by the answered
+ * check, removed 2026-12-19 with threads_each_question). `texts`: the messages `reads` were read from, in order. Pure.
  */
 export function turnTextOutsidePairs(reads: readonly CardRead[], texts: ReadonlyArray<string | undefined>): string {
   return reads.map((r, i) => (r.outside ?? (r.tagged ? textAfterLastLine(texts[i]) : r.text)).trim()).filter(Boolean).join('\n\n');

@@ -109,7 +109,6 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/reply-card-decision.ts': ['state:answered'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],
   'src/core/org/thread-answer-ack.ts': ['state:working'],
-  'src/core/org/thread-answered-check.ts': ['state:answered'],
   'src/core/org/thread-box-follow-up.ts': ['his message after the ask'],
   'src/core/org/thread-complete-close.ts': ['closed.by:agent'],
   'src/core/org/thread-decision-fold.ts': ['state:answered', 'state:pending'],

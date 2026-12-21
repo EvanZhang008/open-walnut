@@ -89,7 +89,6 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',
   'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words filed before threads_holding_ack came on are read (heldBeforeSwitch); unreadReplyOf reads that `known`',
   'src/core/org/thread-answer-ack.ts > ackOwedState': 'the state after his press: Waiting when only a hand-off\'s result is owed, which the press itself already read',
-  'src/core/org/thread-answered-check.ts > answerOne': 'the answered check: which messages a found answer goes under',
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
   'src/core/org/thread-done-kind.ts > owesAnswer': 'the node still owes his question its answer',

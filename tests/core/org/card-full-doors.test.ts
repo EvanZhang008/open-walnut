@@ -27,8 +27,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['core/org/reply-card-decision.ts: patchThread(patch)', NEEDS],
       ['core/org/reply-card-decision.ts: patchThread({ close: \'acked\', user_words: card.words, ...(card.summary?.)', 'closes the card on his own words: out of his sight'],
       ['core/org/reply-card-decision.ts: patchThread({ state: \'answered\', reply: card.since ?? \'\' })', READ_HERE],
-      ['core/org/thread-answered-check.ts: writeThreadsFor((cur) => ...)', 'Walnut files the chat reply he read in the chat under his message (by agent): no summary of the session\'s'],
-      // 2026-12-02 review round 2: the session's chat reply kept as the answer under his message, the same class as thread-answered-check.
+      // 2026-12-02 review round 2: the session's chat reply kept as the answer under his message.
       ['core/org/thread-answers.ts: setThreadAnswers(found)', 'Walnut keeps the chat reply he read in the chat as the answer under his message: no summary of the session\'s'],
       ['core/org/thread-handed-settle.ts: setThreadAnswers(fills)', 'the answer already on the card under his later message, filed again under the handed question it answers: nothing new comes into his sight'],
       ['core/org/thread-supersede.ts: patchThread({ state: \'pending\', reply: line })', 'a held card set pending with Walnut\'s own line: not answered, out of his sight'],

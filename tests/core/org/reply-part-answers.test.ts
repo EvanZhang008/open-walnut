@@ -11,7 +11,6 @@ import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/cor
 import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
-import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
 import { overdueLine, OVERDUE_SHOW_MS, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -113,16 +112,6 @@ describe('the one rule that keeps a part (setAnswers)', () => {
     expect(setAnswers(first, new Map([[id, { ...whole, judged: true }]]), { replace: true }).changed).toEqual([])
     // A later part never goes over an earlier one either: each exchange keeps its own words.
     expect(setAnswers(first, new Map([[id, { ...part, text: 'Other words.' }]])).changed).toEqual([])
-  })
-
-  it('the answered check writes nothing on a thread whose question holds a part', () => {
-    let f = fileMessage(emptyThreads('lead-1'), { text: 'which wire for the fence?', via: 'chat', at: at(1) }).file
-    const id = f.threads[0].id
-    f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Looking into the wire now.', at: at(2), part: true }]])).file
-    f = updateThread(f, id, { state: 'working', reply: 'Looking into the wire now.' }, BY, at(2), undefined, { line: true }).file
-    const r = markAnswered(f, id, { text: 'Welded mesh, 2 m.', at: at(8) }, at(9), at(0))
-    expect(r.out).toBe(false)
-    expect(r.file).toBe(f)
   })
 
   it('with no part written, every answer is filed as before', () => {
@@ -398,14 +387,6 @@ describe('a holding part is not the answer (phase 2c)', () => {
     const late = Date.parse(at(10)) + REPLY_DUE_MS + OVERDUE_SHOW_MS + 60_000
     expect(threadOverdue(t, late)).toMatchObject({ why: 'reply', unanswered: false, holding: true })
     expect(overdueLine(t, 'Garden lead', late)).toMatch(/^Your question still waits for Garden lead's answer/)
-  })
-
-  it('the answered check reads a holding answer as still waiting and puts its judged reply there', () => {
-    const { f, id } = held()
-    const g = updateThread(f, id, { state: 'working' }, BY, at(11), undefined, { line: true }).file
-    const r = markAnswered(g, id, { text: RESULT, at: at(16) }, at(17), at(0))
-    expect(r.out).toBe(true)
-    expect(msgs(r.file, id)[0].answer).toMatchObject({ text: RESULT, judged: true })
   })
 })
 

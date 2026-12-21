@@ -11,14 +11,11 @@
  *  1. at the sender's turn end, once its reply's card lines are written (org/reply-card.ts
  *     turnEndedWith), a thread a line of the sender spoke for since the send (lines-spoken.ts: a
  *     state line, a merge line, a decision): the line is the sender's word on it;
- *  2. a thread no line spoke for waits for that turn's answered check (sessions/status-question.ts,
- *     after the turn's status answer is stored: org/thread-answered-check.ts checkTurnVerdict), which
- *     reads his quoted messages themselves, whatever their shape or turn, and it moves only on that
- *     verdict: the check read a quoted message beside the turn's reply and found no answer (a
- *     plain-words answer, or the thing done, makes the thread answered, and it stays). A thread none
- *     of whose quoted messages got a verdict (the check did not run, had no model, failed or timed
- *     out) stays listed (`stay: 'unjudged'`): no verdict, no move;
- *  3. a turn that never got either (a restart, a crash, no status answer stored, a sender that is no
+ *  2. a thread no line spoke for is judged by nothing: the turn's answered check that once read his
+ *     quoted messages beside the reply was the experiment threads_each_question, removed 2026-12-19
+ *     with its off behaviour for everyone. Its mark waits for the follow pass below, which drops it
+ *     moving nothing (`stay: 'unjudged'`): no verdict, no move;
+ *  3. a turn that never got a line for it (a restart, a crash, no status answer stored, a sender that is no
  *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass) drops a mark
  *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own (dropStaleQuoted): no
  *     check is on record for it, so it moves nothing, and the thread stays listed.
@@ -58,9 +55,10 @@ const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.par
 
 /**
  * Settle the marks `pick` chooses on `taskId`'s threads (and any past its longest life). Returns how
- * many threads moved. `judged`: his messages a check reached a verdict on (TurnVerdict.messages);
- * given, a thread moves only when one of the messages its marks quote is among them (a message keeps
- * its id through a merge), else it stays `unjudged`. With the switch off it reads nothing and the
+ * many threads moved. `judged`: his messages a verdict was reached on (none since the answered check
+ * was removed: the follow pass gives an empty set); given, a thread moves only when one of the
+ * messages its marks quote is among them (a message keeps its id through a merge), else it stays
+ * `unjudged`. With the switch off it reads nothing and the
  * marks stay. Never throws.
  */
 async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now(), judged?: ReadonlySet<string>): Promise<number> {
@@ -124,7 +122,7 @@ const madeBy = (m: HandQuoteMark, sessionId: string): boolean => !m.sid || m.sid
 /**
  * The turn of `sessionId` on `task` ended and its lines are written: settle what it marked on the
  * threads a line of the sender spoke for since the mark (by any id the thread had: a merge line names
- * the thread merged away too). The rest waits for the turn's answered check (settleQuotedAfterAnswers).
+ * the thread merged away too). The rest is dropped by the follow pass, moving nothing (dropStaleQuoted).
  */
 export async function settleQuotedAtTurnEnd(task: Pick<Task, 'id'>, sessionId: string): Promise<number> {
   const { linesSpokenSince } = await import('./lines-spoken.js');
@@ -136,17 +134,8 @@ export async function settleQuotedAtTurnEnd(task: Pick<Task, 'id'>, sessionId: s
 }
 
 /**
- * The answered check of the turn of `sessionId` that ended at `turnEndedMs` has run: settle every mark
- * that turn made. `judged`: his messages it reached a verdict on (TurnVerdict.messages); only a thread
- * with a quoted one among them may move, a plain-words answer it read now on the thread.
- */
-export async function settleQuotedAfterAnswers(taskId: string, sessionId: string, turnEndedMs: number, judged: readonly string[]): Promise<number> {
-  return settle(taskId, (_t, m) => madeBy(m, sessionId) && Date.parse(m.at) <= turnEndedMs, Date.now(), new Set(judged));
-}
-
-/**
  * The follow pass: drops every node's marks the turn end and the check left (older than
- * QUOTE_SETTLE_AFTER_MS, their sender in no turn of its own). No check is on record for them, so
+ * QUOTE_SETTLE_AFTER_MS, their sender in no turn of its own). No verdict is on record for them, so
  * nothing moves by it: each thread stays listed (`unjudged`). Switch off: none are read. Returns 0.
  */
 export async function dropStaleQuoted(nowMs: number): Promise<number> {

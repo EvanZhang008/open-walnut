@@ -257,14 +257,10 @@ async function saveStatusAnswer(
     // Not met: a reworded ask alike an open card's decision is told once here, now that it is stored (org/ask-alike.ts).
     if (!(await asks.askNowOnThread(taskId))) await alike.tellAlikeAfterAnswer(taskId, sessionId, saidAskId);
   }
-  // The turn's reply may have answered a question of his whose thread still reads working (a turn
-  // he did not start among them): judged after the lines, never awaited (org/thread-answered-check.ts).
-  // `storedAt`: a summary written after this answer was stored is newer than the check, even one that waited in line.
-  const storedAt = Date.now();
-  // threads_hand_quoted: a thread the turn listed a task on by his quoted words and wrote no line for
-  // is settled once this check ran, so a plain-words answer it files keeps the thread (org/thread-hand-quote-settle.ts).
-  if (!opts.midTurn) void import('../org/thread-answered-check.js').then((m) => m.checkTurnVerdict(taskId, sessionId, turnEndedMs, storedAt, opts.turn))
-    .then(async (v) => (await import('../org/thread-hand-quote-settle.js')).settleQuotedAfterAnswers(taskId, sessionId, turnEndedMs, v.messages)).catch(() => {});
+  // No model judges here whether the turn's reply answered a question of his, and Walnut merges no
+  // thread on such a verdict: that answered check was the experiment threads_each_question, removed
+  // 2026-12-19 with its off behaviour for everyone (org/thread-answered-check.ts is no longer started;
+  // a quoted hand-off no line spoke for is dropped by the follow pass, moving nothing).
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
   // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).

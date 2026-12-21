@@ -113,7 +113,6 @@ const PAIRING: Record<string, Record<string, string>> = {
   // Every message up to the turn's end after the read mark, except the ones `turn.queued` names: his
   // messages still queued when the turn was read (reply-queued.ts fenceTurn; review 2026-12-05, S2).
   inReplyTurn: {
-    'src/core/org/thread-answered-check.ts > answerCandidates': 'the answered check: a fenced turn, and a candidate also needs his own row before the reply in the transcript',
     'src/core/org/reply-queued.ts > fenceTurn': 'the fence itself: names only his queued messages inside the turn\'s window',
     'src/core/org/reply-card-apart.ts > apartRunOf': 'his tangent a line marks apart leaves only with the messages the fenced turn read: one still queued first, and none leaves',
     'src/core/org/reply-card-apart.ts > apartOutOf': 'an untitled kept-apart record names its card only for the fenced turn that read the message that left (review r27 M3)',

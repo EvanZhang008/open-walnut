@@ -11,9 +11,9 @@
  *    one answer in his sight he has not reacted to yet (`reactionHomeClear`).
  *  - thread-layers-auto-rules.ts mayAutoPlace: a thread holding his words is never put under a parent
  *    by Walnut's own read (`holdsHisWords`); threads with only the node's words still are.
- *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): the answered check
- *    (thread-answered-check.ts markAnsweredGroup: the oldest question's thread takes the answer, the
- *    others are left) and one reply's cards (thread-one-reply.ts mergeOneReply).
+ *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): one reply's cards
+ *    (thread-one-reply.ts mergeOneReply). (The answered check, which also merged, was removed
+ *    2026-12-19 with threads_each_question.)
  *  - The Stop check's exemption of his held chat (`owesNoLine`).
  * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts. No store import here: the model imports this.
  */

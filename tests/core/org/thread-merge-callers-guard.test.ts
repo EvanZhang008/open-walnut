@@ -80,7 +80,6 @@ function usesIn(f: string, raw: string): Record<string, Carry> {
 const LISTED: Record<string, [Carry, string]> = {
   'src/core/org/organize/merge.action.ts#1': ['asks', 'applyMerge: his Apply of a merge Organize proposed, run dry under the lock and held to the three rules before the store makes it'],
   'src/core/org/reply-card-stop.ts#1': ['default', 'a session\'s card line merge, tried on a copy before the reply ends; his words (userWords) make it his own'],
-  'src/core/org/thread-answered-check.ts#1': ['default', 'Walnut folds two messages one answer answered into one thread'],
   'src/core/org/thread-audit-merge.ts#1': ['asks', 'losesNothing: the trial of the Organize key\'s merge, which carries'],
   'src/core/org/thread-audit-rules.ts#1': ['default', 'the trial of a repeat finding\'s merge, to tell the node whether it goes through'],
   'src/core/org/thread-join-check.ts#1': ['default', 'splitWhereItIs: his message already alone in a thread of its own goes into the thread a split asked for'],

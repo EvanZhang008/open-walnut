@@ -248,7 +248,6 @@ describe('every match of a thread message against a chat row goes through the on
   const ROW_MATCHERS: Record<string, string> = {
     'src/core/org/thread-answer-rows.ts rowsOfMessages': 'the answers job and its turn-over count (answersFromRows, turnsOver): which row is his message',
     'src/core/org/thread-answer-rows.ts resendsMessage': 'a resend note\'s item, as a row of its own',
-    'src/core/org/thread-answered-check.ts readByNode': 'the answered check: the node had read his question',
     'src/core/org/reply-thread-index.ts holds': 'a served row carries the thread of the message it is',
     'src/core/org/reply-queued.ts readsAs': 'a queued line no id links: the one unanswered message of his with its words (a queue row, never a chat row); the fence and whether the CLI took his message (queueFateOf) both read this placement',
   }
@@ -314,7 +313,6 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answers.ts': 'reads the rows (rowsSince) and hands them to answersFromRows',
     'src/core/org/thread-answer-reach.ts': 'how far back a read reached: the oldest row\'s time only, never a row\'s words',
     'src/core/org/thread-answer-row-cache.ts': 'keeps the rows a read paged back through for the next read: their times and places, never a row\'s words',
-    'src/core/org/thread-answered-check.ts': 'reads the turn\'s rows: the node\'s reply, and readByNode through rowMatches',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
     'src/core/org/reflection/context.ts': 'the reflection\'s turns, for its judge: never matched to a thread message',
     'src/core/org/turn-lines-durable.ts': 'a late turn\'s own reply rows from the transcript, by the turn rule: never matched to a thread message',
@@ -323,14 +321,6 @@ describe('every match of a thread message against a chat row goes through the on
   const TEXT_READS: Record<string, [number, string]> = {
     'src/core/org/thread-answers.ts letterAnswerOf': [2, 'the reply in a letter\'s own turns, not a chat row'],
     'src/core/org/thread-answers.ts letterAnswers': [2, 'his letter message against the letter\'s own turns (the inbox store), not a chat row'],
-    'src/core/org/thread-answered-check.ts replyProse': [1, 'the node\'s reply row read as prose'],
-    'src/core/org/thread-answered-check.ts replyKey': [1, 'a hash of the reply row, a key'],
-    'src/core/org/thread-answered-check.ts answeredJudgeInput': [3, 'thread messages written into the judge\'s input'],
-    'src/core/org/thread-answered-check.ts confirmJudgeInput': [3, 'thread messages written into the second read\'s input'],
-    'src/core/org/thread-answered-check.ts markAnsweredGroup': [1, 'an answer against an answer kept on another thread'],
-    'src/core/org/thread-answered-check.ts judge': [1, 'the model\'s text'],
-    'src/core/org/thread-answered-check.ts confirmNamed': [1, 'the model\'s text'],
-    'src/core/org/thread-answered-check.ts checkOnce': [1, 'the reply row\'s prose'],
     'src/core/org/reply-thread-index.ts readIndex': [1, 'the head of an answer kept on a message'],
     'src/core/org/reply-thread-index.ts resolveReplyThreads': [1, 'the node\'s reply row against the answer kept from it, never his words'],
     'src/core/org/reflection/context.ts toTurns': [2, 'a row\'s words into a turn for the judge'],

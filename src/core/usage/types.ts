@@ -35,7 +35,7 @@ export type UsageSource =
   | 'ask-check' // whether a task's ask reads on its own before the user sees it (core/sessions/unclear-ask.ts)
   | 'thread-join-check' // whether a message joined to a thread by timing is that thread's subject (core/org/thread-join-check.ts)
   | 'same-ask-meaning' // whether a new ask of the user is a decision his team already asks him, in other words (core/same-ask-meaning.ts)
-  | 'thread-answered-check' // whether a node's reply answers a question of his whose thread reads working (core/org/thread-answered-check.ts)
+  | 'thread-answered-check' // past kind: whether a node's reply answered a question of his (the answered check, removed 2026-12-19 with threads_each_question); old usage records carry it
   | 'thread-seen-check' // retired: older rows only (whether his words since an answer were about it)
   | 'thread-readable' // a readable title and summary of a long or other-language request of his (core/org/thread-readable-write.ts, experiment threads_request_readable)
   | 'thread-audit' // Walnut's small-model reads of thread cards (core/org/thread-audit-call.ts auditRead: card reads, one-matter checks, Organize)

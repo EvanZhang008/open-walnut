@@ -27,7 +27,6 @@ import {
 } from '../../../src/core/org/threads-model.js'
 import { ANSWER_SIG_CHARS, answerMayAttach, answerSig } from '../../../src/core/org/thread-answer-off.js'
 import { answersFromRows, type AnswerRow } from '../../../src/core/org/thread-answers.js'
-import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 
 const TASK = 'orchard-answer-off'
 const NODE = `task:${TASK}` as const
@@ -131,15 +130,6 @@ describe('the reply taken off never goes back; a later one may answer', () => {
     // Unmarked, the same rows answer it: the mark is what holds it off.
     const { answerOff: _mark, ...unmarked } = w.f.threads[0].messages[0]
     expect(answersFromRows([unmarked], rows, { wholeUntil: at(40) }).size).toBe(1)
-  })
-
-  it('the answered check never judges the same reply its answer again; a later one it may', () => {
-    const w = off()
-    expect(markAnswered(w.f, w.thread, { text: WRONG, at: at(1) } as ThreadAnswer, at(4), at(3)).out).toBe(false)
-    const r = markAnswered(w.f, w.thread, { text: RIGHT, at: at(8) }, at(9), at(3))
-    expect(r.out).toBe(true)
-    expect(msg(r.file, w.thread).answer).toMatchObject({ text: RIGHT, judged: true })
-    expect(msg(r.file, w.thread).answerOff).toBeUndefined()
   })
 
   it('a move run again carries the mark, never the other copy\'s answer back', () => {

@@ -693,7 +693,6 @@ describe('every caller of the paging read', () => {
   const CALLERS: Record<string, string> = {
     'src/core/org/thread-answers.ts': 'answersIn: from rowsFromFor, the give-up count and the reach kept on disk (thread-answer-reach.ts)',
     'src/core/topics/topic-replies.ts': 'a woken member\'s words since its wake, once per turn end of a session with a topic turn in flight',
-    'src/core/org/thread-answered-check.ts': 'one read per reply checked, under its own deadline (ROWS_DEADLINE_MS)',
   }
   it('is listed, and none stops at the page that reached `since`', () => {
     const files: string[] = []

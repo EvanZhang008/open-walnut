@@ -182,19 +182,19 @@ describe('work handed on with no thread named still puts the task on his card (t
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
     expect(code(read('src/core/org/thread-follow.ts'))).toContain('.dropStaleQuoted(')
-    // One reader of the switch, its own alone (its answered check, which keeps a plain answer, runs for every node).
+    // One reader of the switch, its own alone.
     expect(code(read('src/core/org/thread-hand-quote.ts'))).toMatch(/export async function handQuotedOn\(\): Promise<boolean> \{\s*return flag\.on\(\);\s*\}/)
     expect(callersOf('experimentCache').filter((f) => read(f).includes("experimentCache('threads_hand_quoted')"))).toEqual(['src/core/org/thread-hand-quote.ts'])
     // The switch first: with it off, a turn end reads no thread file for this rule.
     const settleSrc = code(read('src/core/org/thread-hand-quote-settle.ts'))
     const body = settleSrc.slice(at(settleSrc, 'async function settle(', 'the settle'))
     expect(at(body, 'await handQuotedOn()', 'the switch')).toBeLessThan(at(body, 'takeHandQuoted(', 'the first read'))
-    // A thread no line spoke for is settled once the turn's answered check ran, never before it.
-    const status = code(read('src/core/sessions/status-question.ts'))
-    expect(at(status, '.settleQuotedAfterAnswers(', 'the settle after the answered check')).toBeGreaterThan(at(status, '.checkTurnVerdict(', 'the answered check'))
-    // It moves only what the check judged: its verdict is handed on, never read again.
-    expect(status.slice(at(status, '.settleQuotedAfterAnswers(', 'the settle')).split('\n')[0]).toMatch(/turnEndedMs, v\.messages\)/)
-    expect(callersOf('settleQuotedAfterAnswers').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/sessions/status-question.ts'])
+    // A thread no line spoke for is judged by nothing (the answered check was removed 2026-12-19 with
+    // threads_each_question): the follow pass drops its mark with no verdict, so it never moves.
+    expect(settleSrc).not.toContain('settleQuotedAfterAnswers')
+    expect(code(read('src/core/sessions/status-question.ts'))).not.toMatch(/settleQuoted|checkTurnVerdict/)
+    const drop = settleSrc.slice(at(settleSrc, 'export async function dropStaleQuoted(', 'the follow pass\'s drop'))
+    expect(drop).toMatch(/settle\(node, \(_t, m\) => stale\(m\), nowMs, new Set\(\)\)/)
     // The decision is one pure function; the readers of the quote rule are the hand-off's.
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts'])

@@ -103,7 +103,6 @@ const MERGE_THREADS: Table = {
   'src/core/org/organize/merge.action.ts#applyMerge': [['merge', 'the Organize key\'s dry run of his Apply, held to its rules before the store makes the merge']],
   'src/core/org/reply-card-stop.ts#check': [['merge', 'the Stop check\'s trial on a copy']],
   'src/core/org/card-line-below.ts#belowAtStop': [['merge', 'the Stop check\'s trial, on a copy of the holder\'s file, of a merge line for a thread another task holds']],
-  'src/core/org/thread-answered-check.ts#markAnsweredGroup': [['merge', 'Walnut\'s grouping of questions one answer covers']],
   'src/core/org/thread-audit-merge.ts#losesNothing': [['merge', 'the thread check\'s dry run of a pair']],
   'src/core/org/thread-audit-rules.ts#mergeTakes': [['merge', 'the thread check\'s dry run that asks whether a merge takes a pair']],
   'src/core/org/thread-join-check.ts#splitWhereItIs': [['merge', 'a joined message split back where it is']],

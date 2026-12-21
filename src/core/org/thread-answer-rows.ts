@@ -96,8 +96,7 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * were filed under his message on Y (plain lines, or opening lines while the stream read off). A line
  * that names no thread (`unnamed`: "none", a placeholder) is no thread's part (lib/card-turn.ts
  * readNamesThread, the test turn-unpaired.ts unpairedOf shares). The words outside every part (after
- * the last line) still answer: a line with no words of its own takes them (reply-card-earlier.ts), and
- * the answered check may file them under a thread no line named, judged (thread-answered-check.ts).
+ * the last line) still answer: a line with no words of its own takes them (reply-card-earlier.ts).
  * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
@@ -141,8 +140,8 @@ function turnLinesHold(rows: readonly AnswerRow[], at: number, hit: (read: Retur
  * card, named a thread in any line (turnNamesThreads) but `own`, the thread of the message it may
  * answer: the lines' own parts are their answers, each on its own thread, never under his message on
  * a thread no line named. The one way a reply row becomes
- * an answer (tests/core/org/whole-reply-readers-guard.test.ts), for the chat's read (thread-answers.ts)
- * and the answered check (thread-answered-check.ts) alike. Pure but for the switches.
+ * an answer (tests/core/org/whole-reply-readers-guard.test.ts), for the chat's read (thread-answers.ts).
+ * Pure but for the switches.
  */
 export function answerOfRow(rows: readonly AnswerRow[], at: number, own?: string): ThreadAnswer | null {
   const row = rows[at];

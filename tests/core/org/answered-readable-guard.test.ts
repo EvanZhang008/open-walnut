@@ -380,7 +380,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/reply-card.ts': [1, 'a card line, written through the line plan (readablePlan)'],
   'src/core/org/thread-ack-outcome.ts': [1, 'the user\'s state read from a stored row, never written to a thread'],
   'src/core/org/thread-ack.ts': [1, 'an acknowledged card shown again: it holds the result he acknowledged'],
-  'src/core/org/thread-answered-check.ts': [1, 'updateThread right after the answers it files under his messages'],
   'src/core/org/organize/merge.action.ts': [1, 'the state a thread held before his Apply of an Organize merge, remembered to be put back with the words it had (thread-audit-merge.ts keepState)'],
   'src/core/org/thread-audit-merge.ts': [1, 'the state a thread held before a merge, put back with the words it had (keepState)'],
   'src/core/org/thread-audit-rules.ts': [1, 'a finding\'s copy of the thread, never stored'],

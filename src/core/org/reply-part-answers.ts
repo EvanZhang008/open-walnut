@@ -13,8 +13,8 @@
  * another thread". A part that names another thread is never his message's answer: a reply whose lines
  * name threads is no one's whole answer (thread-answer-rows.ts answerOfRow), and only its text outside
  * every part (after the last line) may still answer him: on his thread's line when that line has no
- * words of its own (reply-card-earlier.ts), or, on a thread no line names, through the answered check,
- * judged (thread-answered-check.ts). A line with no words (the status path) and the switch off: filed
+ * words of its own (reply-card-earlier.ts); on a thread no line names it is filed nowhere (the answered
+ * check that once judged it there was removed 2026-12-19 with threads_each_question). A line with no words (the status path) and the switch off: filed
  * as before.
  *
  * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim), and in the

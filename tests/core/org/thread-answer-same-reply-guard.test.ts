@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '../../..')
 
 /** Marks a second write of the same reply carries, which fileAnswer writes. */
 const WRITTEN: Record<string, string> = {
-  judged: 'the answered check\'s verdict on the reply the chat\'s read filed first (thread-answered-check.ts answerOne)',
+  judged: 'the answered check\'s verdict on the reply the chat\'s read filed first (that check was removed 2026-12-19; the mark stays on old data and fileAnswer still keeps it)',
 }
 
 /** Fields a same reply needs no second write of, and why. */

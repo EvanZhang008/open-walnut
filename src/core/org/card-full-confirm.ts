@@ -2,7 +2,7 @@
  * The confirm read of the card read (card-full.ts; 2026-12-04, rounds 9 and 11). One read asked to find what a card
  * leaves unplaced AND to judge whether he needs it blunted the first job with every sentence that taught the second
  * (round 8: no rule wording read "four reviews awaited" or a stale title's count whole without losing real catches).
- * So, as the answered check does (thread-answered-check.ts confirmNamed), the two jobs are split: the first read stays
+ * So, as the answered check did (removed 2026-12-19 with threads_each_question), the two jobs are split: the first read stays
  * as it is, and only its MISSING gets a second small read, with the card as he sees it and the ONE gap it named: does
  * he need that written out, NEEDED or NOT_NEEDED, and of which kind is the gap (GAP_LABELS, a closed list). A
  * NOT_NEEDED reads the card whole; no answer in time, or an unreadable one, keeps the MISSING (the writer is told, an

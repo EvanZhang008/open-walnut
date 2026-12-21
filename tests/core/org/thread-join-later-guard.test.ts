@@ -62,7 +62,6 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
   'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
-  'src/core/org/thread-answered-check.ts': [['walnut', 'Walnut\'s grouping of questions one answer covers (by agent)']],
   // 2026-12-16: a thread of his words is only proposed to the chat; one holding none is never join-refused (joinRefusal needs his message), so nothing is kept.
   'src/core/sessions/status-thread-title.ts': [['proposed', 'the status answer\'s merge line: only a thread holding no word of his, caught; nothing is kept for later']],
 }

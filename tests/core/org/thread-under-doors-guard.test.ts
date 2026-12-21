@@ -42,7 +42,6 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the Organize key already let through (never one layer: mergeRefusal)',
   'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the merge of a proposed pair goes through; one-layer pairs are left out before it (repeatCandidates)',
-  'src/core/org/thread-answered-check.ts markAnsweredGroup mergeThreads': 'one reply that answers several of his questions at once: the same words on each card, read by no model as a matter; a branch merged so stays in its layer (branchesAfterMerge)',
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThreads': 'a trial on a copy before a merge across a task tree, which a branch cannot cross (branch_of is node-local)',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThread': 'the merge across a task tree carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',

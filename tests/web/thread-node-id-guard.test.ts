@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = process.cwd()
 // Each rule function and how many arguments a caller gives it with the node (the last one, but for
 // groupThreads' `entry` order after it: threads_feed_stable).
-const ARITY: Record<string, number> = { groupThreads: 4, threadStateOf: 4, workingThreads: 4, threadGroupOf: 5, threadGroupWhy: 5, threadBadge: 5 }
+const ARITY: Record<string, number> = { groupThreads: 4, threadStateOf: 4, threadGroupOf: 5, threadGroupWhy: 5, threadBadge: 5 }
 // Files that call a rule function, and why each passes what it passes.
 const CALLERS: Record<string, string> = {
   'src/core/org/thread-groups.ts': 'the rule: groupThreads and threadStateOf hand their own node on',
@@ -21,8 +21,6 @@ const CALLERS: Record<string, string> = {
   'src/core/org/thread-entry-read.ts': 'the list read\'s entries: the same inputs as the stamp (entryInputsFor)',
   'src/web/routes/org-threads-v1.ts': 'GET /thread-states: backingNode of the task whose threads are read',
   'web/src/components/org/thread-badge.ts': 'the badge hands its `node` to the rule; each component passes backingNode',
-  'web/src/components/org/top-thread-model.ts': 'workingThreads hands its `node` on; the chat top passes backingNode(task)',
-  'web/src/components/org/TopThread.tsx': 'the chat top: the node its caller gave (backingNode(task))',
   'web/src/components/org/OrgThreads.tsx': 'the list and its cards: backingNode(owner)',
   'web/src/components/org/MergedThreadRow.tsx': 'a closed record: `backing`, the list\'s backingNode(owner)',
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',

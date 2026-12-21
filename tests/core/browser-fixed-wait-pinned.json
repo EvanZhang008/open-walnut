@@ -487,7 +487,6 @@
   "tests/e2e/browser/todo-tier-inline-add.spec.ts": 1,
   "tests/e2e/browser/top-thread-room.spec.ts": 4,
   "tests/e2e/browser/top-thread-row.spec.ts": 4,
-  "tests/e2e/browser/top-thread-working.spec.ts": 2,
   "tests/e2e/browser/trigger-description.spec.ts": 1,
   "tests/e2e/browser/trigger-park-quiet.spec.ts": 3,
   "tests/e2e/browser/truncation-peek-helpers.ts": 2,

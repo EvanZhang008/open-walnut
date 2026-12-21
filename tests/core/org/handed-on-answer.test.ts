@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
-import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { carrierOf, withCarriers } from '../../../src/core/org/reply-card-merged.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
@@ -233,21 +232,6 @@ describe('door 2: a reply\'s part at the turn\'s end (reply-part-answers.ts)', (
     expect(a.handedTo).toBeUndefined()
     expect(a.handedAsks).toBeUndefined()
     expect(a.handedSettledAt).toBeUndefined()
-  })
-})
-
-describe('door 3: the answered check (thread-answered-check.ts answerOne)', () => {
-  it('a hand-off turn: nothing is marked answered', () => {
-    const { f, id } = asked('working')
-    handOff(f, id, 2)
-    expect(markAnswered(f, id, whole(HANDOFF, 3), at(4), at(0)).out).toBe(false)
-  })
-
-  it('a plain answer turn: marked answered, as before', () => {
-    const { f, id } = asked('working')
-    const r = markAnswered(f, id, whole(RESULT, 3), at(4), at(0))
-    expect(r.out).toBe(true)
-    expect(thread(r.file, id).messages[0].answer).toMatchObject({ text: RESULT, judged: true })
   })
 })
 

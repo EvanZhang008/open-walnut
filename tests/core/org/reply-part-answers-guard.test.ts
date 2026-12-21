@@ -48,7 +48,6 @@ function sites(re: RegExp, def?: RegExp): string[] {
 /** Who files answers into the model, and what each is. */
 const SET_ANSWERS: Record<string, string> = {
   'src/core/org/threads-store.ts setThreadAnswers': 'the store\'s one write of answers (the chat\'s read, a line\'s part)',
-  'src/core/org/thread-answered-check.ts answerOne': 'the answered check (replace): never over a part',
 }
 /** Who files answers through the store. */
 const SET_THREAD_ANSWERS: Record<string, string> = {
@@ -164,7 +163,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored',
   }
   const ASKS_REPLACE: Record<string, string> = {
-    'src/core/org/thread-answered-check.ts answerOne': 'the answered check: a model judged and a second read confirmed this reply answers the question; never over a real part (replacesAnswer)',
     'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, only under holding answers (isInterim), which words may fill',
     'src/core/org/thread-answer-write.ts setAnswers': 'passes the caller\'s own replace on to the rule',
   }
@@ -199,7 +197,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(code('src/core/org/reply-part.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m\)/)
     expect(code('src/core/org/reply-part-answers.ts')).toMatch(/= partMessageIds\(t, turn, /)
     expect(code('web/src/components/org/card-live-thread.ts')).toMatch(/partMessageIds\(/)
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m\)/)
   })
 
   it('the scan sees a fillsHeld however it is written', () => {
@@ -224,8 +221,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| \(!!a\.part && !earlierTurnAnswer\(was, opts\.own, opts\.again\)\)\);/)
     // A summary that answers the thread goes under the holding answers still open only, through the rule.
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(heldOpen\(cur, m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: \(mayFillHeld\(t0, m\) \|\| resultOfHandOff\(m\.answer, said\)\) && lineMayFill\(m\) \}\) : m\)\);/)
-    // The answered check reads a holding answer as still waiting, and never goes over a real part.
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too, unless the words are another thread's answer
     // (`held` false: reply-part.ts heldFills).
     expect(code('src/core/org/reply-part.ts')).toMatch(/now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| \(held && m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
@@ -318,8 +313,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
   })
 
   it('a part is never "shared with another thread" where the shared notion is read outside the view', () => {
-    // The view's sharedAnswers (thread-view.ts) is the other reader; the settle rule and the answered check ask the same.
+    // The view's sharedAnswers (thread-view.ts) is the other reader; the settle rule asks the same.
     expect(code('src/core/org/thread-settle.ts')).toMatch(/answerShareable\(m\.answer\) && open\.some\(\(a\) => answerShareable\(a\) && sameAnswer\(a, m\.answer!\)\)/)
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/const carried = [^\n]*answerShareable\(m\.answer\)/)
   })
 })

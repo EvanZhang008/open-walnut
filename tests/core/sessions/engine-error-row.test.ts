@@ -14,7 +14,6 @@ import { CLI_ERROR_PREFIX, isCliErrorText } from '../../../src/core/sessions/cli
 import { titleRefusal } from '../../../src/core/title-answer.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { answersFromRows, isReplyRow, letterAnswerOf, resendsMessage, type AnswerRow } from '../../../src/core/org/thread-answers.js'
-import { turnReply } from '../../../src/core/org/thread-answered-check.js'
 import { answerThreads } from '../../../src/core/org/reply-thread.js'
 import { replyFromRows } from '../../../src/core/topics/topic-replies.js'
 import { normalizeThreads, withoutErrorAnswer, type ThreadMessage } from '../../../src/core/org/threads-model.js'
@@ -195,12 +194,6 @@ describe('every place that turns a row into something on a thread skips it', () 
     // A resend item cut to the note's budget still hands his message on, by its opening.
     const cut = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: b + 'x'.repeat(130_000), at: at(30), sentBy: 'person' }])
     expect(resendsMessage(note60(cut), { text: b + 'x'.repeat(130_000), via: 'chat' })).toBe(true)
-  })
-
-  it('the answered check: a turn that ended on an error line answered nothing, never an older turn\'s words', () => {
-    const rows = [says(0, 'An earlier answer about the tide tables, long enough to judge.'), his(1, QUESTION), cliError(20)]
-    expect(turnReply(rows, T0 + 25_000)).toBe(-1)
-    expect(turnReply([...rows, note(30, SWITCH), says(60, REAL)], T0 + 65_000)).toBe(4)
   })
 
   it('a reply\'s thread line: the error row carries no thread', () => {

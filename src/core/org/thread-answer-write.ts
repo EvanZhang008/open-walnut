@@ -30,9 +30,9 @@ export interface ThreadAnswer {
   /** Read from the letter's own thread (a letter note's answer, thread-answers.ts letterAnswerOf). */
   from?: 'letter';
   /**
-   * Put here by the answered check (thread-answered-check.ts): a model judged this reply the answer to
-   * his question. While he has not reacted, a later reply the model names may replace it. An older
-   * build keeps the field (normalizeMessage spreads it) and reads the answer as before.
+   * Put here by the answered check (removed 2026-12-19 with threads_each_question): a model judged this
+   * reply the answer to his question. Kept on old data and read as before; nothing writes it now. An
+   * older build keeps the field (normalizeMessage spreads it) and reads the answer as before.
    */
   judged?: true;
   /**
@@ -168,7 +168,7 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * Walnut read these answers from the node's chat (thread-answers.ts): each lands on its message, by
  * id, wherever the message is now (a merge or split moved it). An answer already kept stays, unless
  * `replace`: the node's later reply that gave the answer to his question takes the place of an
- * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
+ * interim one ("I am looking into it"). A letter note's answer is
  * never replaced from the chat. The rule for a reply's part is fileAnswer's; whether words may fill a
  * holding answer is mayFillHeld's, asked here for every message (review round 2, M1). Every answer
  * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).

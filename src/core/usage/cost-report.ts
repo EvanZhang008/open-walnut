@@ -111,6 +111,7 @@ const FEATURE: Record<string, string> = {
   'progress-translate': 'Progress lines translated into the user\'s language',
   'thread-join-check': 'Subject checks of messages joined to a thread by timing',
   'same-ask-meaning': 'Checks that a new ask is not a decision already asked in other words',
+  // A past kind (the answered check, removed 2026-12-19): old usage records still carry it.
   'thread-answered-check': 'Checks of whether a reply answers his question',
   'thread-seen-check': 'Checks that his words react to an answer an agent marks seen',
   'thread-readable': 'Writes a readable title and summary of his long or other-language requests',

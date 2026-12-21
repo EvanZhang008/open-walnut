@@ -11,9 +11,8 @@
  * below included while his reply is still on its way there (2026-11-21, the user: "i send it, but
  * the thread don't go away ... I have to manually click next"); the Threads view keeps it in Working
  * with his words. Its × hides it to one line that counts them, with Show; that choice is kept
- * (usePageView), for every chat alike. The bar and the line also say
- * how many of the chat's threads are being worked on ("· 2 working"), and with none for him the line
- * shows alone and opens the Threads view (2026-11-25: his question in Working read as no thread).
+ * (usePageView), for every chat alike. It counts the threads for him only: the count of those being
+ * worked on ("· 2 working") was the experiment threads_each_question, removed with it 2026-12-19.
  *
  * Its height stays bound, so long words scroll inside their own block; a block cut off fades at its
  * end, and the bar offers "Show all", which opens the thread whole in the Threads view (scrolled to
@@ -33,8 +32,7 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { askThreadFocus, setTopThreads, useFocusedThread } from './thread-focus';
 import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import type { OrgThreadsState } from './useOrgThreads';
-import { useWorkingTasks } from './at-work-hooks';
-import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topForm, topIndex, topThreads, workingLabel, workingThreads } from './top-thread-model';
+import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topForm, topIndex, topThreads } from './top-thread-model';
 import { useChatCardsOn } from '@/components/sessions/chat-cards-mode';
 import { TopThreadRow } from './TopThreadRow';
 import { useOpenThread } from './open-thread';
@@ -85,22 +83,17 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
   return clipped;
 }
 
-/**
- * The list the top steps through and the clock it was read at, ticking while the chat is open, and
- * the chat's threads being worked on (workingThreads), counted after them (once with the experiment
- * threads_each_question, for every chat since 2026-12-19).
- */
-export function useTopThreads(threads: OrgThreadsState, node?: string): { at: number; list: OrgThread[]; working: OrgThread[] } {
+/** The list the top steps through and the clock it was read at, ticking while the chat is open. */
+export function useTopThreads(threads: OrgThreadsState): { at: number; list: OrgThread[] } {
   const [now, setNow] = useState(() => Date.now());
   // "3 min ago" stays true, and a thread that comes back by time alone (a snooze's end, an overdue one) shows.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
   const all = threads.threads;
-  const atWork = useWorkingTasks();
   // A re-read at a snooze's end must not wait for the clock's next tick (as OrgThreads).
   return useMemo(() => {
     const at = Math.max(now, Date.now());
-    return { at, list: topThreads(all, at), working: workingThreads(all, at, atWork, node) };
-  }, [all, now, atWork, node]);
+    return { at, list: topThreads(all, at) };
+  }, [all, now]);
 }
 
 /** Where the top stands in `list`: the thread on show, and how to move to another. */
@@ -133,8 +126,6 @@ interface TopThreadProps {
   task: Task; sessionId: string; threads: OrgThreadsState;
   /** useTopThreads: what the top steps through, read at `at`. */
   list: readonly OrgThread[]; at: number;
-  /** useTopThreads: the chat's threads being worked on, counted after `list` (empty: the top as before). */
-  working?: readonly OrgThread[];
   /** useTopCursor over `list`. */
   cursor: TopCursor;
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
@@ -150,7 +141,7 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions = [], working = [] }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions = [] }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [folded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   // The chat's cards mode draws the top as one row (topForm), never folded: the row is one line already.
@@ -181,23 +172,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
   const clipped = useClippedWords(rootRef, hidden || row || !t ? undefined : `${t.id}:${t.updatedAt}`);
-  // Nothing for him, some being worked on: the one line alone, shown or hidden alike; with no card
-  // to show, a click opens the Threads view on the first of them (its Working group opens).
-  if (!t) {
-    const first = working[0];
-    if (!first) return null;
-    const openWorking = () => {
-      if (host && host.chat === task.id) { askThreadFocus(task.id, first.id); host.showOwn(); }
-      else openThread(task.id, first.id);
-    };
-    return (
-      <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden={hidden ? 'true' : 'false'} data-count={0} data-working={working.length}>
-        <FoldedLine testId="top-thread-show" title="Open the Threads being worked on" needs={false} action="Open" onShow={openWorking}>
-          <LineCount list={list} working={working.length} />
-        </FoldedLine>
-      </div>
-    );
-  }
+  // Nothing for him: no top.
+  if (!t) return null;
   const readWhole = host && host.chat === task.id ? () => { askThreadFocus(task.id, t.id); host.showOwn(); } : undefined;
   const n = list.length;
   const elsewhere = decisionsElsewhere(list, i, decisions);
@@ -209,9 +185,9 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   if (hidden) {
     const asking = hiddenAsk(list, decisions);
     return (
-      <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden="true" data-count={n} data-working={working.length}>
+      <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden="true" data-count={n}>
         <FoldedLine testId="top-thread-show" title="Show the first thread above the chat" needs={!!asking} onShow={() => setHidden(false)}>
-          <LineCount list={list} working={working.length} />
+          <LineCount list={list} />
           {/* The question it waits on stays in sight in this one line, never redrawn by the strip. */}
           {asking && <><span aria-hidden="true">{' · '}</span><span className="top-thread-line-title" data-testid="top-thread-hidden-title">{asking.title}</span></>}
         </FoldedLine>
@@ -219,7 +195,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
     );
   }
   const pager = (short = false) => <TopPager i={i} n={n} step={step} short={short} />;
-  const counts = <TopLeft left={n - i - 1} working={working.length} />;
+  const counts = <TopLeft left={n - i - 1} />;
   const elsewhereWords = elsewhere.length === 0 ? null
     : elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`;
   // The key to a decision held on another thread. Short (the row, when its words leave the title no
@@ -240,9 +216,9 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   );
   if (row) {
     return (
-      <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-form="row" data-count={n} data-working={working.length} data-thread-id={t.id}>
-        <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null}
-          fit={`${i}/${n}/${working.length}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
+      <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-form="row" data-count={n} data-thread-id={t.id}>
+        <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
+          fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
           card={<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
@@ -254,7 +230,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   const cut = clipped && !!readWhole;
   const whole = cut ? readWhole : decidesHere(t) ? showAll : undefined;
   return (
-    <div ref={rootRef} className="top-thread" data-testid="top-thread" data-form="card" data-count={n} data-working={working.length} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
+    <div ref={rootRef} className="top-thread" data-testid="top-thread" data-form="card" data-count={n} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
       <div className="top-thread-bar">
         {pager()}
         {counts}
@@ -292,37 +268,31 @@ function TopPager({ i, n, step, short = false }: { i: number; n: number; step: (
   );
 }
 
-/** "N more", then the chat's threads being worked on after the ones for him (threads_each_question): the bar's and the row's, one. */
-function TopLeft({ left, working }: { left: number; working: number }) {
-  return (
-    <>
-      {left > 0 && <span className="top-thread-left" data-testid="top-thread-left">{left} more</span>}
-      {working > 0 && <>{left > 0 && <span className="top-thread-sep" aria-hidden="true">{'·'}</span>}<span className={left > 0 ? undefined : 'top-thread-left'} data-testid="top-thread-working">{workingLabel(working)}</span></>}
-    </>
-  );
+/** "N more": the bar's and the row's, one. */
+function TopLeft({ left }: { left: number }) {
+  return left > 0 ? <span className="top-thread-left" data-testid="top-thread-left">{left} more</span> : null;
 }
 
 /** The folded line's count: its parts (hiddenParts) with the line's own separator between them, so every dot of the line has the same room. */
-function LineCount({ list, working }: { list: readonly OrgThread[]; working: number }) {
+function LineCount({ list }: { list: readonly OrgThread[] }) {
   return (
     <span className="top-thread-line-count" data-testid="top-thread-count">
-      {hiddenParts(list, working).map((words, k) => (
+      {hiddenParts(list).map((words, k) => (
         <Fragment key={words}>{k > 0 && <span aria-hidden="true">{' · '}</span>}<span>{words}</span></Fragment>
       ))}
     </span>
   );
 }
 
-/** One folded line above the chat, its dot (red when it waits on him), its words and Show (`action`:
- *  Open when it opens the Threads view instead): the top's hidden line and the strip's
- *  (actions/SessionActionStrip.tsx) are the same line. */
-export function FoldedLine({ testId, title, needs, onShow, action = 'Show', children }: { testId: string; title: string; needs: boolean; onShow: () => void; action?: 'Show' | 'Open'; children: ReactNode }) {
+/** One folded line above the chat, its dot (red when it waits on him), its words and Show: the top's
+ *  hidden line and the strip's (actions/SessionActionStrip.tsx) are the same line. */
+export function FoldedLine({ testId, title, needs, onShow, children }: { testId: string; title: string; needs: boolean; onShow: () => void; children: ReactNode }) {
   return (
-    <button type="button" className="top-thread-line" data-testid={testId} {...(action === 'Show' ? { 'aria-expanded': false } : {})} onClick={onShow} title={title}>
+    <button type="button" className="top-thread-line" data-testid={testId} aria-expanded={false} onClick={onShow} title={title}>
       <i className={`top-thread-dot${needs ? ' is-needs' : ''}`} aria-hidden="true" />
       {children}
       <span aria-hidden="true">{' · '}</span>
-      <span className="top-thread-show">{action}</span>
+      <span className="top-thread-show">Show</span>
     </button>
   );
 }

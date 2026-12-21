@@ -80,7 +80,6 @@ const RECORD: Record<string, string> = {
   'src/core/org/reply-part-answers.ts': 'a writer: which of his messages a turn\'s part is filed under',
   'src/core/org/reply-part.ts': 'a writer: whether a part is the newest message\'s answer',
   'src/core/org/thread-answer-write.ts': 'a writer: what a new answer may replace',
-  'src/core/org/thread-answered-check.ts': 'a writer: whether an answer covers the messages it is filed under',
   'src/core/org/organize/merge.action.ts': 'a merge decision (his Apply of an Organize proposal): it moves data, so it reads the record',
   'src/core/org/thread-audit-merge.ts': 'a merge decision: it moves data, so it reads the record',
   'src/core/org/thread-done-kind.ts': 'the finished group: a group move the fact must not make',

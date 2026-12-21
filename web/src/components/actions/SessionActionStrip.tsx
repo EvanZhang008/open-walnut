@@ -26,7 +26,6 @@ import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
-import { backingNode } from '@open-walnut/thread-groups';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
@@ -377,7 +376,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
   const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
-  const { at, list, working } = useTopThreads(threads, backingNode(task));
+  const { at, list } = useTopThreads(threads);
   const cursor = useTopCursor(list);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
@@ -387,7 +386,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   // What he snoozed leaves the top of his chat until its time (stripItems; its row keeps it greyed).
   const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at) : [];
   // Threads being worked on keep the top's one line even with none for him.
-  const topShown = (list.length > 0 || working.length > 0) && !threadsOpen;
+  const topShown = list.length > 0 && !threadsOpen;
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
@@ -400,7 +399,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} working={working} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
     </div>
     </ChatBeside.Provider>
   );

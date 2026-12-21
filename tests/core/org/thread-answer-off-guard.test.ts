@@ -41,7 +41,6 @@ const NOT_ATTACH: Record<string, string> = {
 /** The ones that choose answers for the writers: they ask the predicate too, so a refused reply writes nothing. */
 const CHOOSERS: Array<[string, string]> = [
   ['src/core/org/thread-answer-rows.ts', 'answersFromRows'],
-  ['src/core/org/thread-answered-check.ts', 'answerOne'],
 ]
 
 const FN = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)/

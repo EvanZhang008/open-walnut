@@ -45,7 +45,6 @@ const VETTED: Array<{ file: string; fn: string; asks: RegExp }> = [
   { file: 'src/core/org/thread-answer-rows.ts', fn: 'replyRun', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/thread-answer-rows.ts', fn: 'answerAfter', asks: /\breplyRun\(/ },
   { file: 'src/core/org/thread-answers.ts', fn: 'letterAnswerOf', asks: /\bisEngineErrorText\(/ },
-  { file: 'src/core/org/thread-answered-check.ts', fn: 'turnReply', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/reply-thread.ts', fn: 'answerThreads', asks: /\bisEngineRow\(/ },
   // A turn's end is judged by its own error mark, never its text (a refusal runs past any text cap,
   // and a real reply may begin "API Error: 529 was transient"): derive/session.ts sets `endedOnError`.
@@ -77,7 +76,7 @@ describe('every reader of a session\'s rows into a thread or topic asks the engi
   const readers = DIRS.flatMap(files).filter((f) => READS.test(code(read(f))))
 
   it('the enumeration finds the known places', () => {
-    for (const f of ['src/core/org/thread-answers.ts', 'src/core/org/thread-answered-check.ts', 'src/core/org/reply-thread-index.ts', 'src/core/topics/topic-replies.ts']) expect(readers).toContain(f)
+    for (const f of ['src/core/org/thread-answers.ts', 'src/core/org/reply-thread-index.ts', 'src/core/topics/topic-replies.ts']) expect(readers).toContain(f)
   })
 
   it.each(DIRS.flatMap(files).filter((f) => READS.test(code(read(f)))))('%s', (f) => {
