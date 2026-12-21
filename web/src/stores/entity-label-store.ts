@@ -416,16 +416,24 @@ function held(key: string): boolean {
  * so nothing would draw it and its token stayed text for good (a lookup that failed while the
  * server restarted; a task the server learned of later that never comes to this list). The
  * answer tells the rows as any answer does; an answer that changes nothing draws nothing. One
- * timer a batch, and a token no mounted reader holds is let go.
+ * timer a batch, and a token no mounted reader holds is let go: not asked, and what was rendered
+ * with it is rendered again by the row that next shows it.
  */
 function askAgainLater(tokens: readonly string[], ms: number, pauseOver: (token: string) => void): void {
   const timer = setTimeout(() => {
     askAgainTimers.delete(timer);
+    const letGo: string[] = [];
     for (const token of tokens) {
       pauseOver(token);
-      if (taskLabels.has(token) || fetched.has(token) || !held(token)) continue;
-      queueLookup(token);
+      if (taskLabels.has(token) || fetched.has(token)) continue;
+      if (held(token)) queueLookup(token);
+      else letGo.push(token);
     }
+    // No row shows these now, so nobody is told. The renders kept with one of them end
+    // (utils/markdown.ts takes a kept render only while nothing it read has changed): a row that
+    // comes back renders again and asks. Kept, its "not a link" was taken as it stood and the id
+    // stayed text for as long as the row was there.
+    if (letGo.length > 0) tell(new Set(letGo));
   }, ms);
   // In a bare node env (the markdown tests) a timer still waiting must not hold the process open.
   (timer as unknown as { unref?: () => void }).unref?.();

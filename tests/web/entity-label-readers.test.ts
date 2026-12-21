@@ -282,6 +282,41 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(read.drew).toEqual(['pill-outside', 'words-bare', 'words-outside'])
   })
 
+  it('a lookup that failed for a row that left the page: back after the pause, the row is rendered again, asked for and named', async () => {
+    // A chat left while the server restarted, and come back to. The row that comes back takes the
+    // kept render of its words: kept past the pause it said "not a link", nothing asked again, and
+    // the id stayed text for as long as the row was there (review of the label readers, round 2).
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const asked: string[][] = []
+    let offline = true
+    labels.setTaskLabelFetcher(async (tokens) => {
+      asked.push([...tokens])
+      if (offline) throw new Error('offline')
+      return tokens.map((token) => ({ token, task: { id: token, title: 'Fix the shed roof' } }))
+    })
+    labels.syncTasks(tasks())
+    const rows = () => [
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
+      createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
+    ]
+    await mount(...rows())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside]])
+    // The rows leave. The pause ends with nobody showing the id: not asked, nobody told.
+    await mount()
+    offline = false
+    const gone = await change(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    expect(asked).toHaveLength(1)
+    expect(gone).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
+    // The rows come back: rendered again, asked for, and named.
+    await mount(...rows())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside], [outside]])
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+    expect(shown('words-outside')).toBe('Then Fix the shed roof.')
+  })
+
   it('a lookup that failed for an id no row shows any more is not asked again', async () => {
     vi.useFakeTimers()
     const asked: string[][] = []
@@ -330,6 +365,37 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
     expect(shown('pill-outside')).toBe('Fix the shed roof')
     expect(read.drew).toEqual(['pill-outside', 'words-bare', 'words-outside'])
+  })
+
+  it('an id the server knew no task for, with no row showing it at the ten minutes: not asked then, and asked when a row shows it again', async () => {
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const asked: string[][] = []
+    let known = false
+    labels.setTaskLabelFetcher(async (tokens) => {
+      asked.push([...tokens])
+      return tokens.map((token) => (known ? { token, task: { id: token, title: 'Fix the shed roof' } } : { token }))
+    })
+    labels.syncTasks(tasks())
+    const rows = () => [
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
+      createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
+    ]
+    await mount(...rows())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside]])
+    expect(shown('words-outside')).toBe('Then the shed.')
+    // The rows leave, and the server learns of the task. Ten minutes on nobody shows the id: no request.
+    await mount()
+    known = true
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000) })
+    expect(asked).toHaveLength(1)
+    // The rows come back: their kept renders ended with the ten minutes, so they ask and are named.
+    await mount(...rows())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside], [outside]])
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+    expect(shown('words-outside')).toBe('Then Fix the shed roof.')
   })
 
   it('a send\'s target that a new task settles: the row that reads that ref', async () => {
