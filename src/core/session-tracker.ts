@@ -1468,21 +1468,25 @@ export function cannotAnswerPrompts(
 export async function settleStoppedPrompt(claudeSessionId: string, requestId: string): Promise<boolean> {
   // Decided from the write's answer, never from a flag its predicate set: a section may run again,
   // and a second pass that refuses (the row moved off stopped meanwhile) must expire nothing. The
-  // predicate passes only on a row holding the prompt. A row that answers and still holds it was not
-  // written (a host's field this writer may not set, dropped from the patch): nothing expires then.
+  // predicate passes only on a row holding the prompt, so an answer is a stopped row that held it: its
+  // card goes. On a row another server owns (a host's row, read on the leader) the field is the host's,
+  // dropped from the patch, and the row answers unchanged: the card goes all the same, since nothing
+  // can answer the prompt and this server cannot clear the host's field. True when the row's field
+  // was cleared too.
   const cleared = await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never,
     (current) => current.process_status === 'stopped' && current.pendingPermission?.requestId === requestId);
-  if (!cleared || cleared.pendingPermission?.requestId === requestId) return false;
+  if (!cleared) return false;
   expirePermissionNotificationOnDeath(claudeSessionId, cleared.taskId, requestId);
-  return true;
+  return cleared.pendingPermission?.requestId !== requestId;
 }
 
 /**
  * Drop the prompts that stopped sessions kept for a rescue that can no longer come: the record
  * aged out of the rescue's window (isRescuableStoppedRecord), which is also how a host that never
  * reconnects (retired, removed from Settings) ends, since nothing ever probes its rows again.
- * Reads the in-memory store view, so the health monitor can run it every tick. Returns how many
- * prompts it dropped.
+ * Reads the in-memory store view, so the health monitor can run it every tick. Each such prompt's
+ * card goes; a host's row keeps its field (this server may not clear it), so its card is expired
+ * again at each tick until the host's row moves on. Returns how many rows' fields it cleared.
  */
 export async function settleUnrescuableStoppedPrompts(nowMs: number = Date.now()): Promise<number> {
   const view = await readStoreView();

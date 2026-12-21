@@ -248,6 +248,16 @@ const DRIVES: Array<{ name: string; label: string; run: () => unknown; expect?: 
   },
   { name: 'a conditional write', label: 'tracker.update-conditionally', run: () => st.updateSessionRecordConditionally(SID(6), { activity: 'judged', title: 'Rye plan' }, () => true) },
   { name: 'a conditional stop', label: 'tracker.update-conditionally', run: () => st.updateSessionRecordConditionally(SID(9), (row) => ({ process_status: 'stopped', summary: `${row.summary} (stopped)` }), () => true) },
+  {
+    // The leader may not clear a host's field (ownedPartOf drops it): the row answers unchanged, the card goes once.
+    name: 'a stopped prompt settled on a row its host judges (its card goes, the row keeps the field)', label: 'tracker.update-conditionally',
+    run: async () => {
+      setStatus(sdb.getDb()!, SID(9), 'stopped')
+      await st.updateSessionRecord(SID(9), { judge: 'host', host: HOST } as never)
+      return st.settleStoppedPrompt(SID(9), 'perm-9')
+    },
+    expect: (once) => { expect(once.answer).toBe(false); expect(once.resolved).toEqual(['perm-9']) },
+  },
   { name: 'an import', label: 'tracker.import-record', run: () => st.importSessionRecord({ claudeSessionId: SID(201), taskId: 'task-import', project: 'proj', cwd: '/tmp', title: 'imported', startedAt: iso(), lastActiveAt: iso(), messageCount: 4 }) },
   {
     // Coverage, not proof: green on the base sections too (no earlier version of this branch had a

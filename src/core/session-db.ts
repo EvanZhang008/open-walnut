@@ -1115,7 +1115,7 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
  * give the same result run again on the rows it finds: no flag, list or event of the first pass may
  * outlive it). `between` runs after the rollback and before the second pass, on the section's
  * connection: another process's write that came in between. Null: one pass, as in production.
- * What the stage 2 writer must do itself when it runs a section again is listed in the header of
+ * What the stage 2 writer must know when it runs a section again is listed in the header of
  * tests/core/session-section-rerun.test.ts, items a to e.
  */
 export interface SectionRerun { between?: (label: string, db: DatabaseType) => void }
