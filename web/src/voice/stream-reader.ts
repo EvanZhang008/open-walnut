@@ -13,6 +13,9 @@
  *     line is said once at the end; a rule with nothing said before it is not a cut (the
  *     server's spokenPart rule): a message that opens with a table, a picture or a page
  *     and puts its words below the rule is read from there, never left silent;
+ *   - front matter at the very top (`---`, `key: value` lines, `---`) is not read: a message
+ *     that opens that way is held until the block closes, the message ends, or it has run
+ *     too long to be one;
  *   - fenced code (``` or ~~~) is skipped; an unclosed fence holds everything after it;
  *     a table row (a line starting with `|`) is skipped too;
  *   - raw HTML is not read, by the rule the server cleans a whole reply with
@@ -30,7 +33,7 @@
  *     comes next, until `resume()` (they sent something): messages after that are read.
  */
 
-import { blockEnd, codeSpanEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
+import { blockEnd, codeSpanEnd, frontMatterEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
 
 export const STREAM_BUDGET_SECONDS = 40;
 
@@ -81,6 +84,8 @@ interface Message {
   skip: (ElementScan & { raw: boolean }) | null;
   /** An element of it was skipped whole. */
   skipped: boolean;
+  /** Its top was looked at for front matter (`pos` is past any). */
+  topSeen: boolean;
 }
 
 export type ResultOutcome = 'read' | 'muted' | 'unseen';
@@ -117,7 +122,7 @@ export class StreamReader {
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false };
+      m = { text: '', pos: 0, seg: '', lineStart: 0, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false };
       this.messages.push(m);
       this.open.set(key, m);
     }
@@ -209,6 +214,15 @@ export class StreamReader {
       this.released++;
       out.push(s);
     };
+    if (!m.topSeen) {
+      // Front matter at the very top is not the answer. While the top may still turn out to be
+      // one (it opens with `---` and a `key: value` line), nothing of it is handed on.
+      const top = frontMatterEnd(t, final);
+      if (top < 0) return out;
+      m.topSeen = true;
+      i = top;
+      m.lineStart = top;
+    }
     while (i < t.length && m.ruleEnd < 0) {
       if (m.skip) {
         // Its end may still be on its way; one that never comes holds the rest of the message.
@@ -233,11 +247,12 @@ export class StreamReader {
       }
       const c = t[i]!;
       if (c === '<') {
-        const tag = tagAt(t, i);
+        const lineStart = t.slice(m.lineStart, i).trim() === '';
+        const tag = tagAt(t, i, lineStart);
         // A tag still being written: wait for its end, so nothing inside it is taken for a sentence.
         if (tag === 'partial' && !final) break;
         if (tag && tag !== 'partial') {
-          const kind = opens(tag, t.slice(m.lineStart, i).trim() === '');
+          const kind = opens(tag, lineStart);
           if (kind) { push(); m.skip = { ...scanFrom(tag.name, tag.end), raw: kind === 'raw' }; m.skipped = true; }
           else seg += ' ';
           i = tag.end;

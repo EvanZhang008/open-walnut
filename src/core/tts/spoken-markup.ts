@@ -14,7 +14,12 @@
  *     "use a <pre> block" is a sentence about a tag;
  *   - an inline code span is words, never markup: `<div>` in backticks names a tag;
  *   - any other tag (`<b>`, `<p>`, a list and its items, a heading, a card line) is only taken
- *     out: its words stay, since an answer is sometimes written inside one.
+ *     out: its words stay, since an answer is sometimes written inside one;
+ *   - what only looks like a tag takes no words with it: a `<` in prose never reaches a `>`
+ *     on a later line (only a widget's tag that begins its line runs over lines, and none
+ *     over a blank line), and a type written after a name (`Option<String>`, `List<int>`) is
+ *     words;
+ *   - front matter at the very top (`---`, `key: value` lines, `---`) is not the answer.
  *
  * The cases every reader must agree on are tests/fixtures/spoken-text/cases.json.
  */
@@ -36,15 +41,40 @@ export interface Tag {
   end: number;
 }
 
+/**
+ * The other elements of HTML. Right after a word, with no space before the `<`, only one of
+ * these (or a raw or block element, or a custom element with a hyphen in its name) opens a
+ * tag, and never with a capital first letter: "H<sub>2</sub>O" is markup, "List<int>" and
+ * "Option<String>" are types.
+ */
+const TEXT_ELEMENTS: ReadonlySet<string> = new Set([
+  'a', 'abbr', 'audio', 'b', 'bdi', 'bdo', 'blockquote', 'br', 'button', 'caption', 'center', 'cite', 'code', 'col',
+  'colgroup', 'dd', 'del', 'dfn', 'dl', 'dt', 'em', 'figcaption', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
+  'i', 'img', 'input', 'ins', 'kbd', 'label', 'li', 'mark', 'ol', 'p', 'picture', 'q', 's', 'samp', 'small', 'source',
+  'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul',
+  'video', 'wbr',
+]);
+
 const TAG_HEAD = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|$)/;
 /** A tag longer than this is not one (an unbalanced quote, a stray `<word`). */
 const MAX_TAG = 4000;
 
+/** Only white space stands before `text[i]` on its line. */
+function beginsLine(text: string, i: number): boolean {
+  for (let k = i - 1; k >= 0; k--) {
+    const ch = text[k]!;
+    if (ch === '\n') return true;
+    if (ch !== ' ' && ch !== '\t') return false;
+  }
+  return true;
+}
+
 /**
  * The tag that starts at `text[i]` (a `<`): the tag, `'partial'` when the text ends before
- * it does (more may be on its way), or null when it is no tag ("a < b", "<3").
+ * it does (more may be on its way), or null when it is no tag ("a < b", "<3", "Option<String>").
+ * `lineStart`: only white space stands before it on its line, as the caller counts lines.
  */
-export function tagAt(text: string, i: number): Tag | 'partial' | null {
+export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)): Tag | 'partial' | null {
   if (text.startsWith('<!--', i)) {
     const close = text.indexOf('-->', i + 4);
     return close < 0 ? 'partial' : { name: '!--', closing: false, selfClosing: true, end: close + 3 };
@@ -54,17 +84,35 @@ export function tagAt(text: string, i: number): Tag | 'partial' | null {
   const head = TAG_HEAD.exec(text.slice(i, i + 80));
   if (!head) return text.length - i < 2 || text.slice(i) === '</' ? 'partial' : null;
   const name = head[2]!.toLowerCase();
-  // Only an element written as markup (a widget, a drawing) runs over lines outside its quotes:
-  // "if a <b and c" on one line and "d > e" on the next is prose.
-  const overLines = RAW_ELEMENTS.has(name) || BLOCK_ELEMENTS.has(name);
+  const widget = RAW_ELEMENTS.has(name) || BLOCK_ELEMENTS.has(name);
+  // A type written right after a name is words: "Option<String>", "List<int>".
+  if (!head[1] && i > 0 && /\w/.test(text[i - 1]!)) {
+    if (/[A-Z]/.test(head[2]![0]!)) return null;
+    // Its name may still be growing ("<s" of "<sup>" or of "<string>").
+    if (i + head[0].length >= text.length) return 'partial';
+    if (!widget && !name.includes('-') && !TEXT_ELEMENTS.has(name)) return null;
+  }
+  // Only an element written as markup (a widget, a drawing) that begins its line runs over
+  // lines: "if a <b and c" on one line and "d > e" on the next is prose, and so is "wrap it
+  // in a <div" with a list below it.
+  const overLines = widget && lineStart;
   let quote = '';
   const stop = Math.min(text.length, i + MAX_TAG);
   for (let j = i + head[0].length; j < stop; j++) {
     const ch = text[j]!;
+    if (ch === '\n') {
+      // A line break ends what is no tag, inside a quote too: the apostrophe of "it's" opens
+      // none that runs into the next paragraph. No tag runs over a blank line.
+      if (!overLines) return null;
+      let k = j + 1;
+      while (k < stop && (text[k] === ' ' || text[k] === '\t' || text[k] === '\r')) k++;
+      if (text[k] === '\n') return null;
+      continue;
+    }
     if (quote) { if (ch === quote) quote = ''; continue; }
     if (ch === '"' || ch === "'") quote = ch;
     else if (ch === '>') return { name, closing: head[1] === '/', selfClosing: text[j - 1] === '/', end: j + 1 };
-    else if (ch === '<' || (ch === '\n' && !overLines)) return null;
+    else if (ch === '<') return null;
     // A sentence ends before any `>`: "if x <y then stop. Otherwise" is prose, and a reader of a
     // stream must not hold its words back waiting for the tag to end.
     else if (ch === '\u3002' || (ch === '.' && /\s/.test(text[j + 1] ?? ''))) return null;
@@ -138,6 +186,40 @@ export function codeSpanEnd(text: string, i: number): number {
   return line < 0 || close < line ? close + 1 : -1;
 }
 
+/** A line `key: value`, the way front matter begins (`key:` alone, when its value is the lines below). */
+const FRONT_KEY = /^[A-Za-z_][\w-]*:(\s|$)/;
+/** The start of such a line, its colon still to come. */
+const FRONT_KEY_START = /^([A-Za-z_][\w-]*)?$/;
+/** Front matter ends within this many characters, or it is not one (a reply that opens with a divider). */
+const MAX_FRONT_MATTER = 4000;
+
+/**
+ * Front matter at the very top of a reply (a first line `---`, then a line `key: value`, up to
+ * the next line `---`): the index just after it, or 0 when the reply does not open with one.
+ * With `whole` false the text may still grow: -1 when that cannot be told yet.
+ */
+export function frontMatterEnd(text: string, whole: boolean): number {
+  const undecided = whole ? 0 : -1;
+  const first = text.indexOf('\n');
+  if (first < 0) return /^(-{0,2}|---[ \t\r]*)$/.test(text) ? undecided : 0;
+  if (text.slice(0, first).trimEnd() !== '---') return 0;
+  const second = text.indexOf('\n', first + 1);
+  const key = text.slice(first + 1, second < 0 ? text.length : second);
+  // A key line that has not ended may still become one ("ti" of "title: Plan"), or stop being
+  // one ("title:" of "title:x"): only a whole line settles it.
+  if (second < 0) return FRONT_KEY.test(key) || FRONT_KEY_START.test(key) ? (text.length > MAX_FRONT_MATTER ? 0 : undecided) : 0;
+  if (!FRONT_KEY.test(key)) return 0;
+  for (let at = second; at >= 0;) {
+    const next = text.indexOf('\n', at + 1);
+    const end = next < 0 ? text.length : next;
+    if (end > MAX_FRONT_MATTER) return 0;
+    // A last line that has not ended closes it only when nothing more is coming.
+    if ((next >= 0 || whole) && text.slice(at + 1, end).trim() === '---') return next < 0 ? end : next + 1;
+    at = next;
+  }
+  return undecided;
+}
+
 /**
  * `text` with its markup taken out: each tag a space, each element skipped whole a line break.
  * An element that never ends runs to the end. `widgets: false` keeps what block elements hold
@@ -154,7 +236,7 @@ export function withoutMarkup(text: string, widgets = true): string {
       if (close > 0) { out += text.slice(i, close); i = close; lineStart = false; continue; }
     }
     if (c === '<') {
-      const tag = tagAt(text, i);
+      const tag = tagAt(text, i, lineStart);
       if (tag && tag !== 'partial') {
         const kind = opens(tag, lineStart);
         if (!kind || (kind === 'block' && !widgets)) { out += ' '; i = tag.end; continue; }

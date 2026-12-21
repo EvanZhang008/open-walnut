@@ -15,7 +15,7 @@
  * Pure and synchronous.
  */
 
-import { withoutMarkup } from './spoken-markup.js';
+import { frontMatterEnd, withoutMarkup } from './spoken-markup.js';
 
 export interface SpokenText {
   /** The sentences to speak. */
@@ -84,20 +84,31 @@ export function prepareSpokenPiece(raw: string): SpokenText | null {
   return { text, language: languageOf(text), truncated: false, chunks: chunksOf(text) };
 }
 
-/** The text before the first line that holds only `---`, when there is any. */
+/** Fenced code, closed or running to the end: what `plain` leaves out. */
+const FENCED = /```[\s\S]*?(```|$)|~~~[\s\S]*?(~~~|$)/g;
+
+/**
+ * The text before the first line that holds only `---`, when there is any; front matter at the
+ * very top is left out of it.
+ */
 export function spokenPart(raw: string): { head: string; cutAtRule: boolean } {
-  const lines = raw.split('\n');
-  // The first rule with something to say above it. A reply that OPENS with a rule (front matter,
-  // a divider), or whose part above one holds nothing that can be said (only a table, a picture,
-  // a page, a card line), has its words below: that rule is no cut, and the reply is never left
+  // Front matter is not the answer, and the line that closes it is no cut.
+  const text = raw.slice(frontMatterEnd(raw, true));
+  const lines = text.split('\n');
+  // A `---` inside fenced code is code (a YAML document), not the rule: the rule is looked
+  // for with the code blanked, line for line.
+  const shown = text.replace(FENCED, (code) => code.replace(/[^\n]/g, '`')).split('\n');
+  // The first rule with something to say above it. A reply that OPENS with a rule (a divider),
+  // or whose part above one holds nothing that can be said (only a table, a picture, a page,
+  // a card line), has its words below: that rule is no cut, and the reply is never left
   // silent. The web's stream reader keeps the same rule as the text arrives.
   for (let rule = 0; rule < lines.length; rule++) {
-    if (lines[rule]!.trim() !== '---') continue;
+    if (shown[rule]!.trim() !== '---') continue;
     const head = lines.slice(0, rule).join('\n');
     if (!plain(head)) continue;
     return { head, cutAtRule: lines.slice(rule + 1).join('\n').trim() !== '' };
   }
-  return { head: raw, cutAtRule: false };
+  return { head: text, cutAtRule: false };
 }
 
 /**

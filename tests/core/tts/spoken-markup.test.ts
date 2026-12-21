@@ -5,8 +5,8 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { blockEnd, rawEnd, scanFrom, tagAt, withoutMarkup } from '../../../src/core/tts/spoken-markup'
-import { prepareSpokenText } from '../../../src/core/tts/spoken-text'
+import { blockEnd, frontMatterEnd, rawEnd, scanFrom, tagAt, withoutMarkup } from '../../../src/core/tts/spoken-markup'
+import { prepareSpokenText, spokenPart } from '../../../src/core/tts/spoken-text'
 
 interface Case { name: string; raw: string; spoken: string | null }
 const CASES = (JSON.parse(readFileSync('tests/fixtures/spoken-text/cases.json', 'utf8')) as { cases: Case[] }).cases
@@ -37,6 +37,93 @@ describe('a tag is taken whole', () => {
 
   it('a widget\'s opening tag may run over lines', () => {
     expect(tagAt('<div\n  style="display:flex"\n>', 0)).toMatchObject({ name: 'div' })
+  })
+
+  it('only when it begins its line, and never over a blank line', () => {
+    const prose = 'Wrap it in a <div\n- 3 -> 4 mapping'
+    expect(tagAt(prose, prose.indexOf('<'))).toBeNull()
+    expect(tagAt('  <div\n- 3 -> 4 mapping', 2)).toMatchObject({ name: 'div' })
+    expect(tagAt('<div\n \t\n3 -> 4', 0)).toBeNull()
+    expect(tagAt('<style\n\n.a > .b {}', 0)).toBeNull()
+    // The caller's count of lines wins over the text's: what stands before it may be gone by then.
+    expect(tagAt(prose, prose.indexOf('<'), true)).toMatchObject({ name: 'div' })
+  })
+
+  it('a line break ends what may not run over lines, inside a quote too', () => {
+    const text = "Keep x <y so it's fast.\n\nDon't use -> here."
+    expect(tagAt(text, text.indexOf('<'))).toBeNull()
+    expect(tagAt('<a title="x\ny">', 0)).toBeNull()
+    expect(tagAt('<div title="a\nb">', 0)).toMatchObject({ name: 'div' })
+    expect(tagAt('<div title="a\n\nb">', 0)).toBeNull()
+  })
+
+  it('a type written right after a name is no tag; an element of HTML there is', () => {
+    for (const text of ['Option<String>', 'List<int>', 'Promise<void>', 'parse<T>(x)', 'Foo<Div>', 'x<y z>']) {
+      expect(tagAt(text, text.indexOf('<')), text).toBeNull()
+    }
+    for (const text of ['x<sup>2', 'line<br>', 'Total<div>5', 'word<span class="a">', 'word<walnut-card open="th-1"/>', 'bold</b>', 'End</String>']) {
+      expect(tagAt(text, text.indexOf('<')), text).toMatchObject({ end: text.indexOf('>') + 1 })
+    }
+    // With a space before it, it is a tag as before.
+    expect(tagAt('a <String> b', 2)).toMatchObject({ name: 'string' })
+    // A name that may still grow is not known yet: "<s" of "<sup>" or of "<string>".
+    expect(tagAt('x<s', 1)).toBe('partial')
+    expect(tagAt('x<S', 1)).toBeNull()
+  })
+
+  it('a text that grows never changes its mind: each shared case, cut anywhere, is partial or what the whole says', () => {
+    for (const { raw } of CASES) {
+      for (let i = raw.indexOf('<'); i >= 0; i = raw.indexOf('<', i + 1)) {
+        const whole = tagAt(raw, i)
+        for (let n = i + 1; n < raw.length; n++) {
+          const part = tagAt(raw.slice(0, n), i)
+          if (part !== 'partial') expect(part, `${JSON.stringify(raw)} at ${i}, cut at ${n}`).toEqual(whole)
+        }
+      }
+    }
+  })
+})
+
+describe('front matter at the very top', () => {
+  const doc = '---\ntitle: Plan\ntags: [a, b]\n---\nHere is the plan.'
+
+  it('ends just after its closing line', () => {
+    expect(frontMatterEnd(doc, true)).toBe(doc.indexOf('Here'))
+    for (const text of ['---\ntags:\n  - a\n---\nWords.', '---\r\ntitle: Plan\r\n---\r\nWords.', '---  \ntitle: Plan\n\nnote: x\n  ---  \nWords.']) {
+      expect(frontMatterEnd(text, true), JSON.stringify(text)).toBe(text.indexOf('Words'))
+    }
+    // The closing line may be the last one, with no line break after it.
+    expect(frontMatterEnd('---\ntitle: Plan\n---', true)).toBe('---\ntitle: Plan\n---'.length)
+  })
+
+  it('is not a divider, a rule below words, a top that never closes, or one that runs too long', () => {
+    for (const text of [
+      'The build passed.\n---\nstatus: green\n---\nMore.',
+      '---\nThe build passed.\n---\nDetail.',
+      '---\n\ntitle: Plan\n---\nWords.',
+      '---\nhttp://example.test/a\n---\nWords.',
+      '---\nstatus: green\nThe build passed.',
+      '\n---\ntitle: Plan\n---\nWords.',
+      `---\ntitle: Plan\n${'x'.repeat(4000)}\n---\nWords.`,
+      '',
+    ]) expect(frontMatterEnd(text, true), JSON.stringify(text.slice(0, 40))).toBe(0)
+  })
+
+  it('a text that grows is undecided until it can be told, then says what the whole says', () => {
+    const texts = [doc, '---\nstatus: green\nThe build passed.', '- a list\n- of two', '---\nThe build passed.\n---\nDetail.', '--', '---\ntitle:x\n---\n',
+      `---\ntitle: Plan\n${'x'.repeat(4000)}\n---\nWords.`, ...CASES.map((c) => c.raw)]
+    for (const text of texts) {
+      const whole = frontMatterEnd(text, true)
+      for (let n = 0; n <= text.length; n++) {
+        const part = frontMatterEnd(text.slice(0, n), false)
+        if (part !== -1) expect(part, `${JSON.stringify(text.slice(0, 60))} cut at ${n}`).toBe(whole)
+      }
+    }
+    // Told at once for a reply that opens with words; held only while the top may be one.
+    expect(frontMatterEnd('T', false)).toBe(0)
+    expect(frontMatterEnd('- a', false)).toBe(0)
+    expect(frontMatterEnd('---\ntitle: Plan\nmore', false)).toBe(-1)
+    expect(frontMatterEnd(doc.slice(0, doc.indexOf('Here')), false)).toBe(doc.indexOf('Here'))
   })
 })
 
@@ -71,6 +158,19 @@ describe('an element skipped whole', () => {
     }
     expect(looked).toBeLessThan(body.length * 3)
     expect(rawEnd(`${text}</svg>`, scan)).toBe(text.length + 6)
+  })
+})
+
+describe('the rule that ends what is read', () => {
+  it('is not a line of fenced code, closed or not, whatever the fence', () => {
+    expect(spokenPart('Run this:\n```yaml\na: 1\n---\nb: 2\n```\nThen deploy.')).toEqual({ head: 'Run this:\n```yaml\na: 1\n---\nb: 2\n```\nThen deploy.', cutAtRule: false })
+    expect(spokenPart('Run this:\n~~~\n---\n~~~\nThen deploy.\n---\nDetail.')).toEqual({ head: 'Run this:\n~~~\n---\n~~~\nThen deploy.', cutAtRule: true })
+    expect(spokenPart('Run this:\n```\na\n---\nb').cutAtRule).toBe(false)
+  })
+
+  it('is not the line that closes front matter, which is left out of what is read', () => {
+    expect(spokenPart('---\ntitle: Plan\n---\nThe plan is ready.')).toEqual({ head: 'The plan is ready.', cutAtRule: false })
+    expect(spokenPart('---\ntitle: Plan\n---\nThe plan is ready.\n---\nDetail.')).toEqual({ head: 'The plan is ready.', cutAtRule: true })
   })
 })
 

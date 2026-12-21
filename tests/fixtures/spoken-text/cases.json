@@ -155,6 +155,141 @@
       "name": "only a style block: nothing to say, and nothing on screen to point at",
       "raw": "<style>\n.a { color: red; }\n</style>",
       "spoken": null
+    },
+    {
+      "name": "half a tag in prose, then list lines with an arrow",
+      "raw": "Wrap it in a <div\n- first item\n- second item\n- 3 -> 4 mapping\nDone.",
+      "spoken": "Wrap it in a <div. first item. second item. 3 -> 4 mapping. Done."
+    },
+    {
+      "name": "half a style tag in prose, an arrow on the next line",
+      "raw": "Put it in a <style\nblock, then map a -> b.",
+      "spoken": "Put it in a <style. block, then map a -> b."
+    },
+    {
+      "name": "half a tag that begins its line, then a blank line",
+      "raw": "<div\n\nThe value went 3 -> 4.",
+      "spoken": "<div. The value went 3 -> 4."
+    },
+    {
+      "name": "a real widget whose opening tag runs over lines",
+      "raw": "<div\n  class=\"a\"\n  style=\"display:flex\">\n<b>42</b> passed\n</div>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a real style block whose opening tag runs over lines",
+      "raw": "<style\n  media=\"screen\">\n.a > .b { color: red; }\n</style>\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "a widget with a quoted attribute over two lines",
+      "raw": "<div title=\"a\nb\">\n<b>1</b>\n</div>\nDone now.",
+      "spoken": "Done now."
+    },
+    {
+      "name": "an apostrophe after a less-than sign, an arrow in the next paragraph",
+      "raw": "Keep x <y so it's fast.\n\nDon't use -> here.",
+      "spoken": "Keep x <y so it's fast. Don't use -> here."
+    },
+    {
+      "name": "the same on the next line, with an element's name",
+      "raw": "Use a <b so it's bold.\nThen map a -> b.",
+      "spoken": "Use a <b so it's bold. Then map a -> b."
+    },
+    {
+      "name": "a comparison with no space, an arrow later",
+      "raw": "Check if x<y: it's faster.\nThen map a -> b.",
+      "spoken": "Check if x<y: it's faster. Then map a -> b."
+    },
+    {
+      "name": "two comparisons on one line",
+      "raw": "It holds when a < b and b > c.",
+      "spoken": "It holds when a < b and b > c."
+    },
+    {
+      "name": "a generic type",
+      "raw": "returns Option<String>.",
+      "spoken": "returns Option<String>."
+    },
+    {
+      "name": "a generic type inside another",
+      "raw": "It returns a Map<String, List<int>> here.",
+      "spoken": "It returns a Map<String, List<int>> here."
+    },
+    {
+      "name": "a lower case type argument",
+      "raw": "The call returns Promise<void> now.",
+      "spoken": "The call returns Promise<void> now."
+    },
+    {
+      "name": "a type parameter on a function",
+      "raw": "The function parse<T>(input) is generic.",
+      "spoken": "The function parse<T>(input) is generic."
+    },
+    {
+      "name": "a real tag right after a word",
+      "raw": "The area is x<sup>2</sup> here.",
+      "spoken": "The area is x 2 here."
+    },
+    {
+      "name": "a line break tag right after a word",
+      "raw": "First line<br>second line.",
+      "spoken": "First line second line."
+    },
+    {
+      "name": "front matter at the top",
+      "raw": "---\ntitle: Plan\n---\nHere is the plan. Step one is done.",
+      "spoken": "Here is the plan. Step one is done."
+    },
+    {
+      "name": "front matter, the answer, then detail below a rule",
+      "raw": "---\ntitle: Plan\ntags: [a, b]\n---\n\nThe build passed.\n\n---\n\nDetail text.",
+      "spoken": "The build passed. The rest is on screen."
+    },
+    {
+      "name": "a divider at the top, not front matter",
+      "raw": "---\nThe build passed.\n---\nDetail text.",
+      "spoken": "The build passed. The rest is on screen."
+    },
+    {
+      "name": "a divider under the answer, key lines below it",
+      "raw": "The build passed.\n---\nstatus: green\n---\nMore detail.",
+      "spoken": "The build passed. The rest is on screen."
+    },
+    {
+      "name": "a key line under a top rule that never closes",
+      "raw": "---\nstatus: green\nThe build passed.",
+      "spoken": "status: green. The build passed."
+    },
+    {
+      "name": "only front matter",
+      "raw": "---\ntitle: Plan\n---",
+      "spoken": null
+    },
+    {
+      "name": "a rule line inside a code fence",
+      "raw": "Run this:\n```yaml\na: 1\n---\nb: 2\n```\nThen deploy.",
+      "spoken": "Run this: Then deploy."
+    },
+    {
+      "name": "a rule line inside a tilde fence, a real rule after it",
+      "raw": "Run this:\n~~~\na: 1\n---\nb: 2\n~~~\nThen deploy.\n\n---\n\nDetail text.",
+      "spoken": "Run this: Then deploy. The rest is on screen."
+    },
+    {
+      "name": "a rule line inside a fence that never closes",
+      "raw": "Run this:\n```yaml\na: 1\n---\nb: 2",
+      "spoken": "Run this:"
+    },
+    {
+      "name": "code with a rule line in it above the rule",
+      "raw": "```yaml\na: 1\n---\nb: 2\n```\n\n---\n\nThe build passed.",
+      "spoken": "The build passed."
+    },
+    {
+      "name": "front matter whose first key holds a list",
+      "raw": "---\ntags:\n  - a\n---\nThe build passed.",
+      "spoken": "The build passed."
     }
   ]
 }
