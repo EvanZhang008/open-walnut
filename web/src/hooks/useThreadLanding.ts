@@ -22,6 +22,7 @@ import { fileOfParent, type ThreadTree } from '@/utils/thread-tree';
 import { isPendingKey, landingCorrection, landingTarget, needsFallbackJump, type PageLanding } from '@/utils/thread-stack-state';
 import { flashRange } from '@/utils/pin-highlights';
 import { log } from '@/utils/log';
+import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 
 export const PASSAGE_GONE_TEXT = "Couldn't find the exact passage. Showing the answer it came from.";
 
@@ -86,9 +87,9 @@ export function holdScroll(el: HTMLElement, top: number, ms = 3000): () => void 
   const stop = () => {
     stopped = true;
     cancelAnimationFrame(raf);
-    for (const t of HOLD_STOPPERS) el.removeEventListener(t, stop);
+    for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, stop);
   };
-  for (const t of HOLD_STOPPERS) el.addEventListener(t, stop, { passive: true });
+  for (const t of READER_HOLD_INPUTS) el.addEventListener(t, stop, { passive: true });
   const tick = () => {
     if (stopped) return;
     el.scrollTop = top;
@@ -98,7 +99,6 @@ export function holdScroll(el: HTMLElement, top: number, ms = 3000): () => void 
   raf = requestAnimationFrame(tick);
   return stop;
 }
-const HOLD_STOPPERS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 /** The page slide (C44): push 220ms from the right, pop 180ms from the left,
  *  reduced motion a 120ms fade. Web Animations on the scroll box itself. */

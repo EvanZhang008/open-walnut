@@ -338,17 +338,11 @@ test.describe('The scanning line under a passage being answered', () => {
     await card.locator('.thread-card-input').press('Enter')
     versions.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
-    let lines = view.locator('.fv-live-lines .thread-live-line')
-    await expect(lines.first()).toBeVisible({ timeout: 10_000 })
-    expectUnder(await boxes(lines), await textRects(editor, MD_PASSAGE_FULL))
-    await expectScanning(lines.first(), /^thread-live-scan$/)
-    await shot(page, 'file-md', (await textRects(editor, MD_PASSAGE_FULL))[0])
-    // The editor scrolls (its own scroller), by the reader's wheel: the line follows the text.
-    // His wheel, not a script's scrollBy: the open card holds its passage where it sat for
-    // PIN_PASSAGE_MS after each new key of it (FileThreadLayer.tsx: the question read back after
-    // the send starts the hold again), and puts back any scroll but the reader's own (a wheel or
-    // a press ends the hold). A scrollBy inside that hold was put back: the passage stayed at
-    // y=487, or went under the toolbar and came back with its lines (main CI run 50663764314, 2026-12-20).
+    // His PageDown inside the card's passage hold is his scroll, and stays: the question was just
+    // read back, which starts the hold again (FileThreadLayer.tsx PIN_PASSAGE_MS), and the hold
+    // heard only his wheel and press, so a key's scroll was put back (2026-12-20). His wheel then
+    // brings the passage back for the steps below. Focus by script, not a click: a press would
+    // end the hold before the key.
     const mdScroller = view.locator('[data-test-md-scroller]')
     const tagged = await editor.evaluate((el) => {
       let s: HTMLElement | null = el.parentElement
@@ -373,6 +367,37 @@ test.describe('The scanning line under a passage being answered', () => {
       await page.mouse.move(at!.x, at!.y)
       expect(await wheelLanded(page, mdScroller, dy), `the editor scrolled by the wheel's ${dy}px`).toBe('moved')
     }
+    const editorTop = () => mdScroller.evaluate((el) => el.scrollTop)
+    /** The editor's scrollTop once three reads 100 ms apart agree (a key's scroll may animate; a put-back comes a frame after it). */
+    const settledTop = async () => {
+      let last = NaN
+      let same = 0
+      await expect.poll(async () => {
+        const now = await editorTop()
+        same = now === last ? same + 1 : 0
+        last = now
+        return same >= 2
+      }, { intervals: [100], message: 'the editor stood still after the key' }).toBe(true)
+      return last
+    }
+    const beforeKey = await editorTop()
+    await editor.focus()
+    await page.keyboard.press('PageDown')
+    const afterKey = await settledTop()
+    expect(afterKey, `his PageDown scrolled the editor and it stayed (scrollTop ${beforeKey} before it)`).toBeGreaterThan(beforeKey + 40)
+    // Back to where it was by his wheel (a PageUp from the caret's new line lands elsewhere).
+    await wheelText(beforeKey - afterKey)
+    let lines = view.locator('.fv-live-lines .thread-live-line')
+    await expect(lines.first()).toBeVisible({ timeout: 10_000 })
+    expectUnder(await boxes(lines), await textRects(editor, MD_PASSAGE_FULL))
+    await expectScanning(lines.first(), /^thread-live-scan$/)
+    await shot(page, 'file-md', (await textRects(editor, MD_PASSAGE_FULL))[0])
+    // The editor scrolls (its own scroller), by the reader's wheel: the line follows the text.
+    // His wheel, not a script's scrollBy: the open card holds its passage where it sat for
+    // PIN_PASSAGE_MS after each new key of it (FileThreadLayer.tsx: the question read back after
+    // the send starts the hold again), and puts back any scroll but the reader's own (a wheel or
+    // a press ends the hold). A scrollBy inside that hold was put back: the passage stayed at
+    // y=487, or went under the toolbar and came back with its lines (main CI run 50663764314, 2026-12-20).
     await wheelText(60)
     await expect.poll(async () => {
       const bars = await boxes(lines)

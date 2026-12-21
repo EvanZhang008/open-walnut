@@ -76,10 +76,10 @@ import { applyLineAnchor, followsAtResize, lineAnchorDrift, readLineAnchor, type
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { endLayerRelease } from './release-offscreen-layers';
 import { isTimelineRow } from './timeline-rows';
+import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 
 /** Frames the anchor is applied again after a resize (WebKit's revert). */
 const CHASE_FRAMES = 4;
-const INPUTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 
 export interface UseLineAnchorArgs {
@@ -311,7 +311,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     el.addEventListener('scroll', readSoon, { passive: true });
     // A picture loading moves the rows under it with no mutation (load does not bubble: capture).
     el.addEventListener('load', readSoon, true);
-    for (const t of INPUTS) el.addEventListener(t, onInput, { passive: true });
+    for (const t of READER_HOLD_INPUTS) el.addEventListener(t, onInput, { passive: true });
     // Not read yet: NaN stays NaN, and the read takes the scroll this hold left.
     door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };
     readSoon();
@@ -324,7 +324,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       mo.disconnect();
       el.removeEventListener('scroll', readSoon);
       el.removeEventListener('load', readSoon, true);
-      for (const t of INPUTS) el.removeEventListener(t, onInput);
+      for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
       if (readRaf) cancelAnimationFrame(readRaf);
       stopChase();
     };

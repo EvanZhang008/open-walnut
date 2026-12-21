@@ -47,8 +47,9 @@ describe('bringing a passage on screen', () => {
     expect(s).toMatch(/const armed = armedPinRef\.current;[\s\S]{0,300}p\.nudge\?\.\(top - at\)/);
     // The send of a draft is a new key on the same passage: the hold starts over (2026-11-09).
     expect(s).toMatch(/if \(pin\.key !== openKey\) \{ pin\.key = openKey; pin\.until = Date\.now\(\) \+ PIN_PASSAGE_MS; \}/);
-    // A press on the card (its Send) does not end the hold.
-    expect(s).toMatch(/const letGo = \(e: Event\) => \{\n\s*if \(!pinRef\.current \|\| \(e\.target instanceof Node && layer\.contains\(e\.target\)\)\) return;/);
+    // The reader's wheel, finger, press or key ends the hold (utils/reader-hold-input.ts); a press
+    // or a key on the card (its Send, the words typed in its field) does not.
+    expect(s).toMatch(/onReaderInput\(root, letGo, \{ capture: true, ignore: \(t\) => t instanceof Node && layer\.contains\(t\) \}\)/);
   });
 
   it('the hover Ask button stays inside the text scroller, and steps aside for a selection', () => {

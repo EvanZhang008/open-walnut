@@ -40,6 +40,7 @@ import { ThreadReplyBox } from './ThreadReplyBox';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { endGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
+import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 import '@/styles/thread-review.css';
 
 export interface ReviewEntry {
@@ -368,11 +369,10 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(toEnd);
     ro?.observe(body);
     if (body.firstElementChild) ro?.observe(body.firstElementChild);
-    const READER = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
     const stop = () => {
       mo.disconnect();
       ro?.disconnect();
-      for (const t of READER) body.removeEventListener(t, stop);
+      for (const t of READER_HOLD_INPUTS) body.removeEventListener(t, stop);
       body.removeEventListener('scroll', onScroll);
       window.clearTimeout(timer);
       if (follows.current.get(key) === stop) follows.current.delete(key);
@@ -380,7 +380,7 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     // A scroll up from where it was put, short of the end: the reader dragged its
     // scrollbar (a taller cap pulls scrollTop back too, but to the end).
     const onScroll = () => { if (body.scrollTop < at - 2 && body.scrollHeight - body.scrollTop - body.clientHeight > 2) stop(); };
-    for (const t of READER) body.addEventListener(t, stop, { passive: true });
+    for (const t of READER_HOLD_INPUTS) body.addEventListener(t, stop, { passive: true });
     body.addEventListener('scroll', onScroll, { passive: true });
     const timer = window.setTimeout(stop, FOLLOW_ANSWER_MS);
     follows.current.set(key, stop);

@@ -17,6 +17,7 @@
  */
 import { useLayoutEffect, type RefObject } from 'react';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 
 /** The nearest box above `el` that scrolls vertically (the rail's or the session pane's body). */
 export function scrollBoxOf(el: HTMLElement | null): HTMLElement | null {
@@ -95,9 +96,8 @@ export function keepAtNewest(list: HTMLElement, ms: number = OPEN_SETTLE_MS): ()
     const b = e.currentTarget as HTMLElement;
     if (b.scrollTop < (set.get(b) ?? 0) - 1) stop(); else set.set(b, b.scrollTop);
   };
-  const HIS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
   for (const b of boxes) {
-    for (const type of HIS) b.addEventListener(type, byHim, { passive: true });
+    for (const type of READER_HOLD_INPUTS) b.addEventListener(type, byHim, { passive: true });
     b.addEventListener('scroll', onScroll, { passive: true });
   }
   const frame = requestAnimationFrame(again);
@@ -110,7 +110,7 @@ export function keepAtNewest(list: HTMLElement, ms: number = OPEN_SETTLE_MS): ()
     cancelAnimationFrame(frame);
     clearTimeout(timer);
     for (const b of boxes) {
-      for (const type of HIS) b.removeEventListener(type, byHim);
+      for (const type of READER_HOLD_INPUTS) b.removeEventListener(type, byHim);
       b.removeEventListener('scroll', onScroll);
     }
   }

@@ -53,6 +53,7 @@ import { releasePageSelection } from '@/utils/selection-release';
 import { ContextMenu } from '@/components/common/ContextMenu';
 import type { PreviewChannel } from './preview-frame';
 import { FrameMarkGroup, toTop, unionOf, type FrameMarkSpec } from './preview-marks';
+import { onReaderInput } from '@/utils/reader-hold-input';
 import '@/styles/file-thread.css';
 
 export type FileThreadSurface = 'html' | 'wysiwyg' | 'source' | 'preview' | 'pre' | 'diff' | 'none';
@@ -653,15 +654,16 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
     if (textBody) ro?.observe(textBody);
     document.fonts?.addEventListener?.('loadingdone', later);
     root.addEventListener('scroll', later, true);
-    // The reader's own scroll or press ends the hold at once.
-    // A press or a wheel on the card itself (its Send, its own scroll) is not the reader moving the text.
-    const letGo = (e: Event) => {
-      if (!pinRef.current || (e.target instanceof Node && layer.contains(e.target))) return;
+    // The reader's own scroll, press or key ends the hold at once, as every hold's does
+    // (utils/reader-hold-input.ts): PageDown, the arrows, Space, Home and End scroll the text too,
+    // and a key inside the hold was put back (2026-12-20). A press, a wheel or a key on the card
+    // itself (its Send, its own scroll, the words typed in its field) is not the reader moving the text.
+    const letGo = () => {
+      if (!pinRef.current) return;
       pinRef.current.until = 0;
       pinRef.current.top = null;
     };
-    root.addEventListener('wheel', letGo, { passive: true, capture: true });
-    root.addEventListener('pointerdown', letGo, true);
+    const offReader = onReaderInput(root, letGo, { capture: true, ignore: (t) => t instanceof Node && layer.contains(t) });
     window.addEventListener('resize', later);
     // The page reports its passage's rects (on paint, its scroll and its resize),
     // and its text (a passage it does not hold ends the card's wait at once).
@@ -679,8 +681,7 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
       mo.disconnect();
       ro?.disconnect();
       root.removeEventListener('scroll', later, true);
-      root.removeEventListener('wheel', letGo, { capture: true });
-      root.removeEventListener('pointerdown', letGo, true);
+      offReader();
       window.removeEventListener('resize', later);
       document.fonts?.removeEventListener?.('loadingdone', later);
       off?.();

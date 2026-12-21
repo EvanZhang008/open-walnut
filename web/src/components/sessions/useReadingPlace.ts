@@ -31,6 +31,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { readerScrollJudge, wheelAsks, type ReaderInput } from './reader-scroll-judge';
+import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 
 const RECORD_QUIET_MS = 150;
 const HOLD_MS = 1500;
@@ -49,7 +50,6 @@ const HOLD_LATE_MAX_MS = 10_000;
 /** The longest a kept place waits for its rows (a slow load, an older page of history);
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
-const HOLD_STOPPERS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
 const PAGE_INPUTS = ['pointerdown', 'keydown'] as const;
 
@@ -170,7 +170,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     let width = el.clientWidth;
     const stop = () => {
       cancelAnimationFrame(raf);
-      for (const t of HOLD_STOPPERS) el.removeEventListener(t, onInput);
+      for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
       el.removeEventListener(READER_SCROLL_EVENT, onMoved);
       if (hold.current?.stop !== stop) return;
       hold.current = null;
@@ -179,7 +179,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     // The key or press that brought this page back is still being dispatched
     // (a listener added now hears it): only input after the hold began is his.
     function onInput(e: Event) { if (e.timeStamp > startedAt) stop(); }
-    for (const t of HOLD_STOPPERS) el.addEventListener(t, onInput, { passive: true });
+    for (const t of READER_HOLD_INPUTS) el.addEventListener(t, onInput, { passive: true });
     // Someone moved the reader on purpose and told the box (the find bar going to its match, the
     // phone's turn start): the box is theirs. Not this hold's own tell, which only ends the load's pin.
     let telling = false;
