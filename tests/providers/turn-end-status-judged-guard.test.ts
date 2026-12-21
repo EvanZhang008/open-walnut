@@ -1,22 +1,31 @@
 /**
  * A status the session's stream reports is judged by the row: a row a person ended keeps their end.
  *
- * A person's Stop (the stop coordinator's confirm, the runner's own Stop) writes the row stopped. The
- * CLI they stopped can still read lines it already had (a turn's end, a withheld turn end, a team's
- * timeout, a late mid-turn line) before it exits, and each of those used to write 'idle' or
- * 'running' over the stop: a row left live for a CLI about to exit (src/core/sessions/ended-since.ts
- * endedByPerson). The session's status commit (emitStatusChanged) now judges every write by
- * default, and the writes that are not judged are named here with their reason.
+ * A person's Stop (the stop coordinator's confirm, the runner's own Stop, terminate) writes the row
+ * stopped. The CLI or worker they stopped can still read lines it already had (a turn's end, a withheld
+ * turn end, a team's timeout, a late mid-turn line, a new turn's init, an ACP turn end) before it ends,
+ * and each of those used to write 'idle' or 'running' over the stop: a row left live for a process
+ * about to end (src/core/sessions/ended-since.ts endedByPerson). The session's status commit
+ * (emitStatusChanged) judges every write by default; only new work opts out (a delivery the CLI took,
+ * a start decided on the row it read).
  *
- * This scan reads the TypeScript AST of src/providers/claude-code-session.ts, where the session's
- * stream writes its status (ClaudeCodeSession) and the runner writes a turn's end (SessionRunner):
- * - emitStatusChanged writes its patch as it is only on a condition made of the listed opt-outs,
- *   and otherwise through keepPersonEnd;
- * - every emitStatusChanged call that opts out (a stamp, decidedOn, a delivery) is on OPT_OUTS;
- * - every object literal there that writes process_status is on STATUS_WRITES, each judged by the
- *   row, an end (never a live status) or reviewed.
- * A new status write, an opt-out or a change of the rule's condition fails it until it is judged or
- * listed with its reason.
+ * What it scans (the TypeScript AST):
+ * - src/providers/claude-code-session.ts, where a Claude Code session's stream writes its status
+ *   (ClaudeCodeSession) and the runner writes a turn's end (SessionRunner):
+ *   - emitStatusChanged writes its patch as it is only for a delivery, judges every other write
+ *     through keepPersonEnd, and every conditional write in it is judged (keepPersonEnd, endedSince,
+ *     or a predicate that reads endedByPerson);
+ *   - keepPersonEnd keeps its one rule and its list of the fields a person's end keeps;
+ *   - every emitStatusChanged call that opts out (decidedOn, a delivery) is on OPT_OUTS;
+ * - that file, src/providers/acp-session.ts (an ACP session's own turn end) and
+ *   src/providers/session-server-client.ts (an SDK worker's status): every object literal that names
+ *   process_status, and every assignment to a process_status property, is on STATUS_WRITES, each judged
+ *   by the row, an end (never a live status) or reviewed.
+ * A new status write, an opt-out, a new conditional write or a change of the rule fails it until it
+ * is judged or listed with its reason.
+ * Not seen: a patch built in another module and spread in, and status writes in other files (the
+ * stop coordinator, the reconciler, the health monitor, the daemon connection's ACP recovery, the
+ * tracker): those are no stream's report of a turn.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -24,47 +33,47 @@ import path from 'node:path'
 import ts from 'typescript'
 
 const repoRoot = path.resolve(__dirname, '../..')
-const FILE = 'src/providers/claude-code-session.ts'
+const MAIN = 'src/providers/claude-code-session.ts'
+const STATUS_FILES = [MAIN, 'src/providers/acp-session.ts', 'src/providers/session-server-client.ts']
 
-/** emitStatusChanged calls that write their status as it is, by the function that makes them. */
+/** emitStatusChanged calls that are not judged by keepPersonEnd, by the function that makes them. */
 const OPT_OUTS = new Map<string, { count: number; reason: string }>([
   ['ClaudeCodeSession > send [decidedOn]', { count: 2,
-    reason: 'a start: judged by endedSince on the row it read when it decided, so a resume writes its turn running over yesterday\'s stop' }],
+    reason: 'a start\'s live status: judged by endedSince on the row it read when it decided, so a resume writes its turn running over yesterday\'s stop' }],
   ['ClaudeCodeSession > _handleStreamLine [decidedOn]', { count: 1,
-    reason: 'the init line: judged by endedSince on the row read at the line, so a new process\'s first init writes its turn running over an end made before it; an init of a process already read (a new turn of the same CLI) also keeps a person\'s end (personEndHolds, the fourth test)' }],
+    reason: 'the init line\'s live status: judged by endedSince on the row read at the line, so a new process\'s first init writes its turn running over an end made before it; an init of a process already read (a new turn of the same CLI) also keeps a person\'s end (personEndHolds)' }],
   ['ClaudeCodeSession > writeMessage [delivery]', { count: 1,
     reason: 'the CLI took a new line: its running is that CLI\'s own, over any end (a Stop the CLI outlived, then a message to it)' }],
-  ['ClaudeCodeSession > send [stamp]', { count: 2,
-    reason: 'a start\'s own failure verdict (spawn_outcome_unknown, message_not_delivered): an end with its reason' }],
-  ['ClaudeCodeSession > hardInterrupt [stamp]', { count: 1,
-    reason: 'the person\'s own Stop (user_stopped): it is the end the rule keeps' }],
-  ['ClaudeCodeSession > handleQuietProcessExit [stamp]', { count: 1,
-    reason: 'the CLI exited: an end with its reason (normal_completion), never a live status' }],
-  ['ClaudeCodeSession > keepRefusedSession [stamp]', { count: 1,
-    reason: 'a message that was not delivered: an end with its reason' }],
 ])
+
+/** The fields a person's end keeps (keepPersonEnd): its status, and who and why and when. */
+const PERSON_END_KEEPS = ['activity', 'errorKind', 'errorMessage', 'last_status_change', 'pid', 'process_status', 'status_changed_by', 'status_reason']
 
 type Kind = 'judged' | 'end' | 'reviewed'
-/** Object literals that write process_status, by the function that builds them. */
+/** Writes of process_status (object literals, assignments), by file and the function that builds them. */
 const STATUS_WRITES = new Map<string, { count: number; kind: Kind; reason: string }>([
-  ['ClaudeCodeSession > emitStatusChanged', { count: 1, kind: 'judged',
-    reason: 'the status commit: judged by its own rule (the first test here)' }],
-  ['ClaudeCodeSession > _onTurnStartEdge', { count: 1, kind: 'judged',
+  [`${MAIN} > ClaudeCodeSession > emitStatusChanged`, { count: 1, kind: 'judged',
+    reason: 'the status commit: judged by its own rule (the first tests here)' }],
+  [`${MAIN} > ClaudeCodeSession > _onTurnStartEdge`, { count: 1, kind: 'judged',
     reason: 'a turn the stream opens: none of it over a person\'s end' }],
-  ['SessionRunner > init > writeTurnEnd > write', { count: 1, kind: 'judged',
+  [`${MAIN} > SessionRunner > init > writeTurnEnd > write`, { count: 1, kind: 'judged',
     reason: 'the runner\'s turn-end write: judged on the row inside the write' }],
-  ['ClaudeCodeSession > handleRemoteProcessExit', { count: 2, kind: 'end',
+  [`${MAIN} > ClaudeCodeSession > handleRemoteProcessExit`, { count: 2, kind: 'end',
     reason: 'the process exited (an expected teardown, a daemon-reported exit): an end over any end' }],
-  ['SessionRunner > failUnspawnedStart', { count: 1, kind: 'end',
+  [`${MAIN} > SessionRunner > failUnspawnedStart`, { count: 1, kind: 'end',
     reason: 'a start that spawned no process: an end, judged against a spawn\'s pid in its own write' }],
-  ['SessionRunner > performNativeReinitialize', { count: 1, kind: 'reviewed',
+  [`${MAIN} > SessionRunner > performNativeReinitialize`, { count: 1, kind: 'reviewed',
     reason: 'a restart a person asked for: their own write, it says who' }],
-  ['SessionRunner > restartThrough', { count: 1, kind: 'reviewed',
+  [`${MAIN} > SessionRunner > restartThrough`, { count: 1, kind: 'reviewed',
     reason: 'a restart a person or the runner asked for: their own write, it says who' }],
+  ['src/providers/acp-session.ts > AcpSession > commitTerminal', { count: 1, kind: 'judged',
+    reason: 'an ACP session\'s own turn end: a person\'s end keeps its status, the read position still moves' }],
+  ['src/providers/session-server-client.ts > SessionServerClient > commitStatusEvent', { count: 1, kind: 'reviewed',
+    reason: 'the SDK worker\'s own status: running only when it takes a message (new work, as a delivery), otherwise stopped (an end)' }],
 ])
 
-const text = fs.readFileSync(path.join(repoRoot, FILE), 'utf8')
-const src = ts.createSourceFile(FILE, text, ts.ScriptTarget.Latest, true)
+const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, fs.readFileSync(path.join(repoRoot, file), 'utf8'), ts.ScriptTarget.Latest, true)
+const src = parse(MAIN)
 
 type Fn = ts.FunctionLikeDeclaration
 const isFn = (n: ts.Node): n is Fn => ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isArrowFunction(n)
@@ -94,7 +103,7 @@ function siteOf(n: ts.Node): { site: string; fn: Fn | null } {
   return { site: names.join(' > '), fn: inner }
 }
 
-const line = (n: ts.Node): number => src.getLineAndCharacterOfPosition(n.getStart()).line + 1
+const line = (n: ts.Node): number => n.getSourceFile().getLineAndCharacterOfPosition(n.getStart()).line + 1
 const propNamed = (o: ts.ObjectLiteralExpression, name: string): ts.ObjectLiteralElementLike | undefined =>
   o.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && p.name.getText() === name)
 
@@ -119,14 +128,14 @@ function method(className: string, name: string): ts.MethodDeclaration {
   walk(src, (n) => {
     if (ts.isMethodDeclaration(n) && n.name.getText() === name && ts.isClassDeclaration(n.parent) && n.parent.name?.text === className) found = n
   })
-  if (!found) throw new Error(`${className}.${name} not found in ${FILE}`)
+  if (!found) throw new Error(`${className}.${name} not found in ${MAIN}`)
   return found
 }
 
 function functionNamed(name: string): ts.FunctionDeclaration {
   let found: ts.FunctionDeclaration | undefined
   walk(src, (n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === name) found = n })
-  if (!found) throw new Error(`${name} not found in ${FILE}`)
+  if (!found) throw new Error(`${name} not found in ${MAIN}`)
   return found
 }
 
@@ -137,9 +146,10 @@ function identifiersIn(n: ts.Node): string[] {
 }
 
 const mentions = (n: ts.Node, names: string[]): boolean => identifiersIn(n).some((id) => names.includes(id))
+const squash = (n: ts.Node): string => n.getText().replace(/\s+/g, '')
 
 describe('a session\'s status writes judge a row a person ended', () => {
-  it('the status commit writes its patch as it is only for the listed opt-outs, and judges the rest', () => {
+  it('the status commit writes its patch as it is only for a delivery, and judges the rest', () => {
     const emit = method('ClaudeCodeSession', 'emitStatusChanged')
     const plain = calls(emit, 'updateSessionRecord')
     expect(plain.length).toBeGreaterThan(0)
@@ -149,21 +159,52 @@ describe('a session\'s status writes judge a row a person ended', () => {
       const choice = side.parent
       expect(ts.isConditionalExpression(choice) && choice.whenFalse === side, `plain write at line ${line(call)} is not the other side of the rule`).toBe(true)
       const rule = choice as ts.ConditionalExpression
-      // What decides: the turn's end with no hand-over judges; a stamp, decidedOn or a delivery opts out.
-      expect(identifiersIn(rule.condition)).toEqual(['afterTurnVerdict', 'decidedOn', 'delivery', 'opts', 'stamp'])
+      // What decides: only a delivery opts out.
+      expect(identifiersIn(rule.condition)).toEqual(['delivery', 'opts'])
       expect(calls(rule.whenTrue, 'keepPersonEnd').length, `line ${line(rule)}: the judged side calls keepPersonEnd`).toBe(1)
       expect(calls(rule.whenTrue, 'updateSessionRecordConditionally').length).toBe(1)
     }
-    expect(mentions(functionNamed('keepPersonEnd'), ['endedByPerson'])).toBe(true)
+  })
+
+  it('every conditional write in the status commit is judged by the row', () => {
+    const emit = method('ClaudeCodeSession', 'emitStatusChanged')
+    const conditional = calls(emit, 'updateSessionRecordConditionally')
+    expect(conditional.length).toBeGreaterThan(0)
+    for (const call of conditional) {
+      const [, updates, predicate] = call.arguments
+      // The updates judge the row they are built on, or the predicate reads a person's end on it.
+      const judgedUpdates = !!updates && isFn(updates) && (calls(updates, 'keepPersonEnd').length > 0 || calls(updates, 'endedSince').length > 0)
+      const judgedPredicate = !!predicate && isFn(predicate) && mentions(predicate, ['endedByPerson'])
+      expect(judgedUpdates || judgedPredicate, `line ${line(call)}: a conditional write in emitStatusChanged that judges no row`).toBe(true)
+    }
+  })
+
+  it('keepPersonEnd keeps its one rule and the fields a person\'s end keeps', () => {
+    const keep = functionNamed('keepPersonEnd')
+    const ifs: ts.IfStatement[] = []
+    walk(keep, (n) => { if (ts.isIfStatement(n)) ifs.push(n) })
+    expect(ifs.map((s) => [squash(s.expression), squash(s.thenStatement)])).toEqual([['!endedByPerson(row)', 'returnpatch']])
+    const returns: string[] = []
+    walk(keep, (n) => { if (ts.isReturnStatement(n)) returns.push(squash(n)) })
+    expect(returns).toEqual(['returnpatch', 'returnrest'])
+    expect(squash(keep).includes('for(constkeyofPERSON_END_KEEPS)deleterest[key]')).toBe(true)
+    let keeps: string[] | null = null
+    walk(src, (n) => {
+      if (ts.isVariableDeclaration(n) && n.name.getText() === 'PERSON_END_KEEPS') {
+        const strings: string[] = []
+        walk(n.initializer!, (m) => { if (ts.isStringLiteral(m)) strings.push(m.text) })
+        keeps = strings.sort()
+      }
+    })
+    expect(keeps).toEqual(PERSON_END_KEEPS)
   })
 
   it('every emitStatusChanged call that opts out of the rule is listed with its reason', () => {
     const seen = new Map<string, number[]>()
     for (const call of calls(src, 'emitStatusChanged')) {
       if (!ts.isPropertyAccessExpression(call.expression)) continue
-      const [, , stamp, opts] = call.arguments
+      const opts = call.arguments[3]
       const kinds: string[] = []
-      if (stamp && stamp.getText() !== 'undefined') kinds.push('stamp')
       if (opts && ts.isObjectLiteralExpression(opts)) {
         if (propNamed(opts, 'decidedOn')) kinds.push('decidedOn')
         if (propNamed(opts, 'delivery')) kinds.push('delivery')
@@ -199,12 +240,24 @@ describe('a session\'s status writes judge a row a person ended', () => {
   })
 
   it('every process_status write is judged by the row, an end, or reviewed', () => {
-    const seen = new Map<string, Array<{ line: number; literal: ts.ObjectLiteralExpression; fn: Fn | null }>>()
-    walk(src, (n) => {
-      if (!ts.isObjectLiteralExpression(n) || !propNamed(n, 'process_status')) return
+    const seen = new Map<string, Array<{ line: number; node: ts.Node; fn: Fn | null }>>()
+    const note = (file: string, n: ts.Node): void => {
       const { site, fn } = siteOf(n)
-      seen.set(site, [...(seen.get(site) ?? []), { line: line(n), literal: n, fn }])
-    })
+      const key = `${file} > ${site}`
+      seen.set(key, [...(seen.get(key) ?? []), { line: line(n), node: n, fn }])
+    }
+    for (const file of STATUS_FILES) {
+      walk(parse(file), (n) => {
+        if (ts.isObjectLiteralExpression(n) && propNamed(n, 'process_status')) note(file, n)
+        // An assignment to a process_status property is a write too (`patch.process_status = ...`).
+        if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          const left = n.left
+          const named = ts.isPropertyAccessExpression(left) ? left.name.text
+            : ts.isElementAccessExpression(left) && ts.isStringLiteral(left.argumentExpression) ? left.argumentExpression.text : null
+          if (named === 'process_status') note(file, n)
+        }
+      })
+    }
     const counts = Object.fromEntries([...seen].map(([site, at]) => [site, at.length]))
     expect(counts, `status writes at: ${JSON.stringify(Object.fromEntries([...seen].map(([s, at]) => [s, at.map((a) => a.line)])))}`).toEqual(
       Object.fromEntries([...STATUS_WRITES].map(([site, { count }]) => [site, count])))
@@ -216,7 +269,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
           expect(at.fn && calls(at.fn, 'updateSessionRecordConditionally').length > 0, `${site} line ${at.line}: a conditional write`).toBe(true)
           expect(at.fn && mentions(at.fn, ['endedByPerson', 'keepPersonEnd']), `${site} line ${at.line}: judges a person's end`).toBe(true)
         } else if (kind === 'end') {
-          const status = propNamed(at.literal, 'process_status')
+          const status = ts.isObjectLiteralExpression(at.node) ? propNamed(at.node, 'process_status') : undefined
           const value = status && ts.isPropertyAssignment(status) && ts.isStringLiteral(status.initializer) ? status.initializer.text : null
           expect(['stopped', 'error'], `${site} line ${at.line}: an end writes no live status`).toContain(value)
         }

@@ -15,7 +15,9 @@
  *   written; dead, stopped and the slot released.
  *
  * Each case ends with the row as every write left it, read at once: no timer is advanced and no
- * orphan drain or reconcile is run, so no later healer can make a wrong row right.
+ * orphan drain or reconcile is run, so no later healer can make a wrong row right. The helpers'
+ * endKeptWork waits for the store work these lines set off and cancels any armed (delayed) kept work
+ * instead of running it: a delayed write these paths armed would not be seen (none is known on them).
  *
  * What's real: a SessionRunner subscribed to the bus (its init), ClaudeCodeSession objects fed
  * production lines through handleStreamLine, the tracker and its SQLite store, the task store, the
@@ -25,11 +27,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 /** The daemon's answer to a status probe, when a case decides it (null: the real probe). */
-const probe = vi.hoisted(() => ({ answer: null as null | ((host: string, sid: string) => Promise<{ alive: boolean } | null>), asked: 0 }))
+const probe = vi.hoisted(() => ({ answer: null as null | ((host: string, sid: string) => Promise<{ alive: boolean } | null>), asked: 0, limits: [] as Array<number | undefined> }))
 /** This server is a host replica (its session rows are copies of the Mac's), when a case says so. */
 const role = vi.hoisted(() => ({ replica: false }))
 
@@ -49,6 +52,7 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => {
     ...real,
     probeDaemonSession: async (host: string, sid: string, timeoutMs?: number) => {
       probe.asked += 1
+      probe.limits.push(timeoutMs)
       return probe.answer ? probe.answer(host, sid) : real.probeDaemonSession(host, sid, timeoutMs)
     },
   }
@@ -68,9 +72,17 @@ import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import { STATUS_PROBE_TIMEOUT_MS } from '../../src/providers/daemon-status-reply.js'
 
 const SID = '7b000000-0000-4000-8000-0000000000e1'
-const PID = 4242
+/** The CLI's pid: a process known to have exited (a child this file ran to its end). Whether the CLI
+ *  lives is the transport's word (hasPipe); a probe of this pid on this machine answers gone, so a case
+ *  that reaches the probe by mistake writes stopped instead of passing by a pid that happens to live. */
+const PID = (() => {
+  const child = spawnSync('true')
+  if (typeof child.pid !== 'number' || child.status !== 0) throw new Error('could not run a short-lived child for its pid')
+  return child.pid
+})()
 
 interface Live {
   _processStatus: string
@@ -95,6 +107,7 @@ beforeEach(async () => {
   bus.clear()
   probe.answer = null
   probe.asked = 0
+  probe.limits = []
   role.replica = false
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
@@ -311,6 +324,33 @@ describe('a turn end over a row a person stopped', () => {
     expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', changed_by: 'user' })
   })
 
+  it('the stopped CLI then exits on its own (a quiet exit): the row keeps the person\'s end, not the exit\'s', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle' })
+    await personStopConfirmed()
+    transport(false)
+    ;(session as unknown as { handleQuietProcessExit(): void }).handleQuietProcessExit()
+    const row = await settled()
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', changed_by: 'user' })
+  })
+
+  it('a start refused after the Stop (its message not delivered): the row keeps the person\'s end', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    expect(await turnEnds()).toMatchObject({ process_status: 'idle' })
+    await personStopConfirmed()
+    live._processStatus = 'stopped'
+    await (session as unknown as { keepRefusedSession(sid: string, cwd: string, reason: string, kind: string): Promise<void> })
+      .keepRefusedSession(SID, '/repo/walnut', 'The host refused the start.', 'terminal')
+    const row = await settled()
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    expect(row?.errorMessage).toBeUndefined()
+  })
+
   it('a late mid-turn running line after the Stop (the CLI takes a line before it exits): the row stays stopped', async () => {
     hold()
     await turnRuns()
@@ -429,7 +469,7 @@ describe('a turn end of a session this runner\'s map does not hold', () => {
     expect((await getTask(taskId)).exec_session_id).toBe(SID)
   })
 
-  it('a slow probe holds up neither the queue\'s hand-on nor a new turn: one that starts while it waits stays running', async () => {
+  it('a slow probe holds up neither the queue\'s hand-on nor a new turn: one whose start moved the row\'s time while it waits stays running', async () => {
     await rowRuns({ pid: null, host: 'devbox' })
     let answer!: (a: { alive: boolean }) => void
     probe.answer = () => new Promise((resolve) => { answer = resolve })
@@ -454,12 +494,56 @@ describe('the probe of a session nobody holds, at its edges', () => {
     bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: 'test' })
     await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID))
     await vi.waitFor(() => expect(probe.asked).toBeGreaterThan(0))
-    // A send resumes it: the runner holds a new object; its first writes leave status, pid and time as they were.
+    // A send resumes it: the runner holds a new object, and the send's status commit (decided on the
+    // running row, no pid yet, no time of its own) leaves status, pid and time as they were.
     hold()
+    const before = await tracker.getSessionByClaudeId(SID)
+    live._processStatus = 'running'
+    ;(session as unknown as { emitStatusChanged(p: string, e?: string, s?: unknown, o?: unknown): void }).emitStatusChanged(
+      'IN_PROGRESS', undefined, undefined, { decidedOn: { endedThen: false } })
+    await live._statusCommit
+    const after = await tracker.getSessionByClaudeId(SID)
+    expect([after?.process_status, after?.pid, after?.last_status_change]).toEqual([before?.process_status, before?.pid, before?.last_status_change])
     // The daemon answered before that spawn reached it.
     answer({ alive: false })
     await endKeptWork()
     expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running' })
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('its host\'s probe throws (the link drops mid-probe): not known, nothing written, its slot kept', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    probe.answer = async () => { throw new Error('the link dropped') }
+    const row = await bareTurnEnd()
+    expect(probe.asked).toBeGreaterThan(0)
+    expect(row?.process_status).toBe('running')
+    expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+
+  it('the host is asked with the scan\'s status limit (5 s), so a probe that hangs ends as no answer', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    probe.answer = async () => null
+    await bareTurnEnd()
+    expect(probe.limits).toEqual([STATUS_PROBE_TIMEOUT_MS])
+    expect(STATUS_PROBE_TIMEOUT_MS).toBe(5_000)
+  })
+
+  it('a local row whose pid is known gone (an exited process): stopped, and its slot released', async () => {
+    await rowRuns({ pid: PID })
+    const row = await bareTurnEnd()
+    expect(row?.process_status).toBe('stopped')
+    await slotReleased()
+  })
+
+  it('a local pid this server may not signal (EPERM) lives: nothing written, the row stays running', async () => {
+    await rowRuns({ pid: PID })
+    const kill = process.kill.bind(process)
+    vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      if (pid === PID && signal === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+      return kill(pid, signal)
+    }) as typeof process.kill)
+    const row = await bareTurnEnd()
+    expect(row).toMatchObject({ process_status: 'running', pid: PID })
     expect((await getTask(taskId)).exec_session_id).toBe(SID)
   })
 
