@@ -112,10 +112,16 @@ const changedAt = new Map<string, number>();
 let allChangedAt = 0;
 /** The readers subscribed, each told only of a change to a key it read. */
 const readers = new Set<{ keys: ReadonlySet<string>; listener: () => void }>();
-/** The reader the render path's reads are noted for. */
+/** The reader the render path's reads are noted for when no scope is open (on its way out: collectLabelReads). */
 let reading: LabelReads | null = null;
-/** The cached render being made, when one is: what is read is noted for it too. */
-let capturing: LabelReads | null = null;
+/**
+ * The reads being collected now: the innermost scope, each with the one around it. A reader's
+ * scope (collectLabelReads) and a render's (startLabelCapture) nest: a read is noted for every
+ * scope open around it, so the render kept in the cache and the component that asked for it both
+ * hold the key.
+ */
+export interface LabelReadScope { readonly keys: Set<string>; readonly outer: LabelReadScope | null; readonly render: boolean }
+let scope: LabelReadScope | null = null;
 
 export function newLabelReads(): LabelReads {
   return { keys: new Set(), at: clock, version: 0 };
@@ -131,27 +137,45 @@ export function newLabelReads(): LabelReads {
 export function startLabelReads(reads: LabelReads): void {
   reading = reads;
   // A component's body never starts inside a render being made: one that threw half way ends here.
-  capturing = null;
+  scope = null;
 }
 
-/** One render's reads being kept apart, and the capture it runs inside (a render that renders another). */
-export interface LabelCapture { reads: LabelReads; outer: LabelReads | null }
+/**
+ * Runs `fn`; what it reads from the store is `reads`'s, and nobody else's: the reader is told
+ * when one of those keys changes. The scope ends with `fn`, whatever `fn` does, so a read is
+ * never noted for a reader that did not make it.
+ */
+export function collectLabelReads<T>(reads: LabelReads, fn: () => T): T {
+  // No reader starts inside a render being made: a render's scope still open here was left by one that threw.
+  let outer = scope;
+  while (outer?.render) outer = outer.outer;
+  const mine: LabelReadScope = { keys: reads.keys, outer, render: false };
+  scope = mine;
+  try {
+    return fn();
+  } finally {
+    scope = mine.outer;
+  }
+}
+
+/** One render's reads being kept apart (a cached render), and the scope it runs inside. */
+export interface LabelCapture { readonly reads: LabelReads; readonly scope: LabelReadScope }
 
 /**
  * From here to endLabelCapture, what is read is also kept apart, for the caller to keep with
- * what it makes of it (a cached render). The reader around it is noted for each read as always,
+ * what it makes of it (a cached render). Every scope around it is noted for each read as always,
  * so a capture that is never ended (its render threw) loses nobody a key.
  */
 export function startLabelCapture(): LabelCapture {
-  const capture = { reads: newLabelReads(), outer: capturing };
-  capturing = capture.reads;
+  const reads = newLabelReads();
+  const capture: LabelCapture = { reads, scope: { keys: reads.keys, outer: scope, render: true } };
+  scope = capture.scope;
   return capture;
 }
 
-/** The reads since startLabelCapture; a capture around this one gets them too. */
+/** The reads since startLabelCapture. */
 export function endLabelCapture(capture: LabelCapture): LabelReads {
-  capturing = capture.outer;
-  if (capture.outer) for (const key of capture.reads.keys) capture.outer.keys.add(key);
+  scope = capture.scope.outer;
   return capture.reads;
 }
 
@@ -160,10 +184,15 @@ export function repeatLabelReads(reads: LabelReads): void {
   for (const key of reads.keys) note(key);
 }
 
-/** `key` was read on the render path: noted for the reader, and for the render being made. */
+/** `key` was read on the render path: noted for every scope open around the read. */
 function note(key: string): void {
-  reading?.keys.add(key);
-  capturing?.keys.add(key);
+  let owned = false;
+  for (let open = scope; open; open = open.outer) {
+    open.keys.add(key);
+    if (!open.render) owned = true;
+  }
+  // With no reader's scope around it, the read is the last started reader's (on its way out).
+  if (!owned) reading?.keys.add(key);
 }
 
 /**
@@ -734,6 +763,6 @@ export function resetEntityLabelsForTesting(): void {
   sessionOwner.clear();
   changedAt.clear();
   reading = null;
-  capturing = null;
+  scope = null;
   emit(null);
 }
