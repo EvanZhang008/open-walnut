@@ -389,7 +389,7 @@ export function DashboardPage() {
       <main className="tp-board">
         {/* In a focus: its name, what waits outside, and Leave (the list shows only the focus). */}
         <FocusBanner />
-        <div className="tp-toolbar" ref={toolbarRef} data-fit-header="">
+        <div className="tp-toolbar pane-head is-lined" ref={toolbarRef} data-fit-header="">
           <span className="tp-title wn-title" data-fit-title="">{boardTitle}</span>
           <span className="tp-stats" data-fit-sub="">{stats.todo} open · {stats.done} complete</span>
           {/* The high-frequency conditions stay one click away as chips; every

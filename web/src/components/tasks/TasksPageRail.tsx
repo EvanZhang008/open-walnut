@@ -222,7 +222,7 @@ export function TasksPageRail({
 
   return (
     <aside className="tp-rail" data-testid="tasks-rail" style={{ width }}>
-      <div className="tp-rail-title"><span>Projects</span>{titleAction}</div>
+      <div className="tp-rail-title pane-head"><span>Projects</span>{titleAction}</div>
       {/* Right under the title, outside the list: always in reach without scrolling, and never a
           footer under the list, where the notice stack sits (corner-stack.css). */}
       <div className="tp-rail-newproj-wrap">

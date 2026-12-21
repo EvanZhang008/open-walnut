@@ -15,7 +15,7 @@ async function openFromSidebar(page: Page, href: string) {
   await expect(page).toHaveURL(new RegExp(`${href}(/|$|\\?|#)`))
 }
 
-test('Org, Settings, Memory and Notes put their list column head on the shell row', async ({ page }) => {
+test('Org, Settings, Memory, Notes and Tasks put their column heads on the shell row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
@@ -42,6 +42,11 @@ test('Org, Settings, Memory and Notes put their list column head on the shell ro
   await expect(page).toHaveURL(/\/memory/)
   await expectPaneHeadOnShellRow(page.locator('.memory-tree-header'), "Memory's list")
   expect(await gap('.memory-tree-header', '.memory-tree-filter .wn-field')).toBe(8)
+
+  // The Tasks page has no pane title: its toolbar and its Projects label are the two heads.
+  await openFromSidebar(page, '/tasks')
+  await expectPaneHeadOnShellRow(page.locator('.tp-toolbar'), "the Tasks page's toolbar")
+  await expectPaneHeadOnShellRow(page.locator('.tp-rail-title'), "the Tasks page's Projects label")
 
   await openFromSidebar(page, '/notes')
   await expectPaneHeadOnShellRow(page.locator('.notes-tree-header'), "Notes' list")

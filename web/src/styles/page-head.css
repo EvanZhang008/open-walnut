@@ -82,9 +82,10 @@
 }
 
 /* The head of a list column, the left pane of a split view (Org, Notes, Memory, Settings,
-   Passwords): the shell's header row continued. It is as tall as the header beside it
-   (--shell-head) and, like it, ends on a 1 px line, drawn (`is-lined`: Notes and Memory, where
-   the bar of the column beside it draws one too) or not, so its title's line and its 28 px keys
+   Passwords), and the top bar of a page's column that holds no pane title (the Tasks page's
+   toolbar and its Projects label): the shell's header row continued. It is as tall as the header beside it
+   (--shell-head) and, like it, ends on a 1 px line, drawn (`is-lined`: Notes, Memory and the
+   Tasks toolbar, where a bar ends on that line across the page) or not, so its title's line and its 28 px keys
    are centred where the brand beside it is, the same on every page; a title that wraps grows
    the head. A head whose title has a line under it (`data-fit-top`, header-fit.css) keeps its
    title's first line on that row. The class is named twice: a view's own head rule sets only

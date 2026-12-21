@@ -9,6 +9,9 @@
  * and the title jumped as the user went from page to page. The user, 2026-11-23: "why this 3 part
  * not aligned"; 2026-11-21: "why the ui still not consistent".
  *
+ * The Tasks page's toolbar stood 49 px tall beside the shell's 42 (its line 7 px lower) and its
+ * Projects label 12 px down: a column's top bar with no pane title wears the class too.
+ *
  * One class holds the head's height and its row; every member is found in the source, so a new
  * list column that sizes its own head fails here. Where the column itself starts is not a
  * stylesheet's one rule: tests/e2e/browser/pane-head-row.spec.ts and passwords.spec.ts measure each
@@ -87,7 +90,7 @@ const headNames = [...new Set(tsx.flatMap(({ code }) => besideIn(code, FAMILY, N
 describe('the head of a list column stands on the shell row', () => {
   it('finds the list columns (the scan is not blind)', () => {
     expect(titles.length).toBeGreaterThanOrEqual(5);
-    expect(headNames.length).toBeGreaterThanOrEqual(6);
+    expect(headNames.length).toBeGreaterThanOrEqual(8);
     for (const file of Object.keys(NOT_A_COLUMN)) expect(titles.some((t) => t.file === file), `${file} is listed but writes no such title`).toBe(true);
   });
 

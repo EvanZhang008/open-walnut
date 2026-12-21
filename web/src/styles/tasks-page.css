@@ -35,7 +35,9 @@
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--border);
-  padding: 12px 8px 10px;
+  /* No top padding: its label is the column's head and starts where the shell's header does
+     (.pane-head, page-head.css). */
+  padding: 0 8px 10px;
   position: relative;
 }
 
@@ -56,6 +58,9 @@
 
 .tp-rail-item.dragging { opacity: 0.4; }
 
+/* The rail's label is its head (.pane-head, page-head.css): it stands on the shell's header row,
+   level with the toolbar's title beside it. The family sets its block padding; the one below
+   holds only where the family does not reach. */
 .tp-rail-title {
   display: flex;
   align-items: center;
@@ -155,7 +160,10 @@
   overflow: hidden;
 }
 
-/* A narrow window wraps the toolbar onto a second line rather than squeeze the project's name. */
+/* A narrow window wraps the toolbar onto a second line rather than squeeze the project's name.
+   On a wide window it is a pane head (.pane-head is-lined, page-head.css): one line of it ends on
+   the shell's header line. The family sets its height, block padding and line; the ones below
+   hold only where the family does not reach. */
 .tp-toolbar {
   display: flex;
   flex-wrap: wrap;
