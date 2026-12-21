@@ -15037,8 +15037,11 @@ html .sps-section-label.wn-menu-heading {
   75% { transform: translateX(2px); }
 }
 
+/* The key under the pointer too: its :hover rule above outweighs the plain one, and the arrow
+   turned on at full pace there. */
 @media (prefers-reduced-motion: reduce) {
   .model-picker-refresh.model-picker-refresh-refreshing,
+  .model-picker-refresh.model-picker-refresh-refreshing:hover,
   .model-picker-refresh.model-picker-refresh-success,
   .model-picker-refresh.model-picker-refresh-failed {
     animation: none;
@@ -16320,6 +16323,11 @@ td.usage-share-col {
    when the listing comes back instantly. */
 .sfe-refresh-btn.is-refreshing svg {
   animation: spin var(--spin-time) linear infinite;
+}
+/* The turn is the key's only sign that its press works, so under Reduce Motion it slows (the
+   ring's pace, spinner.css) and does not stop. */
+@media (prefers-reduced-motion: reduce) {
+  .sfe-refresh-btn.is-refreshing svg { animation-duration: 2.4s; }
 }
 
 .session-file-explorer-body {

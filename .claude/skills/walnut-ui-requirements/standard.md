@@ -661,6 +661,9 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   var(--spin-time) linear infinite`, the keyframe and the pace (0.8 s) set once in
   `styles/motion.css`. Never a keyframe or a pace of its own (2026-12-21: 24 keyframes that were
   the same turn, at eight paces from 0.6 s to 1.5 s). `tests/web/spin-guard.test.ts` holds it.
+  Under Reduce Motion a turn outside the ring's family slows to the ring's pace (2.4 s), or
+  stands still where a still form says the same; its own rule says which, never nothing
+  (2026-12-21: three turned on at full pace, and one stopped except under the pointer).
 - The ring that turns, drawn by a border, is one ring, `wn-spinner` (`styles/spinner.css`): a
   faint track with the accent on top, 12 px with a 2 px line beside words. Its other sizes are
   words of the family, each with its place: `wn-spinner-sm` (10 px, 1.5 px line) in a pill, a

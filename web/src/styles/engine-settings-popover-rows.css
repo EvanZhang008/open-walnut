@@ -156,6 +156,10 @@
   border-radius: 50%;
   animation: spin var(--spin-time) linear infinite;
 }
+/* A ring drawn by hand slows under Reduce Motion as the family's does (spinner.css). */
+@media (prefers-reduced-motion: reduce) {
+  .engine-setting-saving::before { animation-duration: 2.4s; }
+}
 
 @keyframes engine-setting-saving-in { to { opacity: 1; } }
 

@@ -28,7 +28,10 @@
  *     set. A new rule that turns fails here until it is the ring or is listed;
  *   - a rule that colours every border in its reach (`* { border-color: … !important }`, as a card
  *     greyed after an Acknowledge does) is answered in spinner.css by a rule of more weight, so
- *     the ring keeps its gap there (2026-12-21: it drew one flat faint circle nobody saw turn).
+ *     the ring keeps its gap there (2026-12-21: it drew one flat faint circle nobody saw turn);
+ *   - whatever turns outside the family says what it does under Reduce Motion, in a rule of its
+ *     own selector: it slows to the family's pace (2.4 s), or it stands still and is listed with
+ *     the still form that says the same (2026-12-21: three turned on at full pace).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -76,6 +79,29 @@ const TURNING_ICONS: Record<string, string> = {
   'styles/globals.css | .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-working .stale-build-pill-icon': 'on the collapsed rail the update pill is its icon alone, which turns while the update installs',
   'styles/thread-stack.css | .thread-status-word-spin': 'one glyph of the thread status word\'s set (a circle, a dashed circle, a dot, a check), in the words\' colour; a ring drawn by a border would lose its gap in a card that stays after an Acknowledge (thread-ack-stay.css sets every border\'s colour there)',
 };
+
+/** The family's pace under Reduce Motion: a turn outside it that slows, slows to this. */
+const SLOW = '2.4s';
+/** The turns that stand still under Reduce Motion, by `file | selector`, each with the still form that says the same. */
+const STILL: Record<string, string> = {
+  'styles/unpaired-notice.css | .unpaired-notice-ring': 'the sign-in page draws a filled dot in the ring\'s place: its own still form of "working"',
+  'styles/unpaired-notice.css | .unpaired-notice-spinner': 'the sign-in page draws a filled dot in the ring\'s place: its own still form of "working"',
+  'styles/attachments.css | .chat-image-preview.is-waiting .attachment-ring svg': 'the upload ring keeps its fill where it stood, so how much is sent is still read',
+  'styles/globals.css | .model-picker-refresh.model-picker-refresh-refreshing': 'the refresh key takes the accent while it re-reads the models: the colour says it works',
+  'styles/globals.css | .model-picker-refresh.model-picker-refresh-refreshing:hover': 'the same key under the pointer',
+  'styles/globals.css | .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-working .stale-build-pill-icon': 'the update pill\'s title names what runs (Installing, Restarting); its icon stands still by its own rule',
+  'styles/thread-stack.css | .thread-status-word-spin': 'the dashed circle is the word\'s "answering" glyph: it reads the same standing still',
+};
+
+/** What a turn does under Reduce Motion: 'slow', 'still', or what its own rule says there (nothing: ''). */
+function reducedTurn(decls: Decl[], key: string): string {
+  const [file, selector] = key.split(' | ') as [string, string];
+  const mine = decls.filter((d) => d.file === file && reduced(d) && d.selectors.includes(selector) && /^animation/.test(d.prop));
+  const said = mine.map((d) => `${d.prop}: ${d.value.replace(/\s*!important$/, '')}`).sort().join('; ');
+  if (said === `animation-duration: ${SLOW}`) return 'slow';
+  if (said === 'animation: none') return 'still';
+  return said;
+}
 
 /** A selector cut at its top-level spaces: its compounds and combinators, what stands in () or [] kept whole. */
 function parts(selector: string): string[] {
@@ -332,6 +358,23 @@ describe('the ring that turns is one ring', () => {
     expect(css('.x-card .x-row { border-color: red !important; }\n.x-card * { border-color: red; }\n.x-card * { color: red !important; }')).toEqual([]);
     expect(weight('.x-card[data-off] *:not(.x-key):not(:where(.btn:disabled *))')).toBe(3);
     expect(weight('.x-card[data-off] .wn-spinner.wn-spinner')).toBe(4);
+  });
+
+  it('whatever turns outside the family slows or stands still under Reduce Motion, and says which', () => {
+    const keys = [...turning(decls)].sort();
+    expect(keys.length).toBeGreaterThanOrEqual(8);
+    const said = keys.map((key) => [key, reducedTurn(decls, key)] as const);
+    expect(said.filter(([key, does]) => does !== (key in STILL ? 'still' : 'slow')).map(([key, does]) => `${key}: ${does || 'nothing'}`),
+      `under Reduce Motion a turn slows to ${SLOW} in a rule of its own selector, or stands still and is listed in STILL with its still form`).toEqual([]);
+    expect(Object.keys(STILL).filter((key) => !keys.includes(key)), 'no longer a turn: take it out of STILL').toEqual([]);
+    for (const why of Object.values(STILL)) expect(why.length).toBeGreaterThan(20);
+    // The scan itself.
+    const css = (text: string) => reducedTurn(scanCss('styles/x.css', text), 'styles/x.css | .x-key svg');
+    expect(css('.x-key svg { animation: spin var(--spin-time) linear infinite; }')).toBe('');
+    expect(css('@media (prefers-reduced-motion: reduce) { .x-key svg { animation-duration: 2.4s; } }')).toBe('slow');
+    expect(css('@media (prefers-reduced-motion: reduce) { .x-key svg, .x-other { animation: none !important; } }')).toBe('still');
+    expect(css('@media (prefers-reduced-motion: reduce) { .x-key svg { animation-duration: 1s; } }')).toBe('animation-duration: 1s');
+    expect(css('@media (prefers-reduced-motion: reduce) { .x-key { animation: none; } }')).toBe('');
   });
 
   it('a listed turn stays with the one component that wears it', () => {

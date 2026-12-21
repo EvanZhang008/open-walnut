@@ -657,3 +657,9 @@
   .phone-topbar .phone-bar-slot .session-web-chip.is-compact .session-web-chip-dot { display: none; }
   .phone-topbar .phone-bar-slot .session-web-chip.is-compact .session-web-chip-icon svg { width: 16px; height: 16px; }
 }
+
+/* The busy key's ring is drawn by hand (a pseudo-element): under Reduce Motion it slows as the
+   family's ring does (spinner.css). */
+@media (prefers-reduced-motion: reduce) {
+  .app-shell-navigation .permission-request-btn.is-busy::after { animation-duration: 2.4s; }
+}
