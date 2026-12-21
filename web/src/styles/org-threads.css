@@ -245,8 +245,8 @@
 .org-thread-closed { font-size: var(--font-size-sm); color: var(--fg-muted); margin-right: auto; }
 .org-thread-follow { display: flex; flex-direction: column; gap: 4px; }
 .org-thread-error { margin: 0 auto 0 0; font-size: var(--font-size-sm); color: var(--error); }
-/* His reply from his send on, until the thread holds it (thread-sending.tsx): one quiet line, his words then where the send is. */
-.org-thread-sending { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+/* His reply from his send on, in the field's note slot (thread-sending.tsx): one quiet line like the note it takes the place of, so nothing moves; long words end in an ellipsis. */
+.org-thread-sending { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .org-thread-sending-words { color: var(--fg); }
 /* The card field's quiet line while it has words: where they go (thread-card-field.tsx, card-field-target.ts). */
 .org-thread-field-target { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }

@@ -30,6 +30,7 @@ import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './th
 import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { useCardGreyed, useCardStaying, useChoiceHeld } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
+import { useSending } from './thread-sending';
 
 /** The draft key of the field that holds the focus in this window, if any. */
 const focusedKey = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute?.('data-draft-key') ?? null;
@@ -98,6 +99,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   greyedNow.current = greyed;
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
+  // His reply in that slot from his Send on, marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
+  const reply = useSending(t, staying);
   // A reply he began for this decision elsewhere (the Inbox's ask, letter or Board choice field, under the
   // open decision's own key: card-field-slot.ts DecisionSend id): on the card's field once per decision
   // (cardMovedKey), while it holds none, and then only there (review r2 finding 8, r3 finding 4). Never
@@ -123,11 +126,11 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   const target = sendTargetOf(lock, open, drawnOr());
   const line = targetLineOf(words, lock, open, target);
   return (
-    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive messages={t.messages}
+    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
-      note={line ? { text: line } : kept && staying ? { text: kept, hidden: true } : null}
+      note={line ? { text: line } : reply.text && reply.mark ? { text: reply.text, mark: reply.mark } : kept && staying ? { text: kept, hidden: true } : null}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         shows.current = value;
@@ -146,6 +149,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         const shown = targetLineOf(true, at.lock, at.open, to);
         const d = to.to === 'decision' ? slot.decision() : null;
         said.current = !!d?.saysFailure;
+        if (!d) reply.begin(text);
         sending.current = true;
         during.current = false;
         let ok = false;
@@ -156,7 +160,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
               return leave.boxWords({ re: ref.re, seen: to.box.ack, key: to.box.key }, text, () => onFollowUp(t.id, text, images, ref));
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));
-        } finally { sending.current = false; }
+        } catch (e) { reply.failed(); throw e; } finally { sending.current = false; }
+        if (ok) reply.taken(); else reply.failed();
         if (!ok) {
           // Not taken: his words come back with what they were begun for.
           if (now.current.lock && stored() === undefined) writeDraftJson(toKey, now.current.lock);

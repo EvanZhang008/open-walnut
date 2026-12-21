@@ -1,42 +1,76 @@
 /**
  * His reply on a thread card from the moment he sends it (QA round 2 of 2026-12-20: after Send on an old
- * answered card nothing showed; his rule: after Send he sees his reply). The card's field draws his words
- * at once in one quiet line marked "Sending", "Sent" once the send is taken, until the card's thread holds
- * a message of his with those words that was not there at his send (the stored one, or the list's own
- * stand-in for it: thread-drawn-now.ts heardOn); then that message is drawn as any of his, and the line
- * goes. A send that fails takes the line away at once: the field has his words back with its "Not sent"
- * line (thread-card-answer.tsx FollowUp), so they are never lost and never said twice.
- * Guard: tests/e2e/browser/thread-card-round2.spec.ts (6).
+ * answered card nothing showed; his rule: after Send he sees his reply), under the one-card switch
+ * (threads_one_card). The card's one field (thread-card-field.tsx) draws his words at once in its note's
+ * slot, the one line under the field that said where they go and that keeps its room while the card holds
+ * its place (review r1 of round 2, finding 1): marked "Sending", "Sent" once the send is taken. So nothing
+ * on the card or below it moves at his Send, at a failure (its "Not sent" takes the same slot: FieldNote),
+ * or when the line goes (the slot keeps its room, hidden, while the card stays).
+ *
+ * The line ends (finding 2): at the card's first update after the send was taken (the stored copy is in,
+ * or the words changed on the server), when the thread already holds his words at the moment it is taken,
+ * when the card's stay ends, and at a failure (the field has his words back, never lost, never twice). A
+ * send that answers a decision draws none: the decision box draws its own answered line.
+ * Guard: tests/e2e/browser/thread-card-round2.spec.ts (6), tests/web/thread-sending.test.ts.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
 
-/** What a card's thread holds of his messages, as this reads them. */
-export interface SentMessage { id: string; text: string }
+export type SendingMark = 'Sending' | 'Sent';
+/** The card field's note: where his words go, his reply on its way (`mark`), or the room it keeps (hidden). */
+export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark }
 
-interface Sending { text: string; taken: boolean; before: ReadonlySet<string> }
-
+interface CardNews { updatedAt?: string; messages?: readonly { id: string; text: string }[] }
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** What a card's thread says now, as far as his reply goes: when it changed, and its messages' words. */
+export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messages ?? []).map((m) => `${m.id}:${flat(m.text)}`).join('\n')}`;
 
-/** The send on its way from one field, and whether the thread holds it yet. `messages`: the card's thread's messages; none: no line. */
-export function useSending(messages: readonly SentMessage[] | undefined) {
+interface Sending { text: string; before: ReadonlySet<string>; taken: string | null }
+
+/** The send on its way from the card's field. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying). */
+export function useSending(t: CardNews, staying: boolean) {
+  const on = useExperimental('threads_one_card');
   const [s, set] = useState<Sending | null>(null);
-  const stored = !!s && !!messages?.some((m) => !s.before.has(m.id) && flat(m.text) === flat(s.text));
-  useEffect(() => { if (stored) set(null); }, [stored]);
+  const news = newsOf(t);
+  const now = useRef({ news, t });
+  now.current = { news, t };
+  // The card's first update after the send was taken.
+  useEffect(() => { if (s && s.taken !== null && news !== s.taken) set(null); }, [news, s]);
+  // The card's stay ends.
+  const was = useRef(staying);
+  useEffect(() => { if (was.current && !staying) set(null); was.current = staying; }, [staying]);
   return {
-    shown: stored ? null : s,
-    begin: (text: string) => { if (messages && text.trim()) set({ text: text.trim(), taken: false, before: new Set(messages.map((m) => m.id)) }); },
-    taken: () => set((x) => (x ? { ...x, taken: true } : x)),
+    mark: s ? (s.taken !== null ? 'Sent' : 'Sending') as SendingMark : null,
+    text: s?.text ?? null,
+    begin: (text: string) => {
+      if (!on || !text.trim()) return;
+      set({ text: text.trim(), before: new Set((now.current.t.messages ?? []).map((m) => m.id)), taken: null });
+    },
+    taken: () => set((x) => {
+      if (!x) return x;
+      // The thread holds his words already (the stored copy came before the answer): drawn there, no line.
+      const stored = (now.current.t.messages ?? []).some((m) => !x.before.has(m.id) && flat(m.text) === flat(x.text));
+      return stored ? null : { ...x, taken: now.current.news };
+    }),
     failed: () => set(null),
   };
 }
 
-/** The one quiet line: his words, then where the send is. */
-export function SendingLine({ text, taken }: { text: string; taken: boolean }) {
-  return (
-    <p className="org-thread-sending" data-testid="org-thread-sending" aria-live="polite">
-      <span className="org-thread-sending-words">{text}</span>
-      {' \u00b7 '}
-      <span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{taken ? 'Sent' : 'Sending'}</span>
-    </p>
-  );
+/**
+ * The card field's one note slot: a send's "Not sent" (`failure`), else his reply on its way, else where
+ * his words go, else the room the slot keeps (hidden). One line, so one becoming another moves nothing.
+ */
+export function FieldNote({ note, failure }: { note: FieldNoteOf | null | undefined; failure: string | null }) {
+  if (failure) return <span className="org-answer-note org-thread-field-target org-thread-error" data-testid="org-thread-follow-failed">{failure}</span>;
+  if (!note) return null;
+  if (note.mark) {
+    return (
+      <span className="org-answer-note org-thread-field-target org-thread-sending" data-testid="org-thread-sending" aria-live="polite" title={note.text}>
+        <span className="org-thread-sending-words">{note.text}</span>
+        {' \u00b7 '}
+        <span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{note.mark}</span>
+      </span>
+    );
+  }
+  return <span className="org-answer-note org-thread-field-target" data-testid="org-thread-field-target" {...(note.hidden ? { style: { visibility: 'hidden' as const }, 'aria-hidden': true } : {})}>{note.text}</span>;
 }

@@ -277,8 +277,11 @@ describe('the hidden room of the last send\'s line (review r3 finding 5)', () =>
     field()!.focus()
     await typeIn(field()!, 'Pine bark around the hedge too?')
     await pressSend()
-    expect(keptRoom(), 'its room kept while greyed').toBeTruthy()
+    // The room is kept: hidden, or holding his reply on its way (thread-sending.tsx, the one-card switch).
+    const sending = () => host.querySelector('[data-testid="org-thread-sending"]')
+    expect(keptRoom() ?? sending(), 'its room kept while greyed').toBeTruthy()
     await render('answer', recorder([]), NO_STAYS)
     expect(keptRoom(), 'white again: no room').toBeNull()
+    expect(sending(), 'white again: no reply line either').toBeNull()
   })
 })

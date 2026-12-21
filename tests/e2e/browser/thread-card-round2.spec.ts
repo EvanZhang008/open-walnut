@@ -10,9 +10,12 @@
  *     not scroll it away) and the focus stays in the card, on its next control, never the page's body;
  *     for the first box of two and then for the last one.
  *  5. (unit: tests/web/thread-card-face-round2.test.ts)
- *  6. Send on an old answered card (every answer read): his reply is on the card at once, marked as
- *     sending in one quiet line, while the send is held; once it is taken the stored message stands in
- *     its place and the mark is gone. A send that fails says so, and his words are back in the field.
+ *  6. Send on an old answered card (every answer read), at 390 and 800 px: his reply is on the card at
+ *     once, marked as sending, in the field's note slot (the line that said where his words go), while
+ *     the send is held; "Sent" once it is taken; then the stored message, and the line is gone. Every
+ *     frame from his Send to the stored message, the card's bottom and the next card's top stay where
+ *     they were (review r1 of round 2, finding 1). A send that fails says so in the same slot, his words
+ *     back in the field, and nothing moves either.
  * Condition waits only; never production.
  */
 import fs from 'node:fs'
@@ -32,7 +35,9 @@ const STILLS = process.env.ROUND2_STILLS ?? 'test-results/round2-stills'
 /** The page's switches as production has them (every experiment, the threads ones named). */
 const ON = [...PROD, 'threads_conversation_status', 'threads_holding_ack', 'threads_leave_at_once']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true }
-const T = { tall: 'th-00000000c201', ack: 'th-00000000c202', old: 'th-00000000c203', fail: 'th-00000000c204', f1: 'th-00000000c205', f2: 'th-00000000c206' }
+const T = { tall: 'th-00000000c201', ack: 'th-00000000c202', old: 'th-00000000c203', fail: 'th-00000000c204', f1: 'th-00000000c205', f2: 'th-00000000c206', old800: 'th-00000000c207', fail800: 'th-00000000c208' }
+/** Test 6's two cards per width: the old answered one he replies on, and the one whose send is refused. */
+const SIX = { 390: { old: T.old, fail: T.fail }, 800: { old: T.old800, fail: T.fail800 } } as const
 const made: string[] = []
 const lead = { task: '', sid: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -61,6 +66,8 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.ack, 'Prune the apple', 2), messages: [m('tm-00000000c2b1', 40, 'When do I prune?', 'In late winter, before the buds swell.'), m('tm-00000000c2b2', 30, 'How much?', 'A third at most, the crossing branches first.')] },
     { ...base(T.old, 'Compost heap', 3), messages: [m('tm-00000000c2c1', 90, 'Is the heap warm?', 'Warm in the middle.', true), m('tm-00000000c2c2', 80, 'Turn it this week?', 'Turn it on Saturday.', true)] },
     { ...base(T.fail, 'Seed order', 4), messages: [m('tm-00000000c2d1', 90, 'Which beans?', 'The runner beans, two packets.', true)] },
+    { ...base(T.old800, 'Leaf mould', 3.5), messages: [m('tm-00000000c2g1', 90, 'Is the leaf mould ready?', 'Ready at the bottom of the bin.', true), m('tm-00000000c2g2', 80, 'Sieve it first?', 'Sieve it for the seed trays only.', true)] },
+    { ...base(T.fail800, 'Bulb order', 4.5), messages: [m('tm-00000000c2h1', 90, 'Which tulips?', 'The late red ones, fifty bulbs.', true)] },
     { ...base(T.f1, 'Water butt', 5), messages: [m('tm-00000000c2e1', 90, 'Is it full?', 'Full after the rain.')] },
     { ...base(T.f2, 'Shed roof', 6), messages: [m('tm-00000000c2f1', 90, 'Does it leak?', 'Only at the back corner.')] },
   ]
@@ -233,47 +240,99 @@ async function holdSends(page: Page) {
   return s
 }
 
-test('6. Send on an old answered card: his reply shows at once marked sending, then stored; a failed send says so and keeps his words', async ({ page, request }) => {
-  let sends: Awaited<ReturnType<typeof holdSends>> | undefined
-  const view = await openThreadsOnly(page, request, async () => { sends = await holdSends(page) })
-  const words = 'Shall I add a barrow of leaves too?'
-  const card = await reach(view, T.old)
-  await fieldOf(card).click()
-  await page.keyboard.type(words)
-  await page.keyboard.press('Enter')
-  await expect.poll(() => sends!.count).toBe(1)
-  // At once, while the send is held: his words on the card, marked sending in one quiet line.
-  const sending = card.getByTestId('org-thread-sending')
-  await expect(sending).toBeVisible({ timeout: 2_000 })
-  await expect(sending).toContainText(words)
-  await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sending')
-  await still(page, card, '6-sending')
-  // Taken: the mark says so; the card stays greyed for its stay as at his press, his words on it all along.
-  sends!.release()
-  await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sent', { timeout: 15_000 })
-  await expect(sending).toContainText(words)
-  await still(page, card, '6-sent')
-  // The stay ends: the card goes to the group its state puts it in (its question is the node's turn
-  // now), and there the stored message is drawn in its place and the line is gone.
-  await endTimer(page)
-  await expect(card.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 10_000 })
-  await expect.poll(async () => (await reach(view, T.old).then(() => true, () => false)), { timeout: 30_000 }).toBe(true)
-  const stored = card.locator('[data-testid="org-thread-bubble"]', { hasText: words })
-  await expect.poll(async () => ((await stored.count()) ? 'drawn' : `not drawn: ${(await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 400) : 'no card'}`), { timeout: 30_000 }).toBe('drawn')
-  await expect(card.getByTestId('org-thread-sending')).toHaveCount(0)
-  await still(page, card, '6-stored')
-  // Refused: the error, his words back in the field, no sending line left.
-  sends!.fail = true
-  const failWords = 'Or the broad beans instead?'
-  const other = await reach(view, T.fail)
-  await fieldOf(other).click()
-  await page.keyboard.type(failWords)
-  await page.keyboard.press('Enter')
-  await expect.poll(() => sends!.count).toBe(2)
-  await expect(other.getByTestId('org-thread-sending')).toContainText(failWords)
-  sends!.release()
-  await expect(fieldBoxOf(other).getByTestId('org-thread-follow-failed')).toBeVisible()
-  await expect(fieldOf(other)).toHaveValue(failWords)
-  await expect(other.getByTestId('org-thread-sending')).toHaveCount(0)
-  await still(page, other, '6-failed')
-})
+/**
+ * Every frame until `done` says so (or `ms` pass): the card's bottom and the next card's top in the list,
+ * and what the card's field slot shows. Read in the page, one sample per animation frame.
+ */
+async function sampleFrames(page: Page, id: string, untilStored: string | null, ms: number) {
+  return page.evaluate(async ({ id, untilStored, ms }) => {
+    const out: Array<{ bottom: number; next: number | null; slot: string }> = []
+    const end = performance.now() + ms
+    const sel = `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
+    for (;;) {
+      await new Promise((r) => requestAnimationFrame(() => r(null)))
+      const card = document.querySelector(sel)
+      if (!card) { out.push({ bottom: NaN, next: null, slot: 'no card' }); break }
+      const cards = Array.from(card.closest('[data-testid="threads-only-view"]')?.querySelectorAll('[data-testid="org-thread"]:not([data-copy])') ?? [])
+      const next = cards[cards.indexOf(card) + 1] ?? null
+      const field = card.querySelector('.org-thread-follow.is-card-field')
+      const slot = field?.querySelector('[data-testid="org-thread-sending"]') ? `sending ${field.querySelector('[data-testid="org-thread-sending-mark"]')?.textContent}`
+        : field?.querySelector('[data-testid="org-thread-follow-failed"]') ? 'failed'
+        : field?.querySelector('[data-testid="org-thread-field-target"][aria-hidden]') ? 'room'
+        : field?.querySelector('[data-testid="org-thread-field-target"]') ? 'line' : 'none'
+      out.push({ bottom: card.getBoundingClientRect().bottom, next: next ? next.getBoundingClientRect().top : null, slot })
+      const stored = untilStored !== null && Array.from(card.querySelectorAll('[data-testid="org-thread-bubble"]')).some((b) => (b.textContent ?? '').includes(untilStored))
+      if (stored || performance.now() > end) break
+    }
+    return out
+  }, { id, untilStored, ms })
+}
+
+/** The samples' spread: how far the card's bottom and the next card's top moved across them, in px. */
+function spread(samples: Array<{ bottom: number; next: number | null }>) {
+  const b = samples.map((x) => x.bottom).filter((x) => Number.isFinite(x))
+  const n = samples.map((x) => x.next).filter((x): x is number => x !== null)
+  return { bottom: Math.max(...b) - Math.min(...b), next: n.length ? Math.max(...n) - Math.min(...n) : 0 }
+}
+
+for (const width of [390, 800] as const) {
+  test(`6. at ${width} px, Send on an old answered card: his reply shows at once in the field's note slot marked sending, then stored; nothing moves; a failed send says so in that slot and keeps his words`, async ({ page, request }) => {
+    const ids = SIX[width]
+    await page.setViewportSize({ width, height: 900 })
+    let sends: Awaited<ReturnType<typeof holdSends>> | undefined
+    const view = await openThreadsOnly(page, request, async () => { sends = await holdSends(page) })
+    const words = `Shall I add a barrow of leaves too, at ${width}?`
+    const card = await reach(view, ids.old)
+    await fieldOf(card).click()
+    await page.keyboard.type(words)
+    // The note slot says where his words go: the line his reply takes the place of.
+    await expect(fieldBoxOf(card).getByTestId('org-thread-field-target')).toBeVisible()
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+    const before = await sampleFrames(page, ids.old, null, 0)
+    // From his Send on, every frame, while the send is held.
+    const held = sampleFrames(page, ids.old, null, 1_500)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => sends!.count).toBe(1)
+    const sending = card.getByTestId('org-thread-sending')
+    await expect(sending).toBeVisible({ timeout: 2_000 })
+    await expect(sending).toContainText(words)
+    await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sending')
+    // One slot: the line saying where his words go is not drawn beside it, no row of its own above the field.
+    await expect(fieldBoxOf(card).locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')).toHaveCount(0)
+    const atSend = [...before, ...(await held)]
+    await still(page, card, `6-${width}-sending`)
+    // Taken, then the stored message: every frame on to it.
+    const after = sampleFrames(page, ids.old, words, 30_000)
+    sends!.release()
+    const rest = await after
+    const all = [...atSend, ...rest]
+    const slots = [...new Set(all.map((x) => x.slot))]
+    const moved = spread(all.filter((x) => x.slot !== 'no card'))
+    expect(slots, 'the slot went line, sending, sent, then the stored message').toEqual(expect.arrayContaining(['line', 'sending Sending']))
+    expect(moved.bottom, `the card's bottom moved ${moved.bottom} px across ${all.length} frames (${slots.join(' > ')})`).toBeLessThanOrEqual(1)
+    expect(moved.next, `the next card's top moved ${moved.next} px across ${all.length} frames`).toBeLessThanOrEqual(1)
+    const stored = card.locator('[data-testid="org-thread-bubble"]', { hasText: words })
+    await expect.poll(async () => ((await stored.count()) ? 'drawn' : `not drawn: ${slots.join(' > ')}; ${(await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 300) : 'no card'}`), { timeout: 30_000 }).toBe('drawn')
+    await expect(card.getByTestId('org-thread-sending')).toHaveCount(0)
+    await still(page, card, `6-${width}-stored`)
+    // Refused: the error in the same slot, his words back in the field, no sending line left, nothing moved.
+    sends!.fail = true
+    const failWords = `Or the broad beans instead, at ${width}?`
+    const other = await reach(view, ids.fail)
+    await fieldOf(other).click()
+    await page.keyboard.type(failWords)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+    const failFrames = sampleFrames(page, ids.fail, null, 4_000)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => sends!.count).toBe(2)
+    await expect(other.getByTestId('org-thread-sending')).toContainText(failWords)
+    sends!.release()
+    await expect(fieldBoxOf(other).getByTestId('org-thread-follow-failed')).toBeVisible()
+    await expect(fieldOf(other)).toHaveValue(failWords)
+    await expect(other.getByTestId('org-thread-sending')).toHaveCount(0)
+    const failMoved = spread(await failFrames)
+    expect(failMoved.bottom, `at the failure the card's bottom moved ${failMoved.bottom} px`).toBeLessThanOrEqual(1)
+    expect(failMoved.next, `at the failure the next card's top moved ${failMoved.next} px`).toBeLessThanOrEqual(1)
+    await still(page, other, `6-${width}-failed`)
+  })
+}

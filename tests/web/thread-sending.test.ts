@@ -1,0 +1,104 @@
+/**
+ * His reply's line on the card's field (web/src/components/org/thread-sending.tsx), review r1 of QA
+ * round 2 (2026-12-20), finding 2: the line is never left standing. It shows from his Send ("Sending"),
+ * says "Sent" once the send is taken, and ends at the card's first update after that, at once when the
+ * thread already holds his words, when the card's stay ends, and at a failure. Under the one-card
+ * switch only. A send that answers a decision starts none (the card field asks for it only without a
+ * decision: read from its source). Real React on a DOM; invented garden words.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+}))
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.IS_REACT_ACT_ENVIRONMENT = true
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { useSending } = await import('../../web/src/components/org/thread-sending')
+
+type Api = ReturnType<typeof useSending>
+let api: Api
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+function Probe({ t, staying }: { t: { updatedAt?: string; messages: Array<{ id: string; text: string }> }; staying: boolean }) {
+  api = useSending(t, staying)
+  return null
+}
+const T0 = { updatedAt: '2026-12-20T10:00:00.000Z', messages: [{ id: 'tm-0c1d2e3f5a01', text: 'Is the heap warm?' }] }
+const WORDS = 'Shall I add a barrow of leaves too?'
+const stored = { ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a02', text: WORDS }] }
+const draw = async (t: typeof T0, staying = false) => { await act(async () => { root!.render(createElement(Probe, { t, staying })) }) }
+const seen = () => ({ text: api.text, mark: api.mark })
+
+beforeEach(() => {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  flags.threads_one_card = true
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+describe('the line of his reply on its way ends; it is never left standing', () => {
+  it('Sending, then Sent, then gone at the card\'s first update after the send was taken', async () => {
+    await draw(T0)
+    await act(async () => { api.begin(WORDS) })
+    expect(seen()).toEqual({ text: WORDS, mark: 'Sending' })
+    await act(async () => { api.taken() })
+    expect(seen()).toEqual({ text: WORDS, mark: 'Sent' })
+    // Drawn again with the same thread: still there.
+    await draw({ ...T0, messages: [...T0.messages] })
+    expect(seen().mark).toBe('Sent')
+    // The server's words changed (not his words: rewritten): the line ends all the same.
+    await draw({ ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a02', text: 'Add a barrow of leaves.' }] })
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  it('the stored copy came before the send was taken: no line once it is taken', async () => {
+    await draw(T0)
+    await act(async () => { api.begin(WORDS) })
+    await draw(stored)
+    await act(async () => { api.taken() })
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  it('the card\'s stay ends: the line ends with it', async () => {
+    await draw(T0, false)
+    await act(async () => { api.begin(WORDS) })
+    await draw(T0, true)
+    await act(async () => { api.taken() })
+    expect(seen().mark).toBe('Sent')
+    await draw(T0, false)
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  it('a failure takes it away at once', async () => {
+    await draw(T0)
+    await act(async () => { api.begin(WORDS) })
+    await act(async () => { api.failed() })
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  it('with the one-card switch off: no line at all', async () => {
+    delete flags.threads_one_card
+    await draw(T0)
+    await act(async () => { api.begin(WORDS) })
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  it('the card field starts it only for a send that answers no decision, and ends it on every way the send ends', () => {
+    const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
+    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?if \(!d\) reply\.begin\(text\);/)
+    expect(src).toMatch(/if \(ok\) reply\.taken\(\); else reply\.failed\(\);/)
+    expect(src).toMatch(/catch \(e\) \{ reply\.failed\(\); throw e; \}/)
+    // In the note's one slot, never a row of its own above the field.
+    expect(src).toMatch(/note=\{line \? \{ text: line \} : reply\.text && reply\.mark \? \{ text: reply\.text, mark: reply\.mark \} : kept && staying/)
+    expect(fs.readFileSync('web/src/components/org/thread-card-answer.tsx', 'utf8')).not.toMatch(/SendingLine|useSending/)
+  })
+})
