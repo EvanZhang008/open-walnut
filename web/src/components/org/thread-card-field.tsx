@@ -99,8 +99,10 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   greyedNow.current = greyed;
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
-  // His reply in that slot from his Send on, marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
+  // His reply in that slot from his Send on (the field emptied; words he types again take it back), marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
   const reply = useSending(t, staying);
+  // Whether the field shows words now, any way they came: `words` holds his sent words' lock until the send settles.
+  const [showing, setShowing] = useState(() => !!shownDraft(key).trim());
   // A reply he began for this decision elsewhere (the Inbox's ask, letter or Board choice field, under the
   // open decision's own key: card-field-slot.ts DecisionSend id): on the card's field once per decision
   // (cardMovedKey), while it holds none, and then only there (review r2 finding 8, r3 finding 4). Never
@@ -130,11 +132,12 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
-      note={line ? { text: line } : reply.text && reply.mark ? { text: reply.text, mark: reply.mark } : kept && staying ? { text: kept, hidden: true } : null}
+      note={reply.text && reply.mark && !showing ? { text: reply.text, mark: reply.mark } : line ? { text: line } : kept && staying ? { text: kept, hidden: true } : null}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         shows.current = value;
         const has = !!value.trim();
+        setShowing(has);
         if (has) setKept(null);
         // A send on its way owns its words' lock until it settles (the composer empties as it sends).
         if (sending.current) { during.current = has; if (has) setWords(true); return; }

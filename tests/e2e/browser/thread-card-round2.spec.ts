@@ -302,8 +302,10 @@ for (const width of [390, 800] as const) {
     const atSend = [...before, ...(await held)]
     await still(page, card, `6-${width}-sending`)
     // Taken, then the stored message: every frame on to it.
-    const after = sampleFrames(page, ids.old, words, 30_000)
+    // Taken: "Sent", and a while on, every frame, while the card holds its place.
+    const after = sampleFrames(page, ids.old, words, 4_000)
     sends!.release()
+    await expect(sending.getByTestId('org-thread-sending-mark')).toHaveText('Sent', { timeout: 15_000 })
     const rest = await after
     const all = [...atSend, ...rest]
     const slots = [...new Set(all.map((x) => x.slot))]
@@ -311,6 +313,9 @@ for (const width of [390, 800] as const) {
     expect(slots, 'the slot went line, sending, sent, then the stored message').toEqual(expect.arrayContaining(['line', 'sending Sending']))
     expect(moved.bottom, `the card's bottom moved ${moved.bottom} px across ${all.length} frames (${slots.join(' > ')})`).toBeLessThanOrEqual(1)
     expect(moved.next, `the next card's top moved ${moved.next} px across ${all.length} frames`).toBeLessThanOrEqual(1)
+    // The card's stay ends (the card holds its place after news till then): the stored message is drawn, the line gone.
+    await endTimer(page)
+    await expect.poll(async () => (await reach(view, ids.old).then(() => true, () => false)), { timeout: 30_000 }).toBe(true)
     const stored = card.locator('[data-testid="org-thread-bubble"]', { hasText: words })
     await expect.poll(async () => ((await stored.count()) ? 'drawn' : `not drawn: ${slots.join(' > ')}; ${(await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 300) : 'no card'}`), { timeout: 30_000 }).toBe('drawn')
     await expect(card.getByTestId('org-thread-sending')).toHaveCount(0)
