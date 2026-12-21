@@ -369,4 +369,22 @@ describe('the batches kept for their Undo', () => {
       expect(await onDisk()).toEqual(['sb-5'])
     }
   })
+  it('a batch whose rows are not this release\'s shape is left out, the ones beside it stay in reach', async () => {
+    const row = { task: 'task-vines', thread: 'th-0000000d0009', acks: [], record: { at: AT, boxes: [], fields: {} }, stood: { updatedAt: AT } }
+    await fs.writeFile(sweepBatchesFile(), JSON.stringify({ v: 1, batches: [{ ...batch('sb-bad', NOW), read: [{ task: 'task-vines' }, null] }, { ...batch('sb-good', NOW), read: [row] }] }))
+    expect(await takeSweepBatch('sb-bad', NOW)).toEqual({ gone: 'unknown' })
+    expect(await takeSweepBatch('sb-good', NOW)).toMatchObject({ batch: { id: 'sb-good', read: [row] } })
+  })
+  it('a batch the disk would not take is still in reach of its Undo, once, until its 15 minutes run out', async () => {
+    // The file's place is a folder: no read or write of it can succeed.
+    await fs.rm(sweepBatchesFile(), { force: true })
+    await fs.mkdir(sweepBatchesFile(), { recursive: true })
+    try {
+      await keepSweepBatch(batch('sb-6', NOW), NOW)
+      await keepSweepBatch(batch('sb-7', NOW), NOW)
+      expect(await takeSweepBatch('sb-6', NOW + 1000)).toMatchObject({ batch: { id: 'sb-6' } })
+      expect(await takeSweepBatch('sb-7', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
+    } finally { await fs.rm(sweepBatchesFile(), { recursive: true, force: true }) }
+    expect(await takeSweepBatch('sb-6', NOW + 2000)).toEqual({ gone: 'unknown' })
+  })
 })

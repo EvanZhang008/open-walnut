@@ -10,7 +10,12 @@
  * batch out, and the file is removed when none is left. No file (a data home an older release wrote,
  * or nothing pending) reads as no batch. A file this release cannot read (bad JSON, another shape, a
  * newer `v`) reads as no batch and is replaced by the next batch kept: a lost batch only means an
- * Undo that says it is too late, never a wrong write.
+ * Undo that says it is too late, never a wrong write. A batch whose rows are not this release's shape
+ * is left out the same way (isBatch), so an Undo never runs on rows it cannot read.
+ *
+ * A batch the disk would not take (a full disk, a file that cannot be written) is kept in this
+ * process's memory instead (`unsaved`): the cards it read are read already, so the act still answers
+ * and its Undo works until a restart, as before the file existed.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -24,10 +29,16 @@ export const sweepBatchesFile = (): string => path.join(WALNUT_HOME, 'org', 'swe
 /** The store's shape version (`v`). */
 export const SWEEP_BATCHES_VERSION = 1;
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** One row as undoOlderIn reads it: the node, the thread, what it named, the press record and what stood. */
+const isRead = (v: unknown): boolean => isObject(v) && typeof v.task === 'string' && typeof v.thread === 'string' && Array.isArray(v.acks) && isObject(v.record) && isObject(v.stood);
 const isBatch = (v: unknown): v is SweepBatch => {
   const b = v as Partial<SweepBatch> | null;
-  return !!b && typeof b === 'object' && typeof b.id === 'string' && typeof b.at === 'number' && Number.isFinite(b.at) && typeof b.by === 'string' && Array.isArray(b.read);
+  return !!b && typeof b === 'object' && typeof b.id === 'string' && typeof b.at === 'number' && Number.isFinite(b.at) && typeof b.by === 'string' && Array.isArray(b.read) && b.read.every(isRead);
 };
+
+/** The batches the disk would not take, by id: in reach of their Undo while this process lives. */
+const unsaved = new Map<string, SweepBatch>();
 
 /** The batches the file holds, oldest first; none when it is missing or not this release's shape. */
 async function readBatches(file: string): Promise<SweepBatch[]> {
@@ -63,10 +74,19 @@ const inReach = (b: SweepBatch, now: number): boolean => now - b.at <= SWEEP_BAT
 
 /** Keep `batch` for its Undo; the expired ones go, and beyond SWEEP_BATCHES_MAX the oldest. */
 export async function keepSweepBatch(batch: SweepBatch, now: number = Date.now()): Promise<void> {
-  await changeBatches((cur) => {
-    const keep = [...cur.filter((b) => b.id !== batch.id && inReach(b, now)), batch];
-    return { keep: keep.slice(Math.max(0, keep.length - SWEEP_BATCHES_MAX)), out: undefined };
-  });
+  for (const [id, b] of unsaved) if (!inReach(b, now)) unsaved.delete(id);
+  try {
+    await changeBatches((cur) => {
+      const keep = [...cur.filter((b) => b.id !== batch.id && inReach(b, now)), batch];
+      return { keep: keep.slice(Math.max(0, keep.length - SWEEP_BATCHES_MAX)), out: undefined };
+    });
+    unsaved.delete(batch.id);
+  } catch (err) {
+    // The cards are read already: the act is not failed for its Undo's file. In reach until a restart.
+    log.task.warn('threads sweep: a batch could not be kept on disk, its Undo is in reach until a restart', { batch: batch.id, error: err instanceof Error ? err.message : String(err) });
+    unsaved.set(batch.id, batch);
+    while (unsaved.size > SWEEP_BATCHES_MAX) unsaved.delete(unsaved.keys().next().value as string);
+  }
 }
 
 /** Why a batch cannot be taken back: its 15 minutes ran out, or no batch by that id is kept (taken back already, or never made). */
@@ -77,6 +97,11 @@ export type SweepBatchGone = 'expired' | 'unknown';
  * not (`gone`). An expired batch is dropped by this call, so a second ask reads `unknown`.
  */
 export async function takeSweepBatch(id: string, now: number = Date.now()): Promise<{ batch: SweepBatch } | { gone: SweepBatchGone }> {
+  const held = unsaved.get(id);
+  if (held) {
+    unsaved.delete(id);
+    return inReach(held, now) ? { batch: held } : { gone: 'expired' };
+  }
   return changeBatches<{ batch: SweepBatch } | { gone: SweepBatchGone }>((cur) => {
     const found = cur.find((b) => b.id === id);
     const keep = cur.filter((b) => b.id !== id && inReach(b, now));
@@ -93,5 +118,6 @@ export async function ageSweepBatches(ms: number): Promise<void> {
 
 /** Tests only: no batch kept. */
 export async function forgetSweepBatches(): Promise<void> {
+  unsaved.clear();
   await changeBatches(() => ({ keep: [], out: undefined }));
 }
