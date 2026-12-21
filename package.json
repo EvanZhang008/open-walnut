@@ -102,7 +102,7 @@
     "search:eval": "bun scripts/search-eval.mjs",
     "search:robustness": "bun scripts/search-robustness-eval.mjs",
     "test:slow": "bun --bun vitest run --config vitest.slow.config.ts",
-    "test:focus": "bun --bun vitest run --config vitest.focus.config.ts",
+    "test:focus": "bun scripts/test-focus.mjs",
     "test:local": "bun scripts/test-layers.mjs run local",
     "test:land": "bun scripts/test-layers.mjs run land",
     "test:frontend:ci": "bun scripts/test-frontend.mjs",

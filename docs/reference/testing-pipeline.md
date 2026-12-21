@@ -111,8 +111,10 @@ The split is by **measured time**, not by a hand-drawn "unit vs integration" lin
 ```bash
 bun run test:focus tests/core/task-manager.test.ts   # one file
 bun run test:focus tests/core                        # one directory
-bun run test:focus -- -t 'reorder'                   # one test by name
+bun run test:focus tests/core -t 'reorder'           # one test by name, in the files named
 ```
+
+With no path the run is refused (`scripts/test-focus.mjs`): the focus config collects every test file, so an empty list from a shell line would start them all. A name filter alone is refused for the same reason, since vitest loads every file to find the name. `WALNUT_FOCUS_ALL=1` runs every file on purpose.
 
 ## L3 — only the tiers your diff touches
 
