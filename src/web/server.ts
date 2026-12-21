@@ -94,6 +94,7 @@ import { createCommandsRouter } from './routes/commands.js'
 import { createSkillsRouter } from './routes/skills.js'
 import { createSlashCommandsRouter } from './routes/slash-commands.js'
 import { CronService } from '../core/cron/index.js'
+import { serverMachineRecord } from '../core/cron/server-machine-record.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, KEPT_LOG_DIR, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
 import { keptExitTrace } from '../lib/kept-log-dir.js'
@@ -2842,6 +2843,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const cronService = new CronService({
     storePath: CRON_FILE,
     cronEnabled: true,
+    // A failed trigger check is put down to this machine when it slept, woke or starved under the run.
+    machineRecord: serverMachineRecord,
     log: log.cron,
     broadcastCronNotification: async (text, jobName) => {
       // Numeric epoch ms shared by the WS event AND the feed dedupKey below. The

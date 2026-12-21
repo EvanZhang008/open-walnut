@@ -27,8 +27,8 @@ vi.mock('../../src/core/disk-watermark.js', () => ({
 
 import {
   API_CODE_FAULT, CHECK_FAULT_OP, GATEWAY_CODE_FAULT, MACHINE_FAULT_KINDS, applyCheckError, applyCheckOutcome, applyMachineFault,
-  apiAnswerFault, checkGatewayCall, createCheckCallers, decideCheck, emptyHostState, isMachineFaultKind, machineFaultOf, opOutcomeFault,
-  type MachineFaultKind, type TriggerDef,
+  apiAnswerFault, checkGatewayCall, checkStrainOf, createCheckCallers, decideCheck, emptyHostState, isMachineFaultKind, machineFaultOf, opOutcomeFault,
+  type MachineFaultKind, type MachineRecord, type TriggerDef,
 } from '../../src/providers/trigger-check-core.js'
 import { gatewayApiAnswerOf, gatewayErrorReplyFields, type GatewayResponse } from '../../src/providers/gateway-core.js'
 import { handleGatewayCapability } from '../../src/core/peers/capability-router.js'
@@ -41,14 +41,32 @@ import { needsLeaderBody } from '../../src/core/replication/needs-leader.js'
 const fail = (code: string, api?: { status: number; code?: string }): GatewayResponse =>
   ({ ok: false, error: { code: code as never, message: 'x', ...(api ? { api } : {}) } })
 
-/** One answer per kind that the kind comes from. A new kind fails the guard below until it has one. */
-const PRODUCES: Record<MachineFaultKind, GatewayResponse[]> = {
-  disk_full: [fail('internal', { status: 507, code: 'disk_full' }), fail('internal', { status: 507 })],
-  server_away: [fail('hub_unreachable'), fail('internal', { status: 503, code: 'needs_leader' }), fail('internal', { status: 503, code: 'primary_unreachable' })],
-  host_offline: [
-    fail('internal', { status: 503, code: 'host_reconnecting' }), fail('internal', { status: 504, code: 'host_no_answer' }),
-    fail('internal', { status: 503, code: 'bridge_offline' }),
-  ],
+const T = Date.UTC(2026, 11, 21, 4, 16, 3)
+/**
+ * What each kind comes from: answers a run's calls got (machineFaultOf), or the machine's own record
+ * around the run (checkStrainOf: [run start, run end, record]). A new kind fails the guard below until
+ * it has one.
+ */
+const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]> }> = {
+  disk_full: { answers: [fail('internal', { status: 507, code: 'disk_full' }), fail('internal', { status: 507 })] },
+  server_away: { answers: [fail('hub_unreachable'), fail('internal', { status: 503, code: 'needs_leader' }), fail('internal', { status: 503, code: 'primary_unreachable' })] },
+  host_offline: {
+    answers: [
+      fail('internal', { status: 503, code: 'host_reconnecting' }), fail('internal', { status: 504, code: 'host_no_answer' }),
+      fail('internal', { status: 503, code: 'bridge_offline' }),
+    ],
+  },
+  host_woke: {
+    records: [
+      // 2026-12-21: the Mac slept 835 s; a check that began 3 s after the wake was killed at 30 s.
+      [T + 3_000, T + 33_000, { sleeps: [{ start: T - 835_000, end: T }] }],
+      // The run began before the lid closed and its kill timer fired at the wake.
+      [T - 20_000, T + 1_000, { sleeps: [{ start: T - 15_000, end: T }] }],
+      // A dark wake that turned full, no sleep the clocks saw.
+      [T + 60_000, T + 90_000, { sleeps: [], wakes: [T] }],
+    ],
+  },
+  host_starved: { records: [[T + 3_000, T + 33_000, { sleeps: [], starved: [{ start: T + 4_000, end: T + 6_000 }] }]] },
 }
 
 /** The script's own trouble: never a machine fault. */
@@ -69,19 +87,20 @@ const SCRIPT_ERRORS: Array<[string, unknown]> = [
 ]
 
 describe('machine fault kinds (class guard)', () => {
-  it('every kind has an answer that produces it, and every answer produces its kind', () => {
+  it('every kind has a source that produces it, and every source produces its kind', () => {
     for (const kind of MACHINE_FAULT_KINDS) {
-      expect(PRODUCES[kind], `no answer produces "${kind}": add its source to machineFaultOf and an answer here`).toBeDefined()
-      expect(PRODUCES[kind].length).toBeGreaterThan(0)
-      for (const resp of PRODUCES[kind]) expect(machineFaultOf(resp), JSON.stringify(resp)).toBe(kind)
+      const p = PRODUCES[kind]
+      expect(p, `nothing produces "${kind}": add its source to machineFaultOf or checkStrainOf and a case here`).toBeDefined()
+      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0)).toBeGreaterThan(0)
+      for (const resp of p.answers ?? []) expect(machineFaultOf(resp), JSON.stringify(resp)).toBe(kind)
+      for (const [from, to, record] of p.records ?? []) expect(checkStrainOf(from, to, record)?.kind, JSON.stringify(record)).toBe(kind)
     }
     expect(Object.keys(PRODUCES).sort()).toEqual([...MACHINE_FAULT_KINDS].sort())
   })
 
-  it('every mapping names a known kind, and every kind is reachable from one', () => {
+  it('every mapping names a known kind', () => {
     const named = [...Object.values(GATEWAY_CODE_FAULT).filter((k): k is MachineFaultKind => k !== null), ...Object.values(API_CODE_FAULT), apiAnswerFault(507, undefined)!]
     for (const kind of named) expect(isMachineFaultKind(kind), kind).toBe(true)
-    for (const kind of MACHINE_FAULT_KINDS) expect(named, `nothing maps to "${kind}"`).toContain(kind)
   })
 
   it.each(SCRIPT_ERRORS)('%s is the script\'s, not the machine\'s', (_label, resp) => {
@@ -152,6 +171,31 @@ describe('the server\'s own answers come out as their kind', () => {
 })
 
 describe('a check run remembers its own fault', () => {
+  it('whether it waited on its server and got no good answer: a call open at its end, or a last answer that failed', () => {
+    const callers = createCheckCallers(() => 'w')
+    const run = callers.mint({ kind: 'armed', id: 'trg-w' })
+    expect(run.serverCallFailed()).toBe(false)
+    callers.noteCall(run.sid)
+    expect(run.serverCallFailed()).toBe(true)
+    callers.noteAnswer(run.sid, { ok: true, result: {} })
+    expect(run.serverCallFailed()).toBe(false)
+    callers.noteCall(run.sid)
+    callers.noteAnswer(run.sid, PRODUCES.disk_full.answers![0])
+    expect(run.serverCallFailed()).toBe(true)
+    // An op's own prompt refusal says nothing of the server's machine.
+    callers.noteCall(run.sid)
+    callers.noteAnswer(run.sid, fail('internal', { status: 404, code: 'not_found' }))
+    expect(run.serverCallFailed()).toBe(false)
+    callers.noteCall(run.sid)
+    callers.noteAnswer(run.sid, fail('hub_timeout'))
+    expect(run.serverCallFailed()).toBe(true)
+    // The run is killed with a call in flight: it stays open after the release.
+    callers.noteCall(run.sid)
+    run.release()
+    callers.noteAnswer(run.sid, { ok: true, result: {} })
+    expect(run.serverCallFailed()).toBe(true)
+  })
+
   it('its last answer\'s fault, still readable after its release; other runs and ended runs untouched', () => {
     let n = 0
     const callers = createCheckCallers(() => `t${++n}`)
@@ -159,20 +203,20 @@ describe('a check run remembers its own fault', () => {
     const b = callers.mint({ kind: 'armed', id: 'trg-b' })
     callers.noteAnswer(a.sid, { ok: true, result: {} })
     expect(a.fault()).toBeUndefined()
-    callers.noteAnswer(a.sid, PRODUCES.server_away[0])
-    callers.noteAnswer(a.sid, PRODUCES.disk_full[0])
+    callers.noteAnswer(a.sid, PRODUCES.server_away.answers![0])
+    callers.noteAnswer(a.sid, PRODUCES.disk_full.answers![0])
     expect(a.fault()).toBe('disk_full')
     // A call that worked after it: whatever fails next is the script's own (a `|| true` that went on).
     callers.noteAnswer(a.sid, { ok: true, result: {} })
     expect(a.fault()).toBeUndefined()
-    callers.noteAnswer(a.sid, PRODUCES.disk_full[0])
+    callers.noteAnswer(a.sid, PRODUCES.disk_full.answers![0])
     expect(b.fault()).toBeUndefined()
     a.release()
     expect(a.fault()).toBe('disk_full')
     // A child the run left behind: its answer is nobody's now.
-    callers.noteAnswer(a.sid, PRODUCES.host_offline[0])
-    callers.noteAnswer('trigger-check:not-a-run', PRODUCES.disk_full[0])
-    callers.noteAnswer(undefined, PRODUCES.disk_full[0])
+    callers.noteAnswer(a.sid, PRODUCES.host_offline.answers![0])
+    callers.noteAnswer('trigger-check:not-a-run', PRODUCES.disk_full.answers![0])
+    callers.noteAnswer(undefined, PRODUCES.disk_full.answers![0])
     expect(b.fault()).toBeUndefined()
     expect(callers.resolve(a.sid)).toBeNull()
     expect(callers.resolve(b.sid)).toEqual({ kind: 'armed', id: 'trg-b' })
@@ -195,6 +239,8 @@ describe('a fault the check\'s own CLI met over HTTP', () => {
     const caller = { kind: 'armed' as const, id: 'trg-a' }
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'disk_full' } }, caller)).toEqual({ local: true, fault: 'disk_full' })
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'nonsense' } }, caller)).toEqual({ local: true })
+    // The machine's own record is the daemon's to read: a script cannot claim it slept.
+    expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'host_woke' } }, caller)).toEqual({ local: true })
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: null } }, caller)).toEqual({ local: true, fault: null })
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP }, null)).toEqual({ local: true })
     // A check's report of a refused call: relayed as the check's, marked so its answer never clears a fault.

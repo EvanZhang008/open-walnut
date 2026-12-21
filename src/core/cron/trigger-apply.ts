@@ -11,7 +11,7 @@
  * decides bookkeeping — dedup, history, error counting, next check time.
  */
 
-import { MAX_CONSECUTIVE_CHECK_ERRORS, isHostDelivery, isMachineFaultKind } from '../../providers/trigger-check-core.js';
+import { MAX_CONSECUTIVE_CHECK_ERRORS, STRAIN_RECHECK_MS, checkStrainOf, isHostDelivery, isMachineFaultKind, isStrainFault, strainRecheckMs } from '../../providers/trigger-check-core.js';
 import type { MachineFaultKind, TriggerCheckedEvent, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
 import { UNREADABLE_ERROR_PREFIX } from '../../providers/trigger-unreadable-core.js';
 import type { CronEvent, CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
@@ -87,8 +87,22 @@ export interface TriggerCheckedApplied {
   errorSinceMs?: number;
   /** A check passed after a run the team was told about (an older Walnut's bell for it is out of date). */
   recovered?: boolean;
-  /** This error was the machine's (trigger-check-core.ts machineFaultOf): recorded, never counted. */
+  /** This error was the machine's (trigger-check-core.ts machineFaultOf, checkStrainOf): recorded, never counted. */
   fault?: MachineFaultKind;
+  /**
+   * What the machines recorded of themselves for this error (trigger-check-core.ts checkStrainOf): when
+   * the check's host (`on: 'host'`, the daemon's word) or this server's machine (`on: 'server'`) woke and
+   * how long it had slept, or when this server's machine starved; the host's load when the run ended
+   * (the daemon's reading).
+   */
+  strain?: { woke?: { atMs: number; sleptMs: number; on: 'host' | 'server' }; starved?: { start: number; end: number }; load?: { one: number; fifteen?: number; cpus: number } };
+  /** Other triggers on the same host whose latest check failed within FAILED_NEARBY_MS of this one. */
+  failedNearby?: number;
+  /**
+   * This server put the error down to its own machine (it slept, had just woken, or starved) and the host's
+   * next run is later than the re-run would be (strainRecheckMs): run the check again in this many ms (trigger-events.ts).
+   */
+  recheckInMs?: number;
   /**
    * The machine has failed this trigger's checks for MACHINE_FAULT_QUIET_MAX_MS, and the owning task
    * (or its lead) has not been told about this run of them: since when.
@@ -123,6 +137,42 @@ export const CHECK_ERROR_USER_AFTER_MS = 30 * 60 * 1000;
  * stop: a trigger the machine failed overnight still runs when the machine is back.
  */
 export const MACHINE_FAULT_QUIET_MAX_MS = 6 * 60 * 60 * 1000;
+/** How near in time another trigger's failed check on the same host counts as failing together (a notice says how many). */
+export const FAILED_NEARBY_MS = 10 * 60 * 1000;
+
+const finiteAt = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/** A daemon's `woke` as it reads on the wire, or undefined. */
+function wokeOf(v: unknown): { atMs: number; sleptMs: number } | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const w = v as { atMs?: unknown; sleptMs?: unknown };
+  return finiteAt(w.atMs) && typeof w.sleptMs === 'number' && Number.isFinite(w.sleptMs) && w.sleptMs >= 0
+    ? { atMs: w.atMs, sleptMs: Math.round(w.sleptMs) } : undefined;
+}
+
+/** A daemon's `load` as it reads on the wire, or undefined. */
+function loadOf(v: unknown): { one: number; fifteen?: number; cpus: number } | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const l = v as { one?: unknown; fifteen?: unknown; cpus?: unknown };
+  const avg = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  return avg(l.one) && typeof l.cpus === 'number' && Number.isInteger(l.cpus) && l.cpus > 0 && l.cpus <= 4096
+    ? { one: l.one, ...(avg(l.fifteen) ? { fifteen: l.fifteen } : {}), cpus: l.cpus } : undefined;
+}
+
+/**
+ * Other armed triggers on `host` whose latest check failed within FAILED_NEARBY_MS of `atMs`: a script's
+ * error or the machine's, never one that only could not read its source (an expired sign-in).
+ */
+function failedNearbyOf(state: CronServiceState, job: CronJob, atMs: number): number {
+  const host = job.check?.host || '__local__';
+  let n = 0;
+  for (const j of state.store?.jobs ?? []) {
+    if (j.id === job.id || !j.enabled || !j.check || (j.check.host || '__local__') !== host) continue;
+    const c = j.state?.lastCheck;
+    if (c?.outcome === 'error' && !c.unreadable && Math.abs(c.atMs - atMs) <= FAILED_NEARBY_MS) n++;
+  }
+  return n;
+}
 /**
  * How long a check may go on not reading its source (an expired sign-in, a refused call) before its
  * task hears it, once for the run. Shorter than a machine fault's: nothing else tells that task its
@@ -315,7 +365,33 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   // The machine failed this check, not its script (a full disk, no server, a host's link down):
   // the machine's own alarm has it, so it neither counts toward the stop nor tells anyone. The
   // daemon kept the trigger's cursor and unseen items, so the next good check reports them.
-  const fault = event.outcome === 'error' && isMachineFaultKind(event.fault) ? event.fault : undefined;
+  const hostFault = event.outcome === 'error' && isMachineFaultKind(event.fault) ? event.fault : undefined;
+  // A failed run with no fault of the host's: was this server's machine asleep, just awake or starved
+  // while it ran (its own record, checkStrainOf)? Asked only of a run that waited on this machine: it ran
+  // here, or one of its calls to this server was open when it ended or failed (serverCallFailed). A check
+  // on another host that never reached this server is its script's however this machine slept (a laptop
+  // dark-wakes every few minutes overnight). A replay is never counted anyway, and its time is long past.
+  const waitedHere = !job.check.host || job.check.host === '__local__' || event.serverCallFailed === true;
+  const record = state.deps.machineRecord;
+  // An unreadable run said itself what failed: its source, not the machine.
+  const serverStrain = event.outcome === 'error' && !hostFault && !event.replay && event.unreadable !== true && waitedHere && record
+    ? checkStrainOf(atMs - durationMs, atMs, record(atMs - durationMs, atMs)) : null;
+  // One excuse for a sleep, a wake or a starving per run of failures (strainExcusedAtMs): the next failure
+  // with no good check between counts as the script's, its wake still said in the notice.
+  const strained = isStrainFault(hostFault) || serverStrain !== null;
+  const excuseSpent = strained && !event.replay && typeof job.state.strainExcusedAtMs === 'number';
+  const fault = excuseSpent ? undefined : hostFault ?? serverStrain?.kind;
+  if (!event.replay) {
+    if (event.outcome !== 'error') job.state.strainExcusedAtMs = undefined;
+    else if (strained && !excuseSpent) job.state.strainExcusedAtMs = atMs;
+  }
+  const hostWoke = hostFault === 'host_woke' ? wokeOf(event.woke) : undefined;
+  const load = event.outcome === 'error' ? loadOf(event.load) : undefined;
+  const strain = event.outcome !== 'error' ? undefined : {
+    ...(hostWoke ? { woke: { ...hostWoke, on: 'host' as const } } : serverStrain?.kind === 'host_woke' ? { woke: { ...serverStrain.woke, on: 'server' as const } } : {}),
+    ...(serverStrain?.kind === 'host_starved' ? { starved: serverStrain.starved } : {}),
+    ...(load ? { load } : {}),
+  };
   // The check ran and said it could not read (trigger-unreadable-core.ts): its source's fault, not its script's.
   // A replay never carries the flag (the host's state file keeps none): its words say it, and it only shows.
   const unreadable = event.outcome === 'error' && !fault
@@ -326,7 +402,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     else if (typeof job.state.machineFaultSinceMs !== 'number') job.state.machineFaultSinceMs = atMs;
     // A machine fault between says nothing about the source: the run goes on.
     if (!unreadable && !fault) job.state.unreadableSinceMs = undefined;
-    else if (typeof job.state.unreadableSinceMs !== 'number') job.state.unreadableSinceMs = atMs;
+    else if (unreadable && typeof job.state.unreadableSinceMs !== 'number') job.state.unreadableSinceMs = atMs;
   }
   // Past its grace, told once per run of them (trigger-health.ts), and never counted.
   const unreadableSince = job.state.unreadableSinceMs;
@@ -453,6 +529,13 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(disabled ? { edit: true as const } : {}),
   };
 
+  // The host runs it again at its own next run; one this server put down to its own machine is tried
+  // again in a few minutes when that is later (the host did not know to come back sooner).
+  const recheckWait = serverStrain && fault ? strainRecheckMs(atMs, serverStrain) : undefined;
+  const recheckInMs = recheckWait !== undefined && job.enabled && !disabled && Number.isFinite(event.nextRunAtMs)
+    && event.nextRunAtMs - atMs > recheckWait + STRAIN_RECHECK_MS ? recheckWait : undefined;
+  const failedNearby = event.outcome === 'error' && !event.replay ? failedNearbyOf(state, job, atMs) : 0;
+
   const result: TriggerCheckedApplied = {
     found: true,
     disabled,
@@ -468,6 +551,9 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(job.schedule.kind === 'every' ? { everyMs: job.schedule.everyMs } : {}),
     ...(warningsToTell ? { warningsToTell } : {}),
     ...(fault ? { fault } : {}),
+    ...(strain && Object.keys(strain).length > 0 ? { strain } : {}),
+    ...(failedNearby > 0 ? { failedNearby } : {}),
+    ...(recheckInMs ? { recheckInMs } : {}),
     ...(tellMachineFault ? { tellMachineFault } : {}),
     ...(unreadable ? { unreadable: true as const } : {}),
     ...(tellUnreadable ? { tellUnreadable } : {}),

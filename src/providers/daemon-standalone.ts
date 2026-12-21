@@ -83,6 +83,7 @@ import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { readSleepsFrom } from '../lib/sleep-ledger.js'
+import { noteMachineClocks, ownMachineRecord } from './machine-record.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -5703,6 +5704,8 @@ function handleGatewayLine(line: string, respond: (resp: GatewayResponse) => voi
     // The run hears whether the machine failed this call (trigger-check-core.ts machineFaultOf); a
     // check's report of a refused call is no call of the run's, and leaves its fault as it is.
     const answer = call.report ? respond : (resp: GatewayResponse) => { checkCallers.noteAnswer(req.sid, resp); respond(resp) }
+    // The run waits on its server from here (CheckCallers.serverCallFailed: open until answered).
+    if (!call.report) checkCallers.noteCall(req.sid)
     // The check's caller hanging up ends its waiting call too (waitForPrimary).
     const left = gatewayCallerLeft.get(respond)
     if (left) gatewayCallerLeft.set(answer, left)
@@ -6713,7 +6716,9 @@ let triggerWritesOurs = true
 options.onExitFlush?.(() => { try { if (triggerWritesOurs) flushTriggerWrites() } catch { /* exiting */ } })
 // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice), under the same rule.
 options.onExitFlush?.(() => { try { if (triggerWritesOurs && ownsDaemonDir()) offlineHost.flushSlices() } catch { /* exiting */ } })
-const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg })
+const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg,
+  machineRecord: (fromMs, toMs) => ownMachineRecord(triggerCheck.strainWindowStart(fromMs, toMs), toMs), noteMachineClocks,
+  hostLoad: () => triggerCheck.hostLoadOf(os) })
 const { demoTriggerChecks, demoTriggerCheckPids } = triggerRuns
 const triggerSet = createDaemonTriggerSet({ judge: hostTriggerJudge, triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError })
 const { loadTriggersAtBoot, effectiveTriggerDefs, armTriggerSet, triggerHoldsChanged } = triggerSet

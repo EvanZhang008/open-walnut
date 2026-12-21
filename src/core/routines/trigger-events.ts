@@ -122,6 +122,67 @@ async function withAckStreakNote(job: CronJob, text: string): Promise<{ text: st
   return { text: addToEnvelopeBody(text, note) ?? `${text}\n\n${buildWalnutNote(note)}`, noted: true };
 }
 
+/**
+ * Checks this server put down to its own machine (it slept, had just woken, or starved) and runs again
+ * soon (trigger-apply.ts recheckInMs): one timer per trigger, never more. The run is the one Run now
+ * asks the host for (service.run); its outcome comes back as any check's. It is set from a daemon's
+ * event, never inside a person's request.
+ */
+const strainRechecks = new Map<string, { timer: ReturnType<typeof setTimeout>; fire: () => Promise<void> }>();
+
+/** Run `jobId`'s check again in `delayMs`, unless a run of it is already waiting. */
+export function scheduleStrainRecheck(jobId: string, delayMs: number, run: (id: string) => Promise<unknown>): boolean {
+  if (strainRechecks.has(jobId)) return false;
+  const fire = async (): Promise<void> => {
+    strainRechecks.delete(jobId);
+    await run(jobId).then(() => {}, (err) => log.cron.warn('trigger recheck after a machine fault failed to start', {
+      jobId, error: err instanceof Error ? err.message : String(err),
+    }));
+  };
+  const timer = setTimeout(() => { void fire(); }, delayMs);
+  timer.unref?.();
+  strainRechecks.set(jobId, { timer, fire });
+  return true;
+}
+
+/** Tests only: the triggers with a re-run waiting. */
+export function _strainRechecksPendingForTest(): string[] {
+  return [...strainRechecks.keys()];
+}
+
+/** Tests only: run every waiting re-run now, as its timer would. */
+export async function _fireStrainRechecksForTest(): Promise<void> {
+  const due = [...strainRechecks.values()];
+  for (const r of due) clearTimeout(r.timer);
+  await Promise.all(due.map((r) => r.fire()));
+}
+
+/** Tests only. */
+export function _resetStrainRechecksForTest(): void {
+  for (const r of strainRechecks.values()) clearTimeout(r.timer);
+  strainRechecks.clear();
+}
+
+/** Up to a minute, the same for the same trigger. */
+function recheckJitterMs(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h % 60_000;
+}
+
+/**
+ * A strain re-run, if it is still owed when it comes: the trigger still armed, and no check of it has
+ * reported since the failure it is for (`failedAtMs`): a newer one already said how it does now.
+ */
+async function recheckIfArmed(id: string, failedAtMs: number): Promise<void> {
+  const service = await resolveService();
+  if (!service) return;
+  const job = (await service.list({ includeDisabled: true, recompute: false })).find((j) => j.id === id);
+  if (!job?.enabled || !job.check || (job.state.lastCheck?.atMs ?? 0) > failedAtMs) return;
+  const r = await service.run(id) as { status?: string; error?: string; ran?: boolean; reason?: string };
+  if (r?.status !== 'ok') log.cron.info('trigger recheck after a machine fault did not run', { jobId: id, failedAtMs, ...r });
+}
+
 async function resolveService() {
   const { getCronService } = await import('../../web/routes/cron.js');
   return getCronService();
@@ -144,9 +205,18 @@ export async function handleTriggerChecked(host: string, event: TriggerCheckedEv
     ...(event.reason ? { reason: event.reason } : {}),
     ...(event.error ? { error: event.error } : {}),
     ...(applied.fault ? { fault: applied.fault } : {}),
+    ...(applied.strain ? { strain: applied.strain } : {}),
+    ...(applied.failedNearby ? { failedNearby: applied.failedNearby } : {}),
     consecutiveErrors: applied.consecutiveErrors ?? 0,
     disabled: applied.disabled,
   });
+  if (applied.recheckInMs) {
+    // Spread over a minute by id: the checks a wake failed together are not all run again at one instant.
+    const delay = applied.recheckInMs + recheckJitterMs(event.id);
+    if (scheduleStrainRecheck(event.id, delay, (id) => recheckIfArmed(id, event.atMs))) {
+      log.cron.info('trigger check runs again after a machine fault', { jobId: event.id, fault: applied.fault, inMs: delay });
+    }
+  }
   const heldCap = applied.budgetHeld ? applied.budgetHeld.maxFiresPerDay ?? MAX_FIRES_PER_DAY_DEFAULT : 0;
   // A stored 0 is "no limit" (sent as a cap nothing reaches), so it has no budget to report.
   // Told to the trigger's own task while its session is live; never the user (trigger-health.ts).

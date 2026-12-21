@@ -4,7 +4,7 @@
  */
 
 import type { SubsystemLogger } from '../../logging/index.js';
-import type { MachineFaultKind, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
+import type { MachineFaultKind, MachineRecord, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
 
 /** A fire the server keeps until it is delivered (CronJobState.owedFires): the daemon's event, without a host delivery. */
 /**
@@ -417,6 +417,13 @@ export type CronJobState = {
   /** The run of machine-failed checks (named by its start) the owning task or its lead was told about. */
   machineFaultToldSinceMs?: number;
   /**
+   * Check jobs only: a failure was put down to its machine sleeping, waking or starving (host_woke,
+   * host_starved) at this time, and no check has passed since. Until one does, the next such failure
+   * counts as the script's: one excuse per run of failures, so a laptop that runs its checks only in dark
+   * wakes overnight cannot excuse a broken script all night (trigger-apply.ts).
+   */
+  strainExcusedAtMs?: number;
+  /**
    * Check jobs only: when the current run of checks that could not read their source began
    * (trigger-apply.ts UNREADABLE_TELL_AFTER_MS). Any other outcome ends it.
    */
@@ -717,6 +724,12 @@ export type CronServiceDeps = {
     heldBy?: string;
   }>;
   onEvent?: (evt: CronEvent) => void;
+  /**
+   * What this server's machine recorded of itself around a trigger check's run (cron/server-machine-record.ts):
+   * its sleeps, wakes and starved spans, for a check that failed with no fault of its host's (trigger-apply.ts).
+   * Absent: no failure is put down to this machine (a test's own state, a host's service).
+   */
+  machineRecord?: (fromMs: number, toMs: number) => MachineRecord;
 };
 
 export type CronServiceDepsInternal = Omit<CronServiceDeps, 'nowMs'> & {

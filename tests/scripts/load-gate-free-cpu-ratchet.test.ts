@@ -97,6 +97,7 @@ const REPORTS: Record<string, string> = {
   'src/core/session-health-monitor.ts': 'writes the load per core into its slow-tick warning, never waits on it',
   'src/core/stall-recorder-hold.ts': 'writes the load into a stall record',
   'src/core/sessions/host-history-answer.ts': 'writes the load into its slow-answer line (host history answer slow), never waits on it',
+  'src/providers/trigger-check-core.ts': 'hostLoadOf puts the load into a failed check\'s report and notice as a fact beside the machine\'s own record; it never judges a run or waits on it',
   'src/providers/host-facts-core.ts': 'host_load reports the load beside cpuBusy and our own share of the runnable threads, which gates read',
   'src/providers/host-vitals-core.ts': 'reports the host vitals',
   'src/web/server.ts': 'logs a warning at boot',

@@ -75,6 +75,7 @@ function rig() {
     clockHostStart: { start: async () => ({ ok: false }) } as never,
     setInterval: ((fn: () => void) => { tick = fn; return 1 }) as never,
     clearInterval: (() => {}) as never,
+    machineRecord: () => ({ sleeps: [] }), noteMachineClocks: () => {}, hostLoad: () => undefined,
     logMsg: () => {},
   })
   runs.startTriggers()

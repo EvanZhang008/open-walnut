@@ -10,5 +10,11 @@
  * vi.resetModules starts on Date too, and this file imports nothing of the app. A test about sleep
  * installs clocks of its own (__resetSleepLedgerForTest); one that wants the machine's clocks asks for
  * REAL_SLEEP_CLOCKS. Held by tests/setup/sleep-ledger-date-clock.test.ts.
+ *
+ * For the same reason a failed trigger check in a test is never put down to the test machine's own
+ * starving (src/core/cron/server-machine-record.ts): a loaded CI box records starved holds while a
+ * test's server boots, and a check the test expects to count would read as host_starved. A test about
+ * it passes its own starved spans.
  */
 ;(globalThis as { [k: symbol]: boolean | undefined })[Symbol.for('open-walnut.test.sleepLedgerOnDate')] = true
+;(globalThis as { [k: symbol]: boolean | undefined })[Symbol.for('open-walnut.test.noMachineStarvedForChecks')] = true

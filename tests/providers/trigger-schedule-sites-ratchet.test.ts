@@ -26,7 +26,9 @@ const KNOWN: Record<string, string> = {
   'daemon-trigger-runs.ts: entry.nextRunAtMs = next ?? Number.POSITIVE_INFINITY':
     'a clock slot ran: the next slot of its schedule',
   'daemon-trigger-runs.ts: entry.nextRunAtMs = now + triggerCadenceMs(entry)':
-    'a check ran (failed or answered): one cadence on',
+    'a check ran and answered: one cadence on',
+  'daemon-trigger-runs.ts: entry.nextRunAtMs = nextRunAfterError(now, triggerCadenceMs(entry), excused ? strain : null)':
+    'a check failed: one cadence on, or a few minutes when the machine slept through it (a run, never a restart)',
   'daemon-trigger-set.ts: entry.nextRunAtMs = Number.POSITIVE_INFINITY':
     'a released clock only replays its fires: it never runs',
   'daemon-trigger-set.ts: entry.nextRunAtMs = Math.min(entry.nextRunAtMs, now + Math.min(TRIGGER_FIRST_RUN_DELAY_MS, entry.def.everyMs - TRIGGER_TICK_MS))':

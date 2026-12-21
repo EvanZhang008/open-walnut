@@ -23,7 +23,11 @@
  * A failed check the machine caused (a full disk, no server, a host's link down: trigger-check-core.ts
  * machineFaultOf) never counts toward the stop and tells nobody for its first 6 hours (trigger-apply.ts
  * MACHINE_FAULT_QUIET_MAX_MS): the machine's own alarm owns it. Past that the owner, or its lead,
- * hears it once for the run, so a trigger never stays broken in silence.
+ * hears it once for the run, so a trigger never stays broken in silence. A failure the machines' own
+ * record puts down to a sleep, a fresh wake or a starved server (trigger-check-core.ts checkStrainOf) is
+ * such a fault too, and runs again in a few minutes. Every failure notice says what the machines
+ * recorded when it failed (machineFacts: the wake, the starving, the load, the other checks that failed
+ * with it), so its reader sees the machine before changing a script.
  * A check that ran and could not read its source (an expired sign-in: trigger-unreadable-core.ts)
  * never counts either; past 30 minutes (trigger-apply.ts UNREADABLE_TELL_AFTER_MS) the owner, or
  * its lead, hears once for the run that its watch is blind, so its silence is not read as no change.
@@ -40,8 +44,8 @@
 import { log } from '../../logging/index.js';
 import { plainHostLabel as hostLabel } from '../notifications/health-items.js';
 import { MAX_CONSECUTIVE_CHECK_ERRORS } from '../../providers/trigger-check-core.js';
-import type { TriggerCheckedEvent } from '../../providers/trigger-check-core.js';
-import type { TriggerCheckedApplied } from '../cron/trigger-apply.js';
+import type { MachineFaultKind, TriggerCheckedEvent } from '../../providers/trigger-check-core.js';
+import { FAILED_NEARBY_MS, type TriggerCheckedApplied } from '../cron/trigger-apply.js';
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import type { Task } from '../types.js';
 import { isLiveSessionStatus, pickDeliverySession } from './session-target.js';
@@ -121,6 +125,35 @@ function updateLine(applied: Applied, id: string): string {
     + `  walnut tools call trigger_update '{"id":"${id}", <the fields to change>}'`;
 }
 
+function minutes(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  return m < 1 ? `${Math.max(1, Math.round(ms / 1000))} s` : m < 120 ? `${m} min` : `${Math.round(m / 60)} h`;
+}
+
+/**
+ * What the machines recorded when the check failed (trigger-apply.ts strain, failedNearby): the wake,
+ * the starving, the host's load, how many other checks on the host failed with it. Facts only, each
+ * read from the machine's own record; empty when there are none.
+ */
+function machineFacts(applied: Applied): string[] {
+  // The reader may run on another host, where "this machine" would point at the wrong box.
+  const host = !applied.host || applied.host === '__local__' ? 'the Walnut server\'s own machine' : hostLabel(applied.host);
+  const out: string[] = [];
+  const w = applied.strain?.woke;
+  if (w) {
+    const who = w.on === 'host' ? host : 'the Walnut server\'s own machine';
+    out.push(`${upper(who)} woke at ${at(w.atMs)}${w.sleptMs > 0 ? ` after sleeping ${minutes(w.sleptMs)}` : ''}.`);
+  }
+  const st = applied.strain?.starved;
+  if (st) out.push(`The Walnut server's own machine could not give its programs time (its event loop starved) from ${at(st.start)} to ${at(st.end)}.`);
+  const l = applied.strain?.load;
+  if (l) out.push(`${upper(host)} had a 1-minute load of ${l.one} on ${l.cpus} CPUs when the run ended`
+    + `${typeof l.fifteen === 'number' ? ` (${l.fifteen} over the last 15 minutes)` : ''}.`);
+  const n = applied.failedNearby ?? 0;
+  if (n > 0) out.push(`At least ${n} other trigger check${n === 1 ? '' : 's'} on ${host} failed within ${Math.round(FAILED_NEARBY_MS / 60_000)} minutes of this one.`);
+  return out;
+}
+
 const isOpen = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
 
 /** `the trigger "X" (id) of your team's task "T" (tid), which is complete` */
@@ -165,6 +198,7 @@ export function buildCheckFailureNotice(
         ...(applied.killedAtLimit ? [updateLine(applied, event.id)] : [])]
       : ['Next: fix the check script and try it, or pause the trigger if the work no longer needs it:', testLine(applied, event.id),
         `  walnut tools call trigger_pause '{"id":"${event.id}"}'`, ...(applied.killedAtLimit ? [updateLine(applied, event.id)] : [])];
+  const facts = machineFacts(applied);
   const titles = { failed: 'Trigger check failed', failing: 'Trigger keeps failing', disabled: 'Trigger stopped' } as const;
   const outcomes = { failed: 'check_failed', failing: 'check_failing', disabled: 'trigger_disabled' } as const;
   return kit.buildWalnutMessage({
@@ -174,6 +208,9 @@ export function buildCheckFailureNotice(
       lead,
       `Error:\n${errorOf(event, applied)}`,
       ...(applied.checkRun ? [`The check runs: ${clip(applied.checkRun, RUN_TEXT_MAX)}`] : []),
+      ...(facts.length > 0 ? [`What the machines recorded when it failed:\n${facts.join('\n')}`
+        + ((applied.failedNearby ?? 0) > 0 || applied.strain?.woke || applied.strain?.starved
+          ? '\nChecks failing together, or right after a wake, can share a cause outside this script (the machine, or a source they all read): try the check now (trigger_test) before you change it.' : '')] : []),
       ...(applied.killedAtLimit ? [limitAdvice(applied.timeLimitSeconds ?? timeLimitSeconds(null))] : []),
       next.join('\n'),
     ].join('\n\n'),
@@ -207,19 +244,30 @@ export function buildUnreadableNotice(event: TriggerCheckedEvent, applied: Appli
   });
 }
 
+/** Each machine fault in words a reader of a notice understands (typed: a new kind is said here). */
+export const MACHINE_FAULT_WORDS: Readonly<Record<MachineFaultKind, string>> = {
+  disk_full: 'the Walnut server\'s data disk is full',
+  server_away: 'no Walnut server took its calls',
+  host_offline: 'the host its calls need is offline',
+  host_woke: 'the machine was asleep or had just woken',
+  host_starved: 'the machine could not give its programs time',
+};
+
 /** What the owner (or its lead) reads once the machine has failed a trigger's checks for hours. */
 export function buildMachineFaultNotice(event: TriggerCheckedEvent, applied: Applied, audience: TriggerNoticeAudience = { kind: 'owner' }): string {
   const name = applied.jobName ?? event.id;
   const since = applied.tellMachineFault?.sinceMs ?? event.atMs;
   const hours = Math.max(1, Math.round((event.atMs - since) / 3_600_000));
   const subject = audience.kind === 'owner' ? `Your trigger "${name}" (${event.id})` : upper(ofOwner(name, event.id, audience));
+  const facts = machineFacts(applied);
   return kit.buildWalnutMessage({
     kind: 'notification',
     attrs: { from: `Trigger: ${name}`, title: 'Trigger blocked by the machine', outcome: 'check_machine_fault', note: NOTE_NOTIFICATION },
     body: [
       `${subject}: its checks on ${hostLabel(applied.host)} have failed for about ${hours} hours, since ${at(since)}, `
-        + `because of the machine (${applied.fault ?? 'a machine fault'}), not its script. Walnut keeps it running and counts none `
+        + `because of the machine (${applied.fault ? MACHINE_FAULT_WORDS[applied.fault] : 'a machine fault'}), not its script. Walnut keeps it running and counts none `
         + 'of these failures; what it has not reported yet is kept, so the first check after the machine is back reports it.',
+      ...(facts.length > 0 ? [`The latest failure, by the machines' own record:\n${facts.join('\n')}`] : []),
       `Error:\n${errorOf(event, applied)}`,
       'Next: nothing to fix in the check. If the work cannot wait for the machine, say so in your status report '
         + '(waiting on the machine); you hear this once for this outage.',

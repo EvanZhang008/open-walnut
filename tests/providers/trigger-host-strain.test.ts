@@ -1,0 +1,239 @@
+/**
+ * A trigger check that failed because its machine was asleep, had just woken, or was starved is the
+ * machine's, by the record the machine keeps of itself (trigger-check-core.ts checkStrainOf), never by
+ * a load number: no strike, no notice, and it runs again in a few minutes (nextRunAfterError).
+ *
+ * 2026-12-21 04:16:03Z the Mac woke from a low-battery sleep of 835 s; two checks on it were killed at
+ * their 30 s limit at 04:16:36 and each woke its task's session to fix a script that was fine. Covered:
+ * - the wake window's edges, a run the machine slept through, a dark wake, the latest of two wakes,
+ *   a starved span inside and outside the run, a failure with nothing in the record (the script's);
+ * - the re-run time, and the host load as the OS reports it;
+ * - the sleep ledger read as a whole sleep, not the part inside the window (machine-record.ts);
+ * - the daemon's trigger runs (daemon-trigger-runs.ts) over a real /bin/sh check: a failure after a
+ *   wake is reported with fault host_woke, the wake and the load, no strike, a re-run 3 minutes out,
+ *   and nothing new in the state file; the same failure with no wake counts as before.
+ *
+ * MACHINE SAFETY: temp dirs only; the checks are /bin/sh builtins.
+ */
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import * as cp from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import * as triggerCheck from '../../src/providers/trigger-check-core.js'
+import * as triggerEnvelope from '../../src/providers/trigger-envelope-core.js'
+import * as triggerClock from '../../src/providers/trigger-clock-core.js'
+import * as clockSchedule from '../../src/providers/clock-schedule-core.js'
+import { createWalnutScope } from '../../src/providers/walnut-scope-core.js'
+import { createDaemonTriggerStore, type TriggerSocket } from '../../src/providers/daemon-trigger-store.js'
+import { createDaemonTriggerRuns } from '../../src/providers/daemon-trigger-runs.js'
+import type { HostTriggerJudge } from '../../src/providers/daemon-module-deps.js'
+import { ownMachineRecord } from '../../src/providers/machine-record.js'
+import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../src/lib/sleep-ledger.js'
+import { guardedPath } from '../setup/exec-guard.js'
+
+const {
+  HOST_WAKE_SETTLE_MS, STRAIN_RECHECK_MARGIN_MS, STRAIN_RECHECK_MS, checkStrainOf, hostLoadOf, nextRunAfterError, strainRecheckMs, triggerStateFileName,
+} = triggerCheck
+type MachineRecord = triggerCheck.MachineRecord
+
+const WAKE = Date.UTC(2026, 11, 21, 4, 16, 3)
+const SLEPT = 835_000
+const mac: MachineRecord = { sleeps: [{ start: WAKE - SLEPT, end: WAKE }] }
+
+describe('checkStrainOf: the machine\'s part in a failed run, from its own record', () => {
+  it('the incident: a check begun at the wake and killed at 30 s is the wake\'s, with the whole sleep', () => {
+    expect(checkStrainOf(WAKE + 3_000, WAKE + 33_000, mac)).toEqual({ kind: 'host_woke', woke: { atMs: WAKE, sleptMs: SLEPT } })
+  })
+
+  it('the window: a failure up to HOST_WAKE_SETTLE_MS after the wake is the wake\'s, one after it is the script\'s', () => {
+    const end = WAKE + HOST_WAKE_SETTLE_MS
+    expect(checkStrainOf(end - 30_000, end, mac)?.kind).toBe('host_woke')
+    expect(checkStrainOf(end - 30_000 + 1, end + 1, mac)).toBeNull()
+    // 2026-12-21's latest: clouddev's check that read the Mac failed 3 min 5 s after the wake.
+    expect(checkStrainOf(WAKE + 185_000 - 116_000, WAKE + 185_000, mac)?.kind).toBe('host_woke')
+  })
+
+  it('a run the machine slept through: it began before the lid closed and its kill came at the wake', () => {
+    const slept = { sleeps: [{ start: WAKE - 600_000, end: WAKE }] }
+    expect(checkStrainOf(WAKE - 610_000, WAKE + 500, slept)).toEqual({ kind: 'host_woke', woke: { atMs: WAKE, sleptMs: 600_000 } })
+  })
+
+  it('a dark wake that turned full with no sleep the clocks saw counts, with no sleep length', () => {
+    expect(checkStrainOf(WAKE + 1_000, WAKE + 31_000, { sleeps: [], wakes: [WAKE] })).toEqual({ kind: 'host_woke', woke: { atMs: WAKE, sleptMs: 0 } })
+  })
+
+  it('of two wakes, the latest is named', () => {
+    const twice = { sleeps: [{ start: WAKE - 900_000, end: WAKE - 120_000 }, { start: WAKE - 60_000, end: WAKE }] }
+    expect(checkStrainOf(WAKE + 1_000, WAKE + 31_000, twice)).toEqual({ kind: 'host_woke', woke: { atMs: WAKE, sleptMs: 60_000 } })
+  })
+
+  it('a starved span inside the run is host_starved; one before or after it is not', () => {
+    const starved = (start: number, end: number): MachineRecord => ({ sleeps: [], starved: [{ start, end }] })
+    expect(checkStrainOf(WAKE, WAKE + 30_000, starved(WAKE + 4_000, WAKE + 6_000))).toEqual({ kind: 'host_starved', starved: { start: WAKE + 4_000, end: WAKE + 6_000 } })
+    expect(checkStrainOf(WAKE, WAKE + 30_000, starved(WAKE - 9_000, WAKE - 1))).toBeNull()
+    expect(checkStrainOf(WAKE, WAKE + 30_000, starved(WAKE + 30_001, WAKE + 40_000))).toBeNull()
+  })
+
+  it('a wake is named before a starved span (the wake is what starved it)', () => {
+    expect(checkStrainOf(WAKE + 3_000, WAKE + 33_000, { ...mac, starved: [{ start: WAKE + 4_000, end: WAKE + 6_000 }] })?.kind).toBe('host_woke')
+  })
+
+  it('nothing in the record, or a record from long before: the script\'s', () => {
+    expect(checkStrainOf(WAKE, WAKE + 30_000, { sleeps: [] })).toBeNull()
+    expect(checkStrainOf(WAKE + 3_600_000, WAKE + 3_630_000, mac)).toBeNull()
+    expect(checkStrainOf(Number.NaN, WAKE, mac)).toBeNull()
+    expect(checkStrainOf(WAKE + 10, WAKE, mac)).toBeNull()
+  })
+})
+
+describe('the re-run, and the load a failed run reports', () => {
+  it('a run the machine failed runs again once the wake\'s window is over, so the re-run counts; sooner at its own cadence', () => {
+    const woke = (atMs: number) => ({ kind: 'host_woke' as const, woke: { atMs, sleptMs: SLEPT } })
+    // Failed 33 s after the wake: the re-run comes after the window, not at 3 min 33 s to be excused again.
+    expect(nextRunAfterError(WAKE + 33_000, 3_600_000, woke(WAKE))).toBe(WAKE + HOST_WAKE_SETTLE_MS + STRAIN_RECHECK_MARGIN_MS)
+    // Failed 4 min 50 s after it: at least STRAIN_RECHECK_MS on.
+    expect(nextRunAfterError(WAKE + 290_000, 3_600_000, woke(WAKE))).toBe(WAKE + 290_000 + STRAIN_RECHECK_MS)
+    expect(strainRecheckMs(WAKE, { kind: 'host_starved', starved: { start: WAKE - 2_000, end: WAKE - 1_000 } })).toBe(STRAIN_RECHECK_MS)
+    expect(nextRunAfterError(WAKE + 33_000, 60_000, woke(WAKE))).toBe(WAKE + 93_000)
+    // Any other failure keeps its cadence: a full disk is not over in three minutes.
+    expect(nextRunAfterError(WAKE, 3_600_000, null)).toBe(WAKE + 3_600_000)
+  })
+
+  it('the load is what the OS reports, or nothing', () => {
+    expect(hostLoadOf({ loadavg: () => [486.04, 300, 250.04], cpus: () => new Array(14) })).toEqual({ one: 486, fifteen: 250, cpus: 14 })
+    expect(hostLoadOf({ loadavg: () => [0, 0, 0], cpus: () => [1], platform: () => 'win32' })).toBeUndefined()
+    expect(hostLoadOf({ loadavg: () => [Number.NaN], cpus: () => [1] })).toBeUndefined()
+    expect(hostLoadOf({ loadavg: () => [1], cpus: () => [] })).toBeUndefined()
+    expect(hostLoadOf({ loadavg: () => { throw new Error('no') }, cpus: () => [1] })).toBeUndefined()
+  })
+})
+
+describe('the sleep ledger read around a run (machine-record.ts)', () => {
+  afterEach(() => __resetSleepLedgerForTest(null))
+
+  it('a sleep that began before the window is told with its whole length, and the latest wake', () => {
+    const c = { wall: WAKE - SLEPT - 60_000, mono: 1_000 }
+    __resetSleepLedgerForTest({ now: () => c.wall, monoNow: () => c.mono })
+    c.wall += 60_000; c.mono += 60_000
+    noteSleepSinceLastLook()
+    // The lid closes for 835 s: the wall clock moves, the monotonic one does not.
+    c.wall += SLEPT
+    noteSleepSinceLastLook()
+    c.wall += 33_000; c.mono += 33_000
+    const record = ownMachineRecord(WAKE + 3_000 - HOST_WAKE_SETTLE_MS, c.wall)
+    expect(record.sleeps).toEqual([{ start: WAKE - SLEPT, end: WAKE }])
+    expect(checkStrainOf(WAKE + 3_000, c.wall, record)).toEqual({ kind: 'host_woke', woke: { atMs: WAKE, sleptMs: SLEPT } })
+  })
+})
+
+// ── The daemon's runs over a real check ──
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-strain-')))
+afterAll(() => { if (root.includes('walnut-host-strain-')) fs.rmSync(root, { recursive: true, force: true }) })
+const judge = { ...triggerCheck, ...triggerEnvelope, ...triggerClock, ...clockSchedule } as unknown as HostTriggerJudge
+const HOME = '/fixture/walnut-home'
+let n = 0
+let looks = 0
+
+function rig(record: (from: number, to: number) => MachineRecord) {
+  const dir = path.join(root, `case-${++n}`)
+  fs.mkdirSync(dir)
+  const stateDir = path.join(dir, 'state')
+  const ws: TriggerSocket = { data: { triggerScope: HOME } }
+  const sent: Array<Record<string, any>> = []
+  const store = createDaemonTriggerStore<TriggerSocket>({
+    judge,
+    daemonEnv: { WALNUT_TRIGGER_STATE_DIR: stateDir } as never,
+    DAEMON_DIR: dir, HOME_DIR: dir, SERVICE_MODE: false, DAEMON_STATE_DIR: undefined, IS_PROD_DAEMON_DIR: false,
+    walnutScope: createWalnutScope({ path, keyOf: (h) => Buffer.from(h).toString('hex').slice(0, 16) }),
+    gatewayClientHomes: new WeakMap(), wsClients: new Set([ws]), isServerClient: () => true,
+    sendEvent: (_ws, ev, fields) => { sent.push({ ev, ...fields }) },
+    logMsg: () => {},
+  })
+  const runs = createDaemonTriggerRuns({
+    judge, daemonEnv: {} as never, triggerStore: store, demoQuiesce: { fenced: false },
+    childUse: { spawn: cp.spawn, env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: dir } } as never,
+    checkCallers: triggerCheck.createCheckCallers(), GATEWAY_SOCK_PATH: '/fixture/sock', GATEWAY_SHIM_DIR: '/fixture/shim',
+    followerTriggers: { deliver: async () => ({ ok: false, reason: 'no session' }) } as never,
+    clockHostStart: { start: async () => ({ ok: false }) } as never,
+    setInterval: (() => 1) as never, clearInterval: (() => {}) as never,
+    machineRecord: record, noteMachineClocks: () => { looks++ }, hostLoad: () => ({ one: 486, fifteen: 300, cpus: 14 }),
+    logMsg: () => {},
+  })
+  const arm = (id: string, run: string) => {
+    const now = Date.now()
+    const def = { id, name: `Check ${id}`, everyMs: 3_600_000, check: { run, timeoutSeconds: 10 } } as triggerCheck.TriggerDef
+    const entry = runs.newArmedTrigger(HOME, def, judge.emptyHostState(now), now, 0, { keepSlot: false })
+    store.armedTriggers.set(store.triggerKey(HOME, id), entry)
+    return entry
+  }
+  const stateFile = (id: string) => {
+    const file = fs.readdirSync(stateDir, { recursive: true }).map(String).find((f) => f.endsWith(triggerStateFileName(id)))
+    return file ? fs.readFileSync(path.join(stateDir, file), 'utf8') : ''
+  }
+  return { runs, arm, sent, stateFile }
+}
+
+describe('the daemon\'s runs (daemon-trigger-runs.ts)', () => {
+  it('a failure just after this host woke: fault host_woke with the wake and the load, no strike, a re-run in 3 minutes', async () => {
+    const r = rig((_from, to) => ({ sleeps: [{ start: to - 40_000 - SLEPT, end: to - 40_000 }] }))
+    const entry = r.arm('trg-woke', 'exit 1')
+    const before = Date.now()
+    expect(await r.runs.runTrigger(entry)).toMatchObject({ outcome: 'error' })
+    const ev = r.sent.find((e) => e.ev === 'trigger.checked')
+    expect(ev, JSON.stringify(r.sent)).toMatchObject({ outcome: 'error', fault: 'host_woke', consecutiveErrors: 0, load: { one: 486, fifteen: 300, cpus: 14 } })
+    expect(ev!.woke.sleptMs).toBe(SLEPT)
+    expect(entry.state.consecutiveErrors).toBe(0)
+    // Woke 40 s before the run ended: it runs again once the 5 minute window is over.
+    expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + HOST_WAKE_SETTLE_MS - 40_000 + STRAIN_RECHECK_MARGIN_MS)
+    expect(entry.nextRunAtMs).toBeLessThan(before + HOST_WAKE_SETTLE_MS + STRAIN_RECHECK_MARGIN_MS + 60_000)
+    // The clocks were looked at before the run began, so a sleep before it is placed where it ended.
+    expect(looks).toBeGreaterThan(0)
+    // The state file keeps none of the event's own fields (an older daemon's snapshot check reads it).
+    const file = r.stateFile('trg-woke')
+    expect(file).not.toBe('')
+    for (const field of ['"fault"', '"woke"', '"load"']) expect(file).not.toContain(field)
+  })
+
+  it('one excuse per run of failures, as the server: the next failure after a wake is a strike, still told with its wake; a good run gives it back', async () => {
+    const r = rig((_from, to) => ({ sleeps: [{ start: to - 40_000 - SLEPT, end: to - 40_000 }] }))
+    const entry = r.arm('trg-twice', 'exit 1')
+    await r.runs.runTrigger(entry)
+    expect(entry.state.consecutiveErrors).toBe(0)
+    const before = Date.now()
+    await r.runs.runTrigger(entry)
+    // The latest report (a kept earlier one may go again before it, as a replay).
+    const second = r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay).at(-1)
+    expect(second).toMatchObject({ fault: 'host_woke', consecutiveErrors: 1 })
+    expect(second!.woke.sleptMs).toBe(SLEPT)
+    // Counted: one cadence on, no early re-run.
+    expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + 3_600_000)
+    entry.def = { ...entry.def, check: { ...entry.def.check!, run: 'echo \'{"fire": false}\'' } }
+    await r.runs.runTrigger(entry)
+    entry.def = { ...entry.def, check: { ...entry.def.check!, run: 'exit 1' } }
+    await r.runs.runTrigger(entry)
+    expect(r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay).at(-1)).toMatchObject({ fault: 'host_woke', consecutiveErrors: 0 })
+  })
+
+  it('the same failure with nothing in the record is the script\'s: a strike, one cadence on, the load still said', async () => {
+    const r = rig(() => ({ sleeps: [] }))
+    const entry = r.arm('trg-own', 'echo "jq: parse error" >&2; exit 1')
+    const before = Date.now()
+    await r.runs.runTrigger(entry)
+    const ev = r.sent.find((e) => e.ev === 'trigger.checked')
+    expect(ev).toMatchObject({ outcome: 'error', consecutiveErrors: 1, load: { one: 486, fifteen: 300, cpus: 14 } })
+    expect(ev!.fault).toBeUndefined()
+    expect(ev!.woke).toBeUndefined()
+    expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + 3_600_000)
+  })
+
+  it('a good run after a wake is just a good run: the record is read only for a failure', async () => {
+    let asked = 0
+    const r = rig(() => { asked++; return mac })
+    const entry = r.arm('trg-good', 'echo \'{"fire": false}\'')
+    await r.runs.runTrigger(entry)
+    expect(r.sent.find((e) => e.ev === 'trigger.checked')).toMatchObject({ outcome: 'quiet' })
+    expect(asked).toBe(0)
+  })
+})

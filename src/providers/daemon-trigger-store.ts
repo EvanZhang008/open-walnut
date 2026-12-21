@@ -41,6 +41,11 @@ export interface ArmedTrigger {
   checksOnWire?: Map<number, CheckOnWire>
   /** When this daemon armed it: fires left from before give the server a fresh grace. */
   armedAtMs: number
+  /**
+   * A failure was put down to this host sleeping or waking (checkStrainOf) and no check has passed since:
+   * the next such failure counts, as the server counts it (trigger-apply.ts strainExcusedAtMs). In-memory only.
+   */
+  strainExcused?: boolean
 }
 
 /**

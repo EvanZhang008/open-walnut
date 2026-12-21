@@ -190,6 +190,7 @@ function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }
     clockHostStart: { start: async () => ({ ok: false }) } as never,
     setInterval: ((fn: () => void) => { tick = fn; return 1 }) as never,
     clearInterval: (() => {}) as never,
+    machineRecord: () => ({ sleeps: [] }), noteMachineClocks: () => {}, hostLoad: () => undefined,
     logMsg: (level: string, msg: string, fields?: Record<string, unknown>) => { logs.push([level, msg, fields]) },
   })
   runs.startTriggers()

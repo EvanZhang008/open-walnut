@@ -399,6 +399,24 @@ export interface TriggerCheckedEvent {
   unreadable?: true;
   /** Latest host status sent again at configure, not a new check. */
   replay?: true;
+  /**
+   * fault host_woke: when the machine that ran the check woke (checkStrainOf), and how long it had
+   * slept (0 for a dark wake that turned full). Event only, like `fault`.
+   */
+  woke?: { atMs: number; sleptMs: number };
+  /**
+   * Errors only: a call of the run to its Walnut server (through this daemon's gateway) was still open
+   * when the run ended, or its last answer failed (CheckCallers.serverCallFailed). Only then does the
+   * server put the failure down to its own machine for a check on another host (trigger-apply.ts):
+   * the run waited on it. Event only, like `fault`.
+   */
+  serverCallFailed?: true;
+  /**
+   * Errors only: the host's 1- and 15-minute load averages and its CPU count when the run ended, read
+   * from the OS (os.loadavg), so a notice can say how busy the machine was next to how busy it usually
+   * is. Event only, like `fault`.
+   */
+  load?: { one: number; fifteen?: number; cpus: number };
 }
 
 /**
@@ -1233,7 +1251,7 @@ export interface CheckCallers {
    * A token for one run; `release` once the run's process closed. `fault` is the machine fault of
    * the run's last answer (noteAnswer, noteFault), still readable after the release.
    */
-  mint(caller: CheckCaller): { sid: string; release(): void; fault(): MachineFaultKind | undefined };
+  mint(caller: CheckCaller): { sid: string; release(): void; fault(): MachineFaultKind | undefined; serverCallFailed(): boolean };
   /**
    * undefined: `sid` is no check's (handle it as before). null: a check's, but its run is over
    * (a child it left behind), so it vouches for nothing. Else what the daemon started it for.
@@ -1246,20 +1264,42 @@ export interface CheckCallers {
   noteAnswer(sid: unknown, resp: unknown): void;
   /** The run's own `walnut` reached Walnut over HTTP: the fault it met there, or null for a real answer (CHECK_FAULT_OP). */
   noteFault(sid: unknown, fault: MachineFaultKind | null): void;
+  /**
+   * A live run sent a call to its Walnut server through this daemon's gateway. With noteAnswer it says
+   * whether the run waited on the server and did not get a good answer (`serverCallFailed`): a call
+   * still open when the run ended, or a last answer that failed.
+   */
+  noteCall(sid: unknown): void;
   /** Live runs, for tests. */
   size(): number;
 }
 
+/**
+ * A gateway answer in which the server, not the op, failed the call: no answer in time, no server, a
+ * machine fault (machineFaultOf), or the API's own 5xx. An op's own refusal (a bad request, a task not
+ * found) was a prompt answer and says nothing of the server's machine.
+ */
+export function serverAnswerFailed(resp: unknown): boolean {
+  if (!resp || typeof resp !== 'object') return true;
+  if ((resp as { ok?: unknown }).ok === true) return false;
+  if (machineFaultOf(resp) !== null) return true;
+  const e = (resp as { error?: { code?: unknown; api?: { status?: unknown } } }).error;
+  if (!e || typeof e !== 'object') return true;
+  if (e.code === 'hub_timeout' || e.code === 'hub_unreachable') return true;
+  return typeof e.api?.status === 'number' && e.api.status >= 500;
+}
+
 export function createCheckCallers(token: () => string = () => randomBytes(18).toString('hex')): CheckCallers {
-  const live = new Map<string, { caller: CheckCaller; fault?: MachineFaultKind }>();
+  type Run = { caller: CheckCaller; fault?: MachineFaultKind; open: number; lastFailed: boolean };
+  const live = new Map<string, Run>();
   return {
     mint(caller) {
       const sid = CHECK_CALLER_SID_PREFIX + token();
-      const run: { caller: CheckCaller; fault?: MachineFaultKind } = {
-        caller: { kind: caller.kind, id: caller.id, ...(caller.home ? { home: caller.home } : {}) },
+      const run: Run = {
+        caller: { kind: caller.kind, id: caller.id, ...(caller.home ? { home: caller.home } : {}) }, open: 0, lastFailed: false,
       };
       live.set(sid, run);
-      return { sid, release: () => { live.delete(sid); }, fault: () => run.fault };
+      return { sid, release: () => { live.delete(sid); }, fault: () => run.fault, serverCallFailed: () => run.open > 0 || run.lastFailed };
     },
     resolve(sid) {
       if (typeof sid !== 'string' || !sid.startsWith(CHECK_CALLER_SID_PREFIX)) return undefined;
@@ -1268,6 +1308,8 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
     noteAnswer(sid, resp) {
       const run = typeof sid === 'string' ? live.get(sid) : undefined;
       if (!run) return;
+      if (run.open > 0) run.open--;
+      run.lastFailed = serverAnswerFailed(resp);
       const fault = machineFaultOf(resp);
       if (fault) run.fault = fault;
       else delete run.fault;
@@ -1276,7 +1318,11 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
       const run = typeof sid === 'string' ? live.get(sid) : undefined;
       if (!run) return;
       if (fault === null) delete run.fault;
-      else if (isMachineFaultKind(fault)) run.fault = fault;
+      else if (isMachineFaultKind(fault) && !isStrainFault(fault)) run.fault = fault;
+    },
+    noteCall(sid) {
+      const run = typeof sid === 'string' ? live.get(sid) : undefined;
+      if (run) run.open++;
     },
     size: () => live.size,
   };
@@ -1299,7 +1345,7 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
 // back reports them. A run that failed with no such answer (a non-zero exit, output that breaks
 // the contract, its own time limit) is the script's, and goes to its owner as before.
 
-/** Every fault of the machine a check's failure can be put down to. A new one needs its source in machineFaultOf. */
+/** Every fault of the machine a check's failure can be put down to. A new one needs its source: machineFaultOf (a call's answer) or checkStrainOf (the machine's own record). */
 export const MACHINE_FAULT_KINDS = [
   /** Walnut's API answered 507: its data disk is critically full and writes are paused (disk-guard.ts). */
   'disk_full',
@@ -1307,6 +1353,16 @@ export const MACHINE_FAULT_KINDS = [
   'server_away',
   /** The call needs another host, and that host's link is down (it is reconnecting, or did not answer). */
   'host_offline',
+  /**
+   * The machine that ran the check, or the one the Walnut server runs on, was asleep during the run or
+   * woke less than HOST_WAKE_SETTLE_MS before it ended (checkStrainOf, from the sleep ledger).
+   */
+  'host_woke',
+  /**
+   * The machine the Walnut server runs on could not give its programs time during the run: its event
+   * loop's holds read starved (machine-starved-ledger.ts), measured, never guessed from a load number.
+   */
+  'host_starved',
 ] as const;
 export type MachineFaultKind = (typeof MACHINE_FAULT_KINDS)[number];
 
@@ -1396,6 +1452,115 @@ export function opOutcomeFault(r: { ok: boolean; status?: number; code?: string;
  */
 export const CHECK_FAULT_OP = 'trigger_check_fault';
 
+// ── The machine itself: asleep, just awake, or starved ──
+//
+// 2026-12-21 04:16:03Z the Mac woke from a low-battery sleep of 835 s. Two checks on it were killed at
+// their 30 s limit 33 s later, and four checks on clouddev, whose scripts reach the Mac, failed from
+// 04:17:11 to 04:19:08 (three of them had run while it slept). Each woke its task's session to fix a
+// script that was fine: one raised its limit from 30 s to 120 s for a script that takes 12 s. The Mac's
+// server recorded its event loop starved at 04:16:07. 2026-12-12 06:13Z, the same after a wake from
+// hibernation: five checks hit their 30 s limit together.
+//
+// So a failed run is the machine's, by the record the machines keep of themselves, never by a load
+// number (the Mac's ordinary load is 20 per core, so a threshold would excuse every real timeout):
+//  - host_woke: the machine that ran it slept during the run, or woke at most HOST_WAKE_SETTLE_MS
+//    before it ended (lib/sleep-ledger.ts; the daemon reads its own host's, the server its own);
+//  - host_starved: the server's machine starved its event loop during the run (machine-starved-ledger.ts).
+// The server reads its own machine's record only for a run that waited on it: one on its own machine, or
+// one whose call to it was open at the end or failed (serverCallFailed); a check on another host that
+// never reached it is its script's, however often this machine dark-wakes overnight.
+// Neither counts or tells, as any machine fault; the check runs again STRAIN_RECHECK_MS later, never inside
+// the wake's window (strainRecheckMs, sooner at its own cadence), and a failure after the window counts as
+// the script's again. Not covered: a host other than the server's that is only overloaded (no wake): its
+// daemon keeps no starved record, and a load number is no evidence.
+
+/** The machine faults read off a machine's own record (checkStrainOf): one excuse per run of failures (trigger-apply.ts). */
+export const STRAIN_FAULT_KINDS: readonly MachineFaultKind[] = ['host_woke', 'host_starved'];
+export const isStrainFault = (k: unknown): boolean => (STRAIN_FAULT_KINDS as readonly unknown[]).includes(k);
+
+/** How long after a wake a failed check is still the wake's: the latest of 2026-12-21 came 3 min 5 s after it. */
+export const HOST_WAKE_SETTLE_MS = 5 * 60_000;
+/** When a check the machine failed this way runs again. */
+export const STRAIN_RECHECK_MS = 3 * 60_000;
+
+/** A span of a machine's record, epoch ms. */
+export interface StrainSpan { start: number; end: number }
+
+/** What a machine recorded of itself around a run (lib/sleep-ledger.ts, machine-starved-ledger.ts). */
+export interface MachineRecord {
+  /** Its sleeps that ended at or after the window's start. */
+  sleeps: readonly StrainSpan[];
+  /** Its wakes with no sleep before them (a dark wake that turned full), in the window. */
+  wakes?: readonly number[];
+  /** Spans its event loop starved (only the server keeps these). */
+  starved?: readonly StrainSpan[];
+}
+
+export type CheckStrain =
+  | { kind: 'host_woke'; woke: { atMs: number; sleptMs: number } }
+  | { kind: 'host_starved'; starved: StrainSpan };
+
+/** Where the window a wake is looked for in begins, for a run from `fromMs` to `toMs`: the run's start, or HOST_WAKE_SETTLE_MS before its end. */
+export function strainWindowStart(fromMs: number, toMs: number, settleMs = HOST_WAKE_SETTLE_MS): number {
+  return Math.min(fromMs, toMs - settleMs);
+}
+
+/**
+ * The machine's part in a run from `fromMs` to `toMs` that failed, from its own record, or null.
+ * A wake counts when it came in [strainWindowStart, to]: the end of a sleep the run spanned or that came
+ * before it, or a dark wake that turned full. The latest one is named, with its whole sleep.
+ */
+export function checkStrainOf(fromMs: number, toMs: number, record: MachineRecord, settleMs = HOST_WAKE_SETTLE_MS): CheckStrain | null {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) return null;
+  const since = strainWindowStart(fromMs, toMs, settleMs);
+  const seen: Array<{ atMs: number; sleptMs: number }> = [
+    // A sleep that overlaps the window: it woke at its end (after the run's end only by the clocks' skew).
+    ...record.sleeps.filter((s) => s.end >= since && s.start <= toMs).map((s) => ({ atMs: s.end, sleptMs: s.end - s.start })),
+    ...(record.wakes ?? []).filter((w) => w >= since && w <= toMs).map((atMs) => ({ atMs, sleptMs: 0 })),
+  ];
+  let woke: { atMs: number; sleptMs: number } | null = null;
+  for (const w of seen) {
+    if (!Number.isFinite(w.atMs)) continue;
+    if (!woke || w.atMs > woke.atMs) woke = { atMs: w.atMs, sleptMs: Math.max(0, Math.round(w.sleptMs)) };
+  }
+  if (woke) return { kind: 'host_woke', woke };
+  for (const s of record.starved ?? []) {
+    if (s.end >= fromMs && s.start <= toMs) return { kind: 'host_starved', starved: { start: s.start, end: s.end } };
+  }
+  return null;
+}
+
+/**
+ * How long after `nowMs` a run the machine failed this way runs again: STRAIN_RECHECK_MS, and never
+ * inside the wake's window, so the re-run's result counts (a failure 1 min after a wake re-runs once the
+ * 5 minutes are over, not at 4 min to be excused again).
+ */
+export function strainRecheckMs(nowMs: number, strain: CheckStrain): number {
+  const windowEnd = strain.kind === 'host_woke' ? strain.woke.atMs + HOST_WAKE_SETTLE_MS + STRAIN_RECHECK_MARGIN_MS : 0;
+  return Math.max(STRAIN_RECHECK_MS, windowEnd - nowMs);
+}
+/** A re-run comes this long after the wake's window ends. */
+export const STRAIN_RECHECK_MARGIN_MS = 15_000;
+
+/** When a check runs next after a failed run: one cadence on, or a run the machine failed by sleeping or starving sooner (strainRecheckMs). */
+export function nextRunAfterError(nowMs: number, cadenceMs: number, strain: CheckStrain | null): number {
+  return nowMs + (strain ? Math.min(cadenceMs, strainRecheckMs(nowMs, strain)) : cadenceMs);
+}
+
+/** The host's 1-minute load and CPU count (TriggerCheckedEvent.load), or undefined if the OS says nothing usable. */
+export function hostLoadOf(os: { loadavg: () => number[]; cpus: () => unknown[]; availableParallelism?: () => number; platform?: () => string }): { one: number; fifteen: number; cpus: number } | undefined {
+  try {
+    // Windows has no load average: os.loadavg() is always zeros there.
+    if (typeof os.platform === 'function' && os.platform() === 'win32') return undefined;
+    const [one, , fifteen] = os.loadavg();
+    const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    return ok(one) && ok(fifteen) && cpus > 0 ? { one: Math.round(one * 10) / 10, fifteen: Math.round(fifteen * 10) / 10, cpus } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A failed run whose fault was the machine's: it ran, and it is no strike against the script. */
 export function applyMachineFault(state: TriggerHostState, nowMs: number): void {
   state.lastRunAtMs = nowMs;
@@ -1425,7 +1590,8 @@ export function checkGatewayCall(
   if (isCardRecordCall(op, rest)) return { local: true };
   if (op === 'tools.call' && rest.name === CHECK_FAULT_OP) {
     const kind = rest.args && typeof rest.args === 'object' ? (rest.args as { kind?: unknown }).kind : undefined;
-    return { local: true, ...(isMachineFaultKind(kind) ? { fault: kind } : kind === null ? { fault: null } : {}) };
+    // A fault of the machine's own record (host_woke, host_starved) is the daemon's to read, never a script's to claim.
+    return { local: true, ...(isMachineFaultKind(kind) && !isStrainFault(kind) ? { fault: kind } : kind === null ? { fault: null } : {}) };
   }
   const report = op === 'tools.call' && rest.name === CHECK_CALL_REFUSED_OP ? { report: true as const } : {};
   if (op !== 'tools.call' || !caller) return { local: false, args: rest, ...report };

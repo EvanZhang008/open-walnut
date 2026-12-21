@@ -33,7 +33,7 @@ import type * as TriggerStateSeed from './trigger-state-seed-core.js'
 export type HostTriggerJudge =
   Pick<typeof TriggerCheck,
     | 'buildCheckStdin' | 'runCheckProcess' | 'parseCheckStdout' | 'checkErrorOf' | 'decideCheck' | 'applyCheckOutcome'
-    | 'applyCheckError' | 'applyMachineFault' | 'checkIdleOf' | 'unreadableOfRun' | 'newItemsOf' | 'checkCallerEnv' | 'testCheckCaller'
+    | 'applyCheckError' | 'applyMachineFault' | 'checkStrainOf' | 'nextRunAfterError' | 'hostLoadOf' | 'checkIdleOf' | 'unreadableOfRun' | 'newItemsOf' | 'checkCallerEnv' | 'testCheckCaller'
     | 'clampTimeoutSeconds' | 'CHECK_ERROR_BACKOFF_MS' | 'MAX_CONSECUTIVE_CHECK_ERRORS' | 'MIN_EVERY_MS'
     | 'emptyHostState' | 'coerceHostState' | 'triggerStateFileName' | 'TRIGGER_STATE_TTL_MS'
     | 'claimFires' | 'ackFire' | 'fireDueOnHost' | 'hostBatch' | 'markHostBatch' | 'markHostDelivered'

@@ -117,6 +117,7 @@ SOURCES=(
   src/lib/awake-deadline.ts
   src/utils/in-flight.ts
   src/lib/sleep-ledger.ts
+  src/providers/machine-record.ts
   src/lib/nothing-listens.ts
   src/lib/cli-sender.ts
   src/providers/lost-call-follow.ts

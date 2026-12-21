@@ -23,7 +23,8 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { setTriggerDaemonLookupForTest, type TriggerDaemon } from '../../src/core/routines/trigger-daemon.js'
-import { handleTriggerChecked, handleTriggerFired } from '../../src/core/routines/trigger-events.js'
+import { handleTriggerChecked, handleTriggerFired, _fireStrainRechecksForTest, _resetStrainRechecksForTest, _strainRechecksPendingForTest } from '../../src/core/routines/trigger-events.js'
+import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../src/lib/sleep-ledger.js'
 import { listNotifications } from '../../src/core/notifications/store.js'
 import { listLetters } from '../../src/core/human-inbox/store.js'
 import { MAX_CONSECUTIVE_CHECK_ERRORS, type TriggerCheckedEvent } from '../../src/providers/trigger-check-core.js'
@@ -253,6 +254,57 @@ describe('a check killed at its time limit', () => {
     expect(notice).toContain(`walnut tools call trigger_update '{"id":"${id}","timeoutSeconds":240}'`)
     expect(notice).not.toContain('timed out after')
     await userHeardNothing(id, 'build watch')
+  })
+})
+
+describe('a check that failed just after this machine woke (2026-12-21)', () => {
+  // The server's machine slept 835 s and woke a second ago: its clocks say so (lib/sleep-ledger.ts).
+  const SLEPT = 835_000
+  let wokeAt = 0
+  beforeAll(() => {
+    // The last look before the lid closed: the wall clock read 835 s ago, the monotonic one now.
+    let behind = SLEPT
+    __resetSleepLedgerForTest({ now: () => Date.now() - behind, monoNow: () => Date.now() })
+    behind = 0
+    noteSleepSinceLastLook()
+    wokeAt = Date.now()
+  })
+  afterAll(() => { _resetStrainRechecksForTest(); __resetSleepLedgerForTest(null) })
+
+  it('wakes no session, counts no strike, says nothing to the user, and runs the check again; a re-run still owed reaches the host', async () => {
+    const taskId = await newTask('wake watch target')
+    await newSession(taskId, 'th-session-wake', 'stopped')
+    const id = await newTrigger('wake watch', taskId)
+    const sends = vi.spyOn(fakeDaemon, 'send')
+    const at = wokeAt + 1_000
+    await checked(id, at, 'error', { error: 'check timed out after 30s', durationMs: 30_400, nextRunAtMs: at + 60 * MIN })
+    await settle()
+    expect(notices(id, 'check_failed')).toEqual([])
+    expect(notices(id, 'check_machine_fault')).toEqual([])
+    expect(textsToSessions().filter((c) => c.text.includes(`(${id})`))).toEqual([])
+    expect((await jobState(id)).state.consecutiveErrors ?? 0).toBe(0)
+    await userHeardNothing(id, 'wake watch')
+    expect(_strainRechecksPendingForTest()).toContain(id)
+
+    sends.mockClear()
+    await _fireStrainRechecksForTest()
+    expect(_strainRechecksPendingForTest()).not.toContain(id)
+    expect(sends.mock.calls.map((c) => JSON.stringify(c))).toEqual(expect.arrayContaining([expect.stringContaining(id)]))
+    sends.mockRestore()
+  })
+
+  it('a re-run for a trigger paused since is not sent', async () => {
+    const taskId = await newTask('paused wake watch target')
+    const id = await newTrigger('paused wake watch', taskId)
+    const at = wokeAt + 2_000
+    await checked(id, at, 'error', { error: 'check timed out after 30s', durationMs: 30_400, nextRunAtMs: at + 60 * MIN })
+    expect(_strainRechecksPendingForTest()).toContain(id)
+    expect((await req('POST', `/api/routines/${id}/toggle`)).json.job?.enabled ?? false).toBe(false)
+    const sends = vi.spyOn(fakeDaemon, 'send')
+    sends.mockClear()
+    await _fireStrainRechecksForTest()
+    expect(sends.mock.calls.filter((c) => JSON.stringify(c).includes(`"${id}"`) && JSON.stringify(c).includes('triggers.run'))).toEqual([])
+    sends.mockRestore()
   })
 })
 

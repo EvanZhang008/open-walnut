@@ -576,7 +576,9 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     const entry = { home: '/h', def: { id: 't1', name: 'T', everyMs: 60_000, check: { run: 'stub' } }, state: core.emptyHostState(1), nextRunAtMs: 0, running: false, fireSentAt: new Map(), armedAtMs: 0 }
     const armedTriggers = new Map([['/h\nt1', entry]])
     const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
-      'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded'])
+      'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded',
+      // A failed run's machine record and load (machine-record.ts): these checks all succeed.
+      'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad'])
     const env: Record<string, unknown> = {
       demoQuiesce: fence, armedTriggers, triggerKey: (h: string, id: string) => `${h}\n${id}`,
       // The bun binary's checkRunFence hands its runtime's child-process use to the check.
@@ -585,6 +587,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       runCheckProcess, buildCheckStdin: core.buildCheckStdin, parseCheckStdout: core.parseCheckStdout, checkErrorOf: core.checkErrorOf,
       applyCheckError: core.applyCheckError, decideCheck: core.decideCheck, applyCheckOutcome: core.applyCheckOutcome, unreadableOfRun: core.unreadableOfRun,
       triggerCheckCore: { ...core, runCheckProcess },
+      // Each run and tick looks at the host's clocks first (machine-record.ts).
+      noteMachineClocks: () => {},
       triggerCadenceMs: () => 60_000, runClock: () => 'held', GATEWAY_SHIM_DIR: '/stub-shim',
       // The tick's start budget (module level in daemon-trigger-runs.ts), the real one.
       startDueChecks: runs.startDueChecks, TRIGGER_TICK_START_BUDGET_MS: runs.TRIGGER_TICK_START_BUDGET_MS,
