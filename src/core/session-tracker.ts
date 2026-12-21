@@ -1468,10 +1468,11 @@ export function cannotAnswerPrompts(
 export async function settleStoppedPrompt(claudeSessionId: string, requestId: string): Promise<boolean> {
   // Decided from the write's answer, never from a flag its predicate set: a section may run again,
   // and a second pass that refuses (the row moved off stopped meanwhile) must expire nothing. The
-  // predicate passes only on a row holding the prompt, so an answer is a row whose prompt was cleared.
+  // predicate passes only on a row holding the prompt. A row that answers and still holds it was not
+  // written (a host's field this writer may not set, dropped from the patch): nothing expires then.
   const cleared = await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never,
     (current) => current.process_status === 'stopped' && current.pendingPermission?.requestId === requestId);
-  if (!cleared) return false;
+  if (!cleared || cleared.pendingPermission?.requestId === requestId) return false;
   expirePermissionNotificationOnDeath(claudeSessionId, cleared.taskId, requestId);
   return true;
 }

@@ -146,6 +146,19 @@ describe('a session that stops drops the prompt it was asking', () => {
     expect((await getSessionByClaudeId('sess-newer'))?.pendingPermission).toBeUndefined();
   });
 
+  it('a settle the row did not take (the leader writing a row its host judges) expires nothing', async () => {
+    await asking('sess-host-row', 'req-host-row');
+    await stopRescuable('sess-host-row');
+    // The row's host judges it from now on: the prompt is a host field, which this leader may not clear
+    // (sessions/session-row-owner.ts ownedPartOf drops it from the patch, and the write changes nothing).
+    await updateSessionRecord('sess-host-row', { judge: 'host', host: 'remote-box' } as never);
+    expect(await getSessionByClaudeId('sess-host-row')).toMatchObject({ judge: 'host', host: 'remote-box', pendingPermission: { requestId: 'req-host-row' } });
+    expect(await settleStoppedPrompt('sess-host-row', 'req-host-row')).toBe(false);
+    await flushExpiry();
+    expect((await getSessionByClaudeId('sess-host-row'))?.pendingPermission?.requestId).toBe('req-host-row');
+    expect(await cardOf('req-host-row')).toBeUndefined();
+  });
+
   it('an engine the rescue cannot probe drops its prompt at the stop, whatever the reason', async () => {
     await asking('sess-acp', 'req-acp');
     await updateSessionRecord('sess-acp', { engine: 'codex' } as never);
