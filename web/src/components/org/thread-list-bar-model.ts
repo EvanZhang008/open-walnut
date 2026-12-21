@@ -264,3 +264,34 @@ export function keepFocusAfterClear(list: HTMLElement, keyNow: () => HTMLElement
   frame = requestAnimationFrame(look);
   return () => { if (frame) cancelAnimationFrame(frame); if (timer !== undefined) clearTimeout(timer); };
 }
+
+/** The room a control he tabbed to keeps between itself and the row above it (px), as a jump to a card keeps (thread-focus.ts headRoomOf). */
+const TAB_GAP = 8;
+/** How long after a Tab key a focus that comes is the keyboard's (ms). */
+const TAB_MS = 150;
+
+/**
+ * What he tabs to is never left under the row kept at the list's top. The row stands over the list's
+ * scroller, so a control scrolled under it is "in view" for the browser: Shift+Tab onto it moved the
+ * focus and scrolled nothing, and the focus stood where he could not see it (2026-12-20, in the Org
+ * rail and on the Threads-only page alike, whose `scroll-padding-top` counts only its header). Here,
+ * once per focus that a Tab key brought into the list `bar` is the row of: the view `box` scrolls up
+ * by what the row covers of the control, and a little room. Only the keyboard's own focus: a focus
+ * placed by script chose its place (after Clear all the list is never scrolled for the focus), and a
+ * pointer cannot press what the row covers. Returns the stop.
+ */
+export function keepTabFocusBelowBar(bar: HTMLElement, box: HTMLElement): () => void {
+  const list = bar.parentElement;
+  if (!list || typeof performance === 'undefined') return () => {};
+  let tabAt = -Infinity;
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Tab') tabAt = performance.now(); };
+  const onFocus = (e: FocusEvent) => {
+    const to = e.target;
+    if (!(to instanceof HTMLElement) || performance.now() - tabAt > TAB_MS || bar.contains(to) || !bar.isConnected) return;
+    const short = bar.getBoundingClientRect().bottom + TAB_GAP - to.getBoundingClientRect().top;
+    if (short > 0) box.scrollTop -= short;
+  };
+  document.addEventListener('keydown', onKey, true);
+  list.addEventListener('focusin', onFocus);
+  return () => { document.removeEventListener('keydown', onKey, true); list.removeEventListener('focusin', onFocus); };
+}

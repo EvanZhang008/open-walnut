@@ -23,14 +23,14 @@
  * stays and is in his view takes it, the list never scrolled for it; placed again when what took it
  * leaves the page (keepFocusAfterClear).
  */
-import { Children, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Children, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { CLEAR_ALL_WORD, clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_ROW, barKeptAtTop, barRow, clearKeyRoom, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
+import { BAR_ROW, barKeptAtTop, barRow, clearKeyRoom, clearKeyWords, keepFocusAfterClear, keepTabFocusBelowBar, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { BarKeysTight, CLEAR_ROOM, useBarFit } from './useBarFit';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
@@ -112,6 +112,12 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const keptAtTop = row === 'bar' && atTop;
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
+  // What he tabs to is never left under it (keepTabFocusBelowBar): in every layout the list is drawn in.
+  useEffect(() => {
+    const el = rowRef.current;
+    const view = keptAtTop && el && typeof getComputedStyle === 'function' ? scrollBoxOf(el) : null;
+    return el && view ? keepTabFocusBelowBar(el, view) : undefined;
+  }, [keptAtTop]);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
   const pressedIn = useRef<{ list: HTMLElement; letGo: ReadonlySet<string> } | null>(null);
   const [, drawn] = useReducer((n: number) => n + 1, 0);
