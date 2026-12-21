@@ -24,13 +24,27 @@ set -uo pipefail
 GH=${GH:-gh}
 REPO=${IOS_FLEET_GITHUB_REPO:-EvanZhang008/open-walnut}
 WORKFLOW=ios-fleet.yml
-# The id of the run of WORKFLOW named $1 (its run-name), or nothing.
+# The id of the run of WORKFLOW named $1 (its run-name), or nothing. With $2 (the dispatch time,
+# UTC ISO, taken before it): also the one run created since then that still has the bare workflow name, as GitHub
+# lists a dispatched run waiting for a runner before it fills in its run-name (2026-12-20: a run
+# queued for a macOS runner was never found, and the caller gave up after 300 s); two such runs
+# are not told apart, and neither is taken.
 find_run() {
-  "$GH" run list -R "$REPO" -w "$WORKFLOW" -e workflow_dispatch -L 50 --json databaseId,displayTitle 2>/dev/null \
+  "$GH" run list -R "$REPO" -w "$WORKFLOW" -e workflow_dispatch -L 50 --json databaseId,displayTitle,createdAt 2>/dev/null \
     | python3 -c 'import json, sys
 try: runs = json.load(sys.stdin)
 except ValueError: runs = []
-print(next((str(r["databaseId"]) for r in runs if r.get("displayTitle") == sys.argv[1]), ""))' "$1"
+title, since = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+named = next((str(r["databaseId"]) for r in runs if r.get("displayTitle") == title), "")
+from datetime import datetime, timedelta
+def at(t):
+    try: return datetime.strptime(str(t), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError: return None
+# Ten seconds of slack between this clock and the one at GitHub.
+start = at(since) - timedelta(seconds=10) if at(since) else None
+bare = [r for r in runs if start and r.get("displayTitle") == "iOS fleet run"
+        and at(r.get("createdAt")) and at(r.get("createdAt")) >= start]
+print(named or (str(bare[0]["databaseId"]) if len(bare) == 1 else ""))' "$@"
 }
 # The cancel a stop starts (see cancel below): `--cancel-run <run id or ""> <run name>`.
 if [ "${1:-}" = --cancel-run ]; then
@@ -129,9 +143,9 @@ mkdir -p "$RUN_DIR"
 say "asked GitHub for a macOS runner: $WORKFLOW at main ${SHA:0:12}, $MODE${ARGS_JSON:+ $ARGS_JSON}"
 
 # The dispatch answers no run id: the run is found by its name (the workflow's run-name), which no
-# other run has (the task and this run's own folder).
+# other run has (the task and this run's own folder), or while it waits for a runner by its time.
 while :; do
-  RUN_ID=$(find_run "$TITLE")
+  RUN_ID=$(find_run "$TITLE" "$RUN_AT")
   [ -z "$RUN_ID" ] || break
   # Not found in time: a run that shows up later is cancelled too, as nobody would read it.
   [ $(( $(date +%s) - T0 )) -lt "$FIND_SECS" ] || { cancel_later; fail 1 "GitHub listed no run named \"$TITLE\" in $FIND_SECS s after the dispatch; a run of that name is cancelled if one shows up"; }

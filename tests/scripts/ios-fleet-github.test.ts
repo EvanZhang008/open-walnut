@@ -33,6 +33,8 @@ interface Gh {
   listAfter?: number
   /** It never shows it. */
   neverListed?: boolean
+  /** It shows it by the workflow's bare name (waiting for a runner), beside an old run that has it too. */
+  queuedBare?: boolean
   /** What each `gh run view` answers in turn (the last one repeats). */
   views?: { status: string; conclusion?: string; step?: string }[]
   /** The run left no artifact. */
@@ -65,6 +67,8 @@ if (a[0] === 'run' && a[1] === 'list') {
   const n = turn('list')
   const name = fs.existsSync(path.join(dir, 'dispatched-name')) ? fs.readFileSync(path.join(dir, 'dispatched-name'), 'utf8') : ''
   const ours = !sc.neverListed && n >= (sc.listAfter || 0) ? [{ databaseId: 7, displayTitle: 'iOS fleet run ' + name }] : []
+  if (sc.queuedBare) out([{ databaseId: 5, displayTitle: 'iOS fleet run', createdAt: '2020-01-01T00:00:00Z' },
+    { databaseId: 8, displayTitle: 'iOS fleet run', createdAt: '2099-01-01T00:00:00Z' }])
   out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
 }
 if (a[0] === 'run' && a[1] === 'view') {
@@ -140,6 +144,13 @@ describe('github-run.sh', () => {
     expect(listTgz(path.join(runDir, 'out.tgz'))).toEqual(['out', 'out/run.mp4', 'out/summary.json'])
     expect(fs.existsSync(path.join(runDir, 'art'))).toBe(false)
     expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
+  })
+
+  it('finds a run still waiting for a runner, which GitHub lists by the bare workflow name, by when it was made', () => {
+    const r = ghRun([SHA, 'unit'], fakeGh({ queuedBare: true }), { IOS_FLEET_GH_FIND_SECS: '5' })
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain('github-run: run https://github.com/o/r/actions/runs/8')
+    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'view').every((c) => c[2] === '8')).toBe(true)
   })
 
   it("passes the tests' own failure on, and reads a run that left no result of its own by its conclusion", () => {
