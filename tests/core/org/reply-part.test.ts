@@ -24,7 +24,6 @@ import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
 import { partWords, statusLineWords } from '../../../src/core/org/reply-part.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { widthUnits, LATEST_MAX } from '../../../src/lib/thread-latest.js'
-import { TITLE_KEPT } from '../../../src/core/org/thread-latest-write.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 const ALL: ReplySaw = { queued: new Map() }
@@ -339,19 +338,16 @@ describe('the two titles', () => {
     expect(lines(f, `Seeds: Larch Seeds, Friday.\n<walnut-card thread="${seeds}" state="answered" summary="${long}"/>`).refused).toEqual([])
   })
 
-  it('a session names a thread\'s subject once; a second title is not written and is told; his own rename still is', () => {
+  it('a session renames a thread as often as it likes: each title a line gives is written, none is told', () => {
     setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const seeds = f.threads[1].id
     f = writeLines(f, lines(f, `Ordering.\n<walnut-card thread="${seeds}" state="working" title="Spring seed order"/>`))
-    const first = f.threads.find((x) => x.id === seeds)!
-    expect(first).toMatchObject({ title: 'Spring seed order', titleTaken: at(7) })
+    expect(f.threads.find((x) => x.id === seeds)!.title).toBe('Spring seed order')
     const again = lines(f, `Still ordering.\n<walnut-card thread="${seeds}" state="working" title="Seeds ordered Friday"/>`)
-    expect(again.fields.thread_titles).toBeUndefined()
-    expect(again.refused).toEqual([expect.objectContaining({ kind: 'titled', thread: seeds, reason: `${seeds}: ${TITLE_KEPT}` })])
-    // The store holds it too, whichever door a session's title comes by.
-    expect(updateThread(f, seeds, { title: 'Seeds ordered Friday' }, BY, at(8)).thread.title).toBe('Spring seed order')
-    expect(updateThread(f, seeds, { title: 'Seeds for the north bed' }, 'human', at(8)).thread.title).toBe('Seeds for the north bed')
+    expect(again.refused).toEqual([])
+    expect(writeLines(f, again).threads.find((x) => x.id === seeds)!.title).toBe('Seeds ordered Friday')
+    expect(updateThread(f, seeds, { title: 'Seeds for the north bed' }, BY, at(8)).thread.title).toBe('Seeds for the north bed')
   })
 })
 
@@ -367,7 +363,6 @@ describe('with the switch off, every line is written as before', () => {
     expect(t.reply).toBe('Two metres for deer.')
     expect(t.replyIs).toBeUndefined()
     expect(t.latest).toBeUndefined()
-    expect(t.titleTaken).toBeUndefined()
     // The status answer moves the state alone, with this switch off too (2026-12-19): its words are written nowhere.
     const plan = planThreadWrites(f, [{ id: f.threads[0].id, title: 'Orchard fence', state: 'answered', progress: 'Posts go in Monday.' }], [], {}, true)
     expect(apply(f, plan, at(7)).threads[0]).toMatchObject({ reply: 'Two metres keeps the deer out.' })

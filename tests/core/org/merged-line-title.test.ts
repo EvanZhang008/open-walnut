@@ -1,9 +1,8 @@
 /**
  * A card line that names a thread a merge put under another never writes the title of the thread it is
- * under (src/core/org/reply-card-decision.ts cardsNowRead `named`, reply-card-named.ts), and the title a
- * session opens a thread with is the subject kept (threads-model.ts openThread, thread-latest-write.ts).
- * 2026-12-15: a line `thread=<merged> title= apart=` rewrote the target's title and summary, and the
- * node's fix back to the first title was refused. Invented garden data.
+ * under (src/core/org/reply-card-decision.ts cardsNowRead `named`, reply-card-named.ts): 2026-12-15, a line
+ * `thread=<merged> title= apart=` rewrote the target's title and summary. Any other title write lands, at
+ * every door (the guard below: no subject is kept from a later rename since 2026-12-21). Invented garden data.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -15,13 +14,12 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { cardsNow } from '../../../src/core/org/reply-card-decision.js'
+import { cardsNow, needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { namedLinesNow } from '../../../src/core/org/reply-card-named.js'
 import type { LineRefusal } from '../../../src/core/org/reply-card-told.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-threads.js'
-import { emptyThreads, fileMessage, mergeThreads, openThread, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
-import { titleKept } from '../../../src/core/org/thread-latest-write.js'
+import { emptyThreads, fileMessage, mergeThreads, openThread, setAnswers, updateThread, ThreadError, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 15, 9, min)).toISOString()
 const ALL: ReplySaw = { queued: new Map() }
@@ -86,78 +84,35 @@ describe('a line naming a merged thread never writes the title of the thread it 
   })
 })
 
-describe('the title a session opens a thread with is its first subject', () => {
-  it('thread_create takes the subject: a later session title is not written, his own rename is', () => {
-    replyIsCard()
-    const r = openThread(emptyThreads('lead-1'), { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' }, BY, at(2))
-    expect(r.thread.titleTaken).toBe(at(2))
-    expect(updateThread(r.file, r.thread.id, { title: 'Shed door paint' }, BY, at(3)).thread.title).toBe('Compost bin order')
-    expect(updateThread(r.file, r.thread.id, { title: 'Compost bins' }, 'human', at(3)).thread.title).toBe('Compost bins')
-  })
-
-  it('Walnut\'s quiet thread for a task\'s ask keeps its subject open, and nothing is taken with the switch off', () => {
-    replyIsCard()
-    const quiet = openThread(emptyThreads('lead-1'), { title: 'Which compost bin?', text: 'Which compost bin?', from: 'task', state: 'pending', quiet_summary: 'Which compost bin?' }, BY, at(2))
-    expect(quiet.thread.titleTaken).toBeUndefined()
-    setReplyIsCard(false)
-    const off = openThread(emptyThreads('lead-1'), { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' }, BY, at(2))
-    expect(off.thread.titleTaken).toBeUndefined()
-  })
-
-  it('a stand-in title no one wrote takes no subject (a new decision on a thread Walnut titled)', () => {
-    replyIsCard()
-    const r = openThread(emptyThreads('lead-1'), { title: 'and the shed door wants paint', titleStandIn: true, text: 'Which paint?', from: 'node', state: 'answered', reply: 'Blue fits the door.' }, BY, at(2))
-    expect(r.thread.titleTaken).toBeUndefined()
-  })
-})
-
-describe('a node can put a thread\'s first title back (2026-12-15: a merged line\'s title replaced it)', () => {
+describe('any title write lands (2026-12-21: freedom first, no subject is kept)', () => {
   const compost = () => openThread(emptyThreads('lead-1'), { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' }, BY, at(2))
-  /** The wrong title as the 12-15 write left it: on the thread, the first one still stored. */
-  const wronglyRetitled = (f: ThreadsFile, id: string): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, title: 'Shed door paint' } : t)) })
 
-  it('the first title is stored when the subject is first taken: by thread_create, or by a session\'s first title', () => {
+  it.each([true, false])('thread_update renames as often as a session likes, the switch %s', (on) => {
+    if (on) replyIsCard()
+    const r = compost()
+    const once = updateThread(r.file, r.thread.id, { title: 'Shed door paint' }, BY, at(3))
+    expect(once.thread.title).toBe('Shed door paint')
+    const twice = updateThread(once.file, r.thread.id, { title: 'Rain barrel' }, 'agent', at(4))
+    expect(twice.thread.title).toBe('Rain barrel')
+    expect(updateThread(twice.file, r.thread.id, { title: 'Compost bins' }, 'human', at(5)).thread.title).toBe('Compost bins')
+  })
+
+  it.each([true, false])('a card line and a status title mark rename a titled thread, the switch %s', (on) => {
+    if (on) replyIsCard()
     const { file, fence } = merged('agent')
-    replyIsCard()
-    expect(compost().thread).toMatchObject({ titleTaken: at(2), titleFirst: 'Compost bin order' })
-    const t = updateThread(file, fence, { title: 'Orchard fence posts' }, BY, at(7)).thread
-    expect(t).toMatchObject({ title: 'Orchard fence posts', titleTaken: at(7), titleFirst: 'Orchard fence posts' })
+    const read = readCardTags(`Posts go in Monday.\n<walnut-card thread="${fence}" state="working" title="Fence posts"/>`, { reply: true })
+    const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, undefined, TURN)
+    expect(out.refused.map((r) => r.kind)).toEqual([])
+    expect(written(file, out).threads.find((x) => x.id === fence)!.title).toBe('Fence posts')
+    // The status answer's title mark, on a thread the question did not ask a title of.
+    const plan = planThreadWrites(file, [], [], { titles: [{ id: fence, title: 'Deer fence' }] })
+    expect(apply(file, plan, at(8)).threads.find((x) => x.id === fence)!.title).toBe('Deer fence')
   })
 
-  it('a thread taken before titleFirst stores none and keeps refusing other titles; nothing is stored with the switch off or for his own rename', () => {
+  it('a decision line renames the titled thread it asks on', () => {
     replyIsCard()
-    const r = compost()
-    const { titleFirst: _f, ...old } = r.thread
-    const f: ThreadsFile = { ...r.file, threads: [old as OrgThread] }
-    const again = updateThread(f, old.id, { title: 'Compost bin order' }, BY, at(3)).thread
-    expect(again.titleFirst).toBeUndefined()
-    expect(again.titleTaken).toBe(at(2))
-    expect(updateThread(f, old.id, { title: 'Rain barrel' }, BY, at(3)).thread.title).toBe('Compost bin order')
-    expect(updateThread(f, old.id, { title: 'Rain barrel' }, 'human', at(3)).thread.titleFirst).toBeUndefined()
-    setReplyIsCard(false)
-    expect(compost().thread.titleFirst).toBeUndefined()
-  })
-
-  it('titleKept passes the title the thread holds and its first one (trimmed, case as written), refuses any other', () => {
-    replyIsCard()
-    const t = { title: 'Shed door paint', titleTaken: at(2), titleFirst: 'Compost bin order' }
-    expect(titleKept(t, BY, 'Shed door paint')).toBe(false)
-    expect(titleKept(t, BY, '  Compost bin order ')).toBe(false)
-    expect(titleKept(t, BY, 'compost bin order')).toBe(true)
-    expect(titleKept(t, BY, 'Rain barrel')).toBe(true)
-    expect(titleKept(t, 'human', 'Rain barrel')).toBe(false)
-    expect(titleKept({ title: 'Shed door paint', titleTaken: at(2) }, BY, 'Compost bin order')).toBe(true)
-    expect(titleKept({ title: 'Shed door paint' }, BY, 'Rain barrel')).toBe(false)
-    setReplyIsCard(false)
-    expect(titleKept(t, BY, 'Rain barrel')).toBe(false)
-  })
-
-  it('updateThread puts the first title back, keeps the time it was taken, and still refuses a third one', () => {
-    replyIsCard()
-    const r = compost()
-    const f = wronglyRetitled(r.file, r.thread.id)
-    expect(updateThread(f, r.thread.id, { title: 'Rain barrel' }, BY, at(4)).thread.title).toBe('Shed door paint')
-    const back = updateThread(f, r.thread.id, { title: 'Compost bin order' }, BY, at(4)).thread
-    expect(back).toMatchObject({ title: 'Compost bin order', titleTaken: at(2), titleFirst: 'Compost bin order' })
+    const { file, fence } = merged('agent')
+    const t = file.threads.find((x) => x.id === fence)!
+    expect(needsPatch(t, { thread: fence, state: 'needs', ask: 'Which height?', options: ['Two metres', 'One metre'], title: 'Fence height' } as CardTag).title).toBe('Fence height')
   })
 })

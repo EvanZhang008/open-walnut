@@ -7,8 +7,8 @@
  *   in the answer  an untitled thread that is the subject of another listed thread is merged into it
  *                  (one holding his words is proposed to the chat instead, below):
  *                  FOR_USER_THREAD_MERGE: <ref> | <other ref>, before the answer's lines
- *   held           a title the answer gives instead that clearly repeats another open thread is not
- *                  written; the thread keeps Walnut's stand-in title and `titleHeld`
+ *   held           (older data only: since 2026-12-21 every title the answer gives is written) a
+ *                  thread whose title an older build held keeps `titleHeld` until it is settled:
  *   asked          the next question names it with that thread when that thread is listed too (and
  *                  asks it no title): FOR_USER_THREAD_MERGE: <ref> merges it; an answer with thread
  *                  lines and no such line writes the held title
@@ -18,7 +18,7 @@
  * question is no word of the chat's, so its merge is a proposal the chat answers (2026-12-16).
  */
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../org/threads-model.js';
-import { candidatesIn, sameSubjectCandidates, strongMatch, subjectIndex, type SubjectIndex } from '../org/thread-same-subject.js';
+import { candidatesIn, subjectIndex, type SubjectIndex } from '../org/thread-same-subject.js';
 import { markerRe } from './status-marker.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
 import { hasHisMessage } from '../org/thread-agent-files.js';
@@ -31,12 +31,6 @@ const TITLE_SHOWN_MAX = 60;
 export interface HeldTitle { title: string; like: string; likeTitle: string }
 /** A merge the answer may make: its thread and the one it goes into, with each one's newest message when asked. */
 export interface MergeMark { id: string; into: string; upTo?: string; intoUpTo?: string }
-/**
- * A title an answer gives (status-threads.ts ThreadMark, or a split line's). A split's is compared
- * with its own source too (2026-11-24, his VP: a message split out under its source's very title
- * left two cards with one title; the answer said another subject and named the same one).
- */
-interface TitleMark { id: string; title?: string }
 
 const clean = (s: string): string => {
   const t = s.replace(/\s+/g, ' ').trim();
@@ -44,36 +38,11 @@ const clean = (s: string): string => {
 };
 const newest = (t: Pick<OrgThread, 'messages'>): string => t.messages[t.messages.length - 1]?.id ?? '';
 
-/** The open thread of the node a title for `id` clearly repeats, if any. Pure. */
-export function repeatedBy(file: ThreadsFile, id: string, title: string, now: number): string | undefined {
-  const others = file.threads.filter((t) => t.id !== id && !t.closed);
-  return strongMatch(sameSubjectCandidates(title, [{ task: { id: file.taskId, title: '' }, threads: others }], now))?.id;
-}
-
 /** What the question says of `t` when it still holds a title and the thread it reads like is open. Pure. */
 export function heldTitleOf(file: ThreadsFile, t: OrgThread): HeldTitle | undefined {
   if (!t.titleHeld || t.titled) return undefined;
   const like = file.threads.find((x) => x.id === t.titleHeld!.like && !x.closed);
   return like ? { title: t.titleHeld.title, like: like.id, likeTitle: like.title } : undefined;
-}
-
-/**
- * Hold each title of the answer that repeats another open thread (pure, inside the answer's locked
- * write, before its lines): the ids held, whose title marks the plan then leaves out. A thread already
- * held, or titled since, is not held again: its title is written.
- */
-export function holdRepeatTitles(file: ThreadsFile, titles: readonly TitleMark[], at: string): { file: ThreadsFile; held: Set<string> } {
-  const held = new Set<string>();
-  const now = Date.parse(at);
-  const threads = file.threads.map((t) => {
-    const m = titles.find((x) => x.id === t.id);
-    if (!m?.title || t.closed || t.titled || t.titleHeld) return t;
-    const like = repeatedBy(file, t.id, m.title, now);
-    if (!like) return t;
-    held.add(t.id);
-    return { ...t, titleHeld: { title: m.title, like, at } };
-  });
-  return { file: held.size ? { ...file, threads } : file, held };
 }
 
 /** Threads he wrote in last before an untitled one opened, listed beside it, and how far back. */

@@ -40,7 +40,6 @@ import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-ta
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
-import { TITLE_KEPT } from './thread-latest-write.js';
 import { describeCall } from './thread-label-check.js';
 import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import type { DoneKind } from './done-has-result.js';
@@ -146,7 +145,6 @@ export const refusal = {
   /** threads_explicit_open: written, but its thread has no description (thread-label-check.ts): told once while it has none. */
   described: (thread: string): LineRefusal => ({ kind: 'described', thread, key: `described:${thread}`, reason: `${thread}: your line was written; the thread has no description yet: ${describeCall(thread)}.`, standing: true }),
   /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
-  titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),
   /** A line's latest="..." over the card's cap (threads_reply_is_card): written cut, never held; told once after the turn. */
   latest: (thread: string, given: string): LineRefusal => ({
     kind: 'latest', thread, key: `latest:${thread}:${given}`,

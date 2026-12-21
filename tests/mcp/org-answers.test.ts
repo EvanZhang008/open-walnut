@@ -67,12 +67,9 @@ describe('a thread write answers a receipt, not the thread', () => {
     expect(answer._cut).toBeUndefined()
   })
 
-  it('a title Walnut kept from being written is not listed as changed (2026-12-15: the receipt said title)', async () => {
-    const kept = 'Walnut keeps the subject a thread was first given, so a new title is not written.'
-    const { answer } = await run('thread_update', { id: thread.id, title: 'Tulip bulb planting', state: 'answered' }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread, title_kept: kept } })
-    expect(answer.changed).toEqual(['state'])
-    const written = await run('thread_update', { id: thread.id, title: 'Tulip bulb planting' }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread } })
-    expect(written.answer.changed).toEqual(['title'])
+  it('a title is listed as changed (every title write lands since 2026-12-21)', async () => {
+    const written = await run('thread_update', { id: thread.id, title: 'Tulip bulb planting', state: 'answered' }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread } })
+    expect(written.answer.changed).toEqual(['title', 'state'])
   })
 
   it('merge_into answers about one line: the thread it went under and the one that is gone', async () => {
@@ -276,16 +273,14 @@ describe('thread_split takes a title for the thread it makes (real use, 2026-11-
     expect(answer.next).toBe('Give it a title with thread_update {"id":"th-e0e0e0","title":"..."}.')
   })
 
-  it('already split by Walnut: an untitled thread takes the title; one with a title keeps it, named in not_applied', async () => {
-    const untitled = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', title: 'Seed trays' }, routes({ thread: made(), already_split: true }))
-    expect(sent(untitled.calls).at(-1)).toBe('PATCH /tasks/vp-1/threads/th-e0e0e0 {"title":"Seed trays"}')
-    expect(String(untitled.answer.outcome)).toContain('it is its own thread th-e0e0e0 "Seed trays".')
-    expect(untitled.answer.next).toBe('No further action is required.')
-    const titled = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', title: 'Seed trays' }, routes({ thread: { ...made(), title: 'Potting soil', titled: true }, already_split: true }))
-    expect(sent(titled.calls)).toEqual(['POST /tasks/vp-1/threads/th-a0a0a0/split {"message":"tm-100027"}'])
-    expect(titled.answer.not_applied).toEqual(['title'])
-    expect(String(titled.answer.outcome)).toContain('title was not applied: th-e0e0e0 has a title already, "Potting soil".')
-    expect(titled.answer.next).toBe('thread_update {"id":"th-e0e0e0","title":"..."} if yours should replace it.')
+  it('already split by Walnut: the thread takes the title, titled already or not (2026-12-21: no title is kept)', async () => {
+    for (const thread of [made(), { ...made(), title: 'Potting soil', titled: true }]) {
+      const r = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', title: 'Seed trays' }, routes({ thread, already_split: true }))
+      expect(sent(r.calls).at(-1)).toBe('PATCH /tasks/vp-1/threads/th-e0e0e0 {"title":"Seed trays"}')
+      expect(r.answer.not_applied).toBeUndefined()
+      expect(String(r.answer.outcome)).toContain('it is its own thread th-e0e0e0 "Seed trays".')
+      expect(r.answer.next).toBe('No further action is required.')
+    }
   })
 
   it('a title the server refuses leaves the split done and says so, with the call that titles it', async () => {

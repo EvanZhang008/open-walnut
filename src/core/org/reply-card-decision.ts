@@ -17,7 +17,6 @@
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { askWaitsOn } from './thread-held-ask.js';
@@ -138,7 +137,7 @@ export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.
 }
 
 /** What a decision line reads of its thread. */
-type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'titleTaken'>>;
+type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter'>>;
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -185,7 +184,7 @@ export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
     ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
-    ...(c.title && (replyIsCard ? !t.titleTaken : !t.titled || staleAskTitle(t)) ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
+    ...(c.title ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
   };
 }
 
@@ -317,7 +316,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
-    title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, ...(!card.title && !before.titled ? { titleStandIn: true as const } : {}), text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
+    title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-label-check.ts).

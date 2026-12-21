@@ -120,7 +120,7 @@ import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, se
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyDescription, applyLatest, closedLabelOnly, noteTitleTaken, onlyLatestMoved, titleKept, writeClosedLabel } from './thread-latest-write.js';
+import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
@@ -2432,8 +2432,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);
     next.messages = off;
   }
-  // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); its caller tells a second one.
-  if (patch.title !== undefined && !titleKept(cur, by, patch.title)) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
+  // Any writer's title is written, as often as it changes (2026-12-21: no subject is kept from a later rename).
+  if (patch.title !== undefined) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; }
   if (patch.ask !== undefined) { if (patch.ask.trim()) next.ask = clip(patch.ask, THREAD_ASK_MAX); else delete next.ask; }
   // The summary's writer moves only with its words: the same words sent again (a state move that
   // repeats the reply) keep the writer they had, so a path in them still opens where it was written.
@@ -3074,8 +3074,6 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
 
 export interface OpenThreadInput {
   title: string;
-  /** Walnut's own, never a route's: `title` is a stand-in no one wrote (a new decision's thread taking the old one's Walnut title), so no subject is taken with it. */
-  titleStandIn?: true;
   text: string;
   from: ThreadSource;
   ref?: string;
@@ -3176,9 +3174,6 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, clip(input.reply, THREAD_REPLY_MAX), by, source); thread.replyAt = at; }
   if (isStr(input.description)) applyDescription(thread, input.description);
-  // The title a session opens a thread with is its first subject (thread-latest-write.ts): kept, as one a line gave.
-  // Not Walnut's quiet thread for a task's ask, titled with the question, nor a stand-in title no one wrote: a later line may name its subject.
-  if (!quiet && !input.titleStandIn) noteTitleTaken(thread, by, at);
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
 }
 

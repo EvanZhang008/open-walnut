@@ -281,8 +281,7 @@ defineOp({
 /** A type, not an interface: withOutcome takes it as a Record. */
 /** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
 type CardRead = { card_note?: string; card_whole?: true }
-/** `title_kept`: the title was not written, the thread's subject was taken already (threads_reply_is_card; core/org/thread-latest-write.ts). */
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
 const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
@@ -405,7 +404,7 @@ defineOp({
     // threads_answer_before_ask: a decision asked again after his question is set aside (core/org/thread-held-ask.ts).
     const kept = (body.thread as { askAfterAnswer?: { for?: unknown } } | undefined)?.askAfterAnswer
     const held = patch.state === 'needs' && body.thread && body.thread.state !== 'needs' && typeof kept?.for === 'string' ? heldAskWords(body.thread.id, kept.for) : null
-    const long = [held, skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    const long = [held, skippedNote(body), cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -416,8 +415,7 @@ defineOp({
   answer: {
     kind: 'receipt', whole: READ_WHOLE,
     shape: ({ result, args }) => threadWriteReceipt(result, {
-      // A title Walnut kept from being written (title_kept) is no change (2026-12-15: the receipt listed it).
-      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept) && !((k === 'close' || k === CLOSE_WHY_FIELD || k === 'user_words') && objOf(result).closed_already)),
+      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !((k === 'close' || k === CLOSE_WHY_FIELD || k === 'user_words') && objOf(result).closed_already)),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
     }),
@@ -497,23 +495,19 @@ const SPLIT_INPUT = {
 type SplitAnswer = { thread: ThreadView; from?: ThreadView; from_closed?: boolean; merged_into?: string; already_split?: boolean }
 
 /** What became of a split's `title`: `thread` is the thread with it; `words` say why it was not applied. */
-interface SplitTitle { thread?: ThreadView; words: string; next?: string }
+interface SplitTitle { thread?: ThreadView; words: string }
 
 /**
  * Thread_split's `title`, written after the split with thread_update's own write, so the split
- * route keeps its contract. Only on the thread the message is alone in now: with merge_into it
- * joins a thread that keeps its own title, and a thread Walnut split out before this call
- * (already_split) keeps a title someone already gave it. A refused title leaves the split done.
+ * route keeps its contract. Only on the thread the message is alone in now (with merge_into it
+ * joins a thread that keeps its own title); one Walnut split out before this call (already_split)
+ * takes it too. A refused title leaves the split done.
  */
 async function titleSplitThread(taskId: string, args: Record<string, unknown>, body: SplitAnswer, call: OpCall): Promise<SplitTitle> {
   if (typeof args.title !== 'string') return { words: '' }
   if (typeof args.merge_into === 'string') return { words: `title was not applied: with merge_into the message goes into ${args.merge_into}, which keeps its own title.` }
-  const t = body.thread
-  if (body.already_split && t.titled) {
-    return { words: `title was not applied: ${t.id} has a title already, "${t.title}".`, next: `thread_update {"id":"${t.id}","title":"..."} if yours should replace it.` }
-  }
   try {
-    return { thread: (await patchThreadCall(call, taskId, t.id, { title: args.title })).thread, words: '' }
+    return { thread: (await patchThreadCall(call, taskId, body.thread.id, { title: args.title })).thread, words: '' }
   } catch (err) {
     return { words: `title was not applied: ${err instanceof Error ? err.message : String(err)}` }
   }
@@ -584,7 +578,7 @@ defineOp({
       return all.length ? { ...body, not_applied: all } : body
     }
     const giveTitle = (ifNone = '') => title.thread ? 'No further action is required.'
-      : title.next ?? `Give it a title with thread_update {"id":"${body.thread.id}","title":"..."}${ifNone}.`
+      : `Give it a title with thread_update {"id":"${body.thread.id}","title":"..."}${ifNone}.`
     // Walnut took it out when it was filed (its subject check), before this call: done, nothing moved twice.
     if (body.already_split && !body.merged_into) {
       return withOutcome(marked(), `Already done: Walnut split ${String(args.message)} out when it was filed; it is its own thread ${body.thread.id}${named}.${titleWords}`, giveTitle(' if it has none'))

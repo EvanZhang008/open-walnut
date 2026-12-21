@@ -275,13 +275,13 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: 
     const progress = progressOf(parts.slice(2).join('|'), target.id, target.id);
     threads.set(target.id, { id: target.id, title: target.title, state, ...(progress ? { progress } : {}), ...(target.upTo !== undefined ? { upTo: target.upTo } : {}), ...(target.hisAt !== undefined ? { hisAt: target.hisAt } : {}) });
   }
-  // A title only for a thread the question named untitled, a reaction only where he wrote since an answer.
+  // A title for any thread the question named (2026-12-21: a rename is the session's to make), a reaction only where he wrote since an answer.
   const titles = new Map<string, ThreadMark>();
   for (const m of answer.matchAll(TITLE_RE)) {
     const [ref, ...rest] = m[1].split(/[|\uff5c]/);
     const target = refs.get(refOf(ref ?? ''));
     const title = oneLine(rest.join('|'), THREAD_TITLE_MAX);
-    if ((target?.untitled || target?.retitle) && title && !titles.has(target.id)) titles.set(target.id, markOf(target, { title, ...(target.retitle ? { retitle: true } : {}) }));
+    if (target && title && !titles.has(target.id)) titles.set(target.id, markOf(target, { title, ...(target.retitle ? { retitle: true } : {}) }));
   }
   const seen = new Map<string, ThreadMark>();
   for (const ref of seenRefs(SEEN_RE.exec(answer)?.[1] ?? '')) {
@@ -440,7 +440,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     const full = await import('../org/card-full.js');
     full.readLinesLater({ taskId, ...(sid ? { sessionId: sid } : {}), before, changed: full.linesToRead(changed, planned, had), door: from ? 'card_line' : 'status_line' });
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
-    if (did.merged.length || did.held.length) log.session.info('status question: repeated titles held or merged', { taskId, merged: did.merged, held: did.held });
+    if (did.merged.length) log.session.info('status question: repeated titles merged', { taskId, merged: did.merged });
     // Its merges of threads holding his words were never made: each is proposed to the chat, the judge's SAME's way (org/thread-for-now.ts proposeRead).
     if (did.proposed.length && sid) await (await import('../org/thread-for-now.js')).proposeRead(taskId, sid, did.proposed, 'the status answer read it as that subject', 'status_answer');
     // An answer with no thread line still places the task's ask on a thread: said as that, so the

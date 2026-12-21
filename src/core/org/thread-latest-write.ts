@@ -7,20 +7,14 @@
  *    write that only moves it is no news (its change time and its writer stay, so his list does not
  *    re-sort each turn); a write that changes the description and gives none removes it (threads-model.ts
  *    setReply), so the card falls back on the new description's first sentence, never an old line over new words;
- *  - the subject (`title`) a session gives is taken once per thread (`titleTaken`); later ones are
- *    not written (their caller tells the session to put what is new in `latest`). His own rename,
- *    a split and a merge change it as before.
+ *  - the subject (`title`) is any writer's to change, as often as it likes (2026-12-21: freedom first).
  * Off: nothing here writes, and every title goes on as before. Pure but for the switch.
  */
 import { cutToWidth, LATEST_MAX, oneLineOf } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
 import { clipTo } from './thread-answer-max.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-
-/** What a session is told when its second title for a thread was not written. */
-export const TITLE_KEPT = 'Walnut keeps the subject a thread was first given, so a new title is not written: put what is new in latest="..." (one short line), and the rest in the reply itself.';
 
 /** The latest line a write gives, cut to the cap; '' clears it. Nothing changes when it says what it says already. Pure. */
 export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | undefined, at: string): void {
@@ -97,29 +91,6 @@ export function replyHead(text: string, max: number): string {
   for (const m of room.matchAll(HEAD_END)) end = m.index! + (m[0] === '\n' ? 0 : 1);
   if (end < room.length / 2) { const space = Math.max(room.lastIndexOf(' '), room.lastIndexOf('\n')); end = space > room.length / 2 ? space : room.length; }
   return `${room.slice(0, end).trimEnd()}\u2026`;
-}
-
-/**
- * A session's title for this thread is not written: the switch is on, the thread's subject was taken
- * already, and the title is neither the one it holds (sent again, nothing to tell) nor its first one
- * (`titleFirst`, trimmed: a node putting back a subject a later title replaced wrongly). The one rule
- * of every door (threads-model.ts updateThread, the thread_update route). Pure but for the switch.
- */
-export function titleKept(cur: Pick<OrgThread, 'title' | 'titleTaken' | 'titleFirst'>, by: ThreadWriter, title: string): boolean {
-  if (by === 'human' || !replyIsCardNow() || !cur.titleTaken) return false;
-  const t = title.trim();
-  return t !== cur.title.trim() && t !== (cur.titleFirst ?? '').trim();
-}
-
-/**
- * A session's title was written: the subject is taken from now on (with the switch on). The first
- * time, its title is kept as `titleFirst` and the time as `titleTaken`; later (the same or the first
- * title put back) both stay. Pure but for the switch.
- */
-export function noteTitleTaken(next: OrgThread, by: ThreadWriter, at: string): void {
-  if (by === 'human' || !replyIsCardNow() || next.titleTaken) return;
-  next.titleTaken = at;
-  next.titleFirst = next.title;
 }
 
 const SKIP = new Set(['latest', 'latest_at', 'latestCut', 'updatedAt', 'by']);

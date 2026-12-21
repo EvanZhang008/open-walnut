@@ -38,7 +38,7 @@ import { heldAskWords } from './thread-held-ask.js';
 import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
-  applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
+  applyThreadLines, asksThreads, PROGRESS_MAX, wroteSinceAnswer,
   type StatusThreadLine, type ThreadLineState, type ThreadMark,
 } from '../sessions/status-threads.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -186,9 +186,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       // threads_reply_is_card: a latest line over the cap is written cut and told after the turn, never held.
       if (part) refused.push(...latestOver(c));
     }
-    // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); a second one is told.
-    if (c.title && part && t.titleTaken && c.title.trim() !== t.title.trim()) refused.push(refusal.titled(t.id));
-    else if (c.title && (part ? !t.titleTaken : !t.titled || staleAskTitle(t))) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
+    // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
+    if (c.title && (c.title.trim() !== t.title.trim() || !t.titled)) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }

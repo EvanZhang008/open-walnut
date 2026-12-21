@@ -5,7 +5,7 @@
  *   1. its joins: a message it says is another subject is split out (status-thread-split.ts)
  *   2. its merges, and the held titles the question asked about: merged or titled (status-thread-title.ts);
  *      a merge of a thread holding his words is never made, only proposed to the chat (`proposed`)
- *   3. the titles it gives (its title lines and its splits'): one that repeats another open thread is held
+ *   3. the titles it gives (its title lines and its splits'), each written as given (2026-12-21: none is held)
  * then the lines and marks as they read on the threads that result. Each run starts from the answer
  * alone, since a store write may run it again.
  */
@@ -13,7 +13,7 @@ import type { ThreadsFile, ThreadWriter } from '../org/threads-model.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import type { StatusReport } from '../user-status.js';
 import { linesAfterSplits, splitJoins, type JoinSplits } from './status-thread-split.js';
-import { holdRepeatTitles, settleHeldTitles, throughMerges, titleAsShown, type HeldMerge, type ProposedMerge } from './status-thread-title.js';
+import { settleHeldTitles, throughMerges, titleAsShown, type HeldMerge, type ProposedMerge } from './status-thread-title.js';
 import type { StatusThreadLine, ThreadMark, ThreadMarks } from './status-threads.js';
 
 export interface AnswerSteps {
@@ -22,7 +22,7 @@ export interface AnswerSteps {
   /** The answer's lines and marks on the threads after the steps (call after `pre` ran). */
   after: (lines: readonly StatusThreadLine[], marks: ThreadMarks) => { lines: StatusThreadLine[]; marks: ThreadMarks };
   /** What the steps did, for the log. */
-  done: () => { opened: string[]; merged: Array<{ from: string; into: string }>; held: string[]; proposed: ProposedMerge[] };
+  done: () => { opened: string[]; merged: Array<{ from: string; into: string }>; proposed: ProposedMerge[] };
 }
 
 export function answerSteps(report: Pick<StatusReport, 'joins_checked' | 'threads_split' | 'merges_checked' | 'threads_merge'>, marks: ThreadMarks, by: ThreadWriter, lang: LetterLang): AnswerSteps {
@@ -31,7 +31,6 @@ export function answerSteps(report: Pick<StatusReport, 'joins_checked' | 'thread
   let split: JoinSplits | null = null;
   let merged: HeldMerge[] = [];
   let proposed: ProposedMerge[] = [];
-  let holding = new Set<string>();
   let titles: ThreadMark[] = [...(marks.titles ?? [])];
   const merges = report.threads_merge?.length ? report.threads_merge : null;
   const pre = (cur: ThreadsFile) => {
@@ -59,15 +58,13 @@ export function answerSteps(report: Pick<StatusReport, 'joins_checked' | 'thread
       cur = own.file;
       out.push(...own.titled);
     }
-    holding = new Set();
-    if (titles.length) ({ file: cur, held: holding } = holdRepeatTitles(cur, titles, at));
     return { file: cur, out };
   };
   return {
     pre,
     after: (lines, m) => {
       const s = split as JoinSplits | null;
-      const named = titles.filter((t) => !holding.has(t.id));
+      const named = titles;
       // A merged thread's line and marks speak for the thread it went into (review: neither is lost).
       const seen = throughMerges(m.seen ?? [], merged);
       const titled = throughMerges(named, merged);
@@ -79,7 +76,6 @@ export function answerSteps(report: Pick<StatusReport, 'joins_checked' | 'thread
     done: () => ({
       opened: (split as JoinSplits | null)?.opened.map((o) => o.id) ?? [],
       merged: merged.map((m) => ({ from: m.from, into: m.into })),
-      held: [...holding],
       proposed,
     }),
   };

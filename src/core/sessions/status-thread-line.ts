@@ -537,10 +537,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   };
   const replyIsCard = replyIsCardNow();
   for (const m of marks.titles ?? []) {
-    const t = open(m);
-    // A titled thread is retitled only when its title still asks him what waits on him no more (staleAskTitle).
-    // threads_reply_is_card: a session's subject is taken once, whatever it was (org/thread-latest-write.ts).
-    if (t && m.title && (replyIsCard ? !t.titleTaken : !t.titled || (m.retitle && staleAskTitle(t)))) writes.push({ id: t.id, patch: { title: m.title } });
+    const t = file.threads.find((x) => x.id === m.id && !x.closed);
+    // Any title it gives is written, a rename too and on a card waiting on him (2026-12-21: no subject is kept from a later title).
+    if (t && m.title) writes.push({ id: t.id, patch: { title: m.title } });
   }
   const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
   for (const id of seen) writes.push({ id, patch: { known: 'all' } });

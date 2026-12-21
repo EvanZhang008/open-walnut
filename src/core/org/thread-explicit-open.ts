@@ -31,7 +31,7 @@ import { DESCRIPTION_WHAT } from './thread-label-check.js';
 import type { OrgThread, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
-import { applyDescription, applyLatest, noteTitleTaken } from './thread-latest-write.js';
+import { applyDescription, applyLatest } from './thread-latest-write.js';
 import { stillChat } from './thread-chat-first.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
@@ -115,7 +115,6 @@ export function openForChat(file: ThreadsFile, input: ChatOpenInput, taken: stri
   if (input.apart) next.apart = { reason: input.apart.reason.trim(), at, by, from: [...input.apart.from] };
   applyDescription(next, input.description);
   applyLatest(next, cur, input.tldr, at);
-  noteTitleTaken(next, by, at);
   const threads = base ? file.threads.map((t) => (t.id === next.id ? next : t)) : [...file.threads, next];
   return { file: { ...file, threads }, out: { thread: next, took: base ? [...next.messages] : [] } };
 }

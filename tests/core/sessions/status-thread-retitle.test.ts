@@ -42,12 +42,13 @@ describe('a title that still asks him', () => {
     expect(plan.writes.find((w) => w.id === id && w.patch.title)?.patch.title).toBe('New task panel: design A is live')
   })
 
-  it('a titled thread whose title says the subject is never retitled by a title line', () => {
-    const { f } = picked('New task panel: design A is live')
+  it('a titled thread whose title says the subject is not asked for one, and a title line still renames it (2026-12-21)', () => {
+    const { f, id } = picked('New task panel: design A is live')
     const { listed, his } = listForQuestion(f, f.threads)
     const q = threadQuestionBlock(listed, undefined, { his })
     expect(q.block).not.toContain(RETITLE_WORDS)
-    const read = readThreadLines('FOR_USER_THREAD_TITLE: t1 | Something else', q.refs)
-    expect(read.thread_titles).toBeUndefined()
+    const read = readThreadLines('FOR_USER_THREAD_TITLE: t1 | New task panel shipped', q.refs)
+    const plan = planThreadWrites(f, [], [], { titles: read.thread_titles })
+    expect(plan.writes.find((w) => w.id === id)?.patch.title).toBe('New task panel shipped')
   })
 })

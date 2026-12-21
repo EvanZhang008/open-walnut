@@ -928,15 +928,6 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
-/** The words a session hears when its title for this thread is not written (the subject was taken), or undefined. */
-async function titleKeptFor(taskId: string, id: string, title: string, by: ThreadWriter): Promise<string | undefined> {
-  const [{ titleKept, TITLE_KEPT }, { replyIsCardOn }] = await Promise.all([import('../../core/org/thread-latest-write.js'), import('../../core/org/reply-is-card-switch.js')])
-  // titleKept is the one rule; it reads the switch as last read, so read it now.
-  await replyIsCardOn()
-  const t = (await readThreads(taskId)).threads.find((x) => x.id === id)
-  return t && titleKept(t, by, title) ? TITLE_KEPT : undefined
-}
-
 /** A node's TL;DR this write gave that was cut to fit his card: `to_fix` says so and asks for one that fits (core/org/thread-label-check.ts). */
 async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread): Promise<{ to_fix?: string }> {
   if (by === 'human' || patch.latest === undefined) return {}
@@ -1033,9 +1024,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     if (alone) throw new ThreadError('bad_input', 400, `snooze_replies does not go with ${alone}: send it in a call of its own.`)
     await itemsDoor!.itemsWritable()
   }
-  // threads_reply_is_card: a session's second subject for a thread is not written, and the answer says so (core/org/thread-latest-write.ts).
-  const titleKeptNote = patch.title !== undefined && !mergeInto ? await titleKeptFor(task.id, id, patch.title, by) : undefined
-  if (titleKeptNote) delete patch.title
   // Only a snooze: the items door's write alone, on the record where the thread lives.
   const snoozeOnly = !!snoozes && !Object.keys(patch).length
   let thread
@@ -1107,11 +1095,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
       thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
   }
-  if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

@@ -1,25 +1,21 @@
 /**
- * A node can put a thread's first title back, through the real thread_update route (experiment
- * threads_reply_is_card; src/core/org/thread-latest-write.ts titleKept, src/web/routes/org-threads-v1.ts
- * titleKeptFor). 2026-12-15: a merged line's title replaced the first one, and the node's fix back to
- * the first title was refused. Here the wrong title is written straight into the store as that write
- * left it; then a session's thread_update with the first title goes through, the title it holds is
- * no refusal, and a third title is refused as before. Only the CLI is absent. Invented garden data.
+ * Any title a session writes through the real thread_update route lands, as often as it renames
+ * (2026-12-21, the user: freedom first; until then a session's first title was kept and later ones
+ * were answered `title_kept`). Only the CLI is absent. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
-vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-title-first'))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-title-any'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { TITLE_KEPT } from '../../src/core/org/thread-latest-write.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -53,31 +49,15 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('a node puts a thread\'s first title back through thread_update', () => {
-  it('opened with A, wrongly retitled B: A goes through, B again is no refusal, C is refused', async () => {
+describe('a session renames its thread through thread_update', () => {
+  it('opened with A, renamed B then C: each lands, none is answered title_kept', async () => {
     const opened = await op('thread_create', { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' })
     const id = (opened.thread as { id: string }).id
-    expect(await stored(id)).toMatchObject({ title: 'Compost bin order', titleFirst: 'Compost bin order' })
-    const taken = (await stored(id)).titleTaken
-    expect(taken).toBeTruthy()
-
-    // The 12-15 write: another title on the thread, its first one still stored.
-    await writeThreadsFor(leadId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, title: 'Shed door paint' } : t)) }, out: null }))
-    expect((await stored(id)).title).toBe('Shed door paint')
-
-    const third = await op('thread_update', { id, title: 'Rain barrel' })
-    expect(third.title_kept).toBe(TITLE_KEPT)
-    expect((await stored(id)).title).toBe('Shed door paint')
-
-    const same = await op('thread_update', { id, title: 'Shed door paint' })
-    expect(same.title_kept).toBeUndefined()
-
-    const back = await op('thread_update', { id, title: 'Compost bin order' })
-    expect(back.title_kept).toBeUndefined()
-    expect(await stored(id)).toMatchObject({ title: 'Compost bin order', titleFirst: 'Compost bin order', titleTaken: taken })
-
-    const after = await op('thread_update', { id, title: 'Rain barrel' })
-    expect(after.title_kept).toBe(TITLE_KEPT)
-    expect((await stored(id)).title).toBe('Compost bin order')
+    for (const title of ['Shed door paint', 'Rain barrel', 'Compost bin order']) {
+      const r = await op('thread_update', { id, title })
+      expect(r.title_kept).toBeUndefined()
+      expect((await stored(id)).title).toBe(title)
+    }
+    expect((await stored(id)) as unknown as Record<string, unknown>).not.toHaveProperty('titleTaken')
   })
 })
