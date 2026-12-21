@@ -44,7 +44,7 @@ const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/sessions/ComposerModelPill.tsx': { n: 1, why: STAMP },
   'web/src/components/sessions/DeliveryMetaLine.tsx': { n: 1, why: STAMP },
   'web/src/components/sessions/SessionChatHistory.tsx': { n: 1, why: STAMP },
-  'web/src/components/sessions/StreamingBlockView.tsx': { n: 2, why: 'when a working line mounted, stamped into a ref; and the line\'s second at a draw, which its own clock then writes each second (working-clock.ts)' },
+  'web/src/components/sessions/StreamingBlockView.tsx': { n: 2, why: 'when a working line mounted, stamped into a ref; and the line\'s second as a draw reads it, which the line writes again after every commit and its own clock writes each second (working-clock.ts)' },
   'web/src/components/tasks/TodoPanel.tsx': { n: 1, why: STAMP },
   'web/src/components/layout/useAppAutoUpdate.ts': { n: 2, why: 'a tab id, and the update step worked out again on each draw of the shell its own state drives' },
   'web/src/components/common/NotificationToaster.tsx': { n: 2, why: OWN_CLOCK },

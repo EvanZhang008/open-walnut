@@ -32,9 +32,18 @@ beforeAll(async () => {
   doc = dom.document as unknown as Document
   clock = await import('../../web/src/utils/minute-clock')
 })
-afterEach(() => { vi.useRealTimers(); flight.on = false; flight.waiting.clear() })
+afterEach(() => { vi.useRealTimers(); flight.on = false; flight.waiting.clear(); setVisibility('visible') })
 
 const START = Date.UTC(2026, 10, 23, 10, 0, 30)
+
+const setVisibility = (state: 'hidden' | 'visible') => { Object.defineProperty(doc, 'visibilityState', { value: state, configurable: true }) }
+/** The window hides or is shown: the state, then its event. */
+const show = (state: 'hidden' | 'visible') => {
+  setVisibility(state)
+  const ev = doc.createEvent('Event')
+  ev.initEvent('visibilitychange', false, false)
+  doc.dispatchEvent(ev)
+}
 
 function mount(node: ReactNode): { unmount: () => void } {
   const host = doc.createElement('div')
@@ -59,12 +68,45 @@ describe('the minute clock', () => {
       expect(Math.floor(seen[0]! / clock.MINUTE_MS)).toBe(Math.floor(START / clock.MINUTE_MS) + 1)
       vi.advanceTimersByTime(clock.MINUTE_MS)
       expect(seen, 'and the next minute as ever').toHaveLength(2)
-      // A switch that ends after the last label left tells nobody.
-      flight.on = true
-      vi.advanceTimersByTime(clock.MINUTE_MS)
     } finally { off() }
-    switchOver()
-    expect(seen).toHaveLength(2)
+  })
+
+  it('a switch that ends after the last label left tells no label that came since', () => {
+    vi.useFakeTimers({ now: START })
+    const first: number[] = []
+    const off = clock.subscribeMinute(() => first.push(clock.minuteNow()))
+    flight.on = true
+    vi.advanceTimersByTime(31_000)
+    expect(flight.waiting.size, 'the minute that turned waits for the switch').toBe(1)
+    // The last label leaves with the switch still in flight, and another comes: it reads this minute itself.
+    off()
+    const later: number[] = []
+    const offLater = clock.subscribeMinute(() => later.push(clock.minuteNow()))
+    try {
+      switchOver()
+      expect(first).toEqual([])
+      expect(later, 'the minute the stopped clock missed is told to nobody').toEqual([])
+      vi.advanceTimersByTime(clock.MINUTE_MS)
+      expect(later, 'the label that came since is told its own next minute, once').toHaveLength(1)
+    } finally { offLater() }
+  })
+
+  it('a window that hides while a switch is in flight is told the minute when it is shown, not when the switch is let go', () => {
+    vi.useFakeTimers({ now: START })
+    const seen: number[] = []
+    const off = clock.subscribeMinute(() => seen.push(clock.minuteNow()))
+    try {
+      flight.on = true
+      vi.advanceTimersByTime(31_000)
+      // Hidden, what waited for the switch is let go at once (press-served.ts: no frame will say it is drawn).
+      show('hidden')
+      switchOver()
+      expect(seen, 'hidden: no label is told').toEqual([])
+      show('visible')
+      expect(seen, 'shown: told once').toHaveLength(1)
+      vi.advanceTimersByTime(clock.MINUTE_MS)
+      expect(seen, 'and the next minute as ever').toHaveLength(2)
+    } finally { off() }
   })
 
   it('ticks on the wall minute while subscribed, and stops with its last subscriber', () => {
@@ -110,12 +152,6 @@ describe('the minute clock', () => {
     vi.useFakeTimers({ now: START })
     const seen: number[] = []
     const off = clock.subscribeMinute(() => seen.push(clock.minuteNow()))
-    const show = (state: 'hidden' | 'visible') => {
-      Object.defineProperty(doc, 'visibilityState', { value: state, configurable: true })
-      const ev = doc.createEvent('Event')
-      ev.initEvent('visibilitychange', false, false)
-      doc.dispatchEvent(ev)
-    }
     try {
       show('hidden')
       vi.advanceTimersByTime(3 * clock.MINUTE_MS)
@@ -130,7 +166,7 @@ describe('the minute clock', () => {
       vi.advanceTimersByTime(clock.MINUTE_MS)
       expect(seen).toHaveLength(2)
     } finally {
-      Object.defineProperty(doc, 'visibilityState', { value: 'visible', configurable: true })
+      setVisibility('visible')
       off()
     }
   })

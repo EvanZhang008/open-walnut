@@ -1,27 +1,25 @@
 /**
- * A second that turns while a page switch renders costs the switch nothing: Home > Org on the heavy
- * lab page (click-draws-page.ts) with its four chats working, each with its working line and its
- * clock, and one of them streaming.
+ * A second that turns while a page switch renders starts that render no second time: Home > Org on
+ * the heavy lab page (click-draws-page.ts) with its four chats working, each with its working line
+ * and its clock, and one of them streaming.
  *
  * The router renders a switch in a transition, and React starts that render again for any update of
  * higher priority that lands in it. A working line's second was such an update: state committed at
  * once (flushSync), once a second for each line. Measured on this page before the fix (2026-12-21):
- *  - Chromium, where frames keep coming while React renders: in 6 of 8 switches with the seconds
- *    due inside, each of the four lines' commits started the render again; Org's page drew 4 or 5
- *    times and mounted at 471 to 682 ms, against 283 to 413 ms with no second inside;
- *  - WebKit, where few frames come while React renders and a line is told in a frame: Org's page
- *    drew twice in 2 switches of 24 here, and in 5 of 14 in earlier readings, each time with a
+ *  - Chromium, where frames keep coming while React renders: of the switches clicked just before
+ *    the seconds turn, 6 of 8 in one run and 9 of 12 in another were rendered again, each line's
+ *    commit starting the render anew; Org's page drew 2 to 5 times up to its mount;
+ *  - WebKit, where few frames come while React renders and a line is told in a frame: 2 switches of
+ *    24 in one run (the host's load 20 to 48) and 6 of 8 in another (load 60 to 91), each with a
  *    line's commit inside; the second render put the mount 230 to 640 ms later.
  * The seconds are now written into the line's own text node
  * (web/src/components/sessions/StreamingBlockView.tsx WorkingIndicator), and the page's clocks sleep
  * while a switch is in flight (web/src/utils/working-clock.ts, minute-clock.ts).
  *
  * The four lines start together here (their streams are answered in one task), so their seconds
- * turn in one short burst each second and the rest of the second is quiet. Each click is made at an
- * instant chosen by that burst:
- *   turning  just before it, so the seconds come due inside the switch's render
- *   quiet    just after it, so none does (only where the times are compared)
- * and is then sorted by what its own times say (a click whose times say neither is in neither).
+ * turn in one short burst each second. Each click is made just before that burst, so the seconds
+ * come due inside the switch's render, and the switch is then sorted by what its own times say
+ * (turning: a second came due well inside its render).
  *
  * The server's own pushes are held away from the page while the switches are read (as
  * heavy-working-home.ts holds them for a page read at rest), and the held ones are printed by name.
@@ -30,22 +28,24 @@
  * the answer arrived 22 ms into one switch of 80, the one that drew Org twice; how it does so is
  * not read yet). News from the server is not this guard's subject.
  *
- * Held:
- *  - every switch draws Org's page once up to the commit that mounts it, and at least TURNING_MIN of
- *    them had a second come due inside (a count; red with what reached the page in that switch);
- *  - where `times` is asked for (Chromium): a second turning in the switch makes it no later. The
- *    switches are made in pairs, a turning and a quiet one back to back with the order turned each
- *    pair, so both sides are read under the same load; a pair counts when each of its two sorted as
- *    it was clicked. Over ARM such pairs the fastest turning switch mounts, and shows its first
- *    frame, no later than the slowest quiet one. No number of this machine is written here. With
- *    both sides drawn from one distribution the chance of that failing is 1 in 12,870. A machine
- *    so loaded that its render outlasts the quiet part of a second gets too few such pairs, and the
- *    test then says the times were not compared;
+ * Held, by counts alone:
+ *  - every switch runs the task provider and Org's page once each from the click up to the commit
+ *    that mounts Org: a render started again runs the provider again, and Org's page too once it
+ *    had got that far (one of WebKit's six above ran the provider twice and Org's page once). Red
+ *    with what reached the page in that switch;
+ *  - at least TURNING_MIN of the switches had a second come due inside, else the lab put too few
+ *    there to judge by and the test fails;
  *  - back on Home each line's seconds turn again (the clocks woke).
+ * No time is compared. A comparison of one run's switches with and without a second inside was
+ * tried here and was no guard: never red on the front end as it was, and on a loaded machine it
+ * mostly could not judge. Nothing holds this switch's times in either engine.
  *
- * WebKit holds the counts alone (its twin asks for no times): the lab's WebKit renders this switch
- * in about a second, longer than the quiet part of a second, so no switch there is without a second
- * in it and there is nothing to compare with. Its times are read on the Mac.
+ * How often it is red on the front end as it was. Chromium: in both runs made, three switches in
+ * four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
+ * WebKit twin: in one run of two. Its other run's two were the 17th and the 22nd switch of 24, past
+ * the 8 the twin reads; at 2 in 24 a run of 8 is red about every second time, and 24 switches take
+ * WebKit over a quarter of an hour on a loaded machine. So the Chromium spec is the one that goes
+ * red when a line commits its second again, and the twin says WebKit runs the same code clean.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -57,9 +57,7 @@ const LINE = '.main-page-session-column .session-panel .session-working-meta'
 /** The page's top components, counted up to the commit that mounts Org. */
 const TOP = ['OrgPage', 'MainPage', 'TasksProvider']
 
-/** Switches wanted on each side (pairs, where the times are compared), the most pairs tried for them, and the fewest switches that must have had a second inside. */
-const ARM = 8
-const PAIRS_MOST = 12
+/** The fewest switches that must have had a second come due inside their render. */
 const TURNING_MIN = 4
 /** A streamed word every STREAM_MS once the frame before it is drawn, from STREAM_LEAD_MS before the click. */
 const STREAM_MS = 120
@@ -67,7 +65,8 @@ const STREAM_LEAD_MS = 700
 /** A line is told in the frame after its second turns, and one line a frame: how far behind its second a write may be. */
 const TOLD_LATE_MS = 60
 
-type Kind = 'turning' | 'quiet'
+/** What a switch's own times say: a second came due well inside its render, none near it, or neither. */
+type Sort = 'turning' | 'quiet' | 'neither'
 interface Steered { error?: string; base: number[]; gap: number }
 interface Switched {
   /** The click and the commit that mounted Org, on the page's clock, ms. */
@@ -79,8 +78,9 @@ interface Switched {
   paint: number
   settled: number
   /** The lines whose seconds were written after the click and before that commit (not in it: the
-   *  streaming chat's line is drawn with the switch for its tokens, and reads its second anew). */
-  wrote: number[]
+   *  streaming chat's line is drawn with the switch for its tokens, and reads its second anew),
+   *  each with how many ms after the click. */
+  wrote: Array<{ line: number; ms: number }>
   heard: Heard[]
 }
 
@@ -209,11 +209,10 @@ async function watchLines(page: Page): Promise<number> {
  * In the page: waits until every line wrote its second once since `since` (the page at rest, so
  * each write is within a few frames of its second), then until the instant to click at. The lines'
  * seconds turn at `base` plus whole seconds; the longest stretch of a second with none turning is
- * the quiet one, and the burst is the rest. `turning` ends `lead` ms before the burst begins,
- * `quiet` 40 ms after its last line was written.
+ * the quiet one, and the burst is the rest. The instant is `lead` ms before the burst begins.
  */
-async function steer(page: Page, kind: Kind, since: number, lead: number, count: number): Promise<Steered> {
-  return page.evaluate(({ kind, since, lead, count, notBefore }) => new Promise<{ error?: string; base: number[]; gap: number }>((done) => {
+async function steer(page: Page, since: number, lead: number, count: number): Promise<Steered> {
+  return page.evaluate(({ since, lead, count, notBefore }) => new Promise<{ error?: string; base: number[]; gap: number }>((done) => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const wrote = (window as any).__lineWrote as Array<{ line: number; at: number }>
     /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -231,13 +230,12 @@ async function steer(page: Page, kind: Kind, since: number, lead: number, count:
       // The longest stretch between two lines' seconds, around the second: the burst begins where it ends.
       let gap = -1
       let begins = 0
-      let ends = 0
       phases.forEach((p, i) => {
         const prev = phases[(i + phases.length - 1) % phases.length]!
         const g = i === 0 ? p + 1000 - prev : p - prev
-        if (g > gap) { gap = g; begins = p; ends = prev }
+        if (g > gap) { gap = g; begins = p }
       })
-      const phase = kind === 'turning' ? (begins - lead + 2000) % 1000 : (ends + 40) % 1000
+      const phase = (begins - lead + 2000) % 1000
       const from = Math.max(performance.now(), earliest)
       const aim = from + ((phase - (from % 1000) + 1000) % 1000)
       const wait = () => {
@@ -248,11 +246,11 @@ async function steer(page: Page, kind: Kind, since: number, lead: number, count:
       wait()
     }
     ready()
-  }), { kind, since, lead, count, notBefore: STREAM_LEAD_MS })
+  }), { since, lead, count, notBefore: STREAM_LEAD_MS })
 }
 
-/** What a switch's own times say: a second came due well inside its render, or none near it; else neither. */
-function sortOf(s: Switched, base: number[]): Kind | 'neither' {
+/** A switch sorted by its own times. */
+function sortOf(s: Switched, base: number[]): Sort {
   let inside = false
   let near = false
   for (const at of base) {
@@ -266,19 +264,17 @@ function sortOf(s: Switched, base: number[]): Kind | 'neither' {
   return inside ? 'turning' : near ? 'neither' : 'quiet'
 }
 
-const least = (ns: number[]) => Math.min(...ns)
-const most = (ns: number[]) => Math.max(...ns)
-
 /**
  * The guard, in the engine of whoever defines it (page-switch-working-draws.spec.ts and its WebKit
- * twin). `times`: the switches with a second in them are also held to be no later than the quiet
- * ones (the header says where that can be read).
+ * twin), over `switches` switches (the header says how many each engine reads, and why).
  */
-export function defineSwitchWorkingDrawsTest({ times }: { times: boolean }): void {
+export function defineSwitchWorkingDrawsTest({ switches }: { switches: number }): void {
   test.use({ viewport: { width: 1312, height: 790 } })
-  test.setTimeout(900_000)
+  // Measured on a dev host shared with other runs (load 60 to 131 on 48 processors): Chromium takes
+  // 10 to 17 s a switch, WebKit 30 to 42 s; the slowest run read here, WebKit's 9 switches, took 6.3 min.
+  test.setTimeout(600_000)
 
-  test(`Home > Org with four chats working and one streaming: Org draws once up to its mount${times ? ', and a second turning in the switch makes it no later' : ''}`, async ({ page, browserName }) => {
+  test('Home > Org with four chats working and one streaming: the task provider and Org\'s page draw once up to Org\'s mount', async ({ page, browserName }) => {
     // Each Home chat mid turn: words and two calls still out, its session running.
     const streams: Record<string, unknown> = {}
     for (const sid of HOME_COLUMNS) {
@@ -315,9 +311,9 @@ export function defineSwitchWorkingDrawsTest({ times }: { times: boolean }): voi
     // From here on the server's pushes stay away from the page (the header says why).
     await page.evaluate(() => { (window as unknown as { __holdPushes: boolean }).__holdPushes = true })
 
-    /** One switch to Org, clicked at the instant `kind` asks for, read once the page rests. */
+    /** One switch to Org, clicked `lead` ms before the lines' seconds turn, read once the page rests. */
     const stream = { sid: HOME_COLUMNS[1]!, msgId: 'switch-working-live' }
-    const switchTo = async (kind: Kind, lead: number): Promise<{ read: Switched; steered: Steered }> => {
+    const switchTo = async (lead: number): Promise<{ read: Switched; steered: Steered }> => {
       await rest(page)
       expect(await watchLines(page), 'the working lines on Home').toBe(HOME_COLUMNS.length)
       const box = await org.boundingBox()
@@ -333,7 +329,7 @@ export function defineSwitchWorkingDrawsTest({ times }: { times: boolean }): voi
         return { clicks: w.__clicks.length as number, since: performance.now() }
         /* eslint-enable @typescript-eslint/no-explicit-any */
       }, stream)
-      const steered = await steer(page, kind, mark.since, lead, HOME_COLUMNS.length)
+      const steered = await steer(page, mark.since, lead, HOME_COLUMNS.length)
       if (steered.error) throw new Error(steered.error)
       await page.mouse.click(x, y)
       await atOrg()
@@ -347,7 +343,7 @@ export function defineSwitchWorkingDrawsTest({ times }: { times: boolean }): voi
         const c = w.__clicks[i] as { paint: number; settled: number }
         return {
           ...z, paint: c.paint, settled: c.settled,
-          wrote: (w.__lineWrote as Array<{ line: number; at: number }>).filter((x) => x.at > z.at && x.at < z.commitAt - 3).map((x) => x.line),
+          wrote: (w.__lineWrote as Array<{ line: number; at: number }>).filter((x) => x.at > z.at && x.at < z.commitAt - 3).map((x) => ({ line: x.line, ms: Math.round(x.at - z.at) })),
           heard: (w.__heard as Array<{ at: number; what: string }>).filter((h) => h.at >= z.at && h.at <= z.commitAt),
         }
         /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -356,71 +352,34 @@ export function defineSwitchWorkingDrawsTest({ times }: { times: boolean }): voi
     }
 
     // One switch for the lab alone: how long this machine's render is, to aim a second inside it.
-    const first = await switchTo('quiet', 0)
+    const first = await switchTo(45)
     expect(first.read.commitAt, 'the commit that mounts Org was seen').toBeGreaterThan(first.read.at)
     let render = first.read.commitAt - first.read.at
     await backHome()
 
-    const sorted: Record<Kind | 'neither', number> = { turning: 0, quiet: 0, neither: 0 }
+    const sorted: Record<Sort, number> = { turning: 0, quiet: 0, neither: 0 }
     const redone: string[] = []
-    let gap = first.steered.gap
-    let n = 0
-    /** One read switch: printed, counted by what its times say, and held to one draw of Org's page. */
-    const one = async (kind: Kind): Promise<{ read: Switched; as: Kind | 'neither' }> => {
+    // The read switches: each printed, counted by what its times say, and held to one draw of the task provider and of Org's page.
+    for (let n = 0; n < switches; n++) {
       // The burst begins a third into the render: past its start, and with most of it still to come.
-      const { read, steered } = await switchTo(kind, Math.max(45, Math.round(render * 0.35)))
+      const { read, steered } = await switchTo(Math.max(45, Math.round(render * 0.35)))
       const as = sortOf(read, steered.base)
       sorted[as]++
       render = (render + (read.commitAt - read.at)) / 2
-      gap = steered.gap
-      const line = { n, clicked: kind, sort: as, mount: Math.round(read.commitAt - read.at), paint: read.paint, settled: read.settled, draws: read.draws, wrote: read.wrote, quietMs: steered.gap }
-      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify(line)}`)
-      if (read.draws.OrgPage !== 1) redone.push(`switch ${n} (${as}): Org's page drew ${read.draws.OrgPage} times up to its mount at ${line.mount} ms, the seconds of lines [${read.wrote.join(', ')}] were written before it; reached the page: ${heardLine(read.heard, read.at)}`)
-      n++
-      await backHome()
-      return { read, as }
-    }
-
-    // The pairs whose two switches each sorted as clicked: one switch for each side, back to back.
-    const turning: Switched[] = []
-    const quiet: Switched[] = []
-    if (times) {
-      for (let pair = 0; pair < PAIRS_MOST && turning.length < ARM; pair++) {
-        const order: Kind[] = pair % 2 ? ['quiet', 'turning'] : ['turning', 'quiet']
-        const a = await one(order[0]!)
-        const b = await one(order[1]!)
-        if (a.as !== order[0] || b.as !== order[1]) continue
-        ;(order[0] === 'turning' ? turning : quiet).push(a.read)
-        ;(order[1] === 'turning' ? turning : quiet).push(b.read)
+      const mount = Math.round(read.commitAt - read.at)
+      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, draws: read.draws, wrote: read.wrote, quietMs: steered.gap })}`)
+      if (read.draws.TasksProvider !== 1 || read.draws.OrgPage !== 1) {
+        const wrote = read.wrote.map((x) => `line ${x.line} at ${x.ms} ms`).join(', ') || 'none'
+        redone.push(`switch ${n} (${as}): the task provider drew ${read.draws.TasksProvider} times and Org's page ${read.draws.OrgPage} times up to Org's mount at ${mount} ms; lines' seconds written before it: ${wrote}; reached the page: ${heardLine(read.heard, read.at)}`)
       }
-    } else {
-      for (let i = 0; i < ARM; i++) await one('turning')
+      await backHome()
     }
 
-    const mounts = (side: Switched[]) => side.map((s) => Math.round(s.commitAt - s.at))
-    const paints = (side: Switched[]) => side.map((s) => s.paint)
     const heldPushes = await page.evaluate(() => (window as unknown as { __heldPushes: Record<string, number> }).__heldPushes)
-    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({
-      switches: n, sorted, redone: redone.length, heldPushes, pairs: turning.length,
-      mountTurning: mounts(turning), mountQuiet: mounts(quiet), paintTurning: paints(turning), paintQuiet: paints(quiet),
-    })}`)
+    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({ switches, sorted, redone: redone.length, heldPushes })}`)
 
     expect(sorted.turning, 'switches with a line\'s second due inside their render: the lab put too few there to judge by').toBeGreaterThanOrEqual(TURNING_MIN)
-    expect(redone, 'Org\'s page draws once from the click to the commit that mounts it, whatever second turns meanwhile').toEqual([])
-
-    // No later for a second turning in it, by this run's own quiet switches.
-    if (!times) {
-      // Counts alone (the header says why).
-    } else if (turning.length >= ARM) {
-      expect(least(mounts(turning)), `the fastest switch with a second turning in it mounts no later than the slowest quiet one (turning ${mounts(turning).join(', ')} ms; quiet ${mounts(quiet).join(', ')} ms)`)
-        .toBeLessThanOrEqual(most(mounts(quiet)))
-      expect(least(paints(turning)), `and shows its first frame no later (turning ${paints(turning).join(', ')} ms; quiet ${paints(quiet).join(', ')} ms)`)
-        .toBeLessThanOrEqual(most(paints(quiet)))
-    } else {
-      const why = `the times were not compared: ${turning.length} pairs of a turning and a quiet switch in ${PAIRS_MOST} tries, ${ARM} are needed; the render takes about ${Math.round(render)} ms here and the quiet part of a second is ${gap} ms (no switch longer than that is without a second in it)`
-      console.log(`SWITCH-WORKING ${browserName} ${why}`)
-      test.info().annotations.push({ type: 'not judged', description: why })
-    }
+    expect(redone, 'the task provider and Org\'s page draw once each from the click to the commit that mounts Org, whatever second turns meanwhile').toEqual([])
 
     // The clocks woke: back on Home every line's second turns again.
     expect(await watchLines(page), 'the working lines on Home').toBe(HOME_COLUMNS.length)

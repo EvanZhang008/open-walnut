@@ -188,8 +188,11 @@ describe('a pass due inside a press reads nothing until the press was served', (
     moving = true
     const first = () => log.push('first')
     whenSwitchOver(first)
+    // One that throws when its turn comes stops none of those behind it, nor a pass that waited for the press.
+    whenSwitchOver(() => { throw new Error('a label that throws') })
     whenSwitchOver(() => log.push('second'))
     whenSwitchOver(first)
+    whenPressServed('layer census', 'after-throw', () => log.push('pass'))
     await wait(300)
     expect(log, 'nothing while the switch renders').toEqual(['none', 'press'])
     // Committed, its page not drawn yet.
@@ -199,30 +202,38 @@ describe('a pass due inside a press reads nothing until the press was served', (
     expect(log, 'nor between its commit and its first frame').toEqual(['none', 'press'])
     committedAt = null
     await wait(FRAME_MS * 2)
-    expect(log, 'drawn: each once, in the order first asked').toEqual(['none', 'press', 'first', 'second'])
+    expect(log, 'drawn: each once, in the order first asked, the one that threw passed over; then the pass').toEqual(['none', 'press', 'first', 'second', 'pass'])
     await wait(PRESS_HOLD_MAX_MS)
-    expect(log).toHaveLength(4)
+    expect(log).toHaveLength(5)
     expect(vi.getTimerCount(), 'no timer left spinning').toBe(0)
   })
 
   it('what waits for a page switch is told at the bound of a switch that never commits, and at once in a window that hides', async () => {
     const log: string[] = []
-    // A move with no press behind it (a link the page followed by itself) that never commits.
+    // No frame comes in this window, so only the bound's own timer can let a waiter go.
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    // A move with no press behind it (a link the page followed by itself) that never commits, made
+    // 300 ms before anything waited for it: its bound is no whole second from now, which is when a
+    // window with waiters and no bound looks again (NO_FRAME_MS).
+    const sinceMove = 300
     moving = true
-    movedAt = performance.now()
+    movedAt = performance.now() - sinceMove
     whenSwitchOver(() => log.push('bound'))
-    await wait(PRESS_HOLD_MAX_MS - 100)
+    await wait(PRESS_HOLD_MAX_MS - sinceMove - 50)
     expect(log).toEqual([])
-    await wait(200)
+    await wait(100)
     expect(log, 'at PRESS_HOLD_MAX_MS from the move').toEqual(['bound'])
     // Another, and the window hides: no frame will say the switch is drawn.
     installPressServed()
     movedAt = performance.now()
     whenSwitchOver(() => log.push('hidden'))
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-    document.dispatchEvent(new window.Event('visibilitychange'))
-    expect(log).toEqual(['bound', 'hidden'])
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    try {
+      document.dispatchEvent(new window.Event('visibilitychange'))
+      expect(log).toEqual(['bound', 'hidden'])
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    }
   })
 
   it('a chat\'s window growth step', async () => {

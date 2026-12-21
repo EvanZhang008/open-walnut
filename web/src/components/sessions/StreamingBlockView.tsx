@@ -9,7 +9,7 @@
  * request id, see web/src/stores/permission-request-store.ts.
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback, memo, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo, type ReactNode } from 'react';
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -299,9 +299,23 @@ function secondsNode(meta: HTMLElement | null): Text | null {
   return null;
 }
 
+/** Writes the second it is now into a working line's seconds, where they show another. */
+function writeSecond(meta: HTMLElement | null, start: number): void {
+  const node = secondsNode(meta);
+  const second = String(secondsBetween(start, Date.now()));
+  if (node && node.nodeValue !== second) node.nodeValue = second;
+}
+
 export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note }: WorkingIndicatorProps) {
   const startRef = useRef(startedAt ?? Date.now());
   const meta = useRef<HTMLSpanElement>(null);
+  // After every commit of the line, before its frame: the second it is then. A draw reads the clock
+  // as it renders and React writes that reading when it commits; a render that yields (a page
+  // switch's) may commit a second or more later, over a newer second the clock wrote meanwhile, and
+  // that older one then stood until the clock's next turn. No deps on purpose: any commit may be late.
+  useLayoutEffect(() => {
+    if (!waiting) writeSecond(meta.current, startRef.current);
+  });
   useEffect(() => {
     // No clock while it waits (below), so no turn of the clock either; back to work, the right second at once.
     if (waiting) return;
@@ -311,15 +325,8 @@ export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note
     // nothing for it. Committed at once as state (flushSync), each second started again whatever
     // render React had under way, a page switch among them (2026-12-21, the lab's heavy page with
     // its four chats working, Home to Org: every switch rendered again had such a commit in it).
-    // The node is the one React drew the seconds into, and a later draw reads the clock anew, so it
-    // never sets an older second back.
-    const write = () => {
-      const node = secondsNode(meta.current);
-      const second = String(secondsBetween(startRef.current, Date.now()));
-      if (node && node.nodeValue !== second) node.nodeValue = second;
-    };
-    write();
-    return subscribeWorkingSecond(startRef.current, write);
+    // The node is the one React drew the seconds into.
+    return subscribeWorkingSecond(startRef.current, () => writeSecond(meta.current, startRef.current));
   }, [waiting]);
   return (
     <div className="session-working-indicator">
@@ -329,7 +336,7 @@ export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note
       {!waiting && (
         <span className="session-working-meta" ref={meta}>
           {note && <span className="session-working-meta-sep" aria-hidden="true">· </span>}
-          {/* The second at this draw; the clock above writes each later one into this text. */}
+          {/* The second as this draw read it; the clock, and each commit, write the one it is then into this text. */}
           {secondsBetween(startRef.current, Date.now())}s{tokens > 0 ? ` · ${formatTokenCount(tokens)} tokens` : ''}
         </span>
       )}

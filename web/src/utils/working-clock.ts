@@ -11,11 +11,11 @@
  * about 30 ms every second, where one column alone costs 3 ms.
  *
  * Here each line is due at its own second (its start plus whole seconds, so lines whose turns
- * started apart tick apart) and is told in a frame's callback, one line a frame. The line commits
- * its change there and then (WorkingIndicator flushes it), so React cannot fold two lines into one
- * frame, and the next line waits for the next frame. Told after its second turned, a line always
- * shows the right second and never repeats one (told on a shared tick at a varying delay, a line
- * could be told twice in one second and skip the next).
+ * started apart tick apart) and is told in a frame's callback, one line a frame. The line draws
+ * its change there and then (a working line writes its own text, a `useSecondNow` label commits at
+ * once), so React cannot fold two lines into one frame, and the next line waits for the next frame.
+ * Told after its second turned, a line always shows the right second and never repeats one (told on
+ * a shared tick at a varying delay, a line could be told twice in one second and skip the next).
  *
  * A frame that does not come within NEXT_MS (WebKit slows a window's frames down when it is out of
  * sight) holds no line back: the next line is told then. Below four frames a second two lines may
@@ -30,6 +30,11 @@
  * Asleep too while a page switch is in flight (press-served.ts whenSwitchOver), and every line due
  * is told once when it is over: a label that commits its second at once (flushSync, what
  * `useSecondNow` does) starts the switch's render again, the whole route a second time.
+ * That sleep is bounded and best effort, nothing for a label to rely on: a switch counts as in
+ * flight (press-served.ts switchInFlight) from the task after the press that moved the address,
+ * for PRESS_HOLD_MAX_MS to its commit and as long again to its drawn frame. Before that task, past
+ * either bound, and in a move no press or Back made, the clock is awake and a label that commits
+ * at once still lands in the render.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -114,8 +119,9 @@ function onDue(): void {
 }
 
 /**
- * Tells the next line waiting, in a frame's callback: the line draws its change at once (the caller
- * flushes it), so this frame holds that line's change alone, and the next line waits for the next.
+ * Tells the next line waiting, in a frame's callback: the line draws its change at once (it writes
+ * its text or commits its state there), so this frame holds that line's change alone, and the next
+ * line waits for the next.
  */
 function step(): void {
   cancelWait();
@@ -134,8 +140,9 @@ function step(): void {
 }
 
 /**
- * Subscribe a working line that counts from `start` (epoch ms) to its seconds; `cb` commits the
- * line's new second at once (flushSync), inside the frame it is told in. Returns unsubscribe.
+ * Subscribe a working line that counts from `start` (epoch ms) to its seconds; `cb` draws the
+ * line's new second at once (its text written, or its state committed with flushSync), inside the
+ * frame it is told in. Returns unsubscribe.
  */
 export function subscribeWorkingSecond(start: number, cb: () => void): () => void {
   const line: Line = { start, cb, due: 0, queued: 0 };
