@@ -463,7 +463,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
           {recentsMode ? (
             <div className="file-mention-list file-mention-list-recents" ref={listRef} data-more={more ? 'true' : undefined}>
               {searchError && (
-                <div className="fmp-error">Nearby results may be incomplete. <button type="button" onMouseDown={(e) => { e.preventDefault(); setRetrySearch((n) => n + 1); }}>Retry</button></div>
+                <div className="fmp-error">Nearby results may be incomplete. <button type="button" className="btn btn-link btn-link-inline" onMouseDown={(e) => { e.preventDefault(); setRetrySearch((n) => n + 1); }}>Retry</button></div>
               )}
               {searching && recentMatches.length > 0 && <LoadingState size="row" title="Searching nearby folders…" />}
               {recentMatches.length === 0 && !searchError && (searching

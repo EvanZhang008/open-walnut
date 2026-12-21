@@ -1146,7 +1146,7 @@ export function NotesPage() {
         // so four folders do not hold an empty column at a width dragged long ago.
         style={{ ['--notes-tree-max' as string]: `${listWidth}px` } as CSSProperties}
       >
-        {treeError && <div role="alert">{treeError} <button type="button" onClick={() => void refreshTree()}>Retry</button></div>}
+        {treeError && <div className="notes-tree-error" role="alert">{treeError} <button type="button" className="btn btn-link btn-link-inline" onClick={() => void refreshTree()}>Retry</button></div>}
         <NotesTreePanel
           tree={tree}
           selectedPath={activePath}

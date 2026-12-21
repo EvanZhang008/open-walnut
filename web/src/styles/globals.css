@@ -18438,6 +18438,9 @@ a.tag-chip:hover .tag-chip-value,
   flex-direction: column;
 }
 
+/* The tree could not be read: the reason and its Retry, as the file picker's error line. */
+.notes-tree-error { padding: 10px; font-size: var(--font-size-sm); color: var(--error); }
+
 .notes-tree-pane.resizing {
   transition: none;
 }

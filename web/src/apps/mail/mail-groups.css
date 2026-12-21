@@ -397,7 +397,8 @@
 .mail-unsub-run { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-left: 24px; color: var(--fg-secondary); }
 .mail-unsub-run[data-status='done'] { color: var(--success); }
 .mail-unsub-run[data-status='failed'] { color: var(--error); }
-.mail-unsub-buttons { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+/* The foot's row is the dialog family's (wn-dialog-foot); this is its room above. */
+.mail-unsub-buttons { padding-top: 4px; }
 .mail-correct.mail-group-card { width: min(300px, calc(100vw - 24px)); }
 .mail-correct.mail-filter-card { width: min(340px, calc(100vw - 24px)); }
 .mail-filter-field { display: flex; flex-direction: column; gap: 3px; }

@@ -36,6 +36,7 @@ const ROOT = join(__dirname, '..', '..')
 const ALLOWED: Record<string, string> = {
   'web/src/components/sessions/PromptCards.tsx: Dismiss': "a prompt card's answer keys are one family (.permission-request-btn): Dismiss stands with Deny, which is an answer",
   'web/src/apps/mail/compose/SendStatusCard.tsx: Close': 'the only key of its state: the main action is in another arm of the same choice',
+  'web/src/apps/mail/MailUnsubscribePlanDialog.tsx: Close': 'the only key of its state (nothing to do, or the run over): the main action is in another arm of the same choice',
   'web/src/components/common/PhoneConfirmSheet.tsx: {cancelLabel}': "a phone sheet's two keys share its width in halves, each a filled 44 px target, as the full-width keys are",
 }
 

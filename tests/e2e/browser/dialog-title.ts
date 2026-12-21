@@ -68,3 +68,36 @@ export async function expectDialogHeadLine(head: Locator, what: string): Promise
   expect(Math.abs(at.titleLine - at.keyLine), `${what}: the close key (centre ${at.keyLine}) is level with the title's first line (centre ${at.titleLine})`).toBeLessThanOrEqual(1)
   expect(Math.abs(at.left - at.right), `${what}: the close key ends ${at.right} px from the dialog's right edge, the head's first part starts ${at.left} px from its left`).toBeLessThanOrEqual(0.5)
 }
+
+/**
+ * The keys in a dialog's foot (`wn-dialog-foot`) are the button family's: each is a family key,
+ * the keys of words (not a link key, not an icon key) have a key's sides and one height, and the
+ * main one has the family's main fill. 2026-12-21: the Unsubscribe dialog's four keys wore a class
+ * no style sheet names and showed as bare words (tests/web/undrawn-key-guard.test.ts keeps the
+ * class). Call it with the pointer off the foot: a key under the pointer has its hover fill.
+ */
+export async function expectDialogFootKeys(dialog: Locator, what: string): Promise<void> {
+  const keys = await dialog.locator('.wn-dialog-foot button:visible').evaluateAll((els) => {
+    // The family's main fill as it resolves on a key here (buttons.css declares it on `.btn`).
+    const probe = document.createElement('i')
+    probe.className = 'btn'
+    probe.style.cssText = 'position:absolute;visibility:hidden;background:var(--btn-primary-fill)'
+    els[0]?.parentElement?.appendChild(probe)
+    const mainFill = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return els.map((el) => {
+      const s = getComputedStyle(el)
+      const c = el.classList
+      return {
+        family: c.contains('btn'), main: c.contains('btn-primary') && !c.contains('btn-danger'), words: !c.contains('btn-link') && !c.contains('btn-icon'),
+        off: (el as HTMLButtonElement).disabled, h: Math.round(el.getBoundingClientRect().height * 10) / 10, fill: s.backgroundColor, mainFill, side: parseFloat(s.paddingLeft),
+      }
+    })
+  })
+  expect(keys.length, `${what}: its foot shows its keys`).toBeGreaterThan(0)
+  for (const k of keys) expect(k.family, `${what}: a key of the foot is a family key`).toBe(true)
+  const words = keys.filter((k) => k.words)
+  for (const k of words) expect(k.side, `${what}: a key of words in the foot has a key's side padding`).toBeGreaterThan(0)
+  expect([...new Set(words.map((k) => k.h))].length, `${what}: the foot's keys of words are one height (${words.map((k) => k.h).join(', ')})`).toBeLessThanOrEqual(1)
+  for (const k of keys.filter((x) => x.main && !x.off)) expect(k.fill, `${what}: the main key has the family's main fill`).toBe(k.mainFill)
+}

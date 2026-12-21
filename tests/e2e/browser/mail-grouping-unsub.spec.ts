@@ -11,7 +11,7 @@ import {
   startGroupsFixture, unsubLog, waitLabeled,
 } from './mail-grouping-helpers'
 import { clipboardReader, shoot, type MailFixture, type MailFixtureServer } from './mail-review-helpers'
-import { expectDialogTitleType } from './dialog-title'
+import { expectDialogFootKeys, expectDialogTitleType } from './dialog-title'
 
 const SHOTS = '/tmp/mail-grouping/shots/v2/chromium'
 test.describe.configure({ mode: 'serial' })
@@ -82,6 +82,22 @@ test('nothing is ticked, the methods say what they do, and nothing leaves withou
   await expect(dialog.getByTestId('mail-unsub-submit')).toHaveText('Unsubscribe from 1')
   await link.getByTestId('mail-unsub-check').check()
   await expect(dialog.getByTestId('mail-unsub-submit')).toHaveText('Unsubscribe from 2')
+  // The foot's keys are the family's: a quiet Cancel beside the filled main key, one height.
+  await page.mouse.move(2, 2)
+  await expectDialogFootKeys(dialog, 'the Unsubscribe dialog')
+  await expect(dialog.getByTestId('mail-unsub-cancel')).toHaveClass(/(^|\s)btn-ghost(\s|$)/)
+  // On a phone the dialog joins the phone layer, so each key takes a finger (a 44 px target).
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.mail-unsub-backdrop')).toHaveClass(/is-phone-layer/)
+  for (const id of ['mail-unsub-cancel', 'mail-unsub-submit']) {
+    const target = await dialog.getByTestId(id).evaluate((el) => parseFloat(getComputedStyle(el, '::before').height))
+    expect(target, `${id}: the height of its target on a phone`).toBeGreaterThanOrEqual(44)
+  }
+  const narrow = (await dialog.boundingBox())!
+  expect(narrow.x).toBeGreaterThanOrEqual(0)
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(390)
+  await page.setViewportSize(view)
+  await expect(page.locator('.mail-unsub-backdrop')).not.toHaveClass(/is-phone-layer/)
   await shoot(dialog, SHOTS, 'unsub-plan')
   await link.getByTestId('mail-unsub-check').uncheck()
   await mailto.getByTestId('mail-unsub-check').uncheck()
@@ -146,11 +162,17 @@ test('the batch walks each ticked list in turn, Stop after this one leaves the r
     await dialog.getByTestId('mail-unsub-submit').click()
     const stop = dialog.getByTestId('mail-unsub-stop')
     await expect(stop).toBeVisible()
+    await page.mouse.move(2, 2)
+    await expectDialogFootKeys(dialog, 'the Unsubscribe dialog while it runs')
     // Esc does nothing while it runs.
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
     await stop.click()
     await expect(dialog.getByTestId('mail-unsub-close')).toBeVisible({ timeout: 60_000 })
+    // The run is over: Close, the only key of this state, is the plain key (as a sent mail's Close).
+    await page.mouse.move(2, 2)
+    await expectDialogFootKeys(dialog, 'the Unsubscribe dialog, its run over')
+    await expect(dialog.getByTestId('mail-unsub-close')).toHaveClass('btn')
   } finally {
     await setUnsubDelay(fixture, 0)
   }

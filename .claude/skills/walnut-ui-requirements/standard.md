@@ -65,7 +65,9 @@ card with no buttons is the box and its tools. Lines in the answer row are 8 px 
 Outside cards (pages, settings, dialogs, rows, toolbars) every button is the family in
 `web/src/styles/buttons.css`, the one file that draws `.btn`: a key plus at most one variant and
 one size. Never a new `*-btn` class with its own fill, corner, height or font; a class of your own
-beside `btn` carries only layout (margin, flex, width).
+beside `btn` carries only layout (margin, flex, width). A `<button>` is drawn by a rule: a
+family class, a class of its own a style sheet draws, or a rule for the buttons of its part.
+Otherwise it shows as bare words (`tests/web/undrawn-key-guard.test.ts`).
 
 | Class | Use | Look |
 |---|---|---|

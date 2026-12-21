@@ -262,7 +262,6 @@ const PORTAL_WITHOUT_PHONE_LAYER = new Set([
  * not family keys.
  */
 const PORTAL_LAYER_NOT_MEASURED = new Set([
-  'apps/mail/MailUnsubscribePlanDialog.tsx',
   'components/common/MicPopover.tsx',
   'components/inbox/LetterReader.tsx',
   'components/layout/ScratchpadHost.tsx',

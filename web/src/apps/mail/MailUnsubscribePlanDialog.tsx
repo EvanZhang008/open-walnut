@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { mailFailure } from '@/api/mail';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import {
   getMailUnsubscribeBatch, getMailUnsubscribePlan, startMailUnsubscribeBatch, stopMailUnsubscribeBatch,
   type MailGroupsScope, type MailUnsubscribePlan,
@@ -219,13 +220,14 @@ export function MailUnsubscribePlanDialog({ scope, groupId, groupLabel, plan, ac
   };
 
   const empty = nothingToDo({ items: listed });
+  const phone = usePhoneLayout();
   const already = alreadyLine(items);
   const without = withoutOptionSentence(counts.withoutOption);
   const unknown = headerUnknownSentence(counts.headerUnknown);
   const titleId = `mail-unsub-plan-title-${groupId}`;
   return createPortal(
     <div
-      className="mail-unsub-backdrop wn-scrim"
+      className={`mail-unsub-backdrop wn-scrim${phone ? ' is-phone-layer' : ''}`}
       onPointerDown={(event) => {
         event.stopPropagation();
         if (event.target === event.currentTarget && !running) onClose();
@@ -273,15 +275,15 @@ export function MailUnsubscribePlanDialog({ scope, groupId, groupLabel, plan, ac
         {error && <p className="mail-inline-error" role="alert">{error}</p>}
         <div className="mail-unsub-buttons wn-dialog-foot">
           {empty || over ? (
-            <button type="button" className="mail-group-btn primary" data-testid="mail-unsub-close" onClick={onClose}>Close</button>
+            <button type="button" className="btn" data-testid="mail-unsub-close" onClick={onClose}>Close</button>
           ) : running ? (
-            <button type="button" className="mail-group-btn" data-testid="mail-unsub-stop" onClick={stop}>Stop after this one</button>
+            <button type="button" className="btn" data-testid="mail-unsub-stop" onClick={stop}>Stop after this one</button>
           ) : (
             <>
-              <button type="button" className="mail-group-btn" data-testid="mail-unsub-cancel" onClick={onClose}>Cancel</button>
+              <button type="button" className="btn btn-ghost" data-testid="mail-unsub-cancel" onClick={onClose}>Cancel</button>
               <button
                 type="button"
-                className="mail-group-btn primary"
+                className="btn btn-primary"
                 data-testid="mail-unsub-submit"
                 disabled={tickedItems.length === 0}
                 onClick={() => { void start(); }}
