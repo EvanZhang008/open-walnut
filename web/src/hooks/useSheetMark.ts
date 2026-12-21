@@ -14,7 +14,7 @@
  * both took it back. A box around the element that becomes a sheet later, or stops being one, is
  * seen by its class changing, and the marks follow before the next frame is drawn.
  */
-import { useLayoutEffect, type RefObject } from 'react';
+import { useInsertionEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** The class of a full screen sheet (hooks/useFullscreen.tsx `fullscreenClass`). */
 const SHEET_CLASS = 'open-walnut-fullscreen';
@@ -68,14 +68,38 @@ export function markSheetsAround(el: Element, attr: string): () => void {
 }
 
 /**
- * While `on`, the sheets around the element of `ref` carry `attr`. Written in the commit that turns
- * `on`, before any effect declared after this one runs and before the frame is drawn: call it ahead
- * of an effect that reads what the mark styles.
+ * While `on`, the sheets around the element of `ref` carry `attr`.
+ *
+ * Written in the commit that turns `on`, with the commit's other DOM changes and before any layout
+ * effect of it runs, a descendant's included: `:has()` held from the moment the DOM changed, and a
+ * layout effect that measures in that commit (the review column placing its cards, inside the chat
+ * that calls this) has to find the sheet at the width the mark gives it. A layout effect of the
+ * caller would come after every descendant's; an insertion effect comes before them all.
+ *
+ * An element that mounts in the very commit that turns `on` has no ref yet when insertion effects
+ * run (the side chats' popover restored in full screen): it is marked in the layout effect, after
+ * the descendants' layout effects and before the frame is drawn.
+ *
+ * Taken back with the DOM changes of the commit that turns `on` off or takes the caller out,
+ * whichever of the two effects wrote it. A subtree React hides and keeps (Suspense suspended again,
+ * a hidden Activity) keeps its mark: its DOM is still under the sheet, where `:has()` went on
+ * matching it, and React runs no insertion effect for a hide (components/common/KeptBox.tsx stands
+ * on the same). So the layout effect returns no cleanup: one would take the mark away with the hide
+ * and write it again with the show, and the sheet would change its width twice.
  */
 export function useSheetMark(ref: RefObject<Element | null>, attr: string, on: boolean): void {
+  // The release of the mark while it is held, whichever effect wrote it.
+  const release = useRef<(() => void) | null>(null);
+  useInsertionEffect(() => {
+    const el = ref.current;
+    if (on && el) release.current = markSheetsAround(el, attr);
+    return () => {
+      release.current?.();
+      release.current = null;
+    };
+  }, [ref, attr, on]);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!on || !el) return;
-    return markSheetsAround(el, attr);
+    if (on && el && !release.current) release.current = markSheetsAround(el, attr);
   }, [ref, attr, on]);
 }

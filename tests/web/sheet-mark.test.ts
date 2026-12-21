@@ -10,14 +10,22 @@
  *  - a box that becomes a sheet while the element holds its state gets it, one that stops being a
  *    sheet loses it;
  *  - the two components that open a sheet over a sheet mark the one under before they re-check
- *    the marks it paints (the re-check reads what the mark hides).
+ *    the marks it paints (the re-check reads what the mark hides);
+ *  - the hook writes it with the commit's DOM changes, before any layout effect of that commit: a
+ *    descendant that measures in the commit (the review column placing its cards) finds the sheet
+ *    as `:has()` showed it. Written in a layout effect of the chat it came after the column had
+ *    laid the whole chat out at a width no frame draws (2026-12-21, review of the first writing);
+ *  - a chat React hides and keeps (a Suspense boundary showing its fallback again) keeps its mark:
+ *    its DOM is still under the sheet, where `:has()` went on matching it.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 // linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
 import { parseHTML } from '../../node_modules/linkedom/esm/index.js'
-import { REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR, markSheetsAround } from '../../web/src/hooks/useSheetMark'
+import { StrictMode, Suspense, act, createElement, useLayoutEffect, useRef } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR, markSheetsAround, useSheetMark } from '../../web/src/hooks/useSheetMark'
 
 const SRC = path.resolve(__dirname, '../../web/src')
 
@@ -139,6 +147,149 @@ describe('markSheetsAround', () => {
   })
 })
 
+describe('useSheetMark', () => {
+  // React on a linkedom page (the house way: tests/web/after-layout.test.ts).
+  const g = globalThis as unknown as Record<string, unknown>
+  const GLOBALS = ['window', 'document', 'HTMLElement', 'Element', 'Node', 'IS_REACT_ACT_ENVIRONMENT']
+  const saved: Record<string, unknown> = {}
+  let doc: Document
+  beforeAll(() => {
+    const { window, document } = parseHTML('<!doctype html><html><body></body></html>')
+    for (const k of GLOBALS) saved[k] = g[k]
+    const w = window as unknown as Record<string, unknown>
+    Object.assign(g, { window, document, HTMLElement: w.HTMLElement, Element: w.Element, Node: w.Node, IS_REACT_ACT_ENVIRONMENT: true })
+    doc = document as unknown as Document
+  })
+  afterAll(() => { for (const k of GLOBALS) g[k] = saved[k] })
+
+  /**
+   * A sheet that holds a chat (the caller of the hook, its box the ref) and, inside the chat, a
+   * column whose own layout effect reads the sheet in every commit, as the review column measures
+   * where its cards go (ThreadReviewSidebar.tsx `place`). `seen`: what the column found on the
+   * sheet, a value for each run of its effect; `after`: the same for a layout effect the chat
+   * declares after the hook. `hide` has the boundary around the chat show its fallback (React hides
+   * what the chat drew and lets its layout effects go), `show` brings it back.
+   */
+  function scene(strict: boolean, mountsBox = true) {
+    const host = doc.createElement('div')
+    host.className = 'open-walnut-fullscreen'
+    doc.body.append(host)
+    const seen: boolean[] = []
+    const after: boolean[] = []
+    /** Layout effects of the column that React took back (a draw takes one back and runs it again; a hide only takes back). */
+    let letGo = 0
+    const marked = () => host.hasAttribute(REVIEW_OPEN_ATTR)
+    function Column(): null {
+      useLayoutEffect(() => { seen.push(marked()); return () => { letGo++ } })
+      return null
+    }
+    function Chat({ on, box }: { on: boolean; box: boolean }) {
+      const ref = useRef<HTMLDivElement | null>(null)
+      useSheetMark(ref, REVIEW_OPEN_ATTR, on)
+      useLayoutEffect(() => { after.push(marked()) })
+      return box ? createElement('div', { ref }, createElement(Column)) : null
+    }
+    /** Set to a promise, what stands beside the chat suspends: the boundary shows its fallback. */
+    let wait: Promise<void> | null = null
+    let wake = () => {}
+    function Beside(_: { n: number }): null {
+      if (wait) throw wait
+      return null
+    }
+    const root = createRoot(host)
+    let last: { on: boolean; box: boolean } | null = null
+    let n = 0
+    const render = async (): Promise<void> => {
+      const chat = last ? createElement(Suspense, { fallback: null }, createElement(Chat, last), createElement(Beside, { n: ++n })) : null
+      await act(async () => { root.render(strict && chat ? createElement(StrictMode, null, chat) : chat) })
+    }
+    const draw = async (on: boolean | null, box = mountsBox): Promise<{ seen: boolean[]; after: boolean[]; marked: boolean }> => {
+      seen.length = 0
+      after.length = 0
+      last = on === null ? null : { on, box }
+      await render()
+      return { seen: [...seen], after: [...after], marked: marked() }
+    }
+    /** The chat hidden and kept: how many of the column's layout effects React took back, how many it ran, and the mark. */
+    const hide = async (): Promise<{ letGo: number; ran: number; marked: boolean }> => {
+      const before = letGo
+      seen.length = 0
+      wait = new Promise<void>((r) => { wake = r })
+      await render()
+      return { letGo: letGo - before, ran: seen.length, marked: marked() }
+    }
+    const show = async (): Promise<{ ran: number; marked: boolean }> => {
+      seen.length = 0
+      wait = null
+      await act(async () => { wake(); await Promise.resolve() })
+      await act(async () => { await Promise.resolve() })
+      return { ran: seen.length, marked: marked() }
+    }
+    return { host, draw, hide, show }
+  }
+
+  for (const strict of [false, true]) {
+    const how = strict ? ', under StrictMode' : ''
+    it(`the sheet carries the mark before any layout effect of the commit that turns it on, a descendant's included${how}`, async () => {
+      const s = scene(strict)
+      expect((await s.draw(false)).marked).toBe(false)
+      const opened = await s.draw(true)
+      expect(opened.seen.length, 'the column\'s layout effect ran in that commit').toBeGreaterThan(0)
+      // A layout effect of the chat itself runs after every descendant's: the column would measure a sheet not yet told.
+      expect(opened.seen, 'what the column inside the chat found on the sheet as it measured').toEqual(opened.seen.map(() => true))
+      expect(opened.after, 'and an effect the chat declares after the hook').toEqual(opened.after.map(() => true))
+      expect(opened.marked).toBe(true)
+      const closed = await s.draw(false)
+      expect(closed.seen, 'taken back before any layout effect of the commit that turns it off').toEqual(closed.seen.map(() => false))
+      expect(closed.marked).toBe(false)
+      expect((await s.draw(true)).seen.every(Boolean), 'and on again').toBe(true)
+      expect((await s.draw(null)).marked, 'the chat gone, the sheet still there').toBe(false)
+    })
+
+    it(`a box that mounts in the commit that turns the mark on is marked before the frame, and lets go once${how}`, async () => {
+      const s = scene(strict)
+      // No ref yet when the commit's DOM changes are made: the mark is written with the layout effects.
+      const mounted = await s.draw(true)
+      expect(mounted.marked).toBe(true)
+      expect(mounted.after.at(-1), 'an effect declared after the hook reads it').toBe(true)
+      // Counted once: one turn off takes it back, whatever StrictMode ran twice at the mount.
+      expect((await s.draw(false)).marked).toBe(false)
+      expect((await s.draw(true)).seen.every(Boolean), 'the box is there by now: before the column measures').toBe(true)
+      expect((await s.draw(null)).marked).toBe(false)
+    })
+
+    it(`a chat React hides and keeps holds its mark, as :has() went on matching it, and lets go once${how}`, async () => {
+      // The mark written with the DOM changes (the box was there), then the one written as the box mounted.
+      for (const boxMountsWithTheMark of [false, true]) {
+        const s = scene(strict)
+        const which = boxMountsWithTheMark ? 'the box mounted in the commit that turned the mark on' : 'the box was there before the mark'
+        if (!boxMountsWithTheMark) await s.draw(false)
+        expect((await s.draw(true)).marked, which).toBe(true)
+        const hidden = await s.hide()
+        // Hidden for real: React took the column's layout effect back and ran none.
+        expect({ letGo: hidden.letGo > 0, ran: hidden.ran }, `React hid what the chat drew (${which})`).toEqual({ letGo: true, ran: 0 })
+        expect(hidden.marked, `hidden, the chat's DOM is still under the sheet (${which})`).toBe(true)
+        const shown = await s.show()
+        expect(shown.ran, `shown again, the column's layout effect runs again (${which})`).toBeGreaterThan(0)
+        expect(shown.marked, which).toBe(true)
+        // Held once through the hide and the show: one turn off takes it back.
+        expect((await s.draw(false)).marked, which).toBe(false)
+        expect((await s.draw(true)).marked, which).toBe(true)
+        // Hidden, then taken out while hidden: nothing is left on the sheet.
+        await s.hide()
+        expect((await s.draw(null)).marked, `taken out while hidden (${which})`).toBe(false)
+      }
+    })
+
+    it(`a chat that draws no box marks nothing${how}`, async () => {
+      const s = scene(strict, false)
+      expect((await s.draw(true)).marked, 'the ref holds nothing').toBe(false)
+      expect((await s.draw(false)).marked).toBe(false)
+      expect((await s.draw(null)).marked).toBe(false)
+    })
+  }
+})
+
 describe('the rules and their writers', () => {
   const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8')
 
@@ -174,7 +325,9 @@ describe('the rules and their writers', () => {
     const edges = read('components/sessions/SheetWidthEdges.tsx')
     expect(edges).toMatch(/attributeFilter: \['class', 'style', 'data-sheet-width', REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR\]/)
     // The marks stand on the sheet: a watch of everything under it ran on every row that entered its chat.
-    expect(edges).not.toMatch(/subtree: true/)
-    expect(edges).not.toMatch(/querySelector\(/)
+    // No observer of the file asks for a subtree or for children, and nothing in it looks for an element under the sheet.
+    expect(edges).not.toMatch(/\bsubtree\b/)
+    expect(edges).not.toMatch(/\bchildList\b/)
+    expect(edges).not.toMatch(/\b(?:querySelector(?:All)?|getElementsBy\w+|closest)\s*\(/)
   })
 })
