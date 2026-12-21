@@ -782,8 +782,6 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/web/routes/slash-commands-cache.test.ts", sleep: "await tick(10)", reason: "negative: the refresh does not scan again while the earlier scan is still running" },
   { file: "tests/web/routes/status-changed-reconnect-gate.test.ts", sleep: "await new Promise(r => setTimeout(r, 600))", reason: "time under test: past the 500 ms MARK_DONE_DEDUP_MS window" },
   { file: "tests/web/routes/stt-setup-sse.test.ts", sleep: "await new Promise((r) => setTimeout(r, 200));", reason: "negative: gives the route time to see the close and wrongly stop the install; the finish is awaited by vi.waitFor" },
-  { file: "tests/web/routes/tasks-batch.test.ts", sleep: "await wait(2_500);", reason: "negative: a delete cancelled inside its delay must not run once the delay has passed" },
-  { file: "tests/web/routes/tasks-batch.test.ts", sleep: "await wait(400);", reason: "negative: a schedule that arrives after its hold was cancelled must not delete once its delay has passed" },
   { file: "tests/web/routes/user-file-lock-routes.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300));", reason: "negative: neither route writes while the lock is held" },
   { file: "tests/web/routes/v1-control-relay-blip-grace.test.ts", sleep: "await settle(50)", reason: "negative: nothing trails the fork's answer, no second delivery of the frame" },
   { file: "tests/web/routes/v1-control-relay-blip-grace.test.ts", sleep: "await settle(50)", reason: "negative: a fork whose socket dropped mid-request is never re-sent on the redialed link" },
