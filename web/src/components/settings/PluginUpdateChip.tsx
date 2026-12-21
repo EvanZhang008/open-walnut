@@ -57,7 +57,7 @@ export function PluginUpdateChip(props: PluginUpdateChipProps) {
 
   const body = (
     <>
-      {view.icon ? <PluginUpdateIcon name={view.icon} /> : null}
+      {view.icon === 'spinner' ? <span className="wn-spinner wn-spinner-sm wn-spinner-own" aria-hidden="true" /> : view.icon ? <PluginUpdateIcon name={view.icon} /> : null}
       {label ? <span className="plugin-update-chip-label">{label}</span> : null}
       {view.stale ? (
         // Inside the pill, after the words: a corner badge notched the outline and read as a

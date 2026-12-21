@@ -231,7 +231,7 @@
     "components/drawing/drawing-workspace.css": 2,
     "components/hosts/host-connect-card.css": 2,
     "components/notes/extensions/math-render.css": 2,
-    "components/notes/notes-editor.css": 13,
+    "components/notes/notes-editor.css": 12,
     "components/notes/wiki-embed.css": 1,
     "popout/ext-panel.css": 5,
     "styles/apps-page.css": 2,

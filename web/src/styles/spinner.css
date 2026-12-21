@@ -3,19 +3,21 @@
    colours; `.spinner` was sized by an inline style in twelve places and drew 32 px beside a line
    of small words where one was forgotten).
 
-   Not folded in yet: the rings an SVG draws (Settings' SpinnerGlyph, the mic's dashed circle,
-   the voice orb, the thread status word's ring). Each still has its own look.
+   A wait is this ring, whatever drew it before: an arc an SVG drew (Settings' SpinnerGlyph, the
+   mic's dashed circle, the voice key, the plugin chip) and a refresh arrow that turned beside
+   words (the diff toolbars, the notes palette, the session banners) are this ring too. What
+   still turns by itself is the icon of a key while its press works, or a glyph of a set (the
+   thread status word): each is listed with why in tests/web/spinner-guard.test.ts.
 
    Sizes, each with its place:
      wn-spinner-sm    10 px, 1.5 px line: in a pill, a chip, a key or a line of small words;
      (none)           12 px, 2 px line: beside words;
-     wn-spinner-md    16 px: where a key's icon or words would stand (today only rings a
-                      pseudo-element draws by hand take this size);
+     wn-spinner-md    16 px: where a key's icon or words would stand (the mic, the voice key);
      wn-spinner-lg    20 px: a panel's state;
      wn-spinner-fill  its box (the loading state's icon slot: 12, 20 or 32 px).
    Colour: a faint track with the accent on top (grey in a chat, whose palette maps the accent);
    wn-spinner-own draws it in the words' own colour with a gap, for a pill or a key whose fill
-   is not the page's.
+   is not the page's, or that colours its own words (the mic while it transcribes).
 
    A place's own class beside it adds only where the ring stands (a margin, a position). A place
    never sets a size, a line, a colour or a turn of its own. Where it must change something this
@@ -25,7 +27,8 @@
    (tests/web/spinner-guard.test.ts). The turn is motion.css's.
 
    Reduce Motion: the ring turns three times slower (the loading state's pace since it was
-   made), so it still reads as work under way. A place that has a still form stops it. */
+   made), so it still reads as work under way. A place that has a still form stops it; so does
+   the Settings page, which stops every animation of its own (settings-controls.css). */
 .wn-spinner {
   display: inline-block;
   flex: none;

@@ -27,10 +27,6 @@
   vertical-align: middle;
 }
 
-.settings-spinner {
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* ── Checkbox list row (SettingsCheckbox): the native input IS the box ──
    The tick stays on the label's first line at the left and the label wraps at its right, in full,
    at any width: the row never wraps the label under the tick, and never cuts it (2026-11-22: on a
@@ -201,7 +197,7 @@ textarea.settings-input {
   .settings-switch,
   .settings-switch .toggle-thumb,
   .settings-segment,
-  .settings-spinner,
+  .settings-layout .wn-spinner,
   .status-dot-testing {
     transition: none !important;
     animation: none !important;

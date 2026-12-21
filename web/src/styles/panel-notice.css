@@ -29,9 +29,11 @@
   color: var(--fg-secondary);
 }
 .panel-notice-glyph { display: inline-flex; font-size: 14px; line-height: 1; }
+/* The ring in the icon's place (12 px) keeps the 14 px room of the icons it swaps with, so the
+   first line's words stay where they are when a banner turns busy. */
+.panel-notice-wait { margin: 0 1px; }
 .session-error-banner:not(.session-error-banner--idle):not(.session-error-banner--reconnecting):not(.session-error-banner--warning) > .panel-notice-body > .panel-notice-icon { color: var(--error); }
 .session-error-banner--warning > .panel-notice-body > .panel-notice-icon { color: var(--warning); }
-.session-error-banner--reconnecting .panel-notice-icon { animation: spin var(--spin-time) linear infinite; }
 /* The words read as prose at any width: break between words, a long token only when it
    alone is wider than the box. */
 .panel-notice .session-error-banner-text {

@@ -4100,7 +4100,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           return (
             <PanelNotice
               className={`session-error-banner${spinning ? ' session-error-banner--reconnecting' : provedReachable ? ' session-error-banner--idle' : ''}`}
-              icon={spinning ? ICON_REFRESH : provedReachable ? ICON_INFO : <WarningTriangleIcon size={14} />}
+              icon={spinning ? <span className="wn-spinner panel-notice-wait" /> : provedReachable ? ICON_INFO : <WarningTriangleIcon size={14} />}
               actions={provedReachable ? null : <SessionRetryButton sessionId={sessionId} host={session?.host} onRetried={handleRetried} onResuming={handleResuming} onFolderGone={rereadRecord} />}
               onClose={closes.error.dismiss}
               closeLabel="Hide this banner until it says something new"

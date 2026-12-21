@@ -22,7 +22,6 @@ import { SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { CopyButton } from '../inputs/CopyButton';
 import { SegmentedControl } from '../inputs/SegmentedControl';
-import { SpinnerGlyph } from '../settings-glyphs';
 import { DisclosureButton } from '@/components/controls';
 import { localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
@@ -74,7 +73,7 @@ export function HostJoinMaking() {
       role="status"
       aria-live="polite"
       tabIndex={-1}
-      label={<span className="rh-join-making-label"><SpinnerGlyph size={12} />Making a link...</span>}
+      label={<span className="rh-join-making-label"><span className="wn-spinner" />Making a link...</span>}
       help="A link works once, for 10 minutes."
     />
   );

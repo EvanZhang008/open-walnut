@@ -7,12 +7,15 @@
 import type { ReactElement, SVGProps } from 'react'
 import type { IconName } from './plugin-update-view'
 
+/** The icons drawn here. A chip that is checking shows the one ring (`wn-spinner`), which the chip draws. */
+export type DrawnIcon = Exclude<IconName, 'spinner'>
+
 export interface PluginUpdateIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
-  name: IconName
+  name: DrawnIcon
   size?: number
 }
 
-const PATHS: Record<IconName, ReactElement> = {
+const PATHS: Record<DrawnIcon, ReactElement> = {
   check: <path d="M5 12.5l4.2 4.2L19 7.5" />,
   'arrow-up': <path d="M12 19V5m0 0l-6 6m6-6l6 6" />,
   pencil: <path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20zm11-13l3 3" />,
@@ -44,7 +47,6 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M12 11v5.5M12 7.8v.3" />
     </>
   ),
-  spinner: <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" />,
 }
 
 export function PluginUpdateIcon({ name, size = 14, className, ...rest }: PluginUpdateIconProps) {

@@ -17,15 +17,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanCss, walk, type Decl } from './css-scan';
 import { WEB_SRC } from './ui-standard-scan';
+import { OWN_TURN } from './turn-keyframes';
 
 const HOME = 'styles/motion.css';
 const TURN = 'spin var(--spin-time) linear infinite';
-
-/** Keyframes that turn from a start of their own, each with why it is not `spin`. */
-const OWN_TURN: Record<string, string> = {
-  'attachment-ring-wait': 'the upload ring rests a quarter turn back (its fill starts at twelve o\'clock), so its turn starts and ends there; it turns slowly on purpose while the connection is away',
-  'unpaired-notice-spin': 'the sign-in page is drawn even when the global stylesheets did not load (main.tsx renders it alone), so motion.css may not be there: it brings the same turn at the same pace with it',
-};
 
 const rel = (f: string) => path.relative(WEB_SRC, f).split(path.sep).join('/');
 const read = (): Decl[] => walk(WEB_SRC, ['.css']).sort().flatMap((f) => scanCss(rel(f), fs.readFileSync(f, 'utf8')));
@@ -85,7 +80,7 @@ describe('everything that turns, turns one way', () => {
     const pace = decls.filter((d) => d.prop === '--spin-time');
     expect(pace.map((d) => [d.file, d.selectors.join(), d.value, d.atRules.length])).toEqual([[HOME, ':root', '0.8s', 0]]);
     // The icons that turn, the one ring (styles/spinner.css) and the rings drawn by hand turn by it.
-    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(14);
+    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(8);
   });
 
   it('the sign-in page\'s own turn keeps the family\'s pace', () => {
@@ -132,5 +127,7 @@ describe('everything that turns, turns one way', () => {
       .filter(({ line }) => /animation(?:Name)?\s*:\s*['"`][^'"`]*\bspin\b/.test(line))
       .map(({ line, i }) => `${rel(f)}:${i + 1} ${line.trim().slice(0, 120)}`));
     expect(own, 'a turn is started by a class (a ring: wn-spinner), never by an inline style').toEqual([]);
+    // An SVG that turns by itself is a turn no stylesheet shows, so no guard would read it.
+    expect(scripts.filter((f) => /<animateTransform\b/.test(fs.readFileSync(f, 'utf8'))).map(rel), 'a turn is started by a class, never by an <animateTransform>').toEqual([]);
   });
 });

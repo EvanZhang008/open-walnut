@@ -96,7 +96,7 @@ export function CommandPalette<T extends PaletteItem = SlashCommand>({ commands,
               disabled={refreshing}
               title="Re-scan skills & commands (e.g. after creating one on the remote host)"
             >
-              <span className={`wn-text-icon command-palette-refresh-icon${refreshing ? ' spinning' : ''}`}>{ICON_REFRESH}</span>
+              <span className="wn-text-icon command-palette-refresh-icon">{refreshing ? <span className="wn-spinner wn-spinner-sm" /> : ICON_REFRESH}</span>
               {refreshing ? 'Refreshing…' : 'Refresh list'}
             </button>
           )}

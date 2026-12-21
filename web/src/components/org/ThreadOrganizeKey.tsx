@@ -27,7 +27,6 @@
 import { useContext, useState } from 'react';
 import type { OrganizeActionId, OrganizeActionRow } from '@/api/org-organize';
 import { MenuCaret } from '@/components/controls';
-import { SpinnerGlyph } from '@/components/settings/settings-glyphs';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useExperimental } from '@/hooks/useExperimental';
 import { COMPACT_ID } from '../../../../src/core/org/thread-compact';
@@ -93,7 +92,7 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
         data-testid="thread-organize-key"
         onClick={() => setMenuOpen(!menuOpen)}
       >
-        {handle.busy && <SpinnerGlyph />}
+        {handle.busy && <span className="wn-spinner wn-spinner-sm" />}
         {handle.busy ? (tight ? null : 'Organizing') : ORGANIZE_WORDS} <MenuCaret />
       </button>
       {menuOpen && (

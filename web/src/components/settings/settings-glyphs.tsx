@@ -58,12 +58,3 @@ export function CloseGlyph(props: GlyphProps) {
     </Glyph>
   )
 }
-
-/** Three-quarter ring; the CSS class spins it unless reduced motion is set. */
-export function SpinnerGlyph({ className, ...props }: GlyphProps) {
-  return (
-    <Glyph className={`settings-spinner${className ? ` ${className}` : ''}`} {...props}>
-      <path d="M8 1.75a6.25 6.25 0 1 1-6.25 6.25" />
-    </Glyph>
-  )
-}

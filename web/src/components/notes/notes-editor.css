@@ -443,11 +443,6 @@ html .notes-slash-group.wn-menu-heading {
   color: var(--fg);
   font-size: var(--font-size-lg);
 }
-.notes-cmdk-spinner {
-  color: var(--fg-muted);
-  font-size: 14px;
-  animation: spin var(--spin-time) linear infinite;
-}
 .notes-cmdk-degraded {
   padding: 6px 14px;
   font-size: var(--font-size-sm);

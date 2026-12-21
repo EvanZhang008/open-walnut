@@ -114,5 +114,5 @@
   ) { font-size: var(--font-size-sm); }
 }
 
-/* The Changed toolbar's ↻ keeps its room while idle (SessionDiffView). */
-.session-diff-refreshing.is-idle { visibility: hidden; animation: none; }
+/* The Changed toolbar's re-scan ring keeps its room while idle (SessionDiffView). */
+.session-diff-refreshing.is-idle { visibility: hidden; }

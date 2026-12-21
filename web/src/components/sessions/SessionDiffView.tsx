@@ -2992,7 +2992,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
           {/* Its room is kept while idle, so the controls after it never shift when it shows. */}
           {(() => {
             const on = refreshingBg || (loading && !!data && !switching);
-            return <span className={`wn-text-icon session-diff-refreshing${on ? '' : ' is-idle'}`} aria-hidden={on ? undefined : true} title={on ? 'List served from cache — re-scanning in the background' : undefined}>{ICON_REFRESH}</span>;
+            return <span className={`session-diff-refreshing${on ? '' : ' is-idle'}`} aria-hidden={on ? undefined : true} title={on ? 'List served from cache — re-scanning in the background' : undefined}>{on && <span className="wn-spinner wn-spinner-sm" />}</span>;
           })()}
         </span>
         <div className="session-diff-base-wrap">

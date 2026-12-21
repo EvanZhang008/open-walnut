@@ -1,13 +1,15 @@
 /**
- * The ring that turns while something is going on, drawn by a border, is one ring: `wn-spinner`
- * (web/src/styles/spinner.css). The rings an SVG draws (Settings' SpinnerGlyph, the mic, the voice
- * orb, the thread status word) are not folded in yet and are not read here.
+ * The ring that turns while something is going on is one ring: `wn-spinner`
+ * (web/src/styles/spinner.css), drawn by a border. A wait is that ring, whatever drew it before.
  *
  * 2026-12-21: twenty rules drew a turning ring of their own, in ten sizes (8 to 32 px), three line
  * widths and four track colours; the old `.spinner` (32 px) was cut down by an inline `style` in
  * twelve places and drew 32 px beside small words where that was forgotten (the browser
  * extension's "Saving as a task…"); one place named a class no rule drew at all (the session
- * finder's wait), so nothing showed.
+ * finder's wait), so nothing showed. Four more waits were an arc an SVG drew, each its own
+ * (Settings' SpinnerGlyph, the mic's dashed circle, the voice key, the plugin chip), and six
+ * were a refresh arrow that turned beside words (the diff toolbars, the notes palette, the
+ * session banners).
  *
  * The rule, read from the source:
  *   - a rule that draws a turning ring (a round border and a turn on one element, in one rule or
@@ -20,7 +22,10 @@
  *     size, line, colour or turn; where it changes something the family sets (a still form under
  *     Reduce Motion), its rule names the family too (`.wn-spinner.place`), so it wins whatever
  *     order the stylesheets load in;
- *   - nothing wears the old bare `spinner` class.
+ *   - nothing wears the old bare `spinner` class;
+ *   - whatever else turns (a rule outside spinner.css that starts the turn) is listed with why:
+ *     a ring drawn by hand, the icon of a key that turns while its press works, or a glyph of a
+ *     set. A new rule that turns fails here until it is the ring or is listed.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -30,6 +35,7 @@ import { WEB_SRC } from './ui-standard-scan';
 import { openingTags, topLevelProps } from './jsx-scan';
 import { classesOf, subjectOf } from './class-words-scan';
 import { stripComments } from './source-text-scan';
+import { OWN_TURN } from './turn-keyframes';
 
 const FAMILY = 'wn-spinner';
 const HOME = 'styles/spinner.css';
@@ -38,8 +44,8 @@ const WORDS = new Set([FAMILY, ...SIZE_WORDS, 'wn-spinner-own']);
 /** The family's sizes and lines: what a ring drawn by hand may be. */
 const SIZES = new Set(['10px', '12px', '16px', '20px']);
 const LINES = new Set(['1.5px', '2px']);
-/** The keyframes that turn (tests/web/spin-guard.test.ts holds them to these). */
-const TURNS = new Set(['spin', 'unpaired-notice-spin']);
+/** The keyframes that turn: `spin` and the listed ones with a start of their own (tests/web/spin-guard.test.ts holds every turn to these). */
+const TURNS = new Set(['spin', ...Object.keys(OWN_TURN)]);
 /** What makes the ring's look: a place's own class sets none of it. */
 const LOOK = /^(?:width|height|(?:min|max)-(?:width|height)|border(?:-.+)?|animation(?:-.+)?)$/;
 /** What the family's own rules set: a place's rule that sets one of these names the family too. */
@@ -53,6 +59,19 @@ const BY_HAND: Record<string, string> = {
   'styles/phone-session.css | .app-shell-navigation .permission-request-btn.is-busy::after': 'a pseudo-element in place of a phone key\'s words while the key is busy',
   'styles/unpaired-notice.css | .unpaired-notice-ring': SIGN_IN,
   'styles/unpaired-notice.css | .unpaired-notice-spinner': SIGN_IN,
+};
+
+/**
+ * What turns without being the ring, by `file | selector`, each with why: the icon of a key while
+ * its press works, or a glyph of a set. A wait beside words, in a key or in a pill is the ring.
+ */
+const TURNING_ICONS: Record<string, string> = {
+  'styles/attachments.css | .chat-image-preview.is-waiting .attachment-ring svg': 'the upload ring shows how much is sent by its fill; while the connection is away the same ring turns slowly in place of filling, then fills on from where it was',
+  'styles/globals.css | .model-picker-refresh.model-picker-refresh-refreshing': 'the model picker\'s refresh key keeps its arrow, which turns while it re-reads the models',
+  'styles/globals.css | .model-picker-refresh.model-picker-refresh-refreshing:hover': 'the same key under the pointer (its hover rule would otherwise win over the turn)',
+  'styles/globals.css | .sfe-refresh-btn.is-refreshing svg': 'the file explorer\'s refresh key keeps its arrow, which turns while it re-lists the folders',
+  'styles/globals.css | .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-working .stale-build-pill-icon': 'on the collapsed rail the update pill is its icon alone, which turns while the update installs',
+  'styles/thread-stack.css | .thread-status-word-spin': 'one glyph of the thread status word\'s set (a circle, a dashed circle, a dot, a check), in the words\' colour; a ring drawn by a border would lose its gap in a card that stays after an Acknowledge (thread-ack-stay.css sets every border\'s colour there)',
 };
 
 const rel = (f: string) => path.relative(WEB_SRC, f).split(path.sep).join('/');
@@ -99,6 +118,25 @@ function rings(decls: Decl[]): { file: string; line: number; selector: string }[
   }
   return out;
 }
+
+/** Every `file | selector` outside spinner.css that starts a turn, at rest (not under Reduce Motion). */
+function turning(decls: Decl[]): Set<string> {
+  return new Set(decls
+    .filter((d) => d.file !== HOME && !reduced(d) && !d.atRules.some((a) => a.includes('keyframes')) && turnsBy(d))
+    .flatMap((d) => d.selectors.map((selector) => `${d.file} | ${selector}`)));
+}
+
+/** The class that carries each listed turn, and the one component that wears it: a listed turn is for its place, never a look to borrow. */
+const TURNING_WORN: Record<string, string> = {
+  'attachment-ring': 'components/chat/ComposerAttachmentStrip.tsx',
+  'model-picker-refresh': 'components/sessions/ModelPicker.tsx',
+  'sfe-refresh-btn': 'components/sessions/SessionFileExplorer.tsx',
+  'stale-build-pill-icon': 'components/common/StaleBuildPill.tsx',
+  'thread-status-word-spin': 'components/sessions/ThreadStatusWord.tsx',
+};
+
+/** A turn that is neither the ring, a ring drawn by hand, nor a listed icon. */
+const strays = (decls: Decl[]) => [...turning(decls)].filter((key) => !(key in BY_HAND) && !(key in TURNING_ICONS)).sort();
 
 /** The class words of every literal in a tag's `className`, the words inside `${on ? ' x' : ''}` too. */
 function classWordsOf(tag: string): string[] {
@@ -192,6 +230,9 @@ describe('the ring that turns is one ring', () => {
     expect([...new Set(home.flatMap((d) => d.selectors))].sort()).toEqual([...WORDS].map((w) => `.${w}`).sort());
     const of = (word: string, prop: string) => home.find((d) => !reduced(d) && d.selectors.includes(`.${word}`) && d.prop === prop)?.value;
     expect(home.filter(reduced).map((d) => [d.selectors.join(), d.prop, d.value])).toEqual([[`.${FAMILY}`, 'animation-duration', '2.4s']]);
+    // The Settings page stops every animation of its own under Reduce Motion (settings-panes.spec.ts C45): the ring too, by a rule that names it.
+    const still = decls.filter((d) => reduced(d) && d.file === 'styles/settings-controls.css' && d.prop === 'animation' && d.selectors.includes(`.settings-layout .${FAMILY}`));
+    expect(still.map((d) => d.value.replace(/\s*!important$/, ''))).toEqual(['none']);
     expect([of(FAMILY, 'width'), of('wn-spinner-sm', 'width'), of('wn-spinner-md', 'width'), of('wn-spinner-lg', 'width'), of('wn-spinner-fill', 'width')]).toEqual(['12px', '10px', '16px', '20px', '100%']);
     for (const word of [FAMILY, ...SIZE_WORDS]) expect(of(word, 'height'), word).toBe(of(word, 'width'));
     expect([of(FAMILY, 'border'), of('wn-spinner-sm', 'border-width')]).toEqual(['2px solid var(--border-strong)', '1.5px']);
@@ -211,6 +252,30 @@ describe('the ring that turns is one ring', () => {
       expect(value('height'), key).toEqual(value('width'));
       expect(line.length > 0 && line.every((v) => LINES.has(v)), `${key}: line ${line.join()}`).toBe(true);
     }
+  });
+
+  it('whatever else turns is a ring drawn by hand or a listed icon', () => {
+    expect(strays(decls), `a wait is the ring (${FAMILY}, ${HOME}); the icon of a key that turns while its press works, or a glyph of a set, is listed in TURNING_ICONS with why`).toEqual([]);
+    const seen = turning(decls);
+    expect(Object.keys(TURNING_ICONS).filter((key) => !seen.has(key)), 'gone, or no longer turning: take it out of TURNING_ICONS').toEqual([]);
+    for (const why of Object.values(TURNING_ICONS)) expect(why.length).toBeGreaterThan(20);
+    // An arc an SVG draws and a turning arrow beside words have no rule left to turn them.
+    const css = (text: string) => scanCss('styles/x.css', text);
+    expect(strays(css('.x-arc { animation: spin var(--spin-time) linear infinite; }'))).toEqual(['styles/x.css | .x-arc']);
+    expect(strays(css('.x-row.is-busy .x-arrow, .x-key svg { animation-name: spin; }'))).toEqual(['styles/x.css | .x-key svg', 'styles/x.css | .x-row.is-busy .x-arrow']);
+    expect(strays(css('@media (prefers-reduced-motion: reduce) { .x-arc { animation: none; } }\n.x-dot { animation: x-pulse 1s infinite; }'))).toEqual([]);
+    expect(strays(scanCss(HOME, '.wn-spinner { animation: spin var(--spin-time) linear infinite; }'))).toEqual([]);
+  });
+
+  it('a listed turn stays with the one component that wears it', () => {
+    const all = walk(WEB_SRC, ['.ts', '.tsx']).filter((f) => !/\.test\.tsx?$/.test(f)).map((f) => ({ file: rel(f), src: fs.readFileSync(f, 'utf8') }));
+    for (const [word, owner] of Object.entries(TURNING_WORN)) {
+      const at = new RegExp(`(?<![\\w-])${word}(?![\\w-])`);
+      expect(all.filter((s) => at.test(s.src)).map((s) => s.file), `${word} turns for one place (TURNING_ICONS); a new wait is ${FAMILY}`).toEqual([owner]);
+    }
+    const classesIn = (key: string) => [...key.split(' | ')[1]!.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+    expect(Object.keys(TURNING_ICONS).filter((key) => !classesIn(key).some((c) => c in TURNING_WORN)), 'a listed turn names the class that carries it in TURNING_WORN').toEqual([]);
+    expect(Object.keys(TURNING_WORN).filter((word) => !Object.keys(TURNING_ICONS).some((key) => classesIn(key).includes(word))), 'no listed turn has this class any more').toEqual([]);
   });
 
   it('finds a ring that goes its own way', () => {

@@ -6992,10 +6992,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   border-color: var(--accent);
 }
 
-.mic-spinner {
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* Mic button wrapper — positions retry chip + dropdown */
 .mic-btn-wrapper {
   position: relative;
@@ -13927,14 +13923,13 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--btn-off-text);
 }
 
+/* The Refresh key's arrow, or the ring in its room (1em) while its press re-scans. */
 .command-palette-refresh-icon {
   display: inline-block;
+  min-width: 1em;
   font-size: var(--font-size-md);
   line-height: 1;
-}
-
-.command-palette-refresh-icon.spinning {
-  animation: spin var(--spin-time) linear infinite;
+  text-align: center;
 }
 
 .command-palette-item {
@@ -21320,12 +21315,12 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 /* The title row is at least a key tall (28 px), so on a desktop the line the two-row toolbar
    draws under it is 43 px down. No width: its margin takes the column gap back. */
 .session-diff-toolbar::before { content: ''; flex: none; width: 0; height: 28px; margin-right: calc(-1 * var(--session-diff-toolbar-gap)); }
-/* Background re-scan indicator next to the file count (SWR stale list). */
+/* Background re-scan indicator next to the file count (SWR stale list): the slot of the one
+   ring (wn-spinner-sm, 10 px), which keeps its room while idle. */
 .session-diff-refreshing {
   display: inline-block;
+  width: 10px;
   margin-left: 6px;
-  color: var(--fg-muted);
-  animation: spin var(--spin-time) linear infinite;
 }
 .session-diff-toolbar-actions {
   display: flex;

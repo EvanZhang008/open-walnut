@@ -206,3 +206,28 @@ describe('one click connects a host from the session panel', () => {
     expect(hostDownShowsAt(null, T0, true)).toBe(T0 + HOST_DOWN_GRACE_MS)
   })
 })
+
+describe('the ring is a wait: it turns only while the link is dialled again', () => {
+  const idle = { ...up, connected: false, phase: 'idle', connectedAt: undefined } as unknown as HostStatus
+  const ring = () => !!el.querySelector('[data-testid="session-host-down"] .panel-notice-glyph .wn-spinner')
+  const still = () => !!el.querySelector('[data-testid="session-host-down"] .panel-notice-glyph svg')
+
+  it('a re-dial, and the dial after it, show the ring', async () => {
+    await show(reconnecting(T0 - 30_000))
+    expect([ring(), still()]).toEqual([true, false])
+    await show(dialing)
+    expect([ring(), still()]).toEqual([true, false])
+  })
+
+  it('a failed, a switched-off and an idle host wait for nothing: a still icon, no ring', async () => {
+    await show(failed)
+    expect([ring(), still()]).toEqual([false, true])
+    await show(up)
+    await show(off)
+    expect([ring(), still()]).toEqual([false, true])
+    await show(up)
+    await show(idle)
+    await advance(HOST_DOWN_GRACE_MS + 100)
+    expect([ring(), still()]).toEqual([false, true])
+  })
+})

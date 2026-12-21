@@ -27,7 +27,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { SpinnerGlyph } from '@/components/settings/settings-glyphs';
 import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmStaleWords, confirmSteps, requestNotAskedWords, requestOf, requestToWords, type MenuKnows, type RequestCount } from './thread-organize-model';
@@ -96,7 +95,7 @@ function StepRow({ run, step, onResend }: { run: OrganizeRun; step: RunStep; onR
     <li className="org-organize-step" data-testid="thread-organize-step" data-action={step.id} data-mark={line.mark}>
       <span className="org-organize-step-mark" aria-hidden="true">
         {/* No check while its Retry stands, or with all its work left: a request not delivered to everyone, or threads none of which was read, is not done. */}
-        {line.mark === 'done' && !line.undelivered && !line.unfinished ? ICON_CHECK : line.mark === 'running' ? <SpinnerGlyph /> : null}
+        {line.mark === 'done' && !line.undelivered && !line.unfinished ? ICON_CHECK : line.mark === 'running' ? <span className="wn-spinner" /> : null}
       </span>
       <span className="org-organize-step-name">{stepName(run, step)}</span>
       {/* A refusal or a failure is said aloud when it comes; it clears with its step (Retry, Refresh). */}
@@ -145,7 +144,7 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   return (
     <section ref={panel} className="org-organize-panel" aria-label="Organize" data-testid="thread-organize-panel" data-phase={run.phase} data-kind={run.kind} data-run={run.run}>
       <div className="org-organize-panel-head">
-        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <SpinnerGlyph /> : endedWhole(run) ? ICON_CHECK : null}</span>
+        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <span className="wn-spinner" /> : endedWhole(run) ? ICON_CHECK : null}</span>
         <p className="org-organize-panel-said" role="status" data-testid="thread-organize-head">
           <strong>{head.title}</strong>{head.note && <span className="org-organize-panel-note">{head.note}</span>}
         </p>

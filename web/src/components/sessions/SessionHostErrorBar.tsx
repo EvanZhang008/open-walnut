@@ -23,7 +23,8 @@ import { PanelNotice } from './PanelNotice';
 import { useLineClose, useNoticeDismiss } from '@/utils/notice-dismiss';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import '@/styles/attention-banner.css';
-import { ICON_REFRESH } from '@/components/common/Icons';
+import { ICON_INFO } from '@/components/common/Icons';
+import { WarningTriangleIcon } from '@/components/common/PhoneIcons';
 
 export function reconnectingText(label: string): string {
   return `Reconnecting to ${label}`;
@@ -223,8 +224,11 @@ export function SessionHostDownBanner({ host, label }: { host: string; label: st
     !status ? undefined : connected ? null : idle ? 'idle' : p?.type === 'off' ? 'off' : 'down');
   if ((!showNow && !held) || hidden) return null;
   const l = status?.label || label || host;
+  // The ring is a wait: it turns only while the link is dialled again. A host that sits idle,
+  // failed to connect or is switched off waits for nothing, and shows a still icon.
+  const waiting = !down || dialing || p?.type === 'reconnecting';
   return (
-    <PanelNotice className="session-error-banner session-error-banner--reconnecting" icon={ICON_REFRESH} testId="session-host-down" role="status"
+    <PanelNotice className="session-error-banner session-error-banner--reconnecting" icon={waiting ? <span className="wn-spinner panel-notice-wait" /> : idle ? ICON_INFO : <WarningTriangleIcon size={14} />} testId="session-host-down" role="status"
       onClose={dismiss} closeLabel="Hide this banner" closeTestId="session-host-down-close">
       <div className="session-host-down-body">
         {idle ? <SessionHostIdleText host={host} label={l} /> : (

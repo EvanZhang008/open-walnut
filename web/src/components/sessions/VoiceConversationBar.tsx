@@ -19,12 +19,7 @@ const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }
 
 function OrbIcon({ phase }: { phase: VoicePhase }) {
   if (phase === 'transcribing' || phase === 'waiting') {
-    return (
-      <svg className="voice-orb-spinner" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" opacity="0.3" />
-        <path d="M12 2a10 10 0 1 1 -10 10" strokeLinecap="round" />
-      </svg>
-    );
+    return <span className="wn-spinner wn-spinner-md wn-spinner-own" aria-hidden="true" />;
   }
   if (phase === 'speaking') {
     return (

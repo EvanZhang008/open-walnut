@@ -34,7 +34,7 @@ import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KeyHints } from '@/components/common/KeyHints';
 import '@/styles/pick-and-nav.css';
-import { ICON_PAPERCLIP, ICON_PHASE_IN_PROGRESS, ICON_PHASE_TODO, ICON_REFRESH, ICON_STATE_DOT } from '@/components/common/Icons';
+import { ICON_PAPERCLIP, ICON_PHASE_IN_PROGRESS, ICON_PHASE_TODO, ICON_STATE_DOT } from '@/components/common/Icons';
 
 interface CommandPaletteProps {
   /**
@@ -349,7 +349,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
           />
-          {searching && <span className="notes-cmdk-spinner wn-text-icon" aria-hidden>{ICON_REFRESH}</span>}
+          {searching && <span className="wn-spinner" aria-hidden />}
         </div>
 
         {degraded && (

@@ -71,10 +71,6 @@
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.voice-orb-spinner {
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* A tight row with a voice conversation open: the dictation mic gives way before the voice
    keys do (the conversation already holds the microphone), so the keys keep their size and
    "Back to the keyboard" never slides under the send key. `.chat-input-controls` is the query

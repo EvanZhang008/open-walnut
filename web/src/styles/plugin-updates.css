@@ -43,10 +43,6 @@
   opacity: 0;
 }
 
-.plugin-update-chip--busy .plugin-update-icon--spinner {
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* ---- Update button (disabled wrapper carries the reason; see PluginUpdateButton) ---- */
 
 .plugin-update-disabled {
