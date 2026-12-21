@@ -34,7 +34,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { contrastOf, removeTask, send } from './thread-reply-card-helpers'
+import { contrastOf, fieldBoxOnGround, removeTask, send } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -370,6 +370,10 @@ for (const [width, theme] of [[800, 'light'], [800, 'dark'], [1440, 'dark']] as 
     expect(f.x).toBeGreaterThanOrEqual(card.x)
     expect(f.x + f.width).toBeLessThanOrEqual(card.x + card.width + 0.5)
     expect(await contrastOf(fieldOf(c), { placeholder: true }), 'the placeholder\'s contrast').toBeGreaterThanOrEqual(4.5)
+    // It reads as a box at a glance: its fill steps off the card's grey ground and its edge shows (2026-12-21).
+    const g = await fieldBoxOnGround(fieldOf(c))
+    expect(g.step, 'the field\'s fill stands off the ground').toBeGreaterThanOrEqual(8)
+    expect(g.edgeWidth > 0 && g.edgeAlpha > 0.05, 'the field\'s edge shows').toBe(true)
     await still(c, `8-foot-${width}-${theme}`)
   })
 }

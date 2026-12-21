@@ -97,3 +97,25 @@ export async function contrastOf(el: Locator, opts: { placeholder?: boolean } = 
     return Math.round(((hi! + 0.05) / (lo! + 0.05)) * 100) / 100
   }), opts.placeholder === true)
 }
+
+/**
+ * How far a field's box stands out from the ground it is drawn on: its fill composited over the first
+ * opaque ancestor, the largest channel step from that ground, and its edge's width and alpha. A box whose
+ * fill is its ground's colour and whose edge is transparent does not read as a box (2026-12-21).
+ */
+export async function fieldBoxOnGround(input: Locator): Promise<{ step: number; edgeWidth: number; edgeAlpha: number }> {
+  return input.evaluate(withCssColor((toRgba) => (node: Element) => {
+    const box = node.closest('.wn-input') ?? node
+    const fill = toRgba(getComputedStyle(box).backgroundColor)
+    let ground: number[] | null = null
+    for (let p = box.parentElement; p && !ground; p = p.parentElement) {
+      const c = toRgba(getComputedStyle(p).backgroundColor)
+      if (c[3]! > 0.95) ground = c
+    }
+    ground ??= [255, 255, 255, 1]
+    const shown = [0, 1, 2].map((i) => fill[i]! * fill[3]! + ground![i]! * (1 - fill[3]!))
+    const step = Math.max(...[0, 1, 2].map((i) => Math.abs(shown[i]! - ground![i]!)))
+    const cs = getComputedStyle(box)
+    return { step: Math.round(step * 10) / 10, edgeWidth: parseFloat(cs.borderTopWidth), edgeAlpha: toRgba(cs.borderTopColor)[3]! }
+  }))
+}
