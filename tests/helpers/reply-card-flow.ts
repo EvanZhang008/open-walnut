@@ -207,14 +207,20 @@ const CONTAINED_MIN = 12
  * The thread his message went to, for any message: the one its hint names, else the one open thread
  * of the flow's node (or `taskId`) whose messages hold his words (his chat held while the turn runs
  * names no id). Exactly one: two open threads holding the same words fail the test, never one picked
- * (review 2026-12-20 C15). Matched whole first; by containment only for words of CONTAINED_MIN or more.
+ * (review 2026-12-20 C15); held chat is looked for on held threads first. Matched whole first; by
+ * containment only for words of CONTAINED_MIN or more.
  */
 export async function filedUnderNow(row: QueuedMessage, taskId: string = flow.taskId): Promise<string> {
   const named = homeNamed(hintOf(row))
   if (named) return named
-  const words = parseHinted(row.message).text.trim()
+  // His own words: Walnut's notices on the same line (a <walnut-message> quotes his earlier words) are not his.
+  const words = parseHinted(row.message).text.replace(/<walnut-message\b[\s\S]*?<\/walnut-message>/g, '').trim()
   if (!words) throw new Error(`no words of his in:\n${row.message}`)
-  const threads = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.mergedInto && !t.movedTo)
+  const open = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.mergedInto && !t.movedTo)
+  // A message held as chat lies on a held thread: one of his earlier messages with the same words (a card
+  // now) is not it. Only when none is held are the cards read.
+  const heldOnes = open.filter((t) => t.chatOnly)
+  const threads = heldOnes.some((t) => t.messages.some((m) => m.text.trim() === words)) ? heldOnes : open
   const one = (holders: typeof threads, how: string): string | undefined => {
     if (holders.length > 1) throw new Error(`his words are on ${holders.length} open threads (${how}: ${holders.map((t) => t.id).join(', ')}):\n${row.message}`)
     return holders[0]?.id

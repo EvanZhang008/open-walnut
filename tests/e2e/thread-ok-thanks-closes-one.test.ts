@@ -29,7 +29,7 @@ const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true) }, { timeout: 5000 })
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'

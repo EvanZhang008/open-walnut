@@ -235,6 +235,8 @@ describe('a thread for his chat is opened by one call', () => {
   // 2026-12-21 (a lead's chat): three of his messages in one turn, and each create took only the oldest
   // still held, so the thread meant for the third came third. A create takes the ones it names, or all.
   it('(h) three of his in one turn: messages names the one it takes; a number not held is refused; the next takes the rest', async () => {
+    // His messages carry numbers (#n) with threads_requests on.
+    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true })
     const words = ['the fern by the window is yellow', 'and the basil wilts in the afternoon', 'which pots drain best for herbs?']
     for (const w of words) await say(w)
     const rows = await cliTakesAndAnswers()
