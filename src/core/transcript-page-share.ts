@@ -108,6 +108,12 @@ export function sharedPageBuild<T>(
   return entry.promise
 }
 
+/** Whether `key`'s page is being built or still kept: a read of it joins that build and builds nothing. */
+export function pageHeld(key: string, now: () => number = Date.now): boolean {
+  trim(now())
+  return pages.has(key)
+}
+
 /** Test seam: forget every page. */
 export function _resetPageShareForTests(): void {
   pages.clear()
