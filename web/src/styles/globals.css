@@ -13737,8 +13737,8 @@ html .task-kebab-section-label.wn-menu-heading {
     padding: 16px;
   }
 
-  /* Settings runs edge to edge. */
-  .main-content-row > .app-content-area:has(.settings-container) {
+  /* Settings runs edge to edge (the page stands where settings-nav.css says). */
+  .main-content-row > .app-content-area:has(> .settings-container, > .app-routed-page > .settings-container) {
     padding: 0;
   }
 

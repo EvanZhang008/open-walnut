@@ -115,8 +115,13 @@
 .camera-dock-refused svg { color: var(--fg-muted); }
 .camera-dock-refused .camera-dock-slash { stroke: #ff453a; }
 .camera-dock-row { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
-/* A refusal fills the whole box: the bar has nothing to offer then. */
-.camera-dock-refused ~ * { display: none; }
+/* A refusal fills the whole box: what can stand after it there, the flash of a photo and the line
+   of a recording (CameraDock.tsx), is not drawn. Each by its class, at the weight the rule had
+   (`:where()` adds none). Written `.camera-dock-refused ~ *` it named no element: the browser tried
+   it on every element it styled, anywhere on the page, and each of them looked back over all of
+   its earlier siblings for a refusal (tests/web/css-subject-keys.test.ts). */
+:where(.camera-dock-refused) ~ .camera-flash,
+:where(.camera-dock-refused) ~ .camera-progress { display: none; }
 .camera-dock:has(.camera-dock-refused) .camera-dock-view { height: calc(clamp(200px, 36vh, 360px) + 54px); }
 /* A phone: the camera takes the screen above the chat box. */
 @media (max-width: 640px) {

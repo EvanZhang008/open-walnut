@@ -133,7 +133,7 @@ export function Waveform({ level }: { level: number }) {
   return (
     <span className="qb-wave" aria-hidden="true">
       {/* Each bar is 20 px, scaled to the level: a transform, never a layout per frame. */}
-      {weights.map((w, i) => <span key={i} style={{ transform: `scaleY(${((4 + Math.min(1, level * w * 1.4) * 16) / 20).toFixed(3)})` }} />)}
+      {weights.map((w, i) => <span key={i} className="qb-wave-bar" style={{ transform: `scaleY(${((4 + Math.min(1, level * w * 1.4) * 16) / 20).toFixed(3)})` }} />)}
     </span>
   );
 }

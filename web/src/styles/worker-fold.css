@@ -45,8 +45,11 @@
   padding: 0 2px 0 4px;
   border-radius: var(--radius-sm);
 }
-/* The line's actions (20 px) sit on the first line's middle, 14 px down. */
-.worker-fold-item > :not(.worker-fold-open) { margin-top: 4px; }
+/* The line's action (20 px) sits on the first line's middle, 14 px down. By its class: a line holds
+   its title's button and this one, no other child (WorkerFoldTree.tsx). Written
+   `> :not(.worker-fold-open)` the rule named no element, and the browser tried it on every element
+   it styled, anywhere on the page (tests/web/css-subject-keys.test.ts). The same weight. */
+.worker-fold-item > .worker-fold-action { margin-top: 4px; }
 .worker-fold-item:hover,
 .worker-fold-item:focus-within { background: var(--bg-hover); }
 .worker-fold-item.is-focused { background: var(--worker-fold-bg); }

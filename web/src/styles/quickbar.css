@@ -166,7 +166,9 @@
   padding-right: 2px;
 }
 
-.qb-wave span {
+/* A bar of the wave, by its own class (QuickBarFoot.tsx Waveform), at the weight `.qb-wave span`
+   had: by the tag alone the browser tried the rule on every span it styled, anywhere on the page. */
+span.qb-wave-bar {
   display: block;
   width: 3px;
   height: 20px;

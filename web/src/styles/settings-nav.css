@@ -385,8 +385,15 @@
 }
 
 /* Settings fills the window edge to edge like System Settings (F23): the app
-   content area's 24px frame is dropped only while it hosts Settings. */
-.app-content-area:has(.settings-container) {
+   content area's 24px frame is dropped only while it hosts Settings. The page
+   is the area's child (a window of its own) or the child of its routed page's
+   box (App.tsx), and the `:has()` looks there and no deeper, as every other
+   page's rule on the area does (tests/web/page-ground-guard.test.ts): written
+   `:has(.settings-container)` it looked through every element of whatever page
+   was shown, each time the area was styled. One class heavier than it was,
+   which decides nothing: the area's only other padding, overflow and gutter
+   while Settings is shown are its own plain rules. */
+.app-content-area:has(> .settings-container, > .app-routed-page > .settings-container) {
   padding: 0;
   overflow: hidden;
   /* Its panes scroll, not the area: no gutter kept for a scrollbar it never shows. */

@@ -14,9 +14,6 @@
     ".ask-card-answer .org-answer-inline > *",
     ".ask-card-answer > :where(:not(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi, .org-thread-follow, .org-thread-letter, .org-thread-choice))"
   ],
-  "components/chat/camera/camera-dock.css": [
-    ".camera-dock-refused ~ *"
-  ],
   "components/drawing/drawing-workspace.css": [
     ".drawing-assistant-chat > *",
     ".drawing-canvas-host .App-toolbar__extra-tools-dropdown [data-testid=\"toolbar-laser\"] ~ *",
@@ -421,9 +418,6 @@
   "styles/walnut-agent.css": [
     ".ask-walnut-slot > *:not(.ask-walnut-slot-body):not(.ask-walnut-drawer-layer)",
     ".ask-walnut-slot > *:not(.ask-walnut-slot-body):not(.ask-walnut-drawer-layer)"
-  ],
-  "styles/worker-fold.css": [
-    ".worker-fold-item > :not(.worker-fold-open)"
   ],
   "styles/workspaces.css": [
     ".script-command-toggle[aria-expanded='true'] :where(code):is(.wn-disclosure-label, code)"
