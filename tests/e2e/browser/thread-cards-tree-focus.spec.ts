@@ -251,6 +251,12 @@ test('the Tree folds the threads of tasks below that are over, and has one row p
   // The list's Closed holds the pointer: opened by its own head, the pointer says where the thread went.
   if (!(await pointer.count())) await page.locator('[data-testid="org-threads"] [data-testid="org-thread-group-head"]', { hasText: 'Closed' }).first().click()
   await expect(pointer.getByTestId('org-thread-moved-to')).toBeVisible({ timeout: 20_000 })
+  // With the pointer card drawn: the jump again marks the record from below, never the pointer under the same id.
+  await showTree(page)
+  await rowOf(page, T.belowMoved).getByTestId('org-request-tree-open').first().click()
+  await expect(page.locator(cardSel(T.belowMoved, ids.child))).toHaveAttribute('data-focused', 'true')
+  await expect(pointer, 'the pointer card is drawn').toHaveCount(1)
+  await expect(pointer).not.toHaveAttribute('data-focused', 'true')
 })
 
 for (const how of ['Enter', 'click'] as const) {

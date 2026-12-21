@@ -797,8 +797,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const jumped = useRef<{ id: string; owner: string | undefined } | null>(null);
   // A jump to a card makes it show: a thread line's ask (every view of the node takes it), the sweep's own (this list alone).
   const showCard = (t: OrgThread) => {
-    // The record the jump is for: its card alone is marked (a thread moved to a task below is drawn twice under one id, `card` below).
-    jumped.current = { id: t.id, owner: t.owner?.task_id };
     // On the Tree: the cards come back, so the asked one can show.
     cardsTree.toList();
     // Waiting at its place (threads_feed_stable): a jump to it lands it.
@@ -811,7 +809,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     else if (snoozedIds.has(t.id)) openList('snoozed', true);
     else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
   };
-  const focused = useFocusedThread(owner?.id, all, rootRef, showCard);
+  // The record a jump is for: its card alone is marked (a thread moved to a task below is drawn twice under one
+  // id, `card` below). Set by the jump only: the sweep shows a card of its own (showCard) and marks none.
+  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => { jumped.current = { id: t.id, owner: t.owner?.task_id }; showCard(t); });
   // A thread whose work waits on his approval opens where it is folded, once per approval, so the
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);

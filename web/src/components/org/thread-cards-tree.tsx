@@ -66,19 +66,27 @@ export function focusTargetIn(card: HTMLElement): HTMLElement | null {
  * the same list (`root`). Kept for CARD_WAIT_MS: a card that starts folded to its line and opens for
  * the jump (a closed one, thread-fold.tsx), or a title that becomes its card, takes what had the focus
  * off the page, and the focus is placed again in what the card draws then. A card with nothing to
- * focus (a merged record's line) takes it itself at the end of the wait. A focus he moved himself
- * ends it: nothing is pulled back.
+ * focus (a merged record's line) takes it itself at the end of the wait. A focus he moved himself,
+ * and his next press or key, end it: nothing is pulled back.
  */
 export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
   if (!root || typeof requestAnimationFrame === 'undefined') return;
   const until = Date.now() + CARD_WAIT_MS;
   let placed: HTMLElement | null = null;
+  // His next press or key ends it: a press on the pane's ground (or, in WebKit, on any key) leaves the
+  // focus on the page, and placing it again then would take it from where he pressed.
+  let his = false;
+  const HIS = ['pointerdown', 'keydown'] as const;
+  const stop = () => { for (const t of HIS) window.removeEventListener(t, onHis, true); };
+  const onHis = () => { his = true; stop(); };
+  for (const t of HIS) window.addEventListener(t, onHis, { capture: true, passive: true });
   const look = () => {
-    if (!root.isConnected) return;
+    if (his) return;
+    if (!root.isConnected) { stop(); return; }
     const active = document.activeElement;
     const free = !active || active === document.body;
     // His own focus (anything but the page and what this placed): his.
-    if (!free && active !== placed) return;
+    if (!free && active !== placed) { stop(); return; }
     const late = Date.now() >= until;
     if (free) {
       const el = cardIn(root, card);
@@ -88,7 +96,7 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
       to?.focus({ preventScroll: true });
       placed = to && document.activeElement === to ? to : null;
     }
-    if (!late) requestAnimationFrame(look);
+    if (late) stop(); else requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
 }
