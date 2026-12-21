@@ -213,12 +213,16 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
 }))
 
 /**
- * Batch `id` taken back, one locked write per node. The batch stays kept until its last node is
- * written, with the rows of the nodes still to write (leaveSweepBatch), so a try cut off part way (a
- * restart, a failed write) is finished by the next one; a row tried twice changes nothing the second time.
+ * Batch `id` taken back, one locked write per node. The batch stays kept, whole, until its last node is
+ * written (leaveSweepBatch), so a try cut off part way (a restart, a failed write) is finished by the
+ * next one; a row tried twice changes nothing the second time.
  */
 async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by']): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by }> {
-  const found = await findSweepBatch(id)
+  // A passing failure reading the kept batches (their lock held) is no 410: the Undo stays offered.
+  const found = await findSweepBatch(id).catch((err: unknown) => {
+    log.task.warn('threads sweep: the kept batches could not be read for an Undo', { batch: id, error: err instanceof Error ? err.message : String(err) })
+    throw new RouteError(503, 'undo_busy', 'The batch could not be read just now. Nothing was changed: press Undo again.')
+  })
   if ('gone' in found) {
     throw new RouteError(410, 'undo_gone', found.gone === 'expired'
       ? 'Too late to undo: that batch\'s 15 minutes ran out. The cards it read stay read.'
@@ -234,7 +238,6 @@ async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['b
   // The cards Walnut closed as settled since, opened again and counted in `cards`.
   let reopened = 0
   const at = new Date().toISOString()
-  const left = new Map(byTask)
   for (const [task, rows] of byTask) {
     const made = await writeThreadsFor(task, (cur) => {
       // One locked write per node: a card Walnut settled since is opened again and unread in the same write.
@@ -245,10 +248,10 @@ async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['b
     answers += made.answers
     gone += made.gone
     reopened += made.reopened
-    left.delete(task)
-    // Not kept: the node's rows are tried again by a later Undo, which changes nothing of them.
-    await leaveSweepBatch(batch.id, [...left.values()].flat()).catch((e: unknown) => log.task.warn('threads sweep: what is left of a batch could not be kept', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
   }
+  // Taken out once, when the last node is written (also a batch that read no card): a try cut off before
+  // here leaves it whole. Not taken out: a later Undo writes the rows again, which changes nothing of them.
+  await leaveSweepBatch(batch.id, []).catch((e: unknown) => log.task.warn('threads sweep: a batch taken back could not be taken out of the kept ones', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
   return { cards, answers, gone, reopened, by }
 }
 

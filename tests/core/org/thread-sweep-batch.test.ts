@@ -22,6 +22,7 @@ import { WALNUT_HOME } from '../../../src/constants'
 import { GITIGNORE_CONTENT } from '../../../src/integrations/git-sync'
 import { classifyHomePath, homePathClass } from '../../../src/core/home-manifest/index'
 import { log } from '../../../src/logging/index'
+import { withFileLock } from '../../../src/utils/file-lock'
 import { findSweepBatch, forgetSweepBatches, keepSweepBatch, leaveSweepBatch, oneSweepUndo, sweepBatchesFile } from '../../../src/core/org/thread-sweep-batch-store'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
@@ -447,11 +448,49 @@ describe('the batches kept for their Undo', () => {
       await same()
     } finally { await fs.rm(sweepBatchesFile(), { force: true }) }
   })
-  it('a batch whose rows are not this release\'s shape is left out, the ones beside it stay in reach', async () => {
+  it.each([
+    ['a row with no press record', { task: 'task-vines' }],
+    ['a press record with no fields', { task: 'task-vines', thread: 'th-0000000d0009', acks: [], record: { at: AT, boxes: [] }, stood: { updatedAt: AT } }],
+    ['a press record with no time', { task: 'task-vines', thread: 'th-0000000d0009', acks: [], record: { boxes: [], fields: {} }, stood: { updatedAt: AT } }],
+  ])('a batch under our version with %s makes the file a newer release\'s: no Undo runs on it, and no write drops it', async (_name, bad) => {
     const good = row('task-vines')
-    await fs.writeFile(sweepBatchesFile(), JSON.stringify({ v: 1, batches: [{ ...batch('sb-bad', NOW), read: [{ task: 'task-vines' }, null] }, { ...batch('sb-good', NOW), read: [good] }] }))
-    expect(await take('sb-bad', NOW)).toEqual({ gone: 'unknown' })
-    expect(await take('sb-good', NOW)).toMatchObject({ batch: { id: 'sb-good', read: [good] } })
+    const text = JSON.stringify({ v: 1, batches: [{ ...batch('sb-bad', NOW), read: [bad] }, { ...batch('sb-good', NOW), read: [good] }] })
+    await fs.writeFile(sweepBatchesFile(), text)
+    try {
+      expect(await findSweepBatch('sb-bad', NOW)).toEqual({ gone: 'unknown' })
+      // The batch beside it is not read either: the file is not this release's to judge row by row.
+      expect(await findSweepBatch('sb-good', NOW)).toEqual({ gone: 'unknown' })
+      // A batch kept now, and its Undo, never write the file back without the one it could not read.
+      await keepSweepBatch(batch('sb-own', NOW), NOW)
+      expect(await take('sb-own', NOW + 1000)).toMatchObject({ batch: { id: 'sb-own' } })
+      expect(await fs.readFile(sweepBatchesFile(), 'utf8')).toBe(text)
+    } finally { await fs.rm(sweepBatchesFile(), { force: true }) }
+  })
+  it('a lock held on the file is no answer about a batch: the Undo throws, the batch is still there for the next try', async () => {
+    await keepSweepBatch({ ...batch('sb-busy', NOW), read: [row('task-a')] }, NOW)
+    let free!: () => void
+    const held = withFileLock(sweepBatchesFile(), () => new Promise<void>((done) => { free = done }))
+    try {
+      // Give the holder its lock, then ask with a short wait.
+      await new Promise((r) => setTimeout(r, 50))
+      await expect(findSweepBatch('sb-busy', NOW + 1000, 60)).rejects.toThrow()
+    } finally { free(); await held }
+    expect(await take('sb-busy', NOW + 2000)).toMatchObject({ batch: { id: 'sb-busy' } })
+  })
+  it('an Undo reads and writes the file once however many nodes it has: the batch is whole until it is taken out', async () => {
+    await keepSweepBatch({ ...batch('sb-whole', NOW), read: [row('task-a'), row('task-b'), row('task-c')] }, NOW)
+    const before = await fs.readFile(sweepBatchesFile(), 'utf8')
+    const found = await findSweepBatch('sb-whole', NOW + 1000)
+    expect('batch' in found && found.batch.read.map((r) => r.task)).toEqual(['task-a', 'task-b', 'task-c'])
+    // Nodes are written here by the route; the file is as it was until the last one is done.
+    expect(await fs.readFile(sweepBatchesFile(), 'utf8')).toBe(before)
+    await leaveSweepBatch('sb-whole', [])
+    expect(await findSweepBatch('sb-whole', NOW + 2000)).toEqual({ gone: 'unknown' })
+  })
+  it('a batch that read no card is taken out by its Undo like any other', async () => {
+    await keepSweepBatch(batch('sb-empty', NOW), NOW)
+    expect(await take('sb-empty', NOW + 1000)).toMatchObject({ batch: { id: 'sb-empty', read: [] } })
+    expect(await take('sb-empty', NOW + 2000)).toEqual({ gone: 'unknown' })
   })
   it('a batch the disk would not take is still in reach of its Undo, once, until its 15 minutes run out', async () => {
     // The file's place is a folder: no read or write of it can succeed.
