@@ -153,19 +153,34 @@ export function slowStart(source) {
 
 /**
  * The same trap in any other form (`[a-z][a-z0-9]*\\.x`, `\\b\\w+@`): the regex is timed on
- * long runs of the characters that make it backtrack. A linear one takes well under 1 ms.
+ * long runs of the characters that make it backtrack. A linear one takes well under 1 ms of CPU
+ * (0.1 to 0.4 ms on a Mac), a quadratic one seconds.
+ *
+ * It is timed on this thread's CPU clock, never the wall clock: a busy machine keeps the process
+ * waiting for a CPU, which the wall clock counts and the regex never spent (2026-12-21: at a load of
+ * 486 a push of main was refused for a rule that starts at a literal, `\\bABSK...`).
  */
 const PROBES = ['a', '0', 'a.', 'a-', 'a_', 'a ', 'A'].map((u) => u.repeat(Math.ceil(32768 / u.length)))
 const PROBE_MS = 100
-export function slowOnLongRuns(re) {
+export function slowOnLongRuns(re, clock = cpuClockMs) {
   const slow = (text) => {
-    const t0 = performance.now()
+    const t0 = clock()
     re.lastIndex = 0
     re.test(text)
-    return performance.now() - t0 > PROBE_MS
+    return clock() - t0 > PROBE_MS
   }
-  // twice, so a process paused by the machine for a moment is not taken for a slow regex
+  // twice, so one garbage collection in the middle of a probe is not taken for a slow regex
   return PROBES.some((text) => slow(text) && slow(text))
+}
+
+/**
+ * The CPU time this thread has spent, in ms: process.threadCpuUsage (Node 23.9+, Bun), else the
+ * whole process's (process.cpuUsage, which other threads add to but never a wait for a CPU). Linux
+ * counts it in 10 ms steps, fine against PROBE_MS.
+ */
+export function cpuClockMs() {
+  const u = typeof process.threadCpuUsage === 'function' ? process.threadCpuUsage() : process.cpuUsage()
+  return (u.user + u.system) / 1000
 }
 const SLOW_START = 'a regex rule starts with a repeated character class, which is quadratic on long runs: start it at a literal, with the class in a lookbehind'
 

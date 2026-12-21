@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { binaryHits, compileRules, loadRules, scanText, printableRuns, runOffset, termKey } from '../../scripts/leak-scan/core.mjs'
+import { binaryHits, compileRules, loadRules, scanText, printableRuns, runOffset, slowOnLongRuns, termKey } from '../../scripts/leak-scan/core.mjs'
 import { detachDmg, reapStale, scanPaths, sevenZip } from '../../scripts/leak-scan/leak-scan.mjs'
 import { parseSource } from '../../scripts/leak-scan/build-rules.mjs'
 import { timeBase } from '../helpers/wall-clock-cures.js'
@@ -248,6 +248,35 @@ describe('leak-scan rules', () => {
     const t0 = performance.now()
     expect(scanText(r, 'a'.repeat(400_000))).toEqual([])
     expect(performance.now() - t0).toBeLessThan(30 * base)
+  })
+
+  it('judges a rule slow by the CPU it spends, never by a wall clock a busy machine stretches', () => {
+    // 2026-12-21: at a load of 486 a push of main was refused for a rule that starts at a literal.
+    // Every wall clock here jumps 200 ms on each read, as a process kept waiting for a CPU sees it.
+    const realNow = performance.now.bind(performance)
+    const realDate = Date.now
+    let skew = 0
+    performance.now = () => realNow() + (skew += 200)
+    Date.now = () => realDate() + (skew += 200)
+    try {
+      expect(slowOnLongRuns(new RegExp(String.raw`\bABSK[A-Za-z0-9+/]{40,}={0,2}`, 'g'))).toBe(false)
+      expect(() => loadRules(compileRules([{ label: 'cloud-key', kind: 'regex-cs', value: String.raw`\bABSK[A-Za-z0-9+/]{40,}={0,2}` }]))).not.toThrow()
+      // a quadratic rule still spends the CPU, so it is still refused
+      expect(slowOnLongRuns(new RegExp('[a-z][a-z0-9]*\\.acmecorp', 'gi'))).toBe(true)
+    } finally {
+      performance.now = realNow
+      Date.now = realDate
+    }
+  })
+
+  it('reads no wall clock in the scanner, so a busy machine changes no verdict', () => {
+    // The class of the 2026-12-21 refusal: a scan that decides on elapsed wall time refuses a good
+    // push when the machine is busy. A time a check needs comes from cpuClockMs() in core.mjs.
+    const dir = path.join(REPO, 'scripts', 'leak-scan')
+    const wall = /\bperformance\.now\s*\(|\bDate\.now\s*\(|\bprocess\.hrtime\b|\bnew Date\s*\(\s*\)/
+    const reads = fs.readdirSync(dir).filter((f) => /\.(mjs|js|ts)$/.test(f)).flatMap((f) =>
+      fs.readFileSync(path.join(dir, f), 'utf8').split('\n').flatMap((line, i) => (wall.test(line) ? [`${f}:${i + 1}  ${line.trim()}`] : [])))
+    expect(reads).toEqual([])
   })
 
   it('gives the same hits for a word it has seen before, in any case and inside identifiers', () => {
