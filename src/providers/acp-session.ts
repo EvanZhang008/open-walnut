@@ -2349,8 +2349,14 @@ export class AcpSession {
       walnutMessageId,
       text: lead ? `${lead}\n\n${message}` : message,
       ...this.budgetTarget(),
+    }).catch((err: unknown) => {
+      // Not sent: no turn of it is to be judged (a retry reads the row again).
+      this._sentOverPersonEnd.delete(commandId)
+      throw err
     })
     if (!sendResp.ok) {
+      // Refused: no turn of it runs (the lazy resume below reads the row again for its own send).
+      this._sentOverPersonEnd.delete(commandId)
       const kind = (sendResp as { errorKind?: string }).errorKind
       if (kind === 'budget_paused') throw new BudgetPausedError()
       if (kind === 'budget_checking') throw new BudgetCheckingError()

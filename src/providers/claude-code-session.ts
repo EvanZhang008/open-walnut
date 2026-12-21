@@ -14669,7 +14669,7 @@ export class SessionRunner {
             // write decided on after a wait; a row that changed since (a new turn started) is left as it is,
             // and so is one an object of this server took meanwhile (`nobodyHolds` false: a send resumed it,
             // whose first writes can leave status, pid and time as they were).
-            // `gaveWay`: told when the write gave way to such a row or holder (it wrote nothing).
+            // `gaveWay`: told when the write gave way to an object that took the session (it wrote nothing).
             const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean; gaveWay?: () => void } = {}): Promise<SessionRecord> => {
               const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecordConditionally }) => {
                 // The CLI may exit between this result and the write: its quiet exit already wrote
@@ -14689,9 +14689,12 @@ export class SessionRunner {
                 }
                 const since = opts.unchangedSince
                 return updateSessionRecordConditionally(sessionId, (row) => {
+                  const taken = !!opts.nobodyHolds && !opts.nobodyHolds()
                   if ((since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change))
-                    || (opts.nobodyHolds && !opts.nobodyHolds())) {
-                    opts.gaveWay?.()
+                    || taken) {
+                    // Only an object that took the session holds its slot; a row another writer ended
+                    // (a health check's stop) still has its slot follow the stored status.
+                    if (taken) opts.gaveWay?.()
                     log.session.info('turn end: the row changed, or an object took the session, while its process was probed; the runner writes no status', {
                       sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                     })
@@ -14713,7 +14716,7 @@ export class SessionRunner {
             const slotFollowsRow = (verdict: Promise<SessionRecord | null>): void => {
               // Store work, as it was inside the trackerLater above before the write was split out.
               void keepStoreWork(verdict.then(rec => {
-                  // No write to follow: it gave way to a session that runs again (its slot is its own).
+                  // No write to follow: it gave way to an object that took the session (its slot is its own).
                   if (!rec) return
                   // The snapshot may reject a stale status write, and a person's end is kept: the link is
                   // cleared based only on the status that was finally saved.
