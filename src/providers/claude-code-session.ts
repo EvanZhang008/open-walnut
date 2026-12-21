@@ -3087,6 +3087,9 @@ export class ClaudeCodeSession {
   /** Incremented whenever the backing CLI transport is replaced. Async catalog
    *  work from an older generation must not publish into the new process state. */
   private _transportGeneration = 0
+  /** The transport generation whose init line this object last read: an init of the same generation
+   *  is a new turn of a process already read, not a new process's first. */
+  private _initReadGeneration: number | undefined
   /** Timestamp when spawn() was called — used to measure time-to-init for diagnostics. */
   private _spawnTs = 0
   /** The hooks version this spawn runs with, stored on the record at its first init (then cleared). */
@@ -8620,6 +8623,11 @@ export class ClaudeCodeSession {
         // ── Init handling ──
         // compact_boundary also carries session_id — guard with subtype check
         if (sys.session_id && (sys.subtype === 'init' || !this.claudeSessionId)) {
+          // A process already read opens a new turn (an init per turn): its status write below keeps a
+          // person's end, as the turn-start writes do. A new process's first init writes its turn over an
+          // end made before it (a resume over yesterday's stop).
+          const sameProcessTurn = this._initReadGeneration === this._transportGeneration
+          this._initReadGeneration = this._transportGeneration
           // A new init means Claude Code started a new API turn. Reset the dedup
           // guard so the subsequent result event can emit normally. This handles
           // auto-continuation (compaction, multi-turn agent loops) where Claude Code
@@ -8842,7 +8850,7 @@ export class ClaudeCodeSession {
               // The persist above is async: a turn that failed at once (a native command
               // settles within milliseconds of init) has already recorded its error, and
               // this late write would replace it with a message-less one.
-              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedOn })
+              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedOn, personEndHolds: sameProcessTurn })
               // A transfer waits for this, not for sessionReady: by now the record
               // carries the id the CLI really runs under and its queue moved with it.
               const attemptId = this.transferAttemptId
@@ -11397,6 +11405,9 @@ export class ClaudeCodeSession {
      *  read after awaits: a live status ('running', 'idle') then leaves a row another writer ended
      *  since (ended-since.ts); the rest of the patch lands. */
     decidedOn?: RowAtDecision
+    /** With decidedOn: a row a person ended keeps their end too, whenever they made it (the init line
+     *  of a process already read: the CLI they stopped opens a turn for a line it already had). */
+    personEndHolds?: boolean
     /** More fields for the same write (a send's pid, host and output file). */
     alsoWrite?: Partial<SessionRecord>
     /** The turn's end: when the runner handed over its turn-end write (noteTurnVerdictWrite),
@@ -11468,7 +11479,7 @@ export class ClaudeCodeSession {
         // reads only the row's own fields (judgeStub): no prompt text is read for it.
         const written = decidedOn && !isEndedStatus(patch.process_status)
           ? await updateSessionRecordConditionally(sessionId, (row) => {
-            if (!endedSince(row, decidedOn)) return patch
+            if (!endedSince(row, decidedOn) && !(opts?.personEndHolds && endedByPerson(row))) return patch
             log.session.info('session status left as another writer ended it after the runner decided', {
               sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
             })
@@ -14640,8 +14651,10 @@ export class SessionRunner {
             // endedByPerson). The CLI they stopped may still live at this turn's end (it has the signal and
             // has not exited): its 'idle' over the stop left a row live for a CLI about to exit. A machine's
             // verdict is not kept: a CLI found alive outlives a wrong one. `unchangedSince`: the row this
-            // write decided on after a wait; a row that changed since (a new turn started) is left as it is.
-            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord } = {}): Promise<SessionRecord> => {
+            // write decided on after a wait; a row that changed since (a new turn started) is left as it is,
+            // and so is one an object of this server took meanwhile (`nobodyHolds` false: a send resumed it,
+            // whose first writes can leave status, pid and time as they were).
+            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean } = {}): Promise<SessionRecord> => {
               const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecordConditionally }) => {
                 // The CLI may exit between this result and the write: its quiet exit already wrote
                 // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
@@ -14660,8 +14673,9 @@ export class SessionRunner {
                 }
                 const since = opts.unchangedSince
                 return updateSessionRecordConditionally(sessionId, (row) => {
-                  if (since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change)) {
-                    log.session.info('turn end: the row changed while its process was probed; the runner writes no status', {
+                  if ((since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change))
+                    || (opts.nobodyHolds && !opts.nobodyHolds())) {
+                    log.session.info('turn end: the row changed, or an object took the session, while its process was probed; the runner writes no status', {
                       sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                     })
                     return {}
@@ -14726,18 +14740,26 @@ export class SessionRunner {
               // hand-on below never waits on a host link. Alive: a CLI no object reads, the health monitor's
               // to judge. Unknown (no link, no answer): never read as gone. Gone: stopped (or error) and the
               // slot released, on the row it was probed for. This used to write stopped at once, whatever ran.
+              const nobodyHolds = (): boolean => !this.findSessionByClaudeId(sessionId) && !this.findAcpSession(sessionId)
+                && !this.sdkSessionMap.has(sessionId) && !getRegisteredSessionManager(sessionId)
               void keepStoreWork((async () => {
                 const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
                 const row = await getSessionByClaudeId(sessionId)
                 if (!row) return
                 const alive = await this.turnEndProcessAlive(row)
+                if (alive === false && !nobodyHolds()) {
+                  log.session.info('turn end of a session nobody here held: an object took it while its process was probed; the runner writes no status', {
+                    sessionId, event: event.name,
+                  })
+                  return
+                }
                 if (alive !== false) {
                   log.session.info('turn end of a session nobody here holds: its process is not known gone; the runner writes no status', {
                     sessionId, event: event.name, alive, host: row.host ?? null,
                   })
                   return
                 }
-                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row })
+                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row, nobodyHolds })
                 slotFollowsRow(verdict)
                 await verdict
               })().catch((err) => {
@@ -17293,9 +17315,10 @@ export class SessionRunner {
         return null
       }
     }
-    if (record.pid == null) return false
-    // A host replica's rows are copies of the Mac's: no pid in one is probed here.
+    // A host replica's rows are copies of the Mac's (their process fields stripped): not known here,
+    // a copy with no pid included.
     if (refuseProcessAction('pid_probe', record.claudeSessionId, record)) return null
+    if (record.pid == null) return false
     try {
       process.kill(record.pid, 0)
       return true
