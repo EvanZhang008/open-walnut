@@ -134,7 +134,9 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
     'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
     // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
-    'src/core/org/thread-explicit-open.ts': { calls: 1, word: 'the session\'s own thread_create from chat naming into, the open thread it chose from the list', before: /for \(const t of sid \? takenByOpen\(file\.threads, sid, waiting\) : \[\]\)/ },
+    // Each takes only his held messages of this turn the call named or left unnamed (chatTakes over takenByOpen): a dry run of
+    // every into's join before any is written, that join, and the open's own join of all it takes onto the one thread.
+    'src/core/org/thread-explicit-open.ts': { calls: 3, word: 'the session\'s own thread_create from chat: naming into, the open thread it chose from the list (a dry run first, then the join), or the open taking every message it names onto its one thread', before: /for \(const t of (?:takes|more)\)/ },
     // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
     'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
   }

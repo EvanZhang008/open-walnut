@@ -62,6 +62,12 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
   'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
+  // thread_create {from:"chat"}: into's dry run of every join before any is written (its refusal goes back to the session, nothing
+  // written, nothing kept), and the open's join of every held message it takes onto its new thread (never a decision card).
+  'src/core/org/thread-explicit-open.ts': [
+    ['trial', 'attachChat: the dry run of every join before any is written; a refusal answers the session and writes nothing'],
+    ['write', 'openChatThread: uncaught inside the open\'s write; the thread it joins is the one it opens, waiting on no decision of his'],
+  ],
   // 2026-12-16: a thread of his words is only proposed to the chat; one holding none is never join-refused (joinRefusal needs his message), so nothing is kept.
   'src/core/sessions/status-thread-title.ts': [['proposed', 'the status answer\'s merge line: only a thread holding no word of his, caught; nothing is kept for later']],
 }

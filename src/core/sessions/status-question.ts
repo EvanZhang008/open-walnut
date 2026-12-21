@@ -259,8 +259,8 @@ async function saveStatusAnswer(
   }
   // No model judges here whether the turn's reply answered a question of his, and Walnut merges no
   // thread on such a verdict: that answered check was the experiment threads_each_question, removed
-  // 2026-12-19 with its off behaviour for everyone (org/thread-answered-check.ts is no longer started;
-  // a quoted hand-off no line spoke for is dropped by the follow pass, moving nothing).
+  // 2026-12-19 with its off behaviour for everyone, its module deleted (review 2026-12-20 A1); a quoted
+  // hand-off no line spoke for is dropped by the follow pass, moving nothing.
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
   // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).

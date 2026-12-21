@@ -111,6 +111,8 @@ const MERGE_THREADS: Table = {
   'src/core/org/threads-model.ts#carryHisWords': [['merge', 'his closing words carried under the thread they close']],
   'src/core/org/threads-model.ts#splitMessageInto': [['merge', 'a split into another thread']],
   'src/core/sessions/status-thread-title.ts#settleHeldTitles': [['merge', 'the status answer\'s merge line']],
+  'src/core/org/thread-explicit-open.ts#attachChat': [['merge', 'the dry run of every join of thread_create\'s into before any is written']],
+  'src/core/org/thread-explicit-open.ts#openChatThread': [['merge', 'the chat open joins every held message it takes onto its one new thread (none of them a decision card)']],
 }
 /** The merge's own builders: called only inside mergeThreads (and the record's own helper). */
 const MERGE_BUILDERS: Record<string, Table> = {
