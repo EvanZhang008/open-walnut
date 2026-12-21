@@ -9,14 +9,17 @@
  * The file holds only batches still in reach: each write drops the expired ones, an Undo takes its
  * batch out once its last node is written (the rows not written yet stay kept meanwhile), and the
  * file is removed when none is left. No file (a data home an older release wrote,
- * or nothing pending) reads as no batch. A file this release cannot read (bad JSON, another shape, a
- * newer `v`) reads as no batch and is replaced by the next batch kept: a lost batch only means an
- * Undo that says it is too late, never a wrong write. A batch whose rows are not this release's shape
- * is left out the same way (isBatch), so an Undo never runs on rows it cannot read.
+ * or nothing pending) reads as no batch. Text that is not JSON reads as no batch and is replaced by the
+ * next batch kept (said once in the log). A file a newer release wrote (a `v` above ours, or JSON of a
+ * shape this release does not know) and a file that cannot be read are NEVER written over: a release
+ * gone back to must not destroy what the newer one kept (compare card-seen-store.ts, `newer_store`).
+ * A batch whose rows are not this release's shape is left out (isBatch), so an Undo never runs on rows
+ * it cannot read.
  *
- * A batch the disk would not take (a full disk, a file that cannot be written) is kept in this
- * process's memory instead (`unsaved`): the cards it read are read already, so the act still answers
- * and its Undo works until a restart, as before the file existed.
+ * Whenever the file is not to be written, or the disk would not take a write, the batch is kept in
+ * this process's memory instead (`unsaved`): the cards it read are read already, so the act still
+ * answers and its Undo works until a restart, as before the file existed. No read error makes an Undo
+ * fail: it answers from memory, else that no batch by that id is kept.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -41,21 +44,51 @@ const isBatch = (v: unknown): v is SweepBatch => {
 /** The batches the disk would not take, by id: in reach of their Undo while this process lives. */
 const unsaved = new Map<string, SweepBatch>();
 
-/** The batches the file holds, oldest first; none when it is missing or not this release's shape. */
+/**
+ * The file is not this process's to write: a newer release wrote it (`newer`: a `v` above ours, or JSON
+ * of a shape this release does not know), or it cannot be read at all (`unreadable`: a read error
+ * other than "no file"). It is left exactly as it is, and this process keeps its batches in memory.
+ */
+class StoreClosed extends Error {
+  constructor(readonly why: 'newer' | 'unreadable', detail: string) { super(`the kept batches are not this release's to write (${why}): ${detail}`); }
+}
+
+const said = new Set<string>();
+/** One warning per kind in a process: every ack and every Undo reads the file. */
+function sayOnce(kind: string, message: string, data: Record<string, unknown>): void {
+  if (said.has(kind)) return;
+  said.add(kind);
+  log.task.warn(message, data);
+}
+
+/**
+ * The batches the file holds, oldest first. None when there is no file. Text that is not JSON (a write
+ * cut off by a full disk) reads as none and is replaced by the next write, said once. Anything else
+ * this release cannot read throws StoreClosed and is never written over.
+ */
 async function readBatches(file: string): Promise<SweepBatch[]> {
   let text: string;
   try {
     text = await fs.readFile(file, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
-    throw err;
+    throw new StoreClosed('unreadable', err instanceof Error ? err.message : String(err));
   }
+  let data: unknown;
   try {
-    const data = JSON.parse(text) as { v?: unknown; batches?: unknown };
-    if (data?.v === SWEEP_BATCHES_VERSION && Array.isArray(data.batches)) return data.batches.filter(isBatch);
-  } catch { /* said below */ }
-  log.task.warn('threads sweep: the kept batches could not be read, none is in reach', { file });
-  return [];
+    data = JSON.parse(text);
+  } catch {
+    sayOnce('corrupt', 'threads sweep: the kept batches are not JSON, none is in reach and the next batch replaces the file', { file });
+    return [];
+  }
+  if (isObject(data) && data.v === SWEEP_BATCHES_VERSION && Array.isArray(data.batches)) return data.batches.filter(isBatch);
+  throw new StoreClosed('newer', isObject(data) && typeof data.v === 'number' ? `store version ${data.v}` : 'another shape');
+}
+
+/** A store this process may not write, or could not: said once, and the caller answers from memory. */
+function closedSaid(err: unknown, file: string): void {
+  const why = err instanceof StoreClosed ? err.why : 'failed';
+  sayOnce(why, 'threads sweep: the kept batches\' file is left as it is, batches are kept in memory until a restart', { file, why, error: err instanceof Error ? err.message : String(err) });
 }
 
 /** One locked read-change-write of the file: `fn` answers the batches to keep (undefined: as they are). */
@@ -84,7 +117,7 @@ export async function keepSweepBatch(batch: SweepBatch, now: number = Date.now()
     unsaved.delete(batch.id);
   } catch (err) {
     // The cards are read already: the act is not failed for its Undo's file. In reach until a restart.
-    log.task.warn('threads sweep: a batch could not be kept on disk, its Undo is in reach until a restart', { batch: batch.id, error: err instanceof Error ? err.message : String(err) });
+    closedSaid(err, sweepBatchesFile());
     unsaved.set(batch.id, batch);
     while (unsaved.size > SWEEP_BATCHES_MAX) unsaved.delete(unsaved.keys().next().value as string);
   }
@@ -109,12 +142,18 @@ export async function findSweepBatch(id: string, now: number = Date.now()): Prom
     unsaved.delete(id);
     return { gone: 'expired' };
   }
-  return changeBatches<{ batch: SweepBatch } | { gone: SweepBatchGone }>((cur) => {
-    const found = cur.find((b) => b.id === id);
-    const live = found && inReach(found, now);
-    const keep = cur.filter((b) => inReach(b, now));
-    return { ...(keep.length !== cur.length ? { keep } : {}), out: live ? { batch: found } : { gone: found ? 'expired' as const : 'unknown' as const } };
-  });
+  try {
+    return await changeBatches<{ batch: SweepBatch } | { gone: SweepBatchGone }>((cur) => {
+      const found = cur.find((b) => b.id === id);
+      const live = found && inReach(found, now);
+      const keep = cur.filter((b) => inReach(b, now));
+      return { ...(keep.length !== cur.length ? { keep } : {}), out: live ? { batch: found } : { gone: found ? 'expired' as const : 'unknown' as const } };
+    });
+  } catch (err) {
+    // A file this process cannot read holds no batch of its own (those are in memory, read above): none by that id, never a 500.
+    closedSaid(err, sweepBatchesFile());
+    return { gone: 'unknown' };
+  }
 }
 
 /**
@@ -152,5 +191,6 @@ export async function ageSweepBatches(ms: number): Promise<void> {
 /** Tests only: no batch kept. */
 export async function forgetSweepBatches(): Promise<void> {
   unsaved.clear();
+  said.clear();
   await changeBatches(() => ({ keep: [], out: undefined }));
 }
