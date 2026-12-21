@@ -7,7 +7,7 @@
  *       his message, its title, its one line (latest) and its description, and no chat-only mark.
  *   (b) the turn ends on the new thread's lines: the card stays one, his message on it.
  *   (c) his follow-up: the reply writes that thread's lines only, so the follow-up joins it.
- *   (d) thread_update writes tldr and description; a create missing one of the three is refused by name.
+ *   (d) thread_update writes tldr and description; a create missing its title or tldr is refused by name.
  *   (e) a create with no message of his waiting opens a thread of its own, its first post the description.
  *
  * What's real: server, routes, stores, the send path, the turn end. Mocked: constants, the daemon file
@@ -98,7 +98,7 @@ describe('a thread for his chat is opened by one call', () => {
     expect((await thread(compost))!.messages.map((m) => m.text)).toContain('the heap is one metre wide')
   }, 90_000)
 
-  it('(d) thread_update writes tldr and description; a create without one of them is refused by name', async () => {
+  it('(d) thread_update writes tldr and description; a create without its tldr is refused by name', async () => {
     const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${compost}`, { latest: 'Weekly; one metre wide is fine.', description: 'Turning and sizing the compost heap.' })
     expect(u.status, JSON.stringify(u.json)).toBe(200)
     const t = (await thread(compost))!
@@ -106,7 +106,8 @@ describe('a thread for his chat is opened by one call', () => {
     expect(t.description).toBe('Turning and sizing the compost heap.')
     const bad = await create({ from: 'chat', title: 'Mulch' })
     expect(bad.status).toBe(400)
-    expect(bad.json.error?.message ?? JSON.stringify(bad.json)).toContain('tldr, description')
+    // Its description is never required (thread-description-check.ts): only the tldr is named.
+    expect(bad.json.error?.message ?? JSON.stringify(bad.json)).toContain('needs tldr:')
   }, 30_000)
 
   it('(d2) a message he sent while the turn runs, still in the queue, is not taken', async () => {

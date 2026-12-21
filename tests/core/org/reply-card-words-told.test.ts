@@ -58,6 +58,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   unwritten: () => (['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'picture_lost'] as const).map((why) => refusal.unwritten(T, why)),
   thin: () => [refusal.thin(T, 'it names a page and does not say what it holds')],
   asks: () => [refusal.asks(T, 'it asks him to pick a day, and its work waits on that')],
+  described: () => [refusal.described(T)],
   titled: () => [refusal.titled(T)],
   latest: () => [refusal.latest(T, 'Result: two metres for deer, one for rabbits, posts Monday, wire Tuesday')],
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],

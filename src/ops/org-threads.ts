@@ -427,7 +427,7 @@ const CREATE_INPUT = {
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: the thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
-  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('With chat: what it is about'),
+  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('What he asked and why, one or two sentences'),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -458,16 +458,19 @@ defineOp({
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
+    // threads_explicit_open: opened all the same; what its description lacks is said next (core/org/thread-description-check.ts).
+    const missing = (body as { description_missing?: unknown }).description_missing
+    const described = typeof missing === 'string' ? `${missing} ` : ''
     // threads_explicit_open: a thread for his chat, with what it took (core/org/thread-explicit-open.ts).
     const chat = (body as { words?: unknown }).words
-    if (typeof chat === 'string') return withOutcome(body, chat, 'No further action is required.')
+    if (typeof chat === 'string') return withOutcome(body, chat, described.trim() || 'No further action is required.')
     // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
     if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
     const long = cardNext(body, await summaryLengthHint(typeof open.reply === 'string' ? open.reply : undefined))
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
     const { same_matter: sameMatter, card_note: _note, card_whole: _whole, ...opened } = body
     const others = opened.open_threads?.length ? ` Your other open threads are listed in open_threads. ${sameMatter ?? ''}` : ''
-    return withOutcome(opened, `Opened thread ${body.thread.id} "${body.thread.title}" (${body.thread.state}).`, `${long ? `${long} ` : ''}His reply to it is filed under it; keep it current with thread_update.${others}`)
+    return withOutcome(opened, `Opened thread ${body.thread.id} "${body.thread.title}" (${body.thread.state}).`, `${long ? `${long} ` : ''}${described}His reply to it is filed under it; keep it current with thread_update.${others}`)
   },
   answer: { kind: 'receipt', whole: READ_WHOLE, shape: ({ result }) => threadWriteReceipt(result, Array.isArray(objOf(result).open_threads) ? { open_threads: objOf(result).open_threads } : {}) },
   tags: { readonly: false, remote: 'allow' },

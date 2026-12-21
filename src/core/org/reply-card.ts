@@ -295,6 +295,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   } finally {
     if (read || error) {
       const turnEnd = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(); if (uncheckedEnd && wrote.applied.length) refuse(refusal.unchecked(turnEnd));
+      // threads_explicit_open: a thread its lines wrote that has no description is written all the same, and told so (thread-description-check.ts).
+      refuse(...(await (await import('./thread-description-check.js')).undescribedNow(task.id, [...wrote.applied, ...wrote.opened.map((o) => o.thread)])).map((id) => refusal.described(id)));
       // `late`: the session's status question went on before this write ended, so it never named these (status-thread-carded.ts).
       const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused.filter((r) => !(r.why === 'nothing_to_read' && stopTold.has(r.thread ?? ''))), turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);

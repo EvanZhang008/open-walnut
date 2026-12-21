@@ -3104,6 +3104,8 @@ export interface OpenThreadInput {
   options?: unknown;
   /** The card's summary (as thread_update's reply); with none, a needs thread opened by an agent shows its opener as the summary. */
   reply?: string;
+  /** threads_explicit_open: what he asked and why (OrgThread.description; thread-description-check.ts). */
+  description?: string;
   /**
    * Walnut's own, never a route's: a thread whose conversation lives elsewhere (a topic's host
    * thread, topics/topic-post.ts) opens `pending` with this summary, out of his sight until the
@@ -3178,6 +3180,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   };
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, clip(input.reply, THREAD_REPLY_MAX), by, source); thread.replyAt = at; }
+  if (isStr(input.description)) applyDescription(thread, input.description);
   // The title a session opens a thread with is its first subject (thread-latest-write.ts): kept, as one a line gave.
   // Not Walnut's quiet thread for a task's ask, titled with the question, nor a stand-in title no one wrote: a later line may name its subject.
   if (!quiet && !input.titleStandIn) noteTitleTaken(thread, by, at);

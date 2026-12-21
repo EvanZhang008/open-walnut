@@ -69,13 +69,13 @@ describe('the open-thread list four hours on', () => {
 })
 
 describe('a thread with no description', () => {
-  it('its row says so and the head asks for each; one with a description, a task below\'s, or the switch off says nothing', () => {
+  it('its row says so and a line of the list asks for each; one with a description, a task below\'s, or the switch off says nothing', () => {
     on(true)
     const below = { ...thread(5), owner: { task_id: 'task-shed', title: 'Shed' } }
     const text = threadsHeldText(heldStateOf(NODE, [thread(1), thread(2, { description: 'Trays by the south window, watered daily.' })], [below], NOW))!
     expect(text).toContain(`th-0a1d00000001 "Seed tray 1": Seed tray 1: watered, waits on sprouts ${NO_DESCRIPTION}`)
-    expect(text).toContain(`1 of yours ${NO_DESCRIPTION}: write each`)
-    expect(text).toContain('thread_update {"id":"<id>","description":"..."}')
+    expect(text).toContain(`1 of yours have no description (marked ${NO_DESCRIPTION}): write each now`)
+    expect(text).toContain('thread_update {"id":"<id>","description":"<')
     const row = (id: string) => text.split('\n').find((l) => l.startsWith(`- ${id} `))!
     expect(row('th-0a1d00000002')).toBeTruthy()
     expect(row('th-0a1d00000002')).not.toContain(NO_DESCRIPTION)

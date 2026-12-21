@@ -771,12 +771,15 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'])
     return
   }
+  // threads_explicit_open: a node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-description-check.ts).
+  const described = by !== 'human' && await explicitOpenOn()
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
   const under = branchTo ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
   const input: OpenThreadInput = {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
+    ...(described && str(b, 'description') ? { description: str(b, 'description') } : {}),
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
     ...(str(b, 'state') ? { state: str(b, 'state') as ThreadState } : {}),
     ...(ids(b, 'tasks') ? { tasks: ids(b, 'tasks') } : {}),
@@ -813,13 +816,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told })
+  const missing = described ? (await import('../../core/org/thread-description-check.js')).descriptionNote(thread.id, { title: thread.title, description: thread.description }) : null
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told, ...(missing ? { description_missing: missing } : {}) })
 }))
 
 /** thread_create for his chat (threads_explicit_open): `tldr` is stored as the thread's `latest` line. */
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
-  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }] = await Promise.all([
-    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'),
+  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }, { descriptionNote }] = await Promise.all([
+    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-description-check.js'),
   ])
   const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', description: str(b, 'description') ?? '' }
   const refused = chatOpenRefusal(input)
@@ -831,7 +835,8 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const held = await createdAnswerFor(taskId, opened.thread, [], true)
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}) })
+  const missing = descriptionNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(missing ? { description_missing: missing } : {}) })
 }
 
 /**

@@ -24,6 +24,7 @@ import { nodeClosesNow } from './thread-node-close.js';
 import { explicitOpenNow, heldAsChat } from './thread-agent-files-switch.js';
 import { unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
+import { describeCall } from './thread-description-check.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
 export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number; /** threads_explicit_open: an own thread with no description yet. */ noDescription?: boolean }
@@ -84,8 +85,8 @@ const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => {
 };
 /** A row's count of replies he has not read, with threads_explicit_open ('' else, or with none). */
 const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by him]` : '');
-/** An own row's mark for a missing description, with threads_explicit_open ('' else). */
-const describedOf = (r: HeldRow): string => (r.noDescription ? ` ${NO_DESCRIPTION}` : '');
+/** An own row's mark for a missing description, with threads_explicit_open ('' else); `room`: whether the list still names one more (DESCRIPTION_MARKS_MAX). */
+const describedOf = (r: HeldRow, room: boolean): string => (r.noDescription && room ? ` ${NO_DESCRIPTION}` : '');
 /** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
 const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
@@ -102,17 +103,28 @@ export const NO_TLDR = '(no TL;DR yet)';
  * relayed by e7d47ac7: each thread its own TL;DR and description, kept current).
  */
 export const NO_DESCRIPTION = '[no description]';
+/**
+ * At most this many rows carry the mark; the ask's own line counts the rest (2026-12-21: 16 of 22 open
+ * threads had none on one lead, so a mark on each costs every list): DESCRIPTION_ASK_MAX_BYTES caps
+ * what the marks and that line add to one list, whatever the count.
+ */
+export const DESCRIPTION_MARKS_MAX = 5;
+export const DESCRIPTION_ASK_MAX_BYTES = 300;
+/** The list's line that asks for the descriptions: how many have none, how many are marked, and the call; '' for none. Pure. */
+export function describeAsk(missing: number, marked: number): string {
+  if (!missing) return '';
+  const where = marked >= missing ? `marked ${NO_DESCRIPTION}` : marked ? `${marked} marked ${NO_DESCRIPTION}, ${missing - marked} more after them` : 'none marked here';
+  return `${missing} of yours have no description (${where}): write each now, ${describeCall()}.`;
+}
 /** The head's ask for the own threads with no one line, or ''. Pure. */
 const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
   if (!on || !rows.length) return '';
   const n = rows.filter((r) => !r.latest).length;
-  const d = rows.filter((r) => r.noDescription).length;
-  const describe = d ? ` ${d} of yours ${NO_DESCRIPTION}: write each, what it is about and what he asked, thread_update {"id":"<id>","description":"..."}.` : '';
   // A line written before (an old status line, a line from before a combine) can say where it stood then:
   // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
   // QA cw7 2026-12-18: rewrites at the list tied facts the replies only listed into a cause ("slugs holing the lettuce after rain").
   const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.';
-  return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`) + describe;
+  return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`);
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
@@ -166,19 +178,24 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
     return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
+  // An own thread with no description (threads_explicit_open): the first DESCRIPTION_MARKS_MAX shown are marked, the ask's line counts all.
+  const missing = tldr ? s.own.filter((r) => r.noDescription).length : 0;
   const render = (n: number): string => {
-    let shown = 0;
+    let shown = 0, marked = 0;
     const out: string[] = [head];
     for (const l of lines) {
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
-      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${describedOf(l.row)}${onTask(l.row)}`);
+      const mark = describedOf(l.row, marked < DESCRIPTION_MARKS_MAX);
+      if (mark) marked++;
+      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${mark}${onTask(l.row)}`);
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
-    // The tidy ask is kept whatever the cut: the list gives way to it.
-    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
+    // The tidy ask and the description ask are kept whatever the cut: the list gives way to them.
+    const ask = describeAsk(missing, marked);
+    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(ask ? [ask] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
   };
   for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {
     const text = render(n);

@@ -66,7 +66,7 @@ describe('the open', () => {
     expect(out.thread.latest).toBe('Turn it weekly.')
   })
   it('refuses a create missing a field, naming it', () => {
-    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr, description')
+    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr:')
     expect(chatOpenRefusal(input)).toBeNull()
   })
   it('cuts a description to its cap and clears it on ""', () => {
