@@ -180,14 +180,21 @@ final class SpokenTextCasesTests: XCTestCase {
 
     private func streamsQuickly(_ raw: String, file: StaticString = #filePath, line: UInt = #line) {
         let grown = Self.chunks(raw, 20).reduce(into: [String]()) { $0.append(($0.last ?? "") + $1) }
-        var q = VoiceReadQueue()
-        q.budget = 100_000
-        let started = Date()
         var said: [String] = []
-        for text in grown { said += q.next(text, final: false).map(\.text) }
-        said += q.next(raw, final: true).map(\.text)
-        let seconds = Date().timeIntervalSince(started)
-        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s", file: file, line: line)
+        // The median of three passes, so one slow moment of a busy runner is not a failure.
+        var samples: [Double] = []
+        for _ in 0..<3 {
+            var q = VoiceReadQueue()
+            q.budget = 100_000
+            let started = Date()
+            var pass: [String] = []
+            for text in grown { pass += q.next(text, final: false).map(\.text) }
+            pass += q.next(raw, final: true).map(\.text)
+            samples.append(Date().timeIntervalSince(started))
+            said = pass
+        }
+        let seconds = PerfGate.median(samples)
+        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s (median of 3)", file: file, line: line)
         same(norm(Self.join(said)), norm(SpokenText.plain(SpokenText.splitAtRule(raw).head)),
              "the long reply reads every word once", file: file, line: line)
     }
