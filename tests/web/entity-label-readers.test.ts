@@ -78,7 +78,7 @@ const { useLabelReader, useTaskLabel } = await import('@/hooks/useEntityLabels')
 const { renderMarkdownWithRefs } = await import('@/utils/markdown')
 const labels = await import('@/stores/entity-label-store')
 const threads = await import('@/utils/thread-link-facts')
-const { rememberSourceLabels } = await import('@/utils/entity-ref-tags')
+const { rememberSourceLabels, resetSourceLabelsForTesting } = await import('@/utils/entity-ref-tags')
 
 type Root = ReturnType<typeof createRoot>
 type TaskRow = { id: string; title: string; session_id?: string }
@@ -139,6 +139,7 @@ async function change(make: () => void | Promise<void>): Promise<{ told: number;
 }
 
 beforeEach(() => {
+  resetSourceLabelsForTesting()
   labels.resetEntityLabelsForTesting()
   threads.resetThreadLinkFactsForTesting()
   parse = vi.spyOn(marked, 'parse')
@@ -439,6 +440,148 @@ describe('a name that changes draws the surfaces that show it', () => {
   })
 })
 
+describe('a name that comes later, leaves, or is unsaid: the rows that show it', () => {
+  it('rows drawn before the task list has come: the list names them when it comes', async () => {
+    await mount(
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `Row three is ${idOf(3)} in full.` }),
+      createElement(Words, { key: 'tag', name: 'words-tag', text: `Water <task-ref id="${idOf(3)}" label="bed three"/>.` }),
+      createElement(Pill, { key: 'pill', name: 'pill-3', id: idOf(3) }),
+      createElement(Words, { key: 'plain', name: 'words-plain', text: 'No task is named here.' }),
+    )
+    expect(shown('words-bare')).toBe(`Row three is ${idOf(3)} in full.`)
+    expect(shown('words-tag')).toBe('Water bed three.')
+    const read = await change(() => labels.syncTasks(tasks()))
+    expect(shown('words-bare')).toBe('Row three is Bed 3 in full.')
+    expect(shown('words-tag')).toBe('Water Bed 3.')
+    expect(shown('pill-3')).toBe('Bed 3')
+    expect(read.drew).toEqual(['pill-3', 'words-bare', 'words-tag'])
+    expect(read.told).toBe(3)
+  })
+
+  it('an id the server knew no task for, then its task comes to the list: the rows that wrote it, by its tag, its id and its first segment, and its pill', async () => {
+    vi.useFakeTimers()
+    labels.setTaskLabelFetcher(async (tokens) => tokens.map((token) => ({ token })))
+    const list = tasks()
+    labels.syncTasks(list)
+    const late = 'mvshed00-9c9c'
+    await mount(
+      createElement(Words, { key: 'tag', name: 'words-tag', text: `Then <task-ref id="${late}" label="the shed"/>.` }),
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${late} in full.` }),
+      createElement(Words, { key: 'first', name: 'words-first', text: `Or ${late.split('-')[0]} alone.` }),
+      createElement(Pill, { key: 'pill', name: 'pill-late', id: late }),
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(labels.isTaskTokenMissing(late)).toBe(true)
+    expect(shown('words-tag')).toBe('Then the shed.')
+    expect(shown('words-bare')).toBe(`It is ${late} in full.`)
+    const read = await change(() => labels.syncTasks([...list, { id: late, title: 'Fix the shed roof' }]))
+    expect(shown('words-tag')).toBe('Then Fix the shed roof.')
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+    expect(shown('words-first')).toBe('Or Fix the shed roof alone.')
+    expect(shown('pill-late')).toBe('Fix the shed roof')
+    expect(read.drew).toEqual(['pill-late', 'words-bare', 'words-first', 'words-tag'])
+  })
+
+  it('a task that leaves the list: the row that tagged it and its pill, and no other', async () => {
+    const list = tasks()
+    labels.syncTasks(list)
+    await mount(
+      ...list.map((t, i) => createElement(Words, { key: `w${i}`, name: `words-${i}`, text: `Water <task-ref id="${t.id}" label="bed ${i} as written"/>.` })),
+      ...list.map((t, i) => createElement(Pill, { key: `p${i}`, name: `pill-${i}`, id: t.id })),
+    )
+    expect(shown('words-9')).toBe('Water Bed 9.')
+    const read = await change(() => labels.syncTasks(list.filter((t) => t.id !== idOf(9))))
+    // The tag falls back to the words written with it, the pill to the id.
+    expect(shown('words-9')).toBe('Water bed 9 as written.')
+    expect(shown('pill-9')).toBe(idOf(9))
+    expect(shown('words-8')).toBe('Water Bed 8.')
+    expect(read.drew).toEqual(['pill-9', 'words-9'])
+    expect(read.told).toBe(2)
+  })
+
+  it('a session whose lead task comes to the list, and leaves it: the rows that show the session', async () => {
+    const list: Array<TaskRow & { org_role?: string }> = tasks()
+    labels.syncTasks(list)
+    labels.registerSessionTitle('sess-lead', 'A chat')
+    await mount(
+      createElement(Reads, { key: 'lead', name: 'reads-lead', read: () => labels.lookupSessionTitle('sess-lead') }),
+      createElement(Words, { key: 'ref', name: 'words-lead', text: 'See <session-ref id="sess-lead"/>.' }),
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+    )
+    expect(shown('reads-lead')).toBe('A chat')
+    const came = await change(() => labels.syncTasks([...list, { id: 'leadbed1-0c0c', title: 'Garden lead', org_role: 'lead', session_id: 'sess-lead' }]))
+    expect(shown('reads-lead')).toBe('Garden VP')
+    expect(shown('words-lead')).toBe('See Garden VP.')
+    expect(came.drew).toEqual(['reads-lead', 'words-lead'])
+    expect(came.told).toBe(2)
+    const went = await change(() => labels.syncTasks(list))
+    expect(shown('reads-lead')).toBe('A chat')
+    expect(shown('words-lead')).toBe('See A chat.')
+    expect(went.drew).toEqual(['reads-lead', 'words-lead'])
+  })
+
+  it('a first segment the list settles, that the server says is not that task: the row that wrote it turns back to text', async () => {
+    vi.useFakeTimers()
+    // The list is partial: the server answers for the segment, and it is not the list's task.
+    labels.setTaskLabelFetcher(async (tokens) => tokens.map((token) => ({ token })))
+    const list = tasks()
+    labels.syncTasks(list)
+    const first = idOf(7).split('-')[0]!
+    await mount(
+      createElement(Words, { key: 'first', name: 'words-first', text: `Row seven, as ${first} alone.` }),
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+    )
+    expect(shown('words-first')).toBe('Row seven, as Bed 7 alone.')
+    const read = await change(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(shown('words-first')).toBe(`Row seven, as ${first} alone.`)
+    expect(shown('words-7')).toBe('Water Bed 7.')
+    expect(read).toEqual({ told: 1, changed: 1, drew: ['words-first'], parsed: 1 })
+  })
+
+  it('a tag for an id the server then says names no task: the row that wrote it turns from a link to its words', async () => {
+    vi.useFakeTimers()
+    labels.setTaskLabelFetcher(async (tokens) => tokens.map((token) => ({ token })))
+    const list = tasks()
+    labels.syncTasks(list)
+    await mount(
+      createElement(Words, { key: 'tag', name: 'words-tag', text: 'Then <task-ref id="mvshed00-9c9c" label="the shed"/>.' }),
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+    )
+    const link = () => host.querySelector('[data-row="words-tag"] a.task-link')
+    expect(link()?.textContent).toBe('the shed')
+    const read = await change(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(link()).toBeNull()
+    expect(shown('words-tag')).toBe('Then the shed.')
+    expect(read).toEqual({ told: 1, changed: 1, drew: ['words-tag'], parsed: 1 })
+  })
+
+  it('what an earlier load learned about thread ids, handed in after the rows were drawn: the rows that name those ids', async () => {
+    vi.useFakeTimers()
+    threads.setThreadLinksOn(true)
+    await mount(
+      createElement(Words, { key: 'a', name: 'words-a', text: `Thread ${threadOf(1)}.` }),
+      createElement(Words, { key: 'b', name: 'words-b', text: `Thread ${threadOf(2)}.` }),
+      createElement(Words, { key: 'c', name: 'words-c', text: `Thread ${threadOf(3)}.` }),
+    )
+    const cls = (row: string) => host.querySelector(`[data-row="${row}"] a`)?.getAttribute('class') ?? ''
+    const now = Date.now()
+    // One id no thread had ten seconds ago, one whose task was deleted an hour ago: kept by the page's view memory.
+    const kept: Array<readonly [string, unknown]> = [[threadOf(1), { at: now - 10_000, gone: false }], [threadOf(2), { at: now - 3_600_000, gone: true }]]
+    const read = await change(() => threads.keepThreadLinkFacts({ read: () => kept, write: () => {} }, now))
+    expect(cls('words-a')).toContain('thread-link-missing')
+    expect(cls('words-b')).toContain('thread-link-missing')
+    expect(cls('words-c')).not.toContain('thread-link-missing')
+    expect(read.drew).toEqual(['words-a', 'words-b'])
+    expect(read.told).toBe(2)
+    // The first one's time is over twenty seconds on (what was left of its thirty); the deleted task's stays.
+    const over = await change(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(cls('words-a')).not.toContain('thread-link-missing')
+    expect(cls('words-b')).toContain('thread-link-missing')
+    expect(over.drew).toEqual(['words-a'])
+  })
+})
+
 describe('a reader keeps hearing of what it shows', () => {
   it('a render taken from the cache: the row that got it is told as the row that made it', async () => {
     let list = tasks()
@@ -514,7 +657,57 @@ describe('a reader keeps hearing of what it shows', () => {
     const read = await change(() => labels.syncTasks(list))
     expect(read.drew).toEqual(['words-late'])
     expect(read.told).toBe(1)
-  })})
+  })
+  it('a memo reads for its own reader, whatever other label hook runs between the reader and the memo', async () => {
+    // The fault of the old way (a read was noted for the hook called last): the memo's names went
+    // to the hook between, the component drew, the memo's dependency had not moved, and the old
+    // words stayed (review of the label readers, round 1, P3).
+    function useOwnerTitle(id: string) {
+      const reader = useLabelReader()
+      return reader.read(() => labels.lookupTaskLabel(id)?.title)
+    }
+    function Card({ text, owner }: { text: string; owner: string }) {
+      const reader = useLabelReader()
+      const by = useOwnerTitle(owner)
+      const html = useMemo(() => reader.read(() => renderMarkdownWithRefs(text)), [text, reader])
+      drew('card')
+      return createElement('div', { 'data-row': 'card', 'data-by': by, dangerouslySetInnerHTML: { __html: html } })
+    }
+    let list = tasks()
+    labels.syncTasks(list)
+    await mount(createElement(Card, { key: 'card', text: `Water <task-ref id="${idOf(2)}"/>.`, owner: idOf(5) }))
+    expect(shown('card')).toBe('Water Bed 2.')
+    list = renamed(list, 2, 'Bed 2, renamed')
+    const words = await change(() => labels.syncTasks(list))
+    expect(shown('card')).toBe('Water Bed 2, renamed.')
+    expect(words.drew).toEqual(['card'])
+    list = renamed(list, 5, 'Bed 5, renamed')
+    const by = await change(() => labels.syncTasks(list))
+    expect(host.querySelector('[data-row="card"]')?.getAttribute('data-by')).toBe('Bed 5, renamed')
+    // The owner's name is the other reader's: the card draws, and its words are not parsed again.
+    expect(by).toEqual({ told: 1, changed: 1, drew: ['card'], parsed: 0 })
+  })
+
+  it('rows that left the page are told no more, however many came and went', async () => {
+    let list = tasks()
+    labels.syncTasks(list)
+    const rows = () => list.slice(0, 10).flatMap((t, i) => [
+      createElement(Words, { key: `w${i}`, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` }),
+      createElement(Pill, { key: `p${i}`, name: `pill-${i}`, id: t.id }),
+    ])
+    // Twenty readers mounted and taken off, twenty times: a subscription left behind would be told below.
+    for (let round = 0; round < 20; round++) { await mount(...rows()); await mount() }
+    list = renamed(list, 3, 'Bed 3, renamed with nobody there')
+    expect(await change(() => labels.syncTasks(list))).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
+    // Half of them back: a rename tells the two that show it, once each.
+    await mount(...rows().slice(0, 10))
+    list = renamed(list, 3, 'Bed 3, renamed again')
+    const read = await change(() => labels.syncTasks(list))
+    expect(shown('words-3')).toBe('Water Bed 3, renamed again.')
+    expect(read.drew).toEqual(['pill-3', 'words-3'])
+    expect(read.told).toBe(2)
+  })
+})
 
 const webSrc = join(__dirname, '../../web/src')
 const sources = (): string[] => {

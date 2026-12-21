@@ -82,6 +82,11 @@ export function rememberSourceLabels(list: ReadonlyArray<{ id: string; label: st
   if (changed.length) noteLinkFactsChanged(changed);
 }
 
+/** The sources' names forgotten (a test's start: nobody is told, the label store's own reset tells every reader). */
+export function resetSourceLabelsForTesting(): void {
+  sourceLabels.clear();
+}
+
 /**
  * The name a reference shows for its source: its tab label ("Slack", "Notes"), or, before
  * the source list has loaded (a draft restored at startup) or for a source since removed,
