@@ -477,6 +477,22 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(shown('words-outside')).toBe('Then Fix the shed roof.')
   })
 
+  it('a lookup still on its way when the store is reset is dropped when it answers: no "no task", no timer left for the next test', async () => {
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    let answer = () => {}
+    labels.setTaskLabelFetcher((tokens) => new Promise((resolve) => { answer = () => resolve(tokens.map((token) => ({ token }))) }))
+    labels.syncTasks(tasks())
+    await mount(createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    await mount()
+    labels.resetEntityLabelsForTesting()
+    const timers = vi.getTimerCount()
+    await act(async () => { answer(); await vi.advanceTimersByTimeAsync(0) })
+    expect(labels.isTaskTokenMissing(outside)).toBe(false)
+    expect(vi.getTimerCount(), 'timers after the answer that came late').toBe(timers)
+  })
+
   it('a send\'s target that a new task settles: the row that reads that ref', async () => {
     const list = tasks()
     labels.syncTasks(list)

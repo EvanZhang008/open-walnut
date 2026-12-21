@@ -243,6 +243,8 @@ const RETRY_MS = 30_000;
  * id on show and not a hundred and twenty; any answer for the token ends the count.
  */
 const failures = new Map<string, number>();
+/** Moves at a test's reset: an answer on its way from before the reset is dropped when it comes. */
+let lookupEpoch = 0;
 /** The timers that ask again (askAgainLater): one a batch of answers, ended by a test's reset. */
 const askAgainTimers = new Set<ReturnType<typeof setTimeout>>();
 const LOOKUP_BATCH = 50;
@@ -472,7 +474,9 @@ function runLookups(): void {
   if (queued.size > 0) scheduleFlush();
   if (tokens.length === 0) return;
   for (const t of tokens) inFlight.add(t);
+  const epoch = lookupEpoch;
   void fetch(tokens).then((answers) => {
+    if (epoch !== lookupEpoch) return;
     for (const t of tokens) failures.delete(t);
     const changed: Changed = { keys: null };
     const answered = new Set<string>();
@@ -516,6 +520,7 @@ function runLookups(): void {
     }
     if (changed.keys) emit(changed.keys);
   }, () => {
+    if (epoch !== lookupEpoch) return;
     // Offline or an older server: the tokens stay undecided (a prefix keeps the list's
     // answer) and are asked again only after a pause, never on every render. The pause is each
     // token's own (`failures`); the tokens that share one share a timer.
@@ -532,7 +537,7 @@ function runLookups(): void {
       const at = now + pause;
       askAgainLater(group, pause, (token) => { if (retryAt.get(token) === at) retryAt.delete(token); });
     }
-  }).finally(() => { for (const t of tokens) inFlight.delete(t); });
+  }).finally(() => { if (epoch === lookupEpoch) for (const t of tokens) inFlight.delete(t); });
 }
 
 /** The lookup for ids the list does not hold (TasksProvider registers it; null removes it). */
@@ -756,6 +761,8 @@ export function resetEntityLabelsForTesting(): void {
   undecidedRefs.clear();
   retryAt.clear();
   failures.clear();
+  // A lookup still on its way is dropped when it answers: it would set a pause and a timer after this.
+  lookupEpoch++;
   for (const timer of askAgainTimers) clearTimeout(timer);
   askAgainTimers.clear();
   queued.clear();
