@@ -398,6 +398,9 @@ export function buildOrgTree(all: readonly OrgTaskLike[]): OrgTree {
   // the tree: not a member, and not a lead that keeps an empty project on the chart.
   const tasks = all.filter((t) => !isPluginOnlyTask(t));
   const members = tasks.filter(isOrgMember);
+  // Only a lead can lead a project (pickLead reads no other task): picked from these, the tree costs
+  // one pass of the board, not one a project.
+  const leads = tasks.filter((t) => t.org_role === 'lead');
   const byId = new Map(members.map((t) => [t.id, t]));
   const at = new Map(members.map((t) => [t.id, t.updated_at ?? t.created_at ?? '']));
   const children = new Map<string, OrgTaskLike[]>();
@@ -451,7 +454,7 @@ export function buildOrgTree(all: readonly OrgTaskLike[]): OrgTree {
     const counts: OrgCounts = { ...ZERO };
     for (const team of teams) add(counts, team.counts);
     add(total, counts);
-    const picked = pickLead(tasks, project);
+    const picked = pickLead(leads, project);
     // A completed lead talks to no one; the next contact reopens it.
     const lead = picked && picked.phase !== 'COMPLETE' ? picked : undefined;
     // Every project is a VP's (2026-11-21, the Inbox too): one of one team has no VP until its
@@ -468,12 +471,12 @@ export function buildOrgTree(all: readonly OrgTaskLike[]): OrgTree {
   }
   // A lead whose project has no open work right now still leads it, and so does
   // every project put under it.
-  for (const t of tasks) {
-    if (t.org_role !== 'lead' || t.phase === 'COMPLETE') continue;
+  for (const t of leads) {
+    if (t.phase === 'COMPLETE') continue;
     for (const name of [t.project ?? '', ...(t.org_leads ?? [])]) {
       const key = projectKey(name);
       if (teamsByProject.has(key) || projects.some((p) => projectKey(p.project) === key)) continue;
-      const lead = pickLead(tasks, name);
+      const lead = pickLead(leads, name);
       if (!lead || lead.phase === 'COMPLETE') continue;
       const project = projectKey(lead.project) === key ? orgProjectName(lead.project) : orgProjectName(name);
       const vp = vpOf(lead, project);
