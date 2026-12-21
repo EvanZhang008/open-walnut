@@ -76,6 +76,19 @@ export const BARGE_IN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.035, mea
  * the middle, and no answer of 46 cut itself.
  */
 export const CANCELLED_BARGE_IN_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, minSpeechRms: 0.012, measuredMinRms: 0.006, startMs: 250, quietCost: 0.5 };
+/**
+ * Listening in the take a talk-over opened through such a mic (the answer is held, nothing
+ * plays): the voice that stopped the answer is heard by the levels that stopped it. The
+ * ordinary levels ask for 0.012 unbroken for 150 ms, and a soft voice that held the answer
+ * never gave that: measured 2026-12-21 on the same sound card, in the 1.5 s after the hold a
+ * voice a tenth as loud as the answer was over 0.012 in 1, 1 and 5 samples of 31 (2 in a row
+ * at most) and over 0.006 in 13 to 15; one a third as loud in 8 (2 in a row) and 16. Between
+ * syllables that mic reads nothing at all. So no speech start came, and the answer went on
+ * over someone still talking. With these levels the same voice is heard 0.45 to 0.95 s into
+ * the take. Ordinary listening keeps its own levels: there nothing has said yet that the
+ * person is the one talking.
+ */
+export const HELD_TAKE_OPTIONS: VoiceActivityOptions = { ...LISTEN_OPTIONS, minSpeechRms: CANCELLED_BARGE_IN_OPTIONS.measuredMinRms!, quietCost: CANCELLED_BARGE_IN_OPTIONS.quietCost! };
 /** Talking while the session works: heard the way talking over an answer is, with the waiting cue as the only output. */
 export const WAITING_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, cue: true };
 export const CANCELLED_WAITING_OPTIONS: VoiceActivityOptions = { ...CANCELLED_BARGE_IN_OPTIONS, cue: true };

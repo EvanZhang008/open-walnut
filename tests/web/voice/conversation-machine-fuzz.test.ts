@@ -13,7 +13,8 @@
  *  - one take at a time, open exactly while listening;
  *  - an answer the speaker holds (a sound over it) is resumed once or cut once, never
  *    both and never neither: the state says it is held exactly while the speaker holds it,
- *    and only inside the take that decides;
+ *    and only inside the take that decides; it is resumed only by a take nobody spoke into
+ *    (quiet, no words, or a failed transcription with no speech reported);
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
  */
@@ -55,7 +56,7 @@ function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
     { type: 'speak-failed', error: 'no voice' },
     { type: 'mic-failed', error: 'no mic' },
     { type: 'tap', sound: r() < 0.5 }, { type: 'tap', sound: r() < 0.5 },
-    { type: 'take-quiet' },
+    { type: 'take-quiet', sound: r() < 0.5 },
   ])
 }
 
@@ -98,7 +99,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         break
       case 'resume-speaking':
         expect(world.held, `resumed with nothing held, ${where()}`).toBe(true)
-        expect(event.type === 'take-quiet' || (event.type === 'transcribed' && !event.text.trim()), `resumed on ${event.type}, ${where()}`).toBe(true)
+        // Nobody spoke into the take, it held no words, or its transcription failed with no speech reported in it.
+        expect(event.type === 'take-quiet' || (event.type === 'transcribed' && !event.text.trim()) || (event.type === 'transcribe-failed' && !state.heard), `resumed on ${event.type}, ${where()}`).toBe(true)
         expect(next.phase, `resumed with no speaking phase, ${where()}`).toBe('speaking')
         world.held = false
         break

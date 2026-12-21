@@ -22,6 +22,10 @@
  * take nobody spoke into): the answer goes on from the start of the piece it was in,
  * then whatever came meanwhile. Every other way out of that take is a cut, decided in
  * one place (`reduceVoice`), so no answer stays held with nobody to resume it.
+ * The take holds the sound that stopped the answer (its recording began with that sound,
+ * voice/take-recorder.ts), so when nothing more is said it is transcribed before the
+ * answer goes on (`take-quiet` with `sound`): a short "stop" is over by the time the
+ * voice stops, and its word is all there is to hear.
  *
  * The answer is read as it streams: each `piece` (a few sentences of a turn still
  * running) starts the voice or joins what it says, and when the voice runs out
@@ -121,8 +125,12 @@ export type VoiceEvent =
    * to decide.
    */
   | { type: 'barge-in'; cut?: boolean }
-  /** A take the person asked for (talked over, tapped while it worked) heard nothing for a while. */
-  | { type: 'take-quiet' }
+  /**
+   * A take the person asked for (talked over, tapped while it worked) heard nothing for a while.
+   * `sound`: it holds sound all the same (what stopped the answer is in it, or something near the
+   * level of speech came since): a take that holds an answer is then transcribed, not dropped.
+   */
+  | { type: 'take-quiet'; sound?: boolean }
   | { type: 'speech-done' }
   | { type: 'speak-failed'; error: string }
   /** The mic did not open again (after a pause). */
@@ -277,6 +285,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'transcribe-failed':
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
+      // A take that held an answer and reported no speech (a noise, as far as anyone knows): the answer goes on, with no
+      // complaint either. A speech engine that is down must not pause the conversation at every key press over an answer.
+      if (state.hold && !state.heard && !state.pauseIfEmpty) return resume(state);
       // A take the tap meant to pause on: paused, as asked, with no complaint about a take nobody may have spoken into.
       return { state: { ...state, phase: 'paused', error: state.pauseIfEmpty ? state.error : event.error, pauseIfEmpty: false }, effects: [] };
 
@@ -341,9 +352,10 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'take-quiet':
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
-      // Nobody spoke after all. An answer the talk-over held goes on; one that waited is read; a turn still working
+      // Nobody spoke after all. An answer the talk-over held goes on (once its take said so); one that waited is read; a turn still working
       // is waited for again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
-      if (state.hold) return resume(state);
+      // The take holds what stopped the answer: its words say whether that was the person ("stop" is over by now).
+      if (state.hold) return event.sound ? { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] } : resume(state);
       if (state.pending) return speakHeld(state);
       if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'discard-take' }] };
       return same({ ...state, listenFirst: false });

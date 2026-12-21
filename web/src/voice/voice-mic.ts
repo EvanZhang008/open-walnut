@@ -1,7 +1,7 @@
 /**
  * Voice mode's microphone: one stream for the whole conversation, its loudness
  * (for voice activity), whether it delivers sound at all (mic-health.ts, the same
- * rule dictation uses) and a recorder per take.
+ * rule dictation uses) and a recorder per take (take-recorder.ts).
  *
  * What it asks for is in utils/mic-constraints.ts (conversationAudioConstraints):
  * a Chromium browser cancels the answer it plays out of the mic; WebKit keeps
@@ -17,22 +17,8 @@ import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import { conversationAudioConstraints } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
+import { TakeRecorder, type Take } from './take-recorder';
 import { floatRms } from './voice-activity';
-
-/** The recorder's format and the name the transcribe route takes for it. */
-function recorderFormat(): { mimeType?: string; format: string } {
-  const R = typeof MediaRecorder !== 'undefined' ? MediaRecorder : undefined;
-  for (const [mimeType, format] of [['audio/webm;codecs=opus', 'webm'], ['audio/webm', 'webm'], ['audio/mp4', 'mp4']] as const) {
-    if (R?.isTypeSupported?.(mimeType)) return { mimeType, format };
-  }
-  return { format: 'webm' };
-}
-
-export interface Take {
-  blob: Blob;
-  format: string;
-  ms: number;
-}
 
 export interface MicSample {
   /** Loudness now (RMS of the float frame, 0..1): voice activity reads it. */
@@ -48,9 +34,7 @@ export function analyserRms(analyser: AnalyserNode, buf: Float32Array<ArrayBuffe
 }
 
 export class VoiceMic {
-  private recorder: MediaRecorder | null = null;
-  private parts: Blob[] = [];
-  private startedAt = 0;
+  private readonly takes: TakeRecorder;
   private readonly buf: Float32Array<ArrayBuffer>;
   private readonly bytes: Uint8Array<ArrayBuffer>;
   private health: MicHealthState = initialMicHealth();
@@ -65,6 +49,7 @@ export class VoiceMic {
   ) {
     this.buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
     this.bytes = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+    this.takes = new TakeRecorder(stream, () => this.echoCancelled);
     for (const track of stream.getAudioTracks()) {
       track.addEventListener('ended', () => {
         const tick = micHealthTrackEnded(this.health);
@@ -125,55 +110,45 @@ export class VoiceMic {
   }
 
   get recording(): boolean {
-    return this.recorder?.state === 'recording';
+    return this.takes.recording;
   }
 
+  /** A take opens: the recording that began with the sound of a talk-over, or a new one. */
   startTake(): void {
-    this.discardTake();
-    const { mimeType } = recorderFormat();
-    const recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
-    this.parts = [];
-    recorder.ondataavailable = (e) => { if (e.data.size > 0) this.parts.push(e.data); };
-    recorder.start(1000);
-    this.recorder = recorder;
-    this.startedAt = performance.now();
+    this.takes.start();
   }
 
   /**
-   * What the take holds so far, while it goes on (the recorder hands a part every second, the
-   * first one carrying the header): the live words are drafted from it. Null with no take or no part yet.
+   * Hearing for a talk-over, one sample: `rising` is whether loud time is being counted toward
+   * one. Through a mic the browser cancels the output from, the take's recording begins with
+   * that count, so a short word is in it (take-recorder.ts); any other mic records nothing early.
    */
+  followRise(rising: boolean): void {
+    this.takes.follow(rising);
+  }
+
+  /** The take running now holds the sound that opened it (its recording began early). */
+  get takeBeganEarly(): boolean {
+    return this.takes.beganEarly;
+  }
+
+  /** Recordings begun early and how each ended, for the log line. */
+  get earlyTakes(): { begun: number; dropped: number; taken: number } {
+    return { ...this.takes.earlyCounts };
+  }
+
+  /** What the take holds so far, while it goes on: the live words are drafted from it. Null with no take or no part yet. */
   peekTake(): Take | null {
-    if (!this.recorder || this.recorder.state === 'inactive' || !this.parts.length) return null;
-    const blob = new Blob(this.parts, { type: this.recorder.mimeType || 'audio/webm' });
-    return { blob, format: recorderFormat().format, ms: performance.now() - this.startedAt };
+    return this.takes.peek();
   }
 
   /** The take so far, whole; null when no take is running. */
   finishTake(): Promise<Take | null> {
-    const recorder = this.recorder;
-    if (!recorder || recorder.state === 'inactive') return Promise.resolve(null);
-    this.recorder = null;
-    const ms = performance.now() - this.startedAt;
-    return new Promise((resolve) => {
-      recorder.onstop = () => {
-        const blob = new Blob(this.parts, { type: recorder.mimeType || 'audio/webm' });
-        this.parts = [];
-        resolve(blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null);
-      };
-      recorder.stop();
-    });
+    return this.takes.finish();
   }
 
   discardTake(): void {
-    const recorder = this.recorder;
-    this.recorder = null;
-    this.parts = [];
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.stop();
-    }
+    this.takes.discard();
   }
 
   close(): void {

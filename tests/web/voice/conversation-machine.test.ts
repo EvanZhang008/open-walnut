@@ -567,6 +567,56 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(reduceVoice(heard, { type: 'take-quiet' }).state).toBe(heard)
   })
 
+  // 2026-12-21: someone who said only "stop" was over by the time the voice stopped. The take held nothing of it (its
+  // recording began when the talk-over was reported), read as a noise, and the answer went on over them. The recording
+  // now begins with the sound (take-recorder.ts), so the quiet take holds it, and its words decide.
+  describe('a quiet take that holds the sound that stopped the answer is transcribed before the answer goes on', () => {
+    const quiet = reduceVoice(heldTake, { type: 'take-quiet', sound: true })
+
+    it('it is finished, not dropped; the answer stays held meanwhile and the speaker is not touched', () => {
+      expect(quiet.effects).toEqual([{ type: 'finish-take', take: heldTake.take }])
+      expect(quiet.state).toMatchObject({ phase: 'transcribing', hold: true, heard: false, take: heldTake.take, turn: true })
+    })
+
+    it('a word in it cuts the answer and is sent', () => {
+      const step = reduceVoice(quiet.state, { type: 'transcribed', take: heldTake.take, text: 'Stop.' })
+      expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }, { type: 'send', text: 'Stop.' }])
+      expect(step.state).toMatchObject({ phase: 'waiting', hold: false, lastHeard: 'Stop.', pending: null })
+    })
+
+    it('no words in it: the answer goes on, then what came meanwhile', () => {
+      const step = reduceVoice(quiet.state, { type: 'transcribed', take: heldTake.take, text: ' ' })
+      expect(step.effects).toEqual([{ type: 'resume-speaking', more: null }])
+      expect(step.state).toMatchObject({ phase: 'speaking', hold: false, listenFirst: false })
+      const waited = run([{ type: 'piece', spoken: 'Second part.' }, { type: 'transcribed', take: heldTake.take, text: '' }], quiet.state)
+      expect(waited.effects).toEqual(['resume-speaking'])
+      expect(waited.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part.', pending: null })
+    })
+
+    it('a transcription that failed lets the answer go on with no complaint: no speech was reported in that take', () => {
+      const step = reduceVoice(quiet.state, { type: 'transcribe-failed', take: heldTake.take, error: 'no engine' })
+      expect(step.effects).toEqual([{ type: 'resume-speaking', more: null }])
+      expect(step.state).toMatchObject({ phase: 'speaking', hold: false, error: null })
+      // A take in which speech was heard still says so and pauses, and so does one the tap meant to pause on.
+      const spoken = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribe-failed', take: heldTake.take, error: 'no engine' }], heldTake)
+      expect(spoken.state).toMatchObject({ phase: 'paused', error: 'no engine' })
+      const tapped = run([{ type: 'tap', sound: true }, { type: 'transcribe-failed', take: heldTake.take, error: 'no engine' }], heldTake)
+      expect(tapped.state).toMatchObject({ phase: 'paused', hold: false })
+      expect(tapped.effects).toEqual(['finish-take', 'stop-speaking', 'mute-turn'])
+    })
+
+    it('a take that holds no sound is still dropped and the answer goes on; a take that holds no answer is left as it was', () => {
+      expect(reduceVoice(heldTake, { type: 'take-quiet', sound: false }).effects).toEqual([{ type: 'discard-take' }, { type: 'resume-speaking', more: null }])
+      // Talking while the session works opens a take that holds nothing: quiet, it gives way as before, sound or not.
+      const working = run([{ type: 'barge-in' }], sent()).state
+      expect(working.hold).toBeFalsy()
+      expect(reduceVoice(working, { type: 'take-quiet', sound: true })).toEqual(reduceVoice(working, { type: 'take-quiet' }))
+      // Speech heard in the held take: the quiet clock does not end it, sound or not.
+      const heard = run([{ type: 'speech-start' }], heldTake).state
+      expect(reduceVoice(heard, { type: 'take-quiet', sound: true }).state).toBe(heard)
+    })
+  })
+
   it('pieces that came meanwhile wait, and are said after the held answer, in order; the last line too', () => {
     const waited = run([{ type: 'piece', spoken: 'Second part.' }, { type: 'piece', spoken: 'Third part.' }], heldTake)
     expect(waited.effects).toEqual([])
@@ -624,7 +674,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     'run-stopped': [{ type: 'run-stopped' }],
     replay: [{ type: 'replay', spoken: 'x' }],
     'barge-in': [{ type: 'barge-in' }],
-    'take-quiet': [{ type: 'take-quiet' }],
+    'take-quiet': [{ type: 'take-quiet' }, { type: 'take-quiet', sound: true }],
     'speech-done': [{ type: 'speech-done' }],
     'speak-failed': [{ type: 'speak-failed', error: 'e' }],
     'mic-failed': [{ type: 'mic-failed', error: 'e' }],
@@ -639,6 +689,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
       heldStates.push([`listening, speech heard, ${about}`, { ...base, phase: 'listening', heard: true, turn, streamed: turn, pending }])
       heldStates.push([`transcribing, ${about}`, { ...base, phase: 'transcribing', heard: true, turn, streamed: turn, pending }])
       heldStates.push([`transcribing a take the tap meant to pause on, ${about}`, { ...base, phase: 'transcribing', pauseIfEmpty: true, turn, streamed: turn, pending }])
+      heldStates.push([`transcribing a quiet take that holds the sound that stopped it, ${about}`, { ...base, phase: 'transcribing', turn, streamed: turn, pending }])
     }
   }
 
