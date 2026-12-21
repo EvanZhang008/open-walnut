@@ -192,7 +192,13 @@ export function compactCountsOf(b: Pick<CardBoxes, 'open' | 'earlier'>, drawn: n
 }
 
 /** The Earlier row's name for a screen reader: its count, and how many of them he has not read (the dot says it on screen). Pure. */
-export const earlierName = (n: number, unread: number): string => `Earlier, ${n} ${n === 1 ? 'entry' : 'entries'}${unread > 0 ? `, ${unread} unread` : ''}`;
+export const earlierName = (n: number, unread: number, word = 'Earlier'): string => `${word}, ${n} ${n === 1 ? 'entry' : 'entries'}${unread > 0 ? `, ${unread} unread` : ''}`;
+
+/**
+ * A formal card's Load earlier, named with the words it shows (the name holds its label): "Load
+ * earlier" folded, "Hide earlier" open, the unread count only folded (open, the entries carry their own dots). Pure.
+ */
+export const loadEarlierName = (open: boolean, n: number, unread: number): string => earlierName(n, open ? 0 : unread, open ? 'Hide earlier' : 'Load earlier');
 
 /**
  * The one line of the compact card (above a chat) that opens the card whole, or none (review of

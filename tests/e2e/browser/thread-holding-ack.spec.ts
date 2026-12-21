@@ -603,7 +603,7 @@ test('a box he read that still waits is behind "Earlier", every open box has a b
   const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.mixed))
   await expect(boxOf(card, 'description').getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(boxOf(card, M.x1)).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-history')).toHaveAttribute('aria-label', /^Earlier, 1 entry/)
+  await expect(card.getByTestId('org-thread-history')).toHaveAttribute('aria-label', /^Load earlier, 1 entry/)
   const open = boxesOf(card)
   for (let i = 0; i < await open.count(); i++) await expect(open.nth(i).getByTestId('org-thread-entry-ack')).toBeVisible()
   await still(card, 'read-hold-behind-earlier-1440-light')
@@ -689,7 +689,7 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   await expect(card.getByTestId('org-thread-earlier-boxes')).toBeVisible()
   expect(await words(), 'Earlier open: his message once').toBe(1)
   expect(await copies()).toBeLessThanOrEqual(1)
-  // The formal card's Load earlier opens one way, as a chat's does (thread-card-boxes.tsx): the list opened
+  // The formal card's Load earlier is a fold of one look (thread-card-boxes.tsx): the list opened
   // again draws Earlier folded, so his press below starts from the folded card.
   await page.close()
   page = await context.newPage()

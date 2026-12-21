@@ -275,27 +275,32 @@ describe('every surface draws the formal thread', () => {
     expect(chat).toContain('drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null })')
     expect(chat).toContain('<ChatCardDescription t={t} row={seenCard.row} description={description} />')
   })
-  it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place', () => {
+  it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place, folded again by the same control', () => {
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     const ground = boxes.slice(boxes.indexOf('<div ref={groundRef}'))
-    const load = ground.indexOf('{formal && earlierRow && !earlierOpen && (')
+    const load = ground.indexOf('{formal && earlierRow && (')
     const earlier = ground.indexOf('{formal && earlierRow && earlierOpen && <ol')
     const open = ground.indexOf('<ol className="org-thread-boxes">')
     expect(load).toBeGreaterThan(0)
     expect(load).toBeLessThan(earlier)
     expect(earlier).toBeLessThan(open)
-    // The chat's words, on the card's own fold control.
-    expect(ground).toMatch(/<DisclosureButton expanded=\{false\} className="org-thread-toggle" data-testid="org-thread-history"/)
-    expect(ground).toMatch(/Load earlier \{'\\u00b7'\}/)
-    // Its press holds the open boxes where they were.
+    // The chat's words, on the card's own fold control, drawn in both states (2026-12-21: he could not fold them back).
+    const control = ground.slice(load, earlier)
+    expect(control).toMatch(/<DisclosureButton expanded=\{earlierOpen\} className="org-thread-toggle" data-testid="org-thread-history"[^>]*onClick=\{foldEarlier\}>/)
+    expect(control).toContain("{earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\\u00b7'}")
+    expect(boxes).toContain('setEarlierOpen(!earlierOpen);\n  };')
+    // Its press either way holds the open boxes where they were.
     expect(boxes).toContain('if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }')
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
     expect(ground).toContain('{hidden.map((b) => row(b, true))}')
     expect(ground).toContain('{shown.map(({ b, earlier }) => row(b, earlier))}')
-    // His focus goes to the first box loaded, not to the page, with no scroll of its own (P2).
-    expect(boxes).toContain(".is-earlier > li')?.focus({ preventScroll: true });")
-    expect(boxes).toContain("{...(earlier ? { tabIndex: -1 } : {})}")
+    // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
+    const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
+    expect(press).toContain('const foldEarlier = ')
+    expect(press).not.toContain('.focus(')
+    // Its name says its own words (folded "Load earlier", open "Hide earlier").
+    expect(control).toContain('aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)}')
   })
   it('the lean room above a chat keeps the TLDR one cut line (review r1, P4)', () => {
     const css = read('web/src/styles/top-thread.css')

@@ -16,8 +16,9 @@
  *     with none, has no row, the summary he read drawn once, as its box (2026-12-19);
  *  4. its conversations are ONE time line, oldest first, read or not, with Load earlier above them
  *     holding only boxes older than every box shown; pressing it shows them above, the boxes shown
- *     where they were on screen, the control goes and his focus is on the first box loaded (review
- *     r1: a card with a read reply newer than an unread one, `mixed`);
+ *     where they were on screen, the same control turned to "Hide earlier" with his focus on it (review
+ *     r1: a card with a read reply newer than an unread one, `mixed`); pressed again it folds them, the
+ *     boxes shown still where they were, his focus still on it (2026-12-21: he could not fold them back);
  *  5. in the lean room above a chat the TLDR is one line cut short (review r1, P4);
  *  6. the head's TLDR is never read again as a box's opening (2026-12-19, QA on his data): a newest
  *     answer that opens with the stored latest draws from its next sentence on; one that is only that
@@ -270,13 +271,16 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   if (await open.count()) expect(await load.evaluate((l, o) => !!(l.compareDocumentPosition(o!) & Node.DOCUMENT_POSITION_FOLLOWING), await open.first().elementHandle()), 'Load earlier is above the conversations').toBe(true)
   // Load earlier counts only the boxes it hides (older than every box shown).
   if (opts.order) await expect(load.getByTestId('org-thread-count')).toHaveText(String(opts.order.loaded.length - opts.order.shown.length))
-  // His press: the earlier ones above, the open ones where they were on screen, the control gone, his focus on the first one loaded.
+  // His press: the earlier ones above, the open ones where they were on screen, the same control turned, his focus on it.
+  const hiddenCount = (await load.getByTestId('org-thread-count').innerText()).trim()
   const before = (await open.count()) ? (await open.first().boundingBox())!.y : null
   await load.click()
   const earlier = card.getByTestId('org-thread-earlier-boxes')
   await expect(earlier).toBeVisible()
-  await expect(load).toHaveCount(0)
-  await expect(earlier.locator('> [data-testid="org-thread-entry"]').first(), 'his focus is on the first box loaded, not on the page').toBeFocused()
+  await expect(load, 'Load earlier stays drawn once pressed, to fold them again').toHaveCount(1)
+  await expect(load).toHaveAttribute('aria-expanded', 'true')
+  await expect(load).toContainText(`Hide earlier \u00b7 ${hiddenCount}`)
+  await expect(load, 'his focus stays on the control he pressed, not on the page').toBeFocused()
   const loaded = await timeLine()
   expect(loaded, 'loaded, the whole line is oldest first').toEqual([...loaded].sort())
   if (opts.order) expect(await every.evaluateAll((els) => els.map((e) => e.getAttribute('data-entry'))), 'loaded, the boxes in time order').toEqual(opts.order.loaded)
@@ -291,6 +295,20 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   if (said) for (const b of (await earlier.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn behind Earlier too: ${b}`).toBe(false)
   const once = opts.once
   if (once) expect((await every.allInnerTexts()).map(flat).filter((b) => b.includes(flat(once))), 'its words drawn once, in a box').toHaveLength(1)
+  // His second press folds them again by the same control: gone, the open ones where they were, his focus still on it.
+  // In view first, so the click itself scrolls nothing between the two reads.
+  await load.scrollIntoViewIfNeeded()
+  const beforeFold = (await open.count()) ? (await open.first().boundingBox())!.y : null
+  await load.click()
+  await expect(earlier, 'Hide earlier folds the earlier ones back').toHaveCount(0)
+  await expect(load).toHaveAttribute('aria-expanded', 'false')
+  await expect(load).toContainText(`Load earlier \u00b7 ${hiddenCount}`)
+  await expect(load, 'his focus stays on the control after the fold').toBeFocused()
+  if (beforeFold !== null) {
+    await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const after = (await open.first().boundingBox())!.y
+    expect(Math.abs(after - beforeFold), `the open conversations moved ${after - beforeFold} px when the earlier ones folded`).toBeLessThanOrEqual(1)
+  }
 }
 
 async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, n: string): Promise<void> {

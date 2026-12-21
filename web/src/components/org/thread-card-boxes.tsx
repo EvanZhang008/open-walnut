@@ -38,8 +38,10 @@
  * conversations; 2026-12-18) the conversations read as a chat, ONE time line oldest at the top: a box
  * he read sits among the others by when it was asked (white, no Acknowledge), and only the read ones
  * older than every box shown hide behind the chat's "Load earlier" at the top (timeLineOf; review r1,
- * P1). His press shows them above, the boxes shown keep their place on screen, and his focus goes to
- * the first one loaded (P2). The Description row above the ground is the one the card decided
+ * P1). His press shows them above, the boxes shown keep their place on screen, and the same control
+ * stays, turned, as "Hide earlier": its press folds them again, the boxes shown kept in place the same
+ * way, his focus on it both ways (2026-12-21: every fold on a card closes as it opens). The
+ * Description row above the ground is the one the card decided
  * (thread-description.ts cardDescriptionOf, handed in), its box never behind Earlier too. The card above
  * a chat keeps today's look.
  *
@@ -47,7 +49,7 @@
  * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
  * themselves are unchanged: the card's own "Acknowledge n replies" and the stay read them as before.
  */
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -77,7 +79,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
@@ -119,7 +121,7 @@ function labelOf(b: Box, t: OrgThread, name: string, from: string | null): strin
 
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
-  /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge, focusable by script. */
+  /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge. */
   earlier: boolean; chatSid: string | null;
   /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
   status?: RequestStatus | null;
@@ -177,7 +179,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, st
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} {...(earlier ? { tabIndex: -1 } : {})} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
@@ -209,6 +211,13 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, st
       </AtPressRoot>
     </li>
   );
+}
+
+/** Whether an element's top is inside its scroller's view (the window's when nothing scrolls it). */
+function inView(el: HTMLElement): boolean {
+  const top = el.getBoundingClientRect().top;
+  const view = scrollerOf(el)?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+  return top >= view.top && top < view.bottom;
 }
 
 const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
@@ -291,18 +300,21 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   // words out of Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
   const formal = useCardNames() && !compact;
   const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
-  // Loading earlier ones above keeps what he reads where it was (WebKit has no scroll anchoring, and
-  // the list's keeper holds whole cards, not a box inside one): the first open box's top is read at
-  // his press, and the list's scroller moves by its drift: a scroll of his own press, so the keeper is
-  // told first (tellKeepers: it lets go and picks again at this scroll) and the write is marked. Told
-  // after it instead (tellKeepersMoved), the keeper held the card too and the boxes moved twice the
-  // drift (2026-12-18, measured: 355 px). The button he pressed is gone then: his focus goes to the
-  // first box loaded, never to the page (review r1, P2), without a scroll of its own.
+  // Loading earlier ones above, or folding them again, keeps what he reads where it was (WebKit has no
+  // scroll anchoring, and the list's keeper holds whole cards, not a box inside one): the first open
+  // box's top is read at his press, and the list's scroller moves by its drift, down as they open and
+  // up as they fold: a scroll of his own press, so the keeper is told first (tellKeepers: it lets go
+  // and picks again at this scroll) and the write is marked. Told after it instead (tellKeepersMoved),
+  // the keeper held the card too and the boxes moved twice the drift (2026-12-18, measured: 355 px).
+  // The control he pressed stays, the same element, so his focus stays on it (review r1, P2: never on the page).
+  // Folding with the open boxes out of view (he scrolled up past the loaded ones to reach the control),
+  // the control is what is held instead: he stays where he pressed, not on boxes he was not reading.
   const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
-  const loadEarlier = () => {
-    const el = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
+  const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
+    const first = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
+    const el = earlierOpen && first && !inView(first) ? e.currentTarget : first;
     keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
-    setEarlierOpen(true);
+    setEarlierOpen(!earlierOpen);
   };
   useLayoutEffect(() => {
     const k = keep.current;
@@ -313,7 +325,6 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
       const box = scrollerOf(k.el);
       if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }
     }
-    groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes.is-earlier > li')?.focus({ preventScroll: true });
   }, [earlierOpen]);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysFor(t.id).stays.get(t.id);
@@ -383,11 +394,13 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   return (<>
     {descriptionRow}
     <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
-      {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold control, its count and unread dot as the Earlier row's; gone once they show. */}
-      {formal && earlierRow && !earlierOpen && (
+      {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
+          control, its count and unread dot as the Earlier row's; while they show, the same control turned,
+          "Hide earlier", and the dot the entry's alone (one signal per thing). */}
+      {formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row is-top">
-          <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} onClick={loadEarlier}>
-            Load earlier {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)} onClick={foldEarlier}>
+            {earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
           </DisclosureButton>
         </div>
       )}
