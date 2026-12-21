@@ -23,6 +23,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { fetchWholeThreads } from './threads-whole-answer'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
@@ -123,7 +124,7 @@ test.afterAll(async ({ request }) => {
 async function withOverRows(page: Page): Promise<void> {
   await page.route(`**/api/v1/tasks/${ids.lead}/threads?*`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue().catch(() => {})
-    const res = await route.fetch().catch(() => null)
+    const res = await fetchWholeThreads(route).catch(() => null)
     if (!res) return
     const body = await res.json().catch(() => null) as { threads?: unknown[] } | null
     if (!body || !Array.isArray(body.threads)) return route.fulfill({ response: res }).catch(() => {})
