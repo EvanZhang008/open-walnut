@@ -128,7 +128,8 @@ export interface TaskWorkspace {
    * sessions whose Continue a person pressed while it was on its way: its end sends everything
    * that waited on their folder, as the press does (folder-gone.ts, folder-wait.ts 'all').
    */
-  remade?: { from: string; root: string; at: string; ready_at?: string; resume?: boolean; pressed?: string[] }
+  /** `repo`: the git repository the removed workspace was made in (a remake looks there first for its branch). */
+  remade?: { from: string; root: string; at: string; repo?: string; ready_at?: string; resume?: boolean; pressed?: string[] }
   /**
    * Walnut made it because the task is a code task (default-isolation.ts), not because
    * someone asked: a creation that fails then starts the waiting session in the anchor

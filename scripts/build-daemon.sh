@@ -455,6 +455,7 @@ SOURCES=(
   src/providers/proc-start-time.ts
   src/providers/bridge-uplink-core.ts
   src/providers/workspace-core.ts
+  src/providers/workspace-fresh-base.ts
   src/providers/line-fate-core.ts
   src/providers/stream-lean-tail-core.ts
   src/providers/marker-find-core.ts

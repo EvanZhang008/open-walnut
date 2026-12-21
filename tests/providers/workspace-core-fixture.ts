@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from '../../src/providers/workspace-core.js'
+import * as freshBase from '../../src/providers/workspace-fresh-base.js'
 
 export const PROVIDER = path.resolve(__dirname, '../fixtures/workspace-providers/fake-multirepo/provider.mjs')
 
@@ -56,6 +57,7 @@ export function workspaceCoreFixture(prefix: string) {
       // A poisoned redirect: if the core inherited it, git would address another repository.
       env: { ...process.env, HOME: home, WALNUT_WORKTREES_ROOT: path.join(home, '.open-walnut-worktrees'), GIT_DIR: path.join(ROOT, 'not-a-repo'), GIT_WORK_TREE: path.join(ROOT, 'nowhere') },
       stateDir: inTemp(path.join(ROOT, 'state')),
+      freshBase,
       killGroup: (pid, signal) => { process.kill(-pid, signal as NodeJS.Signals) },
       ...extra,
     })

@@ -14,6 +14,7 @@ import net from 'node:net'
 import type { PortSocket, createStreamRelay } from './stream-relay-core.js'
 import { createHubForwards, parseHubForwards } from './hub-forward-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from './workspace-core.js'
+import * as freshBase from './workspace-fresh-base.js'
 import { createDaemonPorts, defaultPortScanIo } from './port-scan-core.js'
 import { createNetSupervisor, netStateDir, resolveNetBinary } from './net-core.js'
 import { machineIdOf } from './machine-id-core.js'
@@ -190,6 +191,8 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
     // No git write into a Walnut data home under a leader switch (lib/leader-home-gate.ts).
     gitWriteRefused: daemonGitWriteRefusal,
     gitReadEnv: readOnlyGitEnv,
+    // A default workspace starts from the newest copy of its repository here (workspace-fresh-base.ts).
+    freshBase,
     stateDir: WORKSPACE_STATE_DIR,
     // One allowlist per Walnut, its adapters under that Walnut's dir.
     scopeDir: (home) => walnutScope.dirFor(WORKSPACE_STATE_DIR, home),

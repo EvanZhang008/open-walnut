@@ -49,6 +49,8 @@
 export interface WorktreeEntry { path: string; branch?: string }
 
 export interface WorkspaceCoreDeps {
+  /** Where a default git workspace starts from (workspace-fresh-base.ts); absent: the folder's HEAD, as before. */
+  freshBase?: typeof import('./workspace-fresh-base.js')
   /** A project script's line and the env it adds: a service set's daemon puts its own `walnut` first after the login shell (own-walnut-first.ts pathFirstScript). */
   scriptLine?: (command: string) => { command: string; env: Record<string, string> }
   /** Why a writing git may not run in that folder now, or null (lib/leader-home-gate.ts daemonGitWriteRefusal: a Walnut data home under a leader switch). */
@@ -798,6 +800,42 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
     })
   }
 
+  /**
+   * The copy and commit a default workspace starts from (workspace-fresh-base.ts), or null (git
+   * could not say: the folder's HEAD, as before). `siblings` are folders the server knows on this
+   * host; each counts only as a checkout of the same repository outside every Walnut workspace.
+   */
+  async function freshPick(anchor: string, mainTop: string, siblings: unknown, wtReal: string, branch: string) {
+    var fb = deps.freshBase!
+    var run = (a: string[], cwd?: string) => git(a, cwd)
+    var own = await fb.readAnchor(run, mainTop, anchor)
+    if (!own) return null
+    // A retry or a remake: the workspace's branch already in a copy keeps it there (its commits stay with it).
+    var hasBranch = async (top: string) => (await git(['show-ref', '--verify', '--quiet', 'refs/heads/' + branch], top)).ok
+    if (await hasBranch(mainTop)) return null
+    var seen = [await realish(mainTop)]
+    var copies = []
+    var list = Array.isArray(siblings) ? siblings.slice(0, 12) : []
+    for (var i = 0; i < list.length && copies.length < 8; i++) {
+      if (!isAbsPathString(list[i])) continue
+      var dir = P.resolve(expandHome(String(list[i])))
+      if (!(await isDir(dir)) || (await checkForbidden(dir, 'folder'))) continue
+      if (isInside(await realish(dir), wtReal)) continue
+      var stl = await gitToplevel(dir)
+      if (typeof stl === 'string') continue
+      var real = await realish(stl.mainTop)
+      if (seen.indexOf(real) >= 0 || isInside(real, wtReal) || isInside(wtReal, real) || (await checkForbidden(stl.mainTop, 'repository'))) continue
+      seen.push(real)
+      var copy = await fb.readCopy(run, stl.mainTop)
+      if (copy.key && copy.key === own.key && (await hasBranch(stl.mainTop))) {
+        // Its base: that copy's mainline, never the branch's own tip (a base at the tip would read as merged).
+        return copy.mainline ? { mainTop: copy.mainTop, sha: copy.mainline.sha, ref: copy.mainline.ref, why: 'existing' as const } : null
+      }
+      copies.push(copy)
+    }
+    return fb.pickFreshBase(own, copies, Math.floor(now() / 1000))
+  }
+
   function parseWorktreeList(text: string): WorktreeEntry[] {
     var out: WorktreeEntry[] = []
     var cur: WorktreeEntry | null = null
@@ -830,16 +868,12 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
     if (isInside(wtReal, topReal) || isInside(wtReal, mainReal)) throw coded('the worktrees folder ' + wt + ' is inside the repository', 'nested')
     if (isInside(anchorReal, wtReal)) throw coded(anchor + ' is already inside a Walnut workspace; nested workspaces are refused', 'nested')
 
-    var repoName = slugify(P.basename(tl.mainTop))
-    var mainTop = tl.mainTop
-    var slug = slugify(args.name)
-    var target = P.join(wt, repoName, slug)
-    var branch = 'walnut/' + slug
     var rel = P.relative(topReal, anchorReal)
     var sub = rel && rel.indexOf('..') !== 0 && !P.isAbsolute(rel) ? rel : ''
 
     var baseName: string | undefined
     var baseSha: string
+    var fresh: Record<string, unknown> | undefined
     if (args.baseRef !== undefined && args.baseRef !== null && args.baseRef !== '') {
       if (!validRef(args.baseRef)) throw coded('invalid base ref: ' + String(args.baseRef), 'bad_args')
       var v = await git(['rev-parse', '--verify', '-q', String(args.baseRef) + '^{commit}'], tl.top)
@@ -852,13 +886,33 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
       baseSha = h.out
       var b = await git(['symbolic-ref', '--short', '-q', 'HEAD'], anchor)
       if (b.ok && b.out) baseName = b.out
+      // A default workspace: the freshest copy of the repository on this host, at its mainline.
+      if (args.fresh === true && deps.freshBase) {
+        job.progress = 'Finding the newest copy of the repository'
+        var pick = await freshPick(anchor, tl.mainTop, args.siblings, wtReal, 'walnut/' + slugify(args.name))
+        if (pick) {
+          fresh = { why: pick.why, from: pick.mainTop, anchorRepo: tl.mainTop }
+          if (pick.mainTop !== tl.mainTop) {
+            if (isInside(wtReal, await realish(pick.mainTop))) throw coded('the worktrees folder ' + wt + ' is inside the repository', 'nested')
+            tl = { top: pick.mainTop, mainTop: pick.mainTop }
+          }
+          if (pick.sha !== baseSha) { baseSha = pick.sha; baseName = pick.ref }
+        }
+      }
     }
+
+    var repoName = slugify(P.basename(tl.mainTop))
+    var mainTop = tl.mainTop
+    var slug = slugify(args.name)
+    var target = P.join(wt, repoName, slug)
+    var branch = 'walnut/' + slug
 
     var result = (adopted: boolean): Record<string, unknown> => ({
       provider: GIT_ID, root: target, cwd: target, branch: branch,
       baseRef: Object.assign({ sha: baseSha }, baseName ? { name: baseName } : {}),
       sourceRepo: mainTop, repos: [{ path: target, name: repoName, branch: branch }],
       ...(adopted ? { adopted: true } : {}),
+      ...(fresh ? { fresh: fresh } : {}),
     })
     var withCwd = async (r: Record<string, unknown>) => {
       if (sub && (await isDir(P.join(target, sub)))) r.cwd = P.join(target, sub)

@@ -182,6 +182,8 @@ interface Fake {
   ignoresRecheck?: boolean
   /** The host cannot be reached. */
   offline?: boolean
+  /** What deps.freshSiblings answers (null: the experiment is off). */
+  fresh?: string[] | null
   /** `workspaces.merge_recheck: false` in the config. */
   recheckOff?: boolean
   /** What the daemon's removal answers when it is done (default: removed, branch kept by hand). */
@@ -249,6 +251,7 @@ function fake(): Fake {
     later: () => {},
     notify: async (n2) => { f.notes.push({ title: n2.title, body: n2.body }) },
     listTasks: async () => [...f.tasks.values()],
+    freshSiblings: async (_task, ws) => (f.fresh ? [...(ws.remade?.repo ? [ws.remade.repo] : []), ...f.fresh] : null),
     walnutHome: async () => HOME_A,
     cloudMode: () => false,
     mergeRecheckOn: async () => f.recheckOff !== true,
@@ -332,6 +335,42 @@ describe('manager', () => {
     await finishJob(f, 'd2', { state: 'failed', error: 'git worktree add failed: disk full', code: 'git_failed' })
     expect(f.tasks.get('d2')!.workspace).toMatchObject({ state: 'failed', pending_start: { message: 'go' } })
     expect(f.inFolder).toHaveLength(1)
+  })
+
+  it('a default git workspace with no base asks the host for the newest main among the checkouts it knows; a named base or a person\'s workspace does not', async () => {
+    f.fresh = ['/r/real', '/r/other']
+    const pending = { via: 'task-start' as const, message: 'go', at: 'now' }
+    addTask(f, { id: 'fr1' })
+    await requestWorkspace('fr1', { provider: 'git-worktree', anchor: '/r/stale', pending, byDefault: true })
+    await finishJob(f, 'fr1', { state: 'done', result: { root: '/w/real/fr1', branch: 'walnut/fr1', sourceRepo: '/r/real', baseRef: { name: 'main', sha: 'abc' }, fresh: { why: 'sibling', from: '/r/real' }, repos: [{ path: '/w/real/fr1' }] } })
+    expect(f.calls.find((c) => c.cmd === 'workspace.create' && c.params.taskId === 'fr1')!.params).toMatchObject({ anchor: '/r/stale', fresh: true, siblings: ['/r/real', '/r/other'] })
+    expect(f.tasks.get('fr1')!.workspace).toMatchObject({ state: 'ready', source_repo: '/r/real', base_ref: { name: 'main', sha: 'abc' } })
+
+    addTask(f, { id: 'fr2' })
+    await requestWorkspace('fr2', { provider: 'git-worktree', anchor: '/r/stale', inputs: { baseRef: 'dev' }, pending, byDefault: true })
+    addTask(f, { id: 'fr3' })
+    await requestWorkspace('fr3', { provider: 'git-worktree', anchor: '/r/stale', pending })
+    for (const id of ['fr2', 'fr3']) await finishJob(f, id, { state: 'failed', error: 'x' })
+    for (const id of ['fr2', 'fr3']) {
+      const params = f.calls.find((c) => c.cmd === 'workspace.create' && c.params.taskId === id)!.params
+      expect(params.fresh, id).toBeUndefined()
+      expect(params.siblings, id).toBeUndefined()
+    }
+
+    // A remake of a removed default workspace: the repository it was made in goes first, so its branch is found there.
+    const removed = f.tasks.get('fr1')!
+    f.tasks.set('fr1', { ...removed, workspace: { ...removed.workspace!, state: 'removed' } })
+    await requestWorkspace('fr1', { provider: 'git-worktree', anchor: '/r/stale', pending, byDefault: true })
+    expect(f.tasks.get('fr1')!.workspace!.remade).toMatchObject({ root: '/w/real/fr1', repo: '/r/real' })
+    await finishJob(f, 'fr1', { state: 'failed', error: 'x' })
+    expect(f.calls.filter((c) => c.cmd === 'workspace.create' && c.params.taskId === 'fr1').at(-1)!.params.siblings).toEqual(['/r/real', '/r/real', '/r/other'])
+
+    // The experiment off: the host is asked as before.
+    f.fresh = null
+    addTask(f, { id: 'fr4' })
+    await requestWorkspace('fr4', { provider: 'git-worktree', anchor: '/r/stale', pending, byDefault: true })
+    await finishJob(f, 'fr4', { state: 'failed', error: 'x' })
+    expect(f.calls.find((c) => c.cmd === 'workspace.create' && c.params.taskId === 'fr4')!.params.fresh).toBeUndefined()
   })
 
   it('a job the host forgot fails with a Retry message, never hangs', async () => {

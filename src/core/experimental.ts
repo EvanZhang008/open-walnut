@@ -110,6 +110,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'workspace_fresh_base',
+    name: 'New code tasks start from the newest main',
+    description: 'When a code task gets its own copy of the code by default, the copy starts from the newest main of that repository on the machine: the main of the folder\'s own checkout, or of another checkout of the same repository there whose main is newer (one earlier tasks\' copies were made from, or the project\'s folder). A folder on a branch built on that main keeps its branch. Off: the copy starts from whatever the folder has checked out, as before. A base branch you pick yourself always wins.',
+    summary: 'A code task\'s own copy of the code starts from the newest main of its repository on that machine.',
+    default: false,
+  },
+  {
     id: 'apps_stay_open',
     name: 'Open apps stay on the sidebar',
     description: 'An app you open keeps a row on the sidebar until you close it, wherever you go next. A plugin app is pinned on the sidebar only when you pin it, never by itself when it is installed. The Apps page shows the apps you used recently and the ones you pinned there, to open again in one click.',

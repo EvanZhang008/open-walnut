@@ -61,6 +61,11 @@ export interface WorkspaceManagerDeps {
   later(key: string, fn: () => void, ms: number): void
   notify(input: { title: string; body: string; dedupKey: string; taskId?: string; severity: 'info' | 'warning' }): Promise<void>
   listTasks(): Promise<Task[]>
+  /**
+   * A default git workspace with no base named: the other checkouts on its host it may start from
+   * (fresh-siblings.ts), or null when the experiment `workspace_fresh_base` is off.
+   */
+  freshSiblings(task: Task, ws: TaskWorkspace): Promise<string[] | null>
   /** A project's metadata (its `scripts`, scripts.ts); null for none. */
   projectMeta(project: string): Promise<Record<string, unknown> | null>
   /** The walnut.json content hashes the user allowed to run setup and teardown by themselves (scripts.ts). */
@@ -189,6 +194,23 @@ const realDeps: WorkspaceManagerDeps = {
   async projectMeta(project) {
     const { getProjectMetadata } = await import('../task-manager.js')
     return getProjectMetadata(project)
+  },
+  async freshSiblings(task, ws) {
+    const { getConfig } = await import('../config-manager.js')
+    const { experimentalEnabled } = await import('../experimental.js')
+    if (!experimentalEnabled((await getConfig()).experimental, 'workspace_fresh_base')) return null
+    const [{ freshSiblings }, { listTasks, getProjectMetadata }, { readHostProfile }] = await Promise.all([
+      import('./fresh-siblings.js'), import('../task-manager.js'), import('../hosts/host-profile.js'),
+    ])
+    const [tasks, projectMeta, profile] = await Promise.all([
+      listTasks(),
+      task.project ? Promise.resolve().then(() => getProjectMetadata(task.project!)).catch(() => null) : null,
+      readHostProfile(ws.host || '__local__').catch(() => null),
+    ])
+    return freshSiblings({
+      host: ws.host, anchor: ws.anchor, prior: ws.remade?.repo, tasks, projectMeta,
+      knownCheckouts: Object.values(profile?.observed.repoPaths ?? {}).map((r) => r.path),
+    })
   },
   async scriptsTrust() {
     const { readTrustFile } = await import('./scripts-trust.js')
@@ -332,7 +354,7 @@ export async function requestWorkspace(taskId: string, req: WorkspaceRequest): P
  */
 function remadeOf(latest: TaskWorkspace | undefined, now: string, resume?: boolean): TaskWorkspace['remade'] {
   if (latest?.state === 'removed' && latest.root && latest.created_at) {
-    return { from: latest.created_at, root: latest.root, at: now, ...(resume ? { resume: true } : {}) }
+    return { from: latest.created_at, root: latest.root, at: now, ...(latest.source_repo ? { repo: latest.source_repo } : {}), ...(resume ? { resume: true } : {}) }
   }
   if (latest?.remade && !latest.remade.ready_at) return { ...latest.remade, ...(resume ? { resume: true } : {}) }
   return undefined
@@ -488,10 +510,16 @@ async function createBudgetMs(provider: string): Promise<number> {
 async function runCreate(task: Task, ws: TaskWorkspace): Promise<void> {
   const jobId = ws.job_id!
   const isGit = ws.provider === GIT_WORKTREE_ID
-  const baseRef = isGit && typeof ws.inputs?.baseRef === 'string' ? ws.inputs.baseRef : undefined
+  const baseRef = isGit && typeof ws.inputs?.baseRef === 'string' && ws.inputs.baseRef ? ws.inputs.baseRef : undefined
+  // Nobody named a base for a default workspace: the host starts it from the newest main of its repository there.
+  const siblings = isGit && ws.by_default && !baseRef ? await deps.freshSiblings(task, ws).catch((err) => {
+    log.web.warn('fresh workspace base: the other checkouts could not be read', { taskId: task.id, error: errText(err) })
+    return [] as string[]
+  }) : null
   const params: Record<string, unknown> = {
     provider: ws.provider, jobId, anchor: ws.anchor, name: ws.name ?? task.id, taskId: task.id, title: task.title,
     ...(baseRef ? { baseRef } : {}),
+    ...(siblings ? { fresh: true, siblings } : {}),
     ...(!isGit ? { inputs: ws.inputs ?? {} } : {}),
   }
   const fail = async (error: string, code?: string) => {
@@ -557,7 +585,8 @@ async function runCreate(task: Task, ws: TaskWorkspace): Promise<void> {
     }
     return
   }
-  log.web.info('workspace ready', { taskId: task.id, provider: ws.provider, host: ws.host, root: r.root, cwd: r.cwd })
+  log.web.info('workspace ready', { taskId: task.id, provider: ws.provider, host: ws.host, root: r.root, cwd: r.cwd,
+    ...(r.fresh && typeof r.fresh === 'object' ? { fresh: r.fresh, base: r.baseRef } : {}) })
   if (ready.phase === 'COMPLETE' && !ready.workspace?.remade?.resume) {
     // Completed while the host was making it: its start is moot, and the completion
     // cleanup (which skipped a workspace still being made) runs now. One made again for

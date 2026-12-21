@@ -33,6 +33,7 @@ import { createTurnGuard } from '../../src/providers/turn-guard-core.js'
 import { computeHostLocalChanges } from '../../src/providers/session-changes-core.js'
 import { scanSessionCost } from '../../src/providers/session-cost-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from '../../src/providers/workspace-core.js'
+import * as freshBase from '../../src/providers/workspace-fresh-base.js'
 import { createDaemonPorts } from '../../src/providers/port-scan-core.js'
 import { createMockHostReads, type MockHostReads } from './mock-daemon-host-reads.js'
 import { createCronMetadataTracker } from '../../src/providers/daemon-cron-metadata.js'
@@ -1436,6 +1437,7 @@ export class MockDaemon {
         homedir: () => home,
         env: { ...process.env, HOME: home, WALNUT_WORKTREES_ROOT: worktrees },
         worktreesRoot: worktrees,
+        freshBase,
         stateDir: this.tmpDir,
         killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal as NodeJS.Signals) },
       })
