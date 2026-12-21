@@ -96,6 +96,30 @@ describe('every open thread has a description, asked for and never refused', () 
     expect(chat.json.to_fix).toBe(`${chat.json.thread.id}: no description yet: ${describeCall(chat.json.thread.id)}.`)
     const chatOp = await op('thread_create', { from: 'chat', title: 'Bean depth', tldr: 'Sow them two fingers deep.', description: 'He asked how deep to sow the bean seeds.' })
     expect(chatOp.to_fix).toBeUndefined()
+    // A receipt that carries to_fix is never told nothing is needed: its next names the call (ops/outcome.ts withOutcome).
+    const chatBare = await op('thread_create', { from: 'chat', title: 'Bean water', tldr: 'Water them at the roots, mornings.' })
+    expect(chatBare.to_fix).toBe(`${chatBare.thread.id}: no description yet: ${describeCall(chatBare.thread.id)}.`)
+    expect(String(chatBare.next).startsWith(chatBare.to_fix)).toBe(true)
+    expect(String(chatBare.next)).not.toContain('No further action is required.')
+  }, 60_000)
+
+  it('(a2) an open joined onto the open thread about its object keeps the description it gave, or says to_fix', async () => {
+    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_is_card: true, threads_one_matter_open: true })
+    await vi.waitFor(() => { expect(explicitOpenNow()).toBe(true) }, { timeout: 5000 })
+    const lease = await create({ ...nodeOpen('Shed lease SHED-1201') })
+    expect(lease.status, JSON.stringify(lease.json)).toBe(201)
+    const id = lease.json.thread.id
+    const given = 'He asked to renew the shed lease because the rent rises in March.'
+    const joined = await create({ from: 'mail', title: 'SHED-1201 renewal', text: 'The landlord wrote about SHED-1201.', state: 'answered', reply: 'Renewal terms arrived.', description: given })
+    expect(joined.status, JSON.stringify(joined.json)).toBe(200)
+    expect(joined.json.joined?.into).toBe(id)
+    expect((await thread(id))!.description).toBe(given)
+    expect(joined.json.to_fix).toBeUndefined()
+    // Neither gives one: the joined answer says what is missing.
+    const gate = await create({ ...nodeOpen('Gate hinge SHED-1300') })
+    const oil = await create({ from: 'node', title: 'SHED-1300 oil', text: 'Oil for SHED-1300.', state: 'answered', reply: 'Oiled it.' })
+    expect(oil.json.joined?.into).toBe(gate.json.thread.id)
+    expect(oil.json.to_fix).toBe(`${gate.json.thread.id}: no description yet: ${describeCall(gate.json.thread.id)}.`)
   }, 60_000)
 
   it('(b) the open-thread list marks one with none, and stops once thread_update writes it', async () => {

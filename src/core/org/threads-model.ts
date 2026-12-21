@@ -2882,7 +2882,7 @@ function applyCarry(next: OrgThread, from: OrgThread, into: OrgThread, plan: Mer
   if (s.seenNote) next.seenNote = replyKeyOf(s.reply);
   // The newest line stays: the top card's, or with the moving first post on top the moving card's when it has one, else the kept one's.
   const line = o && !from.latest ? into : top;
-  if (line.latest) { next.latest = line.latest; if (line.latest_at) next.latest_at = line.latest_at; }
+  if (line.latest) { next.latest = line.latest; if (line.latest_at) next.latest_at = line.latest_at; if (line.latestCut !== undefined) next.latestCut = line.latestCut; else delete next.latestCut; }
   // The card is no longer the write a line's mark names (thread-words-over.ts): its result is the summary now.
   if (plan.top !== 'into' || heldResult(into) !== undefined) delete next.wordsOver;
   if (plan.top === 'into') return;

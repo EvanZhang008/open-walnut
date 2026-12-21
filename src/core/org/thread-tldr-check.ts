@@ -38,6 +38,16 @@ export function tldrTerms(text: string): Set<string> {
   }
   return out;
 }
+/**
+ * The words of `said` (tldrTerms) that `known` does not have: a CJK pair counts as new only when one of
+ * its characters is not in `known`, so a word dropped from it is no new word. The one novelty rule of
+ * the TL;DR check and the label check (thread-label-check.ts). Pure.
+ */
+export function freshTerms(said: ReadonlySet<string>, known: string): string[] {
+  const terms = tldrTerms(known);
+  const chars = new Set([...known].filter((ch) => CJK.test(ch)));
+  return [...said].filter((w) => !terms.has(w) && (!CJK.test(w) || [...w].some((ch) => !chars.has(ch))));
+}
 const stem = (w: string): string => w.replace(/(?:ing|ed|es|s)$/u, '') || w;
 
 /** A line that opens on the step under way or a wait, as a status does: "I'm checking", "waiting for", "zheng zai", "zai deng". */
@@ -54,9 +64,7 @@ export function tldrMissOf(t: { title?: string; description?: string }, tldr: st
   const said = tldrTerms(tldr);
   if (!said.size) return null;
   const title = tldrTerms(t.title ?? '');
-  const titleChars = new Set([...(t.title ?? '')].filter((ch) => CJK.test(ch)));
-  const isNew = (w: string): boolean => !title.has(w) && (!CJK.test(w) || [...w].some((ch) => !titleChars.has(ch)));
-  const fresh = [...said].filter(isNew).length;
+  const fresh = freshTerms(said, t.title ?? '').length;
   const titleStands = standsIn(t.title ?? '');
   const saysWhere = [...standsIn(tldr)].some((w) => !titleStands.has(w));
   if (title.size && !saysWhere && fresh === 0) return 'title';

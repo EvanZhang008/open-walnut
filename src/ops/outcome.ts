@@ -49,16 +49,22 @@ export const SUBTASK_WATCH_HINT =
   'A subtask of yours also tells you, through Walnut, whenever it stops, completes, errors or waits on the user, '
   + 'so there is nothing to check on.'
 
+/** The words of a `next` that asks for nothing. */
+export const NOTHING_NEXT = 'No further action is required.'
+
 /**
  * Attach outcome/next to a result object. Both are plain strings so they render
- * identically in JSON (CLI), MCP content, and the gateway relay.
+ * identically in JSON (CLI), MCP content, and the gateway relay. The one place that
+ * decides `next`: a result whose `to_fix` names a call (a thread label still to fix,
+ * core/org/thread-label-check.ts) puts that call first, and is never told nothing is needed.
  */
 export function withOutcome<T extends Record<string, unknown>>(
   result: T,
   outcome: string,
   next: string,
 ): T & { outcome: string; next: string } {
-  return { ...result, outcome, next }
+  const fix = typeof result.to_fix === 'string' && result.to_fix.trim() ? result.to_fix.trim() : ''
+  return { ...result, outcome, next: !fix ? next : next.trim() === NOTHING_NEXT ? fix : `${fix} ${next}` }
 }
 
 /**

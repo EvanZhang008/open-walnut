@@ -52,6 +52,12 @@ export interface ReplyCardThreadFields {
   latest?: string;
   latest_at?: string;
   /**
+   * threads_explicit_open: whether Walnut cut `latest` to fit his card when it was written (thread-latest-write.ts
+   * applyLatest), so a cut line is told by what happened, never by its last characters (thread-label-check.ts
+   * tldrCut). Absent on a line written before it or with the switch off. An older version keeps it unread.
+   */
+  latestCut?: boolean;
+  /**
    * When a session's own title was taken (threads_reply_is_card): Walnut keeps the subject from then
    * on, and a later one is not written; his rename, a split and a merge still change it. An older
    * version keeps it unread.

@@ -54,7 +54,9 @@ export async function joinOnObject(taskId: string, input: OpenThreadInput, by: T
   try {
     // The node's own card handed to him, as its thread_update would be (author: the card-whole read);
     // under the lock the thread must still be open here: one closed or moved since the read takes nothing, and the open goes on.
-    const thread = await store.patchThread(taskId, hit.thread.id, joinPatch(input), by, source, { author: true, openOnly: true });
+    // threads_explicit_open: a description the open gave goes on the thread it joins when that has none (thread-label-check.ts).
+    const described = input.description?.trim() && !hit.thread.description?.trim() ? { description: input.description } : {};
+    const thread = await store.patchThread(taskId, hit.thread.id, { ...joinPatch(input), ...described }, by, source, { author: true, openOnly: true });
     log.task.info('thread open written on the open thread about its object', { taskId, into: thread.id, object: hit.object.split(':')[0], from: input.from, by });
     return { thread, object: hit.object, from: input.from };
   } catch (err) {

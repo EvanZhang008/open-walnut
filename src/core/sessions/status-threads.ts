@@ -36,6 +36,7 @@ import { linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
 import { replyIsCardNow } from '../org/reply-is-card-switch.js';
+import { replyTagNow } from '../org/reply-card-switch.js';
 import { markerRe } from './status-marker.js';
 import { JOINS_ASKED_MAX, readSplitLines, splitQuestionPart, type JoinedMessage } from './status-thread-split.js';
 import { MERGE_UNTITLED_LINE, MERGES_ASKED_MAX, mergeQuestionPart, readMergeLines, type HeldTitle } from './status-thread-title.js';
@@ -96,6 +97,11 @@ const HIS_TEXT_MAX = 80;
 export function asksThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
   if (!task || !keepsThreads(task)) return false;
   return !task.org_role || threadsKeptNow();
+}
+
+/** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads (re-exported by org/reply-card.ts). */
+export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
+  return replyTagNow() && asksThreads(task);
 }
 
 /**

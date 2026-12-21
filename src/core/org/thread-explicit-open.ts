@@ -31,7 +31,8 @@ import { stillChat } from './thread-chat-first.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 
-export interface ChatOpenInput { title: string; tldr: string; description: string }
+/** `description`: absent when none was given, so a thread it takes keeps its own. */
+export interface ChatOpenInput { title: string; tldr: string; description?: string }
 
 /** What the open did: the thread, and his messages it took (oldest first). */
 export interface ChatOpened { thread: OrgThread; took: ThreadMessage[] }
@@ -100,7 +101,7 @@ export async function openChatThread(taskId: string, input: ChatOpenInput, by: T
   // A thread holding no message of his: its first post is the description, opened by the session.
   const fresh = (): OrgThread => ({
     id: model.newThreadId(), title: input.title, titled: true, state: 'working', messages: [],
-    opener: { text: clipTo(input.description.trim() ? input.description : input.tldr, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
+    opener: { text: clipTo(input.description?.trim() ? input.description : input.tldr, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
     createdAt: at, updatedAt: at, by,
   } as OrgThread);
   return store.writeThreadsFor(taskId, (cur) => {

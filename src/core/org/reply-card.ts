@@ -44,7 +44,6 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { latestOver, linesLostTold, readRefusals, refusal, refusalsAnswered, resetToldRefusals, tellRefusals, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
 import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
-import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { saidLinesNow, withAnswered } from './reply-said.js';
@@ -77,10 +76,7 @@ import { endReplyRow, lateRowFor, type LateReplyRow } from './turn-lines-durable
 import { endOutrun, heardAgain, noteEndWritten, olderEndLines, resetTurnEndsHeard, turnEndWords, writtenSince } from './turn-end-late.js';
 export { turnEndWords } from './turn-end-late.js';
 
-/** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
-export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
-  return replyTagNow() && asksThreads(task);
-}
+export { tagsReplies } from '../sessions/status-threads.js';
 export type { CardRefusal } from './reply-card-told.js';
 export { opWroteThisTurn } from './reply-card-op.js';
 export { holdCards, noteStopCheck, noteStopWrite, STOP_WRITE_WAIT_MS, stopCheckLive } from './reply-card-held.js';

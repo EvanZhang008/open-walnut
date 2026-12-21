@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { describeCall, descriptionMiss, labelGaps, labelMark, labelNote, shortTldrCall, tldrCut, undescribedOf } from '../../../src/core/org/thread-label-check.js'
 import { LABEL_ASK_MAX_BYTES, LABEL_MARKS_MAX, NO_DESCRIPTION, heldStateOf, labelAsk, threadsHeldText, type HeldRow } from '../../../src/core/org/threads-held.js'
-import { chatOpenRefusal } from '../../../src/core/org/thread-explicit-open.js'
+import { chatOpenRefusal, openForChat } from '../../../src/core/org/thread-explicit-open.js'
+import { applyLatest } from '../../../src/core/org/thread-latest-write.js'
+import { NOTHING_NEXT, withOutcome } from '../../../src/ops/outcome.js'
 import { refusal } from '../../../src/core/org/reply-card-told.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import { cutToWidth } from '../../../src/lib/thread-latest.js'
@@ -82,6 +84,47 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
     const r = refusal.described('th-0a1d00000001')
     expect(r).toMatchObject({ kind: 'described', thread: 'th-0a1d00000001', key: 'described:th-0a1d00000001', standing: true })
     expect(r.reason).toBe(`th-0a1d00000001: your line was written; the thread has no description yet: ${describeCall('th-0a1d00000001')}.`)
+  })
+})
+
+describe('review r1 of 12-21: what Walnut did decides, never a guess from the words', () => {
+  it('a TL;DR is cut when Walnut cut it at write; one a writer ended with three dots is no cut', () => {
+    on(true)
+    const cur = thread(1)
+    const cutNow = { ...cur }
+    applyLatest(cutNow, cur, 'Bean row staked with hazel poles from the hedge, twine at every joint, waits on rain', ago(1))
+    expect(cutNow.latestCut).toBe(true)
+    expect(labelGaps({ ...cutNow, description: WHY })).toEqual(['tldr'])
+    const typed = { ...cur }
+    applyLatest(typed, cur, 'Waiting on his review...', ago(1))
+    expect(typed.latestCut).toBe(false)
+    expect(labelGaps({ ...typed, description: WHY })).toEqual([])
+    // A line written before the record: only the ellipsis Walnut's cut adds counts.
+    expect(tldrCut('Waiting on his review...')).toBe(false)
+    expect(tldrCut(CUT)).toBe(true)
+    on(false)
+    const off = { ...cur }
+    applyLatest(off, cur, 'Waiting on his review...', ago(1))
+    expect(off.latestCut).toBeUndefined()
+  })
+
+  it('a result with to_fix is never told nothing is needed: its next names the call (one place: withOutcome)', () => {
+    expect(withOutcome({ to_fix: 'th-1: no description yet: thread_update {...}.' }, 'Opened.', NOTHING_NEXT).next).toBe('th-1: no description yet: thread_update {...}.')
+    expect(withOutcome({ to_fix: 'th-1: fix.' }, 'Opened.', 'Keep it current.').next).toBe('th-1: fix. Keep it current.')
+    expect(withOutcome({}, 'Opened.', NOTHING_NEXT).next).toBe(NOTHING_NEXT)
+  })
+
+  it('a chat open with no description keeps the one the thread it takes already has', () => {
+    on(true)
+    const held = thread(7, { description: WHY, messages: [{ id: 'tm-000001', text: 'which beans first?', at: ago(5) }] } as Partial<OrgThread>)
+    const out = openForChat({ taskId: NODE, threads: [held] } as never, { title: 'Bean order', tldr: 'Runners first, then the dwarf ones.' }, held.id, 'task:node-garden', ago(1), () => thread(8))
+    expect(out.out.thread.description).toBe(WHY)
+  })
+
+  it('a description of only short common words is none, in the note and the list alike', () => {
+    expect(descriptionMiss({ title: 'Slug fence', description: 'It is for him' })).toBe('missing')
+    expect(labelGaps({ title: 'Slug fence', description: 'It is for him', latest: 'Copper tape bought' })).toEqual(['description'])
+    expect(labelNote('th-0a1d00000001', { title: 'Slug fence', description: 'It is for him' })).toContain('no description yet')
   })
 })
 

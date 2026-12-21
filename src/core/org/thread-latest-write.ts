@@ -12,7 +12,7 @@
  *    a split and a merge change it as before.
  * Off: nothing here writes, and every title goes on as before. Pure but for the switch.
  */
-import { cutToWidth, LATEST_MAX } from '../../lib/thread-latest.js';
+import { cutToWidth, LATEST_MAX, oneLineOf } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { explicitOpenNow } from './thread-agent-files-switch.js';
@@ -35,6 +35,8 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
     return;
   }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
+  // threads_explicit_open: whether this write cut it, kept beside it (thread-label-check.ts tldrCut).
+  if (line && explicitOpenNow()) next.latestCut = line !== oneLineOf(latest); else delete next.latestCut;
 }
 
 /** A write's description (OrgThread.description, threads_explicit_open), cut to its cap; '' clears it; undefined leaves it. Mutates `next`. Pure. */
@@ -131,7 +133,7 @@ export function noteTitleTaken(next: OrgThread, by: ThreadWriter, at: string): v
   next.titleFirst = next.title;
 }
 
-const SKIP = new Set(['latest', 'latest_at', 'updatedAt', 'by']);
+const SKIP = new Set(['latest', 'latest_at', 'latestCut', 'updatedAt', 'by']);
 
 /** Whether `next` differs from `cur` only in its latest line (and who wrote last). Pure. */
 export function onlyLatestMoved(cur: OrgThread, next: OrgThread): boolean {
