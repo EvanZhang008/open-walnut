@@ -99,6 +99,10 @@ beforeAll(async () => {
   __setHostSummaryWaitMs(0)
   // The retry rows load at a server's start; loaded here so a wait's first look is quick.
   await loadTurnRetriers()
+  // The session runner is loaded at a server's start too. The summary check reads a turn's
+  // generation from it (host-judged-complete.ts liveTurnGenHere): its first import here took 12.7 s
+  // on a busy dev host (2026-12-21), inside the first case's 5 s wait for the stop.
+  await import('../../../src/providers/claude-code-session.js')
 })
 
 afterAll(async () => {
