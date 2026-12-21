@@ -26,6 +26,20 @@ const HISTORY = [
   { role: 'assistant', text: `SW_REPLY ${'Every line of this reply runs the width of the chat so its margin is easy to measure. '.repeat(6)}`, msgId: 'sw-a1', timestamp: at(30) },
 ];
 
+/**
+ * The review column drawn open or not, as the chat says it: on its history, and on the sheet around
+ * it (hooks/useSheetMark.ts `data-review-open`, the mark the sheet's rule reads). The chat writes
+ * both from one state (hooks/useReviewSidebar.ts); a column opened for real is
+ * session-thread-review-sidebar.spec.ts.
+ */
+async function reviewColumn(panel: Locator, open: boolean): Promise<void> {
+  await panel.evaluate((p, on) => {
+    const history = p.querySelector('.session-history')!;
+    if (on) { history.setAttribute('data-review-sidebar', 'open'); p.setAttribute('data-review-open', ''); }
+    else { history.removeAttribute('data-review-sidebar'); p.removeAttribute('data-review-open'); }
+  }, open);
+}
+
 async function geometry(panel: Locator) {
   return panel.evaluate((p) => {
     const box = p.getBoundingClientRect();
@@ -189,7 +203,7 @@ test('the edges stay off the scrollbar, Escape cancels a drag only, a still pres
   // With the review column open the sheet grows outward by it; a drag inward still narrows it.
   await dragEdge(page, left, -60);
   const dragged = await geometry(panel);
-  await panel.locator('.session-history').evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
+  await reviewColumn(panel, true);
   await settled(page);
   const withReview = await geometry(panel);
   expect(withReview.width, 'the review column adds its room on top of the dragged width').toBeGreaterThan(dragged.width + 100);
@@ -214,12 +228,11 @@ test('a drag made while the review column is open keeps the chat margin of the d
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
   await settled(page);
   const base = await geometry(panel);
-  const history = panel.locator('.session-history');
-  await history.evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
+  await reviewColumn(panel, true);
   await settled(page);
   // At this window the review column already takes the sheet to the window's gutter: a drag in.
   await dragEdge(page, page.getByTestId('sheet-width-edge-right'), -60);
-  await history.evaluate((h) => h.removeAttribute('data-review-sidebar'));
+  await reviewColumn(panel, false);
   await settled(page);
   const after = await geometry(panel);
   expect(after.width, 'the drag narrowed the sheet').toBeLessThan(base.width - 40);
@@ -239,7 +252,7 @@ test('a window too small for the review column and the minimum keeps nothing a d
   const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
-  await panel.locator('.session-history').evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
+  await reviewColumn(panel, true);
   await settled(page);
   const edge = page.getByTestId('sheet-width-edge-right');
   const [now, min, max] = await Promise.all(['aria-valuenow', 'aria-valuemin', 'aria-valuemax'].map(async (a) => Number(await edge.getAttribute(a))));
@@ -333,12 +346,13 @@ test('nothing inside a full-screen sheet is fixed: the Mac app\'s WebKit would s
   expect(Math.round((await panel.boundingBox())!.width), 'it kept its width').toBe(Math.round(before.width));
   await expect.poll(offBy, { message: 'the edges follow a sheet the sidebar moved' }).toBeLessThanOrEqual(1);
   await panel.evaluate((p, was) => { if (was) (p as HTMLElement).style.setProperty('--fullscreen-left', was); else (p as HTMLElement).style.removeProperty('--fullscreen-left'); }, areaLeft);
-  // A sheet opened over this one (a file's own full screen hides the session sheet under it): its
-  // edges go too, and come back with it.
-  await panel.evaluate((p) => { const v = document.createElement('div'); v.className = 'file-content-view fv-fullscreen'; v.id = 'pw-over'; p.appendChild(v); });
+  // A sheet opened over this one (a file's own full screen hides the session sheet under it, which
+  // the file view says on that sheet: hooks/useSheetMark.ts `data-under-sheet`): its edges go too,
+  // and come back with it.
+  await panel.evaluate((p) => { const v = document.createElement('div'); v.className = 'file-content-view fv-fullscreen'; v.id = 'pw-over'; p.appendChild(v); p.setAttribute('data-under-sheet', ''); });
   await expect(right).toBeHidden();
   await expect(left).toBeHidden();
-  await panel.evaluate(() => document.getElementById('pw-over')?.remove());
+  await panel.evaluate((p) => { document.getElementById('pw-over')?.remove(); p.removeAttribute('data-under-sheet'); });
   await expect(right).toBeVisible();
   await expect.poll(offBy).toBeLessThanOrEqual(1);
   // Leaving full screen takes the edges away.
