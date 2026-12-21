@@ -25,14 +25,20 @@
  *   number of plain updateSessionRecord calls (JUDGED_PLAIN).
  * - every updateSessionRecordConditionally call in src/: its updates and predicate (a function there,
  *   or one of the same file a name means) change nothing from outside them (a delete, an assignment,
- *   ++ or --, push/add/set/delete/splice and the other changing methods, Object.assign), nor does a
- *   function they call that the scan reads through (one of the same file, a method of the same class,
- *   one imported from src/, to any depth: tests/helpers/conditional-write-scan.ts scanner); a section may run again (the session writer's
- *   conflict), so what decides is the write's answer, not a flag a pass set. A call the scan cannot
- *   read through (a callback or option of the caller, a member of `this` past its methods, a package
- *   or a value) is reported too, unless kept as read-only: READ_ONLY_CALLS. Kept with its reason:
- *   CHANGES_OUTSIDE; a function passed in as a parameter is its caller's: PASSED_IN; a patch built
- *   before the call: UNREAD_ARGS.
+ *   ++ or --, push/add/set/delete/splice and the other changing methods, Object.assign and the Object
+ *   functions that change their argument), nor does a function they call that the scan reads through
+ *   (tests/helpers/conditional-write-scan.ts scanner: one of the same file, a method of the same
+ *   class, one imported from src/, a module's or a closure's object's method, a callback a caller
+ *   passes, a function passed by name, to any depth); a section may run again (the session writer's
+ *   conflict), so what decides is the write's answer, not a flag a pass set. Every name is traced to
+ *   where its value comes from (an alias, a destructured name, a loop or callback variable, a literal
+ *   holding it), so a change through one is a change of that value.
+ *   A call the scan cannot place is always reported (`call: X`, a limit of the guard), never taken as
+ *   changing nothing; one that only reads is kept where it is written: READ_ONLY_CALLS
+ *   (`file > site > X`). Read through by a list: a port's module (PORTS), a callback an exported
+ *   function is passed (CALLBACKS, its callers pinned). Kept with its reason: CHANGES_OUTSIDE; a
+ *   memo function, by a digest of its text (MEMO_FUNCTIONS); a write handed a parameter whose callers
+ *   are not all read: PASSED_IN; a patch built before the call, as written: UNREAD_ARGS.
  * A new status write, an opt-out, a new conditional write or a change of the rule fails it until it
  * is judged or listed with its reason.
  * Not seen:
@@ -46,8 +52,10 @@
  *   acceptance writes running), both driven by stream lines;
  * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
  *   connection's ACP recovery);
- * - for the conditional writes' rule: an object reached through a value a call answered (its methods
- *   are the function's own), a global's function, and a name built at run time.
+ * - for the conditional writes' rule: a getter or setter a property read or write runs, a constructor
+ *   (`new X()`), `super`'s methods, a global's method called on another value (`.call`, `.apply`), a
+ *   name built at run time, and a change through a parameter a call leaves out whose default value is
+ *   from outside (`function note(id, seen = SEEN)` called `note(id)`).
  * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
  * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that replaces a
  * person's Stop with an error (pinned as it is today, a known debt, in
@@ -59,8 +67,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import {
-  MAX_DEPTH, calls, fnName, isFn, resolveFn, scanner, siteOf, squash, walk,
-  type Fn, type Read,
+  GLOBALS, MAX_DEPTH, bindingOf, calls, fnName, isFn, memoDigest, resolveFn, scanner, siteOf, squash, walk,
+  type Fn, type Read, type ScanOptions, type Scanner,
 } from '../helpers/conditional-write-scan.js'
 
 const repoRoot = path.resolve(__dirname, '../..')
@@ -157,40 +165,116 @@ const readRepo: Read = (rel) => {
   return fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : undefined
 }
 
+/** The function `name` declared in `file` (exported or not), or the function a const of it holds. */
+function declaredFn(scan: Scanner, file: string, name: string): Fn {
+  let found: Fn | null = null
+  walk(scan.parse(file)!, (n) => {
+    if (found) return
+    if (ts.isFunctionDeclaration(n) && n.name?.text === name && n.body) found = n
+    else if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && n.initializer && isFn(n.initializer)) found = n.initializer
+  })
+  if (!found) throw new Error(`${name} not found in ${file}`)
+  return found
+}
+
 /**
  * Functions the scan does not read through: their only changes outside them are a memo of what they
- * answer, which gives the same answer on every pass and decides nothing. Keyed `file > name`.
+ * answer, which gives the same answer on every pass and decides nothing. Keyed `file > name`; the
+ * digest is memoDigest's (the function and the functions of its file it calls), so an edit of any of
+ * them fails here until it is read again and the digest replaced.
  */
-const MEMO_FUNCTIONS = new Map<string, string>([
-  ['src/core/sessions/instruction-text-cache.ts > hashOf', 'a long text\'s hash, remembered in a budgeted cache with its counters (instruction-diff.ts hash): the same text answers the same hash on every pass'],
+const MEMO_FUNCTIONS = new Map<string, { digest: string; reason: string }>([
+  ['src/core/sessions/instruction-text-cache.ts > hashOf', { digest: 'f6c742328f36d44d',
+    reason: 'a long text\'s hash, remembered in a budgeted cache with its counters (instruction-diff.ts hash): the same text answers the same hash on every pass' }],
+  ['src/core/session-prompts.ts > promptSha256', { digest: '856c27f189990a1e',
+    reason: 'a prompt text\'s sha256, the last three texts kept with their hashes (isNoOpUpdate through promptStubOf): the same text answers the same hash on every pass, and the kept list only moves a text to the front or drops the oldest' }],
 ])
-
-const repoScan = scanner(readRepo, MEMO_FUNCTIONS)
-const writesOutside = (fn: Fn): string[] => repoScan.writesOutside(fn)
 
 /**
- * Calls a conditional write's functions make that the scan cannot read through, kept with why each
- * changes nothing outside them. Keyed by the callee as written.
+ * Calls whose answer is a module of src/: the names destructured from it are that module's exports.
+ * Keyed by the call as written (squashed).
  */
-const READ_ONLY_CALLS = new Map<string, string>([
-  ['canRecoverConnection', 'applySnapshot\'s parameter, passed by the health monitor and the daemon link: it reads the row and the host link\'s state'],
-  ['createHash', 'node:crypto: a new hash object, fed the prompt text and read at once (place-notice heldPlace)'],
-  ['epoch.indexOf', 'a method of a string (stream-epoch-core.ts streamEpochIdentity takes the epoch as a string)'],
-  ['epoch.slice', 'a method of a string (stream-epoch-core.ts streamEpochIdentity)'],
-  ['isNoOpUpdate', 'session-tracker.ts isNoOpUpdate, loaded through the session port: compares a patch with the row it is given'],
-  ['log.session.info', 'a log line'],
-  ['opts.nobodyHolds', 'writeTurnEnd\'s option: the runner\'s nobodyHolds, which reads its maps of live sessions'],
-  ['reason.slice', 'a method of a string (failSession\'s reason)'],
-  ['sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
-  ['this._pendingPermissionRequests.has', 'a lookup in the session\'s map of open permission requests'],
+const PORTS = new Map<string, { file: string; reason: string }>([
+  ['sessionPort().records.loadTracker()', { file: 'src/core/session-tracker.ts',
+    reason: 'the session port\'s tracker: the leader\'s port loads session-tracker.ts, a host\'s port calls through to it for each name read here (pinned below)' }],
 ])
 
-/** A change or call the guard reports: anything but a call kept on READ_ONLY_CALLS. */
-const reported = (w: string): boolean => {
-  if (w.includes('not known: ')) return true
-  const at = w.lastIndexOf('call: ')
-  return at < 0 || !READ_ONLY_CALLS.has(w.slice(at + 'call: '.length))
+/**
+ * Functions a caller passes for a parameter of a function the scan cannot find a same-file call of (an
+ * exported one): `file > function > parameter`, and the functions passed there (pinned below).
+ */
+const CALLBACKS = new Map<string, { fns: (scan: Scanner) => Fn[]; reason: string }>([
+  ['src/core/session-snapshot-apply.ts > applySnapshot > canRecoverConnection', {
+    fns: (scan) => {
+      const capture = declaredFn(scan, 'src/core/session-snapshot-apply.ts', 'captureSnapshotReadGuard')
+      const arrows: Fn[] = []
+      walk(capture, (n) => { if (ts.isReturnStatement(n) && n.expression && isFn(n.expression)) arrows.push(n.expression) })
+      return arrows
+    },
+    reason: 'every caller passes the arrow captureSnapshotReadGuard returns, or passes its own parameter on (applySnapshot\'s drain-grace retry), or nothing' }],
+])
+
+const scanOptions: ScanOptions = {
+  memos: MEMO_FUNCTIONS,
+  ports: new Map([...PORTS].map(([call, { file }]) => [call, file])),
+  callbacks: new Map([...CALLBACKS].map(([key, { fns }]) => [key, fns])),
 }
+const repoScan = scanner(readRepo, scanOptions)
+
+/**
+ * Calls a conditional write's functions make that the scan cannot read through (a guard limit), kept
+ * with why each changes nothing outside them. Keyed `file > site > callee`: where the call is written
+ * (the named functions around it) and the callee as written.
+ */
+const READ_ONLY_CALLS = new Map<string, string>([
+  ['src/core/routines/run-start-deps.ts > defaultRunStartDeps > failSession > reason.slice', 'a method of a string (failSession\'s reason)'],
+  ['src/core/session-error-kind.ts > classifySessionError > text.includes', 'a method of a string (the row\'s error message, lower-cased)'],
+  ['src/core/session-prompts.ts > isBlankText > text.charCodeAt', 'a method of a string (the prompt text it judges)'],
+  ['src/core/session-reconcile.ts > reconcileProcessStatus > sameTurn > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
+  ['src/core/session-snapshot-apply.ts > applySnapshot > runnerEndedTurnAt > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
+  ['src/core/session-snapshot-apply.ts > applySnapshot > runnerWork > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
+  ['src/core/session-snapshot-apply.ts > applySnapshot > sameTurn > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
+  ['src/core/session-snapshot-apply.ts > captureSnapshotReadGuard > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions (the read guard applySnapshot is passed)'],
+  ['src/core/sessions/instruction-notice.ts > toldOnto > (told.replaced??[]).map', 'a method of a list (the told statement\'s replaced lines), its callback read where it is written'],
+  ['src/core/sessions/place-notice.ts > promptHash > createHash', 'node:crypto: a new hash object, fed the prompt text and read at once (place-notice heldPlace)'],
+  ['src/core/sessions/place-notice.ts > promptHash > createHash(\'sha1\').update', 'the new hash object\'s own update'],
+  ['src/core/sessions/place-notice.ts > promptHash > createHash(\'sha1\').update(prompt??\'\').digest', 'the new hash object\'s own digest'],
+  ['src/core/sessions/place-notice.ts > promptHash > createHash(\'sha1\').update(prompt??\'\').digest(\'hex\').slice', 'a method of a string (the digest)'],
+  ['src/providers/acp-session.ts > AcpSession > commitTerminal > log.session.info', 'a log line'],
+  ['src/providers/claude-code-session.ts > ClaudeCodeSession > emitStatusChanged > log.session.info', 'a log line'],
+  ['src/providers/claude-code-session.ts > ClaudeCodeSession > respondToControlRequest > settle > this._pendingPermissionRequests.has', 'a lookup in the session\'s map of open permission requests'],
+  ['src/providers/claude-code-session.ts > SessionRunner > findAcpSession > this.acpSessions.get', 'a lookup in the runner\'s map of ACP sessions (writeTurnEnd\'s nobodyHolds)'],
+  ['src/providers/claude-code-session.ts > SessionRunner > findAcpSession > this.acpSessions.values', 'the runner\'s ACP sessions, read in a loop (writeTurnEnd\'s nobodyHolds)'],
+  ['src/providers/claude-code-session.ts > SessionRunner > init > nobodyHolds > this.sdkSessionMap.has', 'a lookup in the runner\'s map of SDK sessions (writeTurnEnd\'s nobodyHolds)'],
+  ['src/providers/claude-code-session.ts > SessionRunner > init > writeTurnEnd > write > log.session.info', 'a log line'],
+  ['src/providers/claude-code-session.ts > keepPersonEnd > log.session.info', 'a log line'],
+  ['src/providers/stream-epoch-core.ts > streamEpochIdentity > epoch.indexOf', 'a method of a string (streamEpochIdentity takes the epoch as a string)'],
+  ['src/providers/stream-epoch-core.ts > streamEpochIdentity > epoch.slice', 'a method of a string (streamEpochIdentity)'],
+])
+
+/** A finding the scan made: a change, a call it cannot read through (`call: X`, with where it is written), or `not known`. */
+type Finding = { text: string; at?: string }
+const findings = (fn: Fn): Finding[] => repoScan.findings(fn)
+/** The READ_ONLY_CALLS key of a call the scan cannot read through, or null for a change or a `not known`. */
+const callKey = (w: Finding): string | null => {
+  if (w.text.includes('not known: ')) return null
+  const at = w.text.lastIndexOf('call: ')
+  return at < 0 || !w.at ? null : `${w.at} > ${w.text.slice(at + 'call: '.length)}`
+}
+/** A change or call the guard reports: anything but a call kept on READ_ONLY_CALLS. */
+const reported = (w: Finding): boolean => {
+  const key = callKey(w)
+  return key === null || !READ_ONLY_CALLS.has(key)
+}
+const writesOutside = (fn: Fn): string[] => findings(fn).filter(reported).map((w) => w.text)
+
+/** What each kind of line in a failure means, and which list it may go on. */
+const FOUND_HELP = [
+  'Each line is one finding of the scan, by kind:',
+  '- a change (an assignment, a delete, a changing method): fix it, or keep it on CHANGES_OUTSIDE with why the pass that answered decides;',
+  '- `call: X`: a call the scan cannot read through, a limit of the guard, not a finding that X changes anything: READ_ONLY_CALLS (`file > site > X`) only if X changes nothing;',
+  '- `not known: ...`: the scan cannot decide (a chain past MAX_DEPTH, or calls that loop back and change something): restructure, it goes on no list.',
+].join('\n')
 
 const mentions = (n: ts.Node, names: string[]): boolean => identifiersIn(n).some((id) => names.includes(id))
 
@@ -246,7 +330,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
       // A section may run again (the session writer's conflict): its updates and predicate change
       // nothing but what they declare, so a second pass judges the whole patch on the row it finds.
       for (const fn of [updates, predicate]) {
-        if (fn) expect(writesOutside(fn).filter(reported), `line ${line(call)}: a conditional write's function changes what it did not declare`).toEqual([])
+        if (fn) expect(writesOutside(fn), `line ${line(call)}: a conditional write's function changes what it did not declare\n${FOUND_HELP}`).toEqual([])
       }
     }
   })
@@ -369,21 +453,32 @@ const CHANGES_OUTSIDE = new Map<string, { writes: string[]; reason: string }>([
 ])
 
 /**
- * Conditional writes whose updates or predicate is a parameter of a function no call in the same
- * file reaches by name (its callers are elsewhere): kept with its reason. A parameter of a function
- * the same file calls by name is read at those calls (each argument there that is a function).
+ * Conditional writes whose updates or predicate is a parameter of a function whose callers the guard
+ * cannot all read: one no call in the same file reaches by name, or one callers elsewhere may call
+ * (exported, a class's method, an object's member: its same-file calls are read too). Kept with its
+ * reason. A parameter of a function only its own file can call is read at those calls (each argument
+ * there that is a function).
  */
-const PASSED_IN = new Map<string, { count: number; reason: string }>([])
+const PASSED_IN = new Map<string, { count: number; reason: string }>([
+  ['src/core/sessions/context-full-recovery.ts > defaultDeps > saveSession', { count: 1,
+    reason: 'the default deps\' saveSession: its file\'s calls pass a patch written out (read above); deps are given only by the class\'s owner and by tests, and the tracker runs no patch' }],
+  ['src/core/sessions/idle-compaction.ts > defaultDeps > saveSession', { count: 1,
+    reason: 'the default deps\' saveSession: its file\'s calls pass a patch written out (read above); deps are given only by the class\'s owner and by tests, and the tracker runs no patch' }],
+  ['src/core/sessions/prompt-refresh-respawn.ts > defaultDeps > saveSession', { count: 1,
+    reason: 'the default deps\' saveSession: its file\'s calls pass a patch written out (read above); deps are given only by the class\'s owner and by tests, and the tracker runs no patch' }],
+  ['src/core/sessions/safeguard-switch.ts > defaultDeps > saveSession', { count: 1,
+    reason: 'the default deps\' saveSession: its file\'s calls pass a patch written out (read above); deps are given only by the class\'s owner and by tests, and the tracker runs no patch' }],
+])
 
 /**
  * Updates arguments that are neither a function the scan reads nor an object literal: a patch built
- * before the call, kept with its reason (how many at the site).
+ * before the call, kept with its reason and the arguments as written (squashed), in order.
  */
-const UNREAD_ARGS = new Map<string, { count: number; reason: string }>([
-  ['src/core/hints/hint-send.ts > writeHintState', { count: 1, reason: 'a patch the caller\'s change function built before the write: a value, run by nothing' }],
-  ['src/core/session-snapshot-apply.ts > applySnapshot', { count: 1, reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
-  ['src/core/sessions/instruction-notice.ts > recordTold', { count: 1, reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
-  ['src/core/sessions/place-notice.ts > recordTold', { count: 1, reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
+  ['src/core/hints/hint-send.ts > writeHintState', { args: ['patch'], reason: 'a patch the caller\'s change function built before the write: a value, run by nothing' }],
+  ['src/core/session-snapshot-apply.ts > applySnapshot', { args: ['updatesasParameters<typeofupdateSessionRecordConditionally>[1]'], reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
+  ['src/core/sessions/instruction-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+  ['src/core/sessions/place-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
@@ -400,32 +495,43 @@ const literalPatch = (e: ts.Expression): boolean => {
   const x = unwrap(e)
   return ts.isObjectLiteralExpression(x) || (ts.isConditionalExpression(x) && literalPatch(x.whenTrue) && literalPatch(x.whenFalse))
 }
+const hasExport = (n: ts.Node): boolean => (ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Export) !== 0
+/** A function callers in other files may call: exported (itself or the const holding it), a class's method, an object's member. */
+const openToOthers = (fn: Fn): boolean => ts.isMethodDeclaration(fn) || ts.isPropertyAssignment(fn.parent)
+  || (ts.isFunctionDeclaration(fn) && hasExport(fn))
+  || (ts.isVariableDeclaration(fn.parent) && ts.isVariableStatement(fn.parent.parent.parent) && hasExport(fn.parent.parent.parent))
+
+/** The files of a directory of this repository, depth first, each directory's entries in name order. */
+function filesUnder(dir: string, keep: (rel: string) => boolean): string[] {
+  const out: string[] = []
+  const entries = fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  for (const e of entries) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) out.push(...filesUnder(rel, keep))
+    else if (keep(rel)) out.push(rel)
+  }
+  return out
+}
+const srcHolding = (text: string): string[] => filesUnder('src', (rel) => /\.tsx?$/.test(rel) && fs.readFileSync(path.join(repoRoot, rel), 'utf8').includes(text))
 
 describe('every conditional write in src/ changes only what its functions declare', () => {
-  const files: string[] = []
-  const walkDir = (dir: string): void => {
-    for (const e of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
-      const rel = `${dir}/${e.name}`
-      if (e.isDirectory()) walkDir(rel)
-      else if (/\.tsx?$/.test(e.name) && fs.readFileSync(path.join(repoRoot, rel), 'utf8').includes('updateSessionRecordConditionally')) files.push(rel)
-    }
-  }
-  walkDir('src')
+  const files = srcHolding('updateSessionRecordConditionally')
 
   it('each call\'s updates and predicate change nothing from outside them, or are kept with their reason', () => {
     const found = new Map<string, string[]>()
     const passedIn = new Map<string, number>()
-    const unread = new Map<string, number>()
+    const unread = new Map<string, string[]>()
     const readOnlySeen = new Set<string>()
     let checked = 0
     const check = (site: string, fn: Fn): void => {
       checked++
-      const all = writesOutside(fn)
-      for (const w of all) if (!reported(w)) readOnlySeen.add(w.slice(w.lastIndexOf('call: ') + 'call: '.length))
-      const writes = all.filter(reported)
+      const all = findings(fn)
+      for (const w of all) if (!reported(w)) readOnlySeen.add(callKey(w)!)
+      const writes = all.filter(reported).map((w) => (callKey(w) && !READ_ONLY_CALLS.has(callKey(w)!) ? `${w.text}   (at ${w.at})` : w.text))
       if (writes.length > 0) found.set(site, [...(found.get(site) ?? []), ...writes])
     }
     const count = (map: Map<string, number>, site: string): void => { map.set(site, (map.get(site) ?? 0) + 1) }
+    const unreadArg = (site: string, arg: ts.Expression): void => { unread.set(site, [...(unread.get(site) ?? []), squash(arg)]) }
     for (const file of files) {
       const source = repoScan.parse(file)!
       for (const call of calls(source, 'updateSessionRecordConditionally')) {
@@ -435,7 +541,7 @@ describe('every conditional write in src/ changes only what its functions declar
           const arg = unwrap(raw)
           const fn = isFn(arg) ? arg : ts.isIdentifier(arg) ? resolveFn(arg, arg.text) : null
           if (fn && fn !== 'param') { check(site, fn); continue }
-          if (!fn || !ts.isIdentifier(arg)) { count(unread, site); continue }
+          if (!fn || !ts.isIdentifier(arg)) { unreadArg(site, raw); continue }
           // A parameter: read what the same file's calls of that function pass in its place.
           let owner: ts.Node | undefined = arg.parent
           while (owner && !(isFn(owner) && owner.parameters.some((q) => ts.isIdentifier(q.name) && q.name.text === arg.text))) owner = owner.parent
@@ -443,31 +549,78 @@ describe('every conditional write in src/ changes only what its functions declar
           const at = ownerFn.parameters.findIndex((q) => ts.isIdentifier(q.name) && q.name.text === arg.text)
           const name = fnName(ownerFn)
           const callers = name ? calls(source, name).filter((c) => !isFn(c.parent) || c.parent !== ownerFn) : []
-          if (callers.length === 0) { count(passedIn, site); continue }
+          // Callers in other files are not read: kept with its reason, its same-file calls read all the same.
+          if (callers.length === 0 || openToOthers(ownerFn)) count(passedIn, site)
           for (const c of callers) {
             const given = c.arguments[at]
             if (!given || literalPatch(given)) continue
             const plain = unwrap(given)
             const givenFn = isFn(plain) ? plain : ts.isIdentifier(plain) ? resolveFn(plain, plain.text) : null
             if (givenFn && givenFn !== 'param') check(`${file} > ${siteOf(c).site}`, givenFn)
-            else count(unread, `${file} > ${siteOf(c).site}`)
+            else unreadArg(`${file} > ${siteOf(c).site}`, given)
           }
         }
       }
     }
     expect(checked).toBe(CHECKED)
-    expect(Object.fromEntries(found)).toEqual(Object.fromEntries([...CHANGES_OUTSIDE].map(([site, { writes }]) => [site, writes])))
-    expect(Object.fromEntries(passedIn)).toEqual(Object.fromEntries([...PASSED_IN].map(([site, { count: n }]) => [site, n])))
-    expect(Object.fromEntries(unread)).toEqual(Object.fromEntries([...UNREAD_ARGS].map(([site, { count: n }]) => [site, n])))
+    expect(Object.fromEntries(found), `findings not kept as listed (CHANGES_OUTSIDE holds the changes, READ_ONLY_CALLS the calls)\n${FOUND_HELP}`).toEqual(
+      Object.fromEntries([...CHANGES_OUTSIDE].map(([site, { writes }]) => [site, writes])))
+    expect(Object.fromEntries(passedIn), 'PASSED_IN: a write handed a parameter whose callers are not all read').toEqual(
+      Object.fromEntries([...PASSED_IN].map(([site, { count: n }]) => [site, n])))
+    expect(Object.fromEntries(unread), 'UNREAD_ARGS: an updates argument that is neither a function read nor a patch written out').toEqual(
+      Object.fromEntries([...UNREAD_ARGS].map(([site, { args }]) => [site, args])))
     // Each kept read-only call is still made (one no longer made comes off the list); one more changes this number.
-    expect([...readOnlySeen].sort()).toEqual([...READ_ONLY_CALLS.keys()].sort())
-    expect(READ_ONLY_CALLS.size).toBe(10)
-    expect([...repoScan.memosMet].sort()).toEqual([...MEMO_FUNCTIONS.keys()].sort())
+    expect([...readOnlySeen].sort(), 'READ_ONLY_CALLS: an entry no call uses any more').toEqual([...READ_ONLY_CALLS.keys()].sort())
+    expect(READ_ONLY_CALLS.size).toBe(23)
+    expect([...repoScan.memosMet].sort(), 'MEMO_FUNCTIONS: an entry no call reaches any more').toEqual([...MEMO_FUNCTIONS.keys()].sort())
+    expect([...repoScan.callbacksMet].sort(), 'CALLBACKS: an entry no call reaches any more').toEqual([...CALLBACKS.keys()].sort())
+  })
+
+  it('a memo function is read again when it or a function of its file it calls changes', () => {
+    for (const [key, { digest }] of MEMO_FUNCTIONS) {
+      const [file, name] = key.split(' > ')
+      expect(memoDigest(declaredFn(repoScan, file!, name!)), `${key}: read it again, and if its only change outside is still a memo, replace the digest`).toBe(digest)
+    }
+  })
+
+  it('every caller of applySnapshot passes the read guard captureSnapshotReadGuard returns, its own parameter on, or nothing', () => {
+    const seen: string[] = []
+    for (const file of srcHolding('applySnapshot(')) {
+      for (const call of calls(repoScan.parse(file)!, 'applySnapshot')) {
+        const guard = call.arguments[3]
+        const where = `${file} > ${siteOf(call).site}`
+        if (!guard) { seen.push(`${where}: none`); continue }
+        const x = unwrap(guard)
+        const b = ts.isIdentifier(x) ? bindingOf(x, x.text) : null
+        if (b?.kind === 'param' && fnName(b.fn) === 'applySnapshot' && file === 'src/core/session-snapshot-apply.ts') { seen.push(`${where}: its parameter`); continue }
+        const init = b?.kind === 'var' && !b.element && b.decl.initializer ? squash(b.decl.initializer) : squash(x)
+        seen.push(`${where}: ${/^awaitcaptureSnapshotReadGuard\(/.test(init) ? 'the read guard' : init}`)
+      }
+    }
+    expect(seen.sort()).toEqual([
+      'src/core/session-health-monitor.ts > SessionHealthMonitor > checkSnapshotPull > runClass: the read guard',
+      'src/core/session-snapshot-apply.ts > applySnapshot: its parameter',
+      'src/core/sessions/session-lifecycle.ts > recheckSession: none',
+      'src/providers/daemon-connection.ts > DaemonConnection > recoverDisconnectedSessions: the read guard',
+      'src/providers/remote-session-manager.ts > RemoteSessionManager > handleDaemonEvent: none',
+    ])
+  })
+
+  it('a name read through a port is the tracker\'s own function, on the leader\'s port and a host\'s', () => {
+    expect(squash(repoScan.parse('src/core/sessions/session-port-leader.ts')!).includes('loadTracker:()=>import(\'../session-tracker.js\')')).toBe(true)
+    const host = repoScan.parse('src/core/session-channel/host-port.ts')!
+    const text = squash(host)
+    expect(text.includes('constbase=o.base??leaderSessionPort')).toBe(true)
+    expect(text.includes('constt=():SessionTrackerPort=>base.records.tracker')).toBe(true)
+    expect(text.includes('records:{tracker,loadTracker:async()=>tracker}')).toBe(true)
+    const names = [...repoScan.portNames].map((k) => k.split(' > ')[1]!).sort()
+    expect(names.length).toBeGreaterThan(0)
+    for (const name of names) expect(text.includes(`${name}:callThrough(t,'${name}')`), `host-port.ts: ${name} calls through to the leader's tracker`).toBe(true)
   })
 
   /** A scanner over files given as text, and the function passed third to the first `update(...)` call of `file`. */
-  const fixture = (files: Record<string, string>) => {
-    const s = scanner((rel) => files[rel])
+  const fixture = (files: Record<string, string>, opts: ScanOptions = {}) => {
+    const s = scanner((rel) => files[rel], opts)
     return (file = 'src/x.ts'): string[] => {
       let target: Fn | null = null
       walk(s.parse(file)!, (n) => {
@@ -526,6 +679,137 @@ describe('every conditional write in src/ changes only what its functions declar
     expect(scan('src/deep.ts')).toEqual(['judge: trim: deletep[k]'])
     // Handed a value the predicate made itself: its own.
     expect(scan('src/own.ts')).toEqual([])
+  })
+
+  // B2: a name bound to a value from outside is not the function's own, however it got there.
+  it('a local alias of a value from outside is that value: a change or call through it is reported', () => {
+    expect(one('const seen = new Set()\nupdate(id, {}, (row) => { const s = seen; s.add(row.id); return true })')).toEqual(['s.add(row.id)'])
+    expect(one('function write(opts) { const seen = opts.seen; return update(id, {}, (row) => { seen.add(row.id); return true }) }')).toEqual(['seen.add(row.id)'])
+    expect(one('const patch = {}\nupdate(id, {}, (row) => { const left = patch; delete left.k; return true })')).toEqual(['deleteleft.k'])
+    // A local given another value later takes that value's origin too.
+    expect(one('const patch = {}\nupdate(id, {}, (row) => { let left = {}; left = patch; delete left.k; return true })')).toEqual(['deleteleft.k'])
+    expect(one('function write(opts) { return update(id, {}, (row) => { const cb = opts.onTaken; cb(); return true }) }')).toEqual(['call: cb'])
+    // Why a fresh local is safe: a copy (a literal, a new Set) is the function's own, whatever it was filled from.
+    expect(one('update(id, {}, (row) => { const left = { ...row }; delete left.k; const ids = new Set(row.ids); ids.add(1); return true })')).toEqual([])
+  })
+
+  it('a destructured callback is a call the scan cannot place', () => {
+    expect(one('function write(opts) { return update(id, {}, (row) => { const { gaveWay } = opts; gaveWay?.(); return true }) }')).toEqual(['call: gaveWay'])
+    expect(one('function write({ onTaken }) { return update(id, {}, (row) => { onTaken(); return true }) }')).toEqual(['call: onTaken'])
+  })
+
+  it('a loop or callback variable over a collection from outside is that collection\'s element', () => {
+    expect(one('class S { waiters = []; write() { return update(id, {}, (row) => { for (const w of this.waiters) w.done = true; return true }) } }')).toEqual(['w.done=true'])
+    expect(one('class S { waiters = []; write() { return update(id, {}, (row) => { for (const w of this.waiters) w.settle(row); return true }) } }')).toEqual(['call: w.settle'])
+    expect(one('class S { waiters = []; write() { return update(id, {}, (row) => { this.waiters.forEach((w) => { w.done = true }); return true }) } }'))
+      .toEqual(['call: this.waiters.forEach', 'w.done=true'])
+    // Over the function's own value (the row): its own elements.
+    expect(one('update(id, {}, (row) => { for (const k of row.keep) k.used = true; row.ids.forEach((i) => { i.n = 1 }); return true })')).toEqual([])
+  })
+
+  it('a method of a module\'s or a closure\'s object is read through, or reported', () => {
+    expect(one('let taken = 0\nconst hooks = { mark() { taken++ } }\nupdate(id, {}, (row) => { hooks.mark(); return true })')).toEqual(['hooks.mark: taken++'])
+    expect(one('let taken = 0\nconst mark = () => { taken++ }\nconst hooks = { mark }\nupdate(id, {}, (row) => { hooks.mark(); return true })')).toEqual(['hooks.mark: taken++'])
+    expect(one('function write(opts) { const hooks = opts.hooks; return update(id, {}, (row) => { hooks.onTaken?.(); return true }) }')).toEqual(['call: hooks.onTaken'])
+    expect(one('class S { write(id) { const live = this.findSession(id); return update(id, {}, (row) => { live?.noteGaveWay(); return true }) } }')).toEqual(['call: live?.noteGaveWay'])
+    expect(one('const bag = { list: [] }\nupdate(id, {}, (row) => { bag.list.includes(row); return true })')).toEqual(['call: bag.list.includes'])
+    // Why a module const holding data is safe: it has a global's methods only, and its changing methods are changes.
+    expect(one('const KEEP = new Set([\'a\'])\nconst NAMES = [\'a\', \'b\']\nupdate(id, {}, (row) => KEEP.has(row.k) && NAMES.includes(row.k))')).toEqual([])
+    expect(one('const KEEP = new Set([\'a\'])\nupdate(id, {}, (row) => { KEEP.add(row.k); return true })')).toEqual(['KEEP.add(row.k)'])
+  })
+
+  it('a namespace a dynamic import answers is read as the module it names', () => {
+    const scan = fixture({
+      'src/x.ts': 'async function w() { const tracker = await import(\'./t.js\'); return update(id, {}, (row) => { tracker.markSeen(row); return true }) }',
+      'src/y.ts': 'async function w() { return update(id, {}, async (row) => { (await import(\'./t.js\')).markSeen(row); return true }) }',
+      'src/z.ts': 'async function w() { const pkg = await import(\'some-package\'); return update(id, {}, (row) => { pkg.mark(row); return true }) }',
+      'src/t.ts': 'const seen = new Set()\nexport function markSeen(r) { seen.add(r.id) }',
+    })
+    expect(scan('src/x.ts')).toEqual(['tracker.markSeen: seen.add(r.id)'])
+    expect(scan('src/y.ts')).toEqual(['(awaitimport(\'./t.js\')).markSeen: seen.add(r.id)'])
+    expect(scan('src/z.ts')).toEqual(['call: pkg.mark'])
+  })
+
+  it('a followed function\'s destructured parameter, and an object or array literal argument, carry the caller\'s values', () => {
+    expect(one('const patch = {}\nfunction dropKept({ patch, row }) { for (const k of row.keep) delete patch[k] }\nupdate(id, {}, (row) => { dropKept({ patch, row }); return true })'))
+      .toEqual(['dropKept: deletepatch[k]'])
+    expect(one('const patch = {}\nfunction drop(o) { delete o.patch.k }\nupdate(id, {}, (row) => { drop({ patch }); return true })')).toEqual(['drop: deleteo.patch.k'])
+    expect(one('const seen = new Set()\nfunction drop(xs) { xs[0].clear() }\nupdate(id, {}, (row) => { drop([seen]); return true })')).toEqual(['drop: xs[0].clear()'])
+    // Literals holding only the function's own values are its own.
+    expect(one('function drop(o) { delete o.k }\nupdate(id, {}, (row) => { drop({ k: 1 }); drop([row]); return true })')).toEqual([])
+  })
+
+  // S1: a callee the scan cannot place is reported, whatever is written around it.
+  it('a callee through `!`, parentheses or `as`, an element access, a call\'s answer called, and a method of an answer, are placed or reported', () => {
+    expect(one('function write(opts) { return update(id, {}, (row) => { opts.gaveWay!(); return true }) }')).toEqual(['call: opts.gaveWay'])
+    expect(one('function write(cb) { return update(id, {}, (row) => { (cb as () => void)(); return true }) }')).toEqual(['call: cb'])
+    expect(one('const handlers = { a: () => true }\nupdate(id, {}, (row) => handlers[row.kind](row))')).toEqual(['call: handlers[row.kind]'])
+    expect(one('function write(opts) { return update(id, {}, (row) => { opts[\'gaveWay\']?.(); return true }) }')).toEqual(['call: opts[\'gaveWay\']'])
+    expect(one('update(id, {}, (row) => { getCb()(); return true })')).toEqual(['call: getCb()', 'call: getCb'])
+    expect(one('update(id, {}, (row) => { sessionPort().records.markSeen(row); return true })')).toEqual(['call: sessionPort().records.markSeen', 'call: sessionPort'])
+    // A function read through answers what it returns: a value from outside is no fresh value.
+    expect(one('class S { live = new Map(); findSession(id) { return this.live.get(id) } write(id) { return update(id, {}, (row) => { this.findSession(id)?.markTaken(); return true }) } }'))
+      .toEqual(['call: this.findSession(id)?.markTaken', 'this.findSession: call: this.live.get'])
+    expect(one('const SEEN = new Set()\nfunction bucket() { return SEEN }\nfunction fresh() { return new Set() }\nupdate(id, {}, (row) => { bucket().add(row.id); fresh().add(row.id); return true })'))
+      .toEqual(['bucket().add(row.id)'])
+  })
+
+  // S2: a function passed by name is read as if called where it is passed.
+  it('a function passed by name to forEach, then, queueMicrotask or a helper is read', () => {
+    expect(one('const patch = {}\nfunction write() { const drop = (k) => { delete patch[k] }; return update(id, {}, (row) => { row.keep.forEach(drop); return true }) }'))
+      .toEqual(['drop: deletepatch[k]'])
+    expect(one('function write(opts) { return update(id, {}, (row) => { Promise.resolve().then(opts.gaveWay); return true }) }')).toEqual(['call: opts.gaveWay'])
+    expect(one('let taken = 0\nfunction markTaken() { taken++ }\nupdate(id, {}, (row) => { queueMicrotask(markTaken); return true })')).toEqual(['markTaken: taken++'])
+    // Handed to a helper that calls it: read where it is passed, not as the helper's call of its parameter.
+    expect(one('const seen = new Set()\nfunction mark() { seen.add(1) }\nfunction run(cb) { cb() }\nupdate(id, {}, (row) => { run(mark); return true })')).toEqual(['mark: seen.add(1)'])
+  })
+
+  // B1: a callback or option is read at what its callers pass, never kept by its name.
+  it('a caller\'s option or callback is read at each same-file call that passes it', () => {
+    const write = 'function write(opts) { return update(id, {}, (row) => !opts.nobodyHolds || opts.nobodyHolds()) }\n'
+    expect(one(`${write}let gaveWay = false\nwrite({ nobodyHolds: () => { gaveWay = true; return true } })`)).toEqual(['opts.nobodyHolds: gaveWay=true'])
+    expect(one(`${write}let gaveWay = false\nconst nobodyHolds = () => { gaveWay = true; return true }\nwrite({ nobodyHolds })`)).toEqual(['opts.nobodyHolds: gaveWay=true'])
+    expect(one(`${write}const live = new Map()\nwrite({ nobodyHolds: () => !live.has(1) })\nwrite({})`)).toEqual([])
+    // Options the scan cannot read (not written out at the call): the call is reported.
+    expect(one(`${write}write(someOptions)`)).toEqual(['call: opts.nobodyHolds'])
+    expect(one('function write(check) { return update(id, {}, (row) => check(row)) }\nconst seen = new Set()\nwrite((r) => { seen.add(r.id); return true })')).toEqual(['check: seen.add(r.id)'])
+  })
+
+  it('a callback of an exported function is read at what CALLBACKS names; a port\'s names at its module', () => {
+    const files = {
+      'src/x.ts': 'export function apply(id, guard) { return update(id, {}, (row) => !guard || guard(row)) }',
+      'src/g.ts': 'const seen = new Set()\nexport function capture() { return (row) => { seen.add(row.id); return true } }',
+      'src/p.ts': 'async function w() { const { mark } = await port().load(); return update(id, {}, (row) => { mark(row); return true }) }',
+      'src/t.ts': 'let n = 0\nexport function mark(r) { n++ }',
+    }
+    const guardOf = (scan: Scanner): Fn[] => {
+      const arrows: Fn[] = []
+      walk(scan.parse('src/g.ts')!, (n) => { if (ts.isReturnStatement(n) && n.expression && isFn(n.expression)) arrows.push(n.expression) })
+      return arrows
+    }
+    expect(fixture(files)('src/x.ts')).toEqual(['call: guard'])
+    expect(fixture(files, { callbacks: new Map([['src/x.ts > apply > guard', guardOf]]) })('src/x.ts')).toEqual(['guard: seen.add(row.id)'])
+    expect(fixture(files)('src/p.ts')).toEqual(['call: mark'])
+    expect(fixture(files, { ports: new Map([['port().load()', 'src/t.ts']]) })('src/p.ts')).toEqual(['mark: n++'])
+  })
+
+  // N2: the globals it accepts are a fixed list, the same on every runtime.
+  it('a name bound nowhere is a global only when GLOBALS lists it', () => {
+    expect(one('update(id, {}, (row) => { prompt(row.id); Bun.write(row.id); return true })')).toEqual(['call: prompt', 'call: Bun.write'])
+    expect(GLOBALS.has('prompt') || GLOBALS.has('Bun') || GLOBALS.has('process') || GLOBALS.has('globalThis')).toBe(false)
+  })
+
+  // N1: a memo function's digest covers it and the functions of its file it calls.
+  it('a memo function\'s digest changes when it or a function of its file it calls changes', () => {
+    const digestOf = (text: string): string => {
+      const scan = scanner((rel) => (rel === 'src/m.ts' ? text : undefined))
+      return memoDigest(declaredFn(scan, 'src/m.ts', 'hashOf'))
+    }
+    const base = 'const cache = new Map()\nfunction keep(k, v) { cache.set(k, v) }\nfunction hashOf(t) { const h = cache.get(t) ?? t.length; keep(t, h); return h }\nfunction other() { return 1 }'
+    expect(digestOf(base)).toBe(digestOf(`${base}\n`))
+    expect(digestOf(base.replace('function other() { return 1 }', 'function other() { return 2 }'))).toBe(digestOf(base))
+    expect(digestOf(base.replace('cache.set(k, v)', 'cache.set(k, v); flag = true'))).not.toBe(digestOf(base))
+    expect(digestOf(base.replace('return h }', 'seen = true; return h }'))).not.toBe(digestOf(base))
   })
 
   it('calls that loop back are read once each; a chain past the depth limit is not known', () => {

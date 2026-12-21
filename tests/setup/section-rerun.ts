@@ -1,4 +1,6 @@
 /**
+ * A test sets its own section switch per case, never for a whole file or describe: this setup sets it again before every case.
+ *
  * WALNUT_TEST_SECTION_RERUN=1: every session write section of the run's tests runs its fn twice, the
  * first pass rolled back (session-db.ts _setSectionRerunForTesting), as the session writer will run a
  * section again after a conflict. A run of the session suites with it on finds a section whose second
