@@ -32,6 +32,7 @@ import {
 } from './threads-helpers'
 import { RELOAD_PASSAGE, RELOAD_SESSION, TAGGED_PASSAGE, TAGGED_READY, TAGGED_SESSION, TAGGED_TASK, TAGGED_TEXT } from './threads-fixture'
 import { gateFiles, turnGates } from './gate-files'
+import { wheelLanded } from './wheel-seen'
 
 const MD_FILE = 'cache-design.md'
 const MD_PASSAGE_FULL = 'A late flush can hide an earlier update to the same slot'
@@ -342,15 +343,37 @@ test.describe('The scanning line under a passage being answered', () => {
     expectUnder(await boxes(lines), await textRects(editor, MD_PASSAGE_FULL))
     await expectScanning(lines.first(), /^thread-live-scan$/)
     await shot(page, 'file-md', (await textRects(editor, MD_PASSAGE_FULL))[0])
-    // The editor scrolls (its own scroller): the line follows the text.
-    const scrolled = await editor.evaluate((el) => {
+    // The editor scrolls (its own scroller), by the reader's wheel: the line follows the text.
+    // His wheel, not a script's scrollBy: the open card holds its passage where it sat for
+    // PIN_PASSAGE_MS after each new key of it (FileThreadLayer.tsx: the question read back after
+    // the send starts the hold again), and puts back any scroll but the reader's own (a wheel or
+    // a press ends the hold). A scrollBy inside that hold was put back: the passage stayed at
+    // y=487, or went under the toolbar and came back with its lines (main CI run 50663764314, 2026-12-20).
+    const mdScroller = view.locator('[data-test-md-scroller]')
+    const tagged = await editor.evaluate((el) => {
       let s: HTMLElement | null = el.parentElement
       while (s && !(s.scrollHeight > s.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement
-      if (!s) return false
-      s.scrollBy(0, 60)
-      return true
+      s?.setAttribute('data-test-md-scroller', '')
+      return !!s
     })
-    expect(scrolled, 'the markdown view has a scroller').toBe(true)
+    expect(tagged, 'the markdown view has a scroller').toBe(true)
+    /** The reader's wheel by `dy` over the editor's text, off the card (a wheel on the card is the card's own). */
+    const wheelText = async (dy: number) => {
+      const at = await editor.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        for (let y = Math.max(box.top, 0) + 8; y < Math.min(box.bottom, innerHeight) - 8; y += 12) {
+          for (let x = box.left + 8; x < box.right - 8; x += 40) {
+            const hit = document.elementFromPoint(x, y)
+            if (hit && el.contains(hit) && !hit.closest('.fv-thread-layer')) return { x, y }
+          }
+        }
+        return null
+      })
+      expect(at, 'a point on the editor\'s text, off the card, takes the wheel').not.toBeNull()
+      await page.mouse.move(at!.x, at!.y)
+      expect(await wheelLanded(page, mdScroller, dy), `the editor scrolled by the wheel's ${dy}px`).toBe('moved')
+    }
+    await wheelText(60)
     await expect.poll(async () => {
       const bars = await boxes(lines)
       const rects = await textRects(editor, MD_PASSAGE_FULL)
@@ -358,17 +381,17 @@ test.describe('The scanning line under a passage being answered', () => {
     }, { timeout: 3_000 }).toBe(true)
     // Scrolled up under the toolbar: no line drawn over it.
     const toolbar = (await view.locator('.fv-html-toolbar').first().boundingBox())!
-    await editor.evaluate((el, toolbarBottom) => {
-      let s: HTMLElement | null = el.parentElement
-      while (s && !(s.scrollHeight > s.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement
+    const upBy = await editor.evaluate((el, toolbarBottom) => {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         if (!(n as Text).data.includes('A late flush')) continue
         const r = (n.parentElement as HTMLElement).getBoundingClientRect()
-        s!.scrollBy(0, r.bottom - toolbarBottom + 2)
-        return
+        return Math.ceil(r.bottom - toolbarBottom + 2)
       }
+      return 0
     }, toolbar.y + toolbar.height)
+    expect(upBy, 'the passage sits below the toolbar before the wheel').toBeGreaterThan(0)
+    await wheelText(upBy)
     const under = await textRects(editor, MD_PASSAGE_FULL)
     expect(under.at(-1)!.top + under.at(-1)!.height, 'the passage went up under the toolbar').toBeLessThan(toolbar.y + toolbar.height)
     await expect(lines, 'no line drawn over the toolbar').toHaveCount(0, { timeout: 3_000 })
