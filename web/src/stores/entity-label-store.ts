@@ -18,13 +18,14 @@
  * - `lookupTaskLabel`/`lookupSessionTitle` are RENDER-PATH reads. They record
  *   the id into `observed` (a plain Set mutation) and MUST NEVER notify —
  *   an emit from the render path is a render-phase update loop.
- * - Version bumps are gated on `observed`: a task change only invalidates
- *   caches/re-renders when that id was actually rendered somewhere. Without
- *   the gate every task:created WS echo would flush the markdown LRU and
- *   re-render every visible message.
+ * - A change is told only for an id in `observed`: a task that no surface ever
+ *   rendered changes nothing on the page, so every task:created WS echo is not
+ *   a telling at all.
  * - A change tells the readers of what changed, and no other (LabelReads below):
- *   every render-path read is also noted for the reader that made it, and a
- *   change names the keys it touched. One version for all names made one task's
+ *   a render-path read is noted for the reader whose scope is open around it
+ *   (collectLabelReads; for nobody when none is), and a change names the keys it
+ *   touched: those readers draw, and the cached renders that read one of those
+ *   keys end (utils/markdown.ts). One version for all names made one task's
  *   rename draw every message row of every open chat and parse its markdown
  *   again (2026-12-21, tests/web/entity-label-readers.test.ts).
  */
@@ -88,7 +89,8 @@ const sessionTitles = new Map<string, string>();
 const observed = new Set<string>();
 /** Told of every change (tests): a component reads through LabelReads, never from here. */
 const listeners = new Set<() => void>();
-/** How many times the store has changed for an OBSERVED id. */
+/** How many times the store has told of a change (tests read it): a label of an observed id, a
+ *  lookup's answer, a link fact (a thread id, the links' switch, a source's name). */
 let version = 0;
 /** How many times anything a reader may have read changed: `version`'s changes, and a word of
  *  letters that an arriving or leaving task settles (told quietly: `tell`). LabelReads count in it. */
@@ -112,15 +114,14 @@ const changedAt = new Map<string, number>();
 let allChangedAt = 0;
 /** The readers subscribed, each told only of a change to a key it read. */
 const readers = new Set<{ keys: ReadonlySet<string>; listener: () => void }>();
-/** The reader the render path's reads are noted for when no scope is open (on its way out: collectLabelReads). */
-let reading: LabelReads | null = null;
 /**
  * The reads being collected now: the innermost scope, each with the one around it. A reader's
  * scope (collectLabelReads) and a render's (startLabelCapture) nest: a read is noted for every
  * scope open around it, so the render kept in the cache and the component that asked for it both
- * hold the key.
+ * hold the key. With no scope open a read is noted for nobody: whoever made it is not told
+ * (a click's handler, a text made once; tests/web/entity-label-read-scope.test.ts lists them).
  */
-export interface LabelReadScope { readonly keys: Set<string>; readonly outer: LabelReadScope | null; readonly render: boolean }
+export interface LabelReadScope { readonly keys: Set<string>; readonly outer: LabelReadScope | null }
 let scope: LabelReadScope | null = null;
 
 export function newLabelReads(): LabelReads {
@@ -128,28 +129,12 @@ export function newLabelReads(): LabelReads {
 }
 
 /**
- * From here on the render path's reads are `reads`'s, until another reader starts. A
- * component calls it (through its hook) before it reads: its body runs in one go, so what it
- * reads after the call is noted for it. A read that no reader made (a click handler, a
- * component with no hook of its own) lands on the last one, which then hears of one key too
- * many: never of one too few.
- */
-export function startLabelReads(reads: LabelReads): void {
-  reading = reads;
-  // A component's body never starts inside a render being made: one that threw half way ends here.
-  scope = null;
-}
-
-/**
- * Runs `fn`; what it reads from the store is `reads`'s, and nobody else's: the reader is told
- * when one of those keys changes. The scope ends with `fn`, whatever `fn` does, so a read is
- * never noted for a reader that did not make it.
+ * Runs `fn`; what it reads from the store is noted for `reads` (and for the scopes already open
+ * around this one): the reader is told when one of those keys changes. The scope ends with `fn`,
+ * whatever `fn` does, so a read is never noted for a reader that did not make it.
  */
 export function collectLabelReads<T>(reads: LabelReads, fn: () => T): T {
-  // No reader starts inside a render being made: a render's scope still open here was left by one that threw.
-  let outer = scope;
-  while (outer?.render) outer = outer.outer;
-  const mine: LabelReadScope = { keys: reads.keys, outer, render: false };
+  const mine: LabelReadScope = { keys: reads.keys, outer: scope };
   scope = mine;
   try {
     return fn();
@@ -163,12 +148,13 @@ export interface LabelCapture { readonly reads: LabelReads; readonly scope: Labe
 
 /**
  * From here to endLabelCapture, what is read is also kept apart, for the caller to keep with
- * what it makes of it (a cached render). Every scope around it is noted for each read as always,
- * so a capture that is never ended (its render threw) loses nobody a key.
+ * what it makes of it (a cached render). Every scope around it is noted for each read as always.
+ * The caller ends it whatever its render does (a `finally`): a capture left open would take
+ * every later read for its own.
  */
 export function startLabelCapture(): LabelCapture {
   const reads = newLabelReads();
-  const capture: LabelCapture = { reads, scope: { keys: reads.keys, outer: scope, render: true } };
+  const capture: LabelCapture = { reads, scope: { keys: reads.keys, outer: scope } };
   scope = capture.scope;
   return capture;
 }
@@ -184,15 +170,9 @@ export function repeatLabelReads(reads: LabelReads): void {
   for (const key of reads.keys) note(key);
 }
 
-/** `key` was read on the render path: noted for every scope open around the read. */
+/** `key` was read on the render path: noted for every scope open around the read, for nobody when none is. */
 function note(key: string): void {
-  let owned = false;
-  for (let open = scope; open; open = open.outer) {
-    open.keys.add(key);
-    if (!open.render) owned = true;
-  }
-  // With no reader's scope around it, the read is the last started reader's (on its way out).
-  if (!owned) reading?.keys.add(key);
+  for (let open = scope; open; open = open.outer) open.keys.add(key);
 }
 
 /**
@@ -543,7 +523,7 @@ export function setTaskLabelFetcher(fn: TaskLookupFetcher | null): void {
 }
 
 /** Refs the render path could not resolve yet: a task that loads later under a
- *  matching id bumps the version, so its row gets the name. */
+ *  matching id tells the readers of that ref, so its row gets the name. */
 const unresolvedRefs = new Set<string>();
 /** Each ref's answer until the task list changes (a fold line reads it per frame). */
 const refCache = new Map<string, string | null>();
@@ -762,7 +742,6 @@ export function resetEntityLabelsForTesting(): void {
   refCache.clear();
   sessionOwner.clear();
   changedAt.clear();
-  reading = null;
   scope = null;
   emit(null);
 }

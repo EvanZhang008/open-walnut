@@ -2100,6 +2100,7 @@ export function renderMarkdownWithRefs(
   const capture = startLabelCapture();
 
   let html: string;
+  let reads: LabelReads;
   try {
     let preprocessed = stripLeakedToolCalls(text);
     if (taskIds === 'pills') preprocessed = absorbWrittenTaskTitles(preprocessed);
@@ -2165,6 +2166,10 @@ export function renderMarkdownWithRefs(
     // The text as words: the posture above (no `<style>`, no `<form>`, the inline
     // tags) cannot be assumed to have held for a render that failed half way.
     html = DOMPurify.sanitize(escapeHtmlText(text));
+  } finally {
+    // Whatever the render did: the passes below read no label, and a capture left open would
+    // take every later read for its own.
+    reads = endLabelCapture(capture);
   }
 
   // An inline render lands in a line of the app's own text, where no box can
@@ -2174,7 +2179,6 @@ export function renderMarkdownWithRefs(
   if (opts?.boardText || opts?.inline) html = unboxedModelMarkup(html, opts?.inline === true && !opts?.boardText);
   html = proxyImageSrcs(html, sessionCwd, host, imageVersion, inlineImages);
 
-  const reads = endLabelCapture(capture);
   if (text.length <= MD_CACHE_SKIP_LENGTH) mdCache.set(key, { html, reads });
   return html;
 }
