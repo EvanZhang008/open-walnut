@@ -5,9 +5,8 @@
  * row was read again) and held the part in the middle of his view, so a line drawn above that part
  * pushed the card he read up by its height (2026-12-21, a real Threads list at 1256 px, motion off:
  * Clear all folded a box behind the card's Earlier line and the first card moved 32 px).
- * The rule here: from his act until a frame has been drawn after it, the act has one number; the
- * keeper carries its first keep's verdict to the later steps under that number (useScrollAnchor.ts
- * hisStill; the whole of it through the keeper is tests/e2e/browser/thread-clear-all-cut-card.spec.ts).
+ * The rule here: from his act until a frame has been drawn after it, the act has one number; a
+ * keep while one is being laid out is his own doing (hisActKeep, read by useScrollAnchor.ts hisStill; the whole of it through the keeper is tests/e2e/browser/thread-clear-all-cut-card.spec.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -63,6 +62,22 @@ describe('actsOnPage', () => {
   })
 })
 
+describe('hisActKeep', () => {
+  it('input of his since the row was read is his, whatever else', () => {
+    expect(mod.hisActKeep(true, false, 0)).toBe(true)
+    expect(mod.hisActKeep(true, false, 2)).toBe(true)
+  })
+  it('a step of an act still being laid out is his with no input read: Enter on a key of the bar, the keep after the commit of a press', () => {
+    expect(mod.hisActKeep(false, true, 0)).toBe(true)
+  })
+  it('news is news: no act being laid out', () => {
+    expect(mod.hisActKeep(false, false, 0)).toBe(false)
+  })
+  it('with a part of a row pressed the act decides nothing: that part holds to the pixel', () => {
+    expect(mod.hisActKeep(false, true, 1)).toBe(false)
+  })
+})
+
 describe('watchHisAct', () => {
   it('one act keeps its number through every step laid out before a frame is drawn, and is over after', () => {
     const w = watch()
@@ -81,22 +96,30 @@ describe('watchHisAct', () => {
     w.stop()
   })
 
-  it('a second act is another number, and the first one\'s frame does not end it', () => {
+  it('a press and its click with no frame drawn between them are one act, over a frame after the last of them', () => {
     const w = watch()
-    fire('key', 'keydown', 'Enter')
-    const first = w.act()
+    fire('key', 'pointerup')
+    const act = w.act()
     const firstFrames = frames; frames = []
     fire('key', 'click')
-    const second = w.act()
-    expect(second).not.toBe(0)
-    expect(second).not.toBe(first)
-    // The first act's frame comes and goes; the second act is still being laid out.
+    expect(w.act()).toBe(act)
+    // The first event's frame comes and goes; the click is still being laid out.
     for (const run of firstFrames) run()
     runTasks()
-    expect(w.act()).toBe(second)
+    expect(w.act()).toBe(act)
     drawFrame()
     expect(w.act()).toBe(0)
+    // The next act is another number, in another watcher too (a list drawn again).
+    fire('key', 'click')
+    const next = w.act()
+    expect(next).not.toBe(0)
+    expect(next).not.toBe(act)
     w.stop()
+    const other = watch()
+    fire('key', 'click')
+    expect(other.act()).not.toBe(0)
+    expect(other.act()).not.toBe(next)
+    other.stop()
   })
 
   it('a letter typed in a field and a modifier alone are no act; Enter in a field is', () => {
@@ -111,15 +134,20 @@ describe('watchHisAct', () => {
     w.stop()
   })
 
-  it('with no frame drawn (a hidden window) the act ends on its timer, and at once as the page is hidden', () => {
+  it('with no frame drawn (a hidden window) the act ends on its timer, set after the task of the act, and at once as the page is hidden', () => {
     const w = watch()
     fire('key', 'click')
-    expect(w.act()).not.toBe(0)
-    // No frame comes. The timer set for the act is the bound.
+    const act = w.act()
+    expect(act).not.toBe(0)
+    // The bound is not running while the act's own task (a long commit) still is.
+    expect(timers).toEqual([])
+    runTasks()
     expect(timers.map((t) => t.ms)).toEqual([mod.HIS_ACT_MAX_MS])
+    expect(w.act()).toBe(act)
+    // No frame comes. The timer is the bound.
     timers[0]!.run()
     expect(w.act()).toBe(0)
-    // An older act's timer never ends a newer act.
+    // An older event's timer never ends a newer act.
     fire('key', 'click')
     const newer = w.act()
     timers[0]!.run()

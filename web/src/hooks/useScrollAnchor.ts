@@ -30,7 +30,7 @@ import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn 
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
-import { watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
+import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -125,11 +125,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // back from here while another keeper holds the box (no row is held then).
   const seen = useRef<{ scrollTop: number; at: number } | null>(null);
   const input = useRef<ScrollInput>({ at: 0, down: false });
-  // The act of his being laid out now (scroll-anchor-changes.ts watchHisAct: its number, 0 for none), and
-  // the act a keep last judged his: a change of the row he reads laid out in a later step of that act,
-  // before a frame is drawn, is his as its first step was (hisStill).
+  // The act of his being laid out now (scroll-anchor-changes.ts watchHisAct: its number, 0 for none): a
+  // change of the row he reads laid out in a step of it, before a frame is drawn, is his own doing (hisStill).
   const acts = useRef<{ act(): number; stop(): void } | null>(null);
-  const hisAct = useRef(0);
   // The box's scroll as this render began, read only while a row is held, with when, the page's own
   // scroll count and the frames drawn then: what moved it between here and the commit's keep, in the
   // same frame with no input of his and no scroll of ours since, is the commit's own DOM changes
@@ -237,13 +235,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (Math.abs(shift) >= 0.5) glides.current = glideOn(glides.current, box, shift);
   }).current;
   // Whether what changed the row he reads is his own doing: input of his since the row was read
-  // (hisSince), or a later step of an act whose first keep judged it so. Only an act on no part of a row
-  // (a key of the list's bar, a card's own keys): a part he pressed in holds to the pixel through every
-  // step, as before (cutReadTop `seen`; his field as he sends from it, 2026-12-12).
+  // (hisSince), or an act of his still being laid out. Only an act on no part of a row (a key of the
+  // list's bar, a card's own keys): a part he pressed in holds to the pixel through every step, as
+  // before (cutReadTop `seen`; his field as he sends from it, 2026-12-12).
   const hisStill = (held: Anchor): boolean => {
-    const live = acts.current?.act() ?? 0;
-    if (hisSince(held, input.current)) { hisAct.current = live; return true; }
-    return live !== 0 && hisAct.current === live && pressed.current.length === 0;
+    return hisActKeep(hisSince(held, input.current), !!acts.current?.act(), pressed.current.length);
   };
   // The held mark is the copy of a row that left, still in the box (no row: the close motion's copy,
   // leave-motion-stay.ts holdInStay): the one test for its shrink (shrunkCopyTop) and its hold (keepAt).
