@@ -54,7 +54,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status }: {
         {/* `status`: its conversation's status word (threads_conversation_status), in the same head row. */}
         {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
         {lead}
-        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{withoutThreadIds(parts.question)}</div>}
+        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{typeof parts.question === 'string' ? withoutThreadIds(parts.question) : parts.question}</div>}
         {description}
         {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
         {parts.status}
