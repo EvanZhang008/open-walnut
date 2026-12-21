@@ -115,6 +115,8 @@ const numbered = (id: string, n: number, min: number, text: string, answer?: str
 })
 const opener = (text: string, by = 'agent') => ({ text, at: at(80), from: 'node', by })
 const done = { readAt: at(4) }
+const A1 = 'The beds are mulched; the roses take pine bark next week.'
+const NINE = [reply('A1', 60, 'update', A1, { from: 'opener' }), ...Array.from({ length: 8 }, (_, i) => reply(`A${i + 2}`, 59 - i, 'answer', `Step ${i + 2} of the mulching is done.`, { acted: { at: at(50 - i), how: 'ack' } }))]
 /** Every box shape, as one thread each. */
 const SHAPES: Record<string, Record<string, unknown>> = {
   emptyOpener: { opener: opener(''), messages: [numbered('tm-0c1d2e3f5c01', 1, 30, 'How thick a layer?', 'Five centimetres.')] },
@@ -126,6 +128,10 @@ const SHAPES: Record<string, Record<string, unknown>> = {
   aiOnly: { opener: opener('The roses need mulch before the frost: pine bark, five centimetres.'), messages: [] },
   holding: { state: 'working', messages: [{ id: 'tm-0c1d2e3f5c06', at: at(30), text: 'Is the bark here yet?', via: 'chat', answer: { text: 'Still waiting on the delivery.', at: at(27), interim: true } }] },
   twoReplies: { opener: opener(TITLE), messages: [numbered('tm-0c1d2e3f5c07', 1, 40, 'How thick a layer?', 'Five centimetres.'), numbered('tm-0c1d2e3f5c08', 2, 30, 'And for the hedge?', 'Three centimetres.'), numbered('tm-0c1d2e3f5c09', 3, 20, 'Thanks, that is all.', 'Glad it helped.', done)] },
+  // The real card's shape (2026-12-21, counts and kinds only): its opener says only the title and carries nine
+  // replies, A1 an update he has not acted on, A2..A9 acted; once with the summary saying A1's words, once without.
+  nineReplies: { tno: 2, opener: { ...opener(TITLE), req: 1, round: 'A', replies: NINE }, messages: [] },
+  nineRepliesSummary: { tno: 2, reply: A1, replyIs: 'reply', replyAt: at(60), opener: { ...opener(TITLE), req: 1, round: 'A', replies: NINE }, messages: [] },
   needs: { state: 'needs', messages: [numbered('tm-0c1d2e3f5c0a', 1, 30, 'Mulch now or after the rain?', undefined, { replies: [reply('A1', 27, 'ask', 'Now, or after the rain?', { from: 'ask', options: ['Now', 'After'] })] })] },
 }
 /** The shapes whose words are all his: no Acknowledge anywhere on them. */
