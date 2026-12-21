@@ -4,8 +4,7 @@
  * a server set with production's switches plus this one, on a project lead's Threads, the Org page's
  * list and the Threads pane beside the lead's chat, on invented garden data:
  *
- *  1. switch off (pinned off on the page): today's card, "No answer yet" (stills; its Acknowledge is
- *     threads_ack_every_card's, part of Threads since 2026-12-20);
+ *  1. switch off (pinned off on the page): today's card, "No answer yet" and no Acknowledge (stills);
  *  2. on: the card whose two questions share one holding reply, the card whose reply handed the
  *     question to a task with words of its own, and the follow-up with a long reply: each in the
  *     results group, its box with an Acknowledge; "Still working" (the hand-off: its "Waiting for the
@@ -247,22 +246,24 @@ async function stored(request: Parameters<typeof send>[0], id: string): Promise<
   return list.threads.find((t) => t.id === id)!
 }
 
-test('switch off: today\'s card says "No answer yet"', async ({ context }) => {
+test('switch off: today\'s card, "No answer yet" and no Acknowledge', async ({ context }) => {
   for (const look of LOOKS) {
     const page = await context.newPage()
-    // Since threads_ack_every_card graduated with Threads (2026-12-20) every box with words for him has an
-    // Acknowledge of its own whatever this switch says, so off reads only the foot threads_holding_ack changes.
-    const rail = await openOrg(page, look, ['threads_holding_ack'])
+    // threads_ack_every_card (on under every_experiment) gives every box with words for him an Acknowledge of
+    // its own, whatever this switch says: off too, so this test reads what threads_holding_ack alone turns off.
+    const rail = await openOrg(page, look, ['threads_holding_ack', 'threads_ack_every_card'])
     const card = await whole(cardIn(rail, T.shared))
     const box = boxOf(card, M.s1)
     await expect(footOf(box)).toContainText('No answer yet')
+    await expect(box.getByTestId('org-thread-entry-ack')).toHaveCount(0)
     const tag = `${look.width}-${look.theme}`
     await still(card, `before-shared-${tag}`)
-    // The hand-off and the follow-up: wherever today's groups draw them.
+    // The hand-off and the follow-up: wherever today's groups draw them, with no Acknowledge on their box.
     for (const [id, name] of [[T.handed, 'handed'], [T.follow, 'follow'], [T.bare, 'short'], [T.run, 'run'], [T.overdue, 'overdue']] as const) {
       for (const g of ['working', 'waiting']) if (await groupIn(rail, g).count()) await openGroup(rail, g)
       const c = await whole(cardIn(rail, id))
       await expect(boxesOf(c).first()).toBeVisible()
+      await expect(c.getByTestId('org-thread-entry-ack')).toHaveCount(0)
       await still(c, `before-${name}-${tag}`)
     }
     await page.close()
