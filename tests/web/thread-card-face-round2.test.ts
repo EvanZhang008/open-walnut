@@ -266,15 +266,20 @@ describe('5. a merged card with no first post of the node draws its own first me
     }
   }
   const OWN_WORDS = { short: 'Compost?', title: TITLE, description: DESCRIPTION, long: 'How much compost do the beds need before the planting?' } as const
-  /** Where the card draws his own first message's words: first among his bubbles, else whole in its title or Description, else nowhere. */
+  /**
+   * Every place the card draws his own first message's words: first among his bubbles, whole in its
+   * title, whole in its Description. Read once means one place (nothing is read twice: review r1 of
+   * round 2, finding 8: drawn first and also whole in the title read it twice), never none.
+   */
   const whereDrawn = (el: Element, words: string): string => {
+    const places: string[] = []
     const bubbles = Array.from(el.querySelectorAll('[data-testid="org-thread-bubble"]'))
     const first = bubbles[0]?.getAttribute('data-message-id')
-    if (first === OWN) return 'first'
-    if (bubbles.some((b) => b.getAttribute('data-message-id') === OWN)) return `drawn, not first (first: ${first})`
-    if (el.querySelector('[data-testid="org-thread-title"]')?.textContent?.trim() === words) return 'title'
-    if ((el.querySelector('[data-testid="org-thread-description"]')?.textContent ?? '').includes(words)) return 'description'
-    return 'nowhere'
+    if (first === OWN) places.push('first')
+    else if (bubbles.some((b) => b.getAttribute('data-message-id') === OWN)) places.push(`drawn, not first (first: ${first})`)
+    if (el.querySelector('[data-testid="org-thread-title"]')?.textContent?.trim() === words) places.push('title')
+    if ((el.querySelector('[data-testid="org-thread-description"]')?.textContent ?? '').includes(words)) places.push('description')
+    return places.join('+') || 'nowhere'
   }
   for (const formal of [false, true]) {
     for (const read of ['none', 'merged', 'all'] as const) {
@@ -287,7 +292,7 @@ describe('5. a merged card with no first post of the node draws its own first me
             const show = el.querySelector('[data-testid="org-thread-show"]')
             if (show) await act(async () => { show.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
             const where = whereDrawn(el, words)
-            // Drawn first; or, when its words are whole elsewhere on the card, there (the title, the Description).
+            // Drawn first; or, when its words are whole elsewhere on the card, there alone (the title, the Description).
             const elsewhere = kind === 'title' ? ['first', 'title'] : kind === 'description' && formal ? ['first', 'description'] : ['first']
             const card = el.querySelector('[data-testid="org-thread"]')
             const shape = `${card?.getAttribute('data-state')} folded=${card?.getAttribute('data-folded')} kinds=${Array.from(el.querySelectorAll('[data-testid="org-thread-entry"]')).map((x) => x.getAttribute('data-kind')).join(',')} ids=${Array.from(new Set(Array.from(el.querySelectorAll('[data-testid]')).map((x) => x.getAttribute('data-testid')))).join(',')}`
