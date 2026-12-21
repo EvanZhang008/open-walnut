@@ -405,7 +405,7 @@ function held(key: string): boolean {
  * the page still shows, are asked again. A pause that ended used to be noticed by the next draw
  * of the row, and every row drew for any name's change; a row hears of its own names alone now,
  * so nothing would draw it and its token stayed text for good (a lookup that failed while the
- * server restarted). The
+ * server restarted; a task the server learned of later that never comes to this list). The
  * answer tells the rows as any answer does; an answer that changes nothing draws nothing. One
  * timer a batch, and a token no mounted reader holds is let go.
  */
@@ -452,6 +452,9 @@ function runLookups(): void {
   void fetch(tokens).then((answers) => {
     const changed: Changed = { keys: null };
     const answered = new Set<string>();
+    /** The tokens this answer leaves with no task, each with the time it was said. */
+    const none = new Map<string, number>();
+    const noTask = (token: string): void => { const at = Date.now(); missing.set(token, at); none.set(token, at); };
     for (const a of answers) {
       if (!a || typeof a.token !== 'string') continue;
       answered.add(a.token);
@@ -473,7 +476,7 @@ function runLookups(): void {
         missing.delete(a.token);
         if (observed.has(a.token)) mark(changed, a.token);
       } else {
-        missing.set(a.token, Date.now());
+        noTask(a.token);
         // Text stays text; only a task-ref pill that waited on this answer changes.
         if (undecidedRefs.delete(a.token)) mark(changed, a.token);
       }
@@ -481,7 +484,11 @@ function runLookups(): void {
     for (const t of tokens) {
       if (answered.has(t)) continue;
       if (listPrefixId(t)) prefixChecked.set(t, true);
-      else { missing.set(t, Date.now()); if (undecidedRefs.delete(t)) mark(changed, t); }
+      else { noTask(t); if (undecidedRefs.delete(t)) mark(changed, t); }
+    }
+    // "No task" holds for MISSING_TTL_MS: then the ones still on show are asked again.
+    if (none.size > 0) {
+      askAgainLater([...none.keys()], MISSING_TTL_MS, (token) => { if (missing.get(token) === none.get(token)) missing.delete(token); });
     }
     if (changed.keys) emit(changed.keys);
   }, () => {

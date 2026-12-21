@@ -293,6 +293,43 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(asked).toHaveLength(1)
   })
 
+  it('an id the server knew no task for is asked again ten minutes on, while a row shows it: a task it knows by then becomes the link', async () => {
+    // A lookup that ran on a replica behind, a task outside the loaded list that was made later.
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const asked: string[][] = []
+    let known = false
+    labels.setTaskLabelFetcher(async (tokens) => {
+      asked.push([...tokens])
+      return tokens.map((token) => (known && token === outside ? { token, task: { id: token, title: 'Fix the shed roof' } } : { token }))
+    })
+    const list = tasks()
+    labels.syncTasks(list)
+    await mount(
+      ...list.map((t, i) => createElement(Words, { key: i, name: `words-${i}`, text: `Water <task-ref id="${t.id}"/>.` })),
+      createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
+      createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
+      createElement(Pill, { key: 'pill', name: 'pill-outside', id: outside }),
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(asked).toEqual([[outside]])
+    expect(labels.isTaskTokenMissing(outside)).toBe(true)
+    expect(shown('words-outside')).toBe('Then the shed.')
+
+    // Ten minutes on the server still knows none: asked, and nothing draws.
+    const same = await change(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000) })
+    expect(asked).toHaveLength(2)
+    expect(same).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
+
+    known = true
+    const read = await change(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000) })
+    expect(asked).toHaveLength(3)
+    expect(shown('words-outside')).toBe('Then Fix the shed roof.')
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+    expect(shown('pill-outside')).toBe('Fix the shed roof')
+    expect(read.drew).toEqual(['pill-outside', 'words-bare', 'words-outside'])
+  })
+
   it('a send\'s target that a new task settles: the row that reads that ref', async () => {
     const list = tasks()
     labels.syncTasks(list)
