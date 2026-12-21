@@ -169,15 +169,14 @@ export async function runPromptJob(opts: {
   const { runLockedSessionRowJob } = await import('./session-tracker.js');
   const generation = opts.generation ?? dbGeneration();
   const epoch = passEpoch;
-  // The first batch that fills a row forgets the list in its own transaction: a kill between
-  // a fill and a separate forget would leave no row to fill and the old list, so the next open
-  // would take the build that wrote those rows for none this home goes back to.
-  let forgot = false;
+  // Every batch that fills a row forgets the list in its own transaction: a kill between a fill
+  // and a separate forget would leave no row to fill and the old list, so the next open would take
+  // the build that wrote those rows for none this home goes back to. Each batch, not only the first:
+  // a flag that the first batch forgot it would outlive that batch's section were it run again and
+  // its first pass rolled back (the session writer's conflict), and the list would stay.
   const fill = await runPromptPass('refs', {
     inBatch: (h, b) => {
-      if (forgot || b.rows === 0) return;
-      forgetServedVersions(h);
-      forgot = true;
+      if (b.rows > 0) forgetServedVersions(h);
     },
   });
   const olderBuildWrote = fill.rows > 0;

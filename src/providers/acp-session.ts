@@ -3093,17 +3093,23 @@ export class AcpSession {
     preserveTerminalState = false,
   ): Promise<void> {
     const sessionId = this.trackingId()
+    // The person's end this object sent the prompt over, read now: the turn's end, read in the same
+    // batch, forgets it before this step runs (commitTerminal). Undefined: a prompt it did not send.
+    const sentOverPersonEnd = this._sentOverPersonEnd.get(commandId)
     const commit = this._cursorCommit.then(async () => {
       // Acceptance can commit after the turn's terminal state on instantaneous
       // turns. A late 'running' write would cancel the stream buffer's deferred
       // clear and wedge isStreaming, so the execution-time check is authoritative.
       const terminalAlreadyObserved = preserveTerminalState
         || this._terminalCommands.has(commandId)
+      // A row a person ended keeps their end unless this prompt was sent over it (judged in the
+      // acceptance's own section): the stopped turn's acceptance read after the Stop writes no running.
       const acceptance = await acceptAcpPrompt(sessionId, commandId, {
         preserveTerminalState: terminalAlreadyObserved,
+        sentOverPersonEnd,
       })
       if (!acceptance.accepted) return
-      if (terminalAlreadyObserved) return
+      if (terminalAlreadyObserved || acceptance.keptPersonEnd) return
       emitSessionStatusChanged(
         acceptance.record,
         { phase: 'IN_PROGRESS' },

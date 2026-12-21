@@ -2672,22 +2672,35 @@ export async function createSessionRecord(
 export interface AcpPromptAcceptanceResult {
   accepted: boolean;
   record: SessionRecord;
+  /** The row was a person's end this prompt was not sent over: it keeps that end (no running written). */
+  keptPersonEnd?: boolean;
+}
+
+/** The time of the person's end `row` holds (its newest status move), or null when it is none (endedByPerson). */
+function personEndAt(row: SessionRecord): string | null {
+  return endedByPerson(row) ? row.status_history?.[0]?.timestamp ?? null : null;
 }
 
 /**
  * Atomically commit one durable ACP prompt acceptance. Duplicate command IDs
  * are no-ops, so a lost ACK/retry cannot increment the user-turn count twice.
+ * `sentOverPersonEnd`: the person's end the row held when this object sent the prompt (the time of
+ * that Stop, null for none), undefined for a prompt it did not send. A row a person ended keeps that
+ * end, judged here in the write's own section, unless the prompt was sent over that same end (new
+ * work after it): the stopped turn's own acceptance, read after the Stop, writes no running.
  */
 export async function acceptAcpPrompt(
   claudeSessionId: string,
   commandId: string,
-  options?: { preserveTerminalState?: boolean },
+  options?: { preserveTerminalState?: boolean; sentOverPersonEnd?: string | null },
 ): Promise<AcpPromptAcceptanceResult> {
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  const afterCommit: Array<() => void> = [];
+  const accepted = await withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('acceptAcpPrompt: SQLite handle is null');
     return transactionWhenFree('tracker.accept-acp-prompt', (handle) => {
+      afterCommit.length = 0;
       const row = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?')
         .get(claudeSessionId) as Record<string, any> | undefined;
       if (!row) throw new Error(`Session not found: ${claudeSessionId}`);
@@ -2696,11 +2709,18 @@ export async function acceptAcpPrompt(
         return { accepted: false, record };
       }
 
+      const endAt = personEndAt(record);
+      const keptPersonEnd = endAt !== null && !(options?.sentOverPersonEnd !== undefined && options.sentOverPersonEnd === endAt);
+      if (keptPersonEnd) {
+        log.session.info('ACP prompt acceptance over a row a person ended: the row keeps their end', {
+          sessionId: claudeSessionId, commandId, rowStatus: record.process_status,
+        });
+      }
       const now = new Date().toISOString();
       applyUpdateToSession(record, {
         lastAcceptedAcpCommandId: commandId,
         messageCount: record.messageCount + 1,
-        ...(options?.preserveTerminalState
+        ...(options?.preserveTerminalState || keptPersonEnd
           ? {}
           : {
               process_status: 'running' as const,
@@ -2710,16 +2730,18 @@ export async function acceptAcpPrompt(
               status_changed_by: 'session-runner',
               errorMessage: undefined,
             }),
-      }, 'ACP prompt acceptance');
+      }, 'ACP prompt acceptance', { afterCommit });
       writeSessionRowSqlite(handle, record, {});
       log.session.info('ACP prompt accepted', {
         sessionId: claudeSessionId,
         commandId,
         messageCount: record.messageCount,
       });
-      return { accepted: true, record };
+      return { accepted: true, record, ...(keptPersonEnd ? { keptPersonEnd } : {}) };
     });
   });
+  for (const run of afterCommit) run();
+  return accepted;
 }
 
 /**
@@ -3051,7 +3073,9 @@ function applyUpdateToSession(
   // `stored`: the row's prompt state as the writer read it (decodeSessionRow's `out`).
   // `applied.patch`: the patch as applied, after the fields another server owns and the gated
   // status fields left it; the prompt changes of the write come from it, never from `updates`.
-  opts: { stored?: StoredPromptState; applied?: { patch?: SessionRecordUpdates } } = {},
+  // `afterCommit`: what the write sets off outside the store (a death edge's notice expiries), run by
+  // the caller once its section committed: never inside the section, which may run again or roll back.
+  opts: { stored?: StoredPromptState; applied?: { patch?: SessionRecordUpdates }; afterCommit: Array<() => void> },
 ): boolean {
   updates = withoutStatusVersionOverrides(updates);
   // A host's row is written by its host (sessions/session-row-owner.ts): the leader writes only
@@ -3109,18 +3133,21 @@ function applyUpdateToSession(
       // Log churn control: a suppressed writer keeps refiring (the health
       // monitor retries every 30s for as long as the divergence lasts). Info on
       // the first suppression per sid, debug after that, always with the count.
-      const count = noteSuppressedStatusWrite(session.claudeSessionId);
-      const payload = {
+      // Counted once the write committed: a section that runs again counts it once.
+      const said = {
         sessionId: session.claudeSessionId,
         suppressedStatus: updates.process_status,
         statusReason: reason ?? null,
         changedBy: changedBy ?? null,
         currentStatus: session.process_status,
         shape: gatedPair ? 'category-1-pair' : 'unstamped-runner-projection',
-        suppressedCount: count,
       };
-      if (count === 1) log.session.info('legacy status write suppressed', payload);
-      else log.session.debug('legacy status write suppressed', payload);
+      opts.afterCommit.push(() => {
+        const count = noteSuppressedStatusWrite(said.sessionId);
+        const payload = { ...said, suppressedCount: count };
+        if (count === 1) log.session.info('legacy status write suppressed', payload);
+        else log.session.debug('legacy status write suppressed', payload);
+      });
 
       // The STATUS verdict is the projection's, but the dropped writer is often
       // the only one that knows WHY (health-monitor/remote_unreachable carries
@@ -3303,7 +3330,8 @@ function applyUpdateToSession(
     });
     const expiredRequestId = session.pendingPermission.requestId;
     session.pendingPermission = undefined;
-    expirePermissionNotificationOnDeath(session.claudeSessionId, session.taskId, expiredRequestId);
+    const { claudeSessionId: expiredSid, taskId: expiredTask } = session;
+    opts.afterCommit.push(() => expirePermissionNotificationOnDeath(expiredSid, expiredTask, expiredRequestId));
   }
 
   // Terminal-transition ERROR-notification expiry — the same lesson one field
@@ -3320,7 +3348,8 @@ function applyUpdateToSession(
     && !livePidSupplied
     && session.status_reason !== 'remote_unreachable'
   ) {
-    expireErrorNotificationsOnDeath(session.claudeSessionId);
+    const diedSid = session.claudeSessionId;
+    opts.afterCommit.push(() => expireErrorNotificationsOnDeath(diedSid));
   }
   // Walnut's own quiet turn (its idle compaction, sessions/quiet-turn.ts) is no activity of the
   // session's: it would read "just now" and top the recent lists after an hour nobody touched it.
@@ -3339,6 +3368,7 @@ export async function updateSessionRecord(
   await ensureSessionInit();
   let searchContentChanged = false;
   let permissionChanged = false;
+  const afterCommit: Array<() => void> = [];
   const updated = await withWriteLock(async () => {
     const db = getDb();
     if (!db) {
@@ -3346,6 +3376,10 @@ export async function updateSessionRecord(
     }
 
     return transactionWhenFree('tracker.update-record', (handle) => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives it.
+      searchContentChanged = false;
+      permissionChanged = false;
+      afterCommit.length = 0;
       const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
@@ -3363,7 +3397,7 @@ export async function updateSessionRecord(
       // No-op guard BEFORE any UPDATE SQL — critical to avoid write-lock storms
       // when the daemon replays identical init/model/pid updates.
       const applied: { patch?: SessionRecordUpdates } = {};
-      if (!applyUpdateToSession(session, updates, 'clearing stale PID on terminal transition', { stored: read.stored, applied })) {
+      if (!applyUpdateToSession(session, updates, 'clearing stale PID on terminal transition', { stored: read.stored, applied, afterCommit })) {
         return session;
       }
 
@@ -3375,6 +3409,7 @@ export async function updateSessionRecord(
       return session;
     });
   });
+  for (const run of afterCommit) run();
   if (permissionChanged) {
     emitSessionStatusChanged(updated, {}, ['*'], { source: 'session-tracker', urgency: 'urgent' });
   }
@@ -3419,8 +3454,12 @@ export async function batchUpdateSessionRecords(
       throw new Error('batchUpdateSessionRecords: SQLite handle is null');
     }
     const written: string[] = [];
+    const afterCommit: Array<() => void> = [];
     // Single transaction for the whole batch — one BEGIN/COMMIT instead of N.
     const lockWait = transactionWhenFree('tracker.batch-update', (handle) => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives it.
+      written.length = 0;
+      afterCommit.length = 0;
       const selectStmt = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
       for (const id of claudeSessionIds) {
         try {
@@ -3432,13 +3471,16 @@ export async function batchUpdateSessionRecords(
           const before = storedHistoryFields(handle, id)!;
           // Reuse the shared no-op guard + status_history + terminal PID clear.
           const applied: { patch?: SessionRecordUpdates } = {};
-          if (!applyUpdateToSession(session, updates, 'clearing stale PID on batch terminal transition', { stored: read.stored, applied })) {
+          // A row that fails after this keeps nothing it set off: the expiries go with the rows written.
+          const rowAfter: Array<() => void> = [];
+          if (!applyUpdateToSession(session, updates, 'clearing stale PID on batch terminal transition', { stored: read.stored, applied, afterCommit: rowAfter })) {
             continue; // no material change — skip write
           }
           // A refusal skips this row like any other row error. The prompt changes are this row's:
           // a host-judged row keeps the prompts its host owns.
           writeSessionRowSqlite(handle, session, promptChangesOf(applied.patch!), { before, stored: read.stored });
           written.push(id);
+          afterCommit.push(...rowAfter);
         } catch (err) {
           // One poisoned row must not roll back the other ~292.
           log.session.warn('batchUpdateSessionRecords: row failed (skipped)', {
@@ -3448,6 +3490,7 @@ export async function batchUpdateSessionRecords(
       }
     });
     if (lockWait instanceof Promise) await lockWait;
+    for (const run of afterCommit) run();
     if (written.length > 0) {
       log.session.info('session records batch-updated', { count: written.length, fields: Object.keys(updates) });
     }
@@ -3478,6 +3521,7 @@ export async function updateSessionRecordConditionally(
   await ensureSessionInit();
   let searchContentChanged = false;
   let permissionChanged = false;
+  const afterCommit: Array<() => void> = [];
   const updated = await withWriteLock(async () => {
     const db = getDb();
     if (!db) {
@@ -3485,6 +3529,11 @@ export async function updateSessionRecordConditionally(
     }
 
     return transactionWhenFree('tracker.update-conditionally', (handle) => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives
+      // it, so a second pass the predicate refuses sends nothing.
+      searchContentChanged = false;
+      permissionChanged = false;
+      afterCommit.length = 0;
       const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
@@ -3506,7 +3555,7 @@ export async function updateSessionRecordConditionally(
       const permissionBefore = canonicalStatusProjection(session).pendingPermissionTool;
 
       const appliedPatch: { patch?: SessionRecordUpdates } = {};
-      const applied = applyUpdateToSession(session, patch, 'clearing stale PID on terminal transition (conditional)', { stored: read.stored, applied: appliedPatch });
+      const applied = applyUpdateToSession(session, patch, 'clearing stale PID on terminal transition (conditional)', { stored: read.stored, applied: appliedPatch, afterCommit });
       // An explicit activity time is a change of its own, even with no field patch.
       if (!applied && !options?.setLastActiveAt) return session;
       if (options?.preserveLastActiveAt) session.lastActiveAt = lastActiveAt;
@@ -3518,6 +3567,7 @@ export async function updateSessionRecordConditionally(
       return session;
     });
   });
+  for (const run of afterCommit) run();
   if (updated && permissionChanged) {
     emitSessionStatusChanged(updated, {}, ['*'], { source: 'session-tracker', urgency: 'urgent' });
   }
@@ -3547,6 +3597,8 @@ export async function renameSessionId(
       throw new Error('renameSessionId: SQLite handle is null');
     }
     const lockWait = transactionWhenFree('tracker.rename-session-id', (handle) => {
+      // The caller's `updates`, reduced here for this pass only: a section may run again.
+      let patch = updates;
       const oldRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(oldClaudeSessionId) as
         | Record<string, any> | undefined;
       if (!oldRow) return null;
@@ -3562,13 +3614,13 @@ export async function renameSessionId(
       const session = decodeSessionRow(oldRow);
       // The pid a stop since the caller's decision cleared, or the pid an end cleared named again on
       // the still-ended row, is the process that end was about: not written back.
-      if (updates && 'pid' in updates
-        && ((opts?.decidedOn && endedSince(session, opts.decidedOn)) || isEndedProcessEcho(session, updates.pid))) {
-        const { pid: _endedPid, ...rest } = updates;
-        updates = rest;
+      if (patch && 'pid' in patch
+        && ((opts?.decidedOn && endedSince(session, opts.decidedOn)) || isEndedProcessEcho(session, patch.pid))) {
+        const { pid: _endedPid, ...rest } = patch;
+        patch = rest;
       }
       // A live pid: a later end records afresh.
-      if (updates?.pid != null) delete (session as EndedPidRow).endedPid;
+      if (patch?.pid != null) delete (session as EndedPidRow).endedPid;
       const historyBefore = storedHistoryFields(handle, oldClaudeSessionId)!;
       initializeStatusVersion(session);
       const beforeStatus = canonicalStatusProjection(session);
@@ -3583,7 +3635,7 @@ export async function renameSessionId(
       // number through here would skip every sanitization check and could
       // poison the watermark (e.g. wedge it at a stale or bogus offset that
       // silently suppresses real future convergence writes).
-      if (updates) Object.assign(session, withoutStatusVersionOverrides(updates));
+      if (patch) Object.assign(session, withoutStatusVersionOverrides(patch));
       const now = new Date().toISOString();
       session.lastActiveAt = now;
       commitStatusVersion(session, beforeStatus, now);
@@ -3591,7 +3643,7 @@ export async function renameSessionId(
 
       // Insert under the new PK (its prompts taken from the old row) + delete the old PK and its
       // prompts, in one transaction so a crash mid-rename can't leave both rows orphaned.
-      writeSessionRowSqlite(handle, session, promptChangesOf(updates ?? {}), { before: historyBefore, from: oldClaudeSessionId });
+      writeSessionRowSqlite(handle, session, promptChangesOf(patch ?? {}), { before: historyBefore, from: oldClaudeSessionId });
       deleteSessionRowSqlite(handle, oldClaudeSessionId);
       return session;
     });
@@ -4136,6 +4188,10 @@ export async function completeTaskSessions(
       && !(session.pid == null && liveAcp.has(session.claudeSessionId));
 
     const lockWait = transactionWhenFree('tracker.complete-task-sessions', (handle) => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives it.
+      updated = 0;
+      stopAtTurnEnd = undefined;
+      for (const list of [pidsToKill, acpToStop, toReap, stoppedRows, endedPrompts, undelivered, rearm, hostStops] as unknown[][]) list.length = 0;
       // Another connection (a CLI command, the on-stop hook) committed between the filter and this
       // transaction: the snapshot no longer says which rows are settled, so every named row is
       // read, as a pass always did. The hosts and live workers above were looked up for the
@@ -4363,6 +4419,10 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
     }
     let removed = 0;
     const lockWait = transactionWhenFree('tracker.delete-records', (handle) => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives it.
+      removed = 0;
+      removedIds.length = 0;
+      removedSnapshots.length = 0;
       const sel = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
       const del = handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?');
       for (const id of ids) {
@@ -4587,10 +4647,24 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const dropped = new Map<string, string[]>();
   const drop = (reason: string, sid: string): void => { const l = dropped.get(reason); if (l) l.push(sid); else dropped.set(reason, [sid]); };
   const announce: Array<{ record: SessionRecord; status: boolean; content: boolean }> = [];
+  // Rows whose cut spawn prompt this batch asks for (cutPromptResynced), noted once it committed.
+  const cutAsked = new Set<string>();
   await withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('applyHostChannelBatch: SQLite handle is null');
     const lockWait = transactionWhenFree('tracker.apply-host-channel-batch', (handle) => writingAsHost(() => {
+      // A section may run again (the session writer's conflict): nothing of a pass before outlives it.
+      for (const list of [written, skipped, removed, orphaned, endedPrompts, handOversEnded, refused, refusedAwaitingAnswer, taskKept, renamed, announce] as unknown[][]) list.length = 0;
+      resync.clear();
+      gone.clear();
+      dropped.clear();
+      cutAsked.clear();
+      stale = false;
+      after = 0;
+      taken = steps.length;
+      more = false;
+      rest = undefined;
+      settledRows = 0;
       const sel = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
       const read = (id: string, out?: { stored?: StoredPromptState }): SessionRecord | null => {
         const raw = sel.get(id) as Record<string, any> | undefined;
@@ -4675,7 +4749,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         const named = 'appliedAppendSystemPrompt' in change.patch || change.born;
         const cut = named ? next.appliedAppendSystemPrompt?.length === FACT_INLINE_CAP : storedSpawnPromptCut(handle, change.sid, readBefore.stored);
         if ((change.keep?.length || cut) && !cutPromptResynced.has(change.sid)) {
-          cutPromptResynced.add(change.sid);
+          cutAsked.add(change.sid);
           resync.add(change.sid);
         }
         // The host wrote its row of a session this leader handed it: the hand-over's answer, on disk
@@ -4749,6 +4823,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
       if (!batch.part && !more && !(stored && stored.logId === batch.cursor.logId && stored.seq > batch.cursor.seq)) writeChannelCursor(handle, hostId, batch.cursor);
     }));
     if (lockWait instanceof Promise) await lockWait;
+    for (const sid of cutAsked) cutPromptResynced.add(sid);
     if (batch.snapshot && !stale && !more) noteSnapshotApplied(hostId, batch.cursor.logId, batch.snapshot.at ?? batch.cursor.seq);
   });
   for (const ended of endedPrompts) expirePermissionNotificationOnDeath(ended.sid, ended.taskId, ended.requestId);

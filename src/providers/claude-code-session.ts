@@ -11522,24 +11522,26 @@ export class ClaudeCodeSession {
           // write waited for the lock, where before it went first. A field such a writer changed
           // since `ran` (the next turn's running, a confirmed stop, a mode change) keeps its newer
           // value; the rest is written. A row gone meanwhile (a renamed session) writes nothing.
-          // The predicate changes `patch` in place and so relies on running once per write (it
-          // does today: session-db runs a section once). Before sections can run again on a
-          // conflict, this field dropping must move into the updates function: the function form
-          // updateSessionRecordConditionally takes (`updates` as a function of the row, called in
-          // the same section once the predicate passed), building a new patch from the row.
-          const later = await updateSessionRecordConditionally(sessionId, patch, (current) => {
-            for (const key of Object.keys(patch) as Array<keyof SessionRecord>) {
-              if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete patch[key]
+          // The fields left are built afresh from the row each time they are asked for (`patch`
+          // is never changed): the predicate only says whether any is left, and the updates
+          // function writes them, so a section that runs again (the session writer's conflict)
+          // judges the whole patch on the row it finds then.
+          const fieldsLeft = (current: SessionRecord): Partial<SessionRecord> => {
+            const left: Partial<SessionRecord> = { ...patch }
+            for (const key of Object.keys(left) as Array<keyof SessionRecord>) {
+              if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete left[key]
             }
             // A row a person ended keeps their end (the runner's write kept it too, so `ran` holds it):
             // this commit's status over it is dropped, the rest lands (ended-since.ts endedByPerson).
-            if (endedByPerson(current)) for (const key of PERSON_END_KEEPS) delete patch[key]
+            if (endedByPerson(current)) for (const key of PERSON_END_KEEPS) delete left[key]
             // Where the snapshot gate strips this un-stamped status write's status and text (enforce
             // mode, a covered session: session-tracker.ts applyUpdateToSession), a write left
             // without its status is no longer that shape: its text is dropped as the gate would.
-            if (!('process_status' in patch) && getSnapshotStatusMode() === 'enforce' && isSnapshotCovered(sessionId)) delete patch.errorMessage
-            return Object.keys(patch).length > 0
-          }, { judgeStub: true })
+            if (!('process_status' in left) && getSnapshotStatusMode() === 'enforce' && isSnapshotCovered(sessionId)) delete left.errorMessage
+            return left
+          }
+          const later = await updateSessionRecordConditionally(sessionId, fieldsLeft,
+            (current) => Object.keys(fieldsLeft(current)).length > 0, { judgeStub: true })
           record = later ?? ran
         }
         // The event goes out on the row this write left, or on `ran` when nothing was left to
