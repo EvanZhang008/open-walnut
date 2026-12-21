@@ -171,8 +171,8 @@ describe('the combined box on a thread card', () => {
     const parts = all('[data-testid="org-thread-compact-part"]')
     expect(parts.map((p) => p.getAttribute('data-part'))).toEqual([Q[2], Q[1], Q[0]])
     const heads = parts.map((p) => words(p.querySelector('[data-testid="org-thread-compact-part-head"]')))
-    expect(heads[0]).toMatch(/^Garden lead · .+ · newest$/)
-    expect(heads[1]).toMatch(/^Garden lead · /)
+    expect(heads[0]).toMatch(/^(?!Garden lead).+ · newest$/)
+    expect(heads[1]).not.toMatch(/Garden lead|newest/)
     expect(heads.slice(1).some((h) => h.includes('newest'))).toBe(false)
     for (const [i, p] of parts.entries()) expect(words(p)).toContain(SAID[2 - i])
     // A later part's own question is drawn with it; the question above the words is not drawn again.
@@ -279,8 +279,8 @@ describe('the combined box on a thread card', () => {
     // Each reply his Acknowledge read says so after its head line, in the head's own quiet words.
     const heads = all('[data-testid="org-thread-compact-part-head"]').map(words)
     expect(heads.length).toBe(3)
-    expect(heads[0]).toMatch(/^Garden lead · .+ · newest · Acknowledged$/)
-    for (const h of heads.slice(1)) expect(h).toMatch(/^Garden lead · .+ · Acknowledged$/)
+    expect(heads[0]).toMatch(/^(?!Garden lead).+ · newest · Acknowledged$/)
+    for (const h of heads.slice(1)) expect(h).toMatch(/^(?!Garden lead).+ · Acknowledged$/)
     expect(all('[data-testid="org-thread-compact-part-acked"]').length).toBe(3)
     // Still nothing to press inside the fold.
     expect(Array.from(one('[data-testid="org-thread-compact-parts"]')!.querySelectorAll('button, textarea, input, [contenteditable]'))).toEqual([])

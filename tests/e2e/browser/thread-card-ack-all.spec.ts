@@ -416,7 +416,7 @@ for (const where of WHERES) {
     await pressInPlace(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), `${where}-tall-after-press`, rootSel(where))
   })
 
-  test(`${where}: on a tall card pressed box by box, the stuck row stays where it was through the last press`, async ({ page }) => {
+  test(`${where}: on a tall card pressed box by box, the actions row stays where it was through the last press`, async ({ page }) => {
     await openList(page, where)
     const id = tid(where, CARDS.tallSteps)
     const msgs = [1, 2, 3].map((i) => mid(where, CARDS.tallSteps, i))
@@ -456,7 +456,7 @@ for (const where of WHERES) {
   })
 }
 
-test('rail: the card of a task below draws the button and its stuck row, and his press there greys it in place', async ({ page, request }) => {
+test('rail: the card of a task below draws the button in its own row at its end, and his press there greys it in place', async ({ page, request }) => {
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_pop_up: true })
   try {
     const id = tid('rail', BELOW)
@@ -467,10 +467,14 @@ test('rail: the card of a task below draws the button and its stuck row, and his
     await expect(card).toHaveClass(/\bis-popped\b/)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
     expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
-    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
+    await scrollCard(card, 'end')
+    await framesDrawn(page, 6)
+    const r = await rowPlace(card)
+    expect(r.position, 'the row is never stuck').not.toBe('sticky')
+    expect(r.rowTop, 'under the last box').toBeGreaterThanOrEqual(r.lastBoxBottom - 1)
     expect(await groundsOf(card), 'the row and the card share one ground').toEqual({ same: true })
     await stills(page, page.locator(RAIL), 'rail-popped-before-press')
-    await pressStuck(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), 'rail-popped-after-press', RAIL)
+    await pressInPlace(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), 'rail-popped-after-press', RAIL)
   } finally {
     await release(request)
   }
@@ -517,9 +521,9 @@ async function noAckLeft(page: Page, id: string): Promise<number> {
 }
 
 /**
- * His press on a card whose actions row is stuck at the list's bottom edge: the card greys whole in
- * place, the row's top where it was (1 px) and still at the list's bottom edge, "Acknowledged" inside
- * the viewport, and the card's height and every other row where they were (B1).
+ * His press on a card with "Acknowledge n replies" in its own row at its end: the card greys whole in
+ * place, the row's top where it was (1 px), "Acknowledged" inside the viewport when the row was in sight,
+ * and the card's height and every other row where they were (B1).
  */
 async function pressInPlace(page: Page, card: Locator, id: string, click: () => Promise<void>, still: string, root: string): Promise<void> {
   const before: RowPlace = await rowPlace(card)
@@ -535,7 +539,8 @@ async function pressInPlace(page: Page, card: Locator, id: string, click: () => 
   expect(Math.abs(after.cardTop - before.cardTop), `the card moved: ${JSON.stringify({ before, after })}`).toBeLessThanOrEqual(1)
   const label = card.locator('.org-thread-actions, .ask-card-answer').filter({ has: page.locator('.org-thread-ack-all') }).getByTestId('thread-ack-stay-label')
   await expect(label).toHaveText(ACK_WORD)
-  await expect(label).toBeInViewport({ ratio: 1 })
+  // In sight when the row was: a press low on a tall card leaves the row at the card's end, out of sight.
+  if (before.rowTop >= before.listTop && before.rowBottom <= before.listBottom) await expect(label).toBeInViewport({ ratio: 1 })
   sameLayout(rows, await layoutOf(card), 'greyed whole, the row in its place')
   expect(await groundsOf(card), 'the greyed row and the greyed card share one ground').toEqual({ same: true })
   await stills(page, page.locator(root), still)

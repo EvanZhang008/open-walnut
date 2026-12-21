@@ -355,6 +355,7 @@ describe('his message on a card is his words, never the frame', () => {
       [`${ORG}/thread-card-text.tsx hisWords`]: 'the one helper: cardAnswerWordsOn on the card\'s own asks',
       [`${ORG}/thread-exchange.tsx quoteOf`]: 'the quote above an answer: a picture alone when he wrote no words, else hisWords',
       [`${ORG}/ThreadSentWords.tsx ThreadSentWords`]: 'his words the task below has not answered: drawn when he wrote any, through hisWords',
+      [`${ORG}/thread-sending.tsx useSending`]: 'no draw: compares a stored message with the words he just sent, to end the sending line (it draws what he typed)',
     }
     const seen: string[] = []
     for (const f of files) {

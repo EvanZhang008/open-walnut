@@ -33,7 +33,7 @@ export function useSending(messages: readonly SentMessage[] | undefined) {
 /** The one quiet line: his words, then where the send is. */
 export function SendingLine({ text, taken }: { text: string; taken: boolean }) {
   return (
-    <p className="org-thread-sending" data-testid="org-thread-sending" role="status">
+    <p className="org-thread-sending" data-testid="org-thread-sending" aria-live="polite">
       <span className="org-thread-sending-words">{text}</span>
       {' \u00b7 '}
       <span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{taken ? 'Sent' : 'Sending'}</span>

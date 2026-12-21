@@ -77,6 +77,7 @@ const GROUND: Record<string, Kind> = {
   'ol.org-thread-boxes': as('plain'),
   'div.org-thread-boxes-earlier-row': never('the full card\'s Earlier row: the compact card draws the line instead (!compact)'),
   'org-thread-earlier-boxes': never('inside the full card\'s Earlier, opened: the compact card has no Earlier row'),
+  'org-thread-head-box': never('the thread\'s own first post drawn first, on the full card only: compact keeps its one box (head: null)'),
 }
 
 /** The class each plain row of the card is drawn with: what top-card-rows.ts leaves out of the count. */
