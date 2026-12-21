@@ -3104,7 +3104,7 @@ export interface OpenThreadInput {
   options?: unknown;
   /** The card's summary (as thread_update's reply); with none, a needs thread opened by an agent shows its opener as the summary. */
   reply?: string;
-  /** threads_explicit_open: what he asked and why (OrgThread.description; thread-description-check.ts). */
+  /** threads_explicit_open: what he asked and why (OrgThread.description; thread-label-check.ts). */
   description?: string;
   /**
    * Walnut's own, never a route's: a thread whose conversation lives elsewhere (a topic's host

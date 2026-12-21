@@ -41,7 +41,7 @@ import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { TITLE_KEPT } from './thread-latest-write.js';
-import { describeCall } from './thread-description-check.js';
+import { describeCall } from './thread-label-check.js';
 import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import type { DoneKind } from './done-has-result.js';
 import type { SaidRefusal } from './thread-requests-said.js';
@@ -143,7 +143,7 @@ export const refusal = {
   asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
   /** A place a line named for its reply (continues, replaces) the server refused (threads_reply_said, thread-requests-said.ts): the line was written, its reply filed by the rule. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what }),
-  /** threads_explicit_open: written, but its thread has no description (thread-description-check.ts): told once while it has none. */
+  /** threads_explicit_open: written, but its thread has no description (thread-label-check.ts): told once while it has none. */
   described: (thread: string): LineRefusal => ({ kind: 'described', thread, key: `described:${thread}`, reason: `${thread}: your line was written; the thread has no description yet: ${describeCall(thread)}.`, standing: true }),
   /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
   titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),

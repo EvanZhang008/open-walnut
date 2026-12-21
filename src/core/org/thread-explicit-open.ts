@@ -22,7 +22,7 @@
  * The reply then writes its words between the thread's open and end lines, as for any thread.
  */
 import { tldrRefusal } from './thread-tldr-check.js';
-import { DESCRIPTION_WHAT } from './thread-description-check.js';
+import { DESCRIPTION_WHAT } from './thread-label-check.js';
 import type { OrgThread, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
@@ -38,7 +38,7 @@ export interface ChatOpened { thread: OrgThread; took: ThreadMessage[] }
 
 /**
  * The fields a chat open needs (title, tldr), with the one sentence that says which is missing. Its
- * description is never required: one missing is said in the answer (thread-description-check.ts). Pure.
+ * description is never required: one missing is said in the answer (thread-label-check.ts). Pure.
  */
 export function chatOpenRefusal(input: Partial<Record<keyof ChatOpenInput, unknown>>): string | null {
   const missing = (['title', 'tldr'] as const).filter((k) => typeof input[k] !== 'string' || !(input[k] as string).trim());

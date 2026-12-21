@@ -106,7 +106,7 @@ describe('a thread for his chat is opened by one call', () => {
     expect(t.description).toBe('Turning and sizing the compost heap.')
     const bad = await create({ from: 'chat', title: 'Mulch' })
     expect(bad.status).toBe(400)
-    // Its description is never required (thread-description-check.ts): only the tldr is named.
+    // Its description is never required (thread-label-check.ts): only the tldr is named.
     expect(bad.json.error?.message ?? JSON.stringify(bad.json)).toContain('needs tldr:')
   }, 30_000)
 

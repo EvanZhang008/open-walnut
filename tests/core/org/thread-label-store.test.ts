@@ -1,6 +1,6 @@
 /**
  * threads_explicit_open: the store keeps a new thread's description on every door that opens one
- * (src/core/org/thread-description-check.ts): thread_create's own (threads-store.ts openNodeThread, as
+ * (src/core/org/thread-label-check.ts): thread_create's own (threads-store.ts openNodeThread, as
  * the route calls it) stores what it was given, and a card line's decision="new" carries the old
  * thread's description onto the new decision (reply-card-decision.ts openNewDecision), since a line
  * holds none. Off: a decision line opens with none, as before. Invented garden data.
@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
-vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-description-store'))
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-label-store'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask } from '../../../src/core/task-manager.js'

@@ -24,10 +24,10 @@ import { nodeClosesNow } from './thread-node-close.js';
 import { explicitOpenNow, heldAsChat } from './thread-agent-files-switch.js';
 import { unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
-import { describeCall } from './thread-description-check.js';
+import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
-export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number; /** threads_explicit_open: an own thread with no description yet. */ noDescription?: boolean }
+export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number; /** threads_explicit_open: what an own thread's label lacks (thread-label-check.ts labelGaps). */ gaps?: LabelGap[] }
 
 export interface ThreadsHeldState {
   node: string;
@@ -80,13 +80,13 @@ const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => {
   const on = explicitOpenNow();
   const unread = on ? unreadReplies(t).length : 0;
   // A thread of a task below is asked for its description on that task's own list, not on this one.
-  const noDescription = on && !task && !t.description?.trim();
-  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(noDescription ? { noDescription } : {}) };
+  const gaps = on && !task ? labelGaps(t) : [];
+  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(gaps.length ? { gaps } : {}) };
 };
 /** A row's count of replies he has not read, with threads_explicit_open ('' else, or with none). */
 const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by him]` : '');
-/** An own row's mark for a missing description, with threads_explicit_open ('' else); `room`: whether the list still names one more (DESCRIPTION_MARKS_MAX). */
-const describedOf = (r: HeldRow, room: boolean): string => (r.noDescription && room ? ` ${NO_DESCRIPTION}` : '');
+/** An own row's one mark for what its label lacks, with threads_explicit_open ('' else); `room`: whether the list still marks one more (LABEL_MARKS_MAX). */
+const markOf = (r: HeldRow, room: boolean): string => (r.gaps?.length && room ? ` ${labelMark(r.gaps)}` : '');
 /** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
 const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
@@ -97,24 +97,28 @@ const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${
  */
 export const NO_TLDR = '(no TL;DR yet)';
 /**
- * An own thread with no description (opened before threads_explicit_open asked for one, or by thread_file or
- * thread_split, which take none): the row says so
- * and the head asks for each, so every thread gets its own and keeps it (2026-12-19, #213 and #215 as
- * relayed by e7d47ac7: each thread its own TL;DR and description, kept current).
+ * An own thread whose label lacks a description (opened before threads_explicit_open asked for one, or by
+ * thread_file or thread_split, which take none) or whose TL;DR was cut to fit his card (2026-12-21: his
+ * card showed a sentence ending in an ellipsis): its row carries one mark and a line of the list asks for
+ * each, so every thread gets a whole label and keeps it (2026-12-19, #213 and #215 as relayed by e7d47ac7).
  */
-export const NO_DESCRIPTION = '[no description]';
+export const NO_DESCRIPTION = labelMark(['description']);
 /**
  * At most this many rows carry the mark; the ask's own line counts the rest (2026-12-21: 16 of 22 open
- * threads had none on one lead, so a mark on each costs every list): DESCRIPTION_ASK_MAX_BYTES caps
+ * threads had no description on one lead, so a mark on each costs every list): LABEL_ASK_MAX_BYTES caps
  * what the marks and that line add to one list, whatever the count.
  */
-export const DESCRIPTION_MARKS_MAX = 5;
-export const DESCRIPTION_ASK_MAX_BYTES = 300;
-/** The list's line that asks for the descriptions: how many have none, how many are marked, and the call; '' for none. Pure. */
-export function describeAsk(missing: number, marked: number): string {
-  if (!missing) return '';
-  const where = marked >= missing ? `marked ${NO_DESCRIPTION}` : marked ? `${marked} marked ${NO_DESCRIPTION}, ${missing - marked} more after them` : 'none marked here';
-  return `${missing} of yours have no description (${where}): write each now, ${describeCall()}.`;
+export const LABEL_MARKS_MAX = 5;
+export const LABEL_ASK_MAX_BYTES = 500;
+/** The list's line that asks for the missing pieces: how many rows lack each, how many are marked, and the call for each; '' for none. Pure. */
+export function labelAsk(rows: readonly HeldRow[], marked: number): string {
+  const n = rows.filter((r) => r.gaps?.length).length;
+  if (!n) return '';
+  const d = rows.filter((r) => r.gaps?.includes('description')).length;
+  const t = rows.filter((r) => r.gaps?.includes('tldr')).length;
+  const where = marked >= n ? 'each marked [fix: ...]' : marked ? `${marked} marked [fix: ...], ${n - marked} more after them` : 'none marked here';
+  const parts = [...(d ? [`${d} with no description: ${describeCall()}`] : []), ...(t ? [`${t} with a tldr cut to fit his card: ${shortTldrCall()}`] : [])];
+  return `${n} of yours to fix now (${where}): ${parts.join('; ')}.`;
 }
 /** The head's ask for the own threads with no one line, or ''. Pure. */
 const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
@@ -178,8 +182,8 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
     return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
-  // An own thread with no description (threads_explicit_open): the first DESCRIPTION_MARKS_MAX shown are marked, the ask's line counts all.
-  const missing = tldr ? s.own.filter((r) => r.noDescription).length : 0;
+  // An own thread whose label lacks a piece (threads_explicit_open): the first LABEL_MARKS_MAX shown are marked, the ask's line counts all.
+  const toFix = tldr ? s.own : [];
   const render = (n: number): string => {
     let shown = 0, marked = 0;
     const out: string[] = [head];
@@ -187,14 +191,14 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
-      const mark = describedOf(l.row, marked < DESCRIPTION_MARKS_MAX);
+      const mark = markOf(l.row, marked < LABEL_MARKS_MAX);
       if (mark) marked++;
       out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${mark}${onTask(l.row)}`);
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
     // The tidy ask and the description ask are kept whatever the cut: the list gives way to them.
-    const ask = describeAsk(missing, marked);
+    const ask = labelAsk(toFix, marked);
     return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(ask ? [ask] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
   };
   for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {

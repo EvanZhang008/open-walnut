@@ -74,7 +74,7 @@ describe('a thread with no description', () => {
     const below = { ...thread(5), owner: { task_id: 'task-shed', title: 'Shed' } }
     const text = threadsHeldText(heldStateOf(NODE, [thread(1), thread(2, { description: 'Trays by the south window, watered daily.' })], [below], NOW))!
     expect(text).toContain(`th-0a1d00000001 "Seed tray 1": Seed tray 1: watered, waits on sprouts ${NO_DESCRIPTION}`)
-    expect(text).toContain(`1 of yours have no description (marked ${NO_DESCRIPTION}): write each now`)
+    expect(text).toContain('1 of yours to fix now (each marked [fix: ...]): 1 with no description: ')
     expect(text).toContain('thread_update {"id":"<id>","description":"<')
     const row = (id: string) => text.split('\n').find((l) => l.startsWith(`- ${id} `))!
     expect(row('th-0a1d00000002')).toBeTruthy()

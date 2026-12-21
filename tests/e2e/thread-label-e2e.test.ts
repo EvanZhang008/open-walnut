@@ -1,14 +1,17 @@
 /**
- * Every open thread has a description (experiment threads_explicit_open,
- * src/core/org/thread-description-check.ts), said by the server, never held (the user, 2026-12-21):
+ * Every open thread's label is whole (experiment threads_explicit_open, src/core/org/thread-label-check.ts):
+ * a description of what he asked and why, and a TL;DR that fits his card. Said by the server, never held
+ * (the user, 2026-12-21):
  *   (a) thread_create through the route and through the op, from a node's own finding and from his
  *       chat: a thread with no description, or one that only repeats its title, is opened all the
- *       same and its answer says what is missing and the call that writes it; one with a description
- *       keeps it and says nothing;
+ *       same and its answer's `to_fix` says what is missing and the call that writes it; one with a
+ *       description keeps it and says nothing;
  *   (b) the open-thread list marks a thread with none and asks for it; once thread_update writes one
  *       it says nothing more;
- *   (c) a card line on a thread with none is written, and its receipt (the line that rides his next
- *       message) says the description is missing;
+ *   (b2) a TL;DR thread_update gave that was cut to fit his card: written cut, `to_fix` says so, the
+ *       list marks it until a line that fits is written;
+ *   (c) a card line on a thread with no description is written, and its receipt (the line that rides
+ *       his next message) says the description is missing;
  *   (d) off: as before, nothing said and no description stored from a node's own open.
  *
  * What's real: server, routes, ops, stores, the turn end. Mocked: constants, the daemon file reader and
@@ -18,13 +21,14 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
-vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-description', { IS_EPHEMERAL: true }))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-label', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { explicitOpenNow } from '../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { NO_DESCRIPTION, threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held.js'
+import { describeCall, shortTldrCall } from '../../src/core/org/thread-label-check.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -70,28 +74,28 @@ describe('every open thread has a description, asked for and never refused', () 
     const r = await create({ ...nodeOpen('Bean poles') })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     bare = r.json.thread.id
-    expect(r.json.description_missing).toBe(`${bare} has no description yet: thread_update {"id":"${bare}","description":"<one or two sentences of what he asked and why, never the reply>"}.`)
+    expect(r.json.to_fix).toBe(`${bare}: no description yet: ${describeCall(bare)}.`)
     expect((await thread(bare))!.description).toBeUndefined()
 
     const given = await create({ ...nodeOpen('Pole height'), description: 'He asked how tall the poles must be for climbing beans.' })
     expect(given.status, JSON.stringify(given.json)).toBe(201)
-    expect(given.json.description_missing).toBeUndefined()
+    expect(given.json.to_fix).toBeUndefined()
     expect((await thread(given.json.thread.id))!.description).toBe('He asked how tall the poles must be for climbing beans.')
 
-    // The op is the route: the same answer, said in its next words.
+    // The op is the route: the same answer (its receipt keeps to_fix: ops/org-answer-shapes.ts NOTE_KEYS).
     const viaOp = await op('thread_create', { ...nodeOpen('Pole ties'), from: 'mail' })
-    expect(viaOp.next).toContain(`${viaOp.thread.id} has no description yet: thread_update {"id":"${viaOp.thread.id}"`)
+    expect(viaOp.to_fix).toBe(`${viaOp.thread.id}: no description yet: ${describeCall(viaOp.thread.id)}.`)
     const repeats = await op('thread_create', { ...nodeOpen('Pole spacing'), description: 'Pole spacing' })
-    expect(repeats.next).toContain('only repeats its title or tldr')
+    expect(repeats.to_fix).toContain('its description only repeats the title')
     expect((await thread(repeats.thread.id))!.description).toBe('Pole spacing')
     poles = viaOp.thread.id
 
     // His chat's door: opened with no description, told the same.
     const chat = await create({ from: 'chat', title: 'Bean seeds', tldr: 'Soak them overnight first.' })
     expect(chat.status, JSON.stringify(chat.json)).toBe(201)
-    expect(chat.json.description_missing).toContain(`${chat.json.thread.id} has no description yet`)
+    expect(chat.json.to_fix).toBe(`${chat.json.thread.id}: no description yet: ${describeCall(chat.json.thread.id)}.`)
     const chatOp = await op('thread_create', { from: 'chat', title: 'Bean depth', tldr: 'Sow them two fingers deep.', description: 'He asked how deep to sow the bean seeds.' })
-    expect(chatOp.next).toBe('No further action is required.')
+    expect(chatOp.to_fix).toBeUndefined()
   }, 60_000)
 
   it('(b) the open-thread list marks one with none, and stops once thread_update writes it', async () => {
@@ -102,6 +106,21 @@ describe('every open thread has a description, asked for and never refused', () 
     const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare}`, { description: 'He asked what to stake the runner beans with before the rain.' })
     expect(u.status, JSON.stringify(u.json)).toBe(200)
     expect(row(await held(), bare)).not.toContain(NO_DESCRIPTION)
+  }, 30_000)
+
+  it('(b2) a TL;DR cut to fit his card is written, told, and marked until one that fits is written', async () => {
+    const long = 'Hazel poles cut from the hedge, staked along both rows, twine tied at every joint'
+    const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare}`, { latest: long })
+    expect(u.status, JSON.stringify(u.json)).toBe(200)
+    const stored = (await thread(bare))!.latest!
+    expect(stored.endsWith('\u2026')).toBe(true)
+    expect(u.json.to_fix).toBe(`${bare}: its tldr was cut to fit his card: ${shortTldrCall(bare)}.`)
+    const row = (text: string) => text.split('\n').find((l) => l.startsWith(`- ${bare} `)) ?? ''
+    expect(row(await held())).toContain('[fix: tldr]')
+    const fits = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare}`, { latest: 'Hazel poles staked, twine on.' })
+    expect(fits.status, JSON.stringify(fits.json)).toBe(200)
+    expect(fits.json.to_fix).toBeUndefined()
+    expect(row(await held())).not.toContain('[fix: ')
   }, 30_000)
 
   it('(c) a card line on a thread with none is written, and its receipt says the description is missing', async () => {
@@ -118,9 +137,9 @@ describe('every open thread has a description, asked for and never refused', () 
     await vi.waitFor(() => { expect(explicitOpenNow()).toBe(false) }, { timeout: 5000 })
     const r = await create({ ...nodeOpen('Pole wood'), description: 'He asked which wood lasts.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
-    expect(r.json.description_missing).toBeUndefined()
+    expect(r.json.to_fix).toBeUndefined()
     expect((await thread(r.json.thread.id))!.description).toBeUndefined()
     const none = await create({ ...nodeOpen('Pole stain') })
-    expect(none.json.description_missing).toBeUndefined()
+    expect(none.json.to_fix).toBeUndefined()
   }, 30_000)
 })

@@ -312,7 +312,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
     title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, ...(!card.title && !before.titled ? { titleStandIn: true as const } : {}), text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
-    // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-description-check.ts).
+    // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-label-check.ts).
     ...(explicitOpenNow() && before.description?.trim() ? { description: before.description } : {}),
     supersedes: [before.id],
   };

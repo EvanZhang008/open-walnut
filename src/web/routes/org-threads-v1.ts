@@ -771,7 +771,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'])
     return
   }
-  // threads_explicit_open: a node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-description-check.ts).
+  // threads_explicit_open: a node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-label-check.ts).
   const described = by !== 'human' && await explicitOpenOn()
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
@@ -816,14 +816,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
-  const missing = described ? (await import('../../core/org/thread-description-check.js')).descriptionNote(thread.id, { title: thread.title, description: thread.description }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told, ...(missing ? { description_missing: missing } : {}) })
+  const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest }) : null
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told, ...(toFix ? { to_fix: toFix } : {}) })
 }))
 
 /** thread_create for his chat (threads_explicit_open): `tldr` is stored as the thread's `latest` line. */
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
-  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }, { descriptionNote }] = await Promise.all([
-    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-description-check.js'),
+  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
+    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-label-check.js'),
   ])
   const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', description: str(b, 'description') ?? '' }
   const refused = chatOpenRefusal(input)
@@ -835,8 +835,8 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const held = await createdAnswerFor(taskId, opened.thread, [], true)
-  const missing = descriptionNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description })
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(missing ? { description_missing: missing } : {}) })
+  const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }
 
 /**
@@ -891,6 +891,13 @@ async function titleKeptFor(taskId: string, id: string, title: string, by: Threa
   await replyIsCardOn()
   const t = (await readThreads(taskId)).threads.find((x) => x.id === id)
   return t && titleKept(t, by, title) ? TITLE_KEPT : undefined
+}
+
+/** threads_explicit_open: a node's TL;DR this write gave that was cut to fit his card: `to_fix` says so and asks for one that fits (core/org/thread-label-check.ts). */
+async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread): Promise<{ to_fix?: string }> {
+  if (by === 'human' || patch.latest === undefined || !await explicitOpenOn()) return {}
+  const note = (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest }, false)
+  return note ? { to_fix: note } : {}
 }
 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */
@@ -1037,7 +1044,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {
