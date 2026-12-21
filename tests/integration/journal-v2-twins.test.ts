@@ -357,7 +357,7 @@ afterAll(() => {
 })
 
 describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
-  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; at 1,000 records each append asks the disk for exactly the designed work, blocks no more often at its floor than that work done bare, CPU p99 under 2 ms', async () => {
+  it('follower.op and gateway appends interleaved, SIGKILL between appends, restart: a drain returns each once, in order; at 1,000 records each append asks the disk for exactly the designed work, blocks no more often at its floor than that work done bare, the appending thread CPU p99 under 2 ms', async () => {
     // Fresh dirs per attempt: CI retries a failed test (--retry=2), and a retry on
     // the first attempt's dirs found its 1,000 records and failed on them instead.
     const n = ++attempts
@@ -403,6 +403,7 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     // The append budget at a full journal: fill to 1,000 and read what each of the daemon's own appends cost.
     const costs: number[] = []
     const cpus: number[] = []
+    const processCpus: number[] = []
     const blocks: Array<number | undefined> = []
     const works: string[] = []
     const baseBlocks: Array<number | null> = []
@@ -415,7 +416,8 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
         expect(r.ok, JSON.stringify(r)).toBe(true)
         if (i >= 500) {
           const { blocks: blocked, ...disk } = r.appendIo as Record<string, number>
-          costs.push(r.appendMs as number); cpus.push(r.appendCpuMs as number)
+          costs.push(r.appendMs as number); processCpus.push(r.appendProcessCpuMs as number)
+          if (typeof r.appendCpuMs === 'number') cpus.push(r.appendCpuMs)
           blocks.push(blocked); works.push(JSON.stringify(disk))
           const b = baseline.sample()
           baseBlocks.push(b.blocks); baseMs.push(b.ms)
@@ -451,13 +453,19 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     //    one pass more or less there would decide it). Not the fewest: a bare pass now and then
     //    blocks only once (1 or 2 of 500 in three runs at load 53 to 60). Where the thread's count
     //    cannot be read (macOS), this one comparison is skipped and says so;
-    //  - the CPU p99 stays under 2 ms below one runnable process per core. Above that the same
-    //    code takes more CPU (load 18.5 on 14 cores: p50 tripled, p99 2.28 ms), so it is not judged.
+    //  - the appending thread's CPU p99 (its time on a CPU, Linux /proc/thread-self/schedstat) stays
+    //    under 2 ms below one runnable process per core. Not the process's CPU: the runtime compiles
+    //    hot code on threads of its own, and in four runs the same appends of the 1,000 (626, 736,
+    //    864, 992) took 3 to 21 ms of process CPU against 0.7 to 1.3 ms on the appending thread; with
+    //    BUN_JSC_useConcurrentJIT=0 that time moved onto the appending thread at fixed appends again
+    //    (the 863rd: 10.4 and 5.1 ms in two runs). The process figure is logged. Above one process
+    //    per core the same code takes more CPU (load 18.5 on 14 cores: p50 tripled, p99 2.28 ms), so
+    //    it is not judged; where the thread's time cannot be read (macOS), it is skipped and says so.
     const p = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)]
     const hist = (xs: Array<number | string>) => JSON.stringify(xs.reduce<Record<string, number>>((h, x) => ({ ...h, [x]: (h[x] ?? 0) + 1 }), {}))
     const load = os.loadavg()[0]
     const cores = os.cpus().length
-    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms (logged, not judged), cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms over ${costs.length} appends at 500 to 1,000 records; blocked ${hist(blocks.map(String))} times per append against ${hist(baseBlocks.map(String))} for the same disk work done bare (its wall p50 ${p(baseMs, 0.5).toFixed(3)} p99 ${p(baseMs, 0.99).toFixed(3)} ms); disk work ${hist(works)}; load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (CPU budget not judged at this load)'}`)
+    console.log(`[journal-v2-twins] standalone: append wall p50 ${p(costs, 0.5)} p99 ${p(costs, 0.99)} ms (logged, not judged), thread cpu p50 ${p(cpus, 0.5)} p99 ${p(cpus, 0.99)} ms (process cpu p50 ${p(processCpus, 0.5)} p99 ${p(processCpus, 0.99)}) over ${costs.length} appends at 500 to 1,000 records; blocked ${hist(blocks.map(String))} times per append against ${hist(baseBlocks.map(String))} for the same disk work done bare (its wall p50 ${p(baseMs, 0.5).toFixed(3)} p99 ${p(baseMs, 0.99).toFixed(3)} ms); disk work ${hist(works)}; load ${load.toFixed(1)} on ${cores} cores${load < cores ? '' : ' (CPU budget not judged at this load)'}`)
     const designed = JSON.stringify({ flushes: 1, opens: 1, unlinks: 1, renames: 0, truncates: 1, truncatesToZero: 0, sleeps: 0 })
     expect(works.filter((w) => w !== designed), `disk work per append ${hist(works)}`).toEqual([])
     const daemonCounts = blocks.every((b) => typeof b === 'number')
@@ -466,7 +474,10 @@ describe.skipIf(!BUN)('standalone daemon: journal v2', () => {
     if (process.platform === 'linux') expect(hereCounts, '/proc/thread-self/status names voluntary_ctxt_switches on Linux').toBe(true)
     if (hereCounts) expect(p(blocks as number[], 0.05), `blocked ${hist(blocks.map(String))} against ${hist(baseBlocks.map(String))}`).toBeLessThanOrEqual(p(baseBlocks as number[], 0.05))
     else console.log(`[journal-v2-twins] blocked-per-append comparison skipped on ${process.platform}: no per-thread count of voluntary context switches here (Linux /proc/thread-self/status); the exact disk work and the CPU bound still hold`)
-    if (load < cores) expect(p(cpus, 0.99)).toBeLessThan(2) // wall-clock-ok: the daemon's own CPU time per append, not wall clock, judged only below one runnable process per core
+    const threadCpu = cpus.length === costs.length
+    if (process.platform === 'linux') expect(threadCpu, '/proc/thread-self/schedstat gives the thread\'s CPU time on Linux').toBe(true)
+    if (!threadCpu) console.log(`[journal-v2-twins] CPU budget skipped on ${process.platform}: no per-thread CPU time here (Linux /proc/thread-self/schedstat)`)
+    if (threadCpu && load < cores) expect(p(cpus, 0.99)).toBeLessThan(2) // wall-clock-ok: the appending thread's own CPU time per append, not wall clock, judged only below one runnable process per core
     // The Mac is back: one drain round trip at a time, every record once, in append order.
     mac = await macConnects(d, JOURNAL_V2_DRAINS)
     const drained = await macDrains(mac, JOURNAL_V2_DRAINS)

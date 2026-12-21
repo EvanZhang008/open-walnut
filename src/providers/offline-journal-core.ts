@@ -266,6 +266,18 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
    * an append only when its cost is asked for (offline-host-core.ts appendCost), past the counted fs.
    * The thread's own count, not the process's: the runtime's other threads block on their own.
    */
+  /**
+   * This thread's time on a CPU so far, in ns (Linux /proc/thread-self/schedstat, about 15 us to
+   * read), or null where there is none: the append's own work, without what the runtime's other
+   * threads (its JIT compilers, its collector) do meanwhile.
+   */
+  function threadCpuNs(): number | null {
+    try {
+      const n = Number(deps.fs.readFileSync('/proc/thread-self/schedstat', 'utf8').split(' ')[0])
+      return Number.isFinite(n) ? n : null
+    } catch { return null }
+  }
+
   function threadBlocks(): number | null {
     try {
       const m = /^voluntary_ctxt_switches:\s*(\d+)$/m.exec(deps.fs.readFileSync('/proc/thread-self/status', 'utf8'))
@@ -2245,6 +2257,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     /** What the store asked of the disk so far (counters only: reading them touches nothing). */
     io: () => ({ ...io }),
     threadBlocks,
+    threadCpuNs,
     compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords),
     /** A body stored on its own (no record names it yet: the hour-old orphan sweep may take it). */
     putBlob: on((home: string, body: Uint8Array): { ok: true; sha: string } | JournalRefusal => {

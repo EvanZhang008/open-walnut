@@ -3141,11 +3141,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
-   * What one append cost, for the twins test: its wall time and this process's CPU, and what no
-   * machine can stretch: how often this thread blocked in the kernel (`blocks`, absent where it
-   * cannot be counted), and the disk work the journal asked for, by kind.
+   * What one append cost, for the twins test: its wall time, this thread's CPU (`appendCpuMs`,
+   * absent where it cannot be read) and the whole process's (which adds what the runtime's other
+   * threads did meanwhile), and what no machine can stretch: how often this thread blocked in the
+   * kernel (`blocks`, absent where it cannot be counted), and the disk work the journal asked for.
    */
-  function appendCost(t0: bigint, u0: ReturnType<typeof process.resourceUsage>, io0: ReturnType<typeof journal.io>, b0: number | null): Record<string, unknown> {
+  function appendCost(t0: bigint, u0: ReturnType<typeof process.resourceUsage>, io0: ReturnType<typeof journal.io>, b0: number | null, c0: number | null, c1: number | null): Record<string, unknown> {
     const appendMs = Number(process.hrtime.bigint() - t0) / 1e6
     const u1 = process.resourceUsage()
     const io1 = journal.io()
@@ -3153,7 +3154,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const appendCpuMs = (u1.userCPUTime - u0.userCPUTime + u1.systemCPUTime - u0.systemCPUTime) / 1000
     const appendIo: Record<string, number> = b1 === null || b0 === null ? {} : { blocks: b1 - b0 }
     for (const k of Object.keys(io1) as Array<keyof typeof io1>) appendIo[k] = io1[k] - io0[k]
-    return { appendMs: Math.round(appendMs * 1000) / 1000, appendCpuMs: Math.round(appendCpuMs * 1000) / 1000, appendIo }
+    const ms = (x: number) => Math.round(x * 1000) / 1000
+    return {
+      appendMs: ms(appendMs), ...(c0 !== null && c1 !== null ? { appendCpuMs: ms((c1 - c0) / 1e6) } : {}),
+      appendProcessCpuMs: ms(appendCpuMs), appendIo,
+    }
   }
 
   /**
@@ -3270,8 +3275,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const io0 = measure ? journal.io() : null
       const t0 = measure ? process.hrtime.bigint() : 0n
       const u0 = measure ? process.resourceUsage() : null
+      const c0 = measure ? journal.threadCpuNs() : null
       const saved = append(home, record, false, { actor, opId, coalesce: kind === 'task-fields', limit: true, admit: () => admitWrite(budgetKey) })
-      const cost = measure ? appendCost(t0, u0!, io0!, b0) : null
+      const c1 = c0 === null ? null : journal.threadCpuNs()
+      const cost = measure ? appendCost(t0, u0!, io0!, b0, c0, c1) : null
       const no = refusal(saved)
       if (no || !saved.ok) return no ?? fail('internal', 'not saved')
       deps.log('info', 'journal append', { home, op: name, kind, opId: saved.opId, seq: saved.seq, rev: saved.rev, actor: budgetKey, ...(saved.coalesced ? { coalesced: true } : {}), ...(saved.duplicate ? { duplicate: true } : {}) })
