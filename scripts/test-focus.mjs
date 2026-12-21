@@ -13,10 +13,19 @@
  *
  * WALNUT_FOCUS_ALL=1 runs every file, for the one who means it.
  *
+ * Every path named must hold for at least one test file: vitest reads a word that matches no file
+ * as one more filter and says nothing, so a mistyped path ran the other files and showed all green
+ * (2026-12-21: tests/org/guidance-kept.test.ts for tests/core/org/guidance-kept.test.ts, 4 of 5
+ * files ran). And a run of more than FOCUS_WIDE_FILES files is refused: a focus run is the look at
+ * a few files, `bun run test` picks the change's own tests, and a whole folder run again after each
+ * edit took 8 minutes a time (2026-12-21: tests/core/org, 536 files, five times for one change).
+ * WALNUT_FOCUS_WIDE=1 runs such a folder anyway.
+ *
  * Only this script is guarded. A caller that starts vitest on the focus config itself (CI steps,
  * scripts/pain-guards.mjs, tests/setup/large-run.sh) names its own files and is left alone.
  */
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { vitestCommand } from './bun-vitest.mjs';
 
@@ -84,10 +93,77 @@ export const NO_PATH = [
  * with vitest's arguments. A `--` is left out of them, so the words after it reach vitest as file
  * filters whether or not its own reader would keep them apart (`test:focus -- tests/core`).
  */
-export function focusPlan(args, env = process.env, cwd = process.cwd()) {
-  if (pathsNamed(args, cwd).length === 0 && env.WALNUT_FOCUS_ALL !== '1') return { refuse: NO_PATH };
+export function focusPlan(args, env = process.env, cwd = process.cwd(), tests = () => testFilesUnder(cwd)) {
+  const paths = pathsNamed(args, cwd);
+  if (paths.length === 0 && env.WALNUT_FOCUS_ALL !== '1') return { refuse: NO_PATH };
+  if (paths.length > 0) {
+    const all = tests();
+    const keys = paths.map((p) => filterKey(p, cwd));
+    const missed = paths.filter((_p, i) => !all.some((f) => f.includes(keys[i])));
+    if (missed.length > 0) return { refuse: noMatchText(missed) };
+    const matched = all.filter((f) => keys.some((k) => f.includes(k)));
+    if (matched.length > FOCUS_WIDE_FILES && env.WALNUT_FOCUS_WIDE !== '1') return { refuse: wideText(paths, matched.length) };
+  }
   return { run: ['run', '--config', 'vitest.focus.config.ts', ...args.filter((a) => a !== '--')] };
 }
+
+/** A focus run of more files than this is refused unless WALNUT_FOCUS_WIDE=1 (about 1 s a file). */
+export const FOCUS_WIDE_FILES = 150;
+
+/**
+ * What vitest compares a path word with: the word relative to the repo, without a leading `./` or
+ * a `:line` (`a.test.ts:12`). A word outside the repo keeps its whole path, which no test holds.
+ */
+export function filterKey(word, cwd = process.cwd()) {
+  let w = word.replace(/:\d+(:\d+)?$/, '');
+  if (path.isAbsolute(w)) {
+    const rel = path.relative(path.resolve(cwd), w);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) w = rel;
+  }
+  return w.replace(/^(\.\/)+/, '').split(path.sep).join('/');
+}
+
+/**
+ * What the focus config leaves out (vitest.focus.config.ts reads this list): live tests, and the web
+ * folders with a config of their own, which cannot resolve under a repo-root config.
+ */
+export const FOCUS_EXCLUDE = [
+  '**/*.live.test.ts',
+  'tests/web/notes-roundtrip/**',
+  'tests/web/diff-view/**',
+  'tests/web/markdown/**',
+  'tests/web/workflow-graph/**',
+];
+const EXCLUDED_DIRS = FOCUS_EXCLUDE.filter((g) => g.endsWith('/**')).map((g) => g.slice(0, -2));
+export const focusExcludes = (f) => f.endsWith('.live.test.ts') || EXCLUDED_DIRS.some((d) => f.startsWith(d));
+
+/** The test files the focus config collects (`tests/**\/*.test.ts` less FOCUS_EXCLUDE), relative to the repo. */
+export function testFilesUnder(cwd = process.cwd()) {
+  const out = [];
+  const walk = (dir) => {
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(cwd, dir), { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel); } else if (e.name.endsWith('.test.ts')) out.push(rel);
+    }
+  };
+  walk('tests');
+  return out.filter((f) => !focusExcludes(f));
+}
+
+export const noMatchText = (missed) => [
+  `test:focus: ${missed.length === 1 ? 'this path matches' : 'these paths match'} no test file, so vitest would skip ${missed.length === 1 ? 'it' : 'them'} and say nothing:`,
+  ...missed.map((p) => `  ${p}`),
+  'Check the spelling and the folder (tests/core/org/..., not tests/org/...), then run again.',
+  'test:focus never runs a .live.test.ts file nor tests/web/{notes-roundtrip,diff-view,markdown,workflow-graph}: those run under their own config (bun run test:frontend:ci).',
+].join('\n');
+
+export const wideText = (paths, n) => [
+  `test:focus: ${paths.join(' ')} holds ${n} test files, about ${Math.round(n / 60)} minutes or more, too many for a focus run (at most ${FOCUS_WIDE_FILES}).`,
+  'Name the files you changed, or run `bun run test`: it picks the tests your change reaches. The land and the deep test run the rest.',
+  'WALNUT_FOCUS_WIDE=1 runs them all anyway.',
+].join('\n');
 
 if (import.meta.main) {
   const plan = focusPlan(process.argv.slice(2));

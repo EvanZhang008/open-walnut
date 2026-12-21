@@ -36,6 +36,31 @@ describe('the local layer', () => {
     expect(layers.localLayer(['src/m.ts'], opts).files).toEqual(['tests/x.test.ts', 'tests/z-ratchet.test.ts'])
     expect(layers.landLayer(['src/m.ts'], opts).files).toEqual(['tests/mid.test.ts', 'tests/x.test.ts', 'tests/z-ratchet.test.ts'])
   })
+
+  // 2026-12-21: a branch of 62 changed files chose 396 to 525 local files and ran 504 s after
+  // every edit; each file costs about a second of wall time whatever its measured test time.
+  it('runs at most LOCAL_MAX_FILES files beside the change\'s own tests, namers first, and leaves the rest to the land', () => {
+    const own = Array.from({ length: 5 }, (_, i) => `tests/own-${i}.test.ts`)
+    const namers = Array.from({ length: 70 }, (_, i) => `tests/namer-${String(i).padStart(3, '0')}.test.ts`)
+    const importers = Array.from({ length: 70 }, (_, i) => `tests/imp-${String(i).padStart(3, '0')}.test.ts`)
+    const opts = {
+      universe: [...own, ...namers, ...importers], durations: {}, read: () => '', opReaders: () => new Map(),
+      namedBy: () => new Set(namers), graph: fakeGraph({ 'src/m.ts': importers }), limits: { maxReached: Infinity },
+    }
+    const plan = layers.localLayer(['src/m.ts', ...own], opts)
+    expect(plan.files).toHaveLength(layers.LOCAL_MAX_FILES + own.length)
+    for (const f of [...own, ...namers]) expect(plan.files).toContain(f)
+    expect(plan.leftToGate).toHaveLength(namers.length + importers.length - layers.LOCAL_MAX_FILES)
+    expect(plan.leftToGate.every((f: string) => f.startsWith('tests/imp-'))).toBe(true)
+    // The land layer has no such cap.
+    expect(layers.landLayer(['src/m.ts', ...own], { ...opts, exists: () => true }).files).toHaveLength(own.length + namers.length + importers.length)
+  })
+
+  it('keeps the local cap small enough for one to two minutes of wall time', () => {
+    expect(layers.LOCAL_MAX_FILES).toBeLessThanOrEqual(120)
+    expect(layers.LIMITS.local.maxFiles).toBe(layers.LOCAL_MAX_FILES)
+    expect(layers.LIMITS.land.maxFiles).toBeUndefined()
+  })
 })
 
 describe('the readers of a changed op through the op registry', () => {

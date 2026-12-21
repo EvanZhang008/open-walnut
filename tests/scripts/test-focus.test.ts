@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { bunExecutable } from '../../scripts/bun-vitest.mjs'
-import { NO_PATH, focusPlan, namesEveryFile, pathsNamed } from '../../scripts/test-focus.mjs'
+import { FOCUS_WIDE_FILES, NO_PATH, filterKey, focusPlan, namesEveryFile, pathsNamed, testFilesUnder } from '../../scripts/test-focus.mjs'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -72,12 +72,59 @@ describe('which arguments of a focus run name a path', () => {
 })
 
 describe('what a focus run does', () => {
+  const some = () => ['tests/core/a.test.ts', 'tests/core/org/guidance-kept.test.ts', 'tests/web/b.test.ts']
+
   it('runs vitest on the focus config with the arguments as given, when a path is named', () => {
-    expect(focusPlan(['tests/core', '-t', 'reorder'], {}, REPO)).toEqual({ run: ['run', '--config', 'vitest.focus.config.ts', 'tests/core', '-t', 'reorder'] })
+    expect(focusPlan(['tests/core', '-t', 'reorder'], {}, REPO, some)).toEqual({ run: ['run', '--config', 'vitest.focus.config.ts', 'tests/core', '-t', 'reorder'] })
   })
 
   it('leaves a double dash out of what vitest gets, so the paths after it are its file filters', () => {
-    expect(focusPlan(['--', 'tests/core', '-t', 'reorder'], {}, REPO)).toEqual({ run: ['run', '--config', 'vitest.focus.config.ts', 'tests/core', '-t', 'reorder'] })
+    expect(focusPlan(['--', 'tests/core', '-t', 'reorder'], {}, REPO, some)).toEqual({ run: ['run', '--config', 'vitest.focus.config.ts', 'tests/core', '-t', 'reorder'] })
+  })
+
+  // 2026-12-21, task 9bceb9f2: tests/org/guidance-kept.test.ts for tests/core/org/guidance-kept.test.ts
+  // matched nothing, vitest said nothing, and 4 of the 5 files ran green.
+  it('refuses a run when any path it names matches no test file, and names each such path', () => {
+    const plan = focusPlan(['tests/core/a.test.ts', 'tests/org/guidance-kept.test.ts', 'tests/web/nope.test.ts'], {}, REPO, some)
+    expect(plan.run).toBeUndefined()
+    expect(plan.refuse).toContain('match no test file')
+    expect(plan.refuse).toContain('tests/org/guidance-kept.test.ts')
+    expect(plan.refuse).toContain('tests/web/nope.test.ts')
+    expect(plan.refuse).not.toContain('  tests/core/a.test.ts')
+  })
+
+  it('takes a path as vitest does: a part of a name, ./, a :line, a whole path inside the repo', () => {
+    for (const word of ['guidance-kept', './tests/core/a.test.ts', 'tests/core/a.test.ts:12', path.join(REPO, 'tests/web/b.test.ts'), 'core/org']) {
+      expect(focusPlan([word], {}, REPO, some).run, word).toBeDefined()
+    }
+    expect(focusPlan(['/elsewhere/tests/core/a.test.ts'], {}, REPO, some).refuse).toContain('match')
+    expect(filterKey('./tests/a.test.ts:3:9', REPO)).toBe('tests/a.test.ts')
+  })
+
+  it('refuses a run of more than FOCUS_WIDE_FILES files unless WALNUT_FOCUS_WIDE=1, and points at bun run test', () => {
+    const many = () => Array.from({ length: FOCUS_WIDE_FILES + 1 }, (_, i) => `tests/core/org/f${i}.test.ts`)
+    const plan = focusPlan(['tests/core/org'], {}, REPO, many)
+    expect(plan.refuse).toContain(`${FOCUS_WIDE_FILES + 1} test files`)
+    expect(plan.refuse).toContain('bun run test')
+    expect(plan.refuse).toContain('WALNUT_FOCUS_WIDE=1')
+    expect(focusPlan(['tests/core/org'], { WALNUT_FOCUS_WIDE: '1' }, REPO, many).run).toBeDefined()
+    expect(focusPlan(['tests/core/org/f1.test.ts'], {}, REPO, many).run).toBeDefined()
+  })
+
+  it('reads the real tree: every test file of the repo is one it can name', () => {
+    const all = testFilesUnder(REPO)
+    expect(all.length).toBeGreaterThan(1000)
+    expect(all).toContain('tests/scripts/test-focus.test.ts')
+    expect(focusPlan(['tests/scripts/test-focus.test.ts'], {}, REPO).run).toBeDefined()
+    expect(focusPlan(['tests/scripts/test-focus-typo.test.ts'], {}, REPO).refuse).toContain('tests/scripts/test-focus-typo.test.ts')
+  })
+
+  it('refuses a file the focus config leaves out, as vitest would skip it, and the config reads the same list', () => {
+    for (const f of ['tests/web/markdown/agent-text-paths.test.ts', 'tests/core/credential-resolver.live.test.ts']) {
+      expect(fs.existsSync(path.join(REPO, f)), f).toBe(true)
+      expect(focusPlan(['tests/scripts/test-focus.test.ts', f], {}, REPO).refuse, f).toContain(f)
+    }
+    expect(fs.readFileSync(path.join(REPO, 'vitest.focus.config.ts'), 'utf8')).toContain('config.test!.exclude = [...FOCUS_EXCLUDE]')
   })
 
   it('refuses a run with no path, and says how to name one', () => {

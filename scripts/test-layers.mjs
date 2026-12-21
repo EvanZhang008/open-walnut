@@ -4,7 +4,8 @@
  *
  *   L0 local  `bun run test` (test:local) while coding: the change's own tests, the fast tests (under
  *                                          1.5 s each) importing or naming a changed file, and the
- *                                          cheapest scan tests (ratchets, guards); about a minute.
+ *                                          cheapest scan tests (ratchets, guards), at most
+ *                                          LOCAL_MAX_FILES files in all; one to two minutes.
  *                                          `--all`: every fast file of the quick tier
  *   L1 land   `bun run test:land`         before a land: every test the change needs, run to the end:
  *                                          its own tests (quick and slow tier), every quick test
@@ -62,6 +63,19 @@ export const SCAN_MAX_MS = 500
  * minutes.
  */
 export const LOCAL_BROAD_SCAN_MS = 15_000
+/**
+ * The local layer runs at most this many files beside the change's own tests and the op registry's
+ * readers of a changed op, in the order of scopedLayer (tests naming a changed file, those quoting
+ * its whole path first, then the cheapest importers, the scan tests over the changed files, the
+ * whole-tree ones); the rest wait for the land and
+ * the deep test. A file costs about a second of wall time on a dev host whatever its measured test
+ * time (worker start, transform, collect), which the measured times leave out: 2026-12-21, a branch
+ * of 62 changed files chose 396 to 525 files "of 32 s measured" and ran 504 s, again after every
+ * edit (the user: "make the local development super light weight ... keep the minimum necessary").
+ */
+export const LOCAL_MAX_FILES = 100
+/** Where the local layer's left-over files run: never a reason to run more here. */
+export const LEFT_TO_LAND = 'the land runs the guard tests among them and the deep test runs them all after it; no need to run them here'
 export const UNMEASURED_SCAN_MS = 400
 /** The land layer runs scan tests up to this long. */
 export const LAND_SCAN_MAX_MS = 6000
@@ -233,7 +247,7 @@ export const HUB_IMPORTERS = 60
  * editing: the same, with only fast reached files.
  */
 export const LIMITS = {
-  local: { fileMaxMs: LOCAL_MAX_MS, maxReached: 60, scanMaxMs: SCAN_MAX_MS, depth: 1, broadScanMs: LOCAL_BROAD_SCAN_MS, slowEveryOpReaders: false },
+  local: { fileMaxMs: LOCAL_MAX_MS, maxReached: 60, maxFiles: LOCAL_MAX_FILES, scanMaxMs: SCAN_MAX_MS, depth: 1, broadScanMs: LOCAL_BROAD_SCAN_MS, slowEveryOpReaders: false },
   land: { fileMaxMs: Infinity, maxReached: Infinity, scanMaxMs: LAND_SCAN_MAX_MS, depth: Infinity, hubAt: HUB_IMPORTERS, slowEveryOpReaders: true },
 }
 
@@ -259,21 +273,38 @@ export const LIMITS = {
  *   and for a change to the test setup, the tests of the setup itself.
  */
 export function scopedLayer(layer, changed, { universe = quickUniverse(), slow = slowUniverse(), durations = readDurations(), graph, namedBy = namers, opReaders, read, limits = {}, exists = (f) => fs.existsSync(path.join(ROOT, f)), guardSources = SLOW_GUARD_SOURCES } = {}) {
-  const { fileMaxMs, maxReached, scanMaxMs, depth, hubAt, broadScanMs, slowEveryOpReaders } = { ...LIMITS[layer], ...limits }
+  const { fileMaxMs, maxReached, maxFiles = Infinity, scanMaxMs, depth, hubAt, broadScanMs, slowEveryOpReaders } = { ...LIMITS[layer], ...limits }
   const inTier = new Set(universe)
   const why = new Map()
-  const add = (f, r) => { if (inTier.has(f) && !why.has(f)) why.set(f, r) }
-  for (const f of changed) if (isTestFile(f)) add(f, 'changed')
+  const leftToGate = []
+  // The change's own tests, the op registry's readers of a changed op (three reds reached main past
+  // them in one night) and the setup's tests for a setup change always run; any other file only
+  // while fewer than maxFiles others were taken, in the order added here: the rest go to the land.
+  let others = 0
+  const add = (f, r, always = false) => {
+    if (!inTier.has(f) || why.has(f)) return
+    if (always) { why.set(f, r); return }
+    if (others >= maxFiles) { leftToGate.push(f); return }
+    others++; why.set(f, r)
+  }
+  for (const f of changed) if (isTestFile(f)) add(f, 'changed', true)
   const g = graph ?? buildImportGraph(ROOT)
   const viaRegistry = (opReaders ?? ((c) => opRegistryReach(c, { root: ROOT, graph: g, files: () => listCode(ROOT) })))(changed)
-  const leftToGate = []
   const direct = new Set(g.testsWithin(changed.filter((f) => !isTestFile(f)), depth, { hubAt }).keys())
   const affordable = (list) => list.filter((f) => inTier.has(f) && !why.has(f) && (cost(durations, f) <= fileMaxMs ? true : (leftToGate.push(f), false)))
   // A test naming a changed file by path (it reads it, spawns it) checks that very file: every fast
   // one runs, with no count cap. 2026-12-10: namers shared the importers' cap of 60, cheapest first,
   // so on one real branch (17 changed files) the cap left 29 fast tests naming a changed file to
   // the end of the land.
-  for (const f of affordable([...namedBy(changed)])) add(f, 'names a changed file')
+  // Under the local cap, a test quoting a changed file's whole path comes first, then the cheapest.
+  const textOf = read ?? ((f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8') } catch { return '' } })
+  const quotes = (f) => { const t = textOf(f); return changed.some((c) => t.includes(`'${c}'`) || t.includes(`"${c}"`) || t.includes(`\`${c}\``)) }
+  const namers = affordable([...namedBy(changed)])
+  if (Number.isFinite(maxFiles) && namers.length > maxFiles) {
+    const q = new Map(namers.map((f) => [f, quotes(f)]))
+    namers.sort((a, b) => Number(q.get(b)) - Number(q.get(a)) || cost(durations, a) - cost(durations, b) || a.localeCompare(b))
+  }
+  for (const f of namers) add(f, 'names a changed file')
   const importers = affordable([...direct])
   importers.sort((a, b) => cost(durations, a) - cost(durations, b) || a.localeCompare(b))
   for (const f of importers.slice(0, maxReached)) add(f, 'imports a changed file')
@@ -301,8 +332,8 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
   }
   // After the scan tests: a reader that is a scan test keeps that reason (land-guards picks the
   // land layer's scan tests by it). No count cap: they reach the change only through the registry.
-  for (const [f, r] of viaRegistry) if (inTier.has(f)) { if (cost(durations, f) <= fileMaxMs) add(f, r); else if (!why.has(f)) leftToGate.push(f) }
-  if (changed.some((f) => SETUP_PATH.test(f))) for (const f of universe) if (f.startsWith('tests/setup/')) add(f, 'the change touches the test setup')
+  for (const [f, r] of viaRegistry) if (inTier.has(f)) { if (cost(durations, f) <= fileMaxMs) add(f, r, true); else if (!why.has(f)) leftToGate.push(f) }
+  if (changed.some((f) => SETUP_PATH.test(f))) for (const f of universe) if (f.startsWith('tests/setup/')) add(f, 'the change touches the test setup', true)
   const files = [...why.keys()].sort()
   const slowSet = new Set(slow)
   const own = (f) => !f.endsWith('.live.test.ts') && FOREIGN.some((d) => f.startsWith(d))
@@ -321,7 +352,7 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
     }
   }
   slowFiles.sort()
-  return { files, slowFiles, why, leftToGate: [...new Set(leftToGate)].sort(), predictedMs: files.reduce((s, f) => s + cost(durations, f), 0) }
+  return { files, slowFiles, why, leftToGate: [...new Set(leftToGate)].filter((f) => !why.has(f)).sort(), predictedMs: files.reduce((s, f) => s + cost(durations, f), 0) }
 }
 
 /**
@@ -479,9 +510,10 @@ function runTier(files, extra, config, base) {
  */
 export const slowTierConfig = configOf
 
-function run(o, files, slowFiles = []) {
+function run(o, files, slowFiles = [], left = []) {
   if (!files.length && !slowFiles.length) { console.log('[test-layers] nothing to run'); return 0 }
   console.log(`[test-layers] ${o.layer}: ${files.length} file(s)${slowFiles.length ? `, and ${slowFiles.length} of the change's own outside the quick tier` : ''}`)
+  if (o.layer === 'local' && left.length) console.log(`[test-layers] ${left.length} more file(s) reach the change: ${LEFT_TO_LAND}`)
   const tiers = []
   if (files.length) tiers.push(runTier(files, o.extra, 'vitest.quick.config.ts', o.testBase))
   // Files outside the quick tier start real processes: one at a time, as CI runs them, each under
@@ -564,9 +596,9 @@ if (import.meta.main) {
       const by = new Map()
       for (const r of plan.why.values()) by.set(r, (by.get(r) ?? 0) + 1)
       for (const [r, n] of by) console.log(`  ${n} ${r}`)
-      if (plan.leftToGate.length) console.log(`  ${plan.leftToGate.length} reached but over the local layer's cost or count: the land layer runs them`)
+      if (plan.leftToGate.length) console.log(`  ${plan.leftToGate.length} reached but over the local layer's cost or count: ${LEFT_TO_LAND}`)
     }
     process.exit(0)
   }
-  process.exit(run(o, files, slowFiles))
+  process.exit(run(o, files, slowFiles, plan?.leftToGate ?? []))
 }

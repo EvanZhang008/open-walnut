@@ -2,6 +2,7 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import path from 'path';
 import baseConfig from './vitest.config.js';
 import { E2E_MAX_WORKERS, namesE2eFiles } from './tests/setup/worker-budget';
+import { FOCUS_EXCLUDE } from './scripts/test-focus.mjs';
 
 /**
  * L2 — `npm run test:focus <path>`: run whatever the developer names, full stop.
@@ -68,13 +69,8 @@ const config = mergeConfig(
 
 // Overwritten, not merged — mergeConfig concatenates arrays (see vitest.unit.config.ts).
 config.test!.include = ['tests/**/*.test.ts'];
-config.test!.exclude = [
-  '**/*.live.test.ts',
-  // Cannot resolve under a repo-root config; run `npm run test:frontend:ci`.
-  'tests/web/notes-roundtrip/**',
-  'tests/web/diff-view/**',
-  'tests/web/markdown/**',
-  'tests/web/workflow-graph/**',
-];
+// Live tests, and the web folders that cannot resolve under a repo-root config (run
+// `npm run test:frontend:ci`): one list, which test:focus also reads to refuse a path it would skip.
+config.test!.exclude = [...FOCUS_EXCLUDE];
 
 export default config;
