@@ -3,7 +3,9 @@
  * the next one's audio fetched while one plays (pieces added mid-play included), one
  * promise for the whole queue, stop and say, and the waiting cue; a streamed piece
  * (a PcmFeed) scheduled run by run as it arrives. Web Audio and the speech route
- * are fakes; nothing makes a sound.
+ * are fakes; nothing makes a sound. The fake route names no engine (`readBy: null`,
+ * an older server), so no reply is pinned here: one voice for one reply has its
+ * own file (one-voice-per-reply.test.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,7 +17,7 @@ const fetches: Fetch[] = []
 
 vi.mock('../../../web/src/api/voice', () => ({
   speakPiece: (piece: { text: string; previousText?: string; nextText?: string }, signal?: AbortSignal) => new Promise<unknown>((resolve, reject) => {
-    fetches.push({ ...piece, signal, resolve: () => resolve(new ArrayBuffer(8)), reject, resolveWith: resolve })
+    fetches.push({ ...piece, signal, resolve: () => resolve({ audio: new ArrayBuffer(8), readBy: null }), reject, resolveWith: (audio) => resolve({ audio, readBy: null }) })
   }),
   SpeakError: class extends Error {
     constructor(message: string, readonly status: number, readonly fallback: boolean, readonly code = '') { super(message) }
@@ -206,35 +208,37 @@ describe('a language with a voice of its own (the local Chinese voice)', () => {
   }
   const unavailable = () => new SpeakError('The local voice is still loading', 503, true, 'tts_unavailable')
 
-  it('a tts_unavailable from its own voice says that piece on the device and asks the voice again for the next', async () => {
+  it('a tts_unavailable from its own voice gives the rest of that reply to the device, and the voice is asked again for the next reply', async () => {
     const spoken = zhSpeaker()
     try {
       const done = speaker.enqueue(zh('\u4e00\u3002', '\u4e8c\u3002'))
       fetches[0]!.reject(unavailable())
-      await settle()
-      expect(spoken).toEqual(['\u4e00\u3002'])
-      // The next piece still goes to the server, and it plays.
-      expect(fetches.map((f) => f.text)).toEqual(['\u4e00\u3002', '\u4e8c\u3002'])
+      expect(await done).toBe('done')
+      // One reply, one voice: the second piece is not asked of the server (no device, then the voice).
+      expect(spoken).toEqual(['\u4e00\u3002', '\u4e8c\u3002'])
+      expect(fetches.map((f) => f.text)).toEqual(['\u4e00\u3002'])
+      // The next reply goes to the server again, and it plays.
+      const next = speaker.enqueue(zh('\u4e09\u3002'))
+      expect(fetches.map((f) => f.text)).toEqual(['\u4e00\u3002', '\u4e09\u3002'])
       fetches[1]!.resolve()
       await settle()
       endPlaying()
-      expect(await done).toBe('done')
-      expect(spoken).toEqual(['\u4e00\u3002'])
+      expect(await next).toBe('done')
+      expect(spoken).toEqual(['\u4e00\u3002', '\u4e8c\u3002'])
     } finally { vi.unstubAllGlobals() }
   })
 
-  it('three misses in a row, or another failure, and the language is said on the device from then on', async () => {
+  it('three replies missed in a row, or another failure, and the language is said on the device from then on', async () => {
     const spoken = zhSpeaker()
     try {
       const pieces = ['\u4e00\u3002', '\u4e8c\u3002', '\u4e09\u3002', '\u56db\u3002']
-      const done = speaker.enqueue(zh(...pieces))
       for (let i = 0; i < 3; i++) {
-        await settle()
+        const done = speaker.enqueue(zh(pieces[i]!))
         fetches[i]!.reject(unavailable())
-        await settle()
+        expect(await done).toBe('done')
       }
-      expect(await done).toBe('done')
-      // The fourth piece was never asked of the server.
+      expect(await speaker.enqueue(zh(pieces[3]!))).toBe('done')
+      // The fourth reply was never asked of the server.
       expect(fetches.map((f) => f.text)).toEqual(pieces.slice(0, 3))
       expect(spoken).toEqual(pieces)
 
@@ -245,27 +249,23 @@ describe('a language with a voice of its own (the local Chinese voice)', () => {
       const next = speaker.enqueue(zh('\u4e94\u3002', '\u516d\u3002'))
       fetches[0]!.reject(new SpeakError('The local voice answered 500', 502, false, 'tts_failed'))
       expect(await next).toBe('done')
+      expect(await speaker.enqueue(zh('\u4e03\u3002'))).toBe('done')
       expect(fetches).toHaveLength(1)
-      expect(again).toEqual(['\u4e94\u3002', '\u516d\u3002'])
+      expect(again).toEqual(['\u4e94\u3002', '\u516d\u3002', '\u4e03\u3002'])
     } finally { vi.unstubAllGlobals() }
   })
 
-  it('a piece that plays clears the misses: two, a success, then two more keep the voice', async () => {
+  it('a reply that plays clears the misses: two, a success, then two more keep the voice', async () => {
     zhSpeaker()
     try {
       const pieces = ['\u4e00\u3002', '\u4e8c\u3002', '\u4e09\u3002', '\u56db\u3002', '\u4e94\u3002', '\u516d\u3002']
-      const done = speaker.enqueue(zh(...pieces))
-      for (let i = 0; i < pieces.length - 1; i++) {
-        await settle()
-        if (i === 2) { fetches[i]!.resolve(); await settle(); endPlaying() } else fetches[i]!.reject(unavailable())
-        await settle()
+      for (let i = 0; i < pieces.length; i++) {
+        const done = speaker.enqueue(zh(pieces[i]!))
+        // Every reply is asked of the server: the misses never reach three in a row.
+        expect(fetches.map((f) => f.text)).toEqual(pieces.slice(0, i + 1))
+        if (i === 2 || i === 5) { fetches[i]!.resolve(); await settle(); endPlaying() } else fetches[i]!.reject(unavailable())
+        expect(await done).toBe('done')
       }
-      await settle()
-      expect(fetches.map((f) => f.text)).toEqual(pieces)
-      fetches[5]!.resolve()
-      await settle()
-      endPlaying()
-      expect(await done).toBe('done')
     } finally { vi.unstubAllGlobals() }
   })
 })

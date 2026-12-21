@@ -16,6 +16,17 @@
  * the first sound comes as soon as the first chunk is made; the piece is done
  * when the stream ended and its last buffer finished.
  *
+ * One answer, one voice. The server picks the engine for each piece on its own
+ * (the local voice still loading at the first sentence, ready at the second), so
+ * every piece carries the turn it is of (`SpokenReply.turn`, voice-answer.ts) and
+ * the speaker keeps each turn's voice: the first piece of a turn is asked for
+ * unpinned, what the server says read it is the turn's voice, and every later
+ * piece of that turn names it. Another voice answering means the turn's could not
+ * read that piece: the turn moves to that one and never back. A piece the device
+ * says (the server failed it, or has no voice for it) gives the rest of the turn
+ * to the device. The next turn starts unpinned again, and Replay is read by the
+ * voice its turn ended with.
+ *
  * It also knows how far it has read (`reading()`, `heard()`): the pieces said to
  * their end, and how much of the one playing. Voice mode shows that over the
  * composer, and when the person cuts the reading short it tells the session what
@@ -26,7 +37,7 @@
  * goes back within a piece.
  */
 
-import { speakPiece, SpeakError, type SpokenReply, type TtsEngineId } from '../api/voice';
+import { speakPiece, SpeakError, type ReadBy, type SpokenPiece, type SpokenReply, type TtsEngineId } from '../api/voice';
 import { log } from '../utils/log';
 import { analyserRms } from './voice-mic';
 import { estimatedSeconds } from './stream-reader';
@@ -41,11 +52,41 @@ export type SpeakOutcome = 'done' | 'stopped';
 
 /**
  * A language's own voice that cannot read a piece now (`tts_unavailable`: the
- * local voice loading, or too slow once) has that piece said on the device and
- * is asked again for the next; this many such misses in a row, or any other
- * failure, and the language is said on the device for the rest of the conversation.
+ * local voice loading, or too slow once) has the rest of that turn said on the
+ * device and is asked again for the next turn; this many such turns in a row, or
+ * any other failure, and the language is said on the device for the rest of the
+ * conversation.
  */
 const OWN_VOICE_MAX_MISSES = 3;
+/** Turns whose voice is kept: far more than Replay and a turn refilling its queue across tool calls need. */
+const TURNS_KEPT = 32;
+
+/** What reads a turn: a server engine and its voice, or the device for the rest of it. */
+interface TurnVoice {
+  engine: TtsEngineId;
+  /** '' for the device, and when the server named none. */
+  voice: string;
+  /** The voices this turn left (`voiceName`): it never goes back to one. */
+  left: string[];
+}
+
+const voiceName = (v: { engine: string; voice: string }): string => `${v.engine}/${v.voice}`;
+
+/** One piece read aloud, by what: for the log, and for the tests of "one answer, one voice". */
+export interface PieceRead {
+  turn: number;
+  /** null: a server voice that did not say which (an older server). */
+  engine: TtsEngineId | null;
+  voice: string;
+  chars: number;
+}
+
+export interface SpeakerOptions {
+  /** The session being read, for the log. */
+  sessionId?: () => string;
+  /** Every piece as its reading starts. */
+  onRead?: (read: PieceRead) => void;
+}
 /**
  * How far ahead of now the first buffer of a streamed piece (or one after a gap)
  * is scheduled: room for the next chunk to come before this one runs out. A
@@ -79,9 +120,11 @@ interface Playing {
 interface Queued {
   text: string;
   language: string;
+  /** The turn it is of: all of a turn is read with one voice. */
+  turn: number;
   /** The piece said before it, for a voice that keeps its tone across pieces. */
   previous?: string;
-  audio?: Promise<ArrayBuffer | PcmFeed>;
+  audio?: Promise<SpokenPiece>;
 }
 
 export class VoiceSpeaker {
@@ -121,6 +164,13 @@ export class VoiceSpeaker {
   private said: string[] = [];
   /** The piece being said now. */
   private playing: Playing | null = null;
+  /**
+   * The voice of each turn, oldest first. Kept across idle and stop(): a turn's
+   * queue runs out during a tool call and fills again, and Replay comes after both.
+   */
+  private voices = new Map<number, TurnVoice>();
+  /** Ids (below zero) for replies that name no turn: each is a turn of its own. */
+  private ownTurn = 0;
 
   constructor(
     private readonly ctx: AudioContext,
@@ -129,6 +179,7 @@ export class VoiceSpeaker {
     byLanguage: Record<string, TtsEngineId> = {},
     /** A piece's sound starts, `inSeconds` from now (a streamed piece is scheduled a moment ahead). */
     private readonly onSound?: (inSeconds: number) => void,
+    private readonly opts: SpeakerOptions = {},
   ) {
     this.engine = engine;
     this.byLanguage = { ...byLanguage };
@@ -157,6 +208,8 @@ export class VoiceSpeaker {
 
   /** The server reads this piece: the conversation's server voice, or a voice of its own language. */
   private served(item: Queued): boolean {
+    // The device said a piece of this turn: it says the rest of it.
+    if (this.voices.get(item.turn)?.engine === 'device') return false;
     if (this.engine !== 'device') return true;
     const own = this.byLanguage[VoiceSpeaker.lang(item.language)];
     return !!own && own !== 'device';
@@ -215,8 +268,9 @@ export class VoiceSpeaker {
    */
   enqueue(reply: SpokenReply): Promise<SpeakOutcome> {
     this.cue.stop();
+    const turn = reply.turn ?? --this.ownTurn;
     for (const text of reply.chunks.length ? reply.chunks : [reply.text]) {
-      this.queue.push({ text, language: reply.language, ...(this.lastText ? { previous: this.lastText } : {}) });
+      this.queue.push({ text, language: reply.language, turn, ...(this.lastText ? { previous: this.lastText } : {}) });
       this.lastText = text;
     }
     if (this.drain) {
@@ -243,11 +297,15 @@ export class VoiceSpeaker {
   /** Starts the audio of a queued piece, once (the server voice only). */
   private fetch(item: Queued, next: Queued | undefined, signal: AbortSignal): void {
     if (!this.served(item) || item.audio) return;
+    // A turn's first piece goes unpinned (the server picks); every later one names what read it.
+    // Never two unpinned pieces of one turn: a piece is fetched only once the one before it answered.
+    const voice = this.voices.get(item.turn);
     item.audio = speakPiece({
       text: item.text,
       language: item.language,
       ...(item.previous ? { previousText: item.previous } : {}),
       ...(next ? { nextText: next.text } : {}),
+      ...(voice && voice.engine !== 'device' ? { engine: voice.engine, ...(voice.voice ? { voice: voice.voice } : {}) } : {}),
     }, signal);
     item.audio.catch(() => {});
   }
@@ -262,25 +320,37 @@ export class VoiceSpeaker {
         const ownVoice = this.engine === 'device';
         this.fetch(item, this.queue[0], signal);
         try {
-          const audio = await item.audio!;
+          const { audio, readBy } = await item.audio!;
           if (run !== this.run) return;
-          // The next piece's audio comes while this one plays: after its stream ended, for a streamed one.
-          if (audio instanceof PcmFeed) {
-            void audio.done.then(() => {
-              if (run !== this.run) return;
+          // Before the next piece is fetched: it names this turn's voice.
+          if (this.holds(item, readBy)) {
+            // The next piece's audio comes while this one plays: after its stream ended, for a streamed one.
+            if (audio instanceof PcmFeed) {
+              void audio.done.then(() => {
+                if (run !== this.run) return;
+                this.prefetchOpen = true;
+                this.prefetch(signal);
+              });
+            } else {
               this.prefetchOpen = true;
               this.prefetch(signal);
-            });
-          } else {
-            this.prefetchOpen = true;
-            this.prefetch(signal);
+            }
+            if (ownVoice) this.ownMisses.delete(VoiceSpeaker.lang(item.language));
+            // Noted once its sound is certain: a feed has its first audio, bytes must decode first.
+            const read = () => this.noteRead(item, readBy?.engine ?? null, readBy?.voice ?? '');
+            if (audio instanceof PcmFeed) read();
+            const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run, i) : (await this.playBytes(audio, run, read), true);
+            this.pieceSaid(run, item.text, whole);
+            continue;
           }
-          if (ownVoice) this.ownMisses.delete(VoiceSpeaker.lang(item.language));
-          const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run, i) : (await this.playBytes(audio, run), true);
-          this.pieceSaid(run, item.text, whole);
-          continue;
+          // Read by a voice this turn already left: not played, the device says it and the rest.
+          if (audio instanceof PcmFeed) audio.cancel();
+          this.toDevice(item.turn);
+          this.prefetchOpen = true;
         } catch (err) {
           if (run !== this.run || signal.aborted) return;
+          // First: a piece fetched from here on is the device's.
+          this.toDevice(item.turn);
           this.prefetchOpen = true;
           const why = err instanceof Error ? err.message : String(err);
           log.warn('voice', 'server voice failed: the device speaks instead', { error: why, piece: i });
@@ -291,12 +361,62 @@ export class VoiceSpeaker {
           }
         }
       }
-      this.pieceSaid(run, item.text, await this.sayOnDevice(item.text, item.language, run));
+      this.toDevice(item.turn);
+      this.pieceSaid(run, item.text, await this.sayOnDevice(item, run));
     }
     if (run !== this.run || this.drain !== drain) return;
     this.drain = null;
     this.abort = null;
     drain.resolve('done');
+  }
+
+  /**
+   * The voice that answered a piece is its turn's from now on. Another one than
+   * the turn's means the turn's could not read this piece: the turn moves to it,
+   * said once in the log. False: a voice the turn already left answered (so the
+   * piece is not played and the device says the rest: no turn goes A, B, A).
+   */
+  private holds(item: Queued, readBy: ReadBy | null): boolean {
+    if (!readBy) return true;
+    const now = this.voices.get(item.turn);
+    if (!now) {
+      this.keepVoice(item.turn, { ...readBy, left: [] });
+      return true;
+    }
+    if (now.engine === 'device') return false;
+    // A voice the server did not name (an older one) is no other voice.
+    if (now.engine === readBy.engine && (!now.voice || !readBy.voice || now.voice === readBy.voice)) {
+      now.voice ||= readBy.voice;
+      return true;
+    }
+    const from = voiceName(now);
+    const to = voiceName(readBy);
+    if (now.left.includes(to)) {
+      log.warn('voice', 'a voice this turn left answered again: the device says the rest of the turn', { turn: item.turn, from, to });
+      return false;
+    }
+    log.warn('voice', 'the turn\'s voice could not read a piece: the voice that did reads the rest of the turn', { turn: item.turn, from, to });
+    this.keepVoice(item.turn, { ...readBy, left: [...now.left, from] });
+    return true;
+  }
+
+  /** The device says the rest of this turn. */
+  private toDevice(turn: number): void {
+    if (this.voices.get(turn)?.engine !== 'device') this.keepVoice(turn, { engine: 'device', voice: '', left: [] });
+  }
+
+  private keepVoice(turn: number, voice: TurnVoice): void {
+    this.voices.delete(turn);
+    this.voices.set(turn, voice);
+    while (this.voices.size > TURNS_KEPT) this.voices.delete(this.voices.keys().next().value!);
+  }
+
+  /** A piece's reading starts: one log line each, so real use shows a voice that changed. No words. */
+  private noteRead(item: Queued, engine: TtsEngineId | null, voice: string): void {
+    const read: PieceRead = { turn: item.turn, engine, voice, chars: item.text.length };
+    const sessionId = this.opts.sessionId?.();
+    log.info('voice', 'piece read', { ...(sessionId ? { sessionId } : {}), ...read });
+    this.opts.onRead?.(read);
   }
 
   /**
@@ -350,9 +470,10 @@ export class VoiceSpeaker {
     drain?.resolve('stopped');
   }
 
-  private async playBytes(bytes: ArrayBuffer, run: number): Promise<void> {
+  private async playBytes(bytes: ArrayBuffer, run: number, decoded: () => void): Promise<void> {
     const buffer = await this.ctx.decodeAudioData(bytes);
     if (run !== this.run) return;
+    decoded();
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
@@ -423,13 +544,15 @@ export class VoiceSpeaker {
   }
 
   /** Answers whether it said the piece to its end (false: no voice here, it gave up, or it never reported an end). */
-  private sayOnDevice(text: string, language: string, run: number): Promise<boolean> {
+  private sayOnDevice(item: Queued, run: number): Promise<boolean> {
     if (typeof speechSynthesis === 'undefined' || run !== this.run) return Promise.resolve(false);
+    const { text, language } = item;
     return new Promise<boolean>((resolve) => {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = language;
       const voice = pickVoice(language);
       if (voice) utterance.voice = voice;
+      this.noteRead(item, 'device', voice?.name ?? '');
       const end = (whole: boolean) => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(whole); };
       const done = () => end(false);
       // Chrome drops long utterances without an end event, and a muted test page never speaks.

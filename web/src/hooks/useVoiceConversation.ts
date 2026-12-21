@@ -323,7 +323,7 @@ export function useVoiceConversation(
         mark('soundMs', inSeconds * 1000);
         roundRef.current = null;
         log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
-      });
+      }, { sessionId: () => sessionRef.current });
       let mic: VoiceMic | null;
       try {
         // After a frame, like a press: the warm-up above is answered by this machine, so it may be

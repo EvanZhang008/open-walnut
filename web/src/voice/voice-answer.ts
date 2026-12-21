@@ -13,6 +13,10 @@
  * written again, and words said cannot be taken back. It is said once a tool or
  * the turn's end shows it stays; a reply sent back is never said.
  *
+ * Every turn has an id, stamped on every `SpokenReply` handed out for it (its
+ * pieces, its rest line, a result read whole, the runs and the Replay joined from
+ * them): the speaker reads all the words of one turn with one voice (voice-speaker.ts).
+ *
  * No React here: useVoiceConversation makes one and forwards the events to it.
  */
 
@@ -34,11 +38,15 @@ export interface VoiceAnswerHost {
 }
 
 interface Turn {
+  /** Stamped on everything said of it (`SpokenReply.turn`). */
+  id: number;
   reader: StreamReader;
   /** What was said of it, in order (for Replay). */
   said: SpokenReply[];
   /** One voice for the whole turn, once its words show a clear language. */
   language: string | null;
+  /** Its first words while they are too few to tell their language: said with the next ones. */
+  lead: string | null;
 }
 
 interface StreamEvent {
@@ -60,12 +68,20 @@ const REPEAT_MS = 60_000;
 /** The same, right after the next send and before any of its text: still the old one announced again. */
 const ECHO_MS = 5_000;
 
-const newTurn = (): Turn => ({ reader: new StreamReader(), said: [], language: null });
+// One count for every answer reader of the page: an id never names two turns to a speaker.
+let turnIds = 0;
+const nextTurnId = (): number => ++turnIds;
+const newTurn = (): Turn => ({ id: nextTurnId(), reader: new StreamReader(), said: [], language: null, lead: null });
 
+/** The pieces as one reply, of the turn its first piece is of. */
 function joined(said: SpokenReply[]): SpokenReply | null {
   if (!said.length) return null;
   const text = said.map((r) => r.text).reduce(joinSpoken);
-  return { text, language: said[0]!.language, truncated: said.some((r) => r.truncated), chunks: said.flatMap((r) => (r.chunks.length ? r.chunks : [r.text])) };
+  const turn = said[0]!.turn;
+  return {
+    text, language: said[0]!.language, truncated: said.some((r) => r.truncated), chunks: said.flatMap((r) => (r.chunks.length ? r.chunks : [r.text])),
+    ...(turn !== undefined ? { turn } : {}),
+  };
 }
 
 /**
@@ -181,7 +197,7 @@ export class VoiceAnswer {
     if (!this.mine(ev) || ev.parentToolUseId || !this.turn) return;
     // A progress line in another language is never said (stepMissesScript).
     this.releaseHeld(this.turn, true);
-    this.release(this.turn, this.turn.reader.closeOpen());
+    this.release(this.turn, this.turn.reader.closeOpen(), true);
   }
 
   /** `session:reply-sent-back`: the held reply is never said. */
@@ -226,7 +242,7 @@ export class VoiceAnswer {
     // The turn ended without sending the held words back: they are its answer.
     if (turn) this.releaseHeld(turn);
     this.hold.next();
-    if (turn) this.release(turn, turn.reader.finish());
+    if (turn) this.release(turn, turn.reader.finish(), true);
     const { outcome, index } = turn && !ev.isError ? turn.reader.match(text) : { outcome: 'unseen' as const, index: -1 };
     // A message sent while this turn ran gets a turn of its own when this result answers
     // something that began before it: this ends only the older turn.
@@ -250,7 +266,7 @@ export class VoiceAnswer {
           if (source !== null && !muted()) {
             try {
               const rest = (await spokenReply(source, language ? { language } : {}))?.rest;
-              if (rest) line = { text: rest, language: language ?? 'en-US', truncated: false, chunks: [rest] };
+              if (rest) line = { text: rest, language: language ?? 'en-US', truncated: false, chunks: [rest], turn: turn.id };
             } catch (err) { this.warn('rest line failed', err); }
             if (gen !== this.host.gen()) return;
           }
@@ -264,6 +280,8 @@ export class VoiceAnswer {
         let reply: SpokenReply | null = null;
         try { reply = await spokenReply(text); } catch (err) { this.warn('spoken text failed', err); }
         if (gen !== this.host.gen()) return;
+        // A result with no turn of its own (nothing of it streamed, no send seen) is a turn all the same.
+        if (reply) reply = { ...reply, turn: turn?.id ?? nextTurnId() };
         if (reply) { this.lastReply = reply; this.keep(reply); }
         this.host.dispatch({ type: 'reply', spoken: reply?.text ?? null, ...more });
       } finally {
@@ -277,21 +295,26 @@ export class VoiceAnswer {
   }
 
   /** Cleans `segments` on the server and hands them on as one piece, after everything before. */
-  private release(turn: Turn, segments: string[]): void {
-    if (!segments.length) return;
-    const text = segments.join('\n');
+  private release(turn: Turn, segments: string[], last = false): void {
+    if (!segments.length && !last) return;
     const gen = this.host.gen();
     const muteCount = turn.reader.muteCount;
     const current = () => gen === this.host.gen() && turn.reader.muteCount === muteCount;
     this.then(async () => {
-      if (!current()) return;
+      const text = [...(turn.lead ? [turn.lead] : []), ...segments].join('\n');
+      turn.lead = null;
+      if (!text || !current()) return;
       let piece: SpokenReply | null = null;
       try { piece = await spokenReply(text, { piece: true }); } catch (err) { this.warn('spoken piece failed', err); }
       if (!piece || !current()) return;
-      // The turn's voice is decided by the first words that show a language clearly ("OK." does
-      // not); until then each piece is read in the language its own words lean to.
+      // The turn's voice is decided by the first words that show a language clearly. Words too
+      // few to tell ("OK.") wait for the next ones and are said with them, so the first piece a
+      // turn asks a voice for is already in the turn's language: asked alone, "OK." got the
+      // English voice and pinned the whole Chinese answer after it to that voice. They wait no
+      // longer than the message they are in (`last`: a tool call, the turn's end).
       turn.language ??= clearLanguage([...turn.said.map((r) => r.text), piece.text].join(' '));
-      piece = { ...piece, language: turn.language ?? clearLanguage(piece.text) ?? piece.language };
+      if (!turn.language && !turn.said.length && !last) { turn.lead = text; return; }
+      piece = { ...piece, language: turn.language ?? clearLanguage(piece.text) ?? piece.language, turn: turn.id };
       turn.said.push(piece);
       this.keep(piece);
       this.host.dispatch({ type: 'piece', spoken: piece.text });

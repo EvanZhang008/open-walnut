@@ -12,6 +12,10 @@
  * A Chinese piece can have an engine of its own (`tts.zh_engine`, the experimental
  * local voice: local-voice.ts); when that one fails a piece, the piece is read by
  * the engine every other piece uses, so voice mode never falls silent.
+ *
+ * A client may pin the engine and voice of a piece (`VoicePin`): it pins every
+ * piece of a reply to what read its first one, so one reply is never read by two
+ * voices (the local voice still loading at the first sentence, then ready).
  */
 
 import type { Config } from '../types.js';
@@ -84,21 +88,29 @@ function usualEngineId(config: Config): TtsEngineId {
   return config.tts?.engine !== 'device' && elevenLabsKey(config) ? 'elevenlabs' : 'device';
 }
 
-function elevenLabsEngine(config: Config, deps: { fetchImpl?: typeof fetch; baseUrl?: string }): TtsEngine | null {
+/**
+ * `voice`: a pinned voice, which then reads every language. Only one these
+ * settings still name (the voice, or the Chinese voice): a voice id from a
+ * request is never passed on to ElevenLabs as it came, and with any other the
+ * engine picks as without it.
+ */
+function elevenLabsEngine(config: Config, deps: { fetchImpl?: typeof fetch; baseUrl?: string }, voice?: string): TtsEngine | null {
   const key = elevenLabsKey(config);
   if (!key) return null;
+  const own = config.tts?.elevenlabs_voice_id;
+  const ownZh = config.tts?.elevenlabs_voice_id_zh;
+  const pinned = voice && [own || ELEVENLABS_DEFAULT_VOICE, ownZh].includes(voice) ? voice : null;
   return createElevenLabsEngine({
     apiKey: key,
     model: config.tts?.elevenlabs_model,
-    voice: config.tts?.elevenlabs_voice_id,
-    voiceZh: config.tts?.elevenlabs_voice_id_zh,
+    ...(pinned ? { voice: pinned } : { voice: own, voiceZh: ownZh }),
     ...deps,
   });
 }
 
-/** The server-side engine voice mode uses now, or null when the client speaks itself. */
-export function serverEngine(config: Config, deps: { fetchImpl?: typeof fetch; baseUrl?: string } = {}): TtsEngine | null {
-  return usualEngineId(config) === 'elevenlabs' ? elevenLabsEngine(config, deps) : null;
+/** The server-side engine voice mode uses now, or null when the client speaks itself. `voice`: a pinned voice. */
+export function serverEngine(config: Config, deps: { fetchImpl?: typeof fetch; baseUrl?: string } = {}, voice?: string): TtsEngine | null {
+  return usualEngineId(config) === 'elevenlabs' ? elevenLabsEngine(config, deps, voice) : null;
 }
 
 /** The engine for a piece in `language`, and the one that reads it when that one fails. */
@@ -107,24 +119,61 @@ export interface PieceEngines {
   fallback: TtsEngine | null;
 }
 
+/** The server engines a piece can be pinned to (`device` is the client's own voice). */
+export const PIN_ENGINE_IDS = ['elevenlabs', 'qwen'] as const;
+export type PinEngineId = (typeof PIN_ENGINE_IDS)[number];
+
+/**
+ * The engine, and its voice, a client wants a piece read with: what read the
+ * first piece of the same reply. `voice` counts only with `engine: 'elevenlabs'`
+ * (the local voice has one voice, the one its settings name).
+ */
+export interface VoicePin {
+  engine?: PinEngineId;
+  voice?: string;
+}
+
+/**
+ * `engines` held to a pin. `elevenlabs`: that engine alone, nothing behind it,
+ * also where another engine would read the piece first (a Chinese piece with the
+ * local voice ready). `qwen`: the local voice first with the usual engine behind
+ * it, which is what an unpinned Chinese piece gets. A pinned engine that cannot
+ * read this piece (not configured any more, or not for its language) is no pin.
+ */
+export function pinEngines(engines: PieceEngines, pin?: VoicePin): PieceEngines {
+  if (pin?.engine !== 'elevenlabs') return engines;
+  const pinned = [engines.engine, engines.fallback].find((e) => e?.id === 'elevenlabs');
+  return pinned ? { engine: pinned, fallback: null } : engines;
+}
+
 export function enginesFor(
   config: Config,
   language: string | undefined,
   deps: { fetchImpl?: typeof fetch; baseUrl?: string; facts?: LocalVoiceFacts } = {},
+  pin?: VoicePin,
 ): PieceEngines {
   const { facts = localVoiceFacts(), ...elevenDeps } = deps;
   retireLocalVoiceUnlessChosen(config, facts.appleSilicon);
-  const usual = (): TtsEngine | null => serverEngine(config, elevenDeps);
-  if (!isChinese(language)) return { engine: usual(), fallback: null };
-  const choice = zhEngineChoice(config, facts.appleSilicon);
-  if (choice === 'device') return { engine: null, fallback: null };
-  if (choice === 'elevenlabs') return { engine: elevenLabsEngine(config, elevenDeps), fallback: null };
-  if (choice === 'qwen') {
-    if (localVoiceUsable(config, facts)) return { engine: qwenEngineFor(config), fallback: usual() };
-    // Not set up yet: say it the usual way, and get the setup going for the next one.
-    void kickLocalVoice(config);
-  }
-  return { engine: usual(), fallback: null };
+  const voice = pin?.engine === 'elevenlabs' ? pin.voice : undefined;
+  const usual = (): TtsEngine | null => serverEngine(config, elevenDeps, voice);
+  const unpinned = (): PieceEngines => {
+    if (!isChinese(language)) return { engine: usual(), fallback: null };
+    const choice = zhEngineChoice(config, facts.appleSilicon);
+    if (choice === 'device') return { engine: null, fallback: null };
+    if (choice === 'elevenlabs') return { engine: elevenLabsEngine(config, elevenDeps, voice), fallback: null };
+    if (choice === 'qwen') {
+      if (localVoiceUsable(config, facts)) return { engine: qwenEngineFor(config), fallback: usual() };
+      // Not set up yet: say it the usual way, and get the setup going for the next one.
+      void kickLocalVoice(config);
+    }
+    return { engine: usual(), fallback: null };
+  };
+  return pinEngines(unpinned(), pin);
+}
+
+/** The voice `engine` reads a piece in `language` with: what the cache keys on and the route's header names. */
+export function voiceUsed(engine: TtsEngine, language?: string): string {
+  return engine.voiceFor?.(language) ?? engine.voice;
 }
 
 /** How long an engine may take to start answering a piece, each engine its own. */
@@ -209,7 +258,7 @@ registerMemoryHolder({
 });
 
 function cacheKey(engine: TtsEngine, req: TtsRequest): string {
-  return [engine.id, engine.model, engine.voiceFor?.(req.language) ?? engine.voice, req.language ?? '', req.text].join('\u0000');
+  return [engine.id, engine.model, voiceUsed(engine, req.language), req.language ?? '', req.text].join('\u0000');
 }
 
 function remember(key: string, mime: string, bytes: Uint8Array): void {

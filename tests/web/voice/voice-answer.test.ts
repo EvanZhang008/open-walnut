@@ -53,21 +53,21 @@ describe('voice answer', () => {
     answer.sent()
     let open!: () => void
     gate = new Promise((r) => { open = r })
-    delta('First part. ')
+    delta('First part is here. ')
     delta('Second part. ')
     await settle()
     expect(events).toEqual([])
     gate = null
     open()
     await settle()
-    expect(events).toEqual([{ type: 'piece', spoken: 'First part.' }, { type: 'piece', spoken: 'Second part.' }])
+    expect(events).toEqual([{ type: 'piece', spoken: 'First part is here.' }, { type: 'piece', spoken: 'Second part.' }])
     expect(calls.every((c) => c.opts.piece)).toBe(true)
   })
 
   it('pieces kept while the person had the floor are said as one run, and nothing said before them is said again', async () => {
     const { answer, events, delta } = setup()
     answer.sent()
-    delta('First part. ')
+    delta('First part is here. ')
     delta('Second part. ')
     delta('Third part. ')
     await settle()
@@ -77,6 +77,38 @@ describe('voice answer', () => {
     expect(run?.text).toBe('Second part. Third part.')
     expect(run?.chunks).toEqual(['Second part.', 'Third part.'])
     expect(answer.wordsFor('Third part.')?.chunks).toEqual(['Third part.'])
+  })
+
+  // "OK." asked for alone got the English voice, and the Chinese answer after it was pinned to that voice.
+  it('first words too few to tell their language wait for the next ones: the turn\'s first piece is in its language', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta('OK. ')
+    await settle()
+    expect(events).toEqual([])
+    const zh = '\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002'
+    delta(zh)
+    await settle()
+    expect(events).toHaveLength(1)
+    const piece = events[0] as { type: 'piece'; spoken: string }
+    expect(piece.spoken).toContain('OK.')
+    expect(piece.spoken).toContain(zh)
+    expect(answer.wordsFor(piece.spoken)?.language).toBe('zh-CN')
+  })
+
+  it('they wait no longer than their message: a tool call or the turn\'s end says them as they are', async () => {
+    const step = setup()
+    step.answer.sent()
+    step.delta('OK. ')
+    step.answer.onToolUse({ sessionId: SID })
+    await settle()
+    expect(step.events).toEqual([{ type: 'piece', spoken: 'OK.' }])
+    const end = setup()
+    end.answer.sent()
+    end.delta('Done.')
+    end.result('Done.')
+    await settle()
+    expect(end.events[0]).toEqual({ type: 'piece', spoken: 'Done.' })
   })
 
   it('a streamed result is not read again; a cut adds the rest line in the language that was said', async () => {
@@ -138,29 +170,29 @@ describe('voice answer', () => {
     answer.sent()
     set({ turn: true })
     result('Done.')
-    delta('Next answer. ', 'm2')
+    delta('The next answer. ', 'm2')
     await settle()
-    expect(events.at(-1)).toEqual({ type: 'piece', spoken: 'Next answer.' })
+    expect(events.at(-1)).toEqual({ type: 'piece', spoken: 'The next answer.' })
   })
 
   it('a barge-in while the turn is finishing drops its last pieces and its rest line', async () => {
     const { answer, events, delta, result } = setup()
     answer.sent()
-    delta('Said already. Last words')
+    delta('It was said already. Last words')
     await settle()
     let open!: () => void
     gate = new Promise((r) => { open = r })
     // The end releases the unfinished tail; the person talks over it while it is cleaned.
-    result('Said already. Last words')
+    result('It was said already. Last words')
     answer.mute()
     gate = null
     open()
     await settle()
-    expect(events).toEqual([{ type: 'piece', spoken: 'Said already.' }, { type: 'reply', spoken: null, streamed: true }])
+    expect(events).toEqual([{ type: 'piece', spoken: 'It was said already.' }, { type: 'reply', spoken: null, streamed: true }])
     // The same for a rest line still on its way.
     const b = setup()
     b.answer.sent()
-    b.delta('Said already. ')
+    b.delta('It was said already. ')
     await settle()
     gate = new Promise((r) => { open = r })
     b.result('Missed.\n---\ndetail')
@@ -209,9 +241,9 @@ describe('voice answer', () => {
     await settle()
     expect(events.at(-1)).toEqual({ type: 'reply', spoken: null, streamed: true, continues: true })
     // The newer turn is read.
-    delta('New answer. ', 'm2')
+    delta('The new answer. ', 'm2')
     await settle()
-    expect(events.at(-1)).toEqual({ type: 'piece', spoken: 'New answer.' })
+    expect(events.at(-1)).toEqual({ type: 'piece', spoken: 'The new answer.' })
   })
 
   it('the bar Stop: its interrupted result reads nothing', async () => {
@@ -226,11 +258,11 @@ describe('voice answer', () => {
   it('Replay gets everything said in the last turn', async () => {
     const { answer, delta, result } = setup()
     answer.sent()
-    delta('One. ')
+    delta('One is done now. ')
     delta('Two. ')
-    result('One. Two. ')
+    result('One is done now. Two. ')
     await settle()
-    expect(answer.last()).toMatchObject({ text: 'One. Two.', chunks: ['One.', 'Two.'] })
+    expect(answer.last()).toMatchObject({ text: 'One is done now. Two.', chunks: ['One is done now.', 'Two.'] })
   })
 
   it('tells a language only when the words show it', () => {

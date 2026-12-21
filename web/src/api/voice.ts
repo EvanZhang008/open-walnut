@@ -30,6 +30,45 @@ export interface SpokenReply {
   chunks: string[];
   /** Only when truncated: the rest-on-screen line that ends `text`. */
   rest?: string;
+  /**
+   * The answer these words belong to, set by this client (voice/voice-answer.ts),
+   * never by the server: the speaker reads everything of one answer with one voice.
+   */
+  turn?: number;
+}
+
+/** The server engines a piece can be pinned to. */
+export type PinEngineId = Exclude<TtsEngineId, 'device'>;
+
+/** What read a piece: the engine, and its voice ('' when the server did not name one). */
+export interface ReadBy {
+  engine: PinEngineId;
+  voice: string;
+}
+
+/** A piece's speech, and what read it (null: the server did not say, an older one). */
+export interface SpokenPiece {
+  audio: ArrayBuffer | PcmFeed;
+  readBy: ReadBy | null;
+}
+
+/** One piece to speak; `engine` and `voice` pin it to what read an earlier piece of the same answer. */
+export interface PieceRequest {
+  text: string;
+  language?: string;
+  previousText?: string;
+  nextText?: string;
+  engine?: PinEngineId;
+  voice?: string;
+}
+
+/** `X-Walnut-Tts-Engine` (`<engine>/<model>`) and `X-Walnut-Tts-Voice` (percent-encoded) of a speak answer. */
+function readByOf(headers: Headers): ReadBy | null {
+  const engine = (headers.get('x-walnut-tts-engine') ?? '').split('/')[0];
+  if (engine !== 'elevenlabs' && engine !== 'qwen') return null;
+  let voice = headers.get('x-walnut-tts-voice') ?? '';
+  try { voice = decodeURIComponent(voice); } catch { /* as it came */ }
+  return { engine, voice };
 }
 
 /**
@@ -89,12 +128,16 @@ const SPEAK_TIMEOUT_MS = 30_000;
  * voice's cache), or a PcmFeed when the local voice streams it (`audio/L16`),
  * resolved at its first audio so playing can start before the piece is made.
  * A stream that ends before any audio fails like a failed request.
+ *
+ * `piece.engine` and `piece.voice` pin the piece (an older server ignores them and
+ * picks as before); `readBy` is what the server says read it, which the speaker
+ * pins the rest of the answer to (voice/voice-speaker.ts).
  */
 export async function speakPiece(
-  piece: { text: string; language?: string; previousText?: string; nextText?: string },
+  piece: PieceRequest,
   signal?: AbortSignal,
   timeoutMs = SPEAK_TIMEOUT_MS,
-): Promise<ArrayBuffer | PcmFeed> {
+): Promise<SpokenPiece> {
   // Not deadlineSignal: this deadline is called off at the first audio.
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new DOMException('The operation timed out.', 'TimeoutError')), timeoutMs);
@@ -124,10 +167,11 @@ export async function speakPiece(
       } catch { /* keep statusText */ }
       throw new SpeakError(message, res.status, res.status === 503 || code === 'tts_unavailable' || code === 'tts_quota', code);
     }
+    const readBy = readByOf(res.headers);
     const pcm = parseL16(res.headers.get('content-type'));
     if (!pcm || !res.body) {
       try {
-        return await res.arrayBuffer();
+        return { audio: await res.arrayBuffer(), readBy };
       } catch (err) {
         if (deadline.signal.aborted && !signal?.aborted) throw late();
         throw err;
@@ -141,7 +185,7 @@ export async function speakPiece(
       if (deadline.signal.aborted) throw late();
       throw new SpeakError(`The voice stream ended before any audio: ${err instanceof Error ? err.message : String(err)}`, 503, true, 'tts_unavailable');
     }
-    return feed;
+    return { audio: feed, readBy };
   } finally {
     // From the first audio on, only the run's own signal ends the piece.
     clearTimeout(timer);

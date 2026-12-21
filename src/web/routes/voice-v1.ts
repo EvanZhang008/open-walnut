@@ -6,9 +6,10 @@
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
  *   POST /voice/spoken { text, piece?, language? }
  *                                   → { text, language, truncated, chunks, rest? } | { text: null }
- *   POST /voice/speak  { text, language?, previousText?, nextText?, stream? }
+ *   POST /voice/speak  { text, language?, previousText?, nextText?, stream?, engine?, voice? }
  *                                   → 200 audio/mpeg (ElevenLabs, streamed as it is made) or audio/wav (the local voice, whole);
- *                                     with stream: true the local voice answers audio/L16 as it is made
+ *                                     with stream: true the local voice answers audio/L16 as it is made.
+ *                                     Headers: X-Walnut-Tts-Engine (`<engine>/<model>`), X-Walnut-Tts-Voice, X-Walnut-Tts-Cached
  *   POST /sessions/:id/voice/cut { heard }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
  *
@@ -40,6 +41,20 @@
  * since the chunked body is cut). The cache keeps the whole piece as WAV, so a
  * cached one answers `audio/wav`, whole. Without `stream` nothing changes.
  *
+ * One reply, one voice: `speak` picks the engine for each piece on its own, so a
+ * reply whose first sentence came while the local voice still loaded would be read
+ * by two voices. Its answer names what read the piece (`X-Walnut-Tts-Engine`, and
+ * `X-Walnut-Tts-Voice`: the voice id, percent-encoded), and a client sends those
+ * back as `engine` (`elevenlabs` or `qwen`) and `voice` with every later piece of
+ * the same reply. `engine: "elevenlabs"`: that engine alone, nothing behind it,
+ * even for a Chinese piece the local voice could read. `engine: "qwen"`: the local
+ * voice first with `engine` behind it, as without a pin. `voice` counts only with
+ * `engine: "elevenlabs"`, and only while its settings still name that voice (its
+ * voice or its Chinese voice); the pinned voice then reads every language. A pin
+ * the server cannot hold (the engine is not set up any more, an engine it does
+ * not know) is ignored, and the headers say what read the piece instead. Without
+ * the two fields nothing changes.
+ *
  * `cut`: the person stopped the reading of a session's answer (talked over it, or a tap), and
  * `heard` is what was read aloud before that (a string, may be empty, at most 4,000 characters). It
  * only notes the cut (src/core/sessions/voice-cut.ts); the session's next message, from anyone,
@@ -60,7 +75,7 @@ import { Readable, pipeline } from 'node:stream'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { prepareSpokenPiece, prepareSpokenText } from '../../core/tts/spoken-text.js'
-import { enginesFor, isTtsError, speakWithFallback, ttsStatus, SPEAK_DEADLINE_MS } from '../../core/tts/index.js'
+import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_ENGINE_IDS, SPEAK_DEADLINE_MS, type VoicePin } from '../../core/tts/index.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { isFollower } from '../../core/server-role.js'
@@ -70,6 +85,8 @@ export const voiceV1Router = Router()
 /** Longest reply `spoken` takes, and longest piece `speak` takes (a piece is a sentence or two). */
 const MAX_REPLY_CHARS = 200_000
 const MAX_PIECE_CHARS = 2_000
+/** Longest voice id a pin may name (ElevenLabs' are 20 characters). */
+const MAX_VOICE_CHARS = 200
 
 function sendError(res: Response, status: number, code: string, message: string): void {
   res.status(status).json({ error: { code, message } })
@@ -138,6 +155,15 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
     sendError(res, 400, 'bad_request', 'stream must be a boolean')
     return
   }
+  for (const field of ['engine', 'voice'] as const) {
+    if (body[field] !== undefined && typeof body[field] !== 'string') {
+      sendError(res, 400, 'bad_request', `${field} must be a string`)
+      return
+    }
+  }
+  // An engine this server does not know (a newer client's) is no pin, like one it no longer has.
+  const pinned = PIN_ENGINE_IDS.find((id) => id === body.engine)
+  const pin: VoicePin | undefined = pinned ? { engine: pinned, voice: optionalString(body.voice, MAX_VOICE_CHARS) } : undefined
   // Each engine has a deadline of its own (speakWithFallback); this one is the client's.
   const abort = new AbortController()
   // The client went away (voice mode stopped, the person talked over it): stop paying for audio.
@@ -146,7 +172,7 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
   try {
     const { getConfig } = await import('../../core/config-manager.js')
     const language = optionalString(body.language, 20)
-    const engines = enginesFor(await getConfig(), language)
+    const engines = enginesFor(await getConfig(), language, {}, pin)
     if (!engines.engine) {
       sendError(res, 503, 'tts_unavailable', 'No voice engine on this server: the device speaks with its own voice')
       return
@@ -165,9 +191,12 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
     // no-transform: compression and proxies pass each chunk on as it comes.
     res.setHeader('Cache-Control', 'no-store, no-transform')
     res.setHeader('X-Walnut-Tts-Engine', `${engine.id}/${engine.model}`)
+    // Encoded: a voice name from the settings may hold what a header cannot.
+    const voice = voiceUsed(engine, language)
+    res.setHeader('X-Walnut-Tts-Voice', encodeURIComponent(voice))
     res.setHeader('X-Walnut-Tts-Cached', audio.cached ? '1' : '0')
     res.flushHeaders()
-    log.web.info('tts speak', { engine: engine.id, model: engine.model, chars: text.length, cached: audio.cached, firstMs: Date.now() - since, mime: audio.mime })
+    log.web.info('tts speak', { engine: engine.id, model: engine.model, voice, ...(pin ? { pin: pin.engine } : {}), chars: text.length, cached: audio.cached, firstMs: Date.now() - since, mime: audio.mime })
     const stream = Readable.fromWeb(audio.body as import('node:stream/web').ReadableStream<Uint8Array>)
     // pipeline, not pipe: a client that goes away destroys the source too, which
     // cancels the engine's stream (the daemon stops the piece, the engine is free).

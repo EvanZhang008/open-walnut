@@ -3,12 +3,15 @@
  * Qwen3-TTS only with the experiment on, on an Apple Silicon Mac, once the model
  * is set up; every other piece, and every piece with the experiment off, is read
  * exactly as before. A piece the local voice cannot read goes to the usual engine.
+ * A client may pin a piece to the engine and voice that read an earlier piece of
+ * the same reply (one reply, one voice): the matrix of what a pin does is here.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Config } from '../../../src/core/types.js'
-import { clearTtsCache, enginesFor, speakWithFallback, ttsStatus } from '../../../src/core/tts/index.js'
+import { clearTtsCache, enginesFor, pinEngines, speakWithFallback, ttsStatus, voiceUsed, type VoicePin } from '../../../src/core/tts/index.js'
 import { _resetLocalVoiceForTest, qwenEngineFor, qwenModel, qwenPort, zhEngineChoice, type LocalVoiceFacts } from '../../../src/core/tts/local-voice.js'
 import { QWEN_TTS_DEFAULT_MODEL, QWEN_TTS_DEFAULT_PORT, QWEN_TTS_DEFAULT_VOICE, type QwenTtsEngine } from '../../../src/core/tts/engine-qwen.js'
+import { ELEVENLABS_DEFAULT_VOICE } from '../../../src/core/tts/engine-elevenlabs.js'
 import { TtsError, type TtsEngine, type TtsRequest } from '../../../src/core/tts/types.js'
 
 const cfg = (tts: Config['tts'] = {}, experimental: Record<string, boolean> = {}): Config => ({ tts, experimental } as Config)
@@ -271,5 +274,113 @@ describe('a piece the local voice cannot read goes to the usual engine', () => {
       req.signal!.addEventListener('abort', () => reject(new Error('aborted')))
     }))
     await expect(speakWithFallback({ engine: slow, fallback: null }, { text: 'x' }, 100)).rejects.toMatchObject({ status: 503, code: 'tts_unavailable' })
+  })
+})
+
+describe('a pinned piece: the engine a client names reads it (one reply, one voice)', () => {
+  const installing: Partial<LocalVoiceFacts> = { setup: { state: 'installing', model: QWEN_TTS_DEFAULT_MODEL, percent: 40 } }
+  type Case = [string, Config, string | undefined, VoicePin | undefined, Partial<LocalVoiceFacts>, string | null, string | null]
+  const cases: Case[] = [
+    // name, config, language, pin, facts, engine, fallback
+    ['no pin, Chinese, the local voice set up: it reads first, the usual engine behind it', cfg(KEY, ON), 'zh-CN', undefined, {}, 'qwen', 'elevenlabs'],
+    ['elevenlabs, Chinese, the local voice set up: elevenlabs alone, nothing behind it', cfg(KEY, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, 'elevenlabs', null],
+    ['qwen, Chinese: the local voice first with the usual engine behind it, as without a pin', cfg(KEY, ON), 'zh-CN', { engine: 'qwen' }, {}, 'qwen', 'elevenlabs'],
+    ['elevenlabs, English: the engine it has anyway', cfg(KEY, ON), 'en-US', { engine: 'elevenlabs' }, {}, 'elevenlabs', null],
+    ['qwen, English: the local voice reads only Chinese, so the pin is ignored', cfg(KEY, ON), 'en-US', { engine: 'qwen' }, {}, 'elevenlabs', null],
+    ['elevenlabs, but its key is gone: ignored, the local voice reads Chinese', cfg({}, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, 'qwen', null],
+    ['elevenlabs, its key gone, English: no engine (the device speaks)', cfg({}, ON), 'en-US', { engine: 'elevenlabs' }, {}, null, null],
+    ['qwen, but the experiment is off now: ignored', cfg(KEY, {}), 'zh-CN', { engine: 'qwen' }, {}, 'elevenlabs', null],
+    ['qwen, but it is not set up: ignored', cfg(KEY, ON), 'zh-CN', { engine: 'qwen' }, installing, 'elevenlabs', null],
+    ['elevenlabs, Chinese, the device chosen for Chinese: the pin brings no server voice back', cfg({ ...KEY, zh_engine: 'device' }, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, null, null],
+    ['elevenlabs, the device as usual engine and elevenlabs for Chinese: Chinese only', cfg({ ...KEY, engine: 'device', zh_engine: 'elevenlabs' }, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, 'elevenlabs', null],
+    ['elevenlabs, the device as usual engine, English: the device speaks', cfg({ ...KEY, engine: 'device', zh_engine: 'elevenlabs' }, ON), 'en-US', { engine: 'elevenlabs' }, {}, null, null],
+    ['a voice with no engine is no pin', cfg(KEY, ON), 'zh-CN', { voice: 'voice-main' }, {}, 'qwen', 'elevenlabs'],
+  ]
+  it.each(cases)('%s', (_name, config, language, pin, facts, engine, fallback) => {
+    const got = enginesFor(config, language, { facts: readyFacts(facts) }, pin)
+    expect([got.engine?.id ?? null, got.fallback?.id ?? null]).toEqual([engine, fallback])
+  })
+
+  it('pinEngines alone: elevenlabs is taken from either place, and a pin it cannot hold changes nothing', () => {
+    const qwen = fakeEngine('qwen', async () => new Uint8Array([1]))
+    const eleven = fakeEngine('elevenlabs', async () => new Uint8Array([2]))
+    const both = { engine: qwen, fallback: eleven }
+    expect(pinEngines(both, { engine: 'elevenlabs' })).toEqual({ engine: eleven, fallback: null })
+    expect(pinEngines({ engine: eleven, fallback: null }, { engine: 'elevenlabs' })).toEqual({ engine: eleven, fallback: null })
+    expect(pinEngines(both, { engine: 'qwen' })).toBe(both)
+    expect(pinEngines(both)).toBe(both)
+    const local = { engine: qwen, fallback: null }
+    expect(pinEngines(local, { engine: 'elevenlabs' })).toBe(local)
+    const none = { engine: null, fallback: null }
+    expect(pinEngines(none, { engine: 'elevenlabs' })).toBe(none)
+  })
+
+  /** The voice ElevenLabs was asked for, from the request's address. */
+  function elevenFetch(asked: string[]): typeof fetch {
+    return (async (url: string | URL) => {
+      asked.push(String(url).split('/text-to-speech/')[1]!.split('/')[0]!)
+      return new Response(new Uint8Array([asked.length]), { headers: { 'content-type': 'audio/mpeg' } })
+    }) as typeof fetch
+  }
+  const VOICES = { ...KEY, elevenlabs_voice_id: 'voice-main', elevenlabs_voice_id_zh: 'voice-zh' }
+
+  it('a pinned voice reads every language, only while the settings still name it', async () => {
+    const asked: string[] = []
+    const read = async (language: string, pin: VoicePin | undefined, tts: Config['tts'] = VOICES) => {
+      const engines = enginesFor(cfg(tts, {}), language, { facts: readyFacts(), fetchImpl: elevenFetch(asked) }, pin)
+      const out = await speakWithFallback(engines, { text: `words ${asked.length}`, language })
+      await bytesOf(out.body)
+      // What the route's header names is what the engine was asked for.
+      expect(voiceUsed(out.engine, language)).toBe(asked.at(-1))
+      return asked.at(-1)
+    }
+    // No pin: each language its own voice, as before.
+    expect(await read('zh-CN', undefined)).toBe('voice-zh')
+    expect(await read('en-US', undefined)).toBe('voice-main')
+    // "OK." was read by the main voice: the Chinese that follows is too. And the other way round.
+    expect(await read('zh-CN', { engine: 'elevenlabs', voice: 'voice-main' })).toBe('voice-main')
+    expect(await read('en-US', { engine: 'elevenlabs', voice: 'voice-zh' })).toBe('voice-zh')
+    // A voice the settings no longer name is never asked for: the engine picks.
+    expect(await read('zh-CN', { engine: 'elevenlabs', voice: 'voice-gone' })).toBe('voice-zh')
+    expect(await read('en-US', { engine: 'elevenlabs', voice: 'voice-gone' })).toBe('voice-main')
+    // A voice with another engine pinned, or none, does not count.
+    expect(await read('zh-CN', { engine: 'qwen', voice: 'voice-main' })).toBe('voice-zh')
+    expect(await read('zh-CN', { voice: 'voice-main' })).toBe('voice-zh')
+    // No voice set: the default voice is the one the settings name.
+    expect(await read('zh-CN', { engine: 'elevenlabs', voice: ELEVENLABS_DEFAULT_VOICE }, { ...KEY, elevenlabs_voice_id_zh: 'voice-zh' })).toBe(ELEVENLABS_DEFAULT_VOICE)
+  })
+
+  it('the cache keys on the voice that read the piece: a pinned voice never answers with another voice\'s audio', async () => {
+    const asked: string[] = []
+    const speakOnce = async (pin?: VoicePin) => {
+      const engines = enginesFor(cfg(VOICES, {}), 'zh-CN', { facts: readyFacts(), fetchImpl: elevenFetch(asked) }, pin)
+      const out = await speakWithFallback(engines, { text: 'same words', language: 'zh-CN' })
+      return { cached: out.cached, bytes: await bytesOf(out.body) }
+    }
+    const main: VoicePin = { engine: 'elevenlabs', voice: 'voice-main' }
+    expect(await speakOnce(main)).toEqual({ cached: false, bytes: [1] })
+    // The same words unpinned are the Chinese voice's: made anew, not the main voice's audio.
+    expect(await speakOnce()).toEqual({ cached: false, bytes: [2] })
+    // Replay, pinned: each from its own entry.
+    expect(await speakOnce(main)).toEqual({ cached: true, bytes: [1] })
+    expect(await speakOnce({ engine: 'elevenlabs', voice: 'voice-zh' })).toEqual({ cached: true, bytes: [2] })
+    expect(asked).toEqual(['voice-main', 'voice-zh'])
+  })
+
+  it('the local voice still loading: unpinned the piece falls to the usual engine; pinned to that engine, the local voice is not asked at all', async () => {
+    const asked: string[] = []
+    const loading = { id: 'qwen', model: QWEN_TTS_DEFAULT_MODEL, voice: QWEN_TTS_DEFAULT_VOICE, ready: false, startError: null, calls: 0, setVoice() {}, shutdown() {},
+      async synthesize() { loading.calls++; throw new TtsError('The local voice is still loading', 503, 'tts_unavailable') } }
+    qwenEngineFor(cfg(KEY, ON), (() => loading) as never)
+    const deps = { facts: readyFacts(), fetchImpl: elevenFetch(asked) }
+    const first = await speakWithFallback(enginesFor(cfg(KEY, ON), 'zh-CN', deps), { text: 'one', language: 'zh-CN' })
+    expect(first.engine.id).toBe('elevenlabs')
+    expect(loading.calls).toBe(1)
+    const pin: VoicePin = { engine: first.engine.id, voice: voiceUsed(first.engine, 'zh-CN') }
+    for (const text of ['two', 'three']) {
+      const next = await speakWithFallback(enginesFor(cfg(KEY, ON), 'zh-CN', deps, pin), { text, language: 'zh-CN' })
+      expect([next.engine.id, voiceUsed(next.engine, 'zh-CN')]).toEqual([pin.engine, pin.voice])
+    }
+    expect(loading.calls).toBe(1)
   })
 })

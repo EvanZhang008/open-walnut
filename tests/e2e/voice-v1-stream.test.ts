@@ -4,7 +4,9 @@
  * budget falling back to the usual engine, a break after audio only ending the
  * response, the cache keeping a whole piece as WAV, and no `stream` meaning the
  * whole piece as before. The engines are fakes (this host cannot run the local
- * voice); only `enginesFor` is replaced, the fallback and cache are the real ones.
+ * voice); only `enginesFor` is replaced (the pin is held by the real `pinEngines`),
+ * the fallback and cache are the real ones. One reply, one voice: a client that
+ * sends back what read piece 1 gets the same engine and voice for the rest.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -17,7 +19,11 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-voice-v1-str
 const pick = vi.hoisted(() => ({ engines: null as null | { engine: unknown; fallback: unknown } }))
 vi.mock('../../src/core/tts/index.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/tts/index.js')>()
-  return { ...real, enginesFor: (...args: Parameters<typeof real.enginesFor>) => (pick.engines as ReturnType<typeof real.enginesFor> | null) ?? real.enginesFor(...args) }
+  return {
+    ...real,
+    // The fake engines, held to the request's pin (the 4th argument) as the real picker holds its own.
+    enginesFor: (...args: Parameters<typeof real.enginesFor>) => (pick.engines ? real.pinEngines(pick.engines as ReturnType<typeof real.enginesFor>, args[3]) : real.enginesFor(...args)),
+  }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -29,7 +35,7 @@ const L16 = 'audio/L16; rate=24000; channels=1'
 let server: HttpServer
 let port: number
 
-interface Plan { firstMs?: number; gapMs?: number; chunks?: number; breakAfter?: number }
+interface Plan { firstMs?: number; gapMs?: number; chunks?: number; breakAfter?: number; /** Pieces it refuses first: its model still loads. */ loading?: number }
 
 /** A local voice that streams `chunks` 4-byte chunks (two big-endian samples each), as its plan says. */
 function localVoice(plan: () => Plan): TtsEngine & { reqs: TtsRequest[]; cancels: number } {
@@ -39,6 +45,7 @@ function localVoice(plan: () => Plan): TtsEngine & { reqs: TtsRequest[]; cancels
     async synthesize(req) {
       reqs.push(req)
       const p = plan()
+      if (p.loading) { p.loading--; throw new TtsError('The local voice is still loading', 503, 'tts_unavailable') }
       const chunk = (i: number) => { const b = Buffer.alloc(4); b.writeInt16BE((i + 1) * 1000, 0); b.writeInt16BE(-(i + 1) * 1000, 2); return new Uint8Array(b) }
       if (!req.stream) return { mime: 'audio/wav', body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0x52, 0x49, 0x46, 0x46])); c.close() } }) }
       // Resolves at the first audio, as the real engine does; a deadline before it is the caller's abort.
@@ -172,5 +179,58 @@ describe('/api/v1/voice/speak stream: true', () => {
     expect(res.headers.get('content-type')).toBe('audio/wav')
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0x52, 0x49, 0x46, 0x46])
     expect(qwen.reqs[0]!.stream).toBeUndefined()
+  })
+})
+
+describe('/api/v1/voice/speak engine and voice: one reply, one voice', () => {
+  /** What read the piece, from the answer's headers: [engine/model, voice]. */
+  async function readBy(res: Response): Promise<[string | null, string | null]> {
+    expect(res.status).toBe(200)
+    await res.arrayBuffer()
+    return [res.headers.get('x-walnut-tts-engine'), res.headers.get('x-walnut-tts-voice')]
+  }
+
+  it('the local voice still loads at piece 1: pieces 2 to 4, sent with what the headers of piece 1 named, are read by that engine and voice', async () => {
+    plan = { loading: 1 }
+    const first = await readBy(await post({ text: 'piece 1', language: 'zh-CN', stream: true }))
+    expect(first).toEqual(['elevenlabs/fake-eleven', 'fake'])
+    const pin = { engine: first[0]!.split('/')[0], voice: decodeURIComponent(first[1]!) }
+    const heads = [first]
+    for (const n of [2, 3, 4]) heads.push(await readBy(await post({ text: `piece ${n}`, language: 'zh-CN', stream: true, ...pin })))
+    expect(heads).toEqual([first, first, first, first])
+    // The local voice was asked for piece 1 only, though it would have answered from piece 2 on.
+    expect(qwen.reqs.map((r) => r.text)).toEqual(['piece 1'])
+    expect(fallback.calls).toEqual(['piece 1', 'piece 2', 'piece 3', 'piece 4'])
+  })
+
+  it('the control, without the pin: the same four pieces are read by two voices', async () => {
+    plan = { loading: 1 }
+    const heads: [string | null, string | null][] = []
+    for (const n of [1, 2, 3, 4]) heads.push(await readBy(await post({ text: `piece ${n}`, language: 'zh-CN', stream: true })))
+    expect(heads).toEqual([['elevenlabs/fake-eleven', 'fake'], ['qwen/fake-qwen', 'fake-voice'], ['qwen/fake-qwen', 'fake-voice'], ['qwen/fake-qwen', 'fake-voice']])
+  })
+
+  it('pinned to the local voice: it reads first with the usual engine behind it, as without a pin', async () => {
+    expect(await readBy(await post({ text: 'local piece', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' }))).toEqual(['qwen/fake-qwen', 'fake-voice'])
+    plan = { loading: 1 }
+    expect(await readBy(await post({ text: 'missed piece', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' }))).toEqual(['elevenlabs/fake-eleven', 'fake'])
+  })
+
+  it('an engine this server does not know is no pin; a field that is not a string is 400', async () => {
+    expect(await readBy(await post({ text: 'unknown pin', language: 'zh-CN', engine: 'another-engine', voice: 'v' }))).toEqual(['qwen/fake-qwen', 'fake-voice'])
+    expect(await readBy(await post({ text: 'device pin', language: 'zh-CN', engine: 'device' }))).toEqual(['qwen/fake-qwen', 'fake-voice'])
+    for (const [body, field] of [[{ text: 'x', engine: 5 }, 'engine'], [{ text: 'x', engine: 'elevenlabs', voice: ['v'] }, 'voice']] as const) {
+      const res = await post(body)
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatchObject({ code: 'bad_request', message: `${field} must be a string` })
+    }
+  })
+
+  it('a voice name a header cannot hold is percent-encoded, never a failed piece', async () => {
+    const was = qwen.voice
+    qwen.voice = '\u5c0f\u5f20 voice'
+    try {
+      expect(await readBy(await post({ text: 'named piece', language: 'zh-CN' }))).toEqual(['qwen/fake-qwen', encodeURIComponent('\u5c0f\u5f20 voice')])
+    } finally { qwen.voice = was }
   })
 })
