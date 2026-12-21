@@ -119,7 +119,7 @@ const readers = new Set<{ keys: ReadonlySet<string>; listener: () => void }>();
  * scope (collectLabelReads) and a render's (startLabelCapture) nest: a read is noted for every
  * scope open around it, so the render kept in the cache and the component that asked for it both
  * hold the key. With no scope open a read is noted for nobody: whoever made it is not told
- * (a click's handler, a text made once; tests/web/entity-label-read-scope.test.ts lists them).
+ * (a click's handler, a text made once; tests/web/entity-label-read-scope-guard.test.ts lists them).
  */
 export interface LabelReadScope { readonly keys: Set<string>; readonly outer: LabelReadScope | null }
 let scope: LabelReadScope | null = null;

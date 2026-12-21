@@ -38,7 +38,7 @@ function makeLabelReader(reads: LabelReads): LabelReader {
  * task list loading after the chat, a rename, a lookup's answer) and for no other name. Call it
  * in the LEAF that shows the names: React.memo blocks a parent's draws, not a component's own
  * subscription. A read outside any `read` is nobody's: the component that made it is never told
- * (tests/web/entity-label-read-scope.test.ts finds those in the sources).
+ * (tests/web/entity-label-read-scope-guard.test.ts finds those in the sources).
  *
  * The reader is another object after such a change, so a memo that reads through it lists it
  * among its dependencies and runs again: `useMemo(() => labels.read(() => ...), [text, labels])`

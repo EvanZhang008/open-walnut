@@ -29,7 +29,7 @@
  *    is fixed leaves it.
  *  - The store tells by key through one door, and only the label hooks reach it.
  * That every read on the render path is some reader's is held from the sources in
- * tests/web/entity-label-read-scope.test.ts.
+ * tests/web/entity-label-read-scope-guard.test.ts.
  * What the scan does not see: a counter under a name it does not know (WORDS below), a snapshot
  * that is a whole table replaced on every change, and a context every reader takes whole
  * (tests/web/tasks-context-readers-ratchet.test.ts holds the task list's).
