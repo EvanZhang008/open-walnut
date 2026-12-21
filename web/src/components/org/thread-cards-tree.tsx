@@ -7,9 +7,10 @@
  *          request-view-tree-model.ts threadTree): every thread of the node once, each sub-thread
  *          under its parent with its counts, closed ones with no sub-thread folded under "Closed".
  *          A row opens its card: back to List, and the card brought into view and marked through
- *          the one jump every thread link takes (thread-focus.ts askThreadFocus). A named parent
- *          (a name, no card of its own) opens its first sub-thread's card. Under it, "From tasks
- *          below": each task below whose threads came up here, with those threads; then "Moved or
+ *          the one jump every thread link takes (thread-focus.ts askThreadFocus), the focus moved
+ *          into it (focusCardWhenDrawn). A named parent (a name, no card of its own) opens its
+ *          first sub-thread's card. Under it, "From tasks below": each task below whose threads
+ *          came up here, with those threads; then "Moved or
  *          merged": a thread moved or merged away, as the list's Closed draws it
  *          (thread-cards-tree-model.ts: no card of the list is left out of the Tree).
  *
@@ -28,7 +29,7 @@ import { Counts, RequestTree, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { NO_ROWS, cardCounts, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows, type RowCard } from './thread-cards-tree-model';
-import { askThreadFocus } from './thread-focus';
+import { CARD_HEAD, askThreadFocus } from './thread-focus';
 // The tree's rows and counts (org-requests.css).
 import '@/styles/org-requests.css';
 
@@ -42,26 +43,51 @@ const OPTIONS = [
 /** Said above the tree's rows: a row goes back to the list, at that thread's card. */
 export const TREE_HINT = 'Pick a thread to go to its card in the list.';
 
-/** How long a row's press waits for its card to be drawn before it gives the focus up. */
+/** How long a row's press keeps the focus in the card it opens: while it waits for the card, and while the card still redraws. */
 const CARD_WAIT_MS = 3000;
 const FOCUSABLE = 'button:not([disabled]), a[href], textarea, input, select, [tabindex]:not([tabindex="-1"])';
+/** A card's own × (thread-fold.tsx): never what takes the focus, a second Enter there would fold the card he just opened. */
+const CLOSE_KEY = '[data-testid="org-thread-close"]';
+
+/** The card of a row in the list `root`: its own group's, of the task below it names, never a Watching copy (thread-focus.ts cardOfThread). */
+const cardIn = (root: Element, card: RowCard): HTMLElement | null =>
+  root.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(card.id)}"]${card.owner ? `[data-owner="${CSS.escape(card.owner)}"]` : ''}:not([data-copy])`);
+
+/** What of a drawn card takes the focus: its head, else its first control that is not its ×; none while it is a title only (cards-soon.tsx). */
+export function focusTargetIn(card: HTMLElement): HTMLElement | null {
+  return card.querySelector<HTMLElement>(CARD_HEAD) ?? Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).find((el) => !el.matches(CLOSE_KEY)) ?? null;
+}
 
 /**
- * The keyboard focus goes with the jump: the row's button leaves with the Tree, so focus moves into
- * the card it opens (its first control), once that card is drawn in the same list (`root`, the list
- * the row stood in). Nothing when the press left no focus on the row (a pointer press in WebKit).
+ * The focus goes with the jump, however the row was picked (Enter, a mouse press, a tap: WebKit leaves
+ * no focus on a pressed button, so the press itself names the list, never `document.activeElement`):
+ * the row leaves with the Tree, so the focus moves into the card it opens, once that card is drawn in
+ * the same list (`root`). Kept for CARD_WAIT_MS: a card that starts folded to its line and opens for
+ * the jump (a closed one, thread-fold.tsx), or a title that becomes its card, takes what had the focus
+ * off the page, and the focus is placed again in what the card draws then. A card with nothing to
+ * focus (a merged record's line) takes it itself at the end of the wait. A focus he moved himself
+ * ends it: nothing is pulled back.
  */
-function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
-  if (!root) return;
-  const sel = `[data-thread-id="${CSS.escape(card.id)}"]${card.owner ? `[data-owner="${CSS.escape(card.owner)}"]` : ''}:not([data-copy])`;
+export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
+  if (!root || typeof requestAnimationFrame === 'undefined') return;
   const until = Date.now() + CARD_WAIT_MS;
+  let placed: HTMLElement | null = null;
   const look = () => {
     if (!root.isConnected) return;
-    const el = root.querySelector<HTMLElement>(sel)?.querySelector<HTMLElement>(FOCUSABLE);
-    // Not before the list holds it, and only while nothing else took the focus meanwhile.
-    const free = document.activeElement === document.body || document.activeElement === null;
-    if (el && free) { el.focus({ preventScroll: true }); return; }
-    if (!el && Date.now() < until) requestAnimationFrame(look);
+    const active = document.activeElement;
+    const free = !active || active === document.body;
+    // His own focus (anything but the page and what this placed): his.
+    if (!free && active !== placed) return;
+    const late = Date.now() >= until;
+    if (free) {
+      const el = cardIn(root, card);
+      let to = el ? focusTargetIn(el) : null;
+      // Nothing of it to focus when the wait ends: the card itself, out of the Tab order.
+      if (!to && el && late) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); to = el; }
+      to?.focus({ preventScroll: true });
+      placed = to && document.activeElement === to ? to : null;
+    }
+    if (!late) requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
 }
@@ -69,10 +95,10 @@ function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 /** Where a tree row goes: back to List, its card asked into view (built at module level: it keeps no render alive, useLeanCallback.ts). */
 function cardsNav(rows: CardsTreeRows, owner: string | undefined, setView: (v: CardsView) => void): TreeNav {
   return {
-    open: (id) => {
+    open: (id, from) => {
       const card = rowCard(rows, id);
-      // The list the pressed row stands in, read before the Tree goes.
-      const root = document.activeElement?.closest('[data-testid="org-threads"]') ?? null;
+      // The list the pressed row stands in, read before the Tree goes: from the row itself (a press in WebKit leaves the focus on the page).
+      const root = (from ?? document.activeElement)?.closest('[data-testid="org-threads"]') ?? null;
       setView('list');
       if (!card || !owner) return;
       askThreadFocus(owner, card.id, card.owner ? { owner: card.owner } : {});
@@ -89,7 +115,7 @@ export const OTHER_HEADING = 'Moved or merged';
 function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; depth: number; counts: string }) {
   return (
     <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
-      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={() => nav.open(t.id)}>
+      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={(e) => nav.open(t.id, e.currentTarget)}>
         <span className="org-request-tree-title">{threadLabel(t)}</span>
         <Counts text={counts} testId="org-request-tree-counts" />
       </button>
