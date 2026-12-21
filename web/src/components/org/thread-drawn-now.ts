@@ -3,6 +3,7 @@
  * filed (heardOn), a patch of his drawn (optimistic), the server's answer to an Acknowledge it kept
  * open (keptOpen), the queue list laid over a read (withQueued), and when the next snooze ends. Pure.
  */
+import { nextWaitEnd } from '../../../../src/core/org/thread-status5';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { answersReadOn, type AckSeen } from './thread-left';
@@ -98,12 +99,17 @@ export function keptOpen(t: OrgThread, saved: OrgThread): OrgThread {
   return withRecord(rest, saved);
 }
 
-/** The soonest snooze still to end (ms), so the view reads again when that thread comes back. */
+/**
+ * The soonest snooze still to end (ms), so the view reads again when it ends: a thread's (it comes
+ * back), or a message's of the node (threads_conversation_status: its status, and the card head's,
+ * reads Wait until then: thread-status5.ts nextWaitEnd), on a closed thread too.
+ */
 export function nextSnoozeEnd(list: readonly OrgThread[] | null, now: number): number | null {
   let soonest: number | null = null;
+  const see = (end: number | null) => { if (end !== null && end > now && (soonest === null || end < soonest)) soonest = end; };
   for (const t of list ?? []) {
-    const end = t.snoozed && !t.closed ? Date.parse(t.snoozed.until) : NaN;
-    if (end > now && (soonest === null || end < soonest)) soonest = end;
+    see(t.snoozed && !t.closed ? Date.parse(t.snoozed.until) : null);
+    see(nextWaitEnd(t as Parameters<typeof nextWaitEnd>[0], now));
   }
   return soonest;
 }
