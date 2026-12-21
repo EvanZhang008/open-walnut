@@ -460,7 +460,7 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.pinElsewhere(rig, world),
       () => STEPS.pinFlip(rig, world, HOME_A),
       () => STEPS.pinFlip(rig, world, HOME_A),
-      // The task each chat names in a message: every row draws once (one store holds every name), no body.
+      // The task each chat names in a message: the text that names it draws once in each chat and shows the new name, no other row, no body.
       () => STEPS.linkedTaskRenamed(rig, world),
     ])).toEqual([])
   }, STEP_TEST_MS)

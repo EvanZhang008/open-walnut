@@ -121,7 +121,7 @@ const TASK_UPDATE_MENU_OPEN_RUNS: Allowance = {
  * The task a message names (a task link) renamed: the text that names it draws, once in each
  * chat (its last answer's), beside the two header parts above, and nothing else of any row. A
  * part that shows names hears of the ones it read (stores/entity-label-store.ts LabelReads,
- * `useEntityLabelsVersion`), and the store moves only for a name that is on show somewhere, so a
+ * `useLabelReader`), and the store moves only for a name that is on show somewhere, so a
  * task no chat names costs no row (step `taskElsewhere`). Until 2026-12-21 the names had one
  * version for all of them and every message row of every chat drew, with its bubble, its
  * pictures and its thread line, and the worker pill and the side questions' drawer beside them
@@ -427,8 +427,10 @@ export const STEPS = {
     }
   },
   /**
-   * The server says the task every chat names in its last answer was renamed: the row that names
-   * it draws in each chat (its bubble and what the bubble holds), and no other row, and no body.
+   * The server says the task every chat names in its last answer was renamed: in each chat the
+   * text that names it draws (RichMarkdown, once), no bubble, no other row, and no body; and each
+   * chat then shows the new name (drawing less by leaving a chat with the old one would pass the
+   * count).
    */
   linkedTaskRenamed(rig: PanelRig, w: World): Step | null {
     const s = net.linked ? net.sessions.get(net.linked) : undefined
@@ -437,7 +439,13 @@ export const STEPS = {
     return {
       ...base('linkedTaskRenamed', 'the task every chat names in a message is renamed'), bystanderRuns: LINKED_TASK_RUNS,
       run: () => rig.run(() => emit('task:updated', { task: { ...taskOf(s), title, updated_at: new Date().toISOString() } })),
-      effect: () => null,
+      effect: () => {
+        const stale = rig.panels().filter((key) => {
+          const names = [...(rig.panel(key)?.querySelectorAll(`a.task-link[data-task-id="${s.taskId}"]`) ?? [])].map((a) => a.textContent)
+          return names.length === 0 || names.some((name) => name !== title)
+        })
+        return stale.length ? `${stale.join(', ')}: the chat does not show the task's new name "${title}"` : null
+      },
     }
   },
   /** The server says a task no panel shows was pinned or unpinned. */
