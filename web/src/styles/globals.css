@@ -56,8 +56,9 @@
   --priority-low: #34C759;
   --sidebar-width: 240px;
   /* The shell's header row: the sidebar's header, and the head of every list column beside it
-     (.pane-head, page-head.css), end on one line. The split bar's 43 px below is another row,
-     inside a session's left view. */
+     (.pane-head, page-head.css), end on one line; Home's task panel toolbar and a session
+     header's first row take its padding. The split bar's 43 px below is another row, inside a
+     session's left view. */
   --shell-head: 42px;
   /* The block padding of such a head: a 28 px key and the row's 1 px line fill its height exactly. */
   --shell-head-pad: calc((var(--shell-head) - 29px) / 2);
@@ -7972,8 +7973,12 @@ body.walnut-dragging {
   word-break: break-all;
 }
 
+/* The header's first row (its tools; a draft's or a pending panel's title row) stands on the
+   shell's header row: the row's own padding above a 28 px row, so its keys are level with the
+   task panel's toolbar and the sidebar's header beside it. 12 px put them 5.5 px lower
+   (2026-12-21, the UI audit at 1280 px: 26 px down beside 21 and 20.5). */
 .session-panel-header {
-  padding: 12px 14px 10px;
+  padding: var(--shell-head-pad) 14px 10px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   overflow: visible;
@@ -13819,7 +13824,6 @@ html .task-kebab-section-label.wn-menu-heading {
     width: 44px;
     height: 44px;
   }
-  .main-page.has-mobile-session .pending-session-panel .session-panel-close { margin-block: 0; }
 
   .session-panel-header {
     padding: 10px 12px;
@@ -17586,11 +17590,17 @@ a.tag-chip:hover .tag-chip-value,
 }
 /* Its header is on the header rule (header-fit.css), which makes the header a flex row: its one
    row (title, state, close) still takes the whole width. */
-.pending-session-panel > .session-panel-header > .session-panel-header-top { flex: 1 1 auto; min-width: 0; }
-/* Its close is the session header's 28 px window key (SessionPanel's), so the key keeps its size when
-   the panel becomes a session. Its one row is a line of text (18 px): a negative block margin keeps
-   the row as tall as the text. */
-.pending-session-panel [data-fit-actions] > .session-panel-close { margin-block: -6px; }
+.pending-session-panel > .session-panel-header > .session-panel-header-top { flex: 1 1 auto; min-width: 0; min-height: 28px; }
+/* Its one row is the header's first row: as tall as its close, the session header's 28 px window
+   key (SessionPanel's), so the key stands where a session's close does, on the shell's header
+   row, and keeps its place when the panel becomes a session. */
+/* A header of ONE row is the shell's header row whole: the row's padding under it too, so it is
+   42 px with its line and ends where the sidebar's header and the task panel's toolbar end (the
+   two-row header's 10 px left its line 3.5 px under theirs). A draft's alone in the strip is the
+   other one (walnut-agent.css). Home's strip on a wide window: a phone has its own header. */
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .main-page-session-column .pending-session-panel > .session-panel-header { padding-bottom: var(--shell-head-pad); }
+}
 
 .pending-session-body {
   flex: 1;

@@ -43,7 +43,10 @@
 .sidebar.collapsed .sidebar-open-app-close { display: none; }
 
 .app-shell-navigation .todo-panel { min-height: 0; background: transparent; }
-.app-shell-navigation .todo-panel-toolbar { gap: 8px; padding: 7px 8px 6px 12px; flex-wrap: nowrap; }
+/* The shell's header row continued (42 px with its line): the row's own padding, so its keys are
+   level with the sidebar's header and a session header's first row (7 and 6 px put them half a
+   pixel lower). */
+.app-shell-navigation .todo-panel-toolbar { gap: 8px; padding: var(--shell-head-pad) 8px var(--shell-head-pad) 12px; flex-wrap: nowrap; }
 /* One quiet toolbar, no accent colour (the user's call, 2026-09-23): New task is the family's
    quiet key (.btn-ghost; 2026-10-03: "the frame around New task is not needed, keep the UI
    consistent"), no fill until hover, the icon a plain glyph. Board and Hide are the family's

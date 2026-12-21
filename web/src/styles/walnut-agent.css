@@ -602,23 +602,40 @@
 /* The draft's empty tool row (DraftSessionPanel) only where it sits beside other session columns, so
    its header lines meet theirs; alone, its title row is the header's first line (2026-11-22 review:
    an empty band above "New task" dropped it below the Scratchpad's and the task panel's first line). */
+/* The draft's column says once, on itself, that other session columns stand beside it, and the
+   draft's rules read the answer. A `:has()` on the element it styles: WebKit walks no document for
+   it, where the same question asked from the tool row did (css-has-invalidation-ratchet.test.ts). */
+.main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column),
+.main-page-session-column ~ .main-page-session-column:has(.draft-session-panel) { --draft-tool-row: flex; }
 /* Outranks `.session-meta-row-2 { display: flex }` (globals.css, loaded later), which a bare
    `.draft-header-tool-row` only tied and lost to: the row showed everywhere. */
-.draft-session-panel .session-panel-header > .draft-header-tool-row { display: none; }
-.main-page-session-column:has(~ .main-page-session-column) .draft-session-panel .draft-header-tool-row,
-.main-page-session-column ~ .main-page-session-column .draft-session-panel .draft-header-tool-row { display: flex; }
+.draft-session-panel .session-panel-header > .draft-header-tool-row { display: var(--draft-tool-row, none); }
 /* A session's title row is as tall as its kebab key (TaskQuickActions: the 28px quiet icon key of
    the session header), so the draft's header lines meet its neighbours' (draft-first-frame.spec.ts). */
 .main-page-session-column .draft-session-panel .session-panel-header-top { min-height: 28px; }
+/* Alone in the strip the draft's header is ONE row, the shell's header row whole (42 px with its
+   line, ending where the sidebar's header and the task panel's toolbar end): the tool row that is
+   not drawn brings no row gap (its 2 px left the title and the close 2 px under the sidebar's
+   row), and the row's padding stands under the title row too (the two-row header's 10 px left
+   the line 3.5 px lower). Beside other session columns it has two rows, as theirs (the 2 px
+   between them, 10 px under them, its close lifted to the shell row's padding), and the header
+   lines of the strip meet. Home's strip on a wide window: a phone has its own header, and a
+   draft elsewhere (the Ask Walnut slot) stands under a bar of its host. */
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column),
+  .main-page-session-column ~ .main-page-session-column:has(.draft-session-panel) { --draft-row-gap: 2px; --draft-head-pad-bottom: 10px; --draft-close-top: var(--shell-head-pad); }
+  .main-page-session-column .draft-session-panel > .session-panel-header { padding-bottom: var(--draft-head-pad-bottom, var(--shell-head-pad)); }
+  .main-page-session-column .draft-session-panel > .session-panel-header > .draft-header-tool-row + .session-panel-header-top { margin-top: var(--draft-row-gap, 0px); }
+}
 .draft-header-tool-spacer { visibility: hidden; pointer-events: none; }
 /* Beside other session columns the draft's discard x stands where every column's close is: on the
-   tool row, over the spacer (the header's padding: 12px top, 14px right). Alone in the strip there
+   tool row, over the spacer (the header's padding: the shell row's at the top on a wide window, 14px right). Alone in the strip there
    is no other close to line up with, so it stays in its title row, on the line of "New task" and
    "Draft" (2026-11-22 UI audit: lifted there, it sat above the title's line, apart from it). */
 .main-page-session-column:has(~ .main-page-session-column) .draft-session-panel .session-panel-header-top > .session-panel-close,
 .main-page-session-column ~ .main-page-session-column .draft-session-panel .session-panel-header-top > .session-panel-close {
   position: absolute;
-  top: 12px;
+  top: var(--draft-close-top, 12px);
   right: 14px;
 }
 /* Its title is a short fixed label, so it holds only its own words: the 8em floor a session's

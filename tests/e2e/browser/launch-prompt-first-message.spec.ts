@@ -27,6 +27,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 import { discoverFixtureRoot, draftComposer, draftPanel, loadHome, openDraft, openDraftOnCwd, draftSend } from './draft-helpers'
+import { expectHeadOnShellRow } from './pane-head-row'
 
 const SHOTS = process.env.LAUNCH_PROMPT_SHOT_DIR ?? '/tmp/launch-prompt-first-message'
 
@@ -178,6 +179,9 @@ test('Start Task: the first message shows from the click, survives a reload mid-
   await expect(pending.locator('.session-msg-user')).toContainText(stamp, { timeout: 0 })
   await unstretch()
   await page.screenshot({ path: `${SHOTS}/0-start-task-pending.png` })
+  // The pending column's header is one row, the shell's header row whole: its words, its close
+  // and its line stand where the sidebar's header has them (pane-head-row.ts).
+  await expectHeadOnShellRow(pending.locator('> .session-panel-header'), "a pending panel's header")
   releaseLaunch()
 
   const panel = await launched

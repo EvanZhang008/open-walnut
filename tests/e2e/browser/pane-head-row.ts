@@ -56,6 +56,20 @@ export async function paneHeadRow(head: Locator): Promise<PaneHeadRow> {
 }
 
 /**
+ * A bar that is no pane head (Home's task panel toolbar, an overlay; a session header's first
+ * row, one of two) still stands on the shell's row: every key and field box in `row` is centred
+ * where the sidebar header's row is.
+ */
+export async function expectKeysOnShellRow(row: Locator, what: string): Promise<void> {
+  await expect(row, `${what}: the row shows`).toBeVisible()
+  const m = await paneHeadRow(row)
+  expect(m.keys.length, `${what}: the row holds keys`).toBeGreaterThan(0)
+  for (const k of m.keys) {
+    expect(Math.abs(k.cy - m.row.centre), `${what}: the key ${k.name} is centred ${k.cy} px down, the shell's row ${m.row.centre}`).toBeLessThanOrEqual(0.5)
+  }
+}
+
+/**
  * The head starts where the shell's header starts and, unless its title has a line under it
  * (`data-fit-top`), ends where it ends; its title's first line and its keys stand on the centre of
  * that row, and so does a field box (Mail's search). A line of words is centred to within a pixel
@@ -64,6 +78,15 @@ export async function paneHeadRow(head: Locator): Promise<PaneHeadRow> {
 export async function expectPaneHeadOnShellRow(head: Locator, what: string): Promise<void> {
   await expect(head, `${what}: the head shows`).toBeVisible()
   await expect(head, `${what}: the head is a .pane-head (page-head.css)`).toHaveClass(/(^|\s)pane-head(\s|$)/)
+  await expectHeadOnShellRow(head, what)
+}
+
+/**
+ * The same measure for a head that is not of the family but is the shell's row whole: a session
+ * header of one row (a draft's alone in the strip, a pending panel's).
+ */
+export async function expectHeadOnShellRow(head: Locator, what: string): Promise<void> {
+  await expect(head, `${what}: the head shows`).toBeVisible()
   const m = await paneHeadRow(head)
   expect(Math.abs(m.head.top - m.row.top), `${what}: the head starts ${m.head.top} px down, the shell's header ${m.row.top}`).toBeLessThanOrEqual(0.5)
   if (!m.head.topAligned) {

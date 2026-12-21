@@ -12,7 +12,9 @@
  * The Tasks page's toolbar stood 49 px tall beside the shell's 42 (its line 7 px lower) and its
  * Projects label 12 px down: a column's top bar with no pane title wears the class too. Mail's two
  * bars stood 53 px tall around a 34 px main key and a 34 px search: in a pane head both are the
- * small ones (28 px), as the Tasks toolbar's.
+ * small ones (28 px), as the Tasks toolbar's. On Home the session header's tools stood 26 px down
+ * beside the task panel's keys at 21 and the sidebar's at 20.5: those two bars are no pane heads,
+ * and pad their top by the same token.
  *
  * One class holds the head's height and its row; every member is found in the source, so a new
  * list column that sizes its own head fails here. Where the column itself starts is not a
@@ -148,6 +150,59 @@ describe('the head of a list column stands on the shell row', () => {
       const ok = /\bdata-fit-header\b/.test(w.whole) || w.words.some((c) => headNames.includes(c) && flexByRule(c));
       expect(ok, `${file}: .${name}: a pane head is a flex row by its own rule (\`display: flex\`) or the header rule (\`data-fit-header\`); the family sets none, so a view can still hide its head`).toBe(true);
     }
+  });
+
+  it("Home's two top bars are no pane heads but pad their top by the shell row's token", () => {
+    // The task panel's toolbar is an overlay over its list and a session header has two rows: neither
+    // wears the class, both stand their first row of keys where the sidebar's header row is.
+    const pads = (cls: string) => sheets.flatMap((s) => s.decls
+      .filter((d) => d.prop === 'padding' && !narrow(d) && d.selectors.some((sel) => classesOf(subjectOf(sel)).includes(cls)))
+      .map((d) => ({ where: `${s.name}:${d.line}`, selectors: d.selectors, parts: d.value.split(/\s+(?![^(]*\))/) })));
+    const token = 'var(--shell-head-pad)';
+    // A session header: its own rule, and the rules that take a hidden header's room away.
+    const header = pads('session-panel-header');
+    expect(header.some((d) => d.selectors.includes('.session-panel-header') && d.parts[0] === token), 'the session header pads its top by the token').toBe(true);
+    for (const d of header) expect([token, '0'], `${d.where}: a session header's top padding is the shell row's, or none where a host or the phone's bar draws the head`).toContain(d.parts[0]);
+    // The toolbar inside the shell; its plain rule is the frame outside it (the extension's panel).
+    const toolbar = pads('todo-panel-toolbar').filter((d) => d.selectors.some((sel) => sel.includes('.app-shell-navigation')));
+    expect(toolbar.length, 'the task panel toolbar has its rule inside the shell').toBeGreaterThan(0);
+    for (const d of toolbar) expect([d.parts[0], d.parts[2] ?? d.parts[0]], `${d.where}: the toolbar's block padding is the shell row's`).toEqual([token, token]);
+  });
+
+  it("a session header of one row (a pending panel's, a draft's) is the shell's row whole", () => {
+    // Two rows end far under the shell's line; one row with the two-row header's 10 px under it
+    // ended 3.5 px under that line, a near miss beside the sidebar's and the toolbar's.
+    const bottoms = sheets.flatMap((s) => s.decls
+      .filter((d) => d.prop === 'padding-bottom' && !narrow(d) && d.selectors.some((sel) => classesOf(subjectOf(sel)).includes('session-panel-header')))
+      .map((d) => ({ where: `${s.name}:${d.line}`, selectors: d.selectors, value: d.value })));
+    // In Home's strip: a draft beside other session columns has two rows, and its column says so
+    // in a custom property the header reads.
+    const want: Record<string, string> = {
+      'pending-session-panel': 'var(--shell-head-pad)',
+      'draft-session-panel': 'var(--draft-head-pad-bottom, var(--shell-head-pad))',
+    };
+    const strip = (panel: string) => new RegExp(`^\\.main-page-session-column\\s+\\.${panel}\\s*>\\s*\\.session-panel-header$`);
+    for (const [panel, value] of Object.entries(want)) {
+      const own = bottoms.filter((d) => d.selectors.some((sel) => strip(panel).test(sel.trim())));
+      expect(own.map((d) => d.value), `.main-page-session-column .${panel} > .session-panel-header pads its bottom by the shell row's token`).toEqual([value]);
+    }
+    for (const d of bottoms) {
+      expect(d.selectors.every((sel) => Object.keys(want).some((panel) => strip(panel).test(sel.trim()))), `${d.where}: no other rule pads a session header's bottom (${d.selectors.join(', ')})`).toBe(true);
+    }
+    // What the draft's column says for two rows is said on a wide window only (a phone keeps its
+    // own header, and its lifted close its 12 px), by the column that holds the draft.
+    const wide = (d: Decl) => (d.atRules ?? []).some((a) => a.startsWith('@media') && /min-width:\s*769px/.test(a));
+    const says = (prop: string) => sheets.flatMap((s) => s.decls.filter((d) => d.prop === prop).map((d) => ({ where: `${s.name}:${d.line}`, d })));
+    for (const [prop, value] of [['--draft-head-pad-bottom', '10px'], ['--draft-row-gap', '2px'], ['--draft-close-top', 'var(--shell-head-pad)']] as const) {
+      const all = says(prop);
+      expect(all.map((x) => x.d.value), `${prop} is said once`).toEqual([value]);
+      for (const { where, d } of all) {
+        expect(wide(d), `${where}: ${prop} is said on a wide window only`).toBe(true);
+        expect(d.selectors.every((sel) => subjectOf(sel.trim()).startsWith('.main-page-session-column') && subjectOf(sel.trim()).includes(':has(.draft-session-panel)')), `${where}: ${prop} is said by the column that holds the draft, on itself`).toBe(true);
+      }
+    }
+    const lifted = sheets.flatMap((s) => s.decls.filter((d) => d.prop === 'top' && d.selectors.some((sel) => sel.includes('.draft-session-panel') && classesOf(subjectOf(sel)).includes('session-panel-close'))).map((d) => d.value));
+    expect(lifted, "the draft's lifted close stands at the column's answer, 12 px where it gives none (a phone)").toEqual(['var(--draft-close-top, 12px)']);
   });
 
   it.each(headNames.map((name) => [name] as const))('.%s: no rule that outranks or ties the family sizes the head', (name) => {

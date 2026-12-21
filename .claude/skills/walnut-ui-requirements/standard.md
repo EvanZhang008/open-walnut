@@ -833,6 +833,14 @@ around it.
   measures every page the drawer and Settings' list open. Source: the audit at 390 px on
   2026-11-27, when the field sat 7 to 52 px under the bar, 11 to 28 px from the sides, and Org and
   Notes put two 28 px keys on a row above it.
+- Two bars of Home are no pane heads (the task panel's toolbar is an overlay over its list; a
+  session panel's header has two rows) but stand on the same row: each pads its top by
+  `--shell-head-pad`, so the toolbar's keys and the header's first row (its tools; a draft's title
+  row) are centred where the sidebar's header row is. In Home's strip a session header of one row
+  (a pending panel's; a draft's alone in the strip) pads its bottom by the token too: it is the
+  shell's row whole and ends on the sidebar's line. Guard: `tests/web/pane-head-guard.test.ts`
+  and `tests/e2e/browser/pane-head-row.spec.ts` (the session header's tools stood 5.5 px under
+  that row, 2026-12-21).
 - Guard for the pane head: `tests/web/pane-head-guard.test.ts` (every pane title that names its page, and every
   `h1` pane title, stands in a `.pane-head`, the Board's sheet aside (`NOT_A_COLUMN`); only
   `page-head.css` draws it, from the token the sidebar's header reads; no rule that ties or outranks
