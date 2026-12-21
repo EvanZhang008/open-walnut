@@ -145,7 +145,7 @@ export function MemoryTreePanel({ tree, selectedPath, onSelect }: MemoryTreePane
 
   return (
     <div className="memory-tree-panel">
-      <div className="memory-tree-header">
+      <div className="memory-tree-header pane-head is-lined">
         <h1 className="pane-title page-name memory-tree-header-title">Memory</h1>
       </div>
       <div className="memory-tree-filter page-search-row">

@@ -378,7 +378,7 @@ export function SettingsNav({ model, activePane, onOpenPane }: SettingsNavProps)
       className={`settings-nav${overlay ? ' is-overlay-open' : ''}${listScrolled ? ' is-list-scrolled' : ''}`}
       aria-label="Settings sections"
     >
-      <h1 className="pane-title page-name settings-nav-title">Settings</h1>
+      <h1 className="pane-title page-name pane-head settings-nav-title">Settings</h1>
       <button
         type="button"
         className="btn btn-icon settings-nav-find-button"

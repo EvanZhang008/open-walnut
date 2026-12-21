@@ -1,6 +1,6 @@
 .app-shell-navigation .main-content { min-height: 0; }
 /* The rail header shares the task toolbar's 42px line, and its hamburger sits on the icon column. */
-.app-shell-navigation .sidebar-header { height: 42px; box-sizing: border-box; padding: 0 13px; font-size: var(--font-size-lg); }
+.app-shell-navigation .sidebar-header { height: var(--shell-head); box-sizing: border-box; padding: 0 13px; font-size: var(--font-size-lg); }
 .app-shell-navigation .sidebar.collapsed .sidebar-header { padding: 0; gap: 0; }
 
 /* Home owns its panel toggles; they sit under the Home icon so the rail says whose they are.

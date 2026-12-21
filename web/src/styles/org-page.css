@@ -34,7 +34,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* 4 px grid; the buttons are the shared Tool look (HeaderFit.tsx), 28 px with 4 px between. */
+  /* 4 px grid; the buttons are the shared Tool look (HeaderFit.tsx), 28 px with 4 px between. Its
+     height and its row are the pane head's (.pane-head, page-head.css); a phone keeps these. */
   padding: 12px 12px 8px;
 }
 .org-list-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
@@ -47,7 +48,8 @@
    they were, and no part of the title runs out of its box (header-fit-check.ts). */
 /* Its type is the pane title's (.pane-title, page-head.css). */
 .org-list-title { display: flex; min-width: 0; margin: 0 4px 0 -4px; padding: 0 4px; }
-.org-search-field { margin: 0 12px 8px; }
+/* 8 px under the pane head, as Memory's and Notes' (a phone's search row takes the margin off). */
+.org-search-field { margin: 8px 12px; }
 /* Its end clears the notice stack while one shows (--corner-stack-room, corner-stack.css). */
 .org-list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 6px 12px; padding-bottom: max(12px, var(--corner-stack-room, 0px)); scrollbar-gutter: stable; }
 .org-list-section {

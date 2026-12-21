@@ -44,10 +44,12 @@
   border-bottom: 0;
 }
 
-/* Its type is the pane title's (.pane-title, page-head.css). */
+/* Its type is the pane title's (.pane-title) and it is the column's head (.pane-head), both in
+   page-head.css: it sets only its sides. */
 .settings-container .settings-nav-title {
+  display: flex;
   margin: 0;
-  padding: 18px 8px 10px;
+  padding-inline: 8px;
 }
 
 /* The only scroller in the nav: the title and filter above it never move. */
@@ -76,7 +78,8 @@
 .settings-container .settings-filter-wrap {
   position: relative;
   flex: 0 0 auto;
-  margin: 0 0 2px;
+  /* 8 px under the pane head, as every list column's search. */
+  margin: 8px 0 2px;
 }
 
 .settings-container .settings-nav-find-button {

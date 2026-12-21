@@ -446,7 +446,10 @@ describe('router settings in the page (source guards)', () => {
 
   // 2026-11-21, the user: "no new router,put it sin the router section".
   it('New router is a + on the Routers heading, no option, and gone from the list header', () => {
-    const head = list.slice(list.indexOf('<header className="org-list-head"'), list.indexOf('</header>'))
+    const from = list.indexOf('<header className={`org-list-head')
+    expect(from, 'the list header is found').toBeGreaterThan(-1)
+    const head = list.slice(from, list.indexOf('</header>', from))
+    expect(head).toContain('org-open-chart')
     expect(head).not.toContain('org-new-router')
     expect(list).toContain('onNewRouter={onNewRouter}')
     const section = code(read('web/src/components/org/OrgRouterSection.tsx'))

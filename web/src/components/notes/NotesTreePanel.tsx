@@ -986,7 +986,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
       {/* On a phone the bar names the page, so the head is the page's search row: the search joins
           the two keys there instead of sitting under a row of their own (page-head.css,
           .page-search-row). */}
-      <div className={`notes-tree-header${phone ? ' page-search-row' : ''}`} data-fit-header="">
+      <div className={`notes-tree-header pane-head is-lined${phone ? ' page-search-row' : ''}`} data-fit-header="">
         <h3 className="pane-title page-name" data-fit-title="">Notes</h3>
         {phone && notesSearch}
         <div className="notes-tree-actions" data-fit-actions="">

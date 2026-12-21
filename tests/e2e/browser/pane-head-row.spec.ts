@@ -1,0 +1,49 @@
+/**
+ * The head of every list column stands on the shell's header row (standard.md "Page heads";
+ * web/src/styles/page-head.css, `.pane-head`; pane-head-row.ts says what is measured and why).
+ * Passwords' two heads are measured where its vault is open, in passwords.spec.ts.
+ */
+import { test, expect, type Page } from '@playwright/test'
+import { isolateUiPrefsContext } from './status-section-helpers'
+import { expectPaneHeadOnShellRow } from './pane-head-row'
+
+// It opens the sidebar, a synced layout pref: kept off the shared fixture.
+test.beforeEach(async ({ context }) => { await isolateUiPrefsContext(context) })
+
+async function openFromSidebar(page: Page, href: string) {
+  await page.locator(`a.sidebar-link[href="${href}"]`).first().click()
+  await expect(page).toHaveURL(new RegExp(`${href}(/|$|\\?|#)`))
+}
+
+test('Org, Settings, Memory and Notes put their list column head on the shell row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await page.waitForLoadState('domcontentloaded')
+  if ((await page.locator('.sidebar.collapsed').count()) > 0) await page.locator('.sidebar-collapse-btn').click()
+  await expect(page.locator('.sidebar-header')).toBeVisible()
+
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await expectPaneHeadOnShellRow(page.locator('.org-list-head'), "Org's list")
+  // The search under a head starts 8 px below it.
+  const gap = async (head: string, field: string) => {
+    const h = await page.locator(head).boundingBox()
+    const f = await page.locator(field).first().boundingBox()
+    return f!.y - (h!.y + h!.height)
+  }
+  expect(await gap('.org-list-head', '.org-search-field')).toBe(8)
+
+  await openFromSidebar(page, '/settings')
+  await expectPaneHeadOnShellRow(page.locator('.settings-nav-title'), "Settings' list")
+  expect(await gap('.settings-nav-title', '.settings-filter-wrap .wn-field')).toBe(8)
+
+  // Memory has no sidebar entry: Settings' own row opens it.
+  await page.locator('.settings-nav-item', { hasText: /^\s*Memory/ }).first().click()
+  await expect(page).toHaveURL(/\/memory/)
+  await expectPaneHeadOnShellRow(page.locator('.memory-tree-header'), "Memory's list")
+  expect(await gap('.memory-tree-header', '.memory-tree-filter .wn-field')).toBe(8)
+
+  await openFromSidebar(page, '/notes')
+  await expectPaneHeadOnShellRow(page.locator('.notes-tree-header'), "Notes' list")
+  expect(await gap('.notes-tree-header', '.notes-tree-search .wn-field')).toBe(8)
+})

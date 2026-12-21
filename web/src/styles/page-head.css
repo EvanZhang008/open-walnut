@@ -81,6 +81,37 @@
   text-transform: none;
 }
 
+/* The head of a list column, the left pane of a split view (Org, Notes, Memory, Settings,
+   Passwords): the shell's header row continued. It is as tall as the header beside it
+   (--shell-head) and, like it, ends on a 1 px line, drawn (`is-lined`: Notes and Memory, where
+   the bar of the column beside it draws one too) or not, so its title's line and its 28 px keys
+   are centred where the brand beside it is, the same on every page; a title that wraps grows
+   the head. A head whose title has a line under it (`data-fit-top`, header-fit.css) keeps its
+   title's first line on that row. The class is named twice: a view's own head rule sets only
+   its sides and what stands in it, never its height, its row or its line. The family sets no
+   `display`: a head is a flex row by its own rule (or the header rule, header-fit.css), so a
+   view that hides its head (Passwords' brand in a narrow window, Settings' title on its icon
+   rail) still does.
+   2026-12-21, the UI audit at 1280 px: the title's words were centred 20 px down in Notes and
+   Memory, 25.5 in Org, 26.5 in Passwords (its brand and its list) and 28.5 in Settings.
+   The family is a wide window's: on a phone each page's own rules hold (most heads are the
+   page's search row, below). */
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .pane-head.pane-head {
+    box-sizing: border-box;
+    min-height: var(--shell-head);
+    border-bottom: 1px solid transparent;
+    padding-top: var(--shell-head-pad);
+    padding-bottom: var(--shell-head-pad);
+  }
+  .pane-head.pane-head.is-lined {
+    border-bottom-color: var(--border);
+  }
+  .pane-head.pane-head:not([data-fit-top]) {
+    align-items: center;
+  }
+}
+
 /* A phone page whose head is a search (Home, Mail, Settings, Memory, Org, Notes): one row, 8 px under
    the top bar and 16 px in from each side of the page; the field grows, and the page's
    own keys sit in the same row at a finger's 44 px, 4 px apart, never on a row of their own above it,

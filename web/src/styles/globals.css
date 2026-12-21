@@ -55,6 +55,12 @@
   --priority-medium: #FF9500;
   --priority-low: #34C759;
   --sidebar-width: 240px;
+  /* The shell's header row: the sidebar's header, and the head of every list column beside it
+     (.pane-head, page-head.css), end on one line. The split bar's 43 px below is another row,
+     inside a session's left view. */
+  --shell-head: 42px;
+  /* The block padding of such a head: a 28 px key and the row's 1 px line fill its height exactly. */
+  --shell-head-pad: calc((var(--shell-head) - 29px) / 2);
   /* Height of every left-view bar, so split views line their bars up. */
   --split-bar-h: 43px;
   /* The block padding of such a bar: a 28 px key and the bar's 1 px line fill its height exactly,
@@ -18701,9 +18707,11 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   gap: 4px;
 }
 
+/* The search under a list column's head starts 8 px under it, as Org's and Memory's. Its sides stay:
+   the column is as wide as its rows (.notes-tree-pane), this row among them. */
 .notes-tree-search {
   display: flex;
-  padding: 10px 14px;
+  padding: 8px 14px 10px;
 }
 .notes-tree-search > .wn-field { flex: 1 1 auto; }
 
@@ -27603,16 +27611,14 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
    Appended here while other work holds the rules above; each block names the rule it refines. */
 
 /* The Notes page's three column heads (the Scratchpad beside it, the tree, the tab strip) end on one
-   line, the shell's 42px header line (.app-shell-navigation .sidebar-header), instead of at 41, 53
-   and 43px. Refines .notes-tree-header above, .notes-tab-strip (notes-editor.css) and the
-   Scratchpad head (home-navigation.css). */
+   line, the shell's header line (--shell-head, .app-shell-navigation .sidebar-header), instead of
+   at 41, 53 and 43px. The tree's head is the pane head (.pane-head, page-head.css); this refines
+   .notes-tab-strip (notes-editor.css) and the Scratchpad head (home-navigation.css). */
 .home-companion-scratchpad .global-notes-header,
-.notes-split-view .notes-tree-header,
 .notes-split-view .notes-tab-strip {
   box-sizing: border-box;
-  height: 42px;
+  height: var(--shell-head);
 }
-.notes-split-view .notes-tree-header { padding-top: 0; padding-bottom: 0; }
 
 /* Memory fills the content area as Notes and Tasks do: its divider runs from the top edge to the
    bottom one and its list starts at the window's edge, instead of floating in a 24px frame with a
@@ -27631,15 +27637,14 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
     height: 100%;
   }
   /* The list's end already clears the notice stack itself (.memory-tree-sections, corner-stack-room.ts). */
-  /* Its two column heads end on the shell's 42px header line, as the Notes page's do. */
-  .memory-split-view .memory-tree-header,
+  /* Its two column heads end on the shell's header line, as the Notes page's do: the tree's is the
+     pane head (.pane-head, page-head.css). */
   .memory-split-view .memory-content-header {
     box-sizing: border-box;
-    height: 42px;
+    height: var(--shell-head);
     padding-top: 0;
     padding-bottom: 0;
   }
-  .memory-split-view .memory-tree-header { border-bottom: 1px solid var(--border); }
   .memory-split-view .memory-tree-filter { padding-top: 8px; }
 }
 

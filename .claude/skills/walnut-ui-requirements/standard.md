@@ -811,6 +811,7 @@ around it.
 | Page title | `.page-title` on the page's `h1` (`PageHeader` writes it; a Settings pane, an app's detail and a plugin's page wear the class) | `--font-size-2xl` 20 px, weight 700, `--fg` |
 | Line under it | `.page-subtitle` | `--font-size-md` 13 px, `--fg-muted` |
 | Pane title | `.pane-title`: the list column of a split view (Org, Notes, Memory, Settings, Passwords, Scratchpad), a sheet's head (Board), the calendar's dates | `--font-size-xl` 17 px, weight 600, `--fg` |
+| Pane head | `.pane-head`: the head of a list column that carries its pane title, at the top of the left pane of a split view (Org, Notes, Memory, Settings; Passwords' brand and its list). Mail's column bars and the Tasks page's Projects label have no pane title and are not in it yet | the shell's header row continued: as tall as the sidebar's header (`--shell-head`, 42 px) and ending on a 1 px line as it does, drawn (`is-lined`: Notes and Memory, where the bar beside it draws one) or not; the title's line and the 28 px keys centred on that row, so every pane's title stands level with the brand and with the other pages' titles; a title that wraps grows it; the search under it starts 8 px below (a head whose title has a line under it, `data-fit-top`, ends on its own padding: Passwords' list). A view sets its head's sides and what stands in it, never its height, row or line. On a phone the family does not apply: each page's phone rules hold |
 | New key | `NewKey` (`components/common/PageHeader.tsx`): `.btn.btn-primary`, a drawn plus (Mail's drawn pencil), its words in sentence case | on the page title's line, at the right (`PageHeader`'s `action`); in Mail, at the head of its folder column; the family's on look (`aria-pressed`) while the box it opened is open (Routines); a key whose form takes its place leaves the head while the form is open (Agents, Commands); 44 px on a phone |
 
 - A page has at most one New key, and it is the main key of the page. A pane head's own create
@@ -833,6 +834,13 @@ around it.
   measures every page the drawer and Settings' list open. Source: the audit at 390 px on
   2026-11-27, when the field sat 7 to 52 px under the bar, 11 to 28 px from the sides, and Org and
   Notes put two 28 px keys on a row above it.
+- Guard for the pane head: `tests/web/pane-head-guard.test.ts` (every pane title that names its page, and every
+  `h1` pane title, stands in a `.pane-head`, the Board's sheet aside (`NOT_A_COLUMN`); only
+  `page-head.css` draws it, from the token the sidebar's header reads; no rule that ties or outranks
+  it sizes a head), and in a browser `tests/e2e/browser/pane-head-row.spec.ts` with
+  `passwords.spec.ts` (each head against the shell's header, where its column starts included).
+  Source: the audit at 1280 px on 2026-12-21, when the title's words were centred 20 px down in
+  Notes and Memory, 25.5 in Org, 26.5 in Passwords and 28.5 in Settings.
 - Guard: `tests/web/page-head-guard.test.ts` (every `h1` in the console and the shipped plugins is a
   page or pane title, no other stylesheet sets their type, no typed "+" or Title Case create key;
   every routed page has a bar name, every title that is a page's name is a `.page-name`, and no

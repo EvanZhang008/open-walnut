@@ -205,7 +205,7 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
       {/* On a phone the bar names the page, so the head is the page's search row: the search joins
           the two keys there instead of sitting under a row of their own (page-head.css,
           .page-search-row). */}
-      <header className={`org-list-head${phone ? ' page-search-row' : ''}`} data-fit-header="">
+      <header className={`org-list-head pane-head${phone ? ' page-search-row' : ''}`} data-fit-header="">
         <h1 className="pane-title page-name org-list-title" data-fit-title="">
           {phone ? orgName.settings.name : <OrgEditableName value={orgName.settings.name} label="the org" onSave={(v) => orgName.save({ name: v })} testId="org-name" />}
         </h1>

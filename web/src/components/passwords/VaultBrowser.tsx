@@ -218,7 +218,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
   return (
     <div className="pw-app" data-testid="pw-app">
       <aside className="pw-side">
-        <div className="pw-side-brand"><KeyIcon size={18} /> Passwords</div>
+        <div className="pw-side-brand pane-head"><KeyIcon size={18} /> Passwords</div>
         <nav className="pw-side-nav" aria-label="Sections">
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" className="pw-side-item wn-nav-item" aria-current={section === s.id ? 'page' : undefined} onClick={() => pickSection(s.id)} data-testid={`pw-section-${s.id}`}>
@@ -248,7 +248,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
       </aside>
 
       <section className="pw-list" aria-label={sectionTitle}>
-        <div className="pw-list-head" data-fit-header="" data-fit-top="">
+        <div className="pw-list-head pane-head" data-fit-header="" data-fit-top="">
           <div className="pw-list-titles">
             <h1 className="pane-title" data-fit-title="">{sectionTitle}</h1>
             <span className="pw-list-count">{items ? `${shownItems.length} item${shownItems.length === 1 ? '' : 's'}` : ''}</span>
