@@ -26,6 +26,9 @@
  * Not seen: a patch built in another module and spread in, and status writes in other files (the
  * stop coordinator, the reconciler, the health monitor, the daemon connection's ACP recovery, the
  * tracker): those are no stream's report of a turn.
+ * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
+ * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that can replace a
+ * person's Stop with an error; it is outside this rule and is the next change's first step.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
