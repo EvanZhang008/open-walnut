@@ -39,7 +39,8 @@ import { listenLeaderRelay, type LeaderRelayListener } from '../../../../src/rep
 import { setUpMachineWitness } from '../../../../src/core/leader/switch/witness-route.js'
 import { createWitnessDoorRouter } from '../../../../src/web/routes/witness-door.js'
 import { WITNESS_DOOR_PATH } from '../../../../src/core/leader/switch/witness-wire.js'
-import { waysOf } from '../../../../src/core/leader/switch/witness-transport.js'
+import { waysOf, type RemoteCall } from '../../../../src/core/leader/switch/witness-transport.js'
+import { localWitnessesIdle } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { runTargetJob } from '../../../../src/core/leader/switch/target-job.js'
 import { runCandidateSwitch } from '../../../../src/core/leader/switch/candidate-command.js'
 import { DaemonConnection } from '../../../../src/providers/daemon-connection.js'
@@ -210,22 +211,40 @@ describe('a candidate that is a host of the leader', () => {
   it('proposals through the host link and the companion are chosen over a link that delays, drops and cuts (the client resends; a lost post is no answer)', async () => {
     await startRelay()
     // Only through these two ways (a grant here is a test of the transport, not something a candidate sends).
-    const opts = { hostLink: { call: hostLinkWitnessCall(streamDoorPost(viaRelay(), 2_000)), machine: 'machine-a' }, direct: directWitnessCall(), walnutId: WALNUT, ways: ['host-link', 'direct'] as const, here }
+    // The client's calls still waiting for their answer: a proposal is chosen at a majority, while the request to
+    // the witness it did not need is still served at this process's door.
+    const waiting = new Set<object>()
+    const counted = (call: RemoteCall): RemoteCall => (place, route, body, done) => {
+      const mine = {}
+      waiting.add(mine)
+      const abandon = call(place, route, body, (r) => { waiting.delete(mine); done(r) })
+      return () => { waiting.delete(mine); abandon?.() }
+    }
+    const opts = { hostLink: { call: counted(hostLinkWitnessCall(streamDoorPost(viaRelay(), 2_000))), machine: 'machine-a' }, direct: counted(directWitnessCall()), walnutId: WALNUT, ways: ['host-link', 'direct'] as const, here }
     const h = openPermitClient('machine-m', places, DEFAULT_PERMIT_PARAMS, undefined, { ...opts, ways: [...opts.ways] })
-    fault.delayMs = 400
-    expect((await proposeAndWait(h, (c) => c.requestGrant(), 8_000))?.outcome).toBe('chosen')
-    // Every stream dropped for a while, then back: the renew is chosen once it is.
-    fault.delayMs = 0
-    fault.refuse = true
-    const renew = proposeAndWait(h, (c) => c.renew(), 8_000)
-    setTimeout(() => { fault.refuse = false }, 1_000)
-    expect((await renew)?.outcome).toBe('chosen')
-    // Each stream cut in the middle of its request body: no answer counts, nothing breaks; then whole again.
-    fault.cutAfterBytes = 40
-    expect((await proposeAndWait(h, (c) => c.renew(), 2_000))?.outcome).not.toBe('chosen')
-    fault.cutAfterBytes = -1
-    expect((await proposeAndWait(h, (c) => c.renew(), 8_000))?.outcome).toBe('chosen')
-    expect(spy.links).toEqual([])
+    try {
+      fault.delayMs = 400
+      expect((await proposeAndWait(h, (c) => c.requestGrant(), 8_000))?.outcome).toBe('chosen')
+      // Every stream dropped for a while, then back: the renew is chosen once it is.
+      fault.delayMs = 0
+      fault.refuse = true
+      const renew = proposeAndWait(h, (c) => c.renew(), 8_000)
+      setTimeout(() => { fault.refuse = false }, 1_000)
+      expect((await renew)?.outcome).toBe('chosen')
+      // Each stream cut in the middle of its request body: no answer counts, nothing breaks; then whole again.
+      fault.cutAfterBytes = 40
+      expect((await proposeAndWait(h, (c) => c.renew(), 2_000))?.outcome).not.toBe('chosen')
+      fault.cutAfterBytes = -1
+      expect((await proposeAndWait(h, (c) => c.renew(), 8_000))?.outcome).toBe('chosen')
+      expect(spy.links).toEqual([])
+    } finally {
+      // The test ends with nothing of its client still served (tests/setup/witness-serves-end.ts): the client
+      // sends nothing more, what it had sent is answered or given up, then the serves under way end.
+      h.client.stop('the test ended')
+      await vi.waitFor(() => expect(waiting.size).toBe(0), { timeout: 30_000, interval: 20 })
+      await h.settled()
+      await localWitnessesIdle()
+    }
   }, 60_000)
 
   it('the check refuses a switch here whose majority needs the host link, naming it (the link ends at the old leader\'s stop, before the commit)', async () => {
