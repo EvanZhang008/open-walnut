@@ -542,9 +542,14 @@ when there are several.
 **Firefox.** The same build with an event-page background, a gecko id and
 `data_collection_permissions` naming what goes to the person's own Walnut (logins, cards,
 addresses, the tabs and pages agents work in: `FIREFOX_DATA_SENT` in `scripts/build-extension.mjs`;
-Mozilla counts anything that leaves the browser, so Firefox's install prompt lists them). Until
-the signed build from addons.mozilla.org is out it loads as a temporary add-on (about:debugging),
-which lasts until Firefox quits.
+Mozilla counts anything that leaves the browser, so Firefox's install prompt lists them). It is
+listed on addons.mozilla.org since 2026-12-21 (https://addons.mozilla.org/en-US/firefox/addon/walnut1/,
+id `extension@openwalnut.dev`), so Settings, Browser extension and the connect page offer **Add
+from Firefox Add-ons** first (`FIREFOX_STORE_URL` in `web/src/components/passwords/ExtensionInstall.tsx`);
+a copy from there reports `install: store` and updates through Mozilla. Loading Walnut's own build
+as a temporary add-on (about:debugging) stays second; it lasts until Firefox quits. A new version
+is signed with `web-ext sign --channel listed` and the source archive Mozilla asks for, and waits
+for Mozilla's review before it reaches people.
 
 Tests: `tests/e2e/browser/extension-passwords.spec.ts` (Chromium with the extension loaded, test
 sites on `*.example.test`, the attacks above included), `tests/e2e/browser/extension-form-detect.spec.ts`

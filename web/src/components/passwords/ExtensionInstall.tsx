@@ -3,8 +3,8 @@
  * this Walnut serves (/downloads/walnut-extension-<browser>.zip, built with the web app). Shared
  * by the connect page (/connect-extension) and Settings → Browser extension.
  *
- * Chrome (and Edge, Brave, Arc) add it first from the Chrome Web Store in one click, and the store
- * keeps it updated. Loading it from Walnut stays below as the other way (each new build first):
+ * Chrome (and Edge, Brave, Arc) add it first from the Chrome Web Store in one click, and Firefox from
+ * addons.mozilla.org; the store keeps it updated. Loading it from Walnut stays below as the other way (each new build first):
  * in Chrome on the machine Walnut runs on, Set up in Chrome does everything around the two clicks
  * only the person may make (Developer mode, Load unpacked): Walnut puts the extension into a
  * folder of its own (kept up to date with every Walnut update), copies its path, and opens the
@@ -19,6 +19,9 @@ export { detectBrowser, type ExtBrowser } from './ext-browser';
 
 /** The Walnut extension's Chrome Web Store page (published under Open Walnut, 2026-11-18). */
 export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/walnut/ngkloakmnoagffcjhgkjkkmdnomkphgn';
+
+/** The Walnut extension's addons.mozilla.org page (listed and public since 2026-12-21). */
+export const FIREFOX_STORE_URL = 'https://addons.mozilla.org/en-US/firefox/addon/walnut1/';
 
 /** Safari has no download: the Walnut Mac app carries its extension (desktop/build-safari-extension.sh). */
 export const EXTENSION_DOWNLOAD: Record<Exclude<ExtBrowser, 'safari'>, string> = {
@@ -123,13 +126,24 @@ export function ExtensionInstallSteps({ browser }: { browser: ExtBrowser }) {
   }
   if (browser === 'firefox') {
     return (
-      <ol className="pw-ext-steps" data-testid="ext-steps-firefox">
-        <li><a href={EXTENSION_DOWNLOAD.firefox} download>Download the Firefox extension</a> and unzip it.</li>
-        <li>Open <CopyAddress text="about:debugging#/runtime/this-firefox" /> in a new tab.</li>
-        <li>Click <b>Load Temporary Add-on…</b> and pick <code>manifest.json</code> in the unzipped folder.</li>
-        <li>Click the Walnut icon in the toolbar, then <b>Connect</b>.</li>
-        <li className="pw-ext-note">Firefox keeps an extension loaded this way until it quits. A signed build that stays installed comes with Walnut&apos;s store release.</li>
-      </ol>
+      <>
+        <div className="pw-ext-store" data-testid="ext-store-step-firefox">
+          <a className="btn btn-sm btn-primary" data-testid="ext-store-firefox" href={FIREFOX_STORE_URL} target="_blank" rel="noopener noreferrer">
+            Add from Firefox Add-ons
+          </a>{' '}
+          Click <b>Add to Firefox</b>, then the Walnut icon in the toolbar, then <b>Connect</b>. Updates come through the store.
+        </div>
+        <p className="pw-ext-or" data-testid="ext-or-folder">
+          Or load the copy Walnut ships with for a session. It gets each new build first:
+        </p>
+        <ol className="pw-ext-steps" data-testid="ext-steps-firefox">
+          <li><a href={EXTENSION_DOWNLOAD.firefox} download>Download the Firefox extension</a> and unzip it.</li>
+          <li>Open <CopyAddress text="about:debugging#/runtime/this-firefox" /> in a new tab.</li>
+          <li>Click <b>Load Temporary Add-on…</b> and pick <code>manifest.json</code> in the unzipped folder.</li>
+          <li>Click the Walnut icon in the toolbar, then <b>Connect</b>.</li>
+          <li className="pw-ext-note">Firefox keeps an extension loaded this way until it quits.</li>
+        </ol>
+      </>
     );
   }
   return (

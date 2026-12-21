@@ -48,6 +48,34 @@ test('Chrome install offers the Chrome Web Store first, and loading it from Waln
   await expect(page).toHaveURL(/\/settings/)
 })
 
+test.describe('in Firefox', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:150.0) Gecko/20100101 Firefox/150.0' })
+
+  test('Firefox install offers addons.mozilla.org first, and the temporary add-on after it', async ({ page }) => {
+    await page.goto('/settings#browser')
+    const install = page.getByTestId('ext-install')
+    const store = install.getByTestId('ext-store-firefox')
+    await expect(store).toBeVisible({ timeout: 30_000 })
+    await expect(store).toHaveText('Add from Firefox Add-ons')
+    await expect(store).toHaveAttribute('href', 'https://addons.mozilla.org/en-US/firefox/addon/walnut1/')
+    await expect(store).toHaveAttribute('target', '_blank')
+    await expect(install.getByTestId('ext-store-step-firefox')).toContainText('Add to Firefox')
+    await expect(install.getByTestId('ext-store')).toHaveCount(0)
+    const order = await install.evaluate((root) => {
+      const a = root.querySelector('[data-testid="ext-store-firefox"]')!
+      const b = root.querySelector('[data-testid="ext-steps-firefox"]')!
+      return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 'store-first' : 'temporary-first'
+    })
+    expect(order).toBe('store-first')
+    await expect(install.getByTestId('ext-steps-firefox')).toContainText('Load Temporary Add-on')
+    await page.context().route('https://addons.mozilla.org/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>amo</title>' }))
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), store.click()])
+    await expect(tab).toHaveURL(/addons\.mozilla\.org\/en-US\/firefox\/addon\/walnut1\//)
+    await tab.close()
+    await expect(page).toHaveURL(/\/settings/)
+  })
+})
+
 test('Set up in Chrome puts the extension in a folder Chrome loads, and shows the two steps left', async ({ page }) => {
   await page.goto('/settings#browser')
   const steps = page.getByTestId('ext-steps-chrome-setup')
