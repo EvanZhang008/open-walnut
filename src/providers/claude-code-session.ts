@@ -383,7 +383,11 @@ function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<
  * runner's own Stop: ended-since.ts endedByPerson): its status and what goes with a live one. The CLI
  * they stopped may still live at that turn's end, about to exit; its 'idle' made the row live again.
  */
-const PERSON_END_KEEPS = ['process_status', 'activity', 'errorMessage', 'pid'] as const satisfies ReadonlyArray<keyof SessionRecord>
+const PERSON_END_KEEPS = [
+  'process_status', 'activity', 'errorMessage', 'pid',
+  // Who ended it, why and when: a stamped end over it (a quiet exit, a refused start) is no new work.
+  'status_reason', 'status_changed_by', 'last_status_change', 'errorKind',
+] as const satisfies ReadonlyArray<keyof SessionRecord>
 
 /** `patch` without PERSON_END_KEEPS when `row` is ended by a person; `patch` itself otherwise. */
 function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
@@ -11487,12 +11491,12 @@ export class ClaudeCodeSession {
             return rest
           }, () => true, { judgeStub: true })
           // Judged by default: a status the stream reports (a turn's end with no runner write to wait
-          // on, a withheld turn end, a team's timeout, a late mid-turn line) leaves a row a person
-          // ended as they left it. Written as it is only by a caller that already judged the row or
-          // speaks for it: decidedOn (judged above for a live status), a stamp (a verdict of its own:
-          // a person's Stop, a delivery that failed), a delivery (the CLI took a new line).
-          // tests/providers/turn-end-status-judged-guard.test.ts holds this rule.
-          : opts?.afterTurnVerdict || !(stamp || decidedOn || opts?.delivery)
+          // on, a withheld turn end, a team's timeout, a late mid-turn line) and a stamped end (a quiet
+          // exit, a refused start) leave a row a person ended as they left it. Only new work writes
+          // over it: a start's live status decided on the row (judged above) and a delivery (the CLI
+          // took a new line), written as it is. tests/providers/turn-end-status-judged-guard.test.ts
+          // holds this rule.
+          : !opts?.delivery
             ? await updateSessionRecordConditionally(sessionId, (row) => keepPersonEnd(row, patch, sessionId, phase), () => true, { judgeStub: true })
             : await updateSessionRecord(sessionId, patch)
         // As updateSessionRecord says it (the conditional write answers a missing row with null).

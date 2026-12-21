@@ -62,6 +62,8 @@ const STATUS_WRITES = new Map<string, { count: number; kind: Kind; reason: strin
     reason: 'the process exited (an expected teardown, a daemon-reported exit): an end over any end' }],
   [`${MAIN} > SessionRunner > failUnspawnedStart`, { count: 1, kind: 'end',
     reason: 'a start that spawned no process: an end, judged against a spawn\'s pid in its own write' }],
+  [`${MAIN} > ClaudeCodeSession > downgradeOnAttach`, { count: 1, kind: 'reviewed',
+    reason: 'an assignment to the attach\'s in-memory copy of the row, after the reconciler wrote its verdict: no store write' }],
   [`${MAIN} > SessionRunner > performNativeReinitialize`, { count: 1, kind: 'reviewed',
     reason: 'a restart a person asked for: their own write, it says who' }],
   [`${MAIN} > SessionRunner > restartThrough`, { count: 1, kind: 'reviewed',

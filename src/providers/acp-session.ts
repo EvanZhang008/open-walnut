@@ -80,6 +80,7 @@ import {
   snapshotAcpModels,
 } from './acp-worker/protocol.js'
 import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
+import { endedByPerson } from '../core/sessions/ended-since.js'
 
 // Session records and the message queue, through the session port (core/sessions/session-port.ts).
 const recordFn = <K extends keyof SessionTrackerPort>(name: K) => callThrough(() => sessionPort().records.tracker, name)
@@ -3028,7 +3029,7 @@ export class AcpSession {
       if (v <= this._committedV) return
       const sessionId = this.trackingId()
       const processStatus = isError ? 'error' : 'idle'
-      const updated = await updateSessionRecord(sessionId, {
+      const patch: Partial<SessionRecord> = {
         consumedOffset: v,
         process_status: processStatus,
         activity: undefined,
@@ -3037,7 +3038,18 @@ export class AcpSession {
         status_changed_by: 'session-runner',
         // Why it stopped: the usage limit's own words (sessions/usage-limit-wait.ts), else the error row's.
         ...(limitText ? { errorMessage: limitText } : {}),
-      })
+      }
+      // A row a person ended (terminate's Stop, written while this turn's end was still unread) keeps
+      // their end: the stopped turn's own end is no new work. The read position still moves.
+      const updated = await updateSessionRecordConditionally(sessionId, (row) => {
+        if (!endedByPerson(row)) return patch
+        log.session.info('acp: turn end over a row a person ended; its status is kept', {
+          sessionId, rowStatus: row.process_status, held: processStatus,
+        })
+        return { consumedOffset: v }
+      }, () => true, { judgeStub: true })
+      // As updateSessionRecord said it: the conditional write answers a missing row with null.
+      if (!updated) throw new Error(`Session not found: ${sessionId}`)
       this._committedV = updated.consumedOffset ?? this._committedV
       emitSessionStatusChanged(updated, {}, ['*'], { source: 'session-runner' })
     }).catch((error) => {
