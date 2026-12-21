@@ -1,14 +1,17 @@
 /**
- * The recorder of voice mode's takes (web/src/voice/take-recorder.ts): a take's recording may
- * begin before the take is opened, so the first words of a talk-over are in it.
+ * The recorder of voice mode's takes (web/src/voice/take-recorder.ts) and the mic that owns it
+ * (web/src/voice/voice-mic.ts): a take's recording may begin before the take is opened, so the
+ * first words of a talk-over are in it.
  *
  * 2026-12-21: a take was a new recording started when the talk-over was reported, a quarter
- * second and more after its sound began. Someone who said only "stop" was over by then: the
- * take held nothing, and the answer went on over them.
+ * second and more after its sound began, so the first words of someone who went on talking
+ * were not in it.
  */
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TakeRecorder } from '../../../web/src/voice/take-recorder'
-import { CANCELLED_BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, VoiceActivity } from '../../../web/src/voice/voice-activity'
+import { CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../../../web/src/voice/voice-activity'
+import { VoiceMic } from '../../../web/src/voice/voice-mic'
 
 /** A recorder that hands over one part per 100 ms it ran, when it stops (as a short real one does). */
 class FakeRecorder {
@@ -17,30 +20,35 @@ class FakeRecorder {
   ondataavailable: ((e: { data: Blob }) => void) | null = null
   onstop: (() => void) | null = null
   private since = 0
-  constructor(private readonly clock: () => number, readonly log: string[], readonly id: number) {}
+  constructor(private readonly world: World, readonly id: number) {}
   start(): void {
     this.state = 'recording'
-    this.since = this.clock()
-    this.log.push(`start ${this.id}`)
+    this.since = this.world.t
+    this.world.log.push(`start ${this.id}`)
+    this.world.startedAt.push(this.world.t)
   }
   stop(): void {
     this.state = 'inactive'
-    this.log.push(`stop ${this.id}`)
-    const ms = this.clock() - this.since
+    this.world.log.push(`stop ${this.id}`)
+    const ms = this.world.t - this.since
     this.ondataavailable?.({ data: new Blob(['x'.repeat(Math.round(ms / 100))]) })
     this.onstop?.()
   }
 }
 
+/** The clock, what the recorders did in order, and when each one started. */
+interface World { t: number; log: string[]; made: number; startedAt: number[] }
+const newWorld = (): World => ({ t: 1000, log: [], made: 0, startedAt: [] })
+
 function recorder(opts: { cancelled?: boolean; failFirst?: boolean } = {}) {
-  const world = { t: 1000, log: [] as string[], made: 0 }
+  const world = newWorld()
   let fail = !!opts.failFirst
   const takes = new TakeRecorder(
     {} as MediaStream,
     () => opts.cancelled !== false,
     () => {
       if (fail) { fail = false; throw new Error('no recorder') }
-      return new FakeRecorder(() => world.t, world.log, ++world.made) as unknown as MediaRecorder
+      return new FakeRecorder(world, ++world.made) as unknown as MediaRecorder
     },
     () => world.t,
   )
@@ -48,33 +56,48 @@ function recorder(opts: { cancelled?: boolean; failFirst?: boolean } = {}) {
 }
 
 describe('the recording of a take may begin before the take', () => {
-  it('begins when loud time starts being counted, once, and is dropped when the count is spent', () => {
+  it('begins at the second sample in a row of loud time being counted, once, and is dropped when the count is spent', () => {
     const { takes, world } = recorder()
     takes.follow(false)
     expect(world.log).toEqual([])
     takes.follow(true)
+    expect(world.log).toEqual([])
     takes.follow(true)
     takes.follow(true)
     expect(world.log).toEqual(['start 1'])
     expect(takes.recording).toBe(true)
-    // Not a take yet: nothing says the sound is a talk-over.
-    expect(takes.beganEarly).toBe(false)
     takes.follow(false)
     expect(world.log).toEqual(['start 1', 'stop 1'])
     expect(takes.recording).toBe(false)
-    // The next sound begins another.
+    // The next sound begins another, at its own second sample.
+    takes.follow(true)
+    expect(world.log).toEqual(['start 1', 'stop 1'])
     takes.follow(true)
     expect(world.log).toEqual(['start 1', 'stop 1', 'start 2'])
     expect(takes.earlyCounts).toEqual({ begun: 2, dropped: 1, taken: 0 })
   })
 
+  // A keyboard under an answer: each key press is one loud sample, and each one made and stopped a recorder.
+  it('single loud samples, however many, make no recorder: the two must be in a row', () => {
+    const { takes, world } = recorder()
+    for (let i = 0; i < 40; i++) { takes.follow(true); takes.follow(false) }
+    expect(world.log).toEqual([])
+    expect(takes.earlyCounts).toEqual({ begun: 0, dropped: 0, taken: 0 })
+    // One sample before a take, and one after it, are not two in a row.
+    takes.follow(true)
+    takes.start()
+    takes.discard()
+    takes.follow(true)
+    expect(world.log).toEqual(['start 1', 'stop 1'])
+  })
+
   it('the talk-over takes that recording as its take: no new recorder, and the take holds the sound from its start', async () => {
     const { takes, world } = recorder()
+    takes.follow(true)
     takes.follow(true)
     world.t += 300
     takes.start()
     expect(world.log).toEqual(['start 1'])
-    expect(takes.beganEarly).toBe(true)
     // The detector is reset for the take: its count no longer rising must not drop a take.
     takes.follow(false)
     expect(takes.recording).toBe(true)
@@ -84,7 +107,6 @@ describe('the recording of a take may begin before the take', () => {
     // 800 ms of sound: the 300 before the take opened and the 500 after.
     expect(take).toMatchObject({ format: 'webm', ms: 800 })
     expect(take!.blob.size).toBe(8)
-    expect(takes.beganEarly).toBe(false)
     expect(takes.earlyCounts).toEqual({ begun: 1, dropped: 0, taken: 1 })
   })
 
@@ -92,12 +114,12 @@ describe('the recording of a take may begin before the take', () => {
     const { takes, world } = recorder({ cancelled: false })
     takes.follow(true)
     takes.follow(true)
+    takes.follow(true)
     expect(world.log).toEqual([])
     expect(takes.recording).toBe(false)
     world.t += 300
     takes.start()
     expect(world.log).toEqual(['start 1'])
-    expect(takes.beganEarly).toBe(false)
     world.t += 500
     expect(await takes.finish()).toMatchObject({ ms: 500 })
     expect(takes.earlyCounts).toEqual({ begun: 0, dropped: 0, taken: 0 })
@@ -107,29 +129,33 @@ describe('the recording of a take may begin before the take', () => {
     const { takes, world } = recorder()
     takes.start()
     expect(world.log).toEqual(['start 1'])
-    expect(takes.beganEarly).toBe(false)
     // A take that is running is not an early recording: the detector's count neither restarts nor drops it.
+    takes.follow(true)
     takes.follow(true)
     takes.follow(false)
     expect(world.log).toEqual(['start 1'])
     takes.start()
     expect(world.log).toEqual(['start 1', 'stop 1', 'start 2'])
+    expect(takes.earlyCounts).toEqual({ begun: 0, dropped: 0, taken: 0 })
   })
 
   it('a dropped recording hands nothing to the take after it', async () => {
     const { takes, world } = recorder()
+    takes.follow(true)
     takes.follow(true)
     world.t += 400
     takes.follow(false)
     takes.start()
     world.t += 200
     const take = await takes.finish()
+    expect(world.log).toEqual(['start 1', 'stop 1', 'start 2', 'stop 2'])
     expect(take).toMatchObject({ ms: 200 })
     expect(take!.blob.size).toBe(2)
   })
 
   it('discard ends an early recording as it ends a take', () => {
     const { takes, world } = recorder()
+    takes.follow(true)
     takes.follow(true)
     takes.discard()
     expect(world.log).toEqual(['start 1', 'stop 1'])
@@ -141,59 +167,189 @@ describe('the recording of a take may begin before the take', () => {
 
   it('a recorder that cannot start early breaks nothing: the take begins when it opens', () => {
     const { takes, world } = recorder({ failFirst: true })
+    takes.follow(true)
     expect(() => takes.follow(true)).not.toThrow()
     expect(takes.recording).toBe(false)
     takes.follow(false)
     takes.start()
     expect(world.log).toEqual(['start 1'])
-    expect(takes.beganEarly).toBe(false)
+    expect(takes.earlyCounts).toEqual({ begun: 0, dropped: 0, taken: 0 })
   })
 })
 
-describe('with the rules that hear a talk-over (the loop of useVoiceConversation)', () => {
-  /** An answer at 0.1 of which next to nothing reaches the mic, then `voice`: one mic sample every 50 ms. */
-  function under(voice: number[]) {
-    const { takes, world } = recorder()
-    const activity = new VoiceActivity(LISTEN_OPTIONS)
-    activity.forgetRoom(CANCELLED_ROOM_LEAK)
-    for (let i = 0; i < 40; i++) { world.t += 50; activity.push(0.001, world.t) }
-    activity.reset(CANCELLED_BARGE_IN_OPTIONS)
+/**
+ * The mic itself, on a made-up stream, with the browser's recorder replaced: what the loop of
+ * useVoiceConversation calls for every sample while an answer is read (`hearTalkOver`), then
+ * `startTake` at the talk-over. Nothing here reads the source: with the early recording off
+ * anywhere on that path (the mic not following the count, the mic saying it may not record
+ * early, the recorder not handing its recording over), these fail.
+ */
+function micOf(cancelled: boolean) {
+  const world = newWorld()
+  vi.stubGlobal('MediaRecorder', class { constructor() { return new FakeRecorder(world, ++world.made) } })
+  vi.spyOn(performance, 'now').mockImplementation(() => world.t)
+  const track = { getSettings: () => ({ echoCancellation: cancelled }), addEventListener: () => {}, stop: () => {} }
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
+  // The constructor is private (the app opens a mic with VoiceMic.open, which asks the browser for one).
+  const Mic = VoiceMic as unknown as new (stream: unknown, analyser: unknown, source: unknown, hold: unknown) => VoiceMic
+  return { mic: new Mic(stream, { fftSize: 1024 }, { disconnect: () => {} }, { release: () => {} }), world }
+}
+
+/** A quiet room, then an answer being read, heard the way the hook hears it for that mic. */
+function listeningUnderAnAnswer(cancelled: boolean) {
+  const { mic, world } = micOf(cancelled)
+  const activity = new VoiceActivity(LISTEN_OPTIONS)
+  activity.forgetRoom(cancelled ? CANCELLED_ROOM_LEAK : null)
+  for (let i = 0; i < 40; i++) { world.t += 50; activity.push(0.001, world.t) }
+  activity.reset(talkOverOptions(cancelled))
+  return { mic, world, activity }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('the mic hands a talk-over the recording that began with its sound', () => {
+  /** An answer at 0.1 of which next to nothing reaches the mic, then `voice`: one mic sample every 50 ms, up to the talk-over. */
+  function under(voice: number[], opts: { cancelled?: boolean; deviceVoice?: boolean } = {}) {
+    const { mic, world, activity } = listeningUnderAnAnswer(opts.cancelled !== false)
     const sample = (rms: number): boolean => {
       world.t += 50
-      const event = activity.push(rms, world.t, 0.1)
-      takes.follow(activity.rising)
-      return event === 'speech-start'
+      return mic.hearTalkOver(activity, rms, world.t, opts.deviceVoice ? null : 0.1)
     }
     for (let i = 0; i < 40; i++) sample(0.001)
     const from = world.t
     for (const rms of voice) {
       if (!sample(rms)) continue
-      takes.start()
-      return { takes, world, heardAfterMs: world.t - from }
+      world.log.push('talk-over')
+      mic.startTake()
+      return { mic, world, heardAfterMs: world.t - from, from }
     }
-    return { takes, world, heardAfterMs: null }
+    return { mic, world, heardAfterMs: null, from }
   }
+  const TALKING = Array.from({ length: 20 }, () => 0.3)
 
-  it('a short word over the answer is in the take from its first loud sample', async () => {
-    // "Stop": 300 ms of voice, then nothing.
-    const { takes, world, heardAfterMs } = under([0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.001, 0.001])
+  it('the take is the recorder started before the talk-over was reported, one sample after the sound began, and no new one', async () => {
+    const { mic, world, heardAfterMs, from } = under([0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05])
     expect(heardAfterMs).toBe(300)
-    expect(takes.beganEarly).toBe(true)
-    // One recorder, begun at the first loud sample: the 250 ms that set the talk-over off are in the take.
-    expect(world.log).toEqual(['start 1'])
-    expect((await takes.finish())!.ms).toBe(250)
+    // One recorder, running before the talk-over was reported; opening the take made no other.
+    expect(world.log).toEqual(['start 1', 'talk-over'])
+    expect(mic.recording).toBe(true)
+    expect(mic.earlyTakes).toEqual({ begun: 1, dropped: 0, taken: 1 })
+    // The first loud sample is at 50 ms: the recording began at the next one.
+    expect(world.startedAt[0]! - from).toBe(100)
+    // What it hands over at the end is that recording: the 200 ms before the talk-over, and what came after.
+    world.t += 400
+    const take = await mic.finishTake()
+    expect(world.log).toEqual(['start 1', 'talk-over', 'stop 1'])
+    expect(take).toMatchObject({ ms: 600 })
+    expect(take!.blob.size).toBe(6)
   })
 
-  it('a click starts a recording that is dropped at the next quiet sample, and nothing is left running', () => {
-    const { takes, world, heardAfterMs } = under([0.3, 0.001, 0.001, 0.001, 0.001, 0.001])
-    expect(heardAfterMs).toBeNull()
-    expect(world.log).toEqual(['start 1', 'stop 1'])
-    expect(takes.recording).toBe(false)
+  it('a mic that hears the speaker records nothing before the talk-over: its take is a new recorder, begun then', async () => {
+    const { mic, world, heardAfterMs } = under(TALKING, { cancelled: false })
+    expect(heardAfterMs).not.toBeNull()
+    expect(world.log).toEqual(['talk-over', 'start 1'])
+    expect(mic.earlyTakes).toEqual({ begun: 0, dropped: 0, taken: 0 })
+    world.t += 400
+    expect(await mic.finishTake()).toMatchObject({ ms: 400 })
+  })
+
+  it('under the device\'s own voice, which no browser takes out of the mic, nothing is recorded before the talk-over either', () => {
+    const { mic, world, heardAfterMs } = under(TALKING, { deviceVoice: true })
+    expect(heardAfterMs).not.toBeNull()
+    expect(world.log).toEqual(['talk-over', 'start 1'])
+    expect(mic.earlyTakes).toEqual({ begun: 0, dropped: 0, taken: 0 })
+  })
+
+  it('a click starts no recording; a sound of two samples starts one that is dropped when its count is spent', () => {
+    const click = under([0.3, 0.001, 0.001, 0.001, 0.001, 0.001])
+    expect(click.heardAfterMs).toBeNull()
+    expect(click.world.log).toEqual([])
+    const knock = under([0.3, 0.3, 0.001, 0.001, 0.001, 0.001])
+    expect(knock.heardAfterMs).toBeNull()
+    expect(knock.world.log).toEqual(['start 1', 'stop 1'])
+    expect(knock.mic.recording).toBe(false)
+    expect(knock.mic.earlyTakes).toEqual({ begun: 1, dropped: 1, taken: 0 })
   })
 
   it('an answer nobody talks over starts no recording at all', () => {
     const { world, heardAfterMs } = under(Array.from({ length: 200 }, () => 0.001))
     expect(heardAfterMs).toBeNull()
     expect(world.log).toEqual([])
+  })
+})
+
+describe('on recordings of a mic whose browser cancels the output (tests/fixtures/voice-cancelled-mic)', () => {
+  interface Answer { name: string; endMs: number; voices: { kind: string; atMs: number }[]; rows: [number, number, number][] }
+  const answers = (JSON.parse(readFileSync('tests/fixtures/voice-cancelled-mic/answers.json', 'utf8')) as { answers: Answer[] }).answers
+  /** A voice file lasts under four seconds; its samples, and the echo that trails them, are left out this long. */
+  const VOICE_MS = 5500
+
+  /**
+   * One recorded answer through the mic, the samples of the voices at `skip` left out, up to the first talk-over
+   * (the take opens there) or the answer's end. `counts`: how often loud time began to be counted, and how often
+   * for one sample only. `began`: rows between the first sample of the count that became the talk-over and the
+   * take's recording.
+   */
+  function play(answer: Answer, skip: number[]) {
+    const { mic, world } = micOf(true)
+    const activity = new VoiceActivity(LISTEN_OPTIONS)
+    activity.forgetRoom(CANCELLED_ROOM_LEAK)
+    for (const [ms, level] of answer.rows) if (ms < 0) activity.push(level / 10000, ms)
+    activity.reset(talkOverOptions(true))
+    const counts = { rises: 0, single: 0 }
+    let run = 0
+    let row = 0
+    let roseAtRow = 0
+    const startedAtRow: number[] = []
+    for (const [ms, level, out] of answer.rows) {
+      if (ms < 0 || ms >= answer.endMs) continue
+      if (skip.some((at) => ms >= at - 100 && ms < at + VOICE_MS)) continue
+      row++
+      world.t = ms
+      const heard = mic.hearTalkOver(activity, level / 10000, ms, out / 10000)
+      while (startedAtRow.length < world.startedAt.length) startedAtRow.push(row)
+      if (activity.rising) {
+        if (run++ === 0) { counts.rises++; roseAtRow = row }
+      } else {
+        if (run === 1) counts.single++
+        run = 0
+      }
+      if (!heard) continue
+      mic.startTake()
+      return { mic, world, counts, heardAtMs: ms, began: startedAtRow.at(-1)! - roseAtRow }
+    }
+    return { mic, world, counts, heardAtMs: null, began: null }
+  }
+
+  it.each(answers.map((a) => [a.name, a] as const))('%s: the take of the voice talking over it is a recording begun one sample after its sound, never a new one', (_name, answer) => {
+    const voice = answer.voices.find((v) => v.kind !== 'far')!
+    const heard = play(answer, answer.voices.filter((v) => v !== voice).map((v) => v.atMs))
+    expect(heard.heardAtMs, 'never heard').not.toBeNull()
+    expect(heard.heardAtMs!).toBeGreaterThanOrEqual(voice.atMs)
+    expect(heard.mic.earlyTakes.taken).toBe(1)
+    expect(heard.began).toBe(1)
+    // The take opened on a recorder that was already running: the last thing the recorders did is a start, before it.
+    expect(heard.world.log.at(-1)).toMatch(/^start /)
+    expect(heard.world.made).toBe(heard.mic.earlyTakes.begun)
+  })
+
+  // What the second sample saves: a recorder was made for every count, and most counts are one loud sample.
+  it('with nobody talking, the six answers make a recorder only for a count of two samples and more', () => {
+    const total = { rises: 0, single: 0, begun: 0 }
+    for (const answer of answers) {
+      const alone = play(answer, answer.voices.map((v) => v.atMs))
+      expect(alone.heardAtMs).toBeNull()
+      expect(alone.mic.earlyTakes.begun).toBe(alone.counts.rises - alone.counts.single)
+      expect(alone.mic.earlyTakes.dropped).toBe(alone.mic.earlyTakes.begun)
+      expect(alone.mic.recording).toBe(false)
+      total.rises += alone.counts.rises
+      total.single += alone.counts.single
+      total.begun += alone.mic.earlyTakes.begun
+    }
+    // Measured on these six: loud time began to be counted 12 times, 9 of them for one sample.
+    expect(total).toEqual({ rises: 12, single: 9, begun: 3 })
   })
 })

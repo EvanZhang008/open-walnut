@@ -4,21 +4,29 @@
  *
  * A take normally begins when it is opened. For talking over an answer that is too late: the
  * talk-over is reported after a quarter second and more of loud time, so a recording begun
- * then held nothing of a short word ("stop"), the take read as a noise, and the answer went on
- * over the person. So the recording may begin early: when the detector starts counting loud
- * time toward a talk-over (`follow(true)`, VoiceActivity.rising), dropped when that count is
- * spent to nothing (`follow(false)`), and taken as the take when the talk-over opens one
- * (`start()`). The take then holds the sound from about its first loud sample.
+ * then misses the first words of someone who goes on talking. So the recording may begin
+ * early: while the detector counts loud time toward a talk-over (`follow(true)`,
+ * VoiceActivity.rising) it begins at the second sample in a row, it is dropped when that count
+ * is spent to nothing (`follow(false)`), and it is taken as the take when the talk-over opens
+ * one (`start()`). The take then holds the sound from one sample (50 ms) after it began.
+ *
+ * Why the second sample and not the first: a key press or a click is one loud sample, and
+ * each one made and stopped a recorder, dozens in an answer read to someone typing. Under the
+ * six recorded answers with nobody talking (tests/fixtures/voice-cancelled-mic), loud time
+ * began to be counted 12 times, 9 of them for one sample: 3 recorders are made, not 12.
  *
  * Only for a mic the browser cancels the output from (`mayBeginEarly`). One that hears the
  * speaker would record the answer's own voice, and the transcription would write it down as
  * the person's words.
  *
- * What this does not do: a word has to be reported as a talk-over first. Measured 2026-12-21
- * on a silent sound card (Chromium, its cancelling on): of a made-up "Stop." of 0.26 s and
- * of 0.47 s said over an answer, the mic read 0 to 4 samples in a row over the level for
- * speech, where a talk-over takes 6 (voice-activity.ts, CANCELLED_BARGE_IN_OPTIONS), so the
- * answer was not stopped in 12 of 12 runs. That is the hearing's limit, not the recording's.
+ * What this does not do: a short word said alone ("stop") is still not heard. Measured
+ * 2026-12-21 on a silent sound card (Chromium, its cancelling on): of a made-up "Stop." of
+ * 0.26 s and of 0.47 s said over an answer, the mic read 0 to 4 samples in a row over the
+ * level for speech, where a talk-over takes 6 (voice-activity.ts, CANCELLED_BARGE_IN_OPTIONS),
+ * so the answer was not stopped in 12 of 12 runs. And a take that holds an answer in which no
+ * speech start follows is dropped, never transcribed: any noise can hold an answer, and a
+ * speech engine may write a made-up word for a noise, which would cut the answer and go to the
+ * session as the person's message.
  */
 
 export interface Take {
@@ -38,14 +46,17 @@ function recorderFormat(): { mimeType?: string; format: string } {
 
 type MakeRecorder = (stream: MediaStream, options?: MediaRecorderOptions) => MediaRecorder;
 
+/** Samples in a row of loud time being counted before a recording begins: one is a key press or a click. */
+const EARLY_AFTER_SAMPLES = 2;
+
 export class TakeRecorder {
   private recorder: MediaRecorder | null = null;
   private parts: Blob[] = [];
   private startedAt = 0;
   /** The running recording began on the detector's count, and no take has taken it yet. */
   private early = false;
-  /** The running take is a recording that began early: it holds the sound that opened it. */
-  private taken = false;
+  /** Samples in a row the detector's count has been running with nothing recording. */
+  private rises = 0;
   /** Recordings begun early, and how each ended, for the log line real use is read by. */
   readonly earlyCounts = { begun: 0, dropped: 0, taken: 0 };
 
@@ -61,11 +72,6 @@ export class TakeRecorder {
     return this.recorder?.state === 'recording';
   }
 
-  /** The take running now began before it was opened: the sound that opened it is in it. */
-  get beganEarly(): boolean {
-    return this.taken && this.recording;
-  }
-
   private begin(): void {
     const { mimeType } = recorderFormat();
     const recorder = this.make(this.stream, mimeType ? { mimeType } : undefined);
@@ -76,21 +82,26 @@ export class TakeRecorder {
     recorder.start(1000);
     this.recorder = recorder;
     this.startedAt = this.now();
+    this.rises = 0;
   }
 
   /**
    * One sample of hearing for a talk-over (an answer is read, or the session works): `rising`
-   * is whether loud time is being counted toward one. A recording begins with the count and is
-   * dropped when the count is spent. A take that is already running is left alone.
+   * is whether loud time is being counted toward one. A recording begins at the second such
+   * sample in a row (a single loud sample is spent by the quiet one after it, whatever the
+   * detector's options) and is dropped when the count is spent. A take that is already running
+   * is left alone.
    */
   follow(rising: boolean): void {
     if (!rising) {
+      this.rises = 0;
       if (!this.early) return;
       this.earlyCounts.dropped++;
       this.discard();
       return;
     }
     if (this.recorder || !this.mayBeginEarly()) return;
+    if (++this.rises < EARLY_AFTER_SAMPLES) return;
     try {
       this.begin();
       this.early = true;
@@ -105,7 +116,6 @@ export class TakeRecorder {
   start(): void {
     if (this.early && this.recording) {
       this.early = false;
-      this.taken = true;
       this.earlyCounts.taken++;
       return;
     }
@@ -129,7 +139,7 @@ export class TakeRecorder {
     if (!recorder || recorder.state === 'inactive') return Promise.resolve(null);
     this.recorder = null;
     this.early = false;
-    this.taken = false;
+    this.rises = 0;
     const ms = this.now() - this.startedAt;
     const parts = this.parts;
     this.parts = [];
@@ -146,7 +156,7 @@ export class TakeRecorder {
     const recorder = this.recorder;
     this.recorder = null;
     this.early = false;
-    this.taken = false;
+    this.rises = 0;
     this.parts = [];
     if (recorder && recorder.state !== 'inactive') {
       recorder.ondataavailable = null;

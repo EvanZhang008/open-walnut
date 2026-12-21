@@ -611,8 +611,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   it('silence never pauses the conversation: a take that only waits is started afresh, and one they asked for gives way', () => {
     expect(hook).not.toContain('idle-timeout')
     // A take that holds an answer (a sound over it) gives way much sooner: a noise must not leave it silent for six seconds.
-    // It says whether that take holds sound (what stopped the answer, or something since): one that does is transcribed, not dropped.
-    expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet', sound: mic.takeBeganEarly || activityRef.current.sound })")
+    expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' })")
     expect(hook).toContain('const HOLD_QUIET_MS = 1_500;')
     expect(hook).toContain('const LISTEN_FIRST_MS = 6_000;')
     expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*mic\.startTake\(\);/)
@@ -638,13 +637,12 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).not.toMatch(/\b(CANCELLED_)?(BARGE_IN|WAITING)_OPTIONS\b/)
   })
 
-  // 2026-12-21: a short "stop" was over before the talk-over was reported, and the take begun then held nothing of it.
-  it('the take of a talk-over begins with its sound: the recorder follows the count of loud time, never under the device voice', () => {
-    // After the sample is judged and before the talk-over is reported, so the take that opens takes the recording.
-    expect(hook).toMatch(/const ev = activityRef\.current\.push\(rms, now, echo\);[\s\S]{0,500}?mic\.followRise\(echo !== null && activityRef\.current\.rising\);\s*if \(ev === 'speech-start'\) dispatch\(\{ type: 'barge-in'/)
-    expect(hook.match(/followRise\(/g)?.length).toBe(1)
-    // Only a mic the browser cancels the output from records early: the mic says which it is to its recorder.
-    expect(readFileSync('web/src/voice/voice-mic.ts', 'utf8')).toContain('this.takes = new TakeRecorder(stream, () => this.echoCancelled);')
+  // 2026-12-21: the take of a talk-over began when it was reported, a quarter second and more after its sound.
+  // What the mic then does with the sample (the recording that begins with the sound) is held by take-recorder.test.ts,
+  // on the mic itself; here only that the hook hears a talk-over through it and nowhere else.
+  it('a talk-over is heard through the mic, which begins the take\'s recording with its sound', () => {
+    expect(hook).toContain("if (mic.hearTalkOver(activityRef.current, rms, now, echo)) dispatch({ type: 'barge-in'")
+    expect(hook.match(/activityRef\.current\.push\(/g)?.length).toBe(1)
   })
 
   it('a take that holds an answer listens with the levels that stopped it; every other take with the ordinary ones', () => {

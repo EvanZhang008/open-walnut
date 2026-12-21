@@ -18,7 +18,7 @@ import { conversationAudioConstraints } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { TakeRecorder, type Take } from './take-recorder';
-import { floatRms } from './voice-activity';
+import { floatRms, type VoiceActivity } from './voice-activity';
 
 export interface MicSample {
   /** Loudness now (RMS of the float frame, 0..1): voice activity reads it. */
@@ -119,17 +119,16 @@ export class VoiceMic {
   }
 
   /**
-   * Hearing for a talk-over, one sample: `rising` is whether loud time is being counted toward
-   * one. Through a mic the browser cancels the output from, the take's recording begins with
-   * that count, so a short word is in it (take-recorder.ts); any other mic records nothing early.
+   * One sample of hearing for a talk-over (an answer is read, or the session works), judged by
+   * `activity`: true when it reports one. Through a mic the browser cancels the output from, the
+   * recording of the take that opens then began with the count of loud time, so the first words
+   * are in it (take-recorder.ts); any other mic records nothing early. Never under the device's
+   * own voice either (`echo` null): no browser takes that out of the mic.
    */
-  followRise(rising: boolean): void {
-    this.takes.follow(rising);
-  }
-
-  /** The take running now holds the sound that opened it (its recording began early). */
-  get takeBeganEarly(): boolean {
-    return this.takes.beganEarly;
+  hearTalkOver(activity: VoiceActivity, rms: number, now: number, echo: number | null): boolean {
+    const heard = activity.push(rms, now, echo) === 'speech-start';
+    this.takes.follow(echo !== null && activity.rising);
+    return heard;
   }
 
   /** Recordings begun early and how each ended, for the log line. */

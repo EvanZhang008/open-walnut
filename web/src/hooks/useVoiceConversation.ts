@@ -15,8 +15,7 @@
  * A sound heard over the answer holds it (the speaker keeps it); the take that follows
  * says whether it was words (a cut) or a noise (the answer goes on). Through a mic the
  * browser cancels the output from, that take's recording begins with the sound itself
- * (voice/take-recorder.ts), so a short word is in it, and the take is transcribed before
- * the answer goes on.
+ * (voice/take-recorder.ts), so the first words of someone who goes on talking are in it.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -40,14 +39,10 @@ const TAKE_REFRESH_MS = 60_000;
 const LISTEN_FIRST_MS = 6_000;
 /**
  * The same for a take opened by a sound over the answer, which holds that answer: with no speech
- * start this long, nothing more is coming. The take holds the sound that stopped the answer, so it
- * is transcribed then, and its words say what it was: a short word (cut, and sent) or a noise (the
- * answer goes on). Someone who talked over the answer and goes on talking is still talking when the
- * take opens (the rules give them a second, CUT_TALK_MS in voice-activity.ts), and a speech start
- * needs 150 ms of it; half a second on top covers a breath between two words and a timer that ran
- * late. Loud time still being counted holds it open past this (`rising`). It is also longer than the
- * pause that ends any take (1.2 s), so a word and the sentence after it are not sent as two messages.
- * A noise so pauses the answer for this long plus the transcription's round trip.
+ * start this long, it was a noise and the answer goes on. Someone who talked over the answer is
+ * still talking when the take opens (the rules give them a second, CUT_TALK_MS in voice-activity.ts),
+ * and a speech start needs 150 ms of it; half a second on top covers a breath between two words and
+ * a timer that ran late. Loud time still being counted holds it open past this (`rising`).
  */
 const HOLD_QUIET_MS = 1_500;
 /**
@@ -470,7 +465,7 @@ export function useVoiceConversation(
           // again (sooner when it holds an answer: a noise set it off); a take that only waits is started
           // afresh now and then, so it never holds minutes of a room.
           const quietMs = now - listenSinceRef.current;
-          if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet', sound: mic.takeBeganEarly || activityRef.current.sound });
+          if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' });
           else if (quietMs > TAKE_REFRESH_MS) {
             mic.startTake();
             activityRef.current.reset(LISTEN_OPTIONS);
@@ -483,12 +478,8 @@ export function useVoiceConversation(
         // Only a mic the browser cancels the output from holds the answer for the take to decide: there a
         // soft, short sound sets it off. A mic that hears the speaker needs a long loud stretch, so a short
         // "stop" is over when it does and would be taken for a noise: there the answer is cut at once.
-        const ev = activityRef.current.push(rms, now, echo);
-        // The take of a talk-over begins where its sound began (only through a mic the browser cancels the
-        // output from): recording starts with the count of loud time and is dropped when the count is spent.
-        // Never under the device's own voice (`echo` null): no browser takes that out of the mic.
-        mic.followRise(echo !== null && activityRef.current.rising);
-        if (ev === 'speech-start') dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) });
+        // The mic hears it, so the take that opens then holds the sound from where it began (voice-mic.ts).
+        if (mic.hearTalkOver(activityRef.current, rms, now, echo)) dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) });
       }
     }, SAMPLE_MS);
     return () => clearInterval(timer);
