@@ -1104,9 +1104,41 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
   if (isHostReplica()) {
     return inLabelledSection(label, () => ownRowWriter()
       ? whenFree(label, () => ownRowWriter() ?? openForWrite(), fn)
-      : handle.transaction(fn)(handle));
+      : handle.transaction(runsTwiceWhenAsked(label, fn))(handle));
   }
   return whenFree(label, openForWrite, fn);
+}
+
+/**
+ * Tests only: every write section's `fn` runs twice in its transaction, the first pass rolled back
+ * through a savepoint, as a section the session writer runs again after a conflict will (a fn must
+ * give the same result run again on the rows it finds: no flag, list or event of the first pass may
+ * outlive it). `between` runs after the rollback and before the second pass, on the section's
+ * connection: another process's write that came in between. Null: one pass, as in production.
+ */
+let sectionRerun: { between?: (label: string, db: DatabaseType) => void } | null = null;
+export function _setSectionRerunForTesting(opts: { between?: (label: string, db: DatabaseType) => void } | null): void {
+  sectionRerun = opts;
+}
+
+function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T): (db: DatabaseType) => T {
+  const rerun = sectionRerun;
+  if (!rerun) return fn;
+  return (db) => {
+    // The row-write counts go back with the first pass's rows: they count what the store kept.
+    const counted = { ...writeStats };
+    db.exec('SAVEPOINT section_first_pass');
+    try {
+      fn(db);
+    } catch {
+      // The second pass answers, its throw included.
+    }
+    db.exec('ROLLBACK TO section_first_pass');
+    db.exec('RELEASE section_first_pass');
+    Object.assign(writeStats, counted);
+    rerun.between?.(label, db);
+    return fn(db);
+  };
 }
 
 /** The label of a section whose caller passed none (an old call shape, transactionWhenFree(fn)). */
@@ -1134,6 +1166,7 @@ function inLabelledSection<T>(label: string, run: () => T): T {
  * tried again after a wait (waitForLockThenRun), on the connection `handleNow` names then.
  */
 function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
+  fn = runsTwiceWhenAsked(label, fn);
   return inLabelledSection(label, () => {
     const handle = handleNow();
     if (handle.inTransaction) return handle.transaction(fn)(handle);
