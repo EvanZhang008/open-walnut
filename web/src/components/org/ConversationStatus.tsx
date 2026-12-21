@@ -24,11 +24,6 @@ import '@/styles/org-threads.css';
  */
 export function useStayHeld<T>(id: string, value: T): T {
   const held = useAckStaysOf((m) => !!id && m.stays.has(id));
-  return useHeldWhile(held, value);
-}
-
-/** `value` as it was drawn just before `held` turned true, while it is; `value` itself otherwise: useStayHeld's rule for a card whose stay is its own (the chat card's Reply stay, chat-card-fold.ts useReplyStay). */
-export function useHeldWhile<T>(held: boolean, value: T): T {
   // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
   const [was, setWas] = useState(value);
   const drawn = held ? was : value;

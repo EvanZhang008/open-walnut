@@ -13,11 +13,8 @@
  *  3. A thread waiting on his decision with an unread earlier answer: that answer has its own
  *     Acknowledge; the ask and its choices stay.
  *  4. The card above the chat draws the same entries.
- *  5. Acknowledge on the middle entry: it greys in place, then goes under Earlier, the others stay,
- *     nothing above it moves, the thread stays answered (also after a reload). Acknowledge all: the
- *     card greys in place, then leaves.
- * Every Acknowledge greys what it read in place (part of Threads, once threads_ack_stays): it leaves
- * when the list's timer runs out (letGo runs it out now), in the one close motion.
+ *  5. Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above it
+ *     moves, the thread stays answered (also after a reload). Acknowledge all: the card leaves.
  *  6. Dark, and 800 wide.
  *  7. Ask, read, ask again (phase 2b): q1, a1, then q2 a minute after a1, a2, then q3, a3: three
  *     entries, Acknowledge on a1 leaves a2 and a3; the same exchanges stored before the mark read as
@@ -30,9 +27,9 @@
  *     the card is no finished one, and its Acknowledge reads the answer and leaves the card open
  *     with the held question. Seeded as the write side stores it
  *     (`answer: { text, at, part: true, interim: true }`).
- * 10. With the close motion: the answer he acknowledged alone greys in place; at the timer it fades
- *     where it stands and the rest of the card closes up; when the card is acknowledged too, the two
- *     leave together at the timer and only the card's close plays, the answer going with it.
+ * 10. With the close motion (threads_close_motion): the answer he acknowledged alone turns into a grey
+ *     box at once, holds whole in its place for 3 s, then fades and the rest of the card closes up; when
+ *     the card leaves inside that hold, only the card's close plays, the answer's grey box going with it.
  *  9. The card above the chat at 1440, 1100 and 800 wide and in a short top (review round 2, S2):
  *     no button cut at an edge, read once the top has settled at that size; a list with more below
  *     its end fades and offers Show all, and so does a list a short room hides whole; no
@@ -58,8 +55,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 import { fadedOverFirstLine, topFades } from './top-word-fade'
-import { afterRest } from './thread-close-motion-helpers'
-import { endTimer } from './thread-leave-stay-helpers'
+import { afterRest, freezeMidFade } from './thread-close-motion-helpers'
 import { COVER_OPACITY } from '../../../web/src/components/org/close-motion'
 import { machineQuiet } from './cpu-reference'
 
@@ -247,11 +243,6 @@ async function openLead(page: Page, flags: readonly string[] = ON): Promise<Loca
 }
 
 const entriesOf = (card: Locator) => card.getByTestId('org-thread-entry')
-const entryOf = (card: Locator, id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
-/** What his Acknowledge greyed in place leaves now: the list's timer run out (thread-leave-stay-helpers.ts endTimer). */
-async function letGo(page: Page): Promise<void> {
-  expect(await endTimer(page), 'something greyed waits for the timer').toBeGreaterThan(0)
-}
 
 /**
  * How the top's entries list shows its words, read twice three frames apart: `moving` while the
@@ -358,15 +349,6 @@ test('a decision with an unread earlier answer: that answer is acknowledged alon
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'decision-before')
   await first.getByTestId('org-thread-entry-ack').click()
-  // It greys in place, "Acknowledged" where its Acknowledge was; the card is not greyed, its ask and choices stay live.
-  const read = entryOf(card, 'tm-00000000e041')
-  await expect(read).toHaveAttribute('data-ack-stay-box', '')
-  await expect(read.getByRole('status')).toHaveText('Acknowledged')
-  await expect(entriesOf(card)).toHaveCount(2)
-  await expect(card).not.toHaveAttribute('data-ack-stay', '')
-  await expect(card.getByRole('button', { name: /Repair now/ })).toBeEnabled()
-  // The timer runs out: that answer goes under Earlier, the ask and its choices stay.
-  await letGo(page)
   await expect(entriesOf(card)).toHaveCount(1)
   await expect(card).toHaveAttribute('data-state', 'needs')
   await expect(card.getByRole('button', { name: /Repair now/ })).toBeVisible()
@@ -440,7 +422,6 @@ test('the card above the chat draws the same entries', async ({ page }) => {
     await expect.poll(() => fadedOverFirstLine(top), { message: `${width} x ${height}: a block faded over its first line` }).toEqual([])
     const room = await panel.getByTestId('session-top').getAttribute('data-room')
     const reads = await topFades(top)
-    if (process.env.WALNUT_TASK_DIR) fs.mkdirSync(`${process.env.WALNUT_TASK_DIR}/scratch/replydesc/shots/round2`, { recursive: true })
     if (process.env.WALNUT_TASK_DIR) fs.appendFileSync(`${process.env.WALNUT_TASK_DIR}/scratch/replydesc/shots/round2/fade-reads.jsonl`, `${JSON.stringify({ width, height, room, reads })}\n`)
     const entriesFade = reads.find((r) => r.block === 'org-thread-entries')
     if (entriesFade && room === 'full') expect(entriesFade.clearLines, `${width} x ${height}: answer lines above the fade`).toBeGreaterThanOrEqual(3)
@@ -463,18 +444,13 @@ test('Acknowledge on the middle entry: it goes under Earlier, the others stay, n
   const rail = await openLead(page)
   const card = cardIn(rail, T.three)
   await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
-  // Measured once the card's head is whole (its line drawn), not while it still settles.
-  await expect(card.getByTestId('org-thread-tldr')).toBeVisible()
+  // Measured once the card's head is whole (its latest line drawn), not while it still settles.
+  await expect(card.getByTestId('org-thread-latest')).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   // In the card: the rail itself may scroll back when the card at its end grows shorter.
   const inCard = async () => Math.round((await entriesOf(card).nth(0).boundingBox())!.y - (await card.boundingBox())!.y)
   const firstAt = await inCard()
   await entriesOf(card).nth(1).getByTestId('org-thread-entry-ack').click()
-  // It greys where it stands, nothing moves; at the timer it goes under Earlier.
-  await expect(entryOf(card, 'tm-00000000e012')).toHaveAttribute('data-ack-stay-box', '')
-  await expect(entriesOf(card)).toHaveCount(3)
-  expect(await inCard()).toBe(firstAt)
-  await letGo(page)
   await expect(entriesOf(card)).toHaveCount(2)
   expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e011', 'tm-00000000e013'])
   expect(await inCard()).toBe(firstAt)
@@ -493,10 +469,8 @@ test('Acknowledge on the middle entry: it goes under Earlier, the others stay, n
   await expect(card.getByTestId('org-thread-messages').locator('[data-message-id="tm-00000000e012"]')).toBeVisible()
   await expect(card.getByTestId('org-thread-messages')).toContainText('The farm shop has the heavy hinges in stock')
   await card.getByTestId('org-thread-history').click()
-  // Acknowledge all: the card greys in place, then leaves at the timer; the thread closes as his Acknowledge always did.
+  // Acknowledge all: the card leaves, the thread closes as his Acknowledge always did.
   await card.getByTestId('org-thread-ack').click()
-  await expect(card).toHaveAttribute('data-ack-stay', '')
-  await letGo(page)
   await expect(cardIn(rail, T.three)).toHaveCount(0, { timeout: 15_000 })
   await expect.poll(async () => {
     const t = ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: { how: string }; ackedAt?: string }>).find((x) => x.id === T.three)
@@ -521,10 +495,8 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await expect(before.getByTestId('org-thread-history')).toHaveText(/^Earlier · 2 messages$/)
   await before.scrollIntoViewIfNeeded()
   await shot(before, 'stored-before-the-mark')
-  // Acknowledge on a1: it greys in place and leaves at the timer; a2 and a3 stay.
+  // Acknowledge on a1: a2 and a3 stay.
   await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
-  await expect(entryOf(card, 'tm-00000000e051')).toHaveAttribute('data-ack-stay-box', '')
-  await letGo(page)
   await expect(entriesOf(card)).toHaveCount(2)
   expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e052', 'tm-00000000e053'])
   await card.scrollIntoViewIfNeeded()
@@ -571,21 +543,13 @@ test('a holding part is no answer: its question still waits on a card at work an
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered')
   await done.getByTestId('org-thread-ack').click()
-  // It greys in place, as at his press, until the timer; the thread is worked on again at once.
-  await expect(done).toHaveAttribute('data-ack-stay', '')
-  await expect.poll(async () => { const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown }>).find((y) => y.id === T.heldDone); return x ? { state: x.state, closed: x.closed ?? null } : null }, { timeout: 15_000 }).toEqual({ state: 'working', closed: null })
-  // At the timer it goes to Working (folded at first: every list groups by state), where it is read.
-  await letGo(page)
-  const working = rail.locator('[data-testid="org-thread-group"][data-group="working"]')
-  await expect(working).toHaveCount(1, { timeout: 15_000 })
-  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
-  if (await done.getByTestId('org-thread-folded').count()) await done.getByTestId('org-thread-show').click()
   await expect(entriesOf(done)).toHaveCount(0, { timeout: 15_000 })
   await expect(done).toBeVisible()
   await expect(done.getByTestId('org-thread-entry-holding')).toHaveCount(1)
   // Nothing left to acknowledge but the held question: no Acknowledge, the card stays, worked on again.
   await expect(done.getByTestId('org-thread-ack')).toHaveCount(0)
   await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'working')
+  await expect.poll(async () => { const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown }>).find((y) => y.id === T.heldDone); return x ? { state: x.state, closed: x.closed ?? null } : null }, { timeout: 15_000 }).toEqual({ state: 'working', closed: null })
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered-acknowledged')
 })
@@ -618,10 +582,8 @@ test('after the proof: every unread answer reads on its own, the node is named o
     if (width !== 1440) await shotUi(work, `working-two-unread-held-${width}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
-  // His Acknowledge of one answer reads it and changes nothing else: it greys in place, then leaves at the timer.
+  // His Acknowledge of one answer reads it and changes nothing else.
   await entriesOf(work).nth(0).getByTestId('org-thread-entry-ack').click()
-  await expect(entryOf(work, 'tm-00000000e201')).toHaveAttribute('data-ack-stay-box', '')
-  await letGo(page)
   await expect(entriesOf(work)).toHaveCount(1)
   await expect.poll(async () => {
     const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown; messages: Array<{ readAt?: string; answer?: { interim?: boolean } }> }>).find((y) => y.id === T.work)
@@ -700,15 +662,11 @@ test('a reply with words for him under a waiting line: in his sight, its word Wa
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await held.getByTestId('org-thread-entry-ack').click()
-  // Read only: the held question stays, the thread still waits, and the card leaves his sight once
-  // the greyed card's timer runs out (it greys in place first).
+  // Read only: the held question stays, the thread still waits, and the card leaves his sight.
   await expect.poll(async () => {
     const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; shown: boolean; messages: Array<{ readAt?: string; answer?: { interim?: boolean } }> }>).find((y) => y.id === T.asked)
     return x ? { state: x.state, shown: x.shown, read: !!x.messages[0]?.readAt, held: !!x.messages[0]?.answer?.interim } : null
   }, { timeout: 15_000 }).toEqual({ state: 'pending', shown: false, read: true, held: true })
-  await expect(card, 'greyed in place until the timer').toBeVisible()
-  await expect.poll(() => card.evaluate((el) => el.hasAttribute('data-ack-stay') || !!el.querySelector('[data-ack-stay-box]')), { timeout: 15_000 }).toBe(true)
-  await letGo(page)
   await expect(card).toBeHidden({ timeout: 15_000 })
   await shotR1(rail, 'waiting-after-acknowledge-rail')
 })
@@ -745,8 +703,7 @@ test('a Follow up typed on the card reads the answer the card showed: that answe
     const follow = `Which latch fits the field gate ${STAMP}?`
     await card.getByTestId('org-thread-follow-input').fill(follow)
     await card.getByTestId('org-thread-follow-send').click()
-    // His Follow up greys the card whole in place on a Threads list (every press stays, useAckStay.tsx).
-    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 20_000 })
+    await expect(card.getByTestId('org-thread-follow-input')).toHaveValue('', { timeout: 20_000 })
     type Stored = { id: string; reactedAt?: string; known?: unknown; messages: Array<{ id: string; text: string; via: string; readAt?: string; readsNothing?: boolean }> }
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Stored[]).find((x) => x.id === T.real)!
     await expect.poll(async () => (await stored()).messages.length, { timeout: 20_000 }).toBe(2)
@@ -817,8 +774,6 @@ const STILLS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/ackhold
 // The leave rule since 2026-12-07 (leave-motion.ts, close-motion.ts): no grey box and no hold. These two
 // judged an answer held whole as a striped grey box for about 3 s until 2026-12-08; they judge the one
 // fade where it stands now, and what they protected stays: its place, the answer below, the card kept.
-// Since every Acknowledge greys in place (threads_ack_stays graduated), the fade plays when the list's
-// timer lets the greyed answer go (letGo), timed from that moment.
 test('with the close motion: the answer he acknowledged alone fades where it stands with nothing drawn over it, then the answer below takes its place; the card stays', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -836,15 +791,9 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   await card.screenshot({ path: `${STILLS}/entry-0-before.png` })
   const ack = mid.getByTestId('org-thread-entry-ack')
   await ack.hover()
+  await watchEntry(page, 'tm-00000000e813')
   await ack.click()
   await page.mouse.move(4, 450)
-  // It greys where it stands, no copy yet; the timer lets it go, and its leave is timed from then.
-  await expect(entryOf(card, 'tm-00000000e812')).toHaveAttribute('data-ack-stay-box', '')
-  await expect(page.getByTestId('thread-entry-leaving')).toHaveCount(0)
-  await card.screenshot({ path: `${STILLS}/entry-1-greyed.png` })
-  await watchEntry(page, 'tm-00000000e813')
-  await page.evaluate(() => { (window as unknown as { __en: { t0: number } }).__en.t0 = performance.now() })
-  await letGo(page)
   // Never held for a still: a fade held still lets the close's own clocks run on, so the answer below
   // would glide up under a copy held half faint (freezeMidFade); the motion is judged as it plays.
   const copy = page.getByTestId('thread-entry-leaving')
@@ -864,7 +813,7 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   expect(first, 'the answer\'s copy').toBeTruthy()
   // On a loaded machine a frame waits in the CPU queue (over 400 ms measured), so the wall time is judged on
   // a quiet one (cpu-reference.ts); the copy's place and size are judged always.
-  if (quiet) expect(since(first!), 'within about 100 ms of the timer letting it go').toBeLessThan(200)
+  if (quiet) expect(since(first!), 'within about 100 ms of his press').toBeLessThan(200)
   expect(Math.abs(first!.ghost!.top - was.y)).toBeLessThanOrEqual(1)
   expect(Math.abs(first!.ghost!.bottom - first!.ghost!.top - was.height)).toBeLessThanOrEqual(1)
   // Nothing drawn over it, and one fade where it stands: as drawn it only grows fainter until it is gone.
@@ -887,39 +836,38 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   expect(r.frames.every((f) => f.cards === 0), 'the card itself never leaves').toBe(true)
   await expect(entriesOf(card)).toHaveCount(2)
   await expect(card).toHaveAttribute('data-state', 'answered')
-  await expect.poll(() => rows.find((x) => x.part === 'entry'), { timeout: 10_000 }).toMatchObject({ played: true, part: 'entry', threadId: T.motion, ended: 'done' })
+  await expect.poll(() => rows.find((x) => x.part === 'entry'), { timeout: 10_000 }).toMatchObject({ played: true, kind: 'his', part: 'entry', threadId: T.motion, ended: 'done' })
   console.log('close motion, one answer', JSON.stringify({ copyAtMs: Math.round(since(first!)), faintest: +low.toFixed(2), row: rows.find((x) => x.part === 'entry') }))
   expect(errors).toEqual([])
 })
 
-test('with the close motion: the card acknowledged while its answer stands greyed leaves with it at the timer, only the card\'s close playing', async ({ page }) => {
+test('with the close motion: when the card leaves while its answer still fades, only the card\'s close plays', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   const rail = await openLead(page, MOTION)
   const card = cardIn(rail, T.motionAll)
   await expect(entriesOf(card)).toHaveCount(2, { timeout: 30_000 })
   await card.scrollIntoViewIfNeeded()
-  await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
-  await expect(entryOf(card, 'tm-00000000e821')).toHaveAttribute('data-ack-stay-box', '')
-  // His Acknowledge of its last answer while the first stands greyed: the card greys as one, no box
-  // greyed on its own in it, and nothing leaves before the timer.
-  await entryOf(card, 'tm-00000000e822').getByTestId('org-thread-entry-ack').click()
-  await expect(card).toHaveAttribute('data-ack-stay', '')
-  await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0)
-  await expect(page.locator('[data-testid="thread-entry-leaving"], [data-testid="thread-leaving"]')).toHaveCount(0)
   await watchEntry(page, 'tm-00000000e822')
+  await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
+  const answer = page.getByTestId('thread-entry-leaving')
+  await expect(answer).toHaveCount(1)
+  // Held mid fade (its fade is a quarter second), so his Acknowledge of the card lands while it fades.
+  const frozen = await freezeMidFade(answer)
   await watchInCard(page)
-  await letGo(page)
-  await expect(cardIn(rail, T.motionAll)).toHaveCount(0, { timeout: 10_000 })
-  await expect(page.getByTestId('thread-leaving')).toHaveCount(0, { timeout: 10_000 })
-  await afterRest(page, 27)
-  const r = await stopEntry(page)
-  // One copy, the card's: the answer never leaves on its own beside it.
-  expect(Math.max(...r.frames.map((f) => f.cards)), 'one card copy at most').toBe(1)
-  expect(r.frames.filter((f) => f.ghost && f.cards === 0), 'no copy of the answer alone').toEqual([])
+  // His Acknowledge of the card (its last answer left) while the answer still fades.
+  await card.getByTestId('org-thread-ack').click()
+  await expect(page.getByTestId('thread-leaving')).toHaveCount(1)
+  // One copy: the card's, the answer's copy inside it as it stood; none of its own beside it.
+  expect(await page.getByTestId('thread-leaving').evaluate((el) => !!el.querySelector('[data-leaving]'))).toBe(true)
   await expect(page.locator('[data-leaving]:not([data-testid="thread-leaving"]):not([data-testid="thread-leaving"] *)')).toHaveCount(0)
-  // While the card fades: nothing drawn over it in any frame; one close, so the card only grows
-  // fainter and the answer's words, inside it, are never drawn brighter than the card around them.
+  await frozen.play()
+  await expect(page.getByTestId('thread-leaving')).toHaveCount(0, { timeout: 10_000 })
+  const r = await stopEntry(page)
+  expect(Math.max(...r.frames.map((f) => f.cards)), 'one card copy at most').toBe(1)
+  // While the card fades: nothing drawn over it in any frame; one close, timed from his first click
+  // (leave-motion-run.ts takeClock), so the card only grows fainter and the answer's words, inside it,
+  // are never drawn brighter than the card around them.
   const allInCard = await page.evaluate(() => { const x = (window as unknown as { __ic: { stop: boolean; frames: InCardFrame[] } }).__ic; x.stop = true; return x.frames })
   console.log('card copy frames', JSON.stringify(allInCard.map((f) => [f.entry === null ? null : +f.entry.toFixed(2), f.card === null ? null : +f.card.toFixed(2), f.over])))
   expect(allInCard.length, 'frames of the card\'s copy').toBeGreaterThan(0)
@@ -928,5 +876,6 @@ test('with the close motion: the card acknowledged while its answer stands greye
   for (const f of allInCard) { if (f.card === null) continue; rise = Math.max(rise, f.card - low); low = Math.min(low, f.card) }
   expect(rise, 'the card only grows fainter').toBeLessThanOrEqual(0.02)
   for (const f of allInCard) if (f.entry !== null && f.card !== null) expect(f.entry, 'the answer\'s words never brighter than their card').toBeLessThanOrEqual(f.card + 0.02)
+  await expect(cardIn(rail, T.motionAll)).toHaveCount(0)
   expect(errors).toEqual([])
 })

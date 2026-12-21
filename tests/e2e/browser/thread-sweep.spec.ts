@@ -1,9 +1,9 @@
 /**
- * The sweep of a Threads list (part of Threads, once experiment threads_sweep; web/src/components/org/useThreadSweep.ts,
+ * The sweep of a Threads list (experiment threads_sweep; web/src/components/org/useThreadSweep.ts,
  * ThreadSweepBar.tsx): the count key at the top, the jump to the next card he has not seen, and the
  * keys on the card that has the sweep's focus, on a lead's Threads on the Org page. Invented garden data.
  *
- *  1. (switch off: gone, threads_sweep graduated with Threads on 2026-12-20);
+ *  1. switch off: no bar, no card frame takes the focus;
  *  2. on: the key counts the cards unseen since the switch came on, the line under it the ones from
  *     before; a press puts the focus and the one ring on the first counted card, its top below the bar;
  *  3. the key opens the group he folded when the next card is in it; Enter acknowledges the focused
@@ -192,6 +192,20 @@ test.afterAll(async ({ request }) => {
 
 /** A picture of the list for the look review (SWEEP_OUT). */
 const shot = (p: Page, name: string) => railShot(p, OUT, name)
+
+test('switch off: the list has no bar and no card frame takes the focus', async ({ page: off }) => {
+  await preparePage(off, V, PROD, [SWEEP_ID])
+  await openLead(off, PROJECT, T.decide)
+  await expect(bar(off)).toHaveCount(0)
+  await expect(rail(off).locator('[data-sweep-frame], [data-sweep-list], [data-testid="thread-sweep-keys"], [data-testid="thread-sweep-end"]')).toHaveCount(0)
+  // No option holds the room of a number (the options are drawn once the node's session is up).
+  await expect(card(off, T.decide).locator('[data-testid="org-answer-option"]')).toHaveCount(2, { timeout: 90_000 })
+  await expect(rail(off).locator('.org-answer-option-n')).toHaveCount(0)
+  expect(await card(off, T.decide).getAttribute('tabindex')).toBeNull()
+  // A click on a card's words leaves the focus where a card without the sweep leaves it.
+  await card(off, T.decide).getByTestId('org-thread-title').click({ position: { x: 2, y: 2 } })
+  expect(await off.evaluate(() => document.activeElement?.matches('li[data-testid="org-thread"]') ?? false)).toBe(false)
+})
 
 test('the key counts the unseen cards, and a press puts the focus and the one ring on the first', async () => {
   await preparePage(page, V, ON)

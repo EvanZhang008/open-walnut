@@ -66,7 +66,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useConversations, useHeadBadge, useHeadLine, useHeldWhile } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
@@ -134,7 +134,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const headDesc = useMemo(() => { if (!replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [replyCard, t, shared]);
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // Its thread's Description, decided once for its head and its row (thread-description-row.tsx).
-  const liveDescription = useChatCardDescription(t, words);
+  const description = useChatCardDescription(t, words);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const own = useMemo(
@@ -166,7 +166,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
   // A full card's head says the thread's status from its conversations, and
   // the conversation this part answers (its box) says its own above the words; a light card keeps its part's word.
-  const liveConv = useConversations(light ? undefined : t);
+  const conv = useConversations(light ? undefined : t);
+  const badge = useHeadBadge(fullBadge, conv);
+  const convStatus = conv && answer ? boxStatusOf(conv, { key: answer.box }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
   // cards of one row stay two after a later merge) and this reply row (its message id; its time when it has none).
@@ -262,19 +264,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
-  // His Reply's stay holds what the card draws from its thread's live record as at his Enter (its
-  // Description row, its conversation's word, its head's status and line), as useStayHeld does in a
-  // list: the answer filed meanwhile becomes the summary and never adds a row under his hand
-  // (2026-12-20, chat-thread-card-grey-now.spec.ts: a 30 px Description row came at the answer).
-  const description = useHeldWhile(replyStays, liveDescription);
-  const conv = useHeldWhile(replyStays, liveConv);
-  // Held by value: a badge or an answer made anew each draw would be a new value every render.
-  const badgeKey = JSON.stringify(fullBadge);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- badgeKey stands for fullBadge
-  const sameBadge = useMemo(() => fullBadge, [badgeKey]);
-  const badge = useHeadBadge(useHeldWhile(replyStays, sameBadge), conv);
-  const answerBox = useHeldWhile(replyStays, answer ? answer.box : null);
-  const convStatus = conv && answerBox !== null ? boxStatusOf(conv, { key: answerBox }) : null;
   const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays);
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
@@ -283,7 +272,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
   const wordsDrawn = folded && !opened ? null : shown;
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
-  const headLine = useHeadLine(t, { drawn: headDrawn, desc: headDesc, hold: replyStays });
+  const headLine = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
   const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read

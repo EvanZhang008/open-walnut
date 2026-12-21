@@ -6,8 +6,7 @@
  *     showed the first whole and the second cut by the fade at the end of the block that held it.
  *     Every choice the top keeps is whole, inside the top and the window, under no fade and pressable
  *     where it is drawn; with two choices and with five, a boxed card (threads_card_boxes) and a
- *     plain one. At 720 the two choices stay in sight; five may fold to min, Show all reaching them.
- *     (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
+ *     plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
  *  B. Cards mode on, Home in a 1180 px window with the task panel, the Ask Walnut slot and three chats:
  *     on the walk each column was 187 px, under the 280 px the row was built for, and the row ran 66 px
  *     past it with Show all out of sight. Home splits what is left evenly past its floors (globals.css
@@ -168,11 +167,8 @@ for (const boxed of [true, false]) {
         await expect(field).toBeVisible()
         await expect(field).toBeInViewport()
         if (height === 720) {
-          // The walk's window keeps the two choices (full, snug, lean keep them all). Five, each with its
-          // line of why, under the head's TLDR line every card draws since threads_conversation_status
-          // graduated with Threads on (2026-12-20; it stays at lean, top-thread.css), pass the most a level
-          // with no cap may take (SessionActionStrip MIN_SHARE): they fold to min, Show all reaching them (below).
-          expect(level).toMatch(count === 2 ? /^(full|snug|lean)$/ : /^(full|snug|lean|min)$/)
+          // The levels that keep the choices (full, snug, lean) keep them all.
+          expect(level).toMatch(/^(full|snug|lean)$/)
           await shot(page, panel, `card-${boxed ? 'boxed' : 'plain'}-${count}-choices-1280x720`, 560)
         }
         if (/^(full|snug|lean)$/.test(level)) {

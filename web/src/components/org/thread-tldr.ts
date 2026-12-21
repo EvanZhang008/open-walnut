@@ -489,8 +489,7 @@ export const entryWords = (entries: readonly { text?: string }[], holding: reado
 export function drawnOnNodeCard(x: {
   folded?: boolean; body?: Drawn; latest?: Drawn; boxes?: OpenBoxes | null;
   decision?: { detail?: Drawn; summary?: Drawn } | null;
-  /** What its held ask draws whole without boxes: one text, or the ask card's question and background, each a whole text of its own (2026-12-20, top-thread-one-ask.spec.ts: the head's line repeated the ask card's question). */
-  held?: Drawn | readonly Drawn[];
+  held?: Drawn;
   /** Its Description row's words (thread-description.ts cardDescriptionOf), while it draws that row. */
   description?: Drawn;
   /** Drawn without boxes, the words of its entries (its answers and holding replies, each its own row). */
@@ -501,7 +500,7 @@ export function drawnOnNodeCard(x: {
   question?: Drawn;
 }): CardDrawn {
   if (x.folded) return cardDrawn([x.latest]);
-  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), ...(Array.isArray(x.held) ? x.held : [x.held as Drawn]), x.description], {
+  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), x.held, x.description], {
     decisionWords: x.decision ? (x.decision.detail || x.boxes?.decision?.text) : undefined, descriptionWords: x.description,
     replyWords: [x.body, ...boxBodies(x.boxes, x.earlierOpen), ...(x.entries ?? [])], questionWords: x.question, boxWords: everyBoxText(x.boxes),
   });

@@ -105,7 +105,7 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // While his greyed cards stand, and past them until his next input, the row draws no shorter: what the
   // sweep says changes with his press, and the cards below must not move for it (bar-height-hold.ts).
-  useBarHeightHold(rowRef, clear?.n ?? 0);
+  useBarHeightHold(rowRef, !!clear);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
   const pressedIn = useRef<{ list: HTMLElement; letGo: ReadonlySet<string> } | null>(null);
   const [, drawn] = useReducer((n: number) => n + 1, 0);

@@ -12,18 +12,17 @@
  * added (page.route), so nothing of it is applied on the shared fixture server.
  *  1. Off: no fold under the reply, no id on any card, no filed line under his message.
  *  2. On: the fold opens to the exact text (the turn's later message that was only a card line
- *     included); a click on an id, with the side bar on Tasks, steps the top of the chat to that
- *     thread, its card in view and marked (both threads wait on him, so the top shows them; the side
- *     bar stays on Tasks: one place shows the card), a merged id steps to the thread it is under, and
- *     the keys reach the ids. His message he only typed says where Walnut filed it ("New thread", its
- *     title and id), and that line steps to it too.
- *  3. Each card in the Threads list shows its id; a click on it jumps to that thread (copies nothing,
- *     folds nothing), from the keys too; the id on the filed line steps the top of the chat to it.
+ *     included); a click on an id, with the side bar on Tasks, brings Threads back with that
+ *     thread's card in view and focused, a merged id opens the thread it is under, and the keys
+ *     reach the ids. His message he only typed says where Walnut filed it ("New thread", its title
+ *     and id), and that line opens it too.
+ *  3. Each card in the Threads list shows its id; a click on it, or on the one on the filed line,
+ *     jumps to that thread (copies nothing, folds nothing), from the keys too.
  *  4. At a 320 px Threads pane and at a phone's width the lines wrap, the ids stay whole and tappable.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -51,8 +50,19 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 test.use({ video: 'on', viewport: { width: 1280, height: 800 } })
 
+let topBefore: boolean | null = null
+
+async function topThread(request: APIRequestContext, on: boolean): Promise<void> {
+  const res = await request.put('/api/config', { data: { experimental: { top_thread: on } } })
+  expect(res.ok(), await res.text()).toBe(true)
+}
+
 test.beforeAll(async ({ request }) => {
   test.setTimeout(180_000)
+  const cfg = await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }
+  topBefore = !!cfg.config?.experimental?.top_thread
+  // The chat as it is without the top thread (the shared fixture may have it on); put back after.
+  await topThread(request, false)
   // A project with two tasks gets a lead of its own.
   for (const title of [`Beds ${STAMP}`, `Soil ${STAMP}`]) {
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
@@ -83,6 +93,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  if (topBefore !== null) await topThread(request, topBefore)
   for (const id of made) await removeTask(request, id)
 })
 
@@ -158,44 +169,6 @@ const chat = (page: Page) => page.locator(`[data-testid="org-chat"] .session-pan
 const filed = (page: Page) => chat(page).locator('.session-msg-user').filter({ hasText: ASK }).last().locator('xpath=following-sibling::*[1][@data-testid="msg-filed-thread"]')
 const reply = (page: Page) => chat(page).locator('.session-msg').filter({ hasText: ANSWER }).last()
 const listCards = (page: Page) => page.getByTestId('org-rail').locator('[data-testid="org-threads"] [data-testid="org-thread"]:not([data-user-folded])')
-/** The card of thread `id` the top of the chat shows (TopThread): a link in this chat to a thread it shows steps there. */
-const topCard = (page: Page, id: string) => chat(page).locator(`[data-testid="top-thread"][data-thread-id="${id}"] [data-testid="org-thread"][data-thread-id="${id}"]`)
-
-/** A link in the chat stepped the top to thread `id`: its card in view and marked, the side bar still on Tasks. */
-async function topShows(page: Page, id: string): Promise<void> {
-  await expect(topCard(page, id)).toHaveAttribute('data-focused', 'true')
-  await expect(topCard(page, id)).toBeInViewport()
-  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
-}
-
-/** The mark of the last step is over (thread-focus.ts FOCUS_MARK_MS), so the next one is a mark of its own. */
-async function markGone(page: Page, id: string): Promise<void> {
-  await expect(topCard(page, id)).not.toHaveAttribute('data-focused', 'true', { timeout: 10_000 })
-}
-
-/**
- * The Threads list scrolled to its top before its lines are checked for drawing over each other: the list's
- * bar row (the sweep's count and lines) stays at the top of the list's scroller on its own ground
- * (thread-list-bar.css), so a line scrolled under it is covered, not drawn over, and the check
- * (text-overlap-check.ts) cannot tell the two apart.
- */
-async function railAtTop(page: Page): Promise<void> {
-  await page.getByTestId('org-rail').evaluate((rail) => {
-    for (const bar of rail.querySelectorAll('[data-thread-list-bar]')) {
-      for (let e = bar.parentElement; e; e = e.parentElement) {
-        const o = getComputedStyle(e).overflowY
-        if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight) { e.scrollTop = 0; break }
-        if (e === rail) break
-      }
-    }
-  })
-}
-
-/** The side bar on Threads (the top of the chat gives its place to the list beside it). */
-async function showThreads(page: Page): Promise<void> {
-  await page.getByTestId('org-top-threads').click()
-  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
-}
 
 async function shot(page: Page, name: string, what = page.getByTestId('org-detail')): Promise<void> {
   fs.mkdirSync(PROOF, { recursive: true })
@@ -311,19 +284,23 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   await shot(page, '1-fold-open', reply(page))
   await shot(page, '1-fold-open-page')
 
-  // The side bar on Tasks; one click on the first thread id steps the top of the chat to that thread's card
-  // (both threads wait on him: the top shows them, so the side bar stays on Tasks).
+  // The side bar on Tasks; one click on the first thread id brings Threads back, on that card.
   await showTasks(page.getByTestId('org-detail'))
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
-  await expect(chat(page).getByTestId('top-thread')).toBeVisible({ timeout: 30_000 })
   await links.nth(0).click()
-  await topShows(page, ids.beds)
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.beds)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.beds)).toBeInViewport()
   await shot(page, '2-id-opened-thread')
-  // The id of a thread that was merged into another steps to the thread it is under now.
-  await markGone(page, ids.beds)
+  // The id of a thread that was merged into another opens the thread it is under now.
+  await showTasks(page.getByTestId('org-detail'))
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
   await links.nth(1).click()
-  await topShows(page, ids.beds)
-  // From the keys: Tab reaches an id (the shared 2 px accent ring), Enter steps to its thread.
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.beds)).toHaveAttribute('data-focused', 'true')
+  // From the keys: Tab reaches an id (the shared 2 px accent ring), Enter opens its thread.
+  await showTasks(page.getByTestId('org-detail'))
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
   await links.nth(2).focus()
   await page.keyboard.press('Tab')
   await expect(links.nth(3)).toBeFocused()
@@ -336,15 +313,15 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   expect(idRing.color).toBe(idRing.accent)
   await shot(page, '2c-id-focus', reply(page))
   await page.keyboard.press('Enter')
-  await topShows(page, ids.shelf)
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.shelf)).toBeInViewport()
   await shot(page, '2b-key-opened-thread')
-  // The filed line under his message steps to its thread the same way.
-  await markGone(page, ids.shelf)
+  // The filed line under his message opens its thread the same way.
   await filed(page).getByTestId('msg-filed-thread-open').click()
-  await topShows(page, ids.shelf)
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
 
   // 3. Each card in the Threads list shows its id; a click jumps to that thread, never copies it, and folds nothing.
-  await showThreads(page)
   const cards = listCards(page)
   expect(await cards.count()).toBeGreaterThan(0)
   for (const c of await cards.all()) {
@@ -352,17 +329,17 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
     await expect(c.getByTestId('org-thread-id')).toHaveText(id!)
   }
   await page.evaluate(() => navigator.clipboard.writeText('-'))
-  // From the chat: the id on the filed line, with the side bar on Tasks, steps the top of the chat to that thread.
+  // From the chat: the id on the filed line, with the side bar on Tasks, brings Threads back at that thread.
   await showTasks(page.getByTestId('org-detail'))
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
   const filedId = filed(page).getByTestId('org-thread-id').locator('.copyable-id-value')
   await expect(filedId).toHaveAttribute('role', 'link')
   await expect(filedId).toHaveCSS('cursor', 'pointer')
-  await expect(chat(page).getByTestId('top-thread')).toBeVisible()
   await filedId.click()
-  await topShows(page, ids.shelf)
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.shelf)).toBeInViewport()
   await shot(page, '3a-filed-id-opened-thread')
-  await showThreads(page)
   // On a card: its own id jumps to its thread (marked a moment), copies nothing, folds nothing.
   const beds = card(page, ids.beds)
   const head = beds.getByTestId('org-thread-head')
@@ -380,7 +357,6 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   expect(await page.evaluate(() => navigator.clipboard.readText()), 'a click copies nothing').toBe('-')
   await shot(page, '3-threads-ids-1280x800')
   await shot(page, '3-threads-id-jumped', beds)
-  await railAtTop(page)
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 1280 x 800')
   // From the keys: Tab from a card's head reaches its id, Enter jumps to it.
   await card(page, ids.shelf).getByTestId('org-thread-id').locator('.copyable-id-value').click()
@@ -404,7 +380,6 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   await page.getByTestId('org-rail').evaluate((e) => { (e as HTMLElement).style.width = '320px' })
   await page.waitForTimeout(300)
   await expectIdWhole(page)
-  await railAtTop(page)
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at a 320 px pane')
   await expectNoTextOverlap(body, 'the fold at a 320 px pane')
   await shot(page, '4-narrow-pane-320', page.getByTestId('org-rail'))
@@ -430,7 +405,6 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   await page.screenshot({ path: `${PROOF}/5-phone-390${SUFFIX}.png` })
   if (await listCards(page).first().isVisible().catch(() => false)) {
     await expectIdWhole(page)
-    await railAtTop(page)
     await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 390 px')
   }
   // A finger's target: every id link of the fold, the filed line's link and every id's copy

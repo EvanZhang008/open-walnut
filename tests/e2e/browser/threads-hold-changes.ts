@@ -132,14 +132,11 @@ export const CHANGES: Change[] = [
     name: 'a card is watched (Watching, above all)', on: ['pane', 'rail'], target: true,
     run: async (c) => {
       await patchThread(c, c.target!, { watch: true })
-      // Watching starts folded, below the groups for him (thread-group-folds.ts FOLD_ORDER): its head is what appears.
-      const watching = c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="watching"]`)
       return {
-        done: async () => (await c.page.locator(`${c.box} [data-testid="org-thread"][data-copy="watching"][data-thread-id="${c.target}"]`).count()) === 1
-          || (await watching.locator('[data-testid="org-thread-group-head"]').count()) === 1,
+        done: async () => (await c.page.locator(`${c.box} [data-testid="org-thread"][data-copy="watching"][data-thread-id="${c.target}"]`).count()) === 1,
         cleanup: async () => {
           await patchThread(c, c.target!, { watch: false })
-          await expect.poll(() => watching.count(), { timeout: 15_000 }).toBe(0)
+          await expect.poll(() => c.page.locator(`${c.box} [data-testid="org-thread"][data-copy="watching"][data-thread-id="${c.target}"]`).count(), { timeout: 15_000 }).toBe(0)
         },
       }
     },
@@ -150,14 +147,12 @@ export const CHANGES: Change[] = [
       const words = `Grown ${++n} ${STAMP}`
       const keep = c.targetGroup === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE } : { state: 'answered' }
       await patchThread(c, c.target!, { reply: `${words}\n${longReply(n, 6)}`, ...keep })
-      // Its first line is the head's line (thread-tldr.ts bodyWithoutHead drops it from the body): read both.
-      const said = async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"], ${sel(c.box, c.target!)} [data-testid="org-thread-tldr"]`).allTextContents().catch(() => [] as string[])).join('\n')
       return {
-        done: async () => (await said()).includes(words),
+        done: async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).textContent({ timeout: 2_000 }).catch(() => ''))?.includes(words) ?? false,
         // Short again, so the next cells read a list of the same density; done once it is drawn short.
         cleanup: async () => {
           await patchThread(c, c.target!, { reply: c.targetGroup === 'needs' ? NET_ASK : longReply(n), ...keep })
-          await expect.poll(async () => (await said()).includes(words), { timeout: 15_000 }).toBe(false)
+          await expect.poll(async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).textContent({ timeout: 2_000 }).catch(() => words))?.includes(words) ?? true, { timeout: 15_000 }).toBe(false)
         },
       }
     },

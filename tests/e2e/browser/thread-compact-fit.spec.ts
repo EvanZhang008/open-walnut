@@ -18,16 +18,11 @@
  *      less only what the top grew by;
  *   4. with the thread id line on (the developer switch), the same against the plain card;
  *   5. his own scroll of the boxes stays, and an answer streaming in fits the top at most once a
- *      frame, the plain card's passes of the levels bounded (numbers in stream-fits.json);
+ *      frame, one pass of the levels on the plain card (numbers in stream-fits.json);
  *   6. the top takes at most MIN_SHARE of the room he sees, from where it starts to the composer
  *      (2026-12-13, his 1256 x 775 window on a copy of his data: the body's share counted the 132 px
  *      under the header, the top took 399 px and the chat kept 120 px to read), while the card stands
  *      whole there; a card that cannot (PAST_SEEN) takes what it lacks, within the body's bound.
- * Since threads_conversation_status graduated with Threads on (2026-12-20), every card's head draws its
- * TLDR line under its title, or its empty slot keeping that line's room (ConversationStatus.tsx
- * CardHeadName): a row the base commit's cards had not, which top-card-rows.ts counts as optional (its
- * head past one title line), the plain card's too. The base commit's numbers are read less that line
- * (Fit.headLine), and a card the line takes past the room he sees is named so (PAST_SEEN_IDS).
  * Stills of every case, light and dark (1440 x 900 and 800 x 600), and the numbers of every pass
  * (1440 x 700 too), to FIT_STILLS (geometry-<pass>.json).
  * Real: the fixture server, a mock CLI session, the threads routes. Condition waits only.
@@ -144,12 +139,6 @@ const MOST = 0.6
  * stand whole even so, and folds within the body's bound as it did.
  */
 const PAST_SEEN: Record<string, Case[]> = { '800x600': ['all'] }
-/**
- * With the id line on as well, at 800 x 600: the cards with a row past the plain ones, whose head also
- * draws its TLDR line, cannot stand whole within MOST of the 405 px he sees either (2026-12-20 run:
- * 254 to 265 px against 243): they take what they lack, within the body's bound.
- */
-const PAST_SEEN_IDS: Record<string, Case[]> = { '800x600': ['chips', 'lineChips', 'title', 'banner', 'all'] }
 
 interface Fit {
   boxVisible: number; boxHeight: number; win: number; ackVisible: boolean; topHeight: number; chat: number; room: string
@@ -159,8 +148,6 @@ interface Fit {
   seen: number
   /** The boxes' floor (top-card-rows.ts floorBoxes), for the report. */
   floor: number
-  /** The head's TLDR line (or its empty slot) under its title, with the gap above it: px the base commit's card did not draw. */
-  headLine: number
 }
 
 /** What the newest box and its answer show of themselves, through the boxes' window and the window of the page. */
@@ -192,11 +179,7 @@ async function measureFit(page: Page, top: Locator): Promise<Fit> {
     const panel = box.closest<HTMLElement>('.session-panel')!
     const chat = panel.querySelector<HTMLElement>('.session-history')!
     const composer = panel.querySelector<HTMLElement>('.session-panel-input')
-    const head = box.closest<HTMLElement>('.org-thread')?.querySelector<HTMLElement>(':scope > .org-thread-head')
-    const title = head?.querySelector<HTMLElement>('.org-thread-title')?.getBoundingClientRect()
-    const tldr = head?.querySelector<HTMLElement>('.org-thread-tldr')?.getBoundingClientRect()
     return {
-      headLine: title && tldr && tldr.height > 0 ? Math.max(0, Math.ceil(tldr.bottom - title.bottom)) : 0,
       seen: (composer ?? body).getBoundingClientRect()[composer ? 'top' : 'bottom'] - topEl.getBoundingClientRect().top,
       boxVisible: Math.max(0, Math.min(b.bottom, winBottom) - Math.max(b.top, winTop)),
       boxHeight: b.height,
@@ -276,17 +259,15 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     for (const c of CASES) {
       const f = fits[c]!
       expectAnswerAndBound(c, f, past.includes(c))
-      // Past the room he sees it takes what it lacks and no more: whole, and short of the body's bound
-      // but for its head's TLDR line, which the base commit's card had not.
+      // Past the room he sees it takes what it lacks and no more: whole, and short of the body's bound.
       if (past.includes(c)) {
         expect.soft(f.room, `${c}: past the room he sees the card still stands whole`).toBe('full')
-        expect.soft(f.topHeight - f.headLine, `${c}: it takes what it lacks there, never the whole of the body's bound`).toBeLessThan(f.body * MOST - 3)
+        expect.soft(f.topHeight, `${c}: it takes what it lacks there, never the whole of the body's bound`).toBeLessThan(f.body * MOST - 3)
       }
       // Less than there only by what the room he sees takes from the top it had there (a card past
-      // that room is held by the body's bound alone), and by the head's TLDR line where the top stands
-      // at its bound (there the line's room comes out of the boxes' window).
+      // that room is held by the body's bound alone).
       const most = past.includes(c) ? f.body * MOST : bound(f)
-      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1 - Math.max(0, base[c].top - most) - f.headLine)
+      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1 - Math.max(0, base[c].top - most))
       // Every card short of the bound shows at least the plain card's box (at the bound, its two lines).
       if (!atBound(f)) expect.soft(f.boxVisible, `${c}: the newest box shows at least what it shows on the plain card`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
       // The card stands as on the base commit, or the chat gives up what the top grew by beside the plain
@@ -326,7 +307,7 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600], [1256, 775]
     await expect(top.getByTestId('org-thread-id')).toBeVisible()
     const fits = await measureAll(page, top, (c) => (c === 'all' ? `${STILLS}/all-ids-${width}x${height}-light.png` : null))
     writeGeometry(`${width}x${height}-ids`, { plainWithoutIds: plain, ...fits })
-    const past = PAST_SEEN_IDS[`${width}x${height}`] ?? PAST_SEEN[`${width}x${height}`] ?? []
+    const past = PAST_SEEN[`${width}x${height}`] ?? []
     for (const c of CASES) {
       expectAnswerAndBound(`${c} with its id line`, fits[c]!, past.includes(c))
       if (!atBound(fits[c]!)) expect.soft(fits[c]!.boxVisible, `${c} with its id line`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
@@ -337,18 +318,8 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600], [1256, 775]
 test('his own scroll of the boxes stays: a fit after it never brings the answer back', async ({ page }) => {
   const top = await openTop(page, 1440, 700, false)
   await pageTo(top, ROW_CASES.plain)
-  // A window short enough that his question and two lines of the answer do not fit the boxes' window,
-  // so the answer is brought up: 700 tall was before every head drew its TLDR line (2026-12-20); the
-  // block stays armed until it moved once (thread-card-boxes-sight.ts), so a shorter window brings it.
-  let height = 700
-  let brought = await measureFit(page, top)
-  for (const h of [660, 620, 600]) {
-    if (brought.scrollTop > 0) break
-    height = h
-    await page.setViewportSize({ width: 1440, height })
-    brought = await measureFit(page, top)
-  }
-  expect(brought.scrollTop, `the answer was brought to the window's top (1440 x ${height})`).toBeGreaterThan(0)
+  const brought = await measureFit(page, top)
+  expect(brought.scrollTop, 'the answer was brought to the window\'s top').toBeGreaterThan(0)
   // He scrolls the boxes back up to his question, with the wheel over them.
   const ground = top.locator('.org-thread-boxes-ground')
   const at = (await ground.boundingBox())!
@@ -356,8 +327,8 @@ test('his own scroll of the boxes stays: a fit after it never brings the answer 
   await page.mouse.wheel(0, -400)
   await expect.poll(() => ground.evaluate((el) => el.scrollTop)).toBe(0)
   // The window resizes (a fit): his scroll stays.
-  await page.setViewportSize({ width: 1440, height: height + 10 })
-  await page.setViewportSize({ width: 1440, height })
+  await page.setViewportSize({ width: 1440, height: 710 })
+  await page.setViewportSize({ width: 1440, height: 700 })
   // Three frames on: the fit ran (useTopRoom), and the answer's two frames passed.
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))
   expect(await ground.evaluate((el) => el.scrollTop)).toBe(0)
@@ -383,21 +354,12 @@ const COUNT_FITS = () => {
 
 /** The level steps of one pass that ends at the top's level now (SessionActionStrip ROOM_LEVELS). */
 const STEPS_TO = { 'full/3': 1, 'full/2': 2, 'snug/2': 3, 'lean/2': 4, 'min/3': 5, 'box/3': 6 } as Record<string, number>
-/**
- * The most steps of one fit of a boxed card with an optional row (SessionActionStrip useTopRoom
- * `stand`): its plain pass, its pass with the rows' growth, which ends no later, and one step back to
- * the plain pass's level when that showed more of the newest box.
- */
-const STEPS_WITH_ROWS = (level: string) => 2 * (STEPS_TO[level] ?? 6) + 1
 
-test('an answer streaming into the card fits the top at most once a frame, its passes bounded on the plain card', async ({ page }) => {
+test('an answer streaming into the card fits the top at most once a frame, one pass on the plain card', async ({ page }) => {
   await page.addInitScript(COUNT_FITS)
   const top = await openTop(page, 1440, 900, false)
   await pageTo(top, ROW_CASES.plain)
-  const plain = await measureFit(page, top)
-  // The plain card's head draws its TLDR line (or its slot): its one optional row, so a fit is the
-  // plain pass and the grown one (threads_conversation_status graduated with Threads on, 2026-12-20).
-  expect(plain.headLine, 'the plain card\'s head draws its TLDR line').toBeGreaterThan(0)
+  await measureFit(page, top)
   // The seeded newest answer streams on: a word every 5 ms for 3 s, appended where the words being
   // written are appended, each a mutation of the top (faster than the mock CLI's 20 ms a chunk, and
   // the card stays above the chat: a follow-up sent from it takes it away while it is answered).
@@ -430,6 +392,6 @@ test('an answer streaming into the card fits the top at most once a frame, its p
   fs.writeFileSync(`${STILLS}/stream-fits.json`, JSON.stringify(report, null, 1))
   expect(seen.fits.length, 'the top was fitted while the answer streamed').toBeGreaterThan(0)
   expect(report.mostInOneFrame, 'at most one fit an animation frame').toBeLessThanOrEqual(1)
-  // Its one optional row (the head's line): each fit is its two passes of the levels, never more.
-  expect(report.mostSteps, `the passes of one fit to ${seen.level}`).toBeLessThanOrEqual(STEPS_WITH_ROWS(seen.level))
+  // The plain card has no optional row: each fit is one pass of the levels, no second.
+  expect(report.mostSteps, `one pass to ${seen.level}`).toBeLessThanOrEqual(STEPS_TO[seen.level] ?? 6)
 })

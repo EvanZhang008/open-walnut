@@ -37,6 +37,7 @@ export const TOP_DOT = '[data-testid="thread-feed-top-dot"]'
 const keepOf = (group: string | null) => (group === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE } : { state: 'answered' })
 export const BASE_LINES = 4
 export const shortReply = (group: string | null) => (group === 'needs' ? NET_ASK : longReply(1, BASE_LINES))
+const replyIn = (c: Ctx, id: string) => c.page.locator(`${sel(c.box, id)} [data-testid="org-thread-reply"]`)
 const sleep = (page: Page, ms: number) => page.waitForTimeout(ms)
 export const lines = (k: number, count: number) => Array.from({ length: count }, (_, i) => `Row ${k}, note ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds.`).join('\n')
 const cardHeight = (page: Page, box: string, id: string) => page.locator(sel(box, id)).evaluate((e) => e.getBoundingClientRect().height).catch(() => NaN)
@@ -127,9 +128,7 @@ async function linesFor300(c: Ctx, id: string, group: string | null): Promise<nu
   await sleep(c.page, 400)
   return Math.max(4, Math.round(300 / Math.max(per, 10)))
 }
-// The card's words as drawn: its reply, and its head's line, which takes the reply's opening sentence (thread-tldr.ts bodyWithoutHead).
-const grownTo = (c: Ctx, id: string, tag: string) => async () =>
-  (await c.page.locator(`${sel(c.box, id)} [data-testid="org-thread-reply"], ${sel(c.box, id)} [data-testid="org-thread-tldr"]`).allTextContents().catch(() => [] as string[])).some((t) => t.includes(tag))
+const grownTo = (c: Ctx, id: string, tag: string) => async () => (await replyIn(c, id).textContent({ timeout: 2_000 }).catch(() => ''))?.includes(tag) ?? false
 const putBack = (c: Ctx, id: string, group: string | null) => async () => { await patchThread(c, id, { reply: shortReply(group), ...keepOf(group) }); await sleep(c.page, 900) }
 
 let lastNeed = 8

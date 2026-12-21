@@ -3,8 +3,7 @@
  * web/src/components/org/useFeedHold.ts, FeedDots.tsx), one case per rule, on small lists of
  * invented garden data (the feed probe, thread-feed-stable.spec.ts, is the matrix):
  *
- *  - R1, the review's list: a task's Threads pane with three answered cards (For your information) and
- *    its two in-progress cards' group (Waiting, Working while a task works them) open;
+ *  - R1, the review's list: a task's Threads pane with three answered cards and "2 in progress" open;
  *    a new answered thread arrives and waits behind ONE dot at its place, the in-progress cards do
  *    not move, the dot adds no layout; a click lands it there, and Enter on the next one does too;
  *  - R2: nothing below its place: it lands at once, no dot;
@@ -58,22 +57,19 @@ async function taskNode(request: APIRequestContext, title: string): Promise<Node
 const pending = async (request: APIRequestContext, node: Node) => { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid); return id }
 const ackHim = (request: APIRequestContext, node: Node, id: string) => call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { close: 'acked' })
 
-async function prepare(page: Page): Promise<void> {
+async function prepare(page: Page, off: string[] = []): Promise<void> {
   await isolateUiPrefs(page)
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, FLAGS, off)
   await keepSocket(page)
 }
 /**
- * The groups his in-progress cards are in (a pending card is in Waiting, in Working while a task
- * works it), and his open cards' list (For your information, `read`): every Threads list groups
- * by state (part of Threads, once experiment threads_fold_by_state; the plain list is gone).
+ * A task's Threads pane beside its chat, its in-progress list opened when it has one. The plain list:
+ * with threads_fold_by_state on the pane groups by state as the Org page does (thread-list-place.ts),
+ * so the plain list's rules are read with that switch off, where it is still drawn; the groups' rules
+ * are read on the Threads only view below.
  */
-const IN_PROGRESS = ['working', 'waiting']
-const openCards = (box: string) => `${box} [data-show="read"] > [data-testid="org-thread"]`
-const inProgressCards = (box: string) => IN_PROGRESS.map((g) => `${box} [data-show="${g}"] > [data-testid="org-thread"]`).join(', ')
-/** A task's Threads pane beside its chat, its in-progress groups opened when it has one (they start folded). */
 async function openPane(page: Page, node: Node, opts: { inProgress?: boolean } = {}): Promise<string> {
-  await prepare(page)
+  await prepare(page, ['threads_fold_by_state'])
   await seedColumns(page, [node.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${node.sid}"]`)
@@ -83,18 +79,9 @@ async function openPane(page: Page, node: Node, opts: { inProgress?: boolean } =
   const box = `.main-page-session-column .session-panel[data-session-id="${node.sid}"] .session-threads-body`
   await expect(page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
   if (opts.inProgress) {
-    const groups = page.locator(IN_PROGRESS.map((g) => `${box} [data-testid="org-thread-group"][data-group="${g}"]`).join(', '))
-    await expect(groups.first()).toBeVisible({ timeout: 15_000 })
-    for (const g of IN_PROGRESS) {
-      const section = page.locator(`${box} [data-testid="org-thread-group"][data-group="${g}"]`)
-      if (!(await section.count())) continue
-      if ((await section.getAttribute('data-open')) !== 'true') await section.getByTestId('org-thread-group-head').click()
-      await expect(page.locator(`${box} [data-testid="org-thread-list"][data-show="${g}"]`)).toBeVisible()
-    }
-    // A head opened by his click scrolls itself to the top (OrgThreadsByState): the list back at its
-    // top, so his open cards and the in-progress ones are in view as the review's list had them.
-    await page.waitForTimeout(600)
-    await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+    const fold = page.locator(`${box} [data-testid="org-threads-hidden"]`)
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+    await expect(page.locator(`${box} [data-testid="org-thread-list-hidden"]`)).toBeVisible()
   }
   await settled(page, box)
   return box
@@ -127,7 +114,7 @@ async function worstMove(page: Page, box: string, ids: string[], ms: number): Pr
 /** The end of his open cards at 40% of the view (the list scrolled there when it can), the in-progress list below it. */
 async function toOpenEnd(page: Page, box: string): Promise<void> {
   await page.locator(box).evaluate((el) => {
-    const last = [...el.querySelectorAll<HTMLElement>('[data-show="read"] > [data-testid="org-thread"]')].at(-1)
+    const last = [...el.querySelectorAll<HTMLElement>('[data-show="open"] > [data-testid="org-thread"]')].at(-1)
     if (last) el.scrollTop += last.getBoundingClientRect().bottom - (el.getBoundingClientRect().top + el.clientHeight * 0.4)
   })
   await page.waitForTimeout(300)
@@ -168,13 +155,9 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   for (let i = 0; i < 3; i++) await nodeThread(request, node, 'answered')
   for (let i = 0; i < 2; i++) await pending(request, node)
   const box = await openPane(page, node, { inProgress: true })
-  // The groups' heads and the list's bar take room the plain list had: with three tall cards the end of
-  // his open cards can fall below the view at the list's top, where a card lands at once (R4). The end
-  // at 40% of the view, the in-progress groups below it, is the review's case: its place in view, rows below.
-  await toOpenEnd(page, box)
   await page.mouse.move(5, 5)
-  const open = await cardIds(page, openCards(box))
-  const inProgress = await cardIds(page, inProgressCards(box))
+  const open = await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)
+  const inProgress = await cardIds(page, `${box} [data-show="hidden"] > [data-testid="org-thread"]`)
   expect(open).toHaveLength(3)
   expect(inProgress).toHaveLength(2)
   const before = await topsOf(page, box, [...open, ...inProgress])
@@ -185,14 +168,14 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   expect(await moved).toBeLessThanOrEqual(TOLERANCE)
   expect(await page.locator(sel(box, fresh)).count()).toBe(0)
   // The dot adds no layout, and sits in the middle of the gap between the last open card and what
-  // follows it (the next group, the in-progress one), in the middle of the list's width.
+  // follows it (the in-progress fold line), in the middle of the list's width.
   const after = await topsOf(page, box, [...open, ...inProgress])
   after.forEach((y, k) => expect(Math.abs(y - before[k]!)).toBeLessThanOrEqual(TOLERANCE))
   const at = await dot.evaluate((el, { last, box }) => {
     const r = el.getBoundingClientRect()
     const l = document.querySelector(`[data-thread-id="${last}"]:not([data-copy])`)!.getBoundingClientRect()
-    const list = document.querySelector(`${box} [data-testid="org-thread-list"][data-show="read"]`)!.getBoundingClientRect()
-    const next = document.querySelector(`${box} [data-testid="org-thread-group"][data-group="read"]`)!.nextElementSibling!.getBoundingClientRect()
+    const list = document.querySelector(`${box} [data-testid="org-thread-list"][data-show="open"]`)!.getBoundingClientRect()
+    const next = document.querySelector(`${box} [data-testid="org-threads-hidden"]`)!.getBoundingClientRect()
     return { mid: (r.top + r.bottom) / 2, gap: (l.bottom + next.top) / 2, x: (r.left + r.right) / 2, listX: (list.left + list.right) / 2 }
   }, { last: open.at(-1)!, box })
   expect(Math.abs(at.mid - at.gap)).toBeLessThanOrEqual(1.5)
@@ -208,10 +191,9 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   // His click lands it there: last of his open cards.
   await dot.click()
   await expect(page.locator(sel(box, fresh))).toHaveCount(1)
-  expect(await cardIds(page, openCards(box))).toEqual([...open, fresh])
+  expect(await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)).toEqual([...open, fresh])
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
-  // The next one by the keyboard: focus on the dot, Enter (its place, under the card just landed, back in view).
-  await toOpenEnd(page, box)
+  // The next one by the keyboard: focus on the dot, Enter.
   const next = await nodeThread(request, node, 'answered')
   const dot2 = page.locator(`${box} ${HELD_DOT}[data-ids*="${next}"]`)
   await expect(dot2).toHaveCount(1, { timeout: 15_000 })
@@ -239,10 +221,11 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   // One open card (tall) above the in-progress lines: both places in view.
   await nodeThread(request, node, 'answered')
   for (let i = 0; i < 2; i++) await pending(request, node)
-  // Something below the in-progress group (Acknowledged or Closed), so a card landing there pushes it.
+  // Something below the in-progress list (the week's closed), so a card landing there pushes it.
   const done = await nodeThread(request, node, 'answered')
   await ackHim(request, node, done)
-  // A window tall enough that both places (For your information's end, the in-progress group's) stay in view.
+  // The plain list draws its in-progress cards whole (no card folds by its state there): a window tall
+  // enough that both places stay in view.
   if (!DARK) await page.setViewportSize({ width: 1440, height: 1400 })
   const box = await openPane(page, node, { inProgress: true })
   await page.mouse.move(5, 5)
@@ -305,16 +288,14 @@ test('R3: at the very top, the first Needs you card arrives: nothing he sees mov
   await expect(dot).toHaveAttribute('data-ids', fresh)
   await expect(dot).toHaveAttribute('aria-label', 'Go to new card')
   // At the view's top edge (what the panel's header covers above it is no view), in the middle of the list's width:
-  // the dot is what shows at its own middle, and just above its top the list is covered or ends. The bar the
-  // list keeps at its top over its cards (ThreadListBar, data-thread-list-bar; the sweep's, now always drawn)
-  // covers the list: the dot sits below it (useFeedHold.ts viewOf).
+  // the dot is what shows at its own middle, and just above its top the list is covered or ends.
   const at = await dot.evaluate((el, b) => {
     const r = el.getBoundingClientRect()
     const list = document.querySelector(`${b} [data-testid="org-threads"]`)!
     const l = list.getBoundingClientRect()
     const mid = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
     const above = document.elementFromPoint((r.left + r.right) / 2, r.top - 2)
-    return { shows: !!mid && el.contains(mid), aboveInList: !!above && list.contains(above) && !above.closest('[data-thread-list-bar]'), x: (r.left + r.right) / 2 - (l.left + l.right) / 2 }
+    return { shows: !!mid && el.contains(mid), aboveInList: !!above && list.contains(above), x: (r.left + r.right) / 2 - (l.left + l.right) / 2 }
   }, box)
   expect(at.shows).toBe(true)
   expect(at.aboveInList).toBe(false)

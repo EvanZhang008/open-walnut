@@ -113,7 +113,7 @@ test.afterAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ page }) => {
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, FLAGS, ['top_thread'])
 })
 
 async function openChat(page: Page, rows: unknown[], raw: Record<string, string>, first: string) {
@@ -169,15 +169,6 @@ async function openNoteOf(hist: Locator, msgId: string, words: string): Promise<
 }
 
 /**
- * The card says the reply's words: its head's line the first sentence (amendment 1, ConversationStatus.tsx
- * CardHeadName), its words under it the rest (thread-tldr.ts bodyWithoutHead: never one sentence twice),
- * so each sentence is looked for on its own.
- */
-async function expectWords(card: Locator, words: string): Promise<void> {
-  for (const sentence of words.split(/(?<=[.?!])\s+/)) await expect(card).toContainText(sentence)
-}
-
-/**
  * A refused reply and its rewrite: while the turn's fold is shut the chat draws one card, the rewrite's,
  * with the keys. Opened, the fold shows the refused reply as a Note line, still one card; the Note opened,
  * it draws the refused one as the folded row with no keys; the newer alone carries them.
@@ -186,7 +177,7 @@ async function oneLive(hist: Locator, id: string, words: string, refusedId: stri
   const cards = cardsOf(hist, id)
   await expect(cards).toHaveCount(1, { timeout: 30_000 })
   await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)
-  await expectWords(cards.first(), words)
+  await expect(cards.first()).toContainText(words)
   await expect(cards.getByTestId('chat-thread-card-ack')).toHaveCount(1)
   await openTurnFoldOf(hist, refusedId)
   // The refused reply is a shut Note line in the fold: still the one card.
@@ -201,7 +192,7 @@ async function oneLive(hist: Locator, id: string, words: string, refusedId: stri
     await expect(older.getByTestId(asks), asks).toHaveCount(0)
   }
   await expect(newer).not.toHaveAttribute('data-folded', /.+/)
-  await expectWords(newer, words)
+  await expect(newer).toContainText(words)
   await expect(newer.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(newer.getByTestId('chat-thread-card-reply')).toBeVisible()
   // The decision is asked once: one Acknowledge and one Reply for the thread in the whole chat.
