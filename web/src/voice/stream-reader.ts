@@ -14,7 +14,8 @@
  *     server's spokenPart rule): a message that opens with a table, a picture or a page
  *     and puts its words below the rule is read from there, never left silent;
  *   - front matter at the very top (`---`, `key: value` lines, `---`) is not read: a message
- *     that opens that way is held until the block closes, the message ends, or it has run
+ *     that opens that way is held until the block closes, a line shows it is none (a
+ *     sentence under a divider, told at its first words), the message ends, or it has run
  *     too long to be one;
  *   - fenced code (``` or ~~~) is skipped; an unclosed fence holds everything after it;
  *     a table row (a line starting with `|`) is skipped too;

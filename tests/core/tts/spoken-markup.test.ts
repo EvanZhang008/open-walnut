@@ -49,6 +49,20 @@ describe('a tag is taken whole', () => {
     expect(tagAt(prose, prose.indexOf('<'), true)).toMatchObject({ name: 'div' })
   })
 
+  it('or when its next line is an indented attribute, told as soon as that line shows it', () => {
+    const widget = 'Result: <div\n  class="x">\n<b>42</b>'
+    const at = widget.indexOf('<')
+    expect(tagAt(widget, at)).toMatchObject({ name: 'div', end: widget.indexOf('\n<b>') })
+    expect(tagAt('Here: <style\n\tmedia = "x">', 6)).toMatchObject({ name: 'style' })
+    // Not yet known while the next line may still become an attribute; known at the first character that says no.
+    for (const cut of ['Result: <div\n', 'Result: <div\n  ', 'Result: <div\n  cla', 'Result: <div\n  class ']) expect(tagAt(cut, at), JSON.stringify(cut)).toBe('partial')
+    for (const prose of ['Wrap it in a <div\n-', 'Wrap it in a <div\nb', 'Wrap it in a <div\n  and k', 'Wrap it in a <div\n  3', 'Wrap it in a <div\n\n', 'Wrap it in a <div\n  \n']) {
+      expect(tagAt(prose, prose.indexOf('<')), JSON.stringify(prose)).toBeNull()
+    }
+    // Only an element written as markup: another tag never runs over a line break.
+    expect(tagAt('Use a <b\n  class="x">', 6)).toBeNull()
+  })
+
   it('a line break ends what may not run over lines, inside a quote too', () => {
     const text = "Keep x <y so it's fast.\n\nDon't use -> here."
     expect(tagAt(text, text.indexOf('<'))).toBeNull()
@@ -109,8 +123,38 @@ describe('front matter at the very top', () => {
     ]) expect(frontMatterEnd(text, true), JSON.stringify(text.slice(0, 40))).toBe(0)
   })
 
+  it('is not a sentence between two dividers: a key begins in lower case, and every line has the shape of YAML', () => {
+    for (const text of [
+      '---\nNote: the build passed.\n---\nDetail here.',
+      '---\nAnswer: yes, it passed.\n---',
+      '---\nstatus: green\nThe build passed.\n---\nDetail.',
+      '---\nstatus: green\n\nAll 42 tests are green.\n---\nDetail.',
+      '---\nthe answer: yes\n---\nDetail.',
+      '---\ntitle: Plan\nurl:x\n---\nWords.',
+      '---\n- a\n---\nWords.',
+      '---\n  title: Plan\n---\nWords.',
+    ]) expect(frontMatterEnd(text, true), JSON.stringify(text)).toBe(0)
+    // A key line, an indented line that goes on the one above, a list item and a blank line are YAML.
+    const yaml = '---\ntitle: Plan\ndescription: >\n  Two lines\n\tof text.\ntags:\n- a\n-\n  b: 1\n\nx_1-y: 2\n---\nWords.'
+    expect(frontMatterEnd(yaml, true)).toBe(yaml.indexOf('Words'))
+  })
+
+  it('a sentence under a top divider is told at its first character that no YAML line begins with', () => {
+    // The reader of a stream holds nothing back: -1 would keep the whole reply waiting.
+    expect(frontMatterEnd('---\nS', false)).toBe(0)
+    expect(frontMatterEnd('---\nstatus: done\n\nT', false)).toBe(0)
+    expect(frontMatterEnd('---\nstatus: done\nthe ', false)).toBe(0)
+    expect(frontMatterEnd('---\nstatus: done\n-x', false)).toBe(0)
+    expect(frontMatterEnd('---\nstatus: done\n--- x', false)).toBe(0)
+    // Still open while the last line may become a key, a list item or the closing line.
+    for (const text of ['---\n', '---\nstat', '---\nstatus:', '---\nstatus: done\n', '---\nstatus: done\nthe', '---\nstatus: done\n-', '---\nstatus: done\n--', '---\nstatus: done\n---', '---\nstatus: done\n  any words. Here']) {
+      expect(frontMatterEnd(text, false), JSON.stringify(text)).toBe(-1)
+    }
+  })
+
   it('a text that grows is undecided until it can be told, then says what the whole says', () => {
     const texts = [doc, '---\nstatus: green\nThe build passed.', '- a list\n- of two', '---\nThe build passed.\n---\nDetail.', '--', '---\ntitle:x\n---\n',
+      '---\ntitle: Plan\ndescription: >\n  Two lines\ntags:\n- a\n-\n\nx: 2\n  ---  \nWords.', '---\ntitle: Plan\n---x\n---\n', '---\r\ntitle: Plan\r\n- a\r\n---\r\nWords.',
       `---\ntitle: Plan\n${'x'.repeat(4000)}\n---\nWords.`, ...CASES.map((c) => c.raw)]
     for (const text of texts) {
       const whole = frontMatterEnd(text, true)

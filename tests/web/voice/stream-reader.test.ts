@@ -55,6 +55,21 @@ describe('stream reader', () => {
     expect(r.finish()).toEqual(['- two'])
   })
 
+  it('a sentence under a top divider is handed on as it arrives, not held as front matter until the message ends', () => {
+    // A capitalised word and a colon is no key: told at its first letter.
+    const r = new StreamReader()
+    expect(feedChars(r, 'm', '---\nStatus: done\n')).toEqual(['Status: done'])
+    expect(feedChars(r, 'm', '\nThe build passed. All tests')).toEqual(['The build passed.'])
+    expect(r.finish()).toEqual(['All tests'])
+    // A key line, then a sentence: told at the first space of the sentence.
+    const lower = new StreamReader()
+    expect(feedChars(lower, 'm', '---\nstatus: done\nthe')).toEqual([])
+    expect(feedChars(lower, 'm', ' build passed. More')).toEqual(['status: done', 'the build passed.'])
+    // Real front matter is still left out, and what follows it read at once.
+    const front = new StreamReader()
+    expect(feedChars(front, 'm', '---\ntitle: Plan\ntags:\n- a\n---\nHere is the plan. Step')).toEqual(['Here is the plan.'])
+  })
+
   it('stops at a line holding only ---, records the cut, reads nothing after it', () => {
     const r = new StreamReader()
     const out = feedChars(r, 'm', 'All done. Two fixes.\n\n---\n\n## Detail\nMore text here. And more.')

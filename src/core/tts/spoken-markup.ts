@@ -16,10 +16,11 @@
  *   - any other tag (`<b>`, `<p>`, a list and its items, a heading, a card line) is only taken
  *     out: its words stay, since an answer is sometimes written inside one;
  *   - what only looks like a tag takes no words with it: a `<` in prose never reaches a `>`
- *     on a later line (only a widget's tag that begins its line runs over lines, and none
- *     over a blank line), and a type written after a name (`Option<String>`, `List<int>`) is
- *     words;
- *   - front matter at the very top (`---`, `key: value` lines, `---`) is not the answer.
+ *     on a later line (only a widget's tag that begins its line, or whose next line is an
+ *     indented attribute, runs over lines, and none over a blank line), and a type written
+ *     after a name (`Option<String>`, `List<int>`) is words;
+ *   - front matter at the very top (`---`, lines YAML is written in, the first a `key: value`
+ *     with a lower case key, `---`) is not the answer; a sentence between two dividers is.
  *
  * The cases every reader must agree on are tests/fixtures/spoken-text/cases.json.
  */
@@ -69,6 +70,23 @@ function beginsLine(text: string, i: number): boolean {
   return true;
 }
 
+/** A line that goes on a tag opened on the line above: an indented attribute (`  class="a"`). */
+const INDENTED_ATTRIBUTE = /^[ \t]+[A-Za-z_:][-\w:.]*[ \t]*=/;
+/** The start of such a line, its `=` still to come. */
+const INDENTED_ATTRIBUTE_START = /^([ \t]*|[ \t]+[A-Za-z_:][-\w:.]*[ \t]*)$/;
+
+/**
+ * Whether the line that starts at `text[from]` is an indented attribute; `'partial'` when the
+ * text ends before that can be told.
+ */
+function attributeBelow(text: string, from: number): boolean | 'partial' {
+  const eol = text.indexOf('\n', from);
+  const end = Math.min(eol < 0 ? text.length : eol, from + 200);
+  const line = text.slice(from, end);
+  if (INDENTED_ATTRIBUTE.test(line)) return true;
+  return eol < 0 && end === text.length && INDENTED_ATTRIBUTE_START.test(line) ? 'partial' : false;
+}
+
 /**
  * The tag that starts at `text[i]` (a `<`): the tag, `'partial'` when the text ends before
  * it does (more may be on its way), or null when it is no tag ("a < b", "<3", "Option<String>").
@@ -92,10 +110,10 @@ export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)):
     if (i + head[0].length >= text.length) return 'partial';
     if (!widget && !name.includes('-') && !TEXT_ELEMENTS.has(name)) return null;
   }
-  // Only an element written as markup (a widget, a drawing) that begins its line runs over
-  // lines: "if a <b and c" on one line and "d > e" on the next is prose, and so is "wrap it
-  // in a <div" with a list below it.
-  const overLines = widget && lineStart;
+  // Only an element written as markup (a widget, a drawing) runs over lines, and only when it
+  // begins its line or its next line is an indented attribute: "if a <b and c" on one line
+  // and "d > e" on the next is prose, and so is "wrap it in a <div" with a list below it.
+  let overLines = widget && lineStart;
   let quote = '';
   const stop = Math.min(text.length, i + MAX_TAG);
   for (let j = i + head[0].length; j < stop; j++) {
@@ -103,7 +121,12 @@ export function tagAt(text: string, i: number, lineStart = beginsLine(text, i)):
     if (ch === '\n') {
       // A line break ends what is no tag, inside a quote too: the apostrophe of "it's" opens
       // none that runs into the next paragraph. No tag runs over a blank line.
-      if (!overLines) return null;
+      if (!widget) return null;
+      if (!overLines) {
+        const below = attributeBelow(text, j + 1);
+        if (below !== true) return below ? 'partial' : null;
+        overLines = true;
+      }
       let k = j + 1;
       while (k < stop && (text[k] === ' ' || text[k] === '\t' || text[k] === '\r')) k++;
       if (text[k] === '\n') return null;
@@ -186,16 +209,26 @@ export function codeSpanEnd(text: string, i: number): number {
   return line < 0 || close < line ? close + 1 : -1;
 }
 
-/** A line `key: value`, the way front matter begins (`key:` alone, when its value is the lines below). */
-const FRONT_KEY = /^[A-Za-z_][\w-]*:(\s|$)/;
+/**
+ * A line `key: value`, the way front matter begins (`key:` alone, when its value is the lines
+ * below). The key begins with a lower case letter, as the keys of front matter do: "Note: the
+ * build passed." under a divider is the answer.
+ */
+const FRONT_KEY = /^[a-z_][a-z0-9_-]*:(\s|$)/;
 /** The start of such a line, its colon still to come. */
-const FRONT_KEY_START = /^([A-Za-z_][\w-]*)?$/;
+const FRONT_KEY_START = /^([a-z_][a-z0-9_-]*)?$/;
+/** Any line front matter holds: a key line, an indented line that goes on the one above, a `- ` list item, or a blank one. */
+const FRONT_LINE = /^(\s*$|[ \t]|-(\s|$)|[a-z_][a-z0-9_-]*:(\s|$))/;
+/** The start of a line that may still become one of those, or the closing `---`. */
+const FRONT_LINE_START = /^(-{1,3}\s*|[a-z_][a-z0-9_-]*)$/;
 /** Front matter ends within this many characters, or it is not one (a reply that opens with a divider). */
 const MAX_FRONT_MATTER = 4000;
 
 /**
- * Front matter at the very top of a reply (a first line `---`, then a line `key: value`, up to
- * the next line `---`): the index just after it, or 0 when the reply does not open with one.
+ * Front matter at the very top of a reply (a first line `---`, then a line `key: value`, then
+ * only lines YAML is written in, up to the next line `---`): the index just after it, or 0
+ * when the reply does not open with one. The first line that has another shape (a sentence)
+ * settles that it is none, at once: a reply that opens with a divider is never held back.
  * With `whole` false the text may still grow: -1 when that cannot be told yet.
  */
 export function frontMatterEnd(text: string, whole: boolean): number {
@@ -203,21 +236,22 @@ export function frontMatterEnd(text: string, whole: boolean): number {
   const first = text.indexOf('\n');
   if (first < 0) return /^(-{0,2}|---[ \t\r]*)$/.test(text) ? undecided : 0;
   if (text.slice(0, first).trimEnd() !== '---') return 0;
-  const second = text.indexOf('\n', first + 1);
-  const key = text.slice(first + 1, second < 0 ? text.length : second);
-  // A key line that has not ended may still become one ("ti" of "title: Plan"), or stop being
-  // one ("title:" of "title:x"): only a whole line settles it.
-  if (second < 0) return FRONT_KEY.test(key) || FRONT_KEY_START.test(key) ? (text.length > MAX_FRONT_MATTER ? 0 : undecided) : 0;
-  if (!FRONT_KEY.test(key)) return 0;
-  for (let at = second; at >= 0;) {
+  for (let at = first, keyLine = true; ; keyLine = false) {
     const next = text.indexOf('\n', at + 1);
     const end = next < 0 ? text.length : next;
     if (end > MAX_FRONT_MATTER) return 0;
+    const line = text.slice(at + 1, end);
     // A last line that has not ended closes it only when nothing more is coming.
-    if ((next >= 0 || whole) && text.slice(at + 1, end).trim() === '---') return next < 0 ? end : next + 1;
+    if (!keyLine && (next >= 0 || whole) && line.trim() === '---') return next < 0 ? end : next + 1;
+    if (next < 0) {
+      // A line that has not ended may still become one ("ti" of "title: Plan"), or stop being
+      // one ("title:" of "title:x"): only a whole line settles it.
+      const mayBe = keyLine ? FRONT_KEY.test(line) || FRONT_KEY_START.test(line) : FRONT_LINE.test(line) || FRONT_LINE_START.test(line);
+      return mayBe ? undecided : 0;
+    }
+    if (!(keyLine ? FRONT_KEY : FRONT_LINE).test(line)) return 0;
     at = next;
   }
-  return undecided;
 }
 
 /**

@@ -290,6 +290,76 @@
       "name": "front matter whose first key holds a list",
       "raw": "---\ntags:\n  - a\n---\nThe build passed.",
       "spoken": "The build passed."
+    },
+    {
+      "name": "a sentence that begins with a capitalised word and a colon, between two dividers",
+      "raw": "---\nNote: the build passed.\n---\nDetail here.",
+      "spoken": "Note: the build passed. The rest is on screen."
+    },
+    {
+      "name": "an answer between two dividers and nothing else",
+      "raw": "---\nAnswer: yes, it passed.\n---",
+      "spoken": "Answer: yes, it passed."
+    },
+    {
+      "name": "a summary of two lines between two dividers",
+      "raw": "---\nSummary: the build passed.\nAll 42 tests are green.\n---\nDetail: the flaky test was retried.",
+      "spoken": "Summary: the build passed. All 42 tests are green. The rest is on screen."
+    },
+    {
+      "name": "a status line under a top divider that never closes, then a paragraph",
+      "raw": "---\nStatus: done\n\nThe build passed and all tests are green.",
+      "spoken": "Status: done. The build passed and all tests are green."
+    },
+    {
+      "name": "a key line, then a sentence, between two dividers",
+      "raw": "---\nstatus: green\nThe build passed.\n---\nDetail text.",
+      "spoken": "status: green. The build passed. The rest is on screen."
+    },
+    {
+      "name": "a lower case sentence with a colon between two dividers",
+      "raw": "---\nthe answer: yes, it passed.\n---\nDetail text.",
+      "spoken": "the answer: yes, it passed. The rest is on screen."
+    },
+    {
+      "name": "a Chinese conclusion between two dividers",
+      "raw": "---\n\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\n---\n\u7ec6\u8282\u3002",
+      "spoken": "\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\u3002\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002"
+    },
+    {
+      "name": "front matter of several keys, a list and a blank line",
+      "raw": "---\ntitle: Plan\ndate: 2026-12-21\ntags:\n- a\n- b\n\ndraft: true\n---\nHere is the plan.",
+      "spoken": "Here is the plan."
+    },
+    {
+      "name": "front matter, then only a table",
+      "raw": "---\ntitle: Plan\n---\n| a | b |\n|---|---|\n| 1 | 2 |",
+      "spoken": null
+    },
+    {
+      "name": "a widget tag after words, its next line an indented attribute",
+      "raw": "Result: <div\n  class=\"x\">\n<b>42</b> passed\n</div>\nDone.",
+      "spoken": "Result: 42 passed. Done."
+    },
+    {
+      "name": "a widget tag right after a word, its next line an indented attribute",
+      "raw": "Result<div\n  class=\"x\">\n<b>42</b> passed\n</div>\nDone.",
+      "spoken": "Result. 42 passed. Done."
+    },
+    {
+      "name": "a style tag after words, its next line an indented attribute",
+      "raw": "Here: <style\n  media=\"x\">\n.a { color: red; }\n</style>\nDone.",
+      "spoken": "Here: .a { color: red; }. Done."
+    },
+    {
+      "name": "a widget tag after another tag, its next line an indented attribute",
+      "raw": "<b>Note</b> <div\n class=\"x\">\n<i>9</i>\n</div>\nDone now.",
+      "spoken": "Note. 9. Done now."
+    },
+    {
+      "name": "half a tag in prose, an indented sentence with an arrow below it",
+      "raw": "Wrap it in a <div\n  and keep going -> done.",
+      "spoken": "Wrap it in a <div. and keep going -> done."
     }
   ]
 }
