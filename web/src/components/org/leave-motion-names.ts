@@ -28,6 +28,15 @@ export const ENTRY_ROWS = '[data-entry][data-ack-id]';
 export const entryDrawnAs = (t: string, ack: string): string => `${CARD_ROWS}[data-thread-id="${t}"] [data-ack-id="${ack}"]`;
 /** A copy that holds over the card that took its place (a swap): what follows it takes no click while it covers it (thread-close-motion.css). */
 export const COVERS_ATTR = 'data-covers';
+/**
+ * A list that held a copy over a card (COVERS_ATTR), from the first one on: the rule that takes the
+ * clicks of what follows such a copy asks only the children of a list that carries this. Written
+ * with no such mark, `[data-leaving][data-covers] ~ *`, the browser tried that rule on every element
+ * it styled, anywhere on the page, and each of them looked back over all of its earlier siblings for
+ * a copy. The mark stays on the list after the copy is gone: taken off, the list would be styled
+ * again for nothing, and left on it costs its own children one look back each.
+ */
+export const COVER_LIST_ATTR = 'data-cover-list';
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
 /** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */

@@ -370,7 +370,7 @@
     ".thread-card-body .session-msg-content > :last-child"
   ],
   "styles/thread-close-motion.css": [
-    "[data-leaving][data-covers] ~ *"
+    "[data-leaving][data-covers] ~ :where([data-cover-list] > *)"
   ],
   "styles/thread-review.css": [
     "html.walnut-col-resizing *"

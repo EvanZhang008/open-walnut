@@ -4,8 +4,12 @@
    first, saying where it went (leave-motion-stay.ts, thread-ack-stay.css). */
 
 /* A copy that holds over the card that took its place (leave-motion.ts COVERS_ATTR):
-   what it covers takes no click until the copy is gone, so no press lands on a card he cannot see. */
-[data-leaving][data-covers] ~ * {
+   what it covers takes no click until the copy is gone, so no press lands on a card he cannot see.
+   Whatever follows the copy in its list, so the rule can name no element; it asks first whether the
+   element's parent is a list that ever held such a copy (COVER_LIST_ATTR, written before the copy's
+   own mark), which one look answers, and only a child of such a list looks back over its earlier
+   siblings. `:where()` adds no weight. */
+[data-leaving][data-covers] ~ :where([data-cover-list] > *) {
   pointer-events: none;
 }
 

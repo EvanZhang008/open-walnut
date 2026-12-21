@@ -480,14 +480,20 @@ describe('a card another one takes the place of', () => {
     next.setAttribute('data-testid', 'org-thread')
     next.setAttribute('data-thread-id', 'swap-next')
     ul.appendChild(next)
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'no list is marked before a copy covers in it').toBe(false)
     old.remove()
     await flush()
     const copy = copies(ul)[0]!
     expect(copy.hasAttribute(parts.COVERS_ATTR)).toBe(true)
     // What follows it is what the rule takes the clicks from.
     expect(copy.nextElementSibling).toBe(next)
+    // The rule asks the children of a marked list only: the copy's list is one.
+    expect(copy.parentElement, 'the copy stands in the list').toBe(ul)
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'the list of a copy that covers is marked').toBe(true)
     await endAll()
     expect(copies(ul)).toHaveLength(0)
+    // The mark stays (leave-motion-names.ts says why): nothing reads it without a copy.
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR)).toBe(true)
     run.stop()
   })
 
@@ -514,8 +520,26 @@ describe('a card another one takes the place of', () => {
   it('the rule that takes those clicks is in the motion\'s style sheet', async () => {
     const fs = await import('node:fs')
     const css = fs.readFileSync('web/src/styles/thread-close-motion.css', 'utf8')
-    expect(css).toMatch(/\[data-leaving\]\[data-covers\] ~ \* \{\s*pointer-events: none;/)
+    expect(css).toMatch(/\[data-leaving\]\[data-covers\] ~ :where\(\[data-cover-list\] > \*\) \{\s*pointer-events: none;/)
     expect(parts.COVERS_ATTR).toBe('data-covers')
+    expect(parts.COVER_LIST_ATTR).toBe('data-cover-list')
+  })
+
+  it('every place that marks a copy as covering marks its list first, in the same statement', async () => {
+    // The rule matches under a marked list only: a copy marked with its list left bare would let the clicks through.
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const dir = 'web/src/components/org'
+    const writes: string[] = []
+    for (const name of fs.readdirSync(dir).filter((n) => /\.tsx?$/.test(n))) {
+      const lines = fs.readFileSync(path.join(dir, name), 'utf8').split('\n')
+      lines.forEach((line, i) => { if (/setAttribute\(COVERS_ATTR\b/.test(line)) writes.push(`${name}:${i + 1}: ${line.trim()}`) })
+    }
+    expect(writes.length, 'the swap marks its copy').toBeGreaterThan(0)
+    expect(writes.filter((w) => !/parentElement\?\.setAttribute\(COVER_LIST_ATTR, ''\); out\.setAttribute\(COVERS_ATTR, ''\)/.test(w))).toEqual([])
+    // And nothing outside those files writes the mark.
+    const elsewhere = (await import('./css-scan')).walk('web/src', ['.ts', '.tsx']).filter((f) => !f.startsWith(dir) && /COVERS_ATTR|['"]data-covers['"]/.test(fs.readFileSync(f, 'utf8')))
+    expect(elsewhere).toEqual([])
   })
 })
 

@@ -10,7 +10,7 @@ import { LIST_BAR } from './thread-focus';
 import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT } from './leave-motion-names';
 import { hovered, pointerNow, windowHis } from './leave-input';
 // The names and his input, each in its own file now; still given from here for every reader of the parts.
-export { CARD_ROWS, drawnAs, ENTRY_ROWS, entryDrawnAs, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS } from './leave-motion-names';
+export { CARD_ROWS, drawnAs, ENTRY_ROWS, entryDrawnAs, COVERS_ATTR, COVER_LIST_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS } from './leave-motion-names';
 export { noteOwnLeave, heldNoLeave, ownLeaveCount, noteOwnEntryAcks, ANSWERED_MS, entryAcksAnswered, answersLeftByHimAt, LINE_LOOKS, entryLeftByHimAt, watchInput, whenVisibilityChanges, pointerNow, hovered, windowHis, viewChangedAt, leftByHimAt } from './leave-input';
 
 // ---------- what a close holds while it runs, shared by every root on the page ----------

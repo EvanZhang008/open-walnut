@@ -56,7 +56,7 @@ import type { Handoff, LeaveMotion, LeaveOptions } from './leave-motion-types';
 import { bottomUp, isRelease, ownEntry, ownLineAfter, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
-import { CARD_ROWS, COVERS_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
+import { CARD_ROWS, COVERS_ATTR, COVER_LIST_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
   HELD_AGAIN_MS, HELD_MS, followersOf, leftByHimAt, markLeaving, nearView, pointerBelow, recordsOf, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, type Removed } from './leave-motion-parts';
 import { forgetDrift, healStay, holdShrunkLines, lineFrom, stayBox } from './leave-scroll';
 import { holdCarrier, letCarrierGo } from './leave-carry';
@@ -285,7 +285,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     else { g.countAt = g.at; g.count = countFrames(g.at); }
     if (g.focus && !g.typing) focusNear(g);
     // What it covers (the card that took its place, whatever React draws there meanwhile) takes no click under it: COVERS_ATTR.
-    if (g.swap) { (g.wrap ?? g.el).setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
+    // Its list is marked first (COVER_LIST_ATTR): the rule asks the children of such a list only.
+    if (g.swap) { const out = g.wrap ?? g.el; out.parentElement?.setAttribute(COVER_LIST_ATTR, ''); out.setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
     if (g.swap) { guardFade(g); g.state = 'out'; settle(g); return; }
     if (held) { guardFade(g); hold(g); return; }
