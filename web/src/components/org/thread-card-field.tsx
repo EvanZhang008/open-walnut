@@ -28,7 +28,7 @@ import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
 import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
-import { useCardGreyed, useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useCardStaying, useChoiceHeld } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 
 /** The draft key of the field that holds the focus in this window, if any. */
@@ -88,13 +88,16 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
     else if (!sameLock(l, now.current.lock)) { now.current = { ...now.current, lock: l }; setLock(l); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [toKey]);
-  // The line his last send showed, its room kept (hidden) while the card stays greyed whole for its stay,
-  // so nothing below moves; a send that greys a box only, or none (threads_ack_stays off), keeps no room (review r3 finding 5).
+  // The line his last send showed, its room kept (hidden) while the card stays where his press left it
+  // (greyed whole, then live and held in its place after news till he lets it go), so nothing below
+  // moves; a send that greys a box only, or none (threads_ack_stays off), keeps no room (review r3 finding 5;
+  // 2026-12-21, thread-list-every-press-stays.spec.ts: news ended the grey and the card's end rose 22 px).
   const [kept, setKept] = useState<string | null>(null);
   const greyed = useCardGreyed(t.id);
   const greyedNow = useRef(greyed);
   greyedNow.current = greyed;
-  useEffect(() => { if (!greyed) setKept(null); }, [greyed]);
+  const staying = useCardStaying(t.id);
+  useEffect(() => { if (!staying) setKept(null); }, [staying]);
   // A reply he began for this decision elsewhere (the Inbox's ask, letter or Board choice field, under the
   // open decision's own key: card-field-slot.ts DecisionSend id): on the card's field once per decision
   // (cardMovedKey), while it holds none, and then only there (review r2 finding 8, r3 finding 4). Never
@@ -124,7 +127,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
-      note={line ? { text: line } : kept && greyed ? { text: kept, hidden: true } : null}
+      note={line ? { text: line } : kept && staying ? { text: kept, hidden: true } : null}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         shows.current = value;

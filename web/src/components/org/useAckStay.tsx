@@ -490,6 +490,11 @@ export function useCardGreyed(threadId: string): boolean {
   return useAckStaysOf((m) => cardGreyed(m, threadId));
 }
 
+/** The card `threadId` holds a stay of his press: greyed, or live and held in its place after news (placeOnly) till he lets it go. */
+export function useCardStaying(threadId: string): boolean {
+  return useAckStaysOf((m) => m.stays.has(threadId));
+}
+
 /** His choice on the card's decision is held greyed (the card whole, or its decision box): "Your reply is sent." stays out of it, the stay's word says it. */
 export function useChoiceHeld(threadId: string): boolean {
   return useAckStaysOf((m) => cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX));
