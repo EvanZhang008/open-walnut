@@ -27,7 +27,9 @@ function newLabelReader() {
  * after this call is what it is told about, so pills re-render when the task store loads after
  * chat history (boot race) or an observed title changes, and a name this component does not show
  * draws nothing here. The number changes when one of those names did: a memo that reads the store
- * takes it as a dependency.
+ * takes it as a dependency, and comes before any other label hook of the same body (a second call
+ * of this one, useOpenerFrom): from that call on the reads are noted for that hook, and this
+ * number would not move for them (held by tests/web/entity-label-readers.test.ts).
  *
  * One version for every name on the page told every reader of any change: a task renamed drew
  * every message row of every open chat (tests/web/entity-label-readers.test.ts).

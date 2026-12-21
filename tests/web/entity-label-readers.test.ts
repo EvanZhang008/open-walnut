@@ -26,6 +26,8 @@
  *  - Every other hook in web/src whose snapshot reads like a store's counter is listed with what
  *    its store holds. A new one fails until it is listed, and the list only shrinks: a member that
  *    is fixed leaves it.
+ *  - A reader's reads are noted for the hook called last, so in a component the hook comes before
+ *    the reads, and a memo that takes a hook's number runs before another label hook is called.
  * What the scan does not see: a counter under a name it does not know (WORDS below), a snapshot
  * that is a whole table replaced on every change, and a context every reader takes whole
  * (tests/web/tasks-context-readers-ratchet.test.ts holds the task list's).
@@ -491,6 +493,76 @@ const COUNTER_SNAPSHOTS: Record<string, { same: boolean; why: string }> = {
   'stream/step-translate.ts: () => version': { same: true, why: 'the translated progress lines: one answer runs the message memos of every open chat (useStepTranslations)' },
 }
 
+/** What reads the label store on the render path: its lookups, the facts kept beside it, and the renders that go through them. */
+const READS = [
+  'lookupTaskLabel', 'lookupSessionTitle', 'sessionRecordTitle', 'resolveTaskToken', 'lookupTaskByRef', 'isTaskTokenMissing',
+  'threadFound', 'threadIdMissing', 'threadLinksOn', 'sourceDisplayName', 'openerFromStore',
+  'renderMarkdownWithRefs', 'renderUserMessage', 'renderToolResultWithRefs', 'extractMarkdownFields', 'injectJsonIdLinks',
+  'linkTaskMentions', 'entityRefsToHtml', 'absorbWrittenTaskTitles', 'stripEntityRefsToText',
+]
+const calls = (names: readonly string[]) => new RegExp(`(?<![\\w.$])(?:${names.join('|')})\\(`)
+const isComment = (line: string) => /^\s*(?:\/\/|\*|\/\*)/.test(line)
+
+/** A file's top-level functions and consts, each from its first line to the line before the next one. */
+function topLevel(lines: string[]): Array<{ name: string; from: number; to: number }> {
+  const out: Array<{ name: string; from: number; to: number }> = []
+  lines.forEach((line, i) => {
+    const m = /^(?:export )?(?:default )?(?:async )?function\*? (\w+)|^(?:export )?const (\w+)\b[^=]*= /.exec(line)
+    if (!m) return
+    if (out.length) out[out.length - 1]!.to = i - 1
+    out.push({ name: (m[1] ?? m[2])!, from: i, to: lines.length - 1 })
+  })
+  return out
+}
+
+/** The label hooks: the two of hooks/useEntityLabels.ts that start a reader, and every `use...` function that calls one. */
+function labelHooks(files: ReadonlyArray<{ name: string; src: string }>): string[] {
+  const hooks = new Set(['useEntityLabelsVersion', 'useRenderedMarkdown'])
+  for (let grew = true; grew;) {
+    grew = false
+    const hook = calls([...hooks])
+    for (const { src } of files) {
+      const lines = src.split('\n')
+      for (const fn of topLevel(lines)) {
+        if (!fn.name.startsWith('use') || hooks.has(fn.name)) continue
+        if (lines.slice(fn.from + 1, fn.to + 1).some((line) => !isComment(line) && hook.test(line))) { hooks.add(fn.name); grew = true }
+      }
+    }
+  }
+  return [...hooks].sort()
+}
+
+/**
+ * Where a component's reads would be noted for another reader than its own:
+ *  - a read above the first label hook of its function (the reader then is whoever drew last);
+ *  - a label hook between `const n = useEntityLabelsVersion()` and the last line that names `n`
+ *    (the memo that takes `n` would read for that other hook, and `n` would never move for it).
+ */
+function misplacedReads(name: string, src: string, hooks: readonly string[]): string[] {
+  const out: string[] = []
+  const lines = src.split('\n')
+  const hook = calls(hooks)
+  const read = calls(READS)
+  for (const fn of topLevel(lines)) {
+    const at = [] as number[]
+    for (let i = fn.from; i <= fn.to; i++) if (!isComment(lines[i]!) && hook.test(lines[i]!)) at.push(i)
+    if (at.length === 0) continue
+    for (let i = fn.from + 1; i < at[0]!; i++) {
+      if (!isComment(lines[i]!) && read.test(lines[i]!)) out.push(`${name}:${i + 1} reads above the hook of ${fn.name} (line ${at[0]! + 1})`)
+    }
+    for (const h of at) {
+      const number = /const (\w+) = useEntityLabelsVersion\(\)/.exec(lines[h]!)?.[1]
+      if (!number) continue
+      let last = h
+      for (let i = h + 1; i <= fn.to; i++) if (new RegExp(`\\b${number}\\b`).test(lines[i]!)) last = i
+      for (let i = h + 1; i <= last; i++) {
+        if (!isComment(lines[i]!) && hook.test(lines[i]!)) out.push(`${name}:${i + 1} starts another reader between ${fn.name}'s hook (line ${h + 1}) and the last use of its number (line ${last + 1})`)
+      }
+    }
+  }
+  return out
+}
+
 describe('no reader takes one counter for a whole store', () => {
   it('nothing under web/src reads the label store\'s count or subscribes to all of it', () => {
     const readers = sources()
@@ -508,6 +580,24 @@ describe('no reader takes one counter for a whole store', () => {
     const tellAll = sources().flatMap((f) => (readFileSync(f, 'utf8').match(/\bnoteLinkFactsChanged\(\s*\)/g) ?? []).map(() => relative(webSrc, f)))
     expect(tellAll, 'noteLinkFactsChanged() with no keys').toEqual(['utils/thread-link-facts.ts'])
     expect(readFileSync(join(webSrc, 'utils/thread-link-facts.ts'), 'utf8')).toMatch(/export function resetThreadLinkFactsForTesting\(\)[\s\S]*?noteLinkFactsChanged\(\);\n\}/)
+  })
+
+  it('a component reads after its hook, and a memo that takes a hook\'s number runs before another label hook', () => {
+    // The files that hold the store's own reads and the hook itself are not components.
+    const own = new Set(['stores/entity-label-store.ts', 'hooks/useEntityLabels.ts', 'utils/markdown.ts', 'utils/id-links.ts', 'utils/thread-link-facts.ts', 'utils/entity-ref-tags.ts'])
+    const files = sources().map((f) => ({ name: relative(webSrc, f), src: readFileSync(f, 'utf8') })).filter((f) => !own.has(f.name))
+    const hooks = labelHooks(files)
+    // The scan reads something: the hooks that wrap the label hook are found.
+    expect(hooks).toEqual(expect.arrayContaining(['useEntityLabelsVersion', 'useOpenerFrom', 'useRefTargets', 'useResolvedRows', 'useToTaskIds']))
+    expect(files.flatMap((f) => misplacedReads(f.name, f.src, hooks)), 'a read is noted for the label hook called last: call the component\'s own hook first, and let the memo that takes its number run before any other label hook').toEqual([])
+
+    // And it sees each of the two, in a component written wrong.
+    const above = 'function Row({ id }) {\n  const title = lookupTaskLabel(id)?.title;\n  useEntityLabelsVersion();\n  return title;\n}\n'
+    expect(misplacedReads('Row.tsx', above, hooks)).toEqual(['Row.tsx:2 reads above the hook of Row (line 3)'])
+    const between = 'function Card({ t }) {\n  const labels = useEntityLabelsVersion();\n  const from = useOpenerFrom(t.opener);\n  const html = useMemo(() => renderMarkdownWithRefs(t.text), [t.text, labels]);\n  return html + from;\n}\n'
+    expect(misplacedReads('Card.tsx', between, hooks)).toEqual(['Card.tsx:3 starts another reader between Card\'s hook (line 2) and the last use of its number (line 4)'])
+    const right = 'function Card({ t }) {\n  const labels = useEntityLabelsVersion();\n  const html = useMemo(() => renderMarkdownWithRefs(t.text), [t.text, labels]);\n  const from = useOpenerFrom(t.opener);\n  return html + from;\n}\n'
+    expect(misplacedReads('Card.tsx', right, hooks)).toEqual([])
   })
 
   it('every hook whose snapshot is a store\'s counter is listed, and the list only shrinks', () => {
