@@ -5,11 +5,15 @@ import { trimTrailingPunctuation, trimUrlCjkTail } from './url-display';
 // node env where only marked/dompurify are aliased — `@/` may not resolve.
 // entity-label-store is dependency-free by contract.
 import {
-  getEntityLabelsVersion,
+  endLabelCapture,
   isTaskTokenMissing,
+  labelReadsHold,
   lookupSessionTitle,
   noteUndecidedTaskRef,
+  repeatLabelReads,
   resolveTaskToken,
+  startLabelCapture,
+  type LabelReads,
 } from '../stores/entity-label-store';
 import { isTaskLookupToken, isTaskTokenCandidate, TASK_TOKEN_SRC } from './task-id-shape';
 import { sourceDisplayName } from './entity-ref-tags';
@@ -1896,15 +1900,15 @@ function proxyImageSrcs(html: string, cwd?: string, host?: string, imageVersion?
 }
 
 const MD_CACHE_MAX = 200;
-const mdCache = new BoundedCache<string>(MD_CACHE_MAX);
+/** A render kept with what it read from the entity-label store. A pill's text
+ *  depends on the store, so an entry holds only while nothing it read has
+ *  changed (an OBSERVED task/session title, a thread id's lookup): the rename of
+ *  one task ends the renders that name it and leaves the rest. Pull-checked on
+ *  the hit rather than pushed via subscribe: a push callback races React
+ *  subscribers (whichever runs first), while the check makes any render after
+ *  the change coherent regardless of order. */
+const mdCache = new BoundedCache<{ html: string; reads: LabelReads }>(MD_CACHE_MAX);
 const MD_CACHE_SKIP_LENGTH = 10_000; // skip caching very long texts to avoid memory bloat
-/** Entity-label store version the cache was filled under. A pill's text now
- *  depends on the store, so a version bump (an OBSERVED task/session title
- *  changed) invalidates every entry. Pull-checked here rather than pushed via
- *  subscribe: a push callback races React subscribers (whichever runs first),
- *  while the check makes any post-bump render coherent regardless of order.
- *  Version-in-key would instead strand stale entries in the 200 LRU slots. */
-let mdCacheLabelsVersion = -1;
 
 /** Per-call sanitizer posture. Today just the one opt-in; see `allowStyle`. */
 export interface RenderMarkdownOptions {
@@ -2077,11 +2081,6 @@ export function renderMarkdownWithRefs(
   opts?: RenderMarkdownOptions,
 ): string {
   const allowStyle = opts?.allowStyle === true;
-  const labelsVersion = getEntityLabelsVersion();
-  if (labelsVersion !== mdCacheLabelsVersion) {
-    mdCache.clear();
-    mdCacheLabelsVersion = labelsVersion;
-  }
   // The posture is part of the identity: the same text renders differently with
   // and without style, so it must not share a cache slot.
   const imageVersion = opts?.imageVersion;
@@ -2092,7 +2091,13 @@ export function renderMarkdownWithRefs(
     ? `${flags}${text}\0${sessionCwd ?? ''}\0${host}`
     : sessionCwd ? `${flags}${text}\0${sessionCwd}` : `${flags}${text}`;
   const cached = text.length <= MD_CACHE_SKIP_LENGTH ? mdCache.get(key) : undefined;
-  if (cached !== undefined) return cached;
+  if (cached !== undefined && labelReadsHold(cached.reads)) {
+    // The component that asked reads what this render read, though nothing was read just now.
+    repeatLabelReads(cached.reads);
+    return cached.html;
+  }
+  // What the render reads from the label store is kept with it: it holds until one of those changes.
+  const capture = startLabelCapture();
 
   let html: string;
   try {
@@ -2169,7 +2174,8 @@ export function renderMarkdownWithRefs(
   if (opts?.boardText || opts?.inline) html = unboxedModelMarkup(html, opts?.inline === true && !opts?.boardText);
   html = proxyImageSrcs(html, sessionCwd, host, imageVersion, inlineImages);
 
-  if (text.length <= MD_CACHE_SKIP_LENGTH) mdCache.set(key, html);
+  const reads = endLabelCapture(capture);
+  if (text.length <= MD_CACHE_SKIP_LENGTH) mdCache.set(key, { html, reads });
   return html;
 }
 

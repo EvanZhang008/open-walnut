@@ -1,5 +1,5 @@
-import { resolveTaskToken, subscribeEntityLabels, getEntityLabelsVersion } from '@/stores/entity-label-store';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { resolveTaskToken } from '@/stores/entity-label-store';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { binaryPhaseIcon } from '@/components/common/Icons';
@@ -8,6 +8,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useKeyboardOpenFocus } from '@/hooks/useKeyboardOpenFocus';
 import { useOpenTask } from '@/hooks/useOpenTask';
+import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { openSubtasksOf, parentOf, subtaskPlaceLabel } from './subtask-index';
@@ -49,7 +50,8 @@ export function subtaskPillTitle(parentTitle: string | undefined): string {
 export function SubtaskPill({ task, className }: { task: { id?: string; parent_task_id?: string }; className?: string }) {
   const openTask = useOpenTask();
   const store = useTaskStoreActions();
-  useSyncExternalStore(subscribeEntityLabels, getEntityLabelsVersion, getEntityLabelsVersion);
+  // Before the read below: a leader outside the list is named when its lookup answers, and no other name draws this pill.
+  useEntityLabelsVersion();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);

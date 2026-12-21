@@ -118,20 +118,16 @@ const TASK_UPDATE_MENU_OPEN_RUNS: Allowance = {
   WorkspaceMenuSection: 1,
 }
 /**
- * The task a message names (a task link) renamed: every message row of every chat draws once,
- * with what a row holds, beside the two header parts above. A row reads the names of the tasks it
- * links to from one store with one version for all names (stores/entity-label-store.ts,
- * `useEntityLabelsVersion` in SessionMessage.tsx): a name some row shows changed, so all rows are
- * asked. The store moves only for a name that is on show somewhere, so a task no chat names costs
- * no row (step `taskElsewhere`). Known, not fixed here: lower the rows to those that name the
- * task when a row hears its own names alone.
+ * The task a message names (a task link) renamed: the text that names it draws, once in each
+ * chat (its last answer's), beside the two header parts above, and nothing else of any row. A
+ * part that shows names hears of the ones it read (stores/entity-label-store.ts LabelReads,
+ * `useEntityLabelsVersion`), and the store moves only for a name that is on show somewhere, so a
+ * task no chat names costs no row (step `taskElsewhere`). Until 2026-12-21 the names had one
+ * version for all of them and every message row of every chat drew, with its bubble, its
+ * pictures and its thread line, and the worker pill and the side questions' drawer beside them
+ * (tests/web/entity-label-readers.test.ts).
  */
-const LINKED_TASK_RUNS: Allowance = {
-  ...TASK_UPDATE_RUNS,
-  // A row, and what a row holds: its text, its pictures, the line of a thread filed from it.
-  SessionMessageBubble: 'each row', StableMarkdownBody: 'each row', RichMarkdown: 'each row', ReplyImageStrip: 'each row', FiledThreadLine: 'each row',
-  SubtaskPill: 1, SideQuestionDrawerBody: 1,
-}
+const LINKED_TASK_RUNS: Allowance = { ...TASK_UPDATE_RUNS, RichMarkdown: 1 }
 
 /**
  * The wall minute turning (utils/minute-clock.ts): the parts of a panel that show a time relative

@@ -22,6 +22,11 @@
  *   caches/re-renders when that id was actually rendered somewhere. Without
  *   the gate every task:created WS echo would flush the markdown LRU and
  *   re-render every visible message.
+ * - A change tells the readers of what changed, and no other (LabelReads below):
+ *   every render-path read is also noted for the reader that made it, and a
+ *   change names the keys it touched. One version for all names made one task's
+ *   rename draw every message row of every open chat and parse its markdown
+ *   again (2026-12-21, tests/web/entity-label-readers.test.ts).
  */
 
 export interface TaskLabel {
@@ -81,8 +86,124 @@ const sessionTitles = new Map<string, string>();
 /** Ids the render path has tried to resolve — the version-bump gate.
  *  Grows with distinct ids ever rendered (~20B each); unbounded on purpose. */
 const observed = new Set<string>();
+/** Told of every change (tests): a component reads through LabelReads, never from here. */
 const listeners = new Set<() => void>();
+/** How many times the store has changed for an OBSERVED id. */
 let version = 0;
+/** How many times anything a reader may have read changed: `version`'s changes, and a word of
+ *  letters that an arriving or leaving task settles (told quietly: `tell`). LabelReads count in it. */
+let clock = 0;
+
+/**
+ * What one reader read from the store: a component (hooks/useEntityLabels.ts), or one cached
+ * render (utils/markdown.ts). `keys` are the ids, written tokens, session ids, refs and facts
+ * it read; `version` moves when one of them has changed since it was read, and stays when
+ * anything else in the store did.
+ */
+export interface LabelReads {
+  readonly keys: Set<string>;
+  /** The store's clock up to which no key here has changed since it was read. */
+  at: number;
+  version: number;
+}
+
+/** The clock at each key's last change, and at the last change of everything. */
+const changedAt = new Map<string, number>();
+let allChangedAt = 0;
+/** The readers subscribed, each told only of a change to a key it read. */
+const readers = new Set<{ keys: ReadonlySet<string>; listener: () => void }>();
+/** The reader the render path's reads are noted for. */
+let reading: LabelReads | null = null;
+/** The cached render being made, when one is: what is read is noted for it too. */
+let capturing: LabelReads | null = null;
+
+export function newLabelReads(): LabelReads {
+  return { keys: new Set(), at: clock, version: 0 };
+}
+
+/**
+ * From here on the render path's reads are `reads`'s, until another reader starts. A
+ * component calls it (through its hook) before it reads: its body runs in one go, so what it
+ * reads after the call is noted for it. A read that no reader made (a click handler, a
+ * component with no hook of its own) lands on the last one, which then hears of one key too
+ * many: never of one too few.
+ */
+export function startLabelReads(reads: LabelReads): void {
+  reading = reads;
+  // A component's body never starts inside a render being made: one that threw half way ends here.
+  capturing = null;
+}
+
+/** One render's reads being kept apart, and the capture it runs inside (a render that renders another). */
+export interface LabelCapture { reads: LabelReads; outer: LabelReads | null }
+
+/**
+ * From here to endLabelCapture, what is read is also kept apart, for the caller to keep with
+ * what it makes of it (a cached render). The reader around it is noted for each read as always,
+ * so a capture that is never ended (its render threw) loses nobody a key.
+ */
+export function startLabelCapture(): LabelCapture {
+  const capture = { reads: newLabelReads(), outer: capturing };
+  capturing = capture.reads;
+  return capture;
+}
+
+/** The reads since startLabelCapture; a capture around this one gets them too. */
+export function endLabelCapture(capture: LabelCapture): LabelReads {
+  capturing = capture.outer;
+  if (capture.outer) for (const key of capture.reads.keys) capture.outer.keys.add(key);
+  return capture.reads;
+}
+
+/** A kept result is used again in place of the reads that made it: whoever is reading gets their keys. */
+export function repeatLabelReads(reads: LabelReads): void {
+  for (const key of reads.keys) note(key);
+}
+
+/** `key` was read on the render path: noted for the reader, and for the render being made. */
+function note(key: string): void {
+  reading?.keys.add(key);
+  capturing?.keys.add(key);
+}
+
+/**
+ * The reader's version: the same number until a key it read changes, then another one, and its
+ * keys start over (what it draws next reads them again). Read as a React snapshot and to check
+ * a cached render; a reader React has not subscribed yet is checked by this alone.
+ */
+export function labelReadsVersion(reads: LabelReads): number {
+  if (reads.at === clock) return reads.version;
+  let stale = allChangedAt > reads.at;
+  if (!stale) {
+    for (const key of reads.keys) {
+      if ((changedAt.get(key) ?? 0) > reads.at) { stale = true; break; }
+    }
+  }
+  reads.at = clock;
+  if (stale) {
+    reads.version = clock;
+    reads.keys.clear();
+  }
+  return reads.version;
+}
+
+/** Whether nothing `reads` read has changed since it was read: what was made from them still holds. */
+export function labelReadsHold(reads: LabelReads): boolean {
+  return labelReadsVersion(reads) === 0;
+}
+
+/** `listener` is told when a key of `keys` (as the set stands then) changes, or everything does. */
+export function subscribeLabelKeys(keys: ReadonlySet<string>, listener: () => void): () => void {
+  const reader = { keys, listener };
+  readers.add(reader);
+  return () => { readers.delete(reader); };
+}
+
+/** A render-path read of `key`: observed (the gate), and noted for the reader that made it. */
+function read(key: string): void {
+  observed.add(key);
+  note(key);
+}
 
 /** Every id of the synced list, sorted: the prefix index. Rebuilt lazily when
  *  the id set changed. */
@@ -112,14 +233,32 @@ const LOOKUP_DELAY_MS = 40;
 /** A page whose task list never loads (a surface outside TasksProvider) still looks up after this. */
 const LIST_WAIT_MS = 3_000;
 
-function emit(): void {
+/** The store changed for something observed: `keys` are what changed, null says everything did. */
+function emit(keys: ReadonlySet<string> | null): void {
   version++;
   for (const listener of listeners) listener();
+  tell(keys);
+}
+
+/** The readers of `keys` are told, and the renders kept with one of them end (null: all of them). */
+function tell(keys: ReadonlySet<string> | null): void {
+  clock++;
+  if (keys) for (const key of keys) changedAt.set(key, clock);
+  else allChangedAt = clock;
+  for (const reader of [...readers]) {
+    if (!keys || touches(reader.keys, keys)) reader.listener();
+  }
+}
+
+function touches(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  const [few, many] = a.size <= b.size ? [a, b] : [b, a];
+  for (const key of few) if (many.has(key)) return true;
+  return false;
 }
 
 /** Render-path task lookup. Records the id as observed; never notifies. */
 export function lookupTaskLabel(id: string): TaskLabel | undefined {
-  observed.add(id);
+  read(id);
   return taskLabels.get(id)?.label;
 }
 
@@ -133,7 +272,7 @@ function sessionDisplayTitle(id: string): string | undefined {
 
 /** Render-path session lookup. Records the id as observed; never notifies. */
 export function lookupSessionTitle(id: string): string | undefined {
-  observed.add(id);
+  read(id);
   return sessionDisplayTitle(id);
 }
 
@@ -141,25 +280,42 @@ export function lookupSessionTitle(id: string): string | undefined {
  *  owning task, when the store knows it, names the CEO's or a VP's session; else the record's own
  *  project names an ask's placeholder. Records the id as observed; never notifies. */
 export function sessionRecordTitle(record: { claudeSessionId: string; title?: string; taskId?: string; project?: string }): string | undefined {
-  observed.add(record.claudeSessionId);
+  read(record.claudeSessionId);
   const ownerId = record.taskId || sessionOwner.get(record.claudeSessionId);
+  // The owner the record names is read too: the task may not list this session.
+  if (ownerId) read(ownerId);
   const owner = ownerId ? taskLabels.get(ownerId) : undefined;
   if (owner?.src.org_role === 'main' || owner?.src.org_role === 'lead') return owner.label.title;
   const title = record.title || sessionTitles.get(record.claudeSessionId);
   return title ? sessionDisplayName(title, owner?.src ?? { project: record.project }) : undefined;
 }
 
-function observedSession(task: TaskLike): boolean {
-  return [task.session_id, ...(task.session_ids ?? [])].some((sid) => !!sid && observed.has(sid));
+/**
+ * What one sync changed, by key: made only when something did. `quiet`: words of letters that a
+ * task coming or going may settle. Nothing observes such a word (it would be every long word of
+ * every reply), so it moves no version; the rows that read it are told all the same.
+ */
+type Changed = { keys: Set<string> | null; quiet?: Set<string> | null };
+const mark = (changed: Changed, key: string): void => { (changed.keys ??= new Set()).add(key); };
+
+/** The task's sessions that were read: their shown title follows the task's name and role. */
+function markObservedSessions(task: TaskLike, changed: Changed): void {
+  for (const sid of [task.session_id, ...(task.session_ids ?? [])]) {
+    if (sid && observed.has(sid)) mark(changed, sid);
+  }
 }
 
-/** A rendered prefix token (`mvkghc5v` of `mvkghc5v-278c`) that this id's arrival
- *  or removal settles or unsettles. */
-function namesObservedPrefix(id: string): boolean {
+/** The id itself when it was read, and each rendered prefix token (`mvkghc5v` of
+ *  `mvkghc5v-278c`) that this id's arrival, rename or removal settles or unsettles.
+ *  `cameOrWent`: the list gained or lost the id, so a first segment of letters alone
+ *  (`mpwidref`), read as a word until now or from now, changes too. */
+function markObservedId(id: string, changed: Changed, cameOrWent = false): void {
+  if (observed.has(id)) mark(changed, id);
   for (let at = id.indexOf('-'); at > 0; at = id.indexOf('-', at + 1)) {
-    if (observed.has(id.slice(0, at))) return true;
+    const prefix = id.slice(0, at);
+    if (observed.has(prefix)) mark(changed, prefix);
+    else if (cameOrWent && !isTaskLookupToken(prefix)) (changed.quiet ??= new Set()).add(prefix);
   }
-  return false;
 }
 
 /** The one id of the synced list that `token` is the leading segment(s) of, if exactly one. */
@@ -191,22 +347,27 @@ function uniquePrefixId(token: string): string | undefined {
  * the same first segment outside the list unlinks it, never a wrong pill.
  * A word of letters alone that names nothing in the list is not recorded: no
  * lookup will ever settle it, and `observed` would grow with the vocabulary.
+ * The row that read it keeps it among its own reads, and is told when a task
+ * whose id starts with it comes to the list or leaves it.
  */
 export function resolveTaskToken(token: string): TaskTokenResolution | undefined {
   if (!token) return undefined;
   const own = taskLabels.get(token);
-  if (own) { observed.add(token); return { id: token, label: own.label }; }
+  if (own) { read(token); return { id: token, label: own.label }; }
   if (isTaskPrefixToken(token)) {
     const id = uniquePrefixId(token);
     if (id && prefixChecked.get(token) !== false) {
-      observed.add(token);
+      read(token);
       if (!prefixChecked.has(token) && isTaskLookupToken(token)) queueLookup(token);
       return { id, label: taskLabels.get(id)!.label };
     }
   }
   const got = fetched.get(token);
-  if (got) { observed.add(token); return got; }
-  if (isTaskLookupToken(token)) { observed.add(token); queueLookup(token); }
+  if (got) { read(token); return got; }
+  if (isTaskLookupToken(token)) { read(token); queueLookup(token); }
+  // A word of letters that may be an id's first segment: the reader's alone, so the task that
+  // settles it tells that row when it comes (never observed: see above).
+  else if (isTaskPrefixToken(token)) note(token);
   return undefined;
 }
 
@@ -258,7 +419,7 @@ function runLookups(): void {
   if (tokens.length === 0) return;
   for (const t of tokens) inFlight.add(t);
   void fetch(tokens).then((answers) => {
-    let dirty = false;
+    const changed: Changed = { keys: null };
     const answered = new Set<string>();
     for (const a of answers) {
       if (!a || typeof a.token !== 'string') continue;
@@ -272,26 +433,26 @@ function runLookups(): void {
         // The check of a prefix the list settled: the same task, or no pill.
         const same = fits && task!.id === listId;
         prefixChecked.set(a.token, same);
-        if (!same && observed.has(a.token)) dirty = true;
+        if (!same && observed.has(a.token)) mark(changed, a.token);
       } else if (fits) {
         fetched.set(a.token, {
           id: task!.id,
           label: { title: shownTaskTitle({ title: task!.title, project: task!.project, org_role: task!.org_role }), project: shownProject(task!.project) },
         });
         missing.delete(a.token);
-        if (observed.has(a.token)) dirty = true;
+        if (observed.has(a.token)) mark(changed, a.token);
       } else {
         missing.set(a.token, Date.now());
         // Text stays text; only a task-ref pill that waited on this answer changes.
-        if (undecidedRefs.delete(a.token)) dirty = true;
+        if (undecidedRefs.delete(a.token)) mark(changed, a.token);
       }
     }
     for (const t of tokens) {
       if (answered.has(t)) continue;
       if (listPrefixId(t)) prefixChecked.set(t, true);
-      else { missing.set(t, Date.now()); if (undecidedRefs.delete(t)) dirty = true; }
+      else { missing.set(t, Date.now()); if (undecidedRefs.delete(t)) mark(changed, t); }
     }
-    if (dirty) emit();
+    if (changed.keys) emit(changed.keys);
   }, () => {
     // Offline or an older server: the tokens stay undecided (a prefix keeps the list's
     // answer) and are asked again only after a pause, never on every render.
@@ -351,6 +512,8 @@ function uniqueByPrefix(ref: string, keys: Iterable<string>, owner: (k: string) 
  * like `lookupTaskLabel`; an ambiguous prefix names nothing.
  */
 export function lookupTaskByRef(ref: string): { id: string; label: TaskLabel } | undefined {
+  // The ref is the reader's too: which task it names can change with no change to that task.
+  note(ref);
   let id = refCache.get(ref);
   if (id === undefined) {
     id = null;
@@ -364,7 +527,7 @@ export function lookupTaskByRef(ref: string): { id: string; label: TaskLabel } |
     refCache.set(ref, id);
   }
   if (!id) { unresolvedRefs.add(ref); return undefined; }
-  observed.add(id);
+  read(id);
   return { id, label: taskLabels.get(id)!.label };
 }
 
@@ -393,10 +556,11 @@ export function claimTaskLabel(id: string): void {
 /**
  * Full-replace sync from the client task list. Callers must not pass the
  * empty loading-state list (TasksProvider guards on `loading`), or a boot
- * race would wipe the registry. Emits only when an OBSERVED id changed.
+ * race would wipe the registry. Emits only when an OBSERVED id changed, and
+ * names what changed: the readers of another task hear nothing.
  */
 export function syncTasks(tasks: readonly TaskLike[]): void {
-  let dirty = false;
+  const changed: Changed = { keys: null };
   let validCount = 0;
   for (const task of tasks) {
     if (!task?.id || typeof task.title !== 'string' || !task.title) continue;
@@ -406,10 +570,10 @@ export function syncTasks(tasks: readonly TaskLike[]): void {
     if (existing?.src === task) continue;
     const title = shownTaskTitle({ title: task.title, project: task.project, org_role: task.org_role, org_name: task.org_name });
     if (existing) {
-      if (indexSessions(task)) dirty = refreshRefs(task) || observedSession(task) || dirty;
+      if (indexSessions(task)) { refreshRefs(task, changed); markObservedSessions(task, changed); }
       const project = shownProject(task.project);
       if (existing.label.title === title && existing.label.project === project) {
-        if ((existing.src.org_role !== task.org_role || existing.src.project !== task.project) && observedSession(task)) dirty = true;
+        if (existing.src.org_role !== task.org_role || existing.src.project !== task.project) markObservedSessions(task, changed);
         existing.src = task;
         continue;
       }
@@ -417,15 +581,17 @@ export function syncTasks(tasks: readonly TaskLike[]): void {
       // A changed label gets a fresh object so useSyncExternalStore snapshots
       // see a new identity exactly when the content changed.
       taskLabels.set(task.id, { label: { title, project }, src: task });
-      if (observed.has(task.id) || namesObservedPrefix(task.id) || observedSession(task)) dirty = true;
+      markObservedId(task.id, changed);
+      markObservedSessions(task, changed);
     } else {
       taskLabels.set(task.id, { label: { title, project: shownProject(task.project) }, src: task });
       indexSessions(task);
-      if (refreshRefs(task)) dirty = true;
+      refreshRefs(task, changed);
       sortedDirty = true;
       // A new task can settle a token looked up before it existed.
       missing.delete(task.id);
-      if (observed.has(task.id) || namesObservedPrefix(task.id) || observedSession(task)) dirty = true;
+      markObservedId(task.id, changed, true);
+      markObservedSessions(task, changed);
     }
   }
   // Deletion sweep only when the map holds more ids than the incoming list —
@@ -438,11 +604,11 @@ export function syncTasks(tasks: readonly TaskLike[]): void {
         taskLabels.delete(id);
         for (const [sid, owner] of sessionOwner) if (owner === id) {
           sessionOwner.delete(sid);
-          if (observed.has(sid)) dirty = true;
+          if (observed.has(sid)) mark(changed, sid);
         }
         refCache.clear();
         sortedDirty = true;
-        if (observed.has(id) || namesObservedPrefix(id)) dirty = true;
+        markObservedId(id, changed, true);
       }
     }
   }
@@ -451,23 +617,26 @@ export function syncTasks(tasks: readonly TaskLike[]): void {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     scheduleFlush();
   }
-  if (dirty) emit();
+  if (changed.keys) {
+    if (changed.quiet) for (const key of changed.quiet) changed.keys.add(key);
+    emit(changed.keys);
+  } else if (changed.quiet) {
+    tell(changed.quiet);
+  }
 }
 
-/** A task arrived or gained a session: every ref answer may change. True when a
- *  row reading one must render again (a prefix that named one task may now name
+/** A task arrived or gained a session: every ref answer may change. A row reading
+ *  one of these refs must render again (a prefix that named one task may now name
  *  two; a ref nothing named may now name this task). */
-function refreshRefs(task: TaskLike): boolean {
+function refreshRefs(task: TaskLike, changed: Changed): void {
   const ids = [task.id, task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x);
-  let dirty = false;
-  for (const [ref, id] of refCache) if (id && ids.some((x) => x.startsWith(ref))) dirty = true;
+  for (const [ref, id] of refCache) if (id && ids.some((x) => x.startsWith(ref))) mark(changed, ref);
   refCache.clear();
   for (const ref of unresolvedRefs) {
     if (!ids.some((x) => x.startsWith(ref))) continue;
     unresolvedRefs.delete(ref);
-    dirty = true;
+    mark(changed, ref);
   }
-  return dirty;
 }
 
 /** Opportunistic session title seeding from any fetched session record. */
@@ -476,9 +645,14 @@ export function registerSessionTitle(id: string, title: string | null | undefine
   if (sessionTitles.get(id) === title) return;
   const before = sessionDisplayTitle(id);
   sessionTitles.set(id, title);
-  if (observed.has(id) && before !== sessionDisplayTitle(id)) emit();
+  if (observed.has(id) && before !== sessionDisplayTitle(id)) emit(new Set([id]));
 }
 
+/**
+ * Every change of the store, whatever changed, and the count of them: for tests. A component
+ * that reads either draws for every name on the page (tests/web/entity-label-readers.test.ts
+ * holds web/src to none): it reads through hooks/useEntityLabels.ts.
+ */
 export function subscribeEntityLabels(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -488,9 +662,14 @@ export function getEntityLabelsVersion(): number {
   return version;
 }
 
-/** Something else a rendered link reads changed (a thread id's lookup, its switch: utils/thread-link-facts.ts): every surface draws again. */
-export function noteLinkFactsChanged(): void {
-  emit();
+/** A fact a rendered link reads beside the labels (a thread id's lookup, the links' switch: utils/thread-link-facts.ts; a source's name: utils/entity-ref-tags.ts), read on the render path: noted for the reader, as a label is. */
+export function noteLinkFactRead(key: string): void {
+  note(key);
+}
+
+/** Those facts changed: `keys` as they were read; none given says every one may have (a test's reset). */
+export function noteLinkFactsChanged(keys?: readonly string[]): void {
+  emit(keys ? new Set(keys) : null);
 }
 
 export function resetEntityLabelsForTesting(): void {
@@ -512,5 +691,8 @@ export function resetEntityLabelsForTesting(): void {
   unresolvedRefs.clear();
   refCache.clear();
   sessionOwner.clear();
-  emit();
+  changedAt.clear();
+  reading = null;
+  capturing = null;
+  emit(null);
 }

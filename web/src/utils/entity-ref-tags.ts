@@ -14,8 +14,10 @@
  * other two kinds. One shape means one regex, one extractor.
  *
  * PURE MODULE — no React, no DOM, no import from markdown.ts (which pulls in
- * marked/dompurify). It has to load in a bare node test.
+ * marked/dompurify). It has to load in a bare node test. (The entity-label store
+ * it tells of a source's name is dependency-free too.)
  */
+import { noteLinkFactRead, noteLinkFactsChanged } from '../stores/entity-label-store';
 
 /** Escape a value for attribute context — `"` only, per the server's contract. */
 function escAttr(s: string): string {
@@ -61,10 +63,23 @@ export function sourceOfRefId(id: string): string {
 }
 
 const sourceLabels = new Map<string, string>();
+/** A source's name as a render reads it (stores/entity-label-store.ts LabelReads). */
+const sourceKey = (sourceId: string) => `source:${sourceId}`;
 
-/** The server's source list arrived (stores/source-search.ts): its tab labels name the sources. */
+/**
+ * The server's source list arrived (stores/source-search.ts): its tab labels name the sources.
+ * A pill drawn before it came shows a name made from the id: the rows that read that source's
+ * name are told, so they draw the label without waiting for something else to draw them.
+ */
 export function rememberSourceLabels(list: ReadonlyArray<{ id: string; label: string }>): void {
-  for (const s of list) if (s.id && s.label?.trim()) sourceLabels.set(s.id, s.label.trim());
+  const changed: string[] = [];
+  for (const s of list) {
+    const label = s.label?.trim();
+    if (!s.id || !label || sourceLabels.get(s.id) === label) continue;
+    sourceLabels.set(s.id, label);
+    changed.push(sourceKey(s.id));
+  }
+  if (changed.length) noteLinkFactsChanged(changed);
 }
 
 /**
@@ -74,6 +89,7 @@ export function rememberSourceLabels(list: ReadonlyArray<{ id: string; label: st
  * the sent pill, asks here, so they never disagree.
  */
 export function sourceDisplayName(sourceId: string): string {
+  noteLinkFactRead(sourceKey(sourceId));
   const known = sourceLabels.get(sourceId);
   if (known) return known;
   const words = sourceId.replace(/[-_.]+/g, ' ').trim();
