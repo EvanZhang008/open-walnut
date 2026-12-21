@@ -650,7 +650,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    *   a message, a memory write   only where nothing took it (held-op)
    *   the set-up calls            a usage_watch write anywhere, a kept-local trigger_create (held-setup)
    *   own-task writes             (held-own-task) anywhere, where their route has no away row for any
-   *                               task; as a kept-local refusal only, where this host answers the rest
+   *                               task; as a kept-local refusal only, where this host answers the rest;
+   *                               a task note's append anywhere (its replace is answered on this host)
    *   an approval ask             (held-ask) anywhere, as a note of the step only (holdAwayAsk): the
    *                               leader tells the session to take it again, nothing of it is replayed
    * Never held: task_create and folder_create (their caller needs the new id now), a MEMORY.md replace
@@ -679,6 +680,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     thread_parent: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     org_report: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     task_watch: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    // An append adds one entry under its time, so run later it changes nothing it could not read (2026-12-21:
+    // refused in the first away window after the companion fix, the only call that was).
+    task_note_write: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
     board_set: { kept_local: OWN },
     board_edit: { kept_local: OWN },
     board_post: { kept_local: OWN },
@@ -720,6 +724,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     org_report: (a) => a.send === true || text(a.at),
     // Neither `every` nor `off`: the op refuses it, nothing to keep.
     task_watch: (a) => a.off === true || text(a.every),
+    // Only an append: a replace is answered on this host, and one it refuses (its content carries the
+    // kept entries' header) would replace words the session could not read meanwhile.
+    task_note_write: (a) => a.mode === 'append' && text(a.content),
     board_set: true,
     board_edit: true,
     board_post: true,
@@ -747,6 +754,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A thread op's own `id` is its thread (arg-hints SUBJECT_NAMES).
     thread_update: { thread: 'id', threadid: 'id', summary: 'reply' },
     thread_split: { into: 'merge_into' },
+    task_note_write: { note: 'content' },
   }
   function readAs(name: string, key: string): string {
     const s = spelling(key)

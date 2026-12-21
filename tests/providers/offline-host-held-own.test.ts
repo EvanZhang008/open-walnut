@@ -15,7 +15,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
-import { ANY_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD } from '../helpers/held-samples.js'
+import { ANY_SAMPLES, HELD_PART_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD } from '../helpers/held-samples.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 afterEach(() => cleanupJournalDirs())
@@ -82,7 +82,8 @@ describe('offline host: own-task writes held for the leader', () => {
 
   it('a leader that does not drain held-own-task is sent none of them', () => {
     const h = host(MAC_DRAINS.filter((k) => k !== 'held-own-task'))
-    const samples = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES }
+    // A task note's append is one of them (the part of a host row held for the leader).
+    const samples = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES, task_note_write: HELD_PART_SAMPLES.task_note_write! }
     for (const name of OWN_TASK_HELD) for (const about of ABOUTS) expect(hold(h, name, samples[name]!, about), `${name} ${about}`).toBeNull()
     // Its kept-local memory append too (a new way into the hold); what it took before stays.
     expect(hold(h, 'agent_memory_write', { content: 'x' }, 'kept_local')).toBeNull()

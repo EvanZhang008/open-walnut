@@ -175,7 +175,7 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * or a `trigger_create` a host's own server refused as kept local, held the same way and replayed the
  * same way; a host holds one only for a Mac that says so, an older one hears the refusal as before),
  * plus `held-own-task` (a session's write of its own work, a thread, a Brief, a Board card or post, a
- * skill, a watch, held and replayed the same way: offline-host-core.ts HELD_WHEN; an older Mac hears
+ * skill, a watch, a task note's append, held and replayed the same way: offline-host-core.ts HELD_WHEN; an older Mac hears
  * the refusal as before), plus `held-close` (a session's close of its own task, held whole and run
  * as that session with every check of the online close once what it did before is applied:
  * offline-merge/held-close.ts; with an older Mac a close goes as before), plus `held-ask` (an approval ask a

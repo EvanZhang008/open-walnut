@@ -11,7 +11,9 @@
  * hold behind it: in both held lists, the daemon's (offline-host-core.ts HELD_WHEN) and the leader's
  * (offline-handover.ts HELD_OPS), and the real holdWrite holds its sample however the hold is asked.
  * And every write of a kept-local task's own session (kept-local-calls.ts OWN_TASK_OPS) is held by
- * the daemon as a kept-local refusal, or its row says why it cannot be (`cannotHold`).
+ * the daemon as a kept-local refusal, or its row says why it cannot be (`cannotHold`). A `host` row's
+ * part held for the leader (`companionPart` held: a task note's append) has a sample the real
+ * holdWrite holds, and a leader that does not drain its kind is sent none.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { getOp, listOps, parseOpArgs } from '../../src/ops/index.js'
@@ -19,7 +21,7 @@ import { AWAY_CANNOT_HOLD, AWAY_OP_DECISIONS } from '../../src/replica/away-op-d
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
-import { ALIAS_WRITE_SAMPLES, ANY_SAMPLES, ASK_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD, READ_SAMPLES, daemonHeldOps, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
+import { ALIAS_WRITE_SAMPLES, ANY_SAMPLES, ASK_SAMPLES, HELD_PART_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD, READ_SAMPLES, daemonHeldOps, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 /** The most names the frozen list may hold: lower it as names leave; a new name fails here. */
@@ -40,7 +42,8 @@ const holds = (h: ReturnType<typeof hostWith>, name: string, args: Record<string
   expect(r, `${name}: offered to the hold, but not held`).toMatchObject({ ok: true, result: { held: true, op: name } })
   return true
 }
-const SAMPLES = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES }
+/** One write sample per op the daemon holds: a kept-local memory append, and a note's append (the part a host row holds). */
+const SAMPLES = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES, task_note_write: HELD_PART_SAMPLES.task_note_write! }
 
 /**
  * The leader write rows as they stood when this ratchet came (2026-12-08), not judged yet. This
@@ -132,6 +135,19 @@ describe('a write the leader answers while away is held, or says why it cannot b
       expect(holds(h, name, sample, 'kept_local'), `${name} kept_local`).toBe(true)
       expect(holds(h, name, sample, 'nobody_leads'), `${name} nobody_leads: the host answers it for any other task`).toBe(false)
     }
+  })
+
+  it('a host row\'s part held for the leader has a sample the real holdWrite holds when nothing took it; a note\'s append however the hold is asked', () => {
+    const parts = Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'host' && d.companionPart?.answer === 'held').map(([n]) => n)
+    expect(parts.sort()).toEqual(Object.keys(HELD_PART_SAMPLES).sort())
+    for (const name of parts) {
+      expect(holds(hostWith([...MAC_DRAINS]), name, HELD_PART_SAMPLES[name]!), `${name} nothing_took`).toBe(true)
+      expect(daemonHeldOps(), name).toContain(name)
+      expect(leaderHeldOps(), name).toContain(name)
+    }
+    for (const about of ['nobody_leads', 'kept_local'] as const) expect(holds(hostWith([...MAC_DRAINS]), 'task_note_write', HELD_PART_SAMPLES.task_note_write!, about), about).toBe(true)
+    // A MEMORY.md replace only when the companion took nothing (held-op): with nobody leading, or kept local, it is refused as before.
+    for (const about of ['nobody_leads', 'kept_local'] as const) expect(holds(hostWith([...MAC_DRAINS]), 'agent_memory_write', HELD_PART_SAMPLES.agent_memory_write!, about), about).toBe(false)
   })
 
   it('a read is never held: each read form of every op the daemon holds is refused as before, and no held row is a readonly op', () => {

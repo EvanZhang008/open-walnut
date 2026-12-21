@@ -545,14 +545,17 @@ interface Batch {
 /**
  * The ops a host holds while nothing can take them (offline-host-core.ts holdWrite and its HELD_WHEN,
  * MAC_DRAINS `held-op`; the set-up calls, a usage_watch write and a kept-local trigger_create, for a
- * Mac that drains `held-setup`; a session's writes of its own work, for one that drains `held-own-task`).
+ * Mac that drains `held-setup`; a session's writes of its own work, a task note's append among them,
+ * for one that drains `held-own-task`).
  */
 const HELD_OPS: ReadonlySet<string> = new Set([
   'task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create',
   'agent_skill_write', 'brief_write', 'board_post_delete', 'board_remind', 'board_lanes_set', 'board_card_set',
   'thread_create', 'thread_update', 'thread_split', 'thread_file', 'thread_move', 'thread_parent', 'org_report',
-  'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set', 'approval_request',
+  'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set', 'approval_request', 'task_note_write',
 ]);
+/** The held ops that name the task they write by `id`, as their op does (the others name it by `task`). */
+const HELD_BY_ID: ReadonlySet<string> = new Set(['task_note_write']);
 /** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS (those a drain names: drainedV2Kinds). */
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
@@ -669,7 +672,10 @@ function opTask(record: Extract<OfflineRecord, { kind: 'op' }>): string | undefi
   // A held close (offline-merge/held-close.ts) names the task it completes, whichever op it rides.
   if (isHeldClose(record)) return heldCloseTask(record) || undefined;
   if (record.op.startsWith('trigger_') || record.op === 'task_send' || record.op === 'session_send' || record.op === 'usage_watch') return undefined;
-  if (HELD_OPS.has(record.op)) return typeof record.args?.task === 'string' && record.args.task ? record.args.task : undefined;
+  if (HELD_OPS.has(record.op)) {
+    const named = HELD_BY_ID.has(record.op) ? record.args?.id : record.args?.task;
+    return typeof named === 'string' && named ? named : undefined;
+  }
   return String(record.args?.id ?? record.args?.task ?? '') || undefined;
 }
 

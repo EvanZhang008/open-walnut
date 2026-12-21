@@ -51,6 +51,16 @@ export const KEPT_LOCAL_ONLY_SAMPLES: Readonly<Record<string, Record<string, unk
 }
 
 /**
+ * The calls of a `host` row this host's server refuses for want of a leader that the daemon holds
+ * when the companion took nothing (away-op-decisions.ts `companionPart` held): a task note's append
+ * anywhere (held-own-task), a MEMORY.md replace only then (held-op).
+ */
+export const HELD_PART_SAMPLES: Readonly<Record<string, Record<string, unknown>>> = {
+  task_note_write: { id: 'mtaskbbb-0002', mode: 'append', content: '- [DONE] the release notes shipped' },
+  agent_memory_write: { mode: 'replace', content: '# Memory\nLand tonight.' },
+}
+
+/**
  * The calls of each op the daemon holds that only read, or write nothing (their answer is their
  * whole point): never held, however the hold is asked (offline-host-core.ts HELD_CALL_WRITES). An
  * op with no read form says so with []. Every op the daemon holds has an entry (the hold ratchet).
@@ -87,6 +97,11 @@ export const READ_SAMPLES: Readonly<Record<string, ReadonlyArray<Record<string, 
   board_project_set: [{ id: 'release' }],
   // Saying nothing it asks for: the op refuses it, nothing to keep.
   approval_request: [{}, { what: '   ' }, { command: 'git push' }],
+  // Not reads, but never held: a replace is answered on the host, and one it refuses stands; an empty entry the op refuses.
+  task_note_write: [
+    { id: 'mtaskbbb-0002', content: '# Plan\nShip it.' }, { id: 'mtaskbbb-0002', mode: 'replace', content: '# Plan\nShip it.' },
+    { id: 'mtaskbbb-0002', mode: 'append', content: '   ' }, { id: 'mtaskbbb-0002', mode: 'append' },
+  ],
 }
 
 /**
@@ -114,10 +129,11 @@ export const ALIAS_WRITE_SAMPLES: ReadonlyArray<{ name: string; args: Record<str
   { name: 'board_project_set', args: { id: 'release', Title: 'Release' } },
   { name: 'thread_update', args: { threadID: 'th-abcdef', state: 'working' } },
   { name: 'usage_watch', args: { Action: 'exempt', kind: 'docs', reason: 'Docs only' } },
+  { name: 'task_note_write', args: { id: 'mtaskbbb-0002', mode: 'append', note: '- [DONE] the build passed' } },
 ]
 
 /** The ops a held-own-task leader takes beyond held-setup (MAC_DRAINS `held-own-task`). */
-export const OWN_TASK_HELD = [...Object.keys(ANY_SAMPLES).filter((n) => n !== 'usage_watch'), ...['board_set', 'board_edit', 'board_post', 'board_project_set']]
+export const OWN_TASK_HELD = [...Object.keys(ANY_SAMPLES).filter((n) => n !== 'usage_watch'), ...['board_set', 'board_edit', 'board_post', 'board_project_set', 'task_note_write']]
 
 const ROOT = path.resolve(__dirname, '../..')
 

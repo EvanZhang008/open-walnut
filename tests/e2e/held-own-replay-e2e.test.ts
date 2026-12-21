@@ -192,7 +192,13 @@ const STEPS: Step[] = [
     } },
   { name: 'task_watch', about: 'nobody_leads', args: () => ({ id: childId, every: '1h' }),
     check: async () => { expect((await getTask(childId)) as unknown as { watch?: { every_ms?: number } }).toMatchObject({ watch: { every_ms: 3_600_000 } }) } },
+  // The companion took nothing (2026-12-21: the one call refused in the first away window after its fix).
+  { name: 'task_note_write', about: undefined, args: () => ({ id: leadId, mode: 'append', content: NOTE_ENTRY }),
+    check: async () => { expect(entriesIn((await getTask(leadId)).note)).toBe(1) } },
 ]
+/** How often `NOTE_ENTRY` stands in a note. */
+const NOTE_ENTRY = '- [DONE] the release notes shipped (held while away)'
+const entriesIn = (note: unknown): number => String(note ?? '').split(NOTE_ENTRY).length - 1
 
 beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
@@ -235,6 +241,18 @@ describe('own-task writes held on a host, replayed by the real server as that ho
       } finally { await step.after?.() }
     }, 60_000)
   }
+
+  it('a held note append drained again (its ack lost) is applied once: the entry stands once', async () => {
+    const entry = '- [DONE] the changelog was updated (drained twice)'
+    const rec = heldRecord('task_note_write', { id: leadId, mode: 'append', content: entry }, 'nobody_leads')
+    for (let i = 0; i < 2; i++) {
+      const r = await replay(rec)
+      expect(r.refused, `drain ${i + 1}`).toBeNull()
+      expect(r.failed, `drain ${i + 1}`).toBeNull()
+      expect(r.acks, `drain ${i + 1}`).toHaveLength(1)
+    }
+    expect(String((await getTask(leadId)).note ?? '').split(entry).length - 1).toBe(1)
+  }, 60_000)
 
   it('a held Board write the server refuses is the session\'s own refusal, never a Board conflict lettered to the user', async () => {
     const infos = vi.spyOn(log.session, 'info')

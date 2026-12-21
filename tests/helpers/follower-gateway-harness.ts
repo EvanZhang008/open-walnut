@@ -3,11 +3,12 @@
  * hand-fired timers: the harness of tests/providers/follower-gateway-*.test.ts.
  */
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
-import { createFollowerGateway, type FollowerGatewayResponse, type HandOff } from '../../src/providers/follower-gateway-core.js'
+import { createFollowerGateway, type FollowerGatewayResponse, type HandOff, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
 
 export interface Sock { name: string; answersLocal: boolean; answersOnline?: boolean; sent: Array<{ ev: string; data: Record<string, unknown> }>; broken?: boolean }
 
-export function setup(o: { linked?: Sock | null } = {}) {
+/** `hold`: the hold the gateway asks (a test's real offlineHost.holdWrite); none: `state.held` for every call. */
+export function setup(o: { linked?: Sock | null; hold?: (c: HandOff, about?: HoldAbout) => FollowerGatewayResponse | null } = {}) {
   const sock: Sock = { name: 'follower', answersLocal: true, sent: [] }
   /** The follower linked now (a test may unlink or relink it). */
   const link = { ws: o.linked === undefined ? sock : o.linked as Sock | null }
@@ -27,7 +28,7 @@ export function setup(o: { linked?: Sock | null } = {}) {
     mayWrite: () => state.mayWrite,
     leaderElsewhere: () => state.companion,
     relayElsewhere: (c, answer, timeoutMs) => { if (!state.companion || !state.companionLinked) return false; relayed.push({ call: c, answer, timeoutMs }); return true },
-    holdForLeader: (c, about) => { holds.push(c); holdsWhy.push(about); return state.held },
+    holdForLeader: (c, about) => { holds.push(c); holdsWhy.push(about); return o.hold ? o.hold(c, about) : state.held },
     answersOnline: (ws) => ws.answersOnline === true,
     now: () => state.now,
     send: (ws, ev, data) => { if (ws.broken) return false; ws.sent.push({ ev, data }); return true },

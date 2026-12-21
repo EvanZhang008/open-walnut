@@ -13,6 +13,15 @@
  *   5. `answers` carries task content back for an op a call about a kept-local task reaches;
  *   6. a host's bridge allowlist gains a command that runs or writes on a host
  *      (daemon-standalone.ts BRIDGE_ALLOWED_COMMANDS), or any command at all (a snapshot);
+ *   7. a `host` row some of whose calls this host's server refuses finally for want of a leader has
+ *      no `companionPart` saying what the companion does with them, or one has it with none such
+ *      (2026-12-21: in the first away window after the fix, a task note's append was the one call
+ *      refused; its `host` row named the part in words only). Those rows are read from the code, not
+ *      from the why: a route of the op (its binding, its declared routes, the literal paths its
+ *      handler calls) the route table answers needs-leader; a `by` module that answers needs_leader
+ *      itself (needsLeaderAnswer: file-wide, so a row may say refused for a part that rarely comes);
+ *      or a write with no `by` whose routes cannot be listed (the passthrough `api`). Rules 2 to 5
+ *      hold a part's decision as they hold a row's;
  * and the ops the host refuses itself and never relays (away-host-answers-core.ts HOST_ACTS_OPS)
  * are exactly the rows that say so. The checker is tests/helpers/away-companion-check.ts; the last
  * group runs it on doctored tables and facts, so each rule is seen to fail.
@@ -31,7 +40,8 @@ import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf } from '../../src/providers/follower-gateway-core.js'
 import { companionClassProblems, type CompanionFacts } from '../helpers/away-companion-check.js'
 import { quotedStrings } from '../helpers/source-literals.js'
-import { ANY_SAMPLES, ASK_SAMPLES, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
+import { ANY_SAMPLES, ASK_SAMPLES, HELD_PART_SAMPLES, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
+import { awayOf, buildsPaths, routesOf, type Op } from './away-op-routes.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -55,10 +65,45 @@ function keptLocalHeldOps(): string[] {
   return [...m![1]!.matchAll(/^ {4}([a-z_]+): \{[^}]*kept_local:/gm)].map((x) => x[1]!)
 }
 
+/** Every route an op reaches that this test can read: its binding, its declared routes, the literal paths its handler calls. */
+function allRoutes(op: Op): Array<[string, string]> {
+  const full = (p: string) => (p.startsWith('/api/') ? p : `/api/v1${p.startsWith('/') ? p : `/${p}`}`).split('?')[0]!
+  return [...routesOf(op), ...(op.routes ?? []).map((r): [string, string] => [r.method, full(r.path)])]
+}
+
+/** A `by` module that answers needs_leader itself (replica/write-port.ts needsLeaderAnswer). */
+const answersNeedsLeader = (by: string): boolean => fs.existsSync(path.join(ROOT, by)) && read(by).includes('needsLeaderAnswer(')
+
+/**
+ * The `host` rows some of whose calls this host's server refuses finally for want of a leader (rule 7).
+ * An op only a session on the Mac may run is refused before any route, never for want of a leader.
+ */
+function partOps(table: Readonly<Record<string, AwayOpDecision>> = AWAY_OP_DECISIONS): string[] {
+  const out: string[] = []
+  for (const op of listOps({ includeDeprecated: true })) {
+    const d = table[op.name]
+    if (!d || d.answer !== 'host' || op.tags.localHostGateway) continue
+    const routes = allRoutes(op)
+    const routeNeedsLeader = routes.some(([m, p]) => awayOf(m, p) === 'needs-leader')
+    const byNeedsLeader = !!d.by && answersNeedsLeader(d.by)
+    const unlistedWrite = !d.by && op.tags.readonly !== true && (routes.length === 0 || buildsPaths(op))
+    if (routeNeedsLeader || byNeedsLeader || unlistedWrite) out.push(op.name)
+  }
+  return out
+}
+
+/**
+ * Relayed ops whose companion answer carries task content (a receipt, a target's title), kept from a
+ * kept-local task's call by this host's gate alone (kept-local-calls.ts refuses or holds it, final,
+ * never relayed): the companion, whose copy holds those tasks (replication/host-private.ts), does not
+ * check them itself as it does for a watch and a Brief (companion-field-calls.ts). A gap: it only shrinks.
+ */
+const HOST_GATE_ONLY = ['task_create', 'task_send', 'session_send']
+
 let calls = 0
 /** Whether the daemon's real hold keeps `op`'s sample call when nothing took it. */
 function holdsWhenNothingTook(op: string): boolean {
-  const sample = ANY_SAMPLES[op] ?? ASK_SAMPLES[op]
+  const sample = ANY_SAMPLES[op] ?? ASK_SAMPLES[op] ?? HELD_PART_SAMPLES[op]
   if (!sample) return false
   const h = journalHost(journalTmpDir(), { now: Date.parse('2026-12-19T10:00:00Z') }, { drains: [...MAC_DRAINS] })
   h.host.configure(jslice())
@@ -78,6 +123,8 @@ const facts = (): CompanionFacts => ({
   hostActs: HOST_ACTS_OPS,
   daemonAnswers: [CARD_RECORD_OP],
   bridgeAllowed: bridgeAllowed(),
+  partOps: partOps(),
+  hostGateOnly: HOST_GATE_ONLY,
 })
 
 describe('every call a host cannot answer while the Mac is away says what the companion does with it', () => {
@@ -97,6 +144,19 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(holdsWhenNothingTook('thread_update')).toBe(true)
     expect(holdsWhenNothingTook('host_exec')).toBe(false)
     expect(f.keptLocalOps).toEqual(expect.arrayContaining(['board_set', 'thread_update', 'approval_request']))
+    // Each kind of rule 7's source finds its rows: a route (the append's POST /tasks/:id/notes, task_update's
+    // report), a `by` module, the passthrough; a read answered on the copies is none of them.
+    expect(f.partOps).toEqual(expect.arrayContaining(['task_note_write', 'task_update', 'project_tracking_ensure', 'task_create', 'task_start', 'agent_memory_write', 'trigger_update', 'api']))
+    for (const op of ['task_get', 'task_list', 'search', 'memory_read', 'health_status', 'link_check']) expect(f.partOps, op).not.toContain(op)
+    expect(f.partOps.length).toBeGreaterThan(20)
+  })
+
+  it('the observed refusal of a note\'s append is held, and each part the brief named says what the code does', () => {
+    expect(AWAY_OP_DECISIONS.task_note_write).toMatchObject({ answer: 'host', companionPart: { answer: 'held' } })
+    expect(holdsWhenNothingTook('task_note_write')).toBe(true)
+    expect(AWAY_OP_DECISIONS.agent_memory_write!.companionPart).toMatchObject({ answer: 'held' })
+    for (const op of ['task_create', 'task_update', 'task_start']) expect(AWAY_OP_DECISIONS[op]!.companionPart, op).toMatchObject({ answer: 'answers', taskContent: true })
+    for (const op of ['project_tracking_ensure', 'trigger_update', 'api']) expect(AWAY_OP_DECISIONS[op]!.companionPart, op).toMatchObject({ answer: 'refused' })
   })
 
   it('the observed refusals each have their decision: host_list and host_get answered, host_exec and host_copy refused on the host, op_card_record answered by the process manager', () => {
@@ -189,6 +249,48 @@ describe('the checker fails on each rule (doctored tables and facts)', () => {
       .toEqual(['op_card_record: the process manager answers it itself, but the row says companion refused'])
     expect(companionClassProblems(withRow('op_card_record', { answer: 'host', why }), f))
       .toEqual(['op_card_record: answered by the process manager while the companion leads, but its row is a host row (this server does not answer it)'])
+  })
+
+  it('7. a host row some of whose calls need the leader, with no companionPart, or one with none such', () => {
+    // A new host op whose route needs the leader: found from the code, its row says nothing of the part.
+    const { companionPart: _gone, ...noPart } = AWAY_OP_DECISIONS.project_tracking_ensure!
+    expect(companionClassProblems(withRow('project_tracking_ensure', noPart), f))
+      .toEqual(['project_tracking_ensure: a host row some of whose calls need the leader, with no companionPart'])
+    const fresh = { answer: 'host' as const, why, by: 'src/replica/away-writes.ts' }
+    expect(companionClassProblems(withRow('brand_new_op', fresh), { ...f, partOps: [...f.partOps, 'brand_new_op'] }))
+      .toEqual(['brand_new_op: a host row some of whose calls need the leader, with no companionPart'])
+    // The finder reads a doctored row from the code: a host row whose `by` module answers needs_leader.
+    expect(partOps(withRow('task_get', { answer: 'host', why, by: 'src/replica/away-writes.ts' }))).toContain('task_get')
+    expect(partOps()).not.toContain('task_get')
+    // A part on a row none of whose calls needs the leader, or on a row of the class.
+    expect(companionClassProblems(withRow('task_dir', { answer: 'host', why, companionPart: { answer: 'refused', why } }), f))
+      .toEqual(['task_dir: a companionPart, but none of its calls needs the leader (read from the code)'])
+    expect(companionClassProblems(withRow('task_merge', { ...AWAY_OP_DECISIONS.task_merge!, companionPart: { answer: 'refused', why } }), f))
+      .toEqual(['task_merge: a leader row with a companionPart (its `companion` says it)'])
+  })
+
+  it('a part\'s decision meets rules 2 to 5 as a row\'s does', () => {
+    const part = (op: string, companionPart: AwayOpDecision['companionPart']) => withRow(op, { ...AWAY_OP_DECISIONS[op]!, companionPart })
+    expect(companionClassProblems(part('task_note_write', { answer: 'answers', why, taskContent: false }), f))
+      .toEqual(['task_note_write: companionPart answers, but its gateway does not take it'])
+    expect(companionClassProblems(part('task_update', { answer: 'refused', why }), f))
+      .toEqual(['task_update: its gateway takes it, but the row says companionPart refused'])
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, holdsWhenNothingTook: (op) => op !== 'task_note_write' && holdsWhenNothingTook(op) }))
+      .toEqual(['task_note_write: companionPart held, but the daemon does not hold it when nothing took it (HELD_WHEN nothing_took)'])
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, leaderReplays: f.leaderReplays.filter((op) => op !== 'task_note_write') }))
+      .toEqual(['task_note_write: companionPart held, but the Mac does not replay it (offline-handover.ts HELD_OPS)'])
+    expect(companionClassProblems(part('trigger_update', { answer: 'refused', why: 'no' }), f))
+      .toEqual(['trigger_update: companionPart refused with no reason'])
+    expect(companionClassProblems(part('task_start', { answer: 'answers', why }), f))
+      .toEqual(['task_start: companionPart answers, without saying whether its answer carries task content'])
+  })
+
+  it('the host-gate-only list: a gap named on purpose, that only shrinks', () => {
+    // Off the list, each answers with task content for an op a kept-local task's call reaches (rule 5).
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, hostGateOnly: [] })).toEqual(HOST_GATE_ONLY.map((op) => `${op}: companionPart answers with task content, for an op a kept-local task's call reaches`))
+    // An op that no longer needs the list fails until it leaves it.
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, hostGateOnly: [...HOST_GATE_ONLY, 'task_update'] }))
+      .toEqual(['task_update: listed as kept from the companion by the host\'s gate alone, but it no longer answers with task content for such an op: take it off the list'])
   })
 
   it('the host-only refusals are exactly HOST_ACTS_OPS', () => {

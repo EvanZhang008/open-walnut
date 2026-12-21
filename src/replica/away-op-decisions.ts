@@ -19,7 +19,11 @@
  * leader instead (AWAY_CANNOT_HOLD): tests/replica/away-hold-ratchet.test.ts asks it of every new
  * leader write row. `companion` says, for every `leader` and `held` row, what the cloud companion
  * does with the call when it leads (AwayCompanionDecision below; tests/replica/away-companion-class.test.ts
- * holds it to the companion's gateway, the daemon's hold and its bridge). One row per op in the registry (src/ops), checked by
+ * holds it to the companion's gateway, the daemon's hold and its bridge). `companionPart` says the same
+ * for the calls of a `host` row this server still refuses finally for want of a leader (a `report`
+ * line of task_update, a note's append): the guard finds those rows from the code (a route of the op
+ * that needs the leader, a `by` module that answers needs_leader, a write whose routes it cannot list).
+ * One row per op in the registry (src/ops), checked by
  * tests/replica/away-op-decisions.test.ts: an op with no row, a stale row, or a row the route
  * table contradicts fails it. tools.list and walnut_status read it (capability-router.ts,
  * away-reads.ts) to tell a caller what answers here.
@@ -60,7 +64,11 @@ export type AwayCannotHold = keyof typeof AWAY_CANNOT_HOLD
 export type AwayCompanionAnswer = 'answers' | 'held' | 'refused' | 'daemon'
 export interface AwayCompanionDecision { answer: AwayCompanionAnswer; why: string; taskContent?: boolean; onHost?: true }
 
-export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold; companion?: AwayCompanionDecision }
+export interface AwayOpDecision {
+  answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold; companion?: AwayCompanionDecision
+  /** A `host` row's calls this server refuses finally for want of a leader: what the companion does with them. */
+  companionPart?: AwayCompanionDecision
+}
 
 const companionAnswers = (why: string, taskContent: boolean): AwayCompanionDecision => ({ answer: 'answers', why, taskContent })
 const companionRefuses = (why: string): AwayCompanionDecision => ({ answer: 'refused', why })
@@ -96,8 +104,22 @@ const C_CARD_RECORD: AwayCompanionDecision = {
   why: 'while the cloud companion leads, this host\'s process manager answers it at once with success and `kept: false` (nothing recorded, the card shows no words for that call), never relayed to the companion nor asked of this server, so the CLI does not wait on it (away-host-answers-core.ts awayCardRecordAnswer)',
 }
 
+/**
+ * What the companion does with the calls of a `host` row this server refuses finally for want of a
+ * leader (`companionPart`). The whole call is relayed, never only its part.
+ */
+/** task_update, task_complete and their bulk forms: its gateway takes them (LEADER_OPS). */
+const P_TASK_FIELDS = companionAnswers('its gateway takes the op (LEADER_OPS) and runs the whole call on its own copy of the tasks with the route\'s own checks; what it cannot write there either it refuses, and that refusal is the caller\'s. Its answer is the route\'s receipt for the tasks the call names (task content); a call about a task the Mac keeps local is refused on this host and never reaches it, and a session\'s close of its own task is held on this host first', true)
+const P_CREATE = companionAnswers('its gateway takes a create (LEADER_OPS) and runs the whole call on its own copy with the route\'s own checks, the host a `@tag` asks for included; its answer is the new task\'s receipt and where it was placed (task content), and a start it asks for is kept for the Mac (core/leader/start-kept.ts). A create under a task the Mac keeps local is refused on this host and never reaches it', true)
+const P_START = companionAnswers('its gateway routes a start itself (ROUTED_OPS, backup-gateway.ts startWhileAway): it runs no sessions, so a start of a task it made meanwhile is kept for the Mac (core/leader/start-kept.ts) and any other is refused as waiting for the Mac, its words naming the task by its title (task content)', true)
+const P_SEND = companionAnswers('its gateway delivers a plain note to a session on another host itself (ROUTED_OPS, backup-gateway.ts routeSend), its answer naming the target task by its title (task content); a message it cannot deliver (a field only the Mac\'s send route keeps, no session running) takes nothing, and this host holds it for the Mac (HELD_WHEN nothing_took). A message to a task the Mac keeps local is held on this host and never reaches it', true)
+/** A part the companion takes nothing of and the daemon does not hold: this host's refusal stands. */
+const partRefused = (what: string): AwayCompanionDecision => companionRefuses(`${what}: the companion takes none of it (core/leader/backup-gateway.ts gatewayTakes) and this host does not hold it (offline-host-core.ts HELD_WHEN), so this host's refusal stands`)
+const P_BOARD = 'a Board write this host refuses for want of the Mac (one by a task kept local is held on this host and never reaches the companion)'
+const P_TRIGGER = partRefused('a trigger call this host cannot answer (a task it does not hold, a check started through the Mac, a host whose Walnut server is older)')
+
 const read = (why = 'a read on this replica\'s copies (the route table\'s read default)'): AwayOpDecision => ({ answer: 'host', why })
-const host = (why: string, by?: string): AwayOpDecision => ({ answer: 'host', why, ...(by ? { by } : {}) })
+const host = (why: string, by?: string, companionPart?: AwayCompanionDecision): AwayOpDecision => ({ answer: 'host', why, ...(by ? { by } : {}), ...(companionPart ? { companionPart } : {}) })
 const leader = (why: string, companion: AwayCompanionDecision, by?: string): AwayOpDecision => ({ answer: 'leader', why, companion, ...(by ? { by } : {}) })
 const held = (why: string, by: string, companion: AwayCompanionDecision): AwayOpDecision => ({ answer: 'held', why, by, companion })
 /** The why of a session's write of its own work a route has no away row for (offline-host-core.ts HELD_WHEN, held-own-task). */
@@ -141,21 +163,24 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_list: read('the task copy with this host\'s journal folded over it, tasks made here included (away-reads.ts)'),
   task_get: read('the task copy folded with this host\'s journal; a task made here answers from the overlay with its session (away-reads.ts)'),
   task_get_bulk: read('each projected row folded with this host\'s journal; a task made here is projected, not "not found" (away-reads.ts)'),
-  task_create: { ...host('journaled as task-create (and started here when it asks to); a `need` placement asks the fleet, which needs the leader; one under a task kept local on the Mac is refused here and not held', WRITES), cannotHold: 'answer_needed' },
-  task_update: host(`queueable fields journaled as task-fields, checked by the leader's field rules; a \`report\` line or another field needs the leader${OWN_CLOSE_HELD} (phase COMPLETE)`, WRITES),
-  task_update_bulk: host(`each row as task_update: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES),
-  task_complete: host(`journaled as task-fields (phase COMPLETE)${OWN_CLOSE_HELD}`, WRITES),
-  task_complete_bulk: host(`each row as task_complete: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES),
-  task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac)', WRITES),
+  task_create: { ...host('journaled as task-create (and started here when it asks to); a `need` placement asks the fleet, which needs the leader; one under a task kept local on the Mac is refused here and not held', WRITES, P_CREATE), cannotHold: 'answer_needed' },
+  task_update: host(`queueable fields journaled as task-fields, checked by the leader's field rules; a \`report\` line or another field needs the leader${OWN_CLOSE_HELD} (phase COMPLETE)`, WRITES, P_TASK_FIELDS),
+  task_update_bulk: host(`each row as task_update: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES, P_TASK_FIELDS),
+  task_complete: host(`journaled as task-fields (phase COMPLETE)${OWN_CLOSE_HELD}`, WRITES, P_TASK_FIELDS),
+  task_complete_bulk: host(`each row as task_complete: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES, P_TASK_FIELDS),
+  task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac): held whole on this host and run by the leader once it is back, as the session that made it (an added entry changes nothing the session could not read)', WRITES, {
+    answer: 'held',
+    why: 'an append this host refuses goes to the companion, which takes none of it (core/leader/backup-gateway.ts gatewayTakes); its "took nothing", like nobody leading, ends in this host\'s hold for the Mac (offline-host-core.ts HELD_WHEN held-own-task), which replays it once as the session that made it. A replace this host refuses (its content carries the kept entries\' header) is not held: run later it would replace words the session could not read meanwhile',
+  }),
   task_report_set: macWrite('The status line', C_MAC_STORE),
   task_not_done_settle: macWrite('A not-done settle', C_MAC_STORE),
   task_ask_answer_withdraw: macWrite('Withdrawing an answer', C_MAC_STORE),
   task_merge: leader('merging tasks rewrites both rows and their sessions: task_writes_need_mac', C_TASK_SHAPE),
   task_delete: leader('a delete is the leader\'s: task_writes_need_mac', C_TASK_SHAPE),
-  task_pin_set: host('a pin or unpin is a Focus write journaled for the leader', WRITES),
-  task_focus_tier_set: host('a tier change journaled as task-move', WRITES),
+  task_pin_set: host('a pin or unpin is a Focus write journaled for the leader', WRITES, partRefused('a Focus write this host cannot journal')),
+  task_focus_tier_set: host('a tier change journaled as task-move', WRITES, partRefused('a Focus change this host cannot journal (more than one task moved at once)')),
   task_move: macWrite('Moving a task to another project or folder', C_TASK_SHAPE),
-  task_start: host('a task made on this host while away starts here from the leader\'s template; a task made on the leader, a resume or another host needs the leader', STARTS),
+  task_start: host('a task made on this host while away starts here from the leader\'s template; a task made on the leader, a resume or another host needs the leader', STARTS, P_START),
   task_start_check: host('the start-mode ceiling with this replica\'s own reading of the caller (awayStartCaller); writes nothing and says nothing of whether one task can start here', 'src/replica/start-ceiling.ts'),
   task_stop: macWrite('Stopping a task\'s session or start queue', C_SESSIONS),
   task_restart: macWrite('Restarting a session', C_SESSIONS),
@@ -175,9 +200,9 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   team_resume: macWrite('Resuming a team', C_SESSIONS),
 
   // ── messages and requests ──
-  task_send: host('a send to a session running here, a reply asked for or not, and an in_reply_to answer are delivered here; a target not running here is held for the leader', SENDS),
-  session_send: host('as task_send (deprecated name)', SENDS),
-  session_start: host('as task_start (deprecated name)', STARTS),
+  task_send: host('a send to a session running here, a reply asked for or not, and an in_reply_to answer are delivered here; a target not running here is held for the leader', SENDS, P_SEND),
+  session_send: host('as task_send (deprecated name)', SENDS, P_SEND),
+  session_start: host('as task_start (deprecated name)', STARTS, partRefused('a start under its old name: the companion\'s gateway routes a start only as task_start (ROUTED_OPS)')),
   request_get: read('the requests copy with the requests this host opened or settled alone folded over it (away-requests.ts)'),
   open_items: read('the caller\'s task, its subtasks, and its open requests both ways: the requests copy plus this host\'s own (away-requests.ts)'),
   message_send_now: macWrite('Sending a queued message now', C_MAC_STORE),
@@ -195,14 +220,17 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   memory_read: read(),
   memory_write: macWrite('The user\'s memory', C_MAC_STORE),
   agent_memory_read: read(),
-  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole on this host, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS),
+  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole on this host, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS, {
+    answer: 'held',
+    why: 'a MEMORY.md replace this host refuses goes to the companion, which takes no memory write (core/leader/backup-gateway.ts gatewayTakes); its "took nothing" ends in this host\'s hold for the Mac (offline-host-core.ts HELD_WHEN nothing_took, held-op), replayed once as the session that made it. With nobody leading, or for a task kept local, a replace is refused as before',
+  }),
   agent_skill_read: read(),
   agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD, C_HOLDS),
   brief_read: read(),
   brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD, companionTaskField('the Brief (the Mac\'s brief_off switch read from its copy of the Mac\'s settings; with no such copy it takes nothing)')),
   note_read: read('the notes this host keeps (notes-source.ts)'),
-  note_write: host('journaled as a note record (note-write rows)', NOTES),
-  note_edit: host('journaled as a note record (note-write rows)', NOTES),
+  note_write: host('journaled as a note record (note-write rows)', NOTES, partRefused('a note this host\'s Walnut server could not journal (unreachable, or older)')),
+  note_edit: host('journaled as a note record (note-write rows)', NOTES, partRefused('a note this host\'s Walnut server could not journal (unreachable, or older)')),
   note_attach: leader('an attachment needs the leader: note_changes_need_mac', C_MAC_STORE),
   note_search: read('the notes this host keeps'),
   skill_read: read(),
@@ -214,7 +242,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   project_metadata_get: read(),
   project_metadata_update: macWrite('Project settings', C_TASK_SHAPE),
   project_tracking_get: read(),
-  project_tracking_ensure: host('a project whose tracking note is recorded: its note is read here, or written as a note record (note-write) when missing; one with no recorded note needs the leader to record it (project metadata: project_writes_need_mac)'),
+  project_tracking_ensure: host('a project whose tracking note is recorded: its note is read here, or written as a note record (note-write) when missing; one with no recorded note needs the leader to record it (project metadata: project_writes_need_mac)', undefined, partRefused('recording a project\'s tracking note writes the project\'s settings, which only the Mac judges')),
   project_make_local: macWrite('Making a project local', C_TASK_SHAPE),
   folder_list: read(),
   folder_create: { ...leader('a new folder needs the leader: task_writes_need_mac', C_TASK_SHAPE), cannotHold: 'answer_needed' },
@@ -223,10 +251,10 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
 
   // ── boards ──
   board_get: read('the Board copy with this host\'s journaled Board writes applied (away-reads.ts overlayBoard)'),
-  board_set: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}${NEWER_WINS}`, WRITES),
-  board_edit: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}`, WRITES),
-  board_post: host(`journaled as a board record under a post id minted here${KEPT_LOCAL_HELD}`, WRITES),
-  board_project_set: host(`journaled as a board record${KEPT_LOCAL_HELD}`, WRITES),
+  board_set: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}${NEWER_WINS}`, WRITES, partRefused(P_BOARD)),
+  board_edit: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}`, WRITES, partRefused(P_BOARD)),
+  board_post: host(`journaled as a board record under a post id minted here${KEPT_LOCAL_HELD}`, WRITES, partRefused(P_BOARD)),
+  board_project_set: host(`journaled as a board record${KEPT_LOCAL_HELD}`, WRITES, partRefused(P_BOARD)),
   board_post_delete: held(`Deleting a Board post: ${OWN_HELD}`, HELD, C_HOLDS),
   board_remind: held(`A Board reminder: ${OWN_HELD}`, HELD, C_HOLDS),
   board_lanes_set: held(`A Board's lanes: ${OWN_HELD}`, HELD, C_HOLDS),
@@ -269,7 +297,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   feature_node_connections: read(),
 
   // ── inbox and triage ──
-  human_inbox_send: host('a letter checked by the leader\'s letter rules, journaled as a letter record with its body as a blob', CALLS),
+  human_inbox_send: host('a letter checked by the leader\'s letter rules, journaled as a letter record with its body as a blob', CALLS, partRefused('a letter this host does not keep (over its size, or an info letter the Mac files to a thread)')),
   human_inbox_reply: macWrite('A reply in a letter\'s thread', C_MAC_STORE),
   human_inbox_list: read('the inbox copy, as the leader last shipped it to this replica'),
   human_inbox_get: read('the inbox copy and its bodies'),
@@ -281,13 +309,13 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   triage_route: macWrite('Routing by a triage rule', C_MAC_STORE),
 
   // ── triggers ──
-  trigger_list: host('the routines copy with this host\'s own triggers over it (follower.triggers)', TRIGGERS),
-  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays; one by a task kept local on the Mac is refused here and held whole on this host, armed by the leader once it is back', TRIGGERS),
-  trigger_test: host('the check run once on this host (follower.trigger.test)', TRIGGERS),
-  trigger_pause: host('a trigger this host runs: paused here and journaled', TRIGGERS),
-  trigger_resume: host('a trigger paused here: resumed and journaled', TRIGGERS),
-  trigger_delete: host('a trigger this host runs: removed here and journaled', TRIGGERS),
-  trigger_update: host('a trigger this host runs or holds in its copy: merged onto the copy\'s whole row with the leader\'s merge, armed here and journaled as the fields it changed; a host move, a template, the task it wakes or a prompt over 32 KB needs the leader for that field', 'src/replica/away-trigger-update.ts'),
+  trigger_list: host('the routines copy with this host\'s own triggers over it (follower.triggers)', TRIGGERS, P_TRIGGER),
+  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays; one by a task kept local on the Mac is refused here and held whole on this host, armed by the leader once it is back', TRIGGERS, P_TRIGGER),
+  trigger_test: host('the check run once on this host (follower.trigger.test)', TRIGGERS, P_TRIGGER),
+  trigger_pause: host('a trigger this host runs: paused here and journaled', TRIGGERS, P_TRIGGER),
+  trigger_resume: host('a trigger paused here: resumed and journaled', TRIGGERS, P_TRIGGER),
+  trigger_delete: host('a trigger this host runs: removed here and journaled', TRIGGERS, P_TRIGGER),
+  trigger_update: host('a trigger this host runs or holds in its copy: merged onto the copy\'s whole row with the leader\'s merge, armed here and journaled as the fields it changed; a host move, a template, the task it wakes or a prompt over 32 KB needs the leader for that field', 'src/replica/away-trigger-update.ts', partRefused('a field only the Mac changes (a host move, a template, the task it wakes, a prompt over 32 KB)')),
   trigger_templates: read(),
   trigger_template_check: macWrite('A template check', C_MAC_ONLY),
 
@@ -326,7 +354,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   workspace_providers: read(),
   link_check: host('runs in this server\'s own process: no route'),
   reply_language_check: read('the config copy: the reply-language setting and the experiment switch'),
-  api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row needs the leader)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`),
+  api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row needs the leader)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`, undefined, partRefused('a route call this host cannot answer (a write whose route has no away row): the companion takes no passthrough call')),
 
   // ── hosts, exec, copies ──
   host_list: leader('the fleet is the leader\'s: fleet_needs_mac', C_FLEET),
