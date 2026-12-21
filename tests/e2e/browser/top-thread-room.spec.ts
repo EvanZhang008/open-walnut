@@ -1,10 +1,12 @@
 /**
- * The top of a chat keeps to a third of its panel (experiment top_thread, web/src/styles/top-thread.css;
+ * The top of a chat keeps to a third of its panel (part of Threads, once experiment top_thread, web/src/styles/top-thread.css;
  * 2026-11-20, the user, on a chat whose top thread card, its long summary unfolded, and two strips
  * above it pushed the whole chat away, only the box left: "one thing takes up all of my space ...
  * at most it should take maybe a third or a half").
  *
- * A task with Threads on in a Home column of a narrow, tall window (his was about 930 x 1550): two
+ * A task with Threads on in a Home column of a narrow, tall window (his was about 930 x 1550; 1700 here
+ * since every card's head draws its TLDR line, threads_conversation_status graduated with Threads on
+ * 2026-12-20, and at 1550 the card no longer stood whole in a third, so the top took its half): two
  * letters with long words in the strip, then three threads, the first waiting on him with a long
  * summary and two choices.
  *   1. The top block (.session-top: the strip and the card) is at most a third of the panel's body;
@@ -46,7 +48,9 @@ const WHY = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision o
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-test.use({ viewport: { width: 1280, height: 1550 } })
+/** The tall window: a third of its panel body holds the card whole, its head's TLDR line included. */
+const TALL = { width: 1280, height: 1700 }
+test.use({ viewport: TALL })
 
 async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url: string, data: unknown, sid?: string): Promise<T> {
   const res = await request[method](url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
@@ -112,7 +116,7 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks, threads and settings: run them on a test server, never production')
   oneCardWas = await setOneCard(request, true)
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  await setFlags(request, { top_thread: true, action_needed_everywhere: true, letters_as_threads: false })
+  await setFlags(request, { action_needed_everywhere: true, letters_as_threads: false })
   ids.task = (await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Release room ${STAMP}`, project: `Room ${STAMP}`, source: 'local' })).task.id
   made.push(ids.task)
   await call(request, 'patch', `/api/tasks/${ids.task}`, { threads_on: true })
@@ -197,7 +201,7 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await measure(page, panel, 2)
   await page.screenshot({ path: `${SHOTS}/2-shorter.png` })
   await video.hold(1000)
-  await page.setViewportSize({ width: 1280, height: 1550 })
+  await page.setViewportSize(TALL)
 
   // 4. The ×: one line. Show: the card again, held to the same third.
   await video.caption('The × makes it one line; Show brings it back')

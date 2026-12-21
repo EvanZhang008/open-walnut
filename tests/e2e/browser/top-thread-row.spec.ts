@@ -14,10 +14,10 @@
  *     pager and Show all stay whole. The floating card stays inside the column.
  *  C. Cards mode off (the task's choice back to On): today's card above the chat.
  *  D. Home's chat slot (Ask Walnut) showing this chat: the same one row, whole, nothing doubled.
- *  E. Acknowledge pressed inside the floating card: with threads_ack_stays on, the card greys where it
- *     stands and the row keeps naming it (the top holds an acknowledged card as every thread list does,
- *     SessionActionStrip.tsx useAckStay); with it off, the thread goes and the row names the next one.
- *     The row keeps its height either way.
+ *  E. Acknowledge pressed inside the floating card: the card greys where it stands and the row keeps
+ *     naming it (the top holds an acknowledged card as every thread list does, SessionActionStrip.tsx
+ *     useAckStay), the row at the same height. (With threads_ack_stays off the thread went at once:
+ *     gone, the switch graduated with Threads on, 2026-12-20.)
  *
  * The setup is chat-thread-cards-many.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
@@ -497,22 +497,5 @@ test('Acknowledge inside the floating card, acknowledged cards staying: the card
   expect(await heightOf(row)).toBe(rowHeight)
   await page.waitForTimeout(300)
   await shot(page, panel, '7-after-ack', 620)
-  expect(errors).toEqual([])
-})
-
-test('Acknowledge inside the floating card: the thread goes and the row names the next at the same height', async ({ page }) => {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  // The previous test acknowledged the tomato thread: three are left. Cards that stay are off here.
-  const { top, row, title } = await rowOnLead(page, ['threads_ack_stays'])
-  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 3')
-  const rowHeight = await heightOf(row)
-  await acknowledgeInFloat(page, row, title, HERBS)
-  await expect(row.getByTestId('top-thread-pos')).toHaveText(/^\d \/ 2$/, { timeout: 30_000 })
-  await expect(title).not.toContainText(TITLES[HERBS]!)
-  await expect(top).not.toHaveAttribute('data-thread-id', HERBS)
-  expect(await heightOf(row)).toBe(rowHeight)
-  const float = page.getByTestId('top-thread-float')
-  console.log(`[top-row] after the Acknowledge the row names ${await top.getAttribute('data-thread-id')}; float ${await float.count() ? await float.getAttribute('data-thread-id') : 'closed'}`)
   expect(errors).toEqual([])
 })

@@ -10,6 +10,9 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
  * The inputs of his that let a kept room go, in a Threads list: the END of a press and of a key, the
  * wheel, a finger's scroll. Never a press's start: what moves then moves under his pointer before his
  * click lands (2026-12-12 review: the held card's buttons moved 21 px between his pointerdown and the click).
+ * A key counts only when it went down after the hold began: Enter on a button clicks at its keydown, so
+ * the keyup of the very key that made the hold is not a next input (2026-12-20 review: the Clear all
+ * bar's height let go about 100 ms after his Enter on it, a second move).
  */
 const AT_END = ['pointerup', 'pointercancel'] as const;
 const AT_ONCE = ['wheel', 'touchmove', 'keyup'] as const;
@@ -86,7 +89,16 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
       if (!list) return null;
       return e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el);
     };
-    const now = (e: Event) => { const inside = listed(e); if (inside) go(inside); };
+    // The keys that went down since the hold began (a keyup of any other is the end of the key that made it).
+    const down = new Set<string>();
+    // By the physical key: `key` can differ between its down and up (Shift+A goes down 'A', comes up 'a').
+    const keyOf = (e: Event) => { const k = e as Partial<KeyboardEvent>; return k.code || k.key || ''; };
+    const keyDown = (e: Event) => { down.add(keyOf(e)); };
+    const now = (e: Event) => {
+      if (e.type === 'keyup' && !down.delete(keyOf(e))) return;
+      const inside = listed(e);
+      if (inside) go(inside);
+    };
     const after = (e: Event) => {
       const inside = listed(e);
       if (!inside) return;
@@ -94,12 +106,14 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
       frame = requestAnimationFrame(() => { frame = 0; go(inside); });
     };
     document.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    document.addEventListener('keydown', keyDown, { capture: true, passive: true });
     for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
     for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
     // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
     return () => {
       if (frame) cancelAnimationFrame(frame);
       document.removeEventListener('scroll', scrolled, true);
+      document.removeEventListener('keydown', keyDown, true);
       for (const x of AT_END) document.removeEventListener(x, after, true);
       for (const x of AT_ONCE) document.removeEventListener(x, now, true);
     };

@@ -236,7 +236,7 @@ describe('every card that names its thread hands its line to what it draws', () 
     'web/src/components/org/OrgThreads.tsx': [/const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc, hold: fold\.nameHeld \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} hold=\{fold\.nameHeld\} line=\{headLine\} \/>/, /<CardHeadLine\.Provider value=\{headLine\}>\n\s+<CardEarlierOpen\.Provider value=\{earlier\}>/, /bodyWithoutHead\(summaryShown, headLine\)/, /earlierOpen,/],
     'web/src/components/org/PoppedThreadCard.tsx': [/const headLine = useHeadLine\(t, /, /drawn=\{headDrawn\} desc=\{desc\} line=\{headLine\} \/>/, /<CardHeadLine\.Provider value=\{headLine\}>\n\s+<CardEarlierOpen\.Provider value=\{earlier\}>/, /bodyWithoutHead\(detailShown, headLine\)/, /entries: entriesDrawn/],
     // Its head line is read over the same words its CardHeadName is handed.
-    'web/src/components/sessions/chat-thread-card.tsx': [/bodyWithoutHead\(shown, headLine\)/, /const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc: headDesc \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{headDesc\} line=\{headLine\} \/>/],
+    'web/src/components/sessions/chat-thread-card.tsx': [/bodyWithoutHead\(shown, headLine\)/, /const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc: headDesc, hold: replyStays \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{headDesc\} line=\{headLine\} \/>/],
     // A merged record's row draws no reply under its head.
     'web/src/components/org/MergedThreadRow.tsx': [/drawnOnFoldedRow\(\)/],
   }

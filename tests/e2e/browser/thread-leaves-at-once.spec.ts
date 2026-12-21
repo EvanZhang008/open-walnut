@@ -1,23 +1,24 @@
 /**
- * His own action on a thread card takes the card out of his sight in the frame of the action
- * (experiment threads_leave_at_once, web/src/components/org/thread-left.ts), and a conversation
+ * His own action on a thread card takes the card out of his way in the frame of the action (in a
+ * list it greys in place since threads_ack_stays graduated; elsewhere it leaves)
+ * (part of Threads, once experiment threads_leave_at_once, web/src/components/org/thread-left.ts), and a conversation
  * opens at its newest message (web/src/utils/open-at-newest.ts).
  *
  * A task with Threads on, its Threads pane beside its chat, every write the card makes held back
  * 1.5 s (the thread PATCH over HTTP, the Follow up's session:send over the socket), so a card that
  * waits for the server, an event or a read stays visibly on screen:
- *  1. Flag off (today): his Follow up and a decision button leave only once the server answered;
- *     Acknowledge and Snooze already leave at once. The times are written down.
- *  2. Flag on: Follow up (typed, Enter), a reply typed in a card that waits on him, a decision
+ *  1. (Flag off: gone, threads_leave_at_once graduated with Threads on 2026-12-20.)
+ *  2. Follow up (typed, Enter), a reply typed in a card that waits on him, a decision
  *     button, Acknowledge and Snooze each take the card away within one frame budget, and it never
  *     flashes back while the server catches up. The budget is FRAME_BUDGET_MS grown by the reference
  *     draw on this machine (cpu-reference.ts longTaskBudget): the longest task an action starts is
  *     judged on its CPU (Chromium's trace), and the wall time from the event to the first frame
  *     without the card (measured in the page) only on a machine with a core to spare. Judged on the
  *     production bundle (production-bundle.ts), the one users run.
- *  3. A write that fails brings the card back where it was, with his words in the box and the error.
- *  4. A card he followed up on comes back once its answer arrives (news after his action); a
- *     background change still holds the card under the pointer in its place.
+ *  3. A write that fails brings the card back where it was, live (no longer greyed), with his words
+ *     in the box and the error.
+ *  4. A card he followed up on is live again once its answer arrives (news after his action ends its
+ *     grey); a background change still holds the card under the pointer in its place.
  *  5. A card with 12 messages opens its Conversation with its last message in view: in the Threads
  *     pane (inline) and above the chat (its own scroll area), again after he scrolled up.
  *  6. A conversation whose newest message holds a picture that loads late still ends at its newest;
@@ -113,7 +114,8 @@ const cardOf = (page: Page, id: string) => page.locator(CARD(id))
 
 /**
  * Page side: the next click or Enter starts a clock; the first DOM change and the first frame
- * without the card stop it; a card that shows again after that is a flash back.
+ * without the card, or with it greyed in place, stop it; a card that shows again live after that is a
+ * flash back.
  */
 async function armLeave(page: Page, id: string): Promise<void> {
   // The CPU of each task from here to the frame, from Chrome's trace (Chromium only).
@@ -149,7 +151,10 @@ async function armLeave(page: Page, id: string): Promise<void> {
         return send.call(this, data)
       }
     }
-    const present = () => { const el = document.querySelector(sel); return !!el && el.getClientRects().length > 0 }
+    // The card as it stood before his action: drawn and not greyed. With threads_ack_stays graduated
+    // (2026-12-20) a card he acts on in a list greys in place instead of leaving: greyed counts as taken
+    // out of his way, and drawn live again after that is a flash back.
+    const present = () => { const el = document.querySelector(sel); return !!el && el.getClientRects().length > 0 && !el.hasAttribute('data-ack-stay') }
     // The longest task on the main thread between the action and the first frame without the card.
     try {
       new PerformanceObserver((list) => {
@@ -342,30 +347,11 @@ test.afterAll(async ({ request }) => {
   }
 })
 
-test('flag off: today\'s times, each own action timed with the server 1.5 s late', async ({ page, request }) => {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  const video = await startProofVideo(page)
-  const { writes } = await openPane(page, [])
-  times.off = await timeEach(page, request, 'Off', video)
-  console.log('leave times, flag off', JSON.stringify(times.off))
-  // Acknowledge and Snooze left without waiting for the server; a Follow up waited for it.
-  expect(times.off.ack).toBeLessThan(DELAY_MS)
-  expect(times.off.snooze).toBeLessThan(DELAY_MS)
-  expect(times.off.follow).toBeGreaterThan(DELAY_MS)
-  // The same with the server answering at once: what is left is the event, the read and the render.
-  writes.delay = 0
-  times.offFast = await timeEach(page, request, 'Off fast', video)
-  console.log('leave times, flag off, no delay', JSON.stringify(times.offFast))
-  await video.stop('thread-leaves-off')
-  expect(errors).toEqual([])
-})
-
 test('flag on: every own action takes its card away in the frame of the action, and it stays away', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const video = await startProofVideo(page)
-  await openPane(page, ['threads_leave_at_once'])
+  await openPane(page, [])
   times.on = await timeEach(page, request, 'On', video)
   console.log('leave times, flag on', JSON.stringify(times.on))
   for (const key of ['follow', 'reply', 'decide', 'ack', 'snooze']) {
@@ -378,7 +364,7 @@ test('flag on: every own action takes its card away in the frame of the action, 
 
 test('flag on: a write that fails brings the card back with his words and the error', async ({ page, request }) => {
   const video = await startProofVideo(page)
-  const { writes } = await openPane(page, ['threads_leave_at_once'])
+  const { writes } = await openPane(page, [])
   const follow = await answered(request, 'Failed porch')
   const ack = await answered(request, 'Failed shed')
   await expect(cardOf(page, follow)).toBeVisible({ timeout: 30_000 })
@@ -390,6 +376,8 @@ test('flag on: a write that fails brings the card back with his words and the er
   await followUp(page, follow, words)
   await leaveTime(page, 'a refused Follow up')
   await expect(cardOf(page, follow)).toBeVisible({ timeout: 15_000 })
+  // Back live: the refusal took its grey away (useAckStay refusePress).
+  await expect(cardOf(page, follow)).not.toHaveAttribute('data-ack-stay', { timeout: 15_000 })
   await expect(cardOf(page, follow).getByTestId('org-thread-follow-input')).toHaveValue(words)
   await expect(cardOf(page, follow).getByTestId('org-thread-follow-failed')).toBeVisible()
   await video.caption('It comes back with his words in the box and the error')
@@ -401,6 +389,7 @@ test('flag on: a write that fails brings the card back with his words and the er
   await acknowledge(page, ack)
   await leaveTime(page, 'a refused Acknowledge')
   await expect(cardOf(page, ack)).toBeVisible({ timeout: 15_000 })
+  await expect(cardOf(page, ack)).not.toHaveAttribute('data-ack-stay', { timeout: 15_000 })
   // Said on the card itself, beside its Acknowledge (thread-write-failure.tsx), never above the list.
   await expect(cardOf(page, ack).getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
   await expect(paneOf(page).getByTestId('org-threads-error')).toHaveCount(0)
@@ -413,7 +402,7 @@ test('flag on: a write that fails brings the card back with his words and the er
 
 test('flag on: an answer after his Follow up brings the card back; a background change holds the card under the pointer', async ({ page, request }) => {
   const video = await startProofVideo(page)
-  const { pane, writes } = await openPane(page, ['threads_leave_at_once'])
+  const { pane, writes } = await openPane(page, [])
   writes.delay = 0
   const asked = await answered(request, 'Answered well')
   await expect(cardOf(page, asked)).toBeVisible({ timeout: 30_000 })
@@ -422,8 +411,10 @@ test('flag on: an answer after his Follow up brings the card back; a background 
   await expect.poll(async () => (await threadOf(request, asked))?.messages.some((m) => m.text.includes('water clear')), { timeout: 30_000 }).toBe(true)
   await call(request, 'patch', `${threadsUrl()}/${asked}`, { reply: `The water is clear ${STAMP}: tested this morning.`, state: 'answered' }, ids.sid)
   await expect(cardOf(page, asked)).toBeVisible({ timeout: 15_000 })
+  // News after his action ends its grey (ack-stay.ts): live again, in its place, with the answer.
+  await expect(cardOf(page, asked)).not.toHaveAttribute('data-ack-stay', { timeout: 15_000 })
   await expect(cardOf(page, asked).getByTestId('org-thread-reply')).toContainText('The water is clear')
-  await video.caption('Its answer came after his Follow up: the card is back, with the answer')
+  await video.caption('Its answer came after his Follow up: the card is live again, with the answer')
   await video.hold(1500)
 
   // The pointer rests on a card; another card is written again (newest change first would move it).
@@ -466,7 +457,7 @@ test('a conversation of 12 messages opens at its newest, in the pane and above t
     await call(request, 'post', threadsUrl(), { thread: long, text: `Message ${k} on the long talk ${STAMP}: ${'the hedge needs a trim along the north side, past the gate and round the old pear tree, '.repeat(4)}` })
   }
   await call(request, 'patch', `${threadsUrl()}/${long}`, { reply: `The long talk ${STAMP} is summed up here.`, state: 'answered' })
-  const { pane } = await openPane(page, ['top_thread'])
+  const { pane } = await openPane(page, [])
   const card = cardOf(page, long)
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.getByTestId('org-thread-count')).toHaveText('12 messages')

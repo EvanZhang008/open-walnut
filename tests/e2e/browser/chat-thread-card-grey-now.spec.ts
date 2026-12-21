@@ -108,7 +108,7 @@ test.afterAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ page }) => {
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+  await pinPageFlags(page, FLAGS)
 })
 
 async function openChat(page: Page, rows: Array<Record<string, unknown>>, written: Record<string, string> = {}) {

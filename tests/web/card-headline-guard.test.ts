@@ -98,6 +98,17 @@ describe('every card head: its title and a line under it', () => {
   })
 })
 
+describe('a held ask drawn by its ask card is not the head\'s line again (2026-12-20, top-thread-one-ask.spec.ts)', () => {
+  it('the ask card draws the question and its background apart: the head line is neither while another is left', () => {
+    const ask = 'Which net goes over the berry beds?'
+    const t = { title: 'Berry nets', state: 'needs', ask, description: 'Fine mesh keeps the blackbirds off the strawberries.' }
+    const joined = `${ask}\n\nThe blackbirds came twice this week.`
+    // As one joined text only, the question alone was not found whole, so the head said it again.
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ held: joined }) })).toBe(ask)
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ held: [joined, ask, 'The blackbirds came twice this week.'] }) })).toBe('Fine mesh keeps the blackbirds off the strawberries.')
+  })
+})
+
 describe('a stale latest falls to the fallback, as the folded row reads it (review r1, 1)', () => {
   const base = { title: 'Tulip bed', state: 'answered', reply: 'The tulips are in. They went in at 15 cm.', latest: 'Planting the second row', latest_at: '2026-12-18T08:00:00.000Z' }
   it('a latest written before the description is not the line; one written for it is', () => {

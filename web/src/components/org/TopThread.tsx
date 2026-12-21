@@ -166,11 +166,13 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   // No row, or no thread to name: nothing floats, and nothing opens again by itself later.
   useEffect(() => { if (!row || !t) setPopoverOpen(false); }, [row, t]);
   // A thread line in this chat about one of these steps the top to it and marks it (thread-focus.ts);
-  // hidden, the top lists none, so the line opens the Threads view as without it.
+  // hidden, or the cards mode's row (it names a thread and shows no card: a step there would open
+  // nothing, 2026-12-20, chat-thread-card-foot.spec.ts), the top lists none, so the line opens the
+  // Threads view as without it.
   useEffect(() => {
-    setTopThreads(task.id, hidden ? null : list.map((x) => x.id));
+    setTopThreads(task.id, hidden || row ? null : list.map((x) => x.id));
     return () => setTopThreads(task.id, null);
-  }, [task.id, hidden, list]);
+  }, [task.id, hidden, row, list]);
   const rootRef = useRef<HTMLDivElement>(null);
   // Its card that leaves fades over the next one (the close motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.

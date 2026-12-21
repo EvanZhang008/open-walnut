@@ -3,8 +3,8 @@
  * 2026-11-23, the user: "keep this location from changing, or it keeps flashing"; 2026-11-25, again:
  * a new card above "still pushes my page out").
  *
- * The whole matrix, on both surfaces with his Threads flags on: the session's Threads pane (the
- * plain list) and the Org page's rail of a lead (the groups, brief_off). Each cell is
+ * The whole matrix, on both surfaces with his Threads flags on: the session's Threads pane and the
+ * Org page's rail of a lead (both draw the groups: every Threads list groups by state). Each cell is
  *
  *   where he is scrolled     the very top / a little down / the middle / the end
  *   × where he is            pointer on a card / pointer on a fold's head below every card / pointer

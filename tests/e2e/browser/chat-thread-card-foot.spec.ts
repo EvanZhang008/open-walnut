@@ -272,7 +272,7 @@ async function footsFit(hist: Locator): Promise<string[]> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+  await pinPageFlags(page, FLAGS)
 })
 
 test('every card says where it stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {

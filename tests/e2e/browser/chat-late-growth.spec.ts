@@ -206,7 +206,7 @@ test.describe('thread cards', () => {
   }
 
   test('thread cards: rows a card gains when the threads store answers late leave the line read still', async ({ page }, info) => {
-    await pinPageFlags(page, { ...Object.fromEntries(FLAGS.map((f) => [f, true])), chat_reader_anchor: ANCHOR_ON }, ['top_thread', 'chat_hidden_parts'])
+    await pinPageFlags(page, { ...Object.fromEntries(FLAGS.map((f) => [f, true])), chat_reader_anchor: ANCHOR_ON }, ['chat_hidden_parts'])
     const store = await holdThreads(page)
     const { hist, errors, panel } = await openChat(page, ROWS, { written: WRITTEN, record: { taskId: lead.task, project: PROJECT }, first: 'LG_CARD_ASK' })
     await pickCards(page, panel)

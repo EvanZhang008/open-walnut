@@ -136,8 +136,8 @@ async function setPos(page: Page, box: string, pos: Pos) {
     const el = document.querySelector<HTMLElement>(b!)!
     if (p === 'top') { el.scrollTop = 0; return }
     if (p === 'middle') { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); return }
-    // The end of the first open list at 40% of the view (a group, or the plain list's open cards), the next one's start below it.
-    const first = el.querySelector('[data-testid="org-thread-group"][data-open="true"]') ?? el.querySelector('[data-testid="org-thread-list"][data-show="open"]')
+    // The end of the first open group at 40% of the view, the next one's start below it.
+    const first = el.querySelector('[data-testid="org-thread-group"][data-open="true"]')
     const cards = first ? [...first.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')] : []
     const last = cards.at(-1)
     if (!last) return
@@ -149,10 +149,10 @@ async function setPos(page: Page, box: string, pos: Pos) {
   // A boundary cell tests something only when the list really scrolled there and a row of the next list shows below.
   const real = await page.evaluate((b) => {
     const el = document.querySelector<HTMLElement>(b)!
-    const first = el.querySelector('[data-testid="org-thread-group"][data-open="true"]') ?? el.querySelector('[data-testid="org-thread-list"][data-show="open"]')
+    const first = el.querySelector('[data-testid="org-thread-group"][data-open="true"]')
     const last = first ? [...first.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')].at(-1) : null
     const r = el.getBoundingClientRect()
-    const below = [...el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy]), [data-testid="org-thread-group-head"], .org-threads-closed-toggle')]
+    const below = [...el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy]), [data-testid="org-thread-group-head"]')]
       .some((x) => !first!.contains(x) && x.getBoundingClientRect().top > (last?.getBoundingClientRect().bottom ?? Infinity) - 1 && x.getBoundingClientRect().top < Math.min(r.bottom, window.innerHeight) - 1)
     return { scrolled: el.scrollTop > 0, below, last: !!last }
   }, box)
@@ -246,7 +246,8 @@ async function open(page: Page, surface: 'only' | 'pane' | 'org', request: APIRe
     await expect(page.getByTestId('org-page')).toBeVisible()
     await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
     await expect(page.getByTestId('org-detail').getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
-    await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
+    // The lead's chat beside may draw its own Threads pane, grouped too: the rail's groups.
+    await expect(page.getByTestId('org-rail').getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
     return { box: '[data-testid="org-rail"] .org-rail-body:has(> .org-threads)', node: { task: ids.lead, sid: ids.leadSid } }
   }
   if (surface === 'only') {
@@ -272,8 +273,8 @@ async function open(page: Page, surface: 'only' | 'pane' | 'org', request: APIRe
   }
   const paneBox = `.main-page-session-column .session-panel[data-session-id="${ids.sid}"] .session-threads-body`
   // Its in-progress cards open below his open ones (the review's list): the next list's rows in view at the boundary.
-  // With every group folding the pane groups by state as the Org page does (thread-list-place.ts): its Waiting group.
-  const inProgress = page.locator(`${paneBox} [data-testid="org-threads-hidden"], ${paneBox} section[data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`).first()
+  // The pane groups by state as the Org page does (thread-list-place.ts): its Waiting group, folded at first.
+  const inProgress = page.locator(`${paneBox} section[data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`)
   await expect(inProgress).toBeVisible({ timeout: 20_000 })
   if ((await inProgress.getAttribute('aria-expanded')) !== 'true') await inProgress.click()
   return { box: paneBox, node: { task: ids.task, sid: ids.sid } }

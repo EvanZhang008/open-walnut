@@ -3,8 +3,10 @@
  * thread-reply-card-model.ts): the user's pick of two titles (option A, 2026-12-01) with the node's
  * reply as the card's description (2026-12-02).
  *
- *  1. The head: the subject in bold, the grey latest line under it; with no `latest` of its own (or
- *     one older than the description) no grey line at all, since the description starts with it.
+ *  1. The head: the subject in bold, its one line under it (its TLDR, the stored latest: every card head
+ *     names its thread, once threads_conversation_status; no grey latest line beside it); with no
+ *     `latest` of its own and no words but its answer, no line at all, since the description starts
+ *     with it (never a sentence cut out of an answer: thread-tldr.ts headTldrOf).
  *  2. You asked: his first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
  *     thread the node opened (no message of his) has none.
  *  3. The description: the reply as markdown (its table drawn), whole at its natural height, with no
@@ -12,10 +14,10 @@
  *     shows everything by itself). A short one shows whole too.
  *  4. A thread with no reply after its answer: the answer is the description, whole, and is not
  *     listed again under "N new answers"; in the conversation it is one line, not the words again.
- *  5. Folded by its x: one row "subject · latest", the subject whole, the latest line giving way,
- *     at 1440 and at 800 wide.
+ *  5. Folded by its x: one row "subject · line", the subject whole, the line giving way, at 1440 and
+ *     at 800 wide; a card with no line folds to its subject alone, as its open head draws none.
  *  6. Threads only: the same card.
- *  7. The card above the chat (top_thread): folded to its line as before; open, the clamped
+ *  7. The card above the chat (part of Threads, once top_thread): folded to its line as before; open, the clamped
  *     description with Show all and Show less in place, nothing cut that no control reveals, and
  *     the chat under it never moving when the box opens or closes.
  *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
@@ -148,13 +150,13 @@ test('the card with the reply as its description: two titles, You asked, the des
   const card = cardIn(rail, T.long)
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // 1. The subject whole and bold, the latest line under it.
+  // 1. The subject whole and bold, its one line (the stored latest) under it; no grey latest line beside it.
   const title = card.getByTestId('org-thread-title')
   await expect(title).toHaveText(SUBJECT_LONG)
   expect(Number(await title.evaluate((el) => getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600)
-  const latest = card.getByTestId('org-thread-latest')
+  const latest = card.getByTestId('org-thread-tldr')
   await expect(latest).toHaveText(LATEST)
-  await expect(latest).toHaveAttribute('data-from', 'latest')
+  await expect(card.getByTestId('org-thread-latest')).toHaveCount(0)
   const [tBox, lBox] = [await title.boundingBox(), await latest.boundingBox()]
   expect(lBox!.y).toBeGreaterThanOrEqual(tBox!.y + tBox!.height - 1)
 
@@ -228,14 +230,16 @@ test('the card with the reply as its description: two titles, You asked, the des
   await expect(conv).toHaveCount(0)
 
   // 4. A short answer with no reply after it: whole, no toggle, not listed twice, and with no latest
-  // line of its own no grey line (its first sentence is the description's own first line, just under).
+  // line of its own no line under the title (its first sentence is the description's own first line,
+  // just under; the head never cuts a sentence out of an answer): its head keeps the line's empty room.
   const short = cardIn(rail, T.short)
   await expect(short.getByTestId('org-thread-reply')).toHaveText(SHORT)
   await expect(short.getByTestId('org-thread-desc-more')).toHaveCount(0)
+  await expect(short.getByTestId('org-thread-tldr')).toHaveCount(0)
   await expect(short.getByTestId('org-thread-latest')).toHaveCount(0)
   await expect(short.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
   // The node's own thread has a latest line: it shows.
-  await expect(cardIn(rail, T.opener).getByTestId('org-thread-latest')).toHaveText('Result: the builder comes Monday')
+  await expect(cardIn(rail, T.opener).getByTestId('org-thread-tldr')).toHaveText('Result: the builder comes Monday')
   expect(errors).toEqual([])
 })
 
@@ -254,7 +258,8 @@ test('folded to one row: the subject whole, the latest line giving way, at 1440 
   }
   const measure = (id: string) => cardIn(rail, id).getByTestId('org-thread-folded').evaluate((row) => {
     const subject = row.querySelector<HTMLElement>('[data-testid="org-thread-title"]')!
-    const latest = row.querySelector<HTMLElement>('[data-testid="org-thread-folded-latest"]')!
+    const latest = row.querySelector<HTMLElement>('[data-testid="org-thread-folded-latest"]')
+    if (!latest) return { subject: subject.textContent, latest: null }
     const show = row.querySelector<HTMLElement>('[data-testid="org-thread-show"]')!
     const r = (el: HTMLElement) => el.getBoundingClientRect()
     return {
@@ -267,11 +272,12 @@ test('folded to one row: the subject whole, the latest line giving way, at 1440 
   })
   const wide = await measure(T.long)
   expect(wide).toMatchObject({ subject: SUBJECT_LONG, subjectCut: false, latest: LATEST, latestEllipsis: 'ellipsis', showInRow: true, latestBeforeShow: true, apart: true })
-  expect((await measure(T.short)).latest).toBe('The fence paint arrived this morning.')
+  // No line of its own (no latest, only its answer): its subject alone, as its open head draws no line.
+  expect(await measure(T.short)).toEqual({ subject: `Fence paint ${STAMP}`, latest: null })
   await shot(rail.locator('[data-testid="org-thread-list"], [data-testid="org-thread-groups"]').first(), 'collapsed-1440')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
-  const foldedLatest = cardIn(rail, T.short).getByTestId('org-thread-folded-latest')
+  const foldedLatest = cardIn(rail, T.long).getByTestId('org-thread-folded-latest')
   const darkFolded = await contrastOf(foldedLatest)
   console.log('dark contrast, folded latest', darkFolded)
   expect(darkFolded).toBeGreaterThanOrEqual(4.5)
@@ -306,7 +312,7 @@ test('Threads only shows the same card', async ({ page, request }) => {
     const card = cardIn(view, T.long)
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card.getByTestId('org-thread-title')).toHaveText(SUBJECT_LONG)
-    await expect(card.getByTestId('org-thread-latest')).toHaveText(LATEST)
+    await expect(card.getByTestId('org-thread-tldr')).toHaveText(LATEST)
     await expect(card.getByTestId('org-thread-asked')).toContainText('You asked')
     // Whole, as in the Threads beside the chat: no Show all.
     await expect(card.getByTestId('org-thread-desc')).not.toHaveAttribute('data-text-fold')
@@ -327,7 +333,7 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [...ON, 'top_thread'])
+  await pinPageFlags(page, ON)
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)

@@ -14,7 +14,8 @@
  *      "merge these two into one"); shown again, the thread holds it: still one.
  *   2b. The task's Threads view open beside the chat: the ask is in it once, and the top draws no
  *      thread then.
- *   3. With the top thread off (top_thread), the strip draws the ask alone: nothing is lost.
+ *   3. (With the top thread off the strip drew the ask alone: gone, top_thread graduated with
+ *      Threads on, 2026-12-20.)
  *   4. Every line of the top card stacks, none drawn over another (2026-11-23, the user's screenshot
  *      at 1512 x 900: the held ask's summary line sat on the "Conversation · 1 message" toggle), on
  *      every kind of card the top holds (the held ask with its choices, a needs thread with options,
@@ -47,7 +48,6 @@ const CAPTIONS = {
   hide: 'The × folds the top to one line',
   hidden: 'Hidden: one line names the question; the strip does not draw it again',
   show: 'Show brings the thread back: still one question',
-  off: 'With the top thread switched off, the strip shows it alone',
 }
 type CaptionKey = keyof typeof CAPTIONS
 const DATA: PlayData | null = process.env.TOP_ASK_DATA ? JSON.parse(fs.readFileSync(process.env.TOP_ASK_DATA, 'utf8')) as PlayData : null
@@ -101,7 +101,7 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const his = Object.fromEntries(HIS_FLAGS.filter((k) => DATA?.flags && k in DATA.flags).map((k) => [k, DATA!.flags![k]!]))
-  await setFlags(request, { ...his, top_thread: true, threads_one_card: true, action_needed_everywhere: true })
+  await setFlags(request, { ...his, threads_one_card: true, action_needed_everywhere: true })
   const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: DATA ? 'Interview' : `Interview ${STAMP}`, project: `Study ${STAMP}`, source: 'local' })
   taskId = task.id
   made.push(taskId)
@@ -134,7 +134,7 @@ test.afterAll(async ({ request }) => {
   }
 })
 
-test('the decision a thread holds is drawn once above the chat; with the top off the strip still draws it', async ({ page, request }) => {
+test('the decision a thread holds is drawn once above the chat', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await isolateUiPrefs(page)
@@ -219,15 +219,8 @@ test('the decision a thread holds is drawn once above the chat; with the top off
   await expect(ofAsk).toHaveCount(1)
   await panel.getByTestId('session-threads-chip').click()
   await expect(top.locator(`[data-testid="action-item"][data-item-id="${askId}"]`)).toBeVisible({ timeout: 15_000 })
-
-  // ── 3. The top thread off: the strip draws the ask, once ──
-  await setFlags(request, { top_thread: false })
-  await expect(top).toHaveCount(0, { timeout: 30_000 })
-  await expect(strip.locator(`[data-testid="action-item"][data-item-id="${askId}"]`)).toBeVisible({ timeout: 30_000 })
-  await expect(ofAsk).toHaveCount(1)
-  await video.caption(caption('off'))
-  await video.hold(1500)
-  await shot(page, '4-top-off')
+  // Back above the chat: still drawn once in the whole panel.
+  await expect(panel.getByText(ASK, { exact: true })).toHaveCount(1)
   await video.stop(DATA ? 'top-thread-one-ask-his-data' : 'top-thread-one-ask')
   expect(errors).toEqual([])
 })
@@ -315,7 +308,6 @@ const heights = (from: number, to: number, step: number) => Array.from({ length:
 test('every line of the top card stacks, on every kind of card, in every room at 1512 wide', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await setFlags(request, { top_thread: true })
   await otherKinds(request)
   await page.setViewportSize({ width: 1512, height: 900 })
   await isolateUiPrefs(page)
@@ -343,7 +335,6 @@ test.describe('on a phone', () => {
   test('every line of the top card stacks, on every kind of card, at a phone width', async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    await setFlags(request, { top_thread: true })
     await otherKinds(request)
     await isolateUiPrefs(page)
     await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)

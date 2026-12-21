@@ -19,6 +19,9 @@
  *  7. A long answer is whole, nothing scrolls inside, and the list scrolls as one; resized from
  *     1440 to 800 nothing runs out sideways.
  *  8. Acknowledge on one box: only it goes (behind Earlier), the others stay, also after a reload.
+ * Every press of his greys what it read in place (part of Threads, once threads_ack_stays): it goes when
+ * the list's timer runs out (letGo runs it out now). A box of words for him he has not read, holding
+ * words included, has its own Acknowledge (part of Threads, once threads_ack_every_card).
  *  9. A decision is the first box with its buttons (the recommended one primary); a click sends it.
  * 10. Follow up typed in the box below: his words come back as a new box.
  * 11. The earlier update a newer summary replaced is never a box: behind Earlier, marked by the one unread dot
@@ -36,6 +39,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { mainComposer } from './threads-helpers'
+import { endTimer } from './thread-leave-stay-helpers'
 import { NO_ANSWER_YET, STILL_WORKING } from '../../../src/core/org/thread-card-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -167,6 +171,21 @@ test.afterAll(async ({ request }) => {
 const panelOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
+/** What his press greyed in place leaves now: the list's timer run out (thread-leave-stay-helpers.ts endTimer). */
+async function letGo(page: Page): Promise<void> {
+  expect(await endTimer(page), 'something greyed waits for the timer').toBeGreaterThan(0)
+}
+
+/**
+ * A card in a group that starts folded (Working, Waiting and the rest) starts folded itself, to one
+ * row (thread-fold-default.ts CARD_STARTS): his Show opens it, as he would to read its boxes.
+ */
+async function unfold(card: Locator): Promise<void> {
+  await expect(card).toBeVisible({ timeout: 15_000 })
+  const row = card.getByTestId('org-thread-folded')
+  if (await row.count()) await card.getByTestId('org-thread-show').click()
+  await expect(row).toHaveCount(0)
+}
 
 /** The Threads-only page at `width`, the flags pinned (`off`: pinned off). */
 async function openThreadsOnly(page: Page, request: Parameters<typeof send>[0], width: number, flags = ON, off: string[] = []): Promise<Locator> {
@@ -267,7 +286,8 @@ async function readThenLeave(page: Page, view: Locator): Promise<Locator> {
   await held.scrollIntoViewIfNeeded()
   await expect(held).toBeInViewport({ ratio: 0.5 })
   await expect(held).toHaveAttribute('data-kind', 'holding')
-  await expect(held.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  // Words for him he has not read: its own Acknowledge, and only his press marks them read.
+  await expect(held.getByTestId('org-thread-entry-ack')).toHaveCount(1)
   // The node answered his next question after these words (b0e2), so the box no longer says it waits
   // (thread-answer-facts.ts stillWaits): its time alone. The question is still owed in the record.
   await expect(held.locator('.org-thread-entry-by')).not.toContainText(NO_ANSWER_YET)
@@ -334,8 +354,9 @@ for (const width of [1440, 800]) {
         await card.screenshot({ path: `${STILLS}/${letter}-${width}-${theme}.png`, animations: 'disabled' })
         if (tall > 700) await page.setViewportSize({ width, height: 900 })
       }
-      // J asks nothing of him (its part went to a task): it is in the folded Working group, opened as he would.
+      // J asks nothing of him (its part went to a task): it is in the folded Working group, folded to one row, opened as he would.
       await view.getByRole('button', { name: /^Working \d+$/ }).click()
+      await unfold(cardIn(view, T.h))
       for (const [letter, id] of [['A', T.a], ['B', T.b], ['C', T.c], ['D', T.d], ['E', T.c], ['G', T.g], ['J', T.h]] as const) {
         await expect(boxesOf(cardIn(view, id)).first()).toBeVisible()
         await still(cardIn(view, id), letter)
@@ -361,6 +382,7 @@ for (const width of [1440, 800]) {
       // A result he already read is in the folded Waiting group (thread-groups.ts), opened as he would.
       await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
       const kCard = cardIn(view, T.n)
+      await unfold(kCard)
       await expect(kCard.getByTestId('org-thread-entry-ack')).toHaveCount(0)
       await kCard.scrollIntoViewIfNeeded()
       await expectFootAck(kCard, boxesOf(cardIn(view, T.c)).nth(1).getByTestId('org-thread-entry-ack'), `K at ${width}`)
@@ -416,6 +438,7 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Waiting group).
   await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
   const kOff = cardIn(view, T.n)
+  await unfold(kOff)
   await expect(kOff.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   fs.mkdirSync(STILLS, { recursive: true })
   await kOff.scrollIntoViewIfNeeded()
@@ -497,8 +520,10 @@ test('the earlier update is behind Earlier, marked new; opening Earlier reads no
   await expect(note.getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await toggle.click()
   expect(writes, 'opening Earlier reads nothing').toEqual([])
-  // His answer first: only its box goes; the summary's box stays, and the note is still new.
+  // His answer first: only its box greys, then goes at the timer; the summary's box stays, and the note is still new.
   await live('tm-00000000b0b1').getByTestId('org-thread-entry-ack').click()
+  await expect(live('tm-00000000b0b1')).toHaveAttribute('data-ack-stay-box', '')
+  await letGo(page)
   await expect(live('tm-00000000b0b1')).toHaveCount(0, { timeout: 15_000 })
   await expect(live('description')).toHaveCount(1)
   await expectEarlier(b, 2, 1)
@@ -506,13 +531,16 @@ test('the earlier update is behind Earlier, marked new; opening Earlier reads no
   await live('description').getByTestId('org-thread-entry-ack').click()
   // The note has no item of its own: the summary's box sends its own, which reads both.
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
-  // Nothing else on it: the card closes as his Acknowledge.
+  // Nothing else on it: the card is his Acknowledge, greyed whole in place, and closes at the timer.
+  await expect(b).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  await letGo(page)
   await expect(cardIn(view, T.b)).toHaveCount(0, { timeout: 15_000 })
 })
 
 // The leave rule since 2026-12-07 (leave-motion.ts, close-motion.ts): no grey box and no hold; the box
-// fades where it stands at his press, nothing drawn over it, then the rows below close up. This test
-// judged the striped grey box held about 3 s until 2026-12-08; it judges that one fade now.
+// fades where it stands, nothing drawn over it, then the rows below close up. This test judged the
+// striped grey box held about 3 s until 2026-12-08; it judges that one fade now, played when the list's
+// timer lets the box his press greyed go (threads_ack_stays graduated).
 test('with the close motion, the summary\'s one box fades where it stands and leaves while the card stays; the Earlier row\'s "new" goes with it once; his answer box does not move', async ({ page, request }) => {
   // The motion plays under automation only when the page asks for it (web/src/utils/motion.ts).
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
@@ -522,7 +550,13 @@ test('with the close motion, the summary\'s one box fades where it stands and le
   const live = (key: string) => s.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
   await expect.poll(() => boxesOf(s).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1c1', 'description'])
   await expectEarlier(s, 1, 1)
-  // Every frame from the press on: the summary's box live ('S'), its copy on its way out ('L', with its
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.s))
+  await live('description').getByTestId('org-thread-entry-ack').click()
+  expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  // It greys where it stands, the card as at his press, until the timer.
+  await expect(live('description')).toHaveAttribute('data-ack-stay-box', '')
+  await expectEarlier(s, 1, 1)
+  // Every frame from the timer on: the summary's box live ('S'), its copy on its way out ('L', with its
   // opacity as drawn and whether anything is drawn over it) or gone ('-'), the Earlier row's words, and
   // the answer box's top.
   await page.evaluate((id) => {
@@ -545,9 +579,7 @@ test('with the close motion, the summary\'s one box fades where it stands and le
     }
     requestAnimationFrame(sample)
   }, T.s)
-  const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.s))
-  await live('description').getByTestId('org-thread-entry-ack').click()
-  expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  await letGo(page)
   await expect(live('tm-00000000b1c1')).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __f: Array<{ t: number }> }).__f; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
   const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ box: string; o: number | null; over: boolean; row: string; top: number | null; t: number }> }).__f)
@@ -600,6 +632,9 @@ test('the compact card above the chat draws the newest box alone; the count is o
   const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.u))
   await boxesOf(card).first().getByTestId('org-thread-entry-ack').click()
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  // The card above a chat greys the same way: the box stands greyed until the timer.
+  await expect(boxesOf(card).first()).toHaveAttribute('data-ack-stay-box', '')
+  await letGo(page)
   // Read: the card now draws only his answer, which stays open with its Acknowledge; nothing to count, nothing unread: no line.
   await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry'))), { timeout: 15_000 }).toEqual(['tm-00000000b1d1'])
   await expect(card.getByTestId('org-thread-earlier-answers')).toHaveCount(0)
@@ -690,6 +725,10 @@ test('Acknowledge on one box: only it goes behind Earlier, the others stay, also
   await boxesOf(a).first().getByTestId('org-thread-entry-ack').click()
   const body = (await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }
   expect(body.ack_answers.map((x) => x.id)).toEqual(['tm-00000000b0a2'])
+  // It greys in place, the other box live, until the timer lets it go.
+  await expect(boxesOf(a).first()).toHaveAttribute('data-ack-stay-box', '')
+  await expect(boxesOf(a)).toHaveCount(2)
+  await letGo(page)
   await expect(boxesOf(a)).toHaveCount(1)
   await expect(boxesOf(a).first()).toHaveAttribute('data-entry', 'tm-00000000b0a3')
   await expect(a.getByTestId('org-thread-history')).toHaveText('Earlier · 2')
@@ -730,10 +769,14 @@ test('Follow up typed in the box below comes back as a new box with his words', 
   await input.click()
   await page.keyboard.type('Bring the long ladder to the barn')
   await page.keyboard.press('Enter')
-  // His Follow up read what the card showed (its one unread answer): it goes back to work, in the folded Working group.
+  // His Follow up read what the card showed (its one unread answer): the card greys whole in place (every
+  // press stays, useAckStay.tsx), then at the timer goes back to work, in the folded Working group.
   const working = view.getByRole('button', { name: /^Working \d+$/ })
+  await expect(c).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
+  await letGo(page)
   await expect(c).toHaveCount(0, { timeout: 30_000 })
   await working.click()
+  await unfold(c)
   await expect(c.getByTestId('org-thread-bubble').filter({ hasText: 'Bring the long ladder to the barn' })).toBeVisible({ timeout: 30_000 })
 })
 
@@ -800,14 +843,13 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
     await page.mouse.move(2, 2)
   }
   // K beside the chat (its Threads pane), at 1440 and 800: the box's Acknowledge, on the box's line.
-  // Nothing in it for him: behind the pane's last line, and in its folded group there, opened as he would.
+  // Nothing in it for him: in its folded group (the pane groups by state), opened as he would.
   const p = cardIn(pane, T.p)
-  await pane.getByRole('button', { name: /nothing for you$/ }).click()
   for (let i = 0; i < 3 && !(await p.count()); i++) {
-    const fold = pane.getByRole('button', { name: /^(Waiting|Working|Done) \d+$/ }).filter({ hasNot: page.locator('[aria-expanded="true"]') })
+    const fold = pane.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
     if (await fold.count()) await fold.first().click()
   }
-  await expect(p).toBeVisible()
+  await unfold(p)
   for (const width of [1440, 800]) {
     await page.setViewportSize({ width, height: 900 })
     await p.scrollIntoViewIfNeeded()
@@ -866,6 +908,14 @@ test('with the live card on: the words being written are in the box of his messa
     await composer.fill(liveSay(gate))
     await composer.press('Enter')
     const live = pane.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-live"]')
+    // The pane groups by state: the card his question opens may sit in a group that starts folded and
+    // start folded itself (thread-fold-default.ts), so a group or a card still folded is opened as he would.
+    await expect.poll(async () => {
+      if (await live.count()) return true
+      for (const head of await pane.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]').all()) await head.click().catch(() => {})
+      for (const show of await pane.locator('li.org-thread-folded [data-testid="org-thread-show"]').all()) await show.click().catch(() => {})
+      return false
+    }, { timeout: 60_000 }).toBe(true)
     await expect(live).toContainText(LIVE_FIRST, { timeout: 60_000 })
     await expect(live).not.toContainText(LIVE_SECOND)
     const box = pane.locator('[data-testid="org-thread-entry"]:has([data-testid="org-thread-live"])')

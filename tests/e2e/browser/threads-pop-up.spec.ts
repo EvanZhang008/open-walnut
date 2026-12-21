@@ -13,19 +13,23 @@
  *  4. A thread below asking him to pick carries its options: the card shows them as buttons (the
  *     recommended one first, marked), no Acknowledge; a click sends its label to the subtask's
  *     thread as his reply (2026-11-20, the user: "if you recommend this, why can I not just click it?").
- *  5. Threads by state: his reply moves a card below to Working, leaving a line in Needs you;
- *     snoozed there with the keyboard it leaves a line holding the focus; in Waiting it
- *     says until when, its box follows the task up, and its menu's Unsnooze brings it back to
- *     Working (2026-11-21, a review: no way back).
+ *  5. Threads by state: his reply takes a card below out of Needs you to Working; snoozed there with
+ *     the keyboard, the focus never drops to the page; in Waiting it says until when, its box follows
+ *     the task up, and its menu's Unsnooze brings it back to Working (2026-11-21, a review: no way back).
+ * Two parts of Threads shape every step (once their own switches): every list groups by state
+ * (threads_fold_by_state), so a card his reply moved out of Needs you is read in its folded group
+ * (openInProgress); and his reply, choice or Snooze greys the card in place, saying so, until
+ * the list's timer lets it go (threads_ack_stays; letGo runs the timer out), with no line left behind.
  * The fixture is shared: this file makes its own project and tasks, and puts the flag back.
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { endTimer } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -76,14 +80,45 @@ async function openLead(page: Page): Promise<void> {
 
 const card = (page: Page) => page.locator(`[data-testid="org-thread"][data-thread-id="${ids.thread}"]`)
 /**
- * While his reply to a card from below is on its way the card is that task's move: the plain list
- * draws it under the "in progress" fold, not among the cards for him (e417ddcc51, forHimInList).
- * The fold shows at once; open it to read the card.
+ * While his reply to a card from below is on its way the card is that task's move, never among the
+ * cards for him (e417ddcc51, forHimInList): it leaves Needs you for Working (its task at work) or
+ * Waiting, both folded at first (every Threads list groups by state: thread-group-folds.ts). The
+ * group shows at once; open it to read the card.
  */
 async function openInProgress(page: Page, timeout = 1_000): Promise<void> {
-  const fold = page.getByTestId('org-threads-hidden')
-  await expect(fold).toBeVisible({ timeout })
-  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  const groups = ['working', 'waiting'].map((g) => page.locator(`[data-testid="org-thread-group"][data-group="${g}"]`))
+  await expect.poll(async () => (await Promise.all(groups.map((g) => g.count()))).some((n) => n > 0), { timeout }).toBe(true)
+  for (const g of groups) {
+    if ((await g.count()) && (await g.getAttribute('data-open')) !== 'true') await g.getByTestId('org-thread-group-head').click()
+  }
+}
+
+/**
+ * A card in Working or Waiting starts folded to one row (thread-fold-default.ts CARD_STARTS, the
+ * fold by state): his Show opens it, as he would to read his words on it.
+ */
+async function unfold(c: Locator, timeout = 15_000): Promise<void> {
+  await expect(c).toBeVisible({ timeout })
+  const row = c.getByTestId('org-thread-folded')
+  if (await row.count()) await c.getByTestId('org-thread-show').click()
+  await expect(row).toHaveCount(0)
+}
+
+/** What his press greyed in place leaves now: the list's timer run out (thread-leave-stay-helpers.ts endTimer). */
+async function letGo(page: Page): Promise<void> {
+  expect(await endTimer(page), 'something greyed waits for the timer').toBeGreaterThan(0)
+}
+
+/**
+ * His reply holds the card greyed in place, saying it went: "Replied" (stay-words.ts), or on a decision
+ * box his words where its field was with "Sent" (stay-said.tsx). The words his reply filed are drawn on
+ * the card once the stay ends (ack-stay-draw.ts withoutHisWords).
+ */
+async function greyedWith(card: Locator, words: string, timeout = 1_000): Promise<void> {
+  await expect(card).toHaveAttribute('data-ack-stay', '', { timeout })
+  const said = card.getByTestId('thread-stay-said-words')
+  if (await said.count()) await expect(said).toHaveText(words)
+  await expect(card.getByRole('status').filter({ hasText: /Replied/ }).or(card.getByTestId('thread-stay-sent')).first()).toBeVisible({ timeout: 15_000 })
 }
 
 async function shot(page: Page, name: string, scope = page.getByTestId('org-rail')): Promise<void> {
@@ -197,15 +232,12 @@ test('on: the subtask\'s thread shows on its lead, and his reply there wakes the
   await expect(popped.getByTestId('org-thread-popped-failed')).toBeVisible({ timeout: 5_000 })
   await expect(input).toHaveValue(REPLY)
   await expect(popped.getByTestId('org-thread-popped-sent')).toHaveCount(0)
+  await expect(popped).not.toHaveAttribute('data-ack-stay', '')
   await page.unroute(replies)
-  // Sent again: the card says at once (within a second of the click) that his words went, echoing
-  // them, and that the task has not read them yet; the box is clear.
+  // Sent again: the card says at once (within a second of the click) that his words went: it greys in
+  // place saying so (his words are drawn on it once the stay ends).
   await popped.getByTestId('org-thread-popped-send').click()
-  await openInProgress(page)
-  const sent = popped.getByTestId('org-thread-popped-sent')
-  await expect(sent).toBeVisible({ timeout: 1_000 })
-  await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(REPLY)
-  await expect(sent.getByTestId('org-thread-unread-by-task')).toHaveText(new RegExp(`^Sent: Task status foundation ${STAMP} has (not read it yet|read it)\\.$`))
+  await greyedWith(popped, REPLY)
   await expect(popped.getByTestId('org-thread-popped-failed')).toHaveCount(0)
   await shot(page, '2-sent')
 
@@ -215,7 +247,8 @@ test('on: the subtask\'s thread shows on its lead, and his reply there wakes the
     return file.threads.find((t) => t.id === ids.thread)?.messages.find((m) => m.text === REPLY)?.delivery?.state ?? 'none'
   }, { timeout: 60_000 }).toBe('delivered')
 
-  // Once the subtask has his words, the card leaves the lead's list: nothing waits on him there.
+  // Once the subtask has his words, the card leaves the lead's list (at the timer, if news has not ended its grey first): nothing waits on him there.
+  await endTimer(page)
   await expect(card(page)).toHaveCount(0, { timeout: 20_000 })
   // He opens the subtask from the lead's Tasks: his words are in its chat.
   // The side bar's views are tabs since the choice controls became one set (18510bbab3, 2026-11-22).
@@ -256,10 +289,13 @@ test('on: a choice on a thread below is clicked on the lead, and goes to the sub
   await expect(popped.getByTestId('org-thread-ack')).toHaveCount(0)
   await shot(page, '4-options')
   await buttons.first().click()
+  // His choice greys the card in place until the timer.
+  await expect(popped).toHaveAttribute('data-ack-stay', '')
   await expect.poll(async () => {
     const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ text: string; delivery?: { state: string } }> }> }
     return file.threads.find((t) => t.id === choice)?.messages.find((m) => m.text === PICK)?.delivery?.state ?? 'none'
   }, { timeout: 60_000 }).toBe('delivered')
+  await endTimer(page)
   await expect(popped).toHaveCount(0, { timeout: 20_000 })
   expect(pageErrors).toEqual([])
 })
@@ -288,16 +324,15 @@ test('on: his reply stays on the card through a redraw while the task has not re
   await popped.getByTestId('org-thread-popped-input').click()
   await page.keyboard.type(WORDS, { delay: 10 })
   await popped.getByTestId('org-thread-popped-send').click()
-  await openInProgress(page)
+  await greyedWith(popped, WORDS, 2_000)
   const sent = popped.getByTestId('org-thread-popped-sent')
-  await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS, { timeout: 2_000 })
-  // He leaves the Org page and comes back: the card is drawn anew, his words are still on it.
+  // He leaves the Org page and comes back: the card is drawn anew (no longer greyed), his words are still on it.
   await page.locator('.sidebar-home-group a').first().click()
   await expect(page.getByTestId('org-page')).toHaveCount(0)
   await openLead(page)
   // A fresh page: the list loads first, then the fold.
   await openInProgress(page, 20_000)
-  await expect(popped).toBeVisible({ timeout: 20_000 })
+  await unfold(popped, 20_000)
   await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
   await expect(sent.getByTestId('org-thread-unread-by-task')).toHaveText(`Sent: Task status foundation ${STAMP} has not read it yet.`)
   await shot(page, '5-redrawn')
@@ -347,19 +382,20 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     await inGroup('needs').getByTestId('org-thread-popped-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
     await inGroup('needs').getByTestId('org-thread-popped-send').click()
-    // Out of Needs you at once; in Working, with his words and that the task has not read them.
-    await expect(inGroup('needs')).toHaveCount(0, { timeout: 1_500 })
-    // The focus his Send held goes to the line the card left, never to a group's head or the page
-    // (2026-11-25: the line came a commit after the card left, and the frame that hands the focus on
-    // often ran first).
-    await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null)).toBe('org-thread-move-show')
+    // Out of his way at once: greyed in place saying he replied, the focus never dropped to the page.
+    await greyedWith(inGroup('needs'), WORDS, 1_500)
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true)
+    // At the timer it leaves Needs you for Working, with his words and that the task has not read them;
+    // his own stay let go leaves no line behind (OrgThreadsByState movesSaid).
+    await letGo(page)
+    await expect(inGroup('needs')).toHaveCount(0, { timeout: 15_000 })
     const working = group('working')
     await expect(working).toBeVisible()
     if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
     const card = inGroup('working')
+    await unfold(card)
     // It reads its group now: Working's green dot and its word, as the node's own cards (ThreadState,
-    // 2026-11-21: it sat there with a grey dot and no word), a box that follows the task up, and a
-    // line in Needs you saying where it went.
+    // 2026-11-21: it sat there with a grey dot and no word), and a box that follows the task up.
     await expect(card).toHaveAttribute('data-group', 'working')
     await expect(card.getByTestId('org-thread-popped-input')).toHaveAttribute('placeholder', `Follow up with Task status foundation ${STAMP}`)
     const state = card.getByTestId('org-thread-state')
@@ -369,7 +405,7 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     expect(dot).toBe(workingDot)
     // Its question keeps no dot of its own beside the state's.
     expect(await card.locator('.ask-card-question').evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
-    await expect(group('needs').locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)).toContainText('Moved to Working')
+    await expect(page.locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)).toHaveCount(0)
     await expect(card.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
     await expect(card.getByTestId('org-thread-unread-by-task')).toHaveText(`Sent: Task status foundation ${STAMP} has not read it yet.`)
     const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ text: string; delivery?: { state: string } }> }> }
@@ -411,25 +447,34 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     await inGroup('needs').getByTestId('org-thread-popped-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
     await inGroup('needs').getByTestId('org-thread-popped-send').click()
-    // It left Needs you for Working: a line says so; Show opens Working.
-    await expect(line).toContainText('Moved to Working')
-    await line.getByTestId('org-thread-move-show').click()
-    await expect(group('working')).toHaveAttribute('data-open', 'true')
-    await expect(inGroup('working')).toBeVisible()
-    // Snoozed with the keyboard: Enter on Snooze, then on 2h.
+    // Greyed in place, then at the timer in Working, with no line left behind (his own stay let go).
+    await greyedWith(inGroup('needs'), WORDS)
+    await letGo(page)
+    await expect(inGroup('needs')).toHaveCount(0, { timeout: 15_000 })
+    await expect(line).toHaveCount(0)
+    const open = async (g: string) => {
+      await expect(group(g)).toBeVisible({ timeout: 15_000 })
+      if ((await group(g).getAttribute('data-open')) !== 'true') await group(g).getByTestId('org-thread-group-head').click()
+      await expect(group(g)).toHaveAttribute('data-open', 'true')
+    }
+    await open('working')
+    await unfold(inGroup('working'))
+    // Snoozed with the keyboard: Enter on Snooze, then on 2h. It greys "Snoozed" in place, and the
+    // focus his keys held never drops to the page.
     await inGroup('working').getByTestId('org-thread-snooze').focus()
     await page.keyboard.press('Enter')
     const menu = page.getByTestId('org-thread-snooze-menu')
     await menu.getByRole('button', { name: '2h', exact: true }).focus()
     await page.keyboard.press('Enter')
-    await expect(inGroup('working')).toHaveCount(0)
-    await expect(line).toContainText('Moved to Waiting')
-    await expect.poll(focused).toBe('org-thread-move-show')
+    await expect(inGroup('working')).toHaveAttribute('data-ack-stay', '')
+    await expect.poll(focused).not.toBe('BODY')
     await shot(page, '7-snoozed-line')
-    // Show: Waiting opens, the card saying until when, Snoozed and Unsnooze on it.
-    await page.keyboard.press('Enter')
-    await expect(group('waiting')).toHaveAttribute('data-open', 'true')
+    // At the timer it is in Waiting, the card saying until when, Snoozed and Unsnooze on it.
+    await letGo(page)
+    await expect(inGroup('working')).toHaveCount(0, { timeout: 15_000 })
+    await open('waiting')
     const card = inGroup('waiting')
+    await unfold(card)
     await expect(card).toHaveAttribute('data-group', 'waiting')
     await expect(card.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow) /)
     await expect(card.getByTestId('org-thread-snooze')).toHaveText(/^Snoozed/)
@@ -440,12 +485,15 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     await expect(menu.getByTestId('org-thread-snooze-current')).toHaveText(/^Snoozed until (today|tomorrow) /)
     await shot(page, '8-snoozed-menu')
     await menu.getByTestId('org-thread-snooze-clear').click()
-    await expect(card).toHaveCount(0)
-    await expect(line).toContainText('Moved to Working')
     await expect.poll(async () => {
       const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; snoozed?: unknown }> }
       return file.threads.find((t) => t.id === id)?.snoozed ?? null
     }, { timeout: 15_000 }).toBeNull()
+    // Unsnoozed, it is back in Working (once any grey his press left on it is let go).
+    await endTimer(page)
+    await expect(card).toHaveCount(0, { timeout: 15_000 })
+    await open('working')
+    await expect(inGroup('working')).toBeVisible()
     expect(pageErrors).toEqual([])
   } finally {
     await request.put('/api/config', { data: { experimental: { brief_off: false } } })
@@ -472,7 +520,7 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
   const second = await open('Should the shed paint wait until spring')
   await flag(request, true)
   const was = (await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
-  const put = await request.put('/api/config', { data: { experimental: { brief_off: true, top_thread: true } } })
+  const put = await request.put('/api/config', { data: { experimental: { brief_off: true } } })
   expect(put.ok(), await put.text()).toBe(true)
   try {
     // The task is busy in a long turn, so his reply is still on its way while every count is read.
@@ -507,7 +555,10 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     await inTop.getByTestId('org-thread-popped-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
     await inTop.getByTestId('org-thread-popped-send').click()
-    // By itself: the next card is on show at the same place, one fewer; the header and the row drop with it.
+    // The card above a chat greys in place as on the list, saying he replied; at the timer, by itself, the
+    // next card is on show at the same place, one fewer; the header and the row drop with it.
+    await greyedWith(inTop, WORDS)
+    await letGo(page)
     await expect(top).not.toHaveAttribute('data-thread-id', second, { timeout: 5_000 })
     await expect(pos).toHaveText(`${Math.min(at, n - 1)} / ${n - 1}`)
     await expect(pill).toHaveAttribute('data-threads', String(n - 1))
@@ -521,13 +572,14 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     const working = page.locator('[data-testid="org-thread-group"][data-group="working"]')
     await expect(working).toBeVisible()
     if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
+    await unfold(working.locator(`[data-testid="org-thread"][data-thread-id="${second}"]`))
     await expect(working.locator(`[data-thread-id="${second}"]`).getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
     await expect(page.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${second}"]`)).toHaveCount(0)
     await expect(page.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${first}"]`)).toBeVisible()
     await shot(page, '8-top-after')
     expect(pageErrors).toEqual([])
   } finally {
-    await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true, top_thread: was.top_thread === true } } })
+    await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true } } })
   }
 })
 
@@ -547,7 +599,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
   }, ids.ownerSid)
   await flag(request, true)
   const was = (await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
-  const put = await request.put('/api/config', { data: { experimental: { brief_off: true, top_thread: true } } })
+  const put = await request.put('/api/config', { data: { experimental: { brief_off: true } } })
   expect(put.ok(), await put.text()).toBe(true)
   try {
     await isolateUiPrefs(page)
@@ -642,7 +694,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await shot(page, '9-top-short-window', page.getByTestId('org-detail'))
     expect(pageErrors).toEqual([])
   } finally {
-    await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true, top_thread: was.top_thread === true } } })
+    await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true } } })
   }
 })
 
@@ -697,9 +749,13 @@ test('on: a picture pasted in the card below goes to the subtask with his words,
   await page.waitForTimeout(800)
   await shot(page, '6-picture-before-send', popped)
   await popped.getByTestId('org-thread-popped-send').click()
-  // Sent: no refusal, his words and the picture on the card, the box clear.
+  // Sent: no refusal; greyed in place saying so, then, at the timer, in its group with his words and the
+  // picture drawn.
   await expect(popped.getByTestId('org-thread-popped-failed')).toHaveCount(0)
+  await greyedWith(popped, WORDS, 5_000)
+  await letGo(page)
   await openInProgress(page, 5_000)
+  await unfold(popped, 5_000)
   const sent = popped.getByTestId('org-thread-popped-sent')
   await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS, { timeout: 5_000 })
   await expect(sent.getByTestId('org-thread-popped-sent-pictures').locator('img')).toHaveCount(1)

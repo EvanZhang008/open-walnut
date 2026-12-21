@@ -27,7 +27,6 @@ import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
-import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -149,14 +148,15 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(panel.getByText('Trip planner ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-trip ${stamp}`, threads_on: false })
 
-  // ── 1. The row says Off; its flyout offers the three, Off picked ──
+  // ── 1. The row says Off; its flyout offers the three and On, as cards, Off picked ──
   await panel.locator('.session-panel-input .chat-plus-btn').first().click()
   const row = panel.getByTestId('plus-choice-threads')
   await expect(row).toBeVisible()
   await expect(row).toContainText('Threads')
   await expect(row.locator('.chat-plus-menu-control-value')).toHaveText('Off')
   let flyout = await threadsFlyout(page, panel)
-  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+  // "On" alone, never "On, as cards" (offered with Threads since threads_chat_cards graduated).
+  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}${name === 'On' ? '(?!,)' : ''}`) })
   await expect(option('Off')).toHaveAttribute('aria-checked', 'true')
   await expect(option('On')).toHaveAttribute('aria-checked', 'false')
   await expect(option('Threads only')).toContainText('Experimental')
@@ -213,15 +213,21 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
-  // Filed: the thread goes into Pending triage, folded to one line with its count like In progress
-  // (2026-12-02, the user: "this need ot auto collpes also"); nothing opens by itself.
+  // Filed: the thread goes into Pending triage, which his send opened for this visit
+  // (useThreadListFolds.ts; Pending triage is the last group and starts folded, his send opens it so
+  // what he typed is on screen): its card stands there in place of his words.
   const triageHead = triage.getByTestId('org-thread-group-head')
   await expect(triageHead).toContainText('Pending triage', { timeout: 15_000 })
-  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'true')
   await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(triage.getByTestId('threads-only-pending')).toHaveCount(0)
+  await expect(triage.locator(`.org-thread[data-thread-id="${thread.id}"]`)).toBeVisible()
+  // His click folds it to one line with its count (2026-12-02, the user: "this need ot auto collpes
+  // also"), and opens it again; its card reads that group's word.
+  await triageHead.click()
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
+  await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(triage.locator('.org-thread[data-thread-id]')).toHaveCount(0)
-  // Opened, its card reads that group's word.
   await triageHead.click()
   await expect(triageHead).toHaveAttribute('aria-expanded', 'true')
   await expect(triage.locator(`.org-thread[data-thread-id="${thread.id}"]`)).toBeVisible()
@@ -230,10 +236,20 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // Under the see-through header, never behind it.
   const headBox = await panel.locator('.session-panel-header').first().boundingBox()
   expect((await cardOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1)
-  // Placed (the turn ended): it leaves Pending triage for its group, and In progress stays folded.
+  // The groups (OrgThreadsByState): Needs you and For your information start open, every other one
+  // folded (thread-group-folds.ts); a group with no card draws nothing.
+  const groupOf = (g: string) => view.locator(`[data-testid="org-thread-group"][data-group="${g}"]`)
+  const headOf = (g: string) => groupOf(g).getByTestId('org-thread-group-head')
+  /** The groups drawn folded now, top to bottom (FOLD_ORDER), Pending triage and Watching left out. */
+  const folded = () => view.locator('[data-testid="org-thread-group"][data-open="false"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-group') ?? '').filter((g) => g !== 'triage' && g !== 'watching'))
+  /** Open groups other than Pending triage. */
+  const openGroups = view.locator('[data-testid="org-thread-group"][data-open="true"]:not([data-group="triage"])')
+  // Placed (the turn ended): it leaves Pending triage for its state's group (In progress: Working or
+  // Waiting), which stays folded: nothing opens by itself, its card is drawn nowhere.
   await expect(triage).toHaveCount(0, { timeout: 20_000 })
-  const fold = view.getByTestId('org-threads-hidden')
-  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(folded, { timeout: 15_000 }).toHaveLength(1)
+  await expect(openGroups).toHaveCount(0)
+  await expect(cardOf(thread.id)).toHaveCount(0)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3b-placed.png` })
 
   // A second message the agent joins to the first: its record stays in Pending triage a minute,
@@ -251,31 +267,35 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${second.id}`, { merge_into: thread.id }, { 'x-walnut-caller-sid': sessionId })
   const merged = triage.locator(`.org-thread[data-thread-id="${second.id}"]`)
   await expect(merged.getByTestId('org-thread-merged-into')).toHaveText(thread.title, { timeout: 15_000 })
-  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(openGroups).toHaveCount(0)
+  await expect(cardOf(thread.id)).toHaveCount(0)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3c-merged.png` })
   await expect(triage).toHaveCount(0, { timeout: 80_000 })
 
   // Each fold opens alone, and Threads only keeps it for this task across a reload (2026-12-01, the
   // user: "they should be independt, also the same status shoudl be remmebeded next time I open same layout").
-  await fold.click()
-  await expect(fold).toHaveAttribute('aria-expanded', 'true')
-  const closedFold = view.getByTestId('org-threads-closed')
-  await expect(closedFold).toHaveAttribute('aria-expanded', 'false')
+  // Two folded groups now, in FOLD_ORDER: the thread's own (Working or Waiting), then Closed with the
+  // merged record.
+  await expect.poll(folded, { timeout: 15_000 }).toHaveLength(2)
+  const [inProgress, closedGroup] = (await folded()) as [string, string]
+  await headOf(inProgress).click()
+  await expect(headOf(inProgress)).toHaveAttribute('aria-expanded', 'true')
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'false')
   await openHome(page)
-  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
-  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'false')
-  // Closed opens on its own too, In progress as he left it; closing In progress leaves Closed open.
-  await view.getByTestId('org-threads-closed').click()
-  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true')
-  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'true')
-  await view.getByTestId('org-threads-hidden').click()
-  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'false')
-  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true')
+  await expect(headOf(inProgress)).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'false')
+  // The other opens on its own too, the first as he left it; folding the first leaves the other open.
+  await headOf(closedGroup).click()
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'true')
+  await expect(headOf(inProgress)).toHaveAttribute('aria-expanded', 'true')
+  await headOf(inProgress).click()
+  await expect(headOf(inProgress)).toHaveAttribute('aria-expanded', 'false')
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'true')
   await openHome(page)
-  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
-  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'false')
-  await view.getByTestId('org-threads-closed').click()
-  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'false')
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+  await expect(headOf(inProgress)).toHaveAttribute('aria-expanded', 'false')
+  await headOf(closedGroup).click()
+  await expect(headOf(closedGroup)).toHaveAttribute('aria-expanded', 'false')
 
   // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" in the box stays plain ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
@@ -318,9 +338,17 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // ── 6. Narrow: the same one column of cards, nothing wider than the column ──
   await page.setViewportSize({ width: 480, height: 900 })
   await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
-  // Answered by "ok", it is the agent's move again: In progress, folded as he left it.
-  await expect(fold).toHaveAttribute('aria-expanded', 'false')
-  await fold.click()
+  // Answered by "ok", it is the agent's move again: out of Needs you into In progress (the first of
+  // the two folded groups, Closed the other), folded as he left it.
+  await expect.poll(folded, { timeout: 15_000 }).toHaveLength(2)
+  const movedTo = (await folded())[0]!
+  await expect(headOf(movedTo)).toHaveAttribute('aria-expanded', 'false')
+  await headOf(movedTo).click()
+  // In its group the card starts folded to its one line, as every Working or Waiting card does
+  // (thread-fold-default.ts CARD_STARTS); his Show opens it.
+  const line = groupOf(movedTo).locator(`.org-thread-folded[data-thread-id="${thread.id}"]`)
+  await expect(line).toBeVisible()
+  await line.getByTestId('org-thread-show').click()
   await expect(cardOf(thread.id)).toBeVisible()
   // Still on its way: Follow up only, never Acknowledge (2026-12-01, the user: "it is already wip").
   await expect(cardOf(thread.id).getByTestId('org-thread-ack')).toHaveCount(0)
@@ -328,7 +356,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const wide = await view.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
   expect(wide, 'no sideways scroll in the narrow column').toBe(false)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-6-narrow.png` })
-  await fold.click()
+  await headOf(movedTo).click()
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // ── 7. Off: the chat is back, Threads only cleared ──
@@ -343,68 +371,13 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 })
 
 /*
- * Where Pending triage stands (2026-12-03, the user: "should be after the need before inprogress"):
- * under the cards that need him, above In progress, his just-sent message in view there.
+ * (Where Pending triage stood with the old flat list, after Needs you and before In progress (2026-12-03):
+ * gone with it, threads_fold_by_state graduated with Threads on 2026-12-20. Pending triage is the last
+ * group now: the next test.)
  */
-test('Threads only: Pending triage stands after Needs you and before In progress', async ({ page }) => {
-  test.setTimeout(300_000)
-  const engine = test.info().project.name
-  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  const pageErrors: string[] = []
-  page.on('pageerror', (e) => pageErrors.push(e.message))
-  await isolateUiPrefs(page)
-  await presetPanelView(page, { section: 'all', project: '' })
-  await openHome(page)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
-  const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Garden plan ready')
-  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
-  await expect(panel.getByText('Garden plan ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
-  await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-garden ${stamp}`, threads_on: true, threads_only: true })
-  // Its own threads: a decision for him, and one the agent is on.
-  const sid = { 'x-walnut-caller-sid': sessionId }
-  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
-  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Plant the pears or the plums? ${stamp}`, text: 'Both fit the bed; the pears fruit a year later.', state: 'needs', from: 'node', ...why }, sid)).thread.id
-  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order the netting ${stamp}`, text: 'Comparing two sellers now.', reply: 'Comparing two sellers now.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
-  const view = panel.getByTestId('threads-only-view')
-  await expect(view).toBeVisible({ timeout: 15_000 })
-  await expect(view.locator(`.org-thread[data-thread-id="${needs}"]`)).toBeVisible({ timeout: 15_000 })
-  const hidden = view.getByTestId('org-threads-hidden')
-  await expect(hidden).toBeVisible()
-  // Top to bottom: the cards for him, Pending triage (his message), In progress.
-  const order = async () => view.evaluate((root, ids) => {
-    const top = (el: Element | null) => (el ? el.getBoundingClientRect().top : null)
-    return {
-      needs: top(root.querySelector(`.org-thread[data-thread-id="${ids.needs}"]:not([data-copy])`)),
-      triage: top(root.querySelector('[data-testid="org-thread-group"][data-group="triage"]')),
-      hidden: top(root.querySelector('[data-testid="org-threads-hidden"]')),
-    }
-  }, { needs })
-  const composer = mainComposer(panel)
-  await composer.fill('snapshot-long-turn:8000:Water the seedlings twice a day')
-  await composer.press('Enter')
-  const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
-  const pendingCard = triage.getByTestId('threads-only-pending')
-  await expect(pendingCard).toBeVisible({ timeout: 1_500 })
-  await expect(pendingCard).toBeInViewport()
-  let at = await order()
-  expect(at.needs!, 'Needs you above Pending triage').toBeLessThan(at.triage!)
-  expect(at.triage!, 'Pending triage above In progress').toBeLessThan(at.hidden!)
-  await page.screenshot({ path: `${SHOT_DIR}/${engine}-8-order-pending.png` })
-  // Filed: its folded line stands in the same place.
-  await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage', { timeout: 15_000 })
-  at = await order()
-  expect(at.needs!).toBeLessThan(at.triage!)
-  expect(at.triage!).toBeLessThan(at.hidden!)
-  // The working thread stays in In progress, folded.
-  await expect(hidden).toHaveAttribute('aria-expanded', 'false')
-  await expect(view.locator(`.org-thread[data-thread-id="${working}"]`)).toHaveCount(0)
-  await page.screenshot({ path: `${SHOT_DIR}/${engine}-8-order-filed.png` })
-  expect(pageErrors).toEqual([])
-})
 
 /*
- * With every group folding (experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
+ * With every group folding (part of Threads, once experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
  * the list is grouped by state as on the Org page (thread-list-place.ts), and Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
  * view at once (his rule of 2026-12-01: what he types shows up immediately), and his kept choice of
  * the fold is not written: the next visit starts folded.
@@ -416,7 +389,6 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ['threads_fold_by_state'])
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
   await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
@@ -487,7 +459,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect.poll(async () => (leadSid = ((await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id ?? '')), { timeout: 90_000 }).not.toBe('')
   const opened = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${leadId}/threads/open`, { title: `Mulch order ${stamp}`, text: 'Two bags of bark mulch for the new beds.', reply: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': leadSid })
 
-  await api('PUT', '/api/config', { experimental: { threads_modes: true, top_thread: true } })
+  await api('PUT', '/api/config', { experimental: { threads_modes: true } })
   await isolateUiPrefs(page)
   await openHome(page)
   await page.getByTestId('sidebar-org').click()
@@ -500,7 +472,8 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await panel.locator('.session-panel-input .chat-plus-btn').first().click()
   await expect(panel.getByTestId('plus-choice-threads').locator('.chat-plus-menu-control-value')).toHaveText('On')
   const flyout = await threadsFlyout(page, panel)
-  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+  // "On" alone, never "On, as cards" (offered with Threads since threads_chat_cards graduated).
+  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}${name === 'On' ? '(?!,)' : ''}`) })
 
   // Threads only: its threads in place of its chat, no Threads tab beside them.
   await option('Threads only').click()
@@ -520,7 +493,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect(view).toHaveCount(0, { timeout: 15_000 })
   await expect(panel.locator('.session-panel-body')).toBeVisible()
   await expect(page.getByTestId('org-top-threads')).toHaveCount(0)
-  // Nor above its chat (the top thread line, experiment top_thread).
+  // Nor above its chat (the top thread line, part of Threads since top_thread graduated).
   await expect(panel.getByTestId('session-top')).toHaveCount(0)
   const refused = await fetch(`${API}/api/v1/tasks/${leadId}/threads`)
   expect(refused.status).toBe(409)
@@ -528,7 +501,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-lead-off.png` })
 
   // On: the Threads tab is back.
-  await (await threadsFlyout(page, panel)).getByRole('menuitemradio', { name: /^On/ }).click()
+  await (await threadsFlyout(page, panel)).getByRole('menuitemradio', { name: /^On(?!,)/ }).click()
   await expect.poll(async () => (await taskOf(leadId)).threads_on ?? null).toBe(true)
   await expect(page.getByTestId('org-top-threads')).toBeVisible({ timeout: 15_000 })
   // Its threads read again (not the refused read of while they were off).
@@ -536,7 +509,6 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect(page.getByTestId('org-rail').getByText(`Mulch order ${stamp}`).first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('org-rail').getByText('Threads could not be read')).toHaveCount(0)
   const leadSession = (await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id
-  await api('PUT', '/api/config', { experimental: { threads_modes: true, top_thread: false } })
   if (leadSession) await fetch(`${API}/api/v1/sessions/${leadSession}/terminate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => undefined)
   expect(pageErrors).toEqual([])
 })

@@ -300,9 +300,8 @@ async function openGroups(page: Page): Promise<void> {
   }
 }
 
-test('the switch off: no bar, no key', async ({ page }) => {
+test('the switch off: no key (the bar row is the sweep\'s, on with Threads since threads_sweep graduated)', async ({ page }) => {
   await openList(page, V, PROD, ['threads_organize'])
-  await expect(page.locator('[data-thread-list-bar]')).toHaveCount(0)
   await expect(page.getByTestId('thread-organize-key')).toHaveCount(0)
   await expect(page.getByTestId('thread-organize-panel')).toHaveCount(0)
   await expect(page.getByTestId('org-thread-outdated')).toHaveCount(0)

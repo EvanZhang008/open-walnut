@@ -1,5 +1,5 @@
 /**
- * The first thread above the chat (experiment top_thread, web/src/components/org/TopThread.tsx;
+ * The first thread above the chat (part of Threads, once experiment top_thread, web/src/components/org/TopThread.tsx;
  * 2026-11-20, the user: "Only one type, is just called thread ... right now thread has 16, but topp
  * only has 1, not right, I think top only show one but will show how many left, but thread will
  * show all ... also top can be hide, and when hide people can also have a button show it").
@@ -21,7 +21,8 @@
  *     never its middle, also from the pane scrolled far down (2026-11-21, a review on his data:
  *     Show all landed mid-card, the title out of sight, once wholly above the view).
  *  4. A task with Threads on and a letter to answer, in a Home column: the letter (not a thread)
- *     still shows in the strip, the thread under it. The switch off: today's strip alone.
+ *     still shows in the strip, the thread under it. (The switch off is gone: top_thread graduated
+ *     with Threads on, 2026-12-20.)
  *  5. With threads_layers on, a card above the chat whose thread hangs under another carries "Parent:
  *     <parent>"; the parent is no card for him, and the Threads pane is closed: a click on the title
  *     opens the pane on the parent's card, in view and marked (as the chat's thread line does).
@@ -45,12 +46,12 @@ const ids = { lead: '', leadSid: '', needs: [] as string[], read: [] as string[]
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 const REPLY = `Ship it on Monday ${STAMP}`
 /**
- * The switches only the page reads (the top of the chat, and actions shown everywhere; brief_off for
- * how the Threads list draws its groups) are pinned on each page (page-flags.ts), never written to
+ * The switches only the page reads (actions shown everywhere; brief_off for the side bar's tabs; the
+ * top of the chat is part of Threads since top_thread graduated) are pinned on each page (page-flags.ts), never written to
  * the shared server: two spec files in one run share one server, and this file's write turned the
  * Threads list of org-threads.spec.ts to its groups mid-test (review round 3: the pair failed).
  */
-const PAGE_FLAGS = ['top_thread', 'action_needed_everywhere'] as const
+const PAGE_FLAGS = ['action_needed_everywhere'] as const
 /** The hold on threads_layers the Parent line test takes (server-flags.ts): the server's move route reads it, and specs beside this one hold it too. */
 let releaseLayers: RestoreServerFlags | undefined
 let cwd = ''
@@ -125,14 +126,26 @@ async function openLead(page: Page, rail: 'shown' | 'hidden' = 'shown'): Promise
 }
 
 const topOf = (scope: Locator | Page) => scope.getByTestId('top-thread')
-const paneCards = (page: Page) => page.getByTestId('org-rail').locator('[data-testid="org-thread-list"][data-show="open"] > [data-testid="org-thread"]')
+/**
+ * The cards for him in the Threads side bar: Needs you, then For your information, the two groups
+ * that start open (thread-group-folds.ts), each newest first. The flat list (data-show="open") went
+ * when threads_fold_by_state graduated with Threads on (2026-12-20).
+ */
+const paneCards = (page: Page) => page.getByTestId('org-rail').locator('[data-testid="org-thread-list"]:is([data-show="needs"], [data-show="read"]) > [data-testid="org-thread"]')
 
-/** How far a card's top sits under the top of the pane that scrolls it (negative: above it). */
+/**
+ * How far a card's top sits under the top of the pane that scrolls it (negative: above it): under the
+ * list's bar row when the pane draws one at its top (ThreadListBar.tsx, sticky; always there since
+ * threads_sweep graduated with Threads on, 2026-12-20), as a card brought to the top stops clear of
+ * it (thread-focus.ts headRoomOf).
+ */
 async function gapUnderTop(card: Locator): Promise<number> {
   return card.evaluate((el) => {
     let s: HTMLElement | null = el.parentElement
     while (s && !(s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement
-    const top = s ? s.getBoundingClientRect().top : 0
+    const paneTop = s ? s.getBoundingClientRect().top : 0
+    const bar = s?.querySelector<HTMLElement>('[data-thread-list-bar]')?.getBoundingClientRect()
+    const top = bar && bar.height > 0 && bar.bottom > paneTop ? Math.max(paneTop, bar.bottom) : paneTop
     return Math.round(el.getBoundingClientRect().top - top)
   })
 }
@@ -383,11 +396,10 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   await keepVideo(page, 'show-all')
 })
 
-test('a task with Threads on: its letter still shows above its thread; the switch off shows today\'s strip', async ({ page, request }) => {
+test('a task with Threads on: its letter still shows above its thread', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
-  // Turned off below on this page only (page-flags.ts set), as Settings tells a page.
-  const flags = await pinPageFlags(page, PAGE_FLAGS)
+  await pinPageFlags(page, PAGE_FLAGS)
   await isolateUiPrefs(page)
   await seedColumns(page, [ids.taskSid])
   await loadHome(page)
@@ -410,13 +422,7 @@ test('a task with Threads on: its letter still shows above its thread; the switc
   await expect(strip.locator('[data-testid="action-item"][data-kind="letter"]')).toBeVisible()
   await panel.getByTestId('session-threads-chip').click()
   await expect(top).toHaveAttribute('data-thread-id', ids.taskThread, { timeout: 15_000 })
-
-  await flags.set({ top_thread: false })
-  await expect(top).toHaveCount(0, { timeout: 30_000 })
-  await expect(strip.locator('[data-testid="action-item"][data-kind="letter"]')).toBeVisible()
-  // Today's strip alone, in the same room above the chat (a third of it at most, 2026-11-23).
-  await expect(panel.getByTestId('session-top')).toHaveClass(/\bis-strip-only\b/)
-  await shot(page, '7-task-off', panel)
+  // (The switch off, today's strip alone, is gone: top_thread graduated with Threads on, 2026-12-20.)
   expect(pageErrors).toEqual([])
   await keepVideo(page, 'task')
 })

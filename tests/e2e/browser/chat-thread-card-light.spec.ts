@@ -107,7 +107,7 @@ test.afterAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ page }) => {
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+  await pinPageFlags(page, FLAGS)
 })
 
 /** `rows`, `written`: this test's own copies, so a streamed reply can join them when it finished. */
@@ -222,9 +222,14 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   await expect(seed).toHaveAttribute('data-foot', 'updated')
   await expect(rowOf(seed).getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
   await expect(rowOf(compost).getByTestId('chat-thread-card-line-link')).toHaveCount(0)
-  // The full cards: their head, their words drawn by the chat's renderer, their foot.
+  // The full cards: their head, their words drawn by the chat's renderer, their foot. The head names the
+  // thread with its line (amendment 1, ConversationStatus.tsx CardHeadName): here the summary's first
+  // sentence, the whole first paragraph, so the words under it start at the second (thread-tldr.ts
+  // bodyWithoutHead: the card never says one sentence twice).
+  const [hedgeFirst, hedgeRest] = HEDGE.split('\n\n') as [string, string]
   await expect(hedge.getByTestId('chat-thread-card-head')).toBeVisible()
-  await expect(hedge.getByTestId('chat-thread-card-words').locator('p')).toHaveCount(2)
+  await expect(hedge.getByTestId('org-thread-tldr')).toHaveText(hedgeFirst)
+  await expect(hedge.getByTestId('chat-thread-card-words').locator('p')).toHaveText([hedgeRest])
   await expect(hedge.locator('.chat-thread-card-foot')).toBeVisible()
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
   // His read of the mulch box, as the store records it: greyed as every light card, no label, no Acknowledge.
