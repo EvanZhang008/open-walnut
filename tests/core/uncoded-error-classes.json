@@ -238,6 +238,7 @@
   "SessionExistsError",
   "SessionHeldElsewhereError",
   "SessionVscodeUriError",
+  "SlotExpiredError",
   "SpoolFull",
   "SshLoginRefusedError",
   "StagedWrongError",
