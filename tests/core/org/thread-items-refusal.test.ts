@@ -84,9 +84,17 @@ describe('the answer is 200 only for what was stored', () => {
 
   it('the route refuses inside the locked write, and answers only once the stored thread holds the change', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/thread-items-v1.ts'), 'utf8')
-    const write = src.slice(src.indexOf('await writeThreadsFor('))
-    expect(write).toMatch(/^await writeThreadsFor\(task\.id, \(cur\) => \{\n\s*refuse\(cur\.threads\)/)
-    expect(write.indexOf('stampsHeld(thread, stamps)')).toBeLessThan(write.indexOf('res.json({ thread })'))
+    // The one write both doors take (this route and the thread PATCH's snooze_replies): writeItemStamps.
+    const helper = src.slice(src.indexOf('export async function writeItemStamps('))
+    const write = helper.slice(helper.indexOf('await writeThreadsFor('))
+    expect(write).toMatch(/^await writeThreadsFor\(taskId, \(cur\) => \{\n\s*refuse\(cur\.threads\)/)
+    expect(write.indexOf('stampsHeld(thread, stamps)')).toBeLessThan(write.indexOf('return thread'))
+    const route = src.slice(src.indexOf(".post('/org/thread-items'"))
+    expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeGreaterThan(0)
+    expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeLessThan(route.indexOf('res.json({ thread })'))
     expect(src).not.toMatch(/readThreads\(task\.id\)\)\.threads\.find\(\(x\) => x\.id === id\)/)
+    // The thread PATCH writes a snooze through the same helper, never a write of its own.
+    const patch = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')
+    expect(patch).toMatch(/itemsDoor!\.writeItemStamps\(node, \{ thread: id, by, replies: snoozes \}\)/)
   })
 })

@@ -1166,8 +1166,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_conversation_status',
     name: 'Each conversation in a thread shows its own status',
-    description: 'On the Threads cards and the thread cards in the chat, each conversation (your message with its replies, or the first post an agent opened the thread with) shows its own status: Needs you, For your information, In progress or Done. The card\'s head shows the thread\'s status, taken from its conversations: the most urgent one wins. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
-    summary: 'Each conversation shows its own status; the thread shows the most urgent of them.',
+    description: 'On the Threads cards and the thread cards in the chat, each conversation (your message with its replies, or the first post an agent opened the thread with) shows its own status: Needs you, For your information, In progress or Done. The card\'s head shows the thread\'s own status, one of five, the most urgent of its messages winning: Need you to decide (a decision with choices waits on you), Need you to read (words for you you have not acknowledged or answered), WIP (the agent has it), Wait (you or the agent snoozed it, until its time) or Done (closed). Only acting on a message changes it: seeing one does not. A message of the agent can be snoozed for a while on its own. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
+    summary: 'Each conversation shows its own status; the thread shows one of five: decide, read, WIP, Wait or Done.',
     default: false,
     inThreadsSet: true,
   },

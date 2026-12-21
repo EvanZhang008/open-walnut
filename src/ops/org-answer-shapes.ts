@@ -15,6 +15,7 @@ import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import type { ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
+import type { Status5 } from '../core/org/thread-status5.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -118,6 +119,8 @@ export type ThreadLike = Partial<OrgThread> & {
   id: string; owner?: unknown; shown?: boolean; askedIn?: { task?: string; title?: string }
   /** The group his view draws it in, and why, while the read carries them (core/org/thread-group-fields.ts). */
   group?: string; stands?: string; why?: string; unread?: string[]; unreadTotal?: number
+  /** threads_conversation_status: its five-status and each message's, as the route judged them (core/org/thread-status5.ts). */
+  status5?: Status5
 }
 
 /** Thread_list's page when the call names no limit (fewer when its rows run long: fitPage). */
@@ -156,6 +159,8 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.unread?.length ? { unread: t.unread } : {}),
     // The read names at most five (capUnread): how many there are when it names fewer.
     ...(t.unread?.length && (t.unreadTotal ?? 0) > t.unread.length ? { unread_total: t.unreadTotal } : {}),
+    // threads_conversation_status: the thread's five-status (decide, read, wip, wait, done), as his card says it.
+    ...(t.status5?.thread ? { status5: t.status5.thread } : {}),
   }
 }
 
@@ -208,7 +213,7 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
     ...(m.readAt ? { read: true } : {}),
-    ...(m.replies?.some((r) => r.n) ? { replies: m.replies.map((r) => replyRow(r, m)) } : {}),
+    ...(m.replies?.some((r) => r.n) ? { replies: m.replies.map((r) => replyRow(r, m, t.status5)) } : {}),
   }
 }
 
@@ -229,9 +234,11 @@ function itemNo(x: { n?: number; was?: { thread: string; n: number }; replyTo?: 
  * summary carries them): its number, id, kind and line, and its request's number and name as
  * thread_update `ack_replies` names it ({ req, node?, name }).
  */
-const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }): Obj => ({
+const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?: Status5): Obj => ({
   ...itemNo(r), ...(r.id ? { id: r.id } : {}), name: r.name, ...(head.req !== undefined ? { req: head.req } : {}), ...(head.reqNode ? { node: head.reqNode } : {}),
   kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}),
+  // His messages are acknowledged from the start: only the node's say their status.
+  ...(r.id && s5?.messages[r.id] ? { status5: s5.messages[r.id] } : {}),
 })
 
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
@@ -273,7 +280,7 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.follows ? { follows: t.follows } : {}),
     ...(t.movedFrom ? { moved_from: t.movedFrom.task } : {}),
     // The first post is a message like his (#1, its id); its later replies under it, never its own copy (thread-message-fields.ts isOpenerCopy).
-    ...(t.opener ? { opener: { ...itemNo(t.opener), ...(t.opener.id ? { id: t.opener.id } : {}), from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.replies?.some((r) => r.n && !isOpenerCopy(r)) ? { replies: t.opener.replies.filter((r) => !isOpenerCopy(r)).map((r) => replyRow(r, t.opener!)) } : {}) } } : {}),
+    ...(t.opener ? { opener: { ...itemNo(t.opener), ...(t.opener.id ? { id: t.opener.id } : {}), from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.id && t.status5?.messages[t.opener.id] ? { status5: t.status5.messages[t.opener.id] } : {}), ...(t.opener.replies?.some((r) => r.n && !isOpenerCopy(r)) ? { replies: t.opener.replies.filter((r) => !isOpenerCopy(r)).map((r) => replyRow(r, t.opener!, t.status5)) } : {}) } } : {}),
     ...(t.artifacts?.length ? { artifacts: t.artifacts } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.createdAt ? { created_at: t.createdAt } : {}),

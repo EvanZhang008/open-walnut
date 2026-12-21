@@ -6,11 +6,14 @@
  * is not the most urgent of its conversations for any combination, when a linked task still working
  * changes a thread whose conversations are all Done, when a thread with no request data gets a status
  * of its own (it must keep today's word), when a box names the wrong conversation, or when a kind of
- * box draws no word.
+ * box draws no word. With the server's five-status served (`status5`, src/core/org/thread-status5.ts),
+ * fails when the head does not read it, says another word than his design's, or a thread served without
+ * it does not read today's rule.
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, conversationsOf, headBadgeOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, conversationsOf, headBadgeOf, mostUrgentOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { STATUS5_WORDS, THREAD_STATUSES5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 
@@ -26,14 +29,14 @@ const read = { acted: { at: at(1), how: 'ack' as const } };
 
 describe('the one table', () => {
   it('places every status: a word, a tone and a dot', () => {
-    for (const s of REQUEST_STATUSES) {
+    for (const s of [...REQUEST_STATUSES, ...THREAD_STATUSES5]) {
       const look = STATUS_LOOK[s];
       expect(look, `${s} has no place in STATUS_LOOK`).toBeDefined();
       expect(look.word.trim(), `${s} word`).not.toBe('');
       expect(look.tone, `${s} tone`).toBeTruthy();
       expect(look.dot, `${s} dot`).toBeTruthy();
     }
-    expect(Object.keys(STATUS_LOOK).sort()).toEqual([...REQUEST_STATUSES].sort());
+    expect(Object.keys(STATUS_LOOK).sort()).toEqual([...new Set([...REQUEST_STATUSES, ...THREAD_STATUSES5])].sort());
     expect([...URGENCY].sort(), 'every status has an urgency').toEqual([...REQUEST_STATUSES].sort());
   });
 
@@ -41,18 +44,41 @@ describe('the one table', () => {
     expect(REQUEST_STATUSES.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'For your information', 'In progress', 'Done']);
     expect(REQUEST_STATUSES.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['needs']);
   });
+
+  it('reads his design\'s five words for the served status, red only for Need you to decide, Done said one way', () => {
+    expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Need you to decide', 'Need you to read', 'WIP', 'Wait', 'Done']);
+    expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s]));
+    expect(THREAD_STATUSES5.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['decide']);
+  });
 });
 
 describe('the thread status from its conversations', () => {
   it('is the most urgent one, for every combination', () => {
     const order: RequestStatus[] = ['needs', 'fyi', 'working', 'done'];
-    expect(threadStatusOf([])).toBeNull();
+    expect(mostUrgentOf([])).toBeNull();
+    expect(threadStatusOf({}, [])).toBeNull();
     for (let mask = 1; mask < 1 << order.length; mask++) {
       const set = order.filter((_, i) => mask & (1 << i));
       const want = order.find((s) => set.includes(s));
-      expect(threadStatusOf(set), set.join('+')).toBe(want);
-      expect(threadStatusOf([...set].reverse()), `${set.join('+')} in any order`).toBe(want);
+      expect(mostUrgentOf(set), set.join('+')).toBe(want);
+      expect(mostUrgentOf([...set].reverse()), `${set.join('+')} in any order`).toBe(want);
+      expect(threadStatusOf({}, set), `${set.join('+')} served without status5`).toBe(want);
     }
+  });
+
+  it('reads the served five-status over today\'s rule, for every one of the five; an unknown served word falls back', () => {
+    for (const s of THREAD_STATUSES5) expect(threadStatusOf({ status5: { thread: s, messages: {} } }, ['needs'])).toBe(s);
+    expect(threadStatusOf({ status5: { thread: 'later' as ThreadStatus5, messages: {} } }, ['fyi'])).toBe('fyi');
+  });
+
+  it('the head says the served status; the boxes keep their conversations\' words', () => {
+    const t = thread('th-pond', [
+      msg('tm-1', 60, 'Is the pond pump on?', { req: 4, round: 'A', replies: [reply('A1', 50, 'answer', 'It runs, the water is clear.')] }),
+    ], { state: 'answered', tno: 7, status5: { thread: 'wait', messages: { 'tm-1': 'acknowledged' } } });
+    const c = conversationsOf(t)!;
+    expect(c.status).toBe('wait');
+    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Wait', dot: STATUS_LOOK.wait.dot });
+    expect(boxStatusOf(c, { key: 'tm-1', messages: [{ id: 'tm-1' }] })).toBe('fyi');
   });
 
   it('a thread with three conversations in three statuses: each its own, the thread the most urgent', () => {

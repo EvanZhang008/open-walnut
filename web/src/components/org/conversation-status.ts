@@ -10,10 +10,15 @@
  * of its conversations (Needs you > For your information > In progress > Done), never anything else (a
  * linked task still working changes nothing: the conversations say where it stands).
  *
+ * The thread's own word is the server's five-status when it serves one (`status5`, stage 2 of his
+ * design: src/core/org/thread-status5.ts, Need you to decide > Need you to read > WIP > Wait > Done);
+ * a thread served without it reads today's rule above. Each box keeps its conversation's word.
+ *
  * A thread with no request data (written before the numbers, or the store switch off: every request
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { REQUEST_STATUSES, type RequestStatus, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
+import { STATUS5_WORDS, THREAD_STATUSES5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
@@ -22,34 +27,55 @@ import { entriesOf, REQUEST_GROUP_LABEL } from './request-view-model';
 /** How a status is drawn: its word (the retired request view's group word), its tone (NoticeStatus) and the head's dot (the old card's group dot). */
 export interface StatusLook { word: string; tone: NoticeTone; dot: string }
 
+/** A card head's status: a conversation's (today's rule) or the thread's five-status the server served. */
+export type HeadStatus = RequestStatus | ThreadStatus5;
+
 /**
- * THE one table: every RequestStatus placed (tests/web/conversation-status.test.ts fails on one that is
- * not). Red only where it needs him, green while the agent has it, grey otherwise, as the card's dots.
+ * THE one table: every RequestStatus and every five-status placed (tests/web/conversation-status.test.ts
+ * fails on one that is not). Red only where it needs him, green while the agent has it, grey otherwise,
+ * as the card's dots. Both say Done the same way.
  */
-export const STATUS_LOOK: Record<RequestStatus, StatusLook> = {
+export const STATUS_LOOK: Record<HeadStatus, StatusLook> = {
   needs: { word: REQUEST_GROUP_LABEL.needs, tone: 'error', dot: GROUP_DOT.needs },
   fyi: { word: REQUEST_GROUP_LABEL.fyi, tone: 'muted', dot: GROUP_DOT.read },
   working: { word: REQUEST_GROUP_LABEL.working, tone: 'ok', dot: GROUP_DOT.working },
   done: { word: REQUEST_GROUP_LABEL.done, tone: 'muted', dot: GROUP_DOT.finished },
+  decide: { word: STATUS5_WORDS.decide, tone: 'error', dot: GROUP_DOT.needs },
+  read: { word: STATUS5_WORDS.read, tone: 'muted', dot: GROUP_DOT.read },
+  wip: { word: STATUS5_WORDS.wip, tone: 'ok', dot: GROUP_DOT.working },
+  wait: { word: STATUS5_WORDS.wait, tone: 'muted', dot: GROUP_DOT.waiting },
 };
 
 /** Most urgent first: the order the one rule lists them in. */
 export const URGENCY: readonly RequestStatus[] = REQUEST_STATUSES;
 
-/** The thread's status from its conversations' statuses: the most urgent one; none without any. Pure. */
-export function threadStatusOf(statuses: readonly RequestStatus[]): RequestStatus | null {
+/** The most urgent of conversations' statuses (today's rule); none without any. Pure. */
+export function mostUrgentOf(statuses: readonly RequestStatus[]): RequestStatus | null {
   for (const s of URGENCY) if (statuses.includes(s)) return s;
   return null;
 }
 
-/** A thread's conversations and its status from them. */
-export interface ThreadConversations { requests: ThreadRequestView[]; status: RequestStatus }
+/** A thread as the server serves it with threads_conversation_status on: its five-status beside it. */
+export type ServedStatus5 = { status5?: Status5 };
+
+/**
+ * The thread's status: the five-status the server served (`status5`), else today's rule, the most
+ * urgent of its conversations' `statuses`; none without either. Pure.
+ */
+export function threadStatusOf(t: ServedStatus5, statuses: readonly RequestStatus[]): HeadStatus | null {
+  const served = t.status5?.thread;
+  if (served && (THREAD_STATUSES5 as readonly string[]).includes(served)) return served;
+  return mostUrgentOf(statuses);
+}
+
+/** A thread's conversations and its status (threadStatusOf). */
+export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus }
 
 /** The thread's conversations, or null when it holds no request data (every request only derived). Pure. */
-export function conversationsOf(t: OrgThread): ThreadConversations | null {
+export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversations | null {
   const requests = entriesOf(t).map((e) => e.r);
   if (!requests.some((r) => !r.derived)) return null;
-  const status = threadStatusOf(requests.map((r) => r.status));
+  const status = threadStatusOf(t, requests.map((r) => r.status));
   return status ? { requests, status } : null;
 }
 
@@ -70,7 +96,7 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function boxStatusOf(c: ThreadConversations, b: BoxRef): RequestStatus | null {
   const ids = b.messages?.length ? b.messages.map((m) => m.id) : [b.key];
   const hits = c.requests.filter((r) => r.messageIds.some((id) => ids.includes(id)));
-  if (hits.length) return threadStatusOf(hits.map((r) => r.status));
+  if (hits.length) return mostUrgentOf(hits.map((r) => r.status));
   const newest = c.requests[c.requests.length - 1]?.status ?? null;
   if (b.kind === 'opener' || b.key === 'opener') return c.requests.find((r) => r.from !== 'person' && !r.messageIds.length)?.status ?? newest;
   if (b.kind === 'decision') return c.requests.some((r) => r.status === 'needs') ? 'needs' : newest;

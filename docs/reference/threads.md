@@ -304,6 +304,22 @@ yet. "Every experiment on" turns it on.
   the next write here numbers what 0.6.46 added, after the marks.
 - **The one status rule**: `requestStatus` (Needs you, For your information, In progress, Done) in
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
+- **The five statuses** (stage 2 of his thread design, `threads_conversation_status`):
+  `src/core/org/thread-status5.ts`, browser-safe. A message is decide (the node's decision with
+  choices, standing by `askStands`; no Acknowledge reads it), read (the node's words he has not acted
+  on), wait (a reply's `snoozed` until its time) or acknowledged (acted on; his own messages and holding
+  words start here). A thread is the most urgent of its messages and the node's own WIP (any open
+  state) or Done (closed): decide > read > WIP > wait > Done, so a Done thread with unread words reads
+  read; a snoozed thread (`snoozedNow`) reads no more urgent than Wait. Only acts count: no seen or read
+  mark (`readAt`, `known`, `entriesRead`, card seen marks) is read
+  (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
+  messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`)
+  on every thread the threads routes answer (`thread-status5-served.ts`), shown by thread_get and
+  thread_list; the web card's head word reads it (`conversation-status.ts` threadStatusOf), each box
+  keeps its conversation's word. His Snooze of the node's messages rides the thread PATCH:
+  `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), written by the items
+  door's one write (`thread-items-v1.ts` writeItemStamps) on the node that holds the thread. Nesting's
+  roll-up is stage 4 (`threadStatus` takes the children's statuses, walks no tree).
 - **A line's word on its reply** (`threads_reply_said`, its own switch, off): a card line may say
   what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it

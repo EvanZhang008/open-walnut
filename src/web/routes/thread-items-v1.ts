@@ -75,14 +75,35 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     return { id: x.id, ...(replyTo !== undefined ? { replyTo } : {}) }
   })
   if (out.artifacts === undefined && !out.replies && !out.messages) throw new RouteError(400, 'bad_request', 'Name at least one of artifacts, replies, messages.')
-  // One entry per message: a second would be stored over the first, and the answer could not say which held.
-  for (const [key, list] of [['replies', out.replies], ['messages', out.messages]] as const) {
-    const seen = new Set<string>()
-    for (const x of list ?? []) {
-      if (seen.has(x.id)) throw new RouteError(400, 'bad_request', `${key} names ${x.id} twice: name each message once, with every field for it in that one entry.`)
-      seen.add(x.id)
-    }
+  onceEach('replies', out.replies)
+  onceEach('messages', out.messages)
+  return out
+}
+
+/** One entry per message: a second would be stored over the first, and the answer could not say which held. */
+function onceEach(key: string, list: ReadonlyArray<{ id: string }> | undefined): void {
+  const seen = new Set<string>()
+  for (const x of list ?? []) {
+    if (seen.has(x.id)) throw new RouteError(400, 'bad_request', `${key} names ${x.id} twice: name each message once, with every field for it in that one entry.`)
+    seen.add(x.id)
   }
+}
+
+/**
+ * The thread PATCH's `snooze_replies` (threads_conversation_status: his Snooze of the node's messages,
+ * thread-status5.ts reads each as Wait until then): 1 to ITEMS_MAX items, each `{ id: 'rp-...', for }`,
+ * `for` a duration ("10m", "4h", "3d") or an ISO time from `at`, or null to take the snooze off. As
+ * this door's `replies[].snooze` takes it; a malformed one is refused, naming it.
+ */
+export function snoozeRepliesOf(v: unknown, at: string): NonNullable<ItemStamps['replies']> {
+  const out = listOf(v, 'snooze_replies')!.map((r, i) => {
+    const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
+    if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `snooze_replies[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
+    if (x.for === null) return { id: x.id, snooze: null }
+    if (typeof x.for !== 'string') throw new RouteError(400, 'bad_request', `snooze_replies[${i}].for must be a duration ("10m", "4h") or an ISO time, or null to take the snooze off.`)
+    return { id: x.id, snooze: { until: parseSnoozeUntil(x.for, at) } }
+  })
+  onceEach('snooze_replies', out)
   return out
 }
 
@@ -93,24 +114,38 @@ async function nodeOf(req: Request, raw: unknown) {
   return nodeTask(req)
 }
 
+/** The switch both readings agree on (the config now, and the one the write funnel goes by: threads-store.ts mutateThreads), else refused. */
+export async function itemsWritable(): Promise<void> {
+  if (!(await threadsRequestsOn()) || !threadsRequestsNow()) throw new RouteError(409, 'requests_off', 'Message fields (a reply\'s TL;DR, reply-to or snooze, a thread\'s artifacts) are kept only with numbered requests on (experiment threads_requests); nothing was written.')
+}
+
+/**
+ * Write `stamps` on node `taskId`'s thread, checked again under the node's lock on the file the write
+ * holds (a move, a merge or a reply gone since refuses it, nothing written), and answered only when the
+ * stored thread holds what was set. The one write of both doors that set a message's fields by id:
+ * this route and the thread PATCH's `snooze_replies` (org-threads-v1.ts).
+ */
+export async function writeItemStamps(taskId: string, stamps: ItemStamps): Promise<OrgThread> {
+  const refuse = (threads: readonly OrgThread[]) => { const r = itemsRefusal(threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message) }
+  const thread = await writeThreadsFor(taskId, (cur) => {
+    refuse(cur.threads)
+    return { file: cur, out: cur.threads.find((x) => x.id === stamps.thread) as OrgThread, changed: { kind: 'updated', threadId: stamps.thread } }
+  }, { items: stamps })
+  if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${stamps.thread} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
+  return thread
+}
+
 threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
   const b = body(req)
   const task = await nodeOf(req, b.node)
-  // Both readings of the switch: the config now, and the one the write funnel goes by (threads-store.ts mutateThreads).
-  if (!(await threadsRequestsOn()) || !threadsRequestsNow()) throw new RouteError(409, 'requests_off', 'Message fields (a reply\'s TL;DR, reply-to or snooze, a thread\'s artifacts) are kept only with numbered requests on (experiment threads_requests); nothing was written.')
+  await itemsWritable()
   if (typeof b.thread !== 'string' || !THREAD_ID_RE.test(b.thread)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
   const id = threadIdNow(await readThreads(task.id), b.thread)
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
-  const refuse = (threads: readonly OrgThread[]) => { const r = itemsRefusal(threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message) }
-  if (b.check === true) { refuse((await readThreads(task.id)).threads); res.json({ ok: true }); return }
-  // Checked again under the node's lock, on the file the write holds: a move, a merge or a reply gone since refuses it, nothing written.
-  const thread = await writeThreadsFor(task.id, (cur) => {
-    refuse(cur.threads)
-    return { file: cur, out: cur.threads.find((x) => x.id === id) as OrgThread, changed: { kind: 'updated', threadId: id } }
-  }, { items: stamps })
-  if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${id} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
+  if (b.check === true) { const r = itemsRefusal((await readThreads(task.id)).threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message); res.json({ ok: true }); return }
+  const thread = await writeItemStamps(task.id, stamps)
   log.task.info('org thread items set', { taskId: task.id, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
   res.json({ thread })
 }))
