@@ -198,3 +198,44 @@ export function watchScrollInput(box: HTMLElement): { recent(): boolean; mark():
     },
   };
 }
+
+/** The window events that end an act of his on the page: a press let go, its click, a key down or up (a key acts on either). */
+export const HIS_ACT_EVENTS = ['pointerup', 'click', 'keydown', 'keyup'] as const;
+
+/** Whether `e` acts on the page: any press; a key, except one typed into a field (its letters change what he types, Enter sends it). Pure. */
+export const actsOnPage = (e: { type: string; key?: string; inField?: boolean }): boolean =>
+  !(e.type === 'keydown' || e.type === 'keyup') || !e.inField || e.key === 'Enter';
+
+/**
+ * An act of his whose change is still being laid out. One press lays out in more than one step: the
+ * commit his press made, then what a child drew after it (a card's box he cleared goes, and the card's
+ * Earlier line comes in a render of its own). The keeper's keep at the commit reads the row again, so
+ * the next step, a resize in the same frame, read as news with no input of his since and held the part
+ * in the middle of his view: the Earlier line drawn above that part pushed the card up by its height
+ * (2026-12-21, a real list at 1256 px: Clear all moved the first card 32 px, three fixes elsewhere
+ * missed it). Every step laid out before a frame is drawn after his act is the act's own (`acting`).
+ * A wheel or a pointer move acts on nothing, and a pointer still held down is his already (hisSince).
+ * `frame` and `later`: the page's frame callback and a task after it (tests pass their own).
+ */
+export function watchHisAct(
+  frame: (run: () => void) => void = (run) => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run(); },
+  later: (run: () => void) => void = (run) => { setTimeout(run, 0); },
+): { acting(): boolean; stop(): void } {
+  // Each act gets a number: only the frame drawn after the LAST act ends it.
+  let act = 0;
+  let live = 0;
+  let stopped = false;
+  const on = (e: Event) => {
+    const el = e.target instanceof Element ? e.target : null;
+    if (!actsOnPage({ type: e.type, key: (e as KeyboardEvent).key, inField: !!el && isTypingField(el) })) return;
+    const mine = ++act;
+    live = mine;
+    // A frame callback runs before its frame's layout and its resize observers; the task after it runs once the frame is drawn.
+    frame(() => later(() => { if (live === mine) live = 0; }));
+  };
+  for (const t of HIS_ACT_EVENTS) window.addEventListener(t, on, { capture: true, passive: true });
+  return {
+    acting: () => !stopped && live !== 0,
+    stop: () => { stopped = true; for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, on, true); },
+  };
+}

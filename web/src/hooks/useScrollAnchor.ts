@@ -30,7 +30,7 @@ import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn 
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
-import { watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
+import { watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -125,6 +125,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // back from here while another keeper holds the box (no row is held then).
   const seen = useRef<{ scrollTop: number; at: number } | null>(null);
   const input = useRef<ScrollInput>({ at: 0, down: false });
+  // Whether an act of his (a press let go, a key) is still being laid out (scroll-anchor-changes.ts
+  // watchHisAct): what changes the row he reads then is that act's doing, as in its first commit.
+  const acting = useRef<(() => boolean) | null>(null);
   // The box's scroll as this render began, read only while a row is held, with when, the page's own
   // scroll count and the frames drawn then: what moved it between here and the commit's keep, in the
   // same frame with no input of his and no scroll of ours since, is the commit's own DOM changes
@@ -263,7 +266,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
-        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisSince(held, input.current), partSeen(held)) : place.top;
+        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, !!acting.current?.() || hisSince(held, input.current), partSeen(held)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
@@ -430,7 +433,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };
-    // Only a box that knows the row being read looks for the engine's pull (the others keep as before).
+    // Only a box that knows the row being read looks for the engine's pull (the others keep as before),
+    // and for an act of his still being laid out (watchHisAct).
+    const acts = readingRef.current ? watchHisAct() : null;
+    acting.current = acts ? acts.acting : null;
     if (readingRef.current) {
       for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, onInput, { capture: true, passive: true });
     }
@@ -507,6 +513,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_RELAID_EVENT, onRelaid);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
+        acts?.stop();
+        acting.current = null;
         ro?.disconnect();
         endGlides(glides.current);
         room.top.set(box, 0);
