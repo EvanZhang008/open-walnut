@@ -66,6 +66,7 @@ import { headOutOfMarkup } from '../../core/text-cut.js'
 import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { withDeadline } from '../../lib/with-deadline.js'
+import { requestNumbers } from '../../lib/card-said-places.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
@@ -838,6 +839,15 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
+/** A chat open's `messages`: his numbers ("#22", or a list of them), read as a line's continues reads them; undefined when not given. */
+function chatPick(raw: unknown): number[] | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const words = typeof raw === 'string' ? raw : Array.isArray(raw) && raw.every((x) => typeof x === 'string') ? raw as string[] : null
+  const nos = words ? requestNumbers(words) : null
+  if (!nos) throw new RouteError(400, 'bad_request', `messages names his messages of this turn by number, as ["#22"] or ["#21", "#22"], not ${JSON.stringify(raw)}`)
+  return nos
+}
+
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
   const [open, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
     import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-label-check.js'),
@@ -846,12 +856,15 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   // The drain's replay of a held call: its turn is over, so it takes none of his messages (offline-merge/held-replay-mark.ts).
   const replay = isHeldReplay(opId, source?.sid)
   const turn = opTurn(source, 'thread_create', opId)
+  // His messages of this turn it takes, by number ("#22"; card-said-places.ts requestNumbers, the rule of a
+  // line's continues); none named: every one still held as chat.
+  const pick = chatPick(b.messages)
   // The thread it belongs to, named after the list: his messages of this turn go there and nothing opens.
   const into = str(b, 'into')
   if (into) {
-    const put = await writtenByTurn(turn, () => open.attachChat(taskId, into, by, sid, replay))
-    log.task.info('org his chat put on an open thread', { taskId, threadId: put.thread.id, took: put.took.map((m) => m.id), replay })
-    res.json({ task_id: taskId, thread: await projected(taskId, put.thread), took: put.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: open.chatAttachedWords(put.thread, put.took) })
+    const put = await writtenByTurn(turn, () => open.attachChat(taskId, into, by, sid, replay, pick))
+    log.task.info('org his chat put on an open thread', { taskId, threadId: put.thread.id, took: put.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
+    res.json({ task_id: taskId, thread: await projected(taskId, put.thread), took: put.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: open.chatAttachedWords(put.thread, put.took, put.left) })
     return
   }
   // No description given is none sent (never ''), so the thread it takes keeps one written on it before (applyDescription).
@@ -869,8 +882,8 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   }
   // Its reason is kept as the node's word that it is apart from those it was shown (OrgThread.apart).
   const apart = reasoned && choices.length ? { apart: { reason: str(b, 'separate_reason')!, from: choices.map((t) => t.id) } } : {}
-  const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart }, by, sid, replay))
-  log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
+  const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart }, by, sid, replay, pick))
+  log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
   // A replay saw no list: what the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const held = replay ? await createdAnswerFor(taskId, opened.thread, []) : null
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })

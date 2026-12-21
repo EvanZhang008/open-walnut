@@ -5,7 +5,10 @@
  * list with each one line.
  */
 import { describe, it, expect } from 'vitest'
-import { chatAttachedWords, chatChoiceLines, chatChoiceWords, chatOpenChoices, chatOpenRefusal, openForChat, separateReasonGiven, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
+import { chatAttachedWords, chatChoiceLines, chatChoiceWords, chatOpenChoices, chatOpenRefusal, chatOpenedWords, chatTakes, openForChat, separateReasonGiven, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
+import { requestNumbers } from '../../../src/lib/card-said-places.js'
+import fs from 'node:fs'
+import path from 'node:path'
 import { applyDescription } from '../../../src/core/org/thread-latest-write.js'
 import { THREAD_DESCRIPTION_MAX } from '../../../src/core/org/threads-model-facts.js'
 import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
@@ -237,3 +240,57 @@ describe('a chat open on a node with open threads lists them first', () => {
     expect(chatAttachedWords({ id: 'th-000001', title: 'Bed 1' }, [])).toContain('Nothing of his this turn to put on thread th-000001')
   })
 })
+
+// 2026-12-21 (a lead's chat, 19:21Z): he sent #20 (a picture), #21 and #22 in one turn; the session opened a
+// thread for #22 and got "with his #20", then "#21", and only the third create took #22. A create takes every
+// message of his still held this turn, or exactly those it names, and says which.
+describe('which of his held messages a chat open takes', () => {
+  const numbered = (id: string, m: number, req: number): OrgThread => {
+    const t = provisional(id, m)
+    return { ...t, messages: t.messages.map((x) => ({ ...x, req })) } as OrgThread
+  }
+  const held = [numbered('th-cccc20', 20, 20), numbered('th-cccc21', 21, 21), numbered('th-cccc22', 22, 22)]
+  const card = { ...fresh(), id: 'th-cccc19', title: 'Compost', messages: [{ ...msg('tm-cccc19', 19), req: 19 }] } as unknown as OrgThread
+  const threads = [card, ...held]
+  it('named none: every one held, oldest first', () => {
+    const r = chatTakes(threads, held)
+    expect('takes' in r && r.takes.map((t) => t.id)).toEqual(['th-cccc20', 'th-cccc21', 'th-cccc22'])
+  })
+  it('named: exactly those, the rest left held', () => {
+    const r = chatTakes(threads, held, [22])
+    expect('takes' in r && r.takes.map((t) => t.id)).toEqual(['th-cccc22'])
+    expect('left' in r && r.left.map((t) => t.id)).toEqual(['th-cccc20', 'th-cccc21'])
+  })
+  it('a number not held this turn, or on a thread already, is refused and takes nothing', () => {
+    expect(chatTakes(threads, held, [22, 23])).toEqual({ refusal: '#23 is no message of his held this turn: nothing was taken. His messages held this turn: #20, #21, #22.' })
+    expect(chatTakes(threads, held, [19])).toEqual({ refusal: '#19 is on thread th-cccc19 "Compost" already, not held as chat: nothing was taken. His messages held this turn: #20, #21, #22.' })
+    expect(chatTakes(threads, [], [22])).toEqual({ refusal: '#22 is no message of his held this turn: nothing was taken. None of his messages is held this turn.' })
+  })
+  it('"#N" is read as a line\'s continues reads it', () => {
+    expect(requestNumbers(['#22'])).toEqual([22])
+    expect(requestNumbers(['#21', '#22'])).toEqual([21, 22])
+    expect(requestNumbers('#21 #22')).toEqual([21, 22])
+    expect(requestNumbers(['22'])).toBeNull()
+    expect(requestNumbers([])).toBeNull()
+  })
+  it('the answer names what it took and what it left held', () => {
+    const o = { thread: { ...fresh(), title: 'Ferns', latest: 'Water weekly.' } as OrgThread, took: held[2]!.messages.map((m) => ({ ...m, req: 22 })), left: [...held[0]!.messages, ...held[1]!.messages].map((m, i) => ({ ...m, req: 20 + i })) }
+    const words = chatOpenedWords(o as never, 'Water weekly.')
+    expect(words).toContain('with his #22.')
+    expect(words).toContain('Still held as chat: #20, #21')
+    expect(chatAttachedWords({ id: 'th-000001', title: 'Bed 1' }, o.took as never, o.left as never)).toContain('Still held as chat: #20, #21')
+  })
+  // The class: every door that takes his held chat takes the set chatTakes gives, never the first alone.
+  it('no source takes only the first of his held messages', () => {
+    const root = path.resolve(__dirname, '../../..')
+    const walk = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.ts$/.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const callers = walk('src').filter((f) => /\btakenByOpen\(/.test(fs.readFileSync(path.join(root, f), 'utf8')))
+    for (const f of callers) {
+      const src = fs.readFileSync(path.join(root, f), 'utf8')
+      expect(src, f).not.toMatch(/takenByOpen\([^)]*\)\s*\[\s*0\s*\]/)
+      expect(src, f).not.toMatch(/takenByOpen\([^)]*\)\s*\.(?:at|find|slice|shift)\(/)
+    }
+    expect(callers.sort()).toEqual(['src/core/org/thread-explicit-open.ts'])
+  })
+})
+

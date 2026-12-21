@@ -231,4 +231,40 @@ describe('a thread for his chat is opened by one call', () => {
     expect(file.threads.filter((t) => t.title === 'Wet mulch'), 'nothing opened').toEqual([])
     await questionAfter(await turnEnds(rows, `<walnut-card open="${mulch}"/>\nDamp, not soaked.\n${line(mulch, 'Damp, not soaked.')}`))
   }, 90_000)
+
+  // 2026-12-21 (a lead's chat): three of his messages in one turn, and each create took only the oldest
+  // still held, so the thread meant for the third came third. A create takes the ones it names, or all.
+  it('(h) three of his in one turn: messages names the one it takes; a number not held is refused; the next takes the rest', async () => {
+    const words = ['the fern by the window is yellow', 'and the basil wilts in the afternoon', 'which pots drain best for herbs?']
+    for (const w of words) await say(w)
+    const rows = await cliTakesAndAnswers()
+    const held = (await readThreads(flow.taskId)).threads.filter((t) => t.chatOnly && !t.closed)
+    expect(held.map((t) => t.messages[0]!.text)).toEqual(words)
+    const nos = held.map((t) => t.messages[0]!.req!)
+    expect(nos.every((n) => Number.isInteger(n))).toBe(true)
+    const reason = 'Pots and drainage, none of the open ones.'
+    // A number of his not held this turn: refused, nothing taken.
+    const missing = await create({ from: 'chat', title: 'Pots', tldr: 'Terracotta drains best.', description: 'Which pots drain best.', separate_reason: reason, messages: ['#999'] })
+    expect(missing.status, JSON.stringify(missing.json)).toBe(409)
+    expect(JSON.stringify(missing.json)).toContain('#999 is no message of his held this turn')
+    expect(await chatOnlyIds()).toHaveLength(3)
+    // Not a number: refused by its form.
+    expect((await create({ from: 'chat', title: 'Pots', tldr: 'x', description: 'y', separate_reason: reason, messages: ['22'] })).status).toBe(400)
+    const pots = await create({ from: 'chat', title: 'Pots', tldr: 'Terracotta drains best.', description: 'Which pots drain best.', separate_reason: reason, messages: [`#${nos[2]}`] })
+    expect(pots.status, JSON.stringify(pots.json)).toBe(201)
+    expect((await thread(pots.json.thread.id))!.messages.map((m) => m.text)).toEqual([words[2]])
+    expect(pots.json.words).toContain(`with his #${nos[2]}.`)
+    expect(pots.json.words).toContain(`Still held as chat: #${nos[0]}, #${nos[1]}`)
+    // Named again, it is on a thread now: refused.
+    const again = await create({ from: 'chat', title: 'Pots again', tldr: 'x y z.', description: 'Again.', separate_reason: reason, messages: [`#${nos[2]}`] })
+    expect(again.status).toBe(409)
+    expect(JSON.stringify(again.json)).toContain(`is on thread ${pots.json.thread.id}`)
+    // Named none: every one still held, on one thread.
+    const plants = await create({ from: 'chat', title: 'Sickly plants', tldr: 'Fern and basil: too much sun.', description: 'The yellow fern and the wilting basil.', separate_reason: 'Plant health, not pots or compost.' })
+    expect(plants.status, JSON.stringify(plants.json)).toBe(201)
+    expect((await thread(plants.json.thread.id))!.messages.map((m) => m.text)).toEqual([words[0], words[1]])
+    expect(plants.json.words).toContain(`with his #${nos[0]}, #${nos[1]}.`)
+    expect(await chatOnlyIds()).toEqual([])
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${plants.json.thread.id}"/>\nToo much sun.\n${line(plants.json.thread.id, 'Fern and basil: too much sun.')}\n<walnut-card open="${pots.json.thread.id}"/>\nTerracotta.\n${line(pots.json.thread.id, 'Terracotta drains best.')}`))
+  }, 90_000)
 })

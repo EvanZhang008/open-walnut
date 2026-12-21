@@ -11,16 +11,26 @@ const REPLY_NAME = /^[A-Z]{1,4}[0-9]{1,4}$/u;
 export const CONTINUES_MAX = 6;
 
 /**
+ * His request numbers as a line or a call names them: "#57", "#56 #57" (spaces or commas), or each word
+ * of a list (thread_create's `messages`: ["#22"]). Null when no word is given or any word is not one. The
+ * one reading of "#N", for a line's continues and a call alike. Pure.
+ */
+export function requestNumbers(words: string | readonly string[]): number[] | null {
+  const list = (typeof words === 'string' ? [words] : [...words]).flatMap((w) => w.split(/[\s,]+/u)).filter(Boolean);
+  const nos = list.map((w) => REQUEST_NO.exec(w)?.[1]);
+  if (!list.length || nos.some((n) => n === undefined)) return null;
+  return [...new Set(nos.map(Number))];
+}
+
+/**
  * A line's `continues` and `replaces` (CardReadOptions `said`), checked for their form only: whether
  * each number is a request of the thread is the store's check (core/org/reply-said.ts). Pure.
  */
 export function saidPlaces(thread: string, state: string, continues: string | undefined, replaces: string | undefined): { card: Pick<CardTag, 'continues' | 'replaces'> } | { error: string } {
   const card: Pick<CardTag, 'continues' | 'replaces'> = {};
   if (continues !== undefined) {
-    const words = continues.split(/[\s,]+/u).filter(Boolean);
-    const nos = words.map((w) => REQUEST_NO.exec(w)?.[1]);
-    if (!words.length || nos.some((n) => n === undefined)) return { error: `${thread}: continues names his requests by number, as "#57" or "#56 #57", not "${continues}"` };
-    const list = [...new Set(nos.map(Number))];
+    const list = requestNumbers(continues);
+    if (!list) return { error: `${thread}: continues names his requests by number, as "#57" or "#56 #57", not "${continues}"` };
     if (list.length > CONTINUES_MAX) return { error: `${thread}: continues names at most ${CONTINUES_MAX} requests, not ${list.length}` };
     card.continues = list;
   }

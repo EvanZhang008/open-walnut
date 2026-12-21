@@ -49,8 +49,8 @@ export interface ChatOpenInput {
   apart?: { reason: string; from: string[] };
 }
 
-/** What the open did: the thread, and his messages it took (oldest first). */
-export interface ChatOpened { thread: OrgThread; took: ThreadMessage[] }
+/** What the open did: the thread, his messages it took (oldest first), and his messages of the turn it left held as chat. */
+export interface ChatOpened { thread: OrgThread; took: ThreadMessage[]; left?: ThreadMessage[] }
 
 /**
  * The fields a chat open needs (title, tldr), with the one sentence that says which is missing. Its
@@ -74,6 +74,34 @@ export function takenByOpen(threads: readonly OrgThread[], sid: string, waiting:
   return threads.filter((t) => t.messages.length > 0 && stillChat(threads, t, t.messages.map((m) => m.id))
     && t.messages.every((m) => m.sid === sid && !(m.key && waiting.has(m.key))))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** His message's own number on this node (#N), as a line's continues names it: none for another node's number. */
+const ownReq = (m: ThreadMessage): number | undefined => (m.reqNode ? undefined : m.req);
+
+/**
+ * Which of his held messages of this turn (`held`: takenByOpen) a create or an into takes. With no
+ * `pick`, every one of them (2026-12-21: a create took only the oldest, so his #22's thread came third,
+ * after #20 and #21 had each been opened as its own). With `pick` (his numbers, "#22" read by
+ * card-said-places.ts requestNumbers, the rule of a line's continues): exactly those, or a refusal that
+ * says why when one is not his held message of this turn or is on a thread already, never others in
+ * their place. `threads`: the node's, as read, to say where a number is. Pure.
+ */
+export function chatTakes(threads: readonly OrgThread[], held: readonly OrgThread[], pick?: readonly number[]): { takes: OrgThread[]; left: OrgThread[] } | { refusal: string } {
+  if (!pick?.length) return { takes: [...held], left: [] };
+  const heldNos = held.flatMap((t) => t.messages.map(ownReq)).filter((n): n is number => n !== undefined);
+  const named = (n: number) => `#${n}`;
+  const takes: OrgThread[] = [];
+  for (const n of pick) {
+    const t = held.find((x) => x.messages.some((m) => ownReq(m) === n));
+    if (t) { if (!takes.includes(t)) takes.push(t); continue; }
+    const home = threads.find((x) => !held.includes(x) && x.messages.some((m) => ownReq(m) === n));
+    const now = heldNos.length ? ` His messages held this turn: ${heldNos.map(named).join(', ')}.` : ' None of his messages is held this turn.';
+    return { refusal: home
+      ? `${named(n)} is on thread ${home.id} ${JSON.stringify(home.title)} already, not held as chat: nothing was taken.${now}`
+      : `${named(n)} is no message of his held this turn: nothing was taken.${now}` };
+  }
+  return { takes: held.filter((t) => takes.includes(t)), left: held.filter((t) => !takes.includes(t)) };
 }
 
 /** The open on `file`: the thread `taken` names (takenByOpen's first) made the new one, or a new one (`fresh`) when none. Pure. */
@@ -151,10 +179,17 @@ export function chatChoiceWords(n: number, door: 'thread_create' | 'thread_file'
 }
 
 /** The words the session reads after his messages went on an open thread (`into`). Pure. */
-export function chatAttachedWords(thread: Pick<OrgThread, 'id' | 'title'>, took: readonly ThreadMessage[]): string {
+export function chatAttachedWords(thread: Pick<OrgThread, 'id' | 'title'>, took: readonly ThreadMessage[], left?: readonly ThreadMessage[]): string {
   const said = took.map((m) => (m.req !== undefined ? `#${m.req}` : JSON.stringify(cutToWidth(m.text.replace(/\s+/g, ' ').trim(), QUOTE_MAX))));
-  return `${said.length ? `Put his ${said.join(', ')} on` : 'Nothing of his this turn to put on'} thread ${thread.id} ${JSON.stringify(thread.title)}. `
+  return `${said.length ? `Put his ${said.join(', ')} on` : 'Nothing of his this turn to put on'} thread ${thread.id} ${JSON.stringify(thread.title)}.${leftWords(left)} `
     + `Write its words after ${cardOpenLine(thread.id)}, ending with its line; keep tldr and description current with thread_update.`;
+}
+
+/** His messages of the turn a pick left held, by number: still chat, each for its own create or into. '' for none. Pure. */
+function leftWords(left: readonly ThreadMessage[] | undefined): string {
+  if (!left?.length) return '';
+  const nos = left.map((m) => (ownReq(m) !== undefined ? `#${ownReq(m)}` : JSON.stringify(cutToWidth(m.text.replace(/\s+/g, ' ').trim(), QUOTE_MAX))));
+  return ` Still held as chat: ${nos.join(', ')} (name them in "messages" of another create, or "into").`;
 }
 
 /** The words the session reads after the open: its id, what it took, its one line as stored, and how to file what follows. Pure. */
@@ -165,7 +200,7 @@ export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
     return JSON.stringify(flat.length <= QUOTE_MAX ? flat : `${flat.slice(0, cutEnd(flat, QUOTE_MAX - 1))}…`);
   });
   const cut = o.thread.latest && o.thread.latest !== tldrAsked.trim() ? ` Its tldr was cut to fit his card: ${JSON.stringify(o.thread.latest)}.` : '';
-  return `Opened thread ${o.thread.id} ${JSON.stringify(o.thread.title)}${took.length ? `, with his ${took.join(', ')}` : ''}.${cut} `
+  return `Opened thread ${o.thread.id} ${JSON.stringify(o.thread.title)}${took.length ? `, with his ${took.join(', ')}` : ''}.${cut}${leftWords(o.left)} `
     + `Write its words after ${cardOpenLine(o.thread.id)}, ending with its line; keep tldr and description current with thread_update.`;
 }
 
@@ -175,15 +210,28 @@ export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
  * joinTurn). Throws the store's refusals (a closed or unknown thread, one waiting on his decision...).
  * `replay`: a held call the drain replays after its turn takes none. Answers the thread and what it took.
  */
-export async function attachChat(taskId: string, intoId: string, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false): Promise<ChatOpened> {
+export async function attachChat(taskId: string, intoId: string, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
   const [store, model, { waitingRowIds }] = await Promise.all([import('./threads-store.js'), import('./threads-model.js'), import('./reply-queued.js')]);
   const sid = source && !replay ? source.sid : null;
   const waiting: ReadonlySet<string> | 'all' = sid ? await waitingRowIds(sid) : 'all';
   const file = await store.readThreads(taskId);
   const into = file.threads.find((t) => t.id === model.threadIdNow(file, intoId));
   if (!into || into.closed || into.movedTo) throw new model.ThreadError(into ? 'thread_closed' : 'no_thread', into ? 409 : 404, `${intoId} is no open thread of this node: name one of open_threads as "into", or give "separate_reason" to open a new one.`);
+  const chosen = sid ? chatTakes(file.threads, takenByOpen(file.threads, sid, waiting), pick) : { takes: [], left: [] };
+  if ('refusal' in chosen) throw new model.ThreadError('bad_input', 409, chosen.refusal);
+  const takes = chosen.takes;
+  // Every join is tried on the file as read before any is written: a refusal (his decision waits on
+  // `into`...) puts none of his messages there, never part of his turn on it (review 2026-12-20 B7).
+  const at = new Date().toISOString();
+  let dry: ThreadsFile = file;
+  try {
+    for (const t of takes) dry = model.mergeThreads(dry, t.id, into.id, by, at, { record: false }).file;
+  } catch (err) {
+    if (!(err instanceof model.ThreadError)) throw err;
+    throw new model.ThreadError(err.code, 409, `Nothing was put on ${into.id}: ${err.message} To track his message, call thread_create again with "separate_reason" for a thread of its own.`);
+  }
   const took: ThreadMessage[] = [];
-  for (const t of sid ? takenByOpen(file.threads, sid, waiting) : []) {
+  for (const t of takes) {
     const ids = t.messages.map((m) => m.id);
     try {
       await store.mergeThread(taskId, t.id, into.id, by, { record: false, when: (cur) => { const p = cur.threads.find((x) => x.id === t.id); return !!p && stillChat(cur.threads, p, ids); } });
@@ -194,7 +242,7 @@ export async function attachChat(taskId: string, intoId: string, by: ThreadWrite
     }
   }
   const now = (await store.readThreads(taskId)).threads.find((t) => t.id === into.id) ?? into;
-  return { thread: now, took };
+  return { thread: now, took, left: chosen.left.flatMap((t) => t.messages) };
 }
 
 /**
@@ -202,7 +250,7 @@ export async function attachChat(taskId: string, intoId: string, by: ThreadWrite
  * caller, and `replay` for a held call the drain replays after its turn: neither takes his messages).
  * Throws the store's errors. One locked write, one change event.
  */
-export async function openChatThread(taskId: string, input: ChatOpenInput, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false): Promise<ChatOpened> {
+export async function openChatThread(taskId: string, input: ChatOpenInput, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
   const [store, model, { waitingRowIds }] = await Promise.all([import('./threads-store.js'), import('./threads-model.js'), import('./reply-queued.js')]);
   const sid = source && !replay ? source.sid : null;
   const waiting: ReadonlySet<string> | 'all' = sid ? await waitingRowIds(sid) : 'all';
@@ -214,8 +262,14 @@ export async function openChatThread(taskId: string, input: ChatOpenInput, by: T
     createdAt: at, updatedAt: at, by,
   } as OrgThread);
   return store.writeThreadsFor(taskId, (cur) => {
-    const taken = sid ? takenByOpen(cur.threads, sid, waiting)[0]?.id : undefined;
-    const r = openForChat(cur, input, taken, by, at, fresh);
-    return { ...r, changed: { kind: taken ? 'updated' as const : 'opened' as const, threadId: r.out.thread.id } };
+    const chosen = sid ? chatTakes(cur.threads, takenByOpen(cur.threads, sid, waiting), pick) : { takes: [], left: [] };
+    if ('refusal' in chosen) throw new model.ThreadError('bad_input', 409, chosen.refusal);
+    // Every message it takes goes on one thread: the oldest's becomes the new one, the others join it in
+    // this one write, as the session's own join with no record left (it was never a card he saw).
+    const [first, ...more] = chosen.takes;
+    let file = cur;
+    for (const t of more) file = model.mergeThreads(file, t.id, first!.id, by, at, { record: false }).file;
+    const r = openForChat(file, input, first?.id, by, at, fresh);
+    return { file: r.file, out: { ...r.out, left: chosen.left.flatMap((t) => t.messages) }, changed: { kind: first ? 'updated' as const : 'opened' as const, threadId: r.out.thread.id } };
   });
 }
