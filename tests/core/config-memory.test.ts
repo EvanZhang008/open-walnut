@@ -185,6 +185,26 @@ describe('who takes the kept text', () => {
     })
   })
 
+  // 2026-12-21, main's CI: the kept read of the case above opened the file ("expected 1 to be +0").
+  // A read's time is Date.now(), whole milliseconds, and a file's times carry a fraction of one: a
+  // file last changed in the read's own millisecond read as changed after the read began, so its
+  // text was not kept and the next kept read opened the file. Driven by hand here: the file's time
+  // is put a fraction into a millisecond, and the first read begins in that millisecond.
+  it('a file last changed in the read\'s own millisecond is kept: the next kept read opens nothing', async () => {
+    watchMode()
+    const at = Math.floor((await fs.stat(CONFIG_FILE)).ctimeMs) + 60_000
+    await fs.utimes(CONFIG_FILE, (at + 0.6) / 1000, (at + 0.6) / 1000)
+    const changed = (await fs.stat(CONFIG_FILE)).mtimeMs
+    expect(Math.floor(changed), 'the file\'s time is in the millisecond the read begins in').toBe(at)
+    expect(changed, 'and a fraction into it').toBeGreaterThan(at)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
+    expect(await keptName()).toBe('Ada')
+    clock.mockRestore()
+    opens = 0
+    expect(await keptName()).toBe('Ada')
+    expect(opens).toBe(0)
+  })
+
   it('in one read scope a kept read after a plain one takes its text: no second open', async () => {
     // The file was written a moment ago, so nothing is kept: the scope's one open is the plain read's.
     _setConfigMemoryForTest('watch', { clock: () => now })

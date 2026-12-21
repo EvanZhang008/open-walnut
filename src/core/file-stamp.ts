@@ -60,10 +60,17 @@ export function sameStamp(a: FileStampRead, b: FileStampRead, opts: { ctime?: bo
     && (opts.ctime === false || a.ctimeMs === b.ctimeMs)
 }
 
-/** May content read under `stamp`, in a read begun at `readAt` (Date.now()), be kept? A missing file's may. */
+/**
+ * May content read under `stamp`, in a read begun at `readAt` (Date.now()), be kept? A missing file's may.
+ *
+ * Whole milliseconds on both sides: `readAt` is one, a file's times carry a fraction of one. Taken
+ * as they come, a file last changed in the read's own millisecond read as changed after the read
+ * began (1000 - 1000.6), so with no settle window (a test's file, written a moment ago) it was not
+ * kept, once in a long while.
+ */
 export function stampSettled(stamp: FileStampRead, readAt: number, settledMs = defaultSettledMs): boolean {
   if (stamp === 'unreadable') return false
-  return stamp === null || readAt - Math.max(stamp.mtimeMs, stamp.ctimeMs) >= settledMs
+  return stamp === null || readAt - Math.floor(Math.max(stamp.mtimeMs, stamp.ctimeMs)) >= settledMs
 }
 
 /** Tests: the settle window of the callers that pass none (null: STAMP_SETTLED_MS). */
