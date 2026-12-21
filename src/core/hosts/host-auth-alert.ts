@@ -41,7 +41,7 @@ import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { CLOUD_BOX_HOST_ALIAS } from './cloud-box-host.js'
 import { classifyHostConnectError, missingKeyOf } from '../sessions/host-connect-hint.js'
-import { HOST_SIGN_IN, genericSignInStep } from '../human-inbox/walnut-letters/host-sign-in.js'
+import { HOST_SIGN_IN, HOST_SIGN_IN_DONE, genericSignInStep } from '../human-inbox/walnut-letters/host-sign-in.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 
 /** Failure kinds (host-connect-hint.ts) that mean this machine's own login is not usable. */
@@ -134,7 +134,8 @@ export interface HostAuthAlertDeps {
   /** Send the letter, idempotent by `opKey`; resolves with its id. */
   send: (letter: { subject: string; markdown: string; opKey: string }) => Promise<string>
   /** Archive the episode's letter: by id, or (a send cut short by a crash) by its op key. */
-  archive: (ref: { letterId?: string; opKey: string }) => Promise<void>
+  /** Close the letter (store.ts archiveAlertLetter); false: it stays open for its other asks. */
+  archive: (ref: { letterId?: string; opKey: string }) => Promise<boolean | void>
   /** The user's own next step (config ssh_login_hint). */
   loginHint: () => Promise<string | undefined>
   /** The language the letter is written in (the user's letter language); English when absent. */
@@ -239,9 +240,12 @@ export function createHostAuthAlert(deps: HostAuthAlertDeps): HostAuthAlert {
     // A joined letter is the certificate's: a host connecting over a connection opened before the
     // expiry proves no renewal, so only the certificate alert archives it.
     if (ep.joined) { log.session.info('host sign-in episode closed; its joined certificate letter stays', { letterId: ep.letterId, why }); return }
-    try { await deps.archive({ ...(ep.letterId ? { letterId: ep.letterId } : {}), opKey: ep.opKey }) } catch (err) {
+    let closed: boolean | void = true
+    try { closed = await deps.archive({ ...(ep.letterId ? { letterId: ep.letterId } : {}), opKey: ep.opKey }) } catch (err) {
       log.session.warn('host sign-in letter could not be archived', { letterId: ep.letterId, opKey: ep.opKey, error: err instanceof Error ? err.message : String(err) })
     }
+    // Still open for its other asks (narrowed or another sender's): what is joined to it stays.
+    if (closed === false) { log.session.info('host sign-in episode closed; its letter stays for its other asks', { episode: ep.key, letterId: ep.letterId, why }); return }
     if (ep.letterId) {
       // Episodes joined to this letter (the certificate alert lent it out) are on their own again.
       let again = false
@@ -467,19 +471,25 @@ let running: HostAuthAlert | null = null
  */
 export async function startHostAuthAlert(opts: { knownHosts: () => Set<string>; enabled?: boolean }): Promise<() => void> {
   const { bus, EventNames } = await import('../event-bus.js')
-  const { findLetterByOp, sendLetterOnce, setArchived } = await import('../human-inbox/store.js')
+  const { archiveAlertLetter, sendLetterOnce } = await import('../human-inbox/store.js')
   const { getConfig } = await import('../config-manager.js')
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js')
   const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
   const graceEnv = Number(process.env.WALNUT_HOST_SIGN_IN_LETTER_GRACE_MS)
   const alert = createHostAuthAlert({
+    // The `login` episode is this machine's sign-in, said in so many words: the store folds it into
+    // an open letter about this machine's sign-in from any sender, and one about it folds into this
+    // one (credential-ask.ts). A key a host refuses is that host's own problem: no such ask.
     send: async ({ subject, markdown, opKey }) => (await sendLetterOnce({
       subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' },
+      ...(opKey.startsWith(`${HOST_SIGN_IN.id}:login:`) ? { credentialAsk: { host: '__local__', kind: 'login' as const } } : {}),
     }, { opKey })).letter.id,
-    archive: async ({ letterId, opKey }) => {
-      const id = letterId ?? (await findLetterByOp(opKey))?.id
-      if (id) await setArchived(id, true)
-    },
+    // Another sender's letter that also asks about other machines is closed by its sender (archiveAlertLetter).
+    // A host that connects proves this machine's sign-in, no certificate or cookie of it: a letter
+    // that asks for more stays for that (archiveAlertLetter).
+    archive: async ({ letterId, opKey }) => archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, {
+      done: { host: '__local__', kinds: ['login'] }, reason: HOST_SIGN_IN_DONE[await walnutLetterLanguage()],
+    }).then((r) => r !== 'narrowed' && r !== 'kept'),
     loginHint: async () => {
       const hint = (await getConfig()).ssh_login_hint
       return typeof hint === 'string' ? hint : undefined

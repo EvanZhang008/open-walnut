@@ -29,7 +29,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
-import { LOCAL_NETWORK_BLOCKED } from '../human-inbox/walnut-letters/local-network-blocked.js'
+import { LOCAL_NETWORK_BLOCKED, LOCAL_NETWORK_DONE, LOCAL_NETWORK_JOINED_OVER } from '../human-inbox/walnut-letters/local-network-blocked.js'
 import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import type { LocalNetworkProbeResult, LocalNetworkVerdict } from './local-network-probe.js'
@@ -305,7 +305,7 @@ export async function startLocalNetworkAlert(opts: {
     log.session.info('local network check off', { reason: off })
     return () => {}
   }
-  const { findLetterByOp, sendLetterOnce, setArchived } = await import('../human-inbox/store.js')
+  const { archiveAlertLetter, sendLetterOnce } = await import('../human-inbox/store.js')
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js')
   const { probeLocalNetwork, defaultLocalNetworkProbeIo } = await import('./local-network-probe.js')
   const alert = createLocalNetworkAlert({
@@ -315,9 +315,10 @@ export async function startLocalNetworkAlert(opts: {
     }, { opKey })).letter.id,
     // By op key, which every letter of an episode carries: a letter the user deleted is done, not
     // an error the next check would retry forever, and one already archived is left as it is.
-    archive: async ({ opKey }) => {
-      const letter = await findLetterByOp(opKey)
-      if (letter && !letter.archived) await setArchived(letter.id, true)
+    // Its own letter only: an open letter its send joined (letter-fold.ts) is its sender's to close.
+    archive: async ({ letterId, opKey }) => {
+      const lang = await walnutLetterLanguage()
+      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: LOCAL_NETWORK_DONE[lang], joinedNote: LOCAL_NETWORK_JOINED_OVER[lang] })
     },
     language: walnutLetterLanguage,
     program: serverLocalNetworkName,

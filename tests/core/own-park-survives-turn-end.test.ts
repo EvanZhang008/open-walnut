@@ -263,6 +263,7 @@ describe('guard: one rule for an open decision letter', () => {
     'src/core/human-inbox/walnut-letters/sweep.ts': 'the tidy-up of Walnut\'s own letters no longer needed, a replied one too',
     'src/core/human-inbox/store.ts': 'settleLettersWhere: the store\'s settle, never over a pick',
     'src/core/human-inbox/credential-ask.ts': 'a sign-in ask, which only the credential answers',
+    'src/core/human-inbox/letter-fold.ts': 'the open letter, of any type, a Walnut letter about the same matter joins as a turn, not whether a decision waits',
     'src/core/hosts/exec-grants.ts': 'an approval of a command on another host, which only a pick grants',
     'src/core/private-tasks/sync-gate.ts': 'an approval to sync a private task, which only a pick grants',
     'src/core/human-inbox/duplicate-letter.ts': 'a letter its sender withdrew, not whether it waits',

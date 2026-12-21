@@ -94,6 +94,18 @@ export function batteryPushWords(lang: LetterLang, level: BatteryLevel, p: MacBa
   return { title: w.pushLow(p.pct), body: w.pushBody(p.remainingMin ? w.left(minutes(lang, p.remainingMin)) : '') };
 }
 
+/** Why its letter needs nobody any more: the sweep's words, and the alert's when it settles it (store.ts archiveAlertLetter). */
+export const MAC_BATTERY_DONE: ByLang<string> = {
+  en: 'The Mac is on power again: nothing waits on this letter any more.',
+  zh: 'Mac 已经接上电源，这封信不用再处理了。',
+};
+
+/** The alert's one turn in another sender's letter its send joined, once its episode ends (store.ts archiveAlertLetter). */
+export const MAC_BATTERY_JOINED_OVER: ByLang<string> = {
+  en: "Walnut's low battery warning in this letter is over: the Mac is on power or charged again.",
+  zh: 'Walnut \u5728\u8fd9\u5c01\u4fe1\u91cc\u7684\u4f4e\u7535\u91cf\u63d0\u9192\u5df2\u7ed3\u675f\uff1aMac \u5df2\u63a5\u4e0a\u7535\u6e90\u6216\u7535\u91cf\u56de\u5347\u3002',
+};
+
 export const MAC_BATTERY_LOW = letterKind<MacBatteryLowParams>({
   id: 'mac-battery-low',
   type: 'review',
@@ -107,8 +119,15 @@ export const MAC_BATTERY_LOW = letterKind<MacBatteryLowParams>({
   },
   samples: [{ pct: 14, remainingMin: 31 }, { pct: 15 }, { pct: 9, remainingMin: 75 }, { pct: 4, weakPower: true }],
   // battery-alert.ts archives it once the Mac is on power; one open again after that is settled here.
-  stillNeeded: heldByAlert('battery', [], {
-    en: 'The Mac is on power again: nothing waits on this letter any more.',
-    zh: 'Mac 已经接上电源，这封信不用再处理了。',
-  }),
+  // An agent's letter about the Mac's battery (2026-12-21: "the Mac's battery is at 5%, change the charger") takes the alert's words as a turn.
+  matter: {
+    // The Mac's battery, and its state now: a level, low, a charger, plugging in (not "battery health").
+    same: (l) => {
+      const t = `${l.subject}\n${l.textPreview}`;
+      return /\bbattery\b|\u7535\u91cf|\u7535\u6c60/iu.test(t) && /\bmac\b|\u672c\u673a|\u8fd9\u53f0/iu.test(t)
+        && /(?<![\d.])(?:[0-9]|1[0-9]|20)\s*%|\b(?:low|empty|dying|plug|charger|charging)\b|\u5145\u7535|\u63a5\u4e0a\u7535\u6e90|\u6ca1\u7535|\u5feb\u6ca1/iu.test(t);
+    },
+    samples: ['Mac \u7535\u91cf\u53ea\u5269 5%\uff0c\u63d2\u7740\u7684\u662f 18 W \u5c0f\u5145\u7535\u5668\uff0c\u9700\u8981\u4f60\u6362\u4e00\u4e2a', 'The Mac\'s battery is at 5% and its charger is too weak: please change it'],
+  },
+  stillNeeded: heldByAlert('battery', [], MAC_BATTERY_DONE),
 });

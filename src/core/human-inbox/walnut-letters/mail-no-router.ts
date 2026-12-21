@@ -67,6 +67,7 @@ export const MAIL_NO_ROUTER = letterKind<MailNoRouterParams>({
     { mailbox: 'pat@example.invalid', reason: 'none' },
     { mailbox: 'pat@example.invalid', reason: 'closed' },
   ],
+  matter: { none: 'one letter per mailbox episode, by its op key; only the mail intake knows a mailbox has no router' },
   stillNeeded: {
     check: async (letter, ctx) => (await import('../../router/account-intake.js')).noRouterLetterSettleReason(letter, ctx),
   },

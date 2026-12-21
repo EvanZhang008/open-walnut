@@ -49,7 +49,7 @@ import { readJsonFile, writeJsonFile } from '../utils/fs.js'
 import type { BatteryReading } from './battery.js'
 import { letterOpKey } from './human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from './human-inbox/walnut-letters/languages.js'
-import { MAC_BATTERY_LOW, batteryPushWords, type BatteryLevel } from './human-inbox/walnut-letters/mac-battery-low.js'
+import { MAC_BATTERY_DONE, MAC_BATTERY_JOINED_OVER, MAC_BATTERY_LOW, batteryPushWords, type BatteryLevel } from './human-inbox/walnut-letters/mac-battery-low.js'
 
 export const FIRST_CHECK_MS = 30_000
 export const ON_BATTERY_EVERY_MS = 60_000
@@ -154,7 +154,7 @@ export interface BatteryAlertDeps {
   /** The phone notification. `seq`: 0 for a level's own, 1 and on for its repeats near empty (each its own banner). */
   push: (n: BatteryNotice) => Promise<BatteryPushOutcome>
   /** Archive the episode's letter (found by its op key). */
-  archive: (ref: { opKey: string }) => Promise<void>
+  archive: (ref: { letterId?: string; opKey: string }) => Promise<void>
   language?: () => Promise<LetterLang>
   statePath?: string
   now?: () => number
@@ -231,7 +231,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
 
   async function close(why: string): Promise<void> {
     const ep = episode!
-    try { await deps.archive({ opKey: ep.opKey }) } catch (err) {
+    try { await deps.archive({ ...(ep.letterId ? { letterId: ep.letterId } : {}), opKey: ep.opKey }) } catch (err) {
       log.web.warn('battery letter could not be archived; trying at the next check', { opKey: ep.opKey, error: err instanceof Error ? err.message : String(err) })
       return
     }
@@ -463,7 +463,7 @@ export async function startBatteryAlert(opts: {
 }
 
 async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
-  const { findLetterByOp, sendLetterOnce, setArchived } = await import('./human-inbox/store.js')
+  const { archiveAlertLetter, sendLetterOnce } = await import('./human-inbox/store.js')
   const { walnutLetterLanguage } = await import('./human-inbox/walnut-letters/languages.js')
   const { readBattery } = await import('./battery.js')
   return {
@@ -477,9 +477,10 @@ async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
       subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' },
     }, { opKey, quiet: true })).letter.id,
     push: pushBatteryNotice,
-    archive: async ({ opKey }) => {
-      const letter = await findLetterByOp(opKey)
-      if (letter && !letter.archived) await setArchived(letter.id, true)
+    // Its own letter only: an open letter its send joined (letter-fold.ts) is its sender's to close.
+    archive: async ({ letterId, opKey }) => {
+      const lang = await walnutLetterLanguage()
+      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: MAC_BATTERY_DONE[lang], joinedNote: MAC_BATTERY_JOINED_OVER[lang] })
     },
     language: walnutLetterLanguage,
   }

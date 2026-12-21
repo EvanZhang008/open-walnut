@@ -326,5 +326,6 @@ export const OFFLINE_CONFLICT = letterKind<ConflictLogFile>({
       ],
     },
   ],
+  matter: { none: 'one report per drain of one host, built from its conflict log: a resend is the same letter by its op key' },
   stillNeeded: { none: 'a report of a merge that already happened: every item says what was kept, nothing waits on the user\'s answer' },
 });

@@ -47,9 +47,8 @@ describe('credential owner is not its login target', () => {
     // Another part of the same machine's sign-in is the same ask while the letter is open.
     expect(findCredentialLetter({ ...ask, kind: 'login-cookie', expiresAt: 3000 }, [letter(ask)])?.id).toBe('lt-example-000001')
     expect(findCredentialLetter({ ...ask, kind: 'login-cookie' }, [letter(ask, { archived: true })])).toBeUndefined()
-    // A letter still before the user takes a later expiry too (it was never acted on); a core alert's own send does not.
+    // A letter still before the user takes a later expiry too (it was never acted on), from any sender.
     expect(findCredentialLetter({ ...ask, expiresAt: 2000 }, [letter(ask)])?.id).toBe('lt-example-000001')
-    expect(findCredentialLetter({ ...ask, expiresAt: 2000 }, [letter(ask)], { crossKind: false })).toBeUndefined()
     expect(findCredentialLetter({ ...ask, expiresAt: 2000 }, [letter(ask, { archived: true })])).toBeUndefined()
     expect(findCredentialLetter({ ...ask, expiresAt: 2000 }, [letter(ask, { answered: { actionId: 'renewed', label: 'Renewed', at: 1 } } as Partial<LetterRecord>)])).toBeUndefined()
     expect(findCredentialLetter(ask, [letter(ask, { archived: true })])?.id).toBe('lt-example-000001')
@@ -81,8 +80,6 @@ describe('one machine is signed in once: every pair of credential kinds on one m
         expect(credentialFoldAddsTurn(next, after)).toBe(true)
         expect(credentialFoldAddsTurn(next, credentialAfterFold(next, after))).toBe(false)
       }
-      // A core alert's own send folds only into its own kind.
-      expect(sameCredentialAsk(asked, first, { crossKind: false })).toBe(a === b)
     })
   }
 })

@@ -78,7 +78,7 @@ export function signInPlaceMessage(p: SignInPlace, host: string | null, verb: st
 export async function readSignInPlaces(everything: readonly Task[]): Promise<SignInPlace[]> {
   const { isSignInAsk, signInLineOf, loginCommandWords } = await import('./sign-in-ask.js');
   const { getConfig } = await import('./config-manager.js');
-  const { credentialAskOf, credentialAskContext, storedCredentialAskOf } = await import('./human-inbox/credential-ask.js');
+  const { credentialAskOf, credentialAskContext, storedCredentialAskOf, credentialScopes } = await import('./human-inbox/credential-ask.js');
   const words = loginCommandWords((await Promise.resolve().then(getConfig).catch(() => ({}) as { ssh_login_hint?: string })).ssh_login_hint);
   const ctx = await credentialAskContext().catch(() => null);
   const hostOf = async (text: string): Promise<string | null> => {
@@ -101,11 +101,14 @@ export async function readSignInPlaces(everything: readonly Task[]): Promise<Sig
       const line = signInLineOf(l.subject, body, words);
       if (!line && !l.credentialAsk && !legacyCert) continue;
       const scope = ctx ? await storedCredentialAskOf(l, body, ctx).catch(() => undefined) : undefined;
-      out.push({
-        kind: 'letter', host: scope?.host ?? null, ...(l.sender?.taskId ? { taskId: l.sender.taskId } : {}),
-        title: (l.sender?.taskId && byId.get(l.sender.taskId)?.title) || l.subject, words: line ?? l.subject, letterId: l.id,
-        ...(Number.isFinite(l.createdAt) ? { at: new Date(l.createdAt).toISOString() } : {}),
-      });
+      // A letter that asks for several machines' sign-in (credentialAsk.also) is the place of each.
+      for (const host of scope ? credentialScopes(scope).map((s) => s.host) : [null]) {
+        out.push({
+          kind: 'letter', host, ...(l.sender?.taskId ? { taskId: l.sender.taskId } : {}),
+          title: (l.sender?.taskId && byId.get(l.sender.taskId)?.title) || l.subject, words: line ?? l.subject, letterId: l.id,
+          ...(Number.isFinite(l.createdAt) ? { at: new Date(l.createdAt).toISOString() } : {}),
+        });
+      }
     }
   } catch { /* the other places alone */ }
 

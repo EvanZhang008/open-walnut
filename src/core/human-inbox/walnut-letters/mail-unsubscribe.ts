@@ -197,6 +197,7 @@ export const MAIL_UNSUBSCRIBE = letterKind<UnsubscribeLetterInput>({
       mailto: 'leave@example.invalid',
     },
   ],
+  matter: { none: 'one decision per sender to unsubscribe from, answered from this letter alone' },
   stillNeeded: {
     none: 'the mail plugin owns its unsubscribe letters: the ledger row names the letter, a second ask is refused'
       + ' while it is open, and any answer to it is acted on or told why not in its thread (unsubscribe.ts)',

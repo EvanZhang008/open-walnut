@@ -56,6 +56,18 @@ export function letterTime(ms: number): string {
   return pointInTime(ms, { dated: true }) || '?';
 }
 
+/** Why its letter needs nobody any more: the sweep's words, and the alert's when it settles it (store.ts archiveAlertLetter). */
+export const LOCAL_NETWORK_DONE: ByLang<string> = {
+  en: 'Walnut reaches the local network again (or saw no block for a day): nothing waits on this letter any more.',
+  zh: 'Walnut 已重新连上局域网（或一天内没再被拦），这封信不用再处理了。',
+};
+
+/** The alert's one turn in another sender's letter its send joined, once its episode ends (store.ts archiveAlertLetter). */
+export const LOCAL_NETWORK_JOINED_OVER: ByLang<string> = {
+  en: "Walnut's local network warning in this letter is over: Walnut reaches the local network again, or saw no block for a day.",
+  zh: 'Walnut \u5728\u8fd9\u5c01\u4fe1\u91cc\u7684\u5c40\u57df\u7f51\u63d0\u9192\u5df2\u7ed3\u675f\uff1a\u5df2\u91cd\u65b0\u8fde\u4e0a\u5c40\u57df\u7f51\uff0c\u6216\u4e00\u5929\u5185\u6ca1\u518d\u88ab\u62e6\u3002',
+};
+
 export const LOCAL_NETWORK_BLOCKED = letterKind<LocalNetworkBlockedParams>({
   id: 'local-network-blocked',
   type: 'review',
@@ -69,8 +81,15 @@ export const LOCAL_NETWORK_BLOCKED = letterKind<LocalNetworkBlockedParams>({
   samples: [{ firstSeenAt: Date.UTC(2026, 10, 3, 9, 30) }, { firstSeenAt: Date.UTC(2026, 10, 3, 9, 30), program: 'walnut-darwin-arm64' }],
   // local-network-alert.ts archives it once Walnut reaches the local network again, or after a day
   // with no blocked check; a letter open again after that (an agent's turn on it) is settled here.
-  stillNeeded: heldByAlert('localNetwork', [], {
-    en: 'Walnut reaches the local network again (or saw no block for a day): nothing waits on this letter any more.',
-    zh: 'Walnut 已重新连上局域网（或一天内没再被拦），这封信不用再处理了。',
-  }),
+  // Another letter about macOS blocking this Mac's local network takes the alert's words as a turn.
+  matter: {
+    // macOS keeping Walnut off the local network, not any letter that names it.
+    same: (l) => {
+      const t = `${l.subject}\n${l.textPreview}`;
+      return /local[ -]network|\u672c\u5730\u7f51\u7edc|\u5c40\u57df\u7f51/iu.test(t)
+        && /\b(?:block(?:s|ed|ing)?|denied|cannot|can't|no route)\b|\u963b\u6b62|\u4e0d\u8ba9|\u62e6|\u4e0d\u5141\u8bb8|\u8fde\u4e0d\u4e0a|\u8bbf\u95ee\u4e0d\u4e86/iu.test(t);
+    },
+    samples: ['macOS \u4e0d\u8ba9 Walnut \u8fde\u672c\u5730\u7f51\u7edc\uff0c\u8bf7\u5728\u7cfb\u7edf\u8bbe\u7f6e\u91cc\u6253\u5f00', 'macOS blocks Walnut from the local network: turn it on in System Settings'],
+  },
+  stillNeeded: heldByAlert('localNetwork', [], LOCAL_NETWORK_DONE),
 });

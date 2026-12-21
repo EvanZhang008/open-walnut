@@ -15,6 +15,7 @@
 import type { LetterRecord } from '../types.js';
 import type { StillNeededRule } from './kind.js';
 import type { ByLang } from './languages.js';
+import { credentialAskLeft, type CredentialKind } from '../credential-ask.js';
 
 export type LetterAlert = 'cert' | 'hostAuth' | 'localNetwork' | 'battery';
 
@@ -40,11 +41,15 @@ async function runningAlert(name: LetterAlert): Promise<HoldsLetters | null> {
 /**
  * `own`: the alert that sends and archives this kind. `lends`: alerts whose episode may hold a
  * letter of this kind as well (a sign-in failure joined to the certificate letter, or the expiry told
- * in the sign-in letter that came first).
+ * in the sign-in letter that came first). `scope`: the part of a sign-in this kind asks; a letter of
+ * it that other senders' asks folded into still asks for theirs once its own is done (store.ts
+ * archiveAlertLetter narrows it), so it is kept for them.
  */
-export function heldByAlert(own: LetterAlert, lends: readonly LetterAlert[], done: ByLang<string>): StillNeededRule {
+export function heldByAlert(own: LetterAlert, lends: readonly LetterAlert[], done: ByLang<string>,
+  scope?: { host: string; kinds: readonly CredentialKind[] }): StillNeededRule {
   return {
     check: async (letter: LetterRecord, ctx) => {
+      if (scope && letter.credentialAsk && credentialAskLeft(letter.credentialAsk, scope)) return null;
       const mine = await runningAlert(own);
       if (!mine) return null;
       const ref = { id: letter.id, ...(letter.createdByOp ? { op: letter.createdByOp } : {}) };

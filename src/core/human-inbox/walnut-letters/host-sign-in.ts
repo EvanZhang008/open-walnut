@@ -74,6 +74,12 @@ function stepOf(hint: string | undefined, generic: string): string {
   return h || generic;
 }
 
+/** Why its letter needs nobody any more: the sweep's words, and the alert's when it settles it (store.ts archiveAlertLetter). */
+export const HOST_SIGN_IN_DONE: ByLang<string> = {
+  en: 'The host connects again (or left Settings): nothing waits on this letter any more.',
+  zh: '主机已重新连上（或已从设置里移除），这封信不用再处理了。',
+};
+
 export const HOST_SIGN_IN = letterKind<HostSignInParams>({
   id: 'host-sign-in',
   type: 'review',
@@ -100,8 +106,6 @@ export const HOST_SIGN_IN = letterKind<HostSignInParams>({
   ],
   // host-auth-alert.ts archives it once a host of its episode connects again, or every host of it
   // left Settings; a letter open again after that (an agent's turn on it) is settled here.
-  stillNeeded: heldByAlert('hostAuth', ['cert'], {
-    en: 'The host connects again (or left Settings): nothing waits on this letter any more.',
-    zh: '主机已重新连上（或已从设置里移除），这封信不用再处理了。',
-  }),
+  matter: { signIn: 'a refused SSH sign-in asks the user to renew this machine\'s sign-in: its renewal step names this machine, so the sign-in fold takes it into an open letter about it' },
+  stillNeeded: heldByAlert('hostAuth', ['cert'], HOST_SIGN_IN_DONE, { host: '__local__', kinds: ['login'] }),
 });

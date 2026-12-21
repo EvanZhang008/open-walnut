@@ -142,4 +142,27 @@ describe('credential identity through the real letter API', () => {
     // Nothing above made a second letter.
     expect((await listLetters()).letters.filter(l => !l.archived)).toHaveLength(1)
   })
+
+  // 2026-12-21: one round of sign-in, two letters every night: a dev box watch's letter that also
+  // gave the Mac's step, and Walnut's own Mac certificate warning beside it.
+  it('a letter naming several machines through the op takes Walnut\'s own Mac warning: one letter', async () => {
+    // The cases above leave a letter about remote-box open: a fresh inbox for this round.
+    for (const l of (await listLetters()).letters) await setArchived(l.id, true)
+    const script = await newTask('Dev box sign-in watch')
+    const call = (body: unknown) => executeOp('human_inbox_send', body as never, { apiBase: root, callerSid: script.sid })
+    const round = await call({ subject: 'Sign in again on remote-box and on the Mac', type: 'action_required', actions: [{ id: 'done', label: 'Done' }],
+      user_kind: 'credentials', user_kind_why: 'Signing in needs the user\'s own PIN and security key',
+      markdown: '- remote-box: run acmelogin -o on remote-box.\n- Mac: run acmelogin on the Mac.',
+      credential_ask: { host: 'remote-box', kind: 'login', expiresAt: 7000, also: [{ host: '__local__', kind: 'ssh-certificate', expiresAt: 8000 }] } })
+    expect(round.ok, round.ok ? '' : round.message).toBe(true)
+    const id = (round as { result: { letterId: string } }).result.letterId
+    const core = await sendLetterOnce({ subject: 'Your Mac certificate expires soon', type: 'review', markdown: 'Run acmelogin on the Mac.',
+      credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: 8000 }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'ssh-cert-expiry:8000' })
+    expect(core.letter.id).toBe(id)
+    expect(core.duplicate).toBe(true)
+    expect((await listLetters()).letters.filter(l => !l.archived && l.credentialAsk)).toHaveLength(1)
+    // A malformed machine in `also` is refused by the op, whole.
+    const bad = await call({ subject: 'Sign in', type: 'review', markdown: 'Run acmelogin on remote-box.', credential_ask: { host: 'remote-box', kind: 'login', also: [{ host: '', kind: 'login' }] } })
+    expect(bad.ok).toBe(false)
+  })
 })

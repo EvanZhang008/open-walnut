@@ -83,5 +83,6 @@ export const LEADER_TAKEOVER = letterKind<LeaderTakeoverParams>({
     { to: 'machine-b', from: 'machine-a', takenAt: '', goneForMs: 30_000, byHand: true },
     { to: 'machine-b', from: 'machine-a', takenAt: '2026-11-29T10:01:55.686Z', goneForMs: 30_000 },
   ],
+  matter: { none: 'one report per takeover, by its op key; only the new leader knows of the takeover' },
   stillNeeded: { none: 'a report of a takeover that happened: nothing to settle; the old leader\'s tail is listed in Walnut Health' },
 })

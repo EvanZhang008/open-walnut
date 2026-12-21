@@ -215,6 +215,7 @@ export const MAIL_APPROVAL = letterKind<ApprovalLetterInput>({
       heldBecause: 'It mentions "promotion doc", which reads as a personal or sensitive matter.',
     },
   ],
+  matter: { none: 'one decision per mail item, answered from this letter alone' },
   stillNeeded: {
     none: 'the mail plugin settles its own approval letters: an edit, a discard or a console send withdraws it'
       + ' (approvals.ts withdrawFor), and an answer to a superseded one is told so in its thread',

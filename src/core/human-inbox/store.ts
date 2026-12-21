@@ -47,7 +47,8 @@ import { letterOriginOf } from './letter-origin.js';
 import { awaitsUserDecision } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
-import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold } from './credential-ask.js';
+import { letterJoinedBy, matterLetterFor, noteJoinedOp } from './letter-fold.js';
+import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialAskLeft, type CredentialKind, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
@@ -671,6 +672,20 @@ async function credentialCandidates(ask: import('./credential-ask.js').Credentia
   return out;
 }
 
+/**
+ * A letter's scope under the lock: its latest expiries and folds as stored now, with the machine
+ * names the snapshot read before the lock resolved (an alias becomes its machine). A scope that
+ * gained a machine since the snapshot is taken as stored.
+ */
+function lockedScope(locked: CredentialAsk | undefined, snapshot: CredentialAsk): CredentialAsk {
+  if (!locked) return snapshot;
+  const hosts = credentialScopes(snapshot).map(s => s.host);
+  const scopes = credentialScopes(locked);
+  if (scopes.length !== hosts.length) return locked;
+  const [own, ...also] = scopes.map((s, i) => ({ ...s, host: hosts[i]! }));
+  return { ...own!, ...(also.length ? { also } : {}) };
+}
+
 /** Existing credential request from any sender, including old letters without typed metadata. */
 export async function findLetterForCredential(ask: import('./credential-ask.js').CredentialAsk): Promise<LetterRecord | null> {
   const scopes = await credentialCandidates(ask);
@@ -689,6 +704,58 @@ export async function findLetterByOp(opKey: string): Promise<LetterRecord | null
     return null;
   }
   return lettersOf(letterOpIndex(raw).get(opKey))[0] ?? null;
+}
+
+/**
+ * Close the letter an alert sent or joined once its matter is over (op `opKey`; `letterId` when the
+ * alert holds one; `done`: the machine and credential kinds it saw renewed). Every alert closes its
+ * letters here, one rule for all (2026-12-21 reviews):
+ *   - Another sender's letter, when the alert names no `done` (a matter, not a sign-in): kept, it
+ *     may say more; one a matter fold joined (letter-fold.ts) is told, once, that the alert's part
+ *     of it is over (`joinedNote`).
+ *   - A letter that still asks for something else (credentialAskLeft: another machine, another kind
+ *     of this one) is narrowed to what is left and stays open, whoever sent it: nobody else is told
+ *     to ask again. An alert that cannot say what it saw done keeps another sender's such letter.
+ *   - Otherwise its own letter nobody joined is archived; any other is settled with `reason`, so
+ *     the other senders that joined it (and findCredentialLetter) read it closed by a rule, never
+ *     as the user having seen it.
+ */
+export async function archiveAlertLetter(
+  ref: { letterId?: string; opKey: string },
+  opts: { done?: { host: string; kinds?: readonly CredentialKind[] }; reason: string; joinedNote?: string },
+): Promise<'archived' | 'settled' | 'narrowed' | 'kept' | 'none'> {
+  const letter = ref.letterId ? await getLetter(ref.letterId, { deferBodies: true }) : await findLetterByOp(ref.opKey);
+  if (!letter || letter.archived) return 'none';
+  const own = letter.createdByOp === ref.opKey;
+  const ask = letter.credentialAsk;
+  // Not its own, and it cannot say what it saw done: never its to close, whatever the letter asks
+  // (2026-12-21 review: a battery close settled an agent's letter that also asked a sign-in).
+  if (!own && !opts.done) {
+    if (opts.joinedNote && letter.joinedOps?.includes(ref.opKey)) {
+      try { await agentReply(letter.id, { text: opts.joinedNote }, { sender: { sessionId: 'external', host: 'local' }, quiet: true }); } catch (err) {
+        log.notif.warn('human-inbox: an alert could not say its part is over in a letter it joined', { letterId: letter.id, opKey: ref.opKey, error: errMsg(err) });
+      }
+    }
+    return 'kept';
+  }
+  const left = ask ? credentialAskLeft(ask, opts.done) : undefined;
+  if (left) {
+    const narrowed = await withWriteLock(() => withStore((store) => {
+      const kept = store.letters.find((l) => l.id === letter.id);
+      if (!kept || kept.archived || !kept.credentialAsk) return 'gone' as const;
+      const now = credentialAskLeft(kept.credentialAsk, opts.done);
+      if (!now) return 'empty' as const;
+      kept.credentialAsk = now;
+      return 'narrowed' as const;
+    }));
+    if (narrowed !== 'empty') return narrowed === 'narrowed' ? 'narrowed' : 'none';
+  }
+  if ((own && !letter.joinedOps?.length) || letter.answered) {
+    await setArchived(letter.id, true);
+    return 'archived';
+  }
+  await settleLetter(letter.id, { reason: opts.reason });
+  return 'settled';
 }
 
 /**
@@ -808,18 +875,30 @@ export async function sendLetterOnce(
   let first: LetterRecord | null = null;
   // Set when `first` is not this op's own letter but one this ask joined.
   let joined: JoinedLetter | null = null;
-  let credentialUpdated = false;
+  // This send's words went into `first` as a new turn (a sign-in or matter fold).
+  let turnAdded = false;
+  const addTurn = (kept: LetterRecord) => {
+    kept.read = false;
+    kept.readAt = Date.now();
+    kept.thread.push({ from: 'agent', text: record.textPreview, at: Date.now(), sender: record.sender,
+      bodyFile: `${id}.${bodyExt(bodyFormat)}`, bodyFormat, bodyBytes: bodySource.bytes });
+    turnAdded = true;
+  };
   try {
     await withWriteLock(() => withStore((store) => {
       // The same op sent meanwhile (checked again under the lock): keep that one.
       const sent = opKey ? store.letters.find(l => l.createdByOp === opKey) : undefined;
       if (sent) { first = { ...sent }; return; }
-      const crossKind = !opKey?.startsWith('ssh-cert-expiry:');
+      // This op's send already went into another letter (letter-fold.ts): a retry adds nothing.
+      const took = letterJoinedBy(opKey, store.letters);
+      if (took) {
+        first = { ...took };
+        joined = joinedLetterOf(took, record.sender, false, took.credentialAsk ? 'same_sign_in' : 'same_matter');
+        return;
+      }
       const credentialLetter = credentialAsk ? findCredentialLetter(credentialAsk, store.letters.map(l => ({
-        ...l, ...(oldScopes.has(l.id) ? { credentialAsk: {
-          ...oldScopes.get(l.id)!, ...l.credentialAsk, host: oldScopes.get(l.id)!.host,
-        } } : {}),
-      })), { crossKind }) : undefined;
+        ...l, ...(oldScopes.has(l.id) ? { credentialAsk: lockedScope(l.credentialAsk, oldScopes.get(l.id)!) } : {}),
+      }))) : undefined;
       if (credentialLetter) {
         const kept = store.letters.find(l => l.id === credentialLetter.id)!;
         // An old ask with no expiry is not proof that this certificate was announced, and another
@@ -827,14 +906,21 @@ export async function sendLetterOnce(
         // once under the lock and notifies, instead of silently swallowing them.
         if (credentialAsk && credentialLetter.credentialAsk && credentialFoldAddsTurn(credentialAsk, credentialLetter.credentialAsk)) {
           kept.credentialAsk = credentialAfterFold(credentialAsk, credentialLetter.credentialAsk);
-          kept.read = false;
-          kept.readAt = Date.now();
-          kept.thread.push({ from: 'agent', text: record.textPreview, at: Date.now(), sender: record.sender,
-            bodyFile: `${id}.${bodyExt(bodyFormat)}`, bodyFormat, bodyBytes: bodySource.bytes });
-          credentialUpdated = true;
+          addTurn(kept);
         }
+        noteJoinedOp(kept, opKey);
         first = { ...kept };
-        joined = joinedLetterOf(kept, record.sender, credentialUpdated);
+        joined = joinedLetterOf(kept, record.sender, turnAdded);
+        return;
+      }
+      // A letter Walnut writes itself goes into an open letter about the same matter, from any
+      // sender (letter-fold.ts, kind.ts `matter`), as a turn: one letter per matter.
+      const matterLetter = matterLetterFor(opKey, store.letters);
+      if (matterLetter) {
+        addTurn(matterLetter);
+        noteJoinedOp(matterLetter, opKey);
+        first = { ...matterLetter };
+        joined = joinedLetterOf(matterLetter, record.sender, true, 'same_matter');
         return;
       }
       if (opts.refuseDuplicate && !opKey) {
@@ -850,13 +936,13 @@ export async function sendLetterOnce(
   }
   if (first) {
     const kept: LetterRecord = first;
-    if (kept.id !== id && !credentialUpdated) await fsp.rm(bodyFile, { force: true }).catch(() => {});
-    if (credentialUpdated) emitLetterEvent(kept, 'reply', record.textPreview, opts.quiet === true);
+    if (kept.id !== id && !turnAdded) await fsp.rm(bodyFile, { force: true }).catch(() => {});
+    if (turnAdded) emitLetterEvent(kept, 'reply', record.textPreview, opts.quiet === true);
     // Assigned inside the locked callback, so read back through a cast (TS keeps its `null` narrowing).
     const into = joined as JoinedLetter | null;
     if (into) {
-      log.notif.info('human-inbox: a sign-in ask joined an open letter', {
-        letterId: kept.id, yours: into.yours, turnAdded: into.turnAdded,
+      log.notif.info('human-inbox: a send joined an open letter', {
+        letterId: kept.id, why: into.why, yours: into.yours, turnAdded: into.turnAdded, ...(opKey ? { opKey } : {}),
         senderTaskId: record.sender.taskId, senderSessionId: record.sender.sessionId, letterTaskId: kept.sender.taskId,
       });
       return { letter: kept, duplicate: true, joined: into };

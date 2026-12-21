@@ -260,6 +260,16 @@ export function createLetterCheck() {
         if (typeof r.host !== 'string' || !r.host.trim() || r.host.length > 200) issues.push('credential_ask.host: must be a non-empty host name of at most 200 chars')
         if (['ssh-certificate', 'login-cookie', 'login'].indexOf(r.kind as string) === -1) issues.push('credential_ask.kind: invalid credential kind')
         if (r.expiresAt !== undefined && (typeof r.expiresAt !== 'number' || !Number.isFinite(r.expiresAt) || r.expiresAt <= 0)) issues.push('credential_ask.expiresAt: must be a positive expiry timestamp')
+        if (r.also !== undefined) {
+          if (!Array.isArray(r.also) || r.also.length > 8) issues.push('credential_ask.also: must be a list of at most 8 machines')
+          else r.also.forEach(function (a: unknown, i: number) {
+            const o = a as Record<string, unknown> | null
+            if (!o || typeof o !== 'object' || Array.isArray(o)) { issues.push('credential_ask.also.' + i + ': must be an object'); return }
+            if (typeof o.host !== 'string' || !o.host.trim() || o.host.length > 200) issues.push('credential_ask.also.' + i + '.host: must be a non-empty host name of at most 200 chars')
+            if (['ssh-certificate', 'login-cookie', 'login'].indexOf(o.kind as string) === -1) issues.push('credential_ask.also.' + i + '.kind: invalid credential kind')
+            if (o.expiresAt !== undefined && (typeof o.expiresAt !== 'number' || !Number.isFinite(o.expiresAt) || o.expiresAt <= 0)) issues.push('credential_ask.also.' + i + '.expiresAt: must be a positive expiry timestamp')
+          })
+        }
       }
     }
     const itemError = itemsError(args.items)

@@ -93,7 +93,10 @@ describe('every outlet and every place goes through the machine match', () => {
     expect(letter).toMatch(/scope: input\.credentialAsk/)
     const sign = tree.slice(tree.indexOf('async function refuseSignInAsk'), tree.indexOf('export async function refuseSignInLetter'))
     expect(sign).toMatch(/readSignInPlaces\(everything\)/)
-    // The machine-blind sign-in state is read only for this Mac or an ask naming no machine.
-    expect(sign).toMatch(/if \(!scope \|\| \(scope\.host === '__local__' && scope\.kind !== 'login-cookie'\)\) \{\n\s+const why = signInRefusal\(await readSignInState\(\)/)
+    // The machine-blind sign-in state is read only for an ask naming this Mac (on any of its
+    // machines: credentialAsk.also) or naming no machine.
+    expect(sign).toMatch(/if \(!scope \|\| \(asksMacSignIn\(scope\) && credentialScopes\(scope\)\.every\(\(part\) => part\.host === '__local__'\)\)\) \{\n\s+const why = signInRefusal\(await readSignInState\(\)/)
+    // An ask naming several machines meets the places of each.
+    expect(sign).toMatch(/for \(const h of scope \? credentialScopes\(scope\)/)
   })
 })

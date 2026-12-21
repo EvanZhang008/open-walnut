@@ -241,6 +241,12 @@ export interface LetterRecord {
    */
   createdByOp?: string;
   /**
+   * The op keys of Walnut's own sends this letter took as turns instead of a letter of their own
+   * (letter-fold.ts: one open letter per matter, the sign-in fold too). A retry of one of them finds
+   * it here and adds nothing again. At most JOINED_OPS_MAX, the newest kept.
+   */
+  joinedOps?: string[];
+  /**
    * Sent by Main or a lead while the user was away from its chat (human-inbox/away-thread.ts): the
    * node's task and when the user was last in that chat (epoch ms, null = never). The node's later
    * updates of the same absence join this letter's thread instead of becoming letters.

@@ -17,8 +17,11 @@ import { senderKey } from './duplicate-letter.js';
 export interface JoinedLetter {
   /** The letter the send landed in. Not a new letter. */
   id: string;
-  /** Why it joined: the same machine's sign-in is asked in one letter (credential-ask.ts). */
-  why: 'same_sign_in';
+  /**
+   * Why it joined: the same machine's sign-in is asked in one letter (credential-ask.ts), or a
+   * letter Walnut writes itself went into an open letter about the same matter (letter-fold.ts).
+   */
+  why: 'same_sign_in' | 'same_matter';
   /** The caller sent that letter itself (the same task, session or plugin). */
   yours: boolean;
   /** Who sent that letter, in words. */
@@ -51,9 +54,10 @@ export function senderWords(sender: LetterSender): string {
   return `session ${sender.sessionId}`;
 }
 
-export function joinedLetterOf(kept: Pick<LetterRecord, 'id' | 'sender'>, caller: LetterSender, turnAdded: boolean): JoinedLetter {
+export function joinedLetterOf(kept: Pick<LetterRecord, 'id' | 'sender'>, caller: LetterSender, turnAdded: boolean,
+  why: JoinedLetter['why'] = 'same_sign_in'): JoinedLetter {
   return {
-    id: kept.id, why: 'same_sign_in', yours: sameSender(kept.sender, caller), sentBy: senderWords(kept.sender),
+    id: kept.id, why, yours: sameSender(kept.sender, caller), sentBy: senderWords(kept.sender),
     ...(kept.sender.taskId ? { sentByTaskId: kept.sender.taskId } : {}), turnAdded,
     answerHere: !!caller.sessionId && caller.sessionId !== 'external' && kept.sender.sessionId === caller.sessionId,
   };
@@ -64,14 +68,15 @@ export function joinedInstruction(j: JoinedLetter): string {
   const added = j.turnAdded
     ? 'Your words were added to it as a new turn, and it is unread for the user again. '
     : 'It already asks this, so nothing new was added to it. ';
+  const matter = j.why === 'same_matter' ? 'this matter is told in one open letter' : 'this machine\'s sign-in is asked in one letter';
   if (j.yours) {
-    return `No new letter: this machine's sign-in is asked in one letter, and that is your own letter ${j.id}. ${added}`
+    return `No new letter: ${matter}, and that is your own letter ${j.id}. ${added}`
       + (j.answerHere ? 'If the user answers, the answer arrives in this session.'
         : 'An earlier session of your task sent it, and the user\'s answer goes to that session, not to this one.');
   }
-  return `No new letter, and none of yours: this machine's sign-in is already asked in letter ${j.id}, sent by ${j.sentBy}, `
+  return `No new letter, and none of yours: ${j.why === 'same_matter' ? 'this matter is already told' : 'this machine\'s sign-in is already asked'} in letter ${j.id}, sent by ${j.sentBy}, `
     + `so your ask joined it. ${added}`
     + `It is not your letter: do not treat ${j.id} as one you sent, and do not reply in it, archive it or settle it as yours. `
-    + 'The user\'s answer goes to its sender, not to this session; to know when the sign-in is done, check the sign-in itself'
+    + `The user's answer goes to its sender, not to this session; to know when ${j.why === 'same_matter' ? 'it is over, check the matter' : 'the sign-in is done, check the sign-in'} itself`
     + (j.sentByTaskId ? ` or ask task ${j.sentByTaskId}.` : '.');
 }

@@ -27,7 +27,7 @@ let signIn: { ok: boolean; error?: string }
 let probes: string[]
 let sent: Array<{ subject: string; markdown: string; opKey: string }>
 let turns: Array<{ id: string; text: string }>
-let archived: Array<{ letterId?: string; opKey: string }>
+let archived: Array<{ letterId?: string; opKey: string; joined?: boolean }>
 let hosts: Array<{ host: string; label: string }>
 
 function deps(over: Partial<CertExpiryAlertDeps> = {}): CertExpiryAlertDeps {
@@ -472,5 +472,71 @@ describe('certSignInArgs: the fresh sign-in check dials what the session link di
       '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
       'dev@box.example.com', 'true',
     ])
+  })
+})
+
+describe('a letter another sender sent about this machine (one round of sign-in, 2026-12-21)', () => {
+  it('the warning joins it: no letter of its own, its expired turn goes there, and renewal closes it through the store\'s rule', async () => {
+    const send = async (l: { subject: string; markdown: string; opKey: string }) => { sent.push(l); return { letterId: 'round-letter', joined: true as const } }
+    const alert = createCertExpiryAlert(deps({ send, joinedLetterOpen: async () => true }))
+    clock = EXPIRES - HOUR
+    await alert.check()
+    expect((await alert.episode())?.letterId).toBe('round-letter')
+    clock = EXPIRES + 60_000
+    await alert.check()
+    expect(turns.map((t) => t.id)).toEqual(['round-letter'])
+    expiry = { dev: EXPIRES + 12 * HOUR, build: EXPIRES + 12 * HOUR, gpu: null }
+    await alert.check()
+    expect(archived).toEqual([{ letterId: 'round-letter', opKey: `ssh-cert-expiry:${EXPIRES}` }])
+  })
+  it('a letter the renewal leaves open for its other asks lets no joined sign-in failure go', async () => {
+    const closed: string[] = []
+    const send = async (l: { subject: string; markdown: string; opKey: string }) => { sent.push(l); return { letterId: 'round-letter', joined: true as const } }
+    const alert = createCertExpiryAlert(deps({ send, archive: async () => false, onLetterClosed: async (id) => { closed.push(id) }, joinedLetterOpen: async () => true }))
+    clock = EXPIRES - HOUR
+    await alert.check()
+    expiry = { dev: EXPIRES + 12 * HOUR, build: EXPIRES + 12 * HOUR, gpu: null }
+    await alert.check()
+    expect(closed).toEqual([])
+  })
+  it('its sender closed it: a joined sign-in failure is let go, and joinLetter never reopens it', async () => {
+    let open = true
+    const closed: string[] = []
+    let n = 0
+    const send = async (l: { subject: string; markdown: string; opKey: string }) => { sent.push(l); n++; return n === 1 ? { letterId: 'round-letter', joined: true as const } : 'own-letter' }
+    const alert = createCertExpiryAlert(deps({ send, onLetterClosed: async (id) => { closed.push(id) }, joinedLetterOpen: async () => open }))
+    clock = EXPIRES - HOUR
+    await alert.check()
+    open = false
+    clock = EXPIRES + 60_000
+    expect(await alert.joinLetter(['dev'], 'Permission denied (publickey)')).toBeNull()
+    expect(turns).toEqual([])
+    await alert.check()
+    expect(closed).toEqual(['round-letter'])
+  })
+  it('its sender closed it while the certificate still waits: the warning is sent on its own, once', async () => {
+    let open = true
+    let n = 0
+    const send = async (l: { subject: string; markdown: string; opKey: string }) => { sent.push(l); n++; return n === 1 ? { letterId: 'round-letter', joined: true as const } : 'own-letter' }
+    const alert = createCertExpiryAlert(deps({ send, joinedLetterOpen: async () => open }))
+    clock = EXPIRES - HOUR
+    await alert.check()
+    await alert.check()
+    expect(sent).toHaveLength(1)
+    open = false
+    await alert.check()
+    await alert.check()
+    expect(sent).toHaveLength(2)
+    expect((await alert.episode())?.letterId).toBe('own-letter')
+    expect((await alert.episode())?.joinedLetter).toBeUndefined()
+  })
+  it('a restart keeps that the letter is another sender\'s', async () => {
+    const send = async (l: { subject: string; markdown: string; opKey: string }) => { sent.push(l); return { letterId: 'round-letter', joined: true as const } }
+    clock = EXPIRES - HOUR
+    await createCertExpiryAlert(deps({ send, joinedLetterOpen: async () => true })).check()
+    const again = createCertExpiryAlert(deps({ send, joinedLetterOpen: async () => true }))
+    expect((await again.episode())?.joinedLetter).toBe(true)
+    await again.check()
+    expect(sent).toHaveLength(1)
   })
 })

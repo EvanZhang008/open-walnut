@@ -142,6 +142,7 @@ export const HOST_EXEC_ASK = letterKind<HostExecAskParams>({
     { title: 'Run the iOS tests', from: 'Dev box', target: null, preview: 'xcodebuild test -scheme App' },
     { title: 'Fleet capabilities', from: null, target: 'Cloud', preview: 'uname -a' },
   ],
+  matter: { none: 'a decision with Allow and Deny for one task and one host: its answer is read from this letter alone, so it never joins another' },
   stillNeeded: {
     check: async (letter, ctx) => (await import('../../hosts/exec-grants.js')).execAskSettleReason(letter, ctx),
   },

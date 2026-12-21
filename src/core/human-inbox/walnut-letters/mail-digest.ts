@@ -138,6 +138,7 @@ export const MAIL_DIGEST = letterKind<MailDigestParams>({
       now: Date.UTC(2026, 0, 1, 12),
     },
   ],
+  matter: { none: 'a report the user asked for from the Mail console, one per request' },
   stillNeeded: { none: 'a report the user asked for from the Mail console: nothing in it to settle' },
   info: {
     asked: '"Send it now" from the Mail console: the user asked for it there (digest.ts sendNow)',

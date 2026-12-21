@@ -12,6 +12,8 @@ function input(host = '__local__', kind: 'ssh-certificate' | 'login-cookie' = 's
     credentialAsk: { host, kind, expiresAt }, sender: { sessionId: sender, host: 'local' } }
 }
 beforeEach(async () => {
+  // A write the last test's events started finishes before the wipe, or it puts that test's letters back.
+  await listLetters().catch(() => {})
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
@@ -85,10 +87,12 @@ describe('credential asks share the inbox write lock across every sender', () =>
     expect((await listLetters()).letters).toHaveLength(1)
   })
 
-  it('the core certificate alert never folds into a task\'s ask of another kind on the Mac', async () => {
+  it('the core certificate alert folds into a task\'s open ask of another kind on the Mac, as one turn (2026-12-21: one machine, one letter)', async () => {
     const task = await sendLetterOnce(input('__local__', 'login-cookie', 5000, 'task-a'))
     const core = await sendLetterOnce(input('__local__', 'ssh-certificate', 1000), { opKey: 'ssh-cert-expiry:1000' })
-    expect(core.letter.id).not.toBe(task.letter.id)
+    expect(core.letter.id).toBe(task.letter.id)
+    expect((await getLetter(task.letter.id))?.thread).toHaveLength(1)
+    expect((await listLetters()).letters).toHaveLength(1)
   })
 
   it('the 2026-11-27 shape: an open letter of an older expiry takes the newer one as a turn, once; no second letter', async () => {

@@ -147,6 +147,48 @@ export function signInLineOf(subject: string | undefined | null, body: string | 
   return null;
 }
 
+// A step comes first in its sentence or after one of its colons: an optional bullet, "please"
+// (Chinese "please", "then", "again"), Chinese "on <place>", then the run verb: "- <box>: run
+// <command> on <box>", "- Mac: ... also renew it: on the Mac run <command>" (Chinese).
+const STEP_FIRST = /^(?:[-*\u2022]|\d+[.)])?\s*(?:(?:please|then|now)\s+)?(?:\u8bf7|\u518d|\u7136\u540e)?\s*(?:\u5728\s*[^\s\u4e0a]{1,40}\s*\u4e0a\s*)?(?:re-?run|run|execute|\u8dd1|\u8fd0\u884c|\u6267\u884c)(?![a-z])/iu;
+// A conditional, a plan, someone else's run or its outcome is no step for the user now: "if it
+// breaks again, run <login> on the Mac", "the nightly job will run <login> on <box>", "a rerun of
+// <login> on <box> succeeded", Chinese "running <login> on <box> failed with 403" (2026-12-21 review).
+const NOT_A_STEP = /\b(?:if|whenever|in case|unless|will|would|could|might|job|cron|script|scheduled|automatically|nightly|succeeded|failed|worked|errored|error)\b|\u5982\u679c|\u82e5|\u4e07\u4e00|\u81ea\u52a8|\u5b9a\u65f6|\u5c06\u4f1a|\u811a\u672c|\u62a5\u9519|\u5931\u8d25|\u6210\u529f|\u4fee\u590d/iu;
+// News of a run: "ran", "was run", "already", Chinese "ran", "has run", "finished running".
+const RAN_ALREADY = /\b(?:ran|has run|have run|was run|were run|already)\b|(?:\u8dd1|\u8fd0\u884c|\u6267\u884c)(?:\u4e86|\u8fc7)|\u8dd1\u5b8c\u4e86|\u5df2\u7ecf/iu;
+
+/** A conditional, a plan or a run's outcome ("if it still fails, run ..."): no step for the user now. */
+export function notAStepNow(text: string): boolean {
+  return NOT_A_STEP.test(text);
+}
+
+/**
+ * The step of a line that hands the user the login command to run at a named place ("on <box>",
+ * Chinese "on <box>"), or null: a step even with no "please" in it, as long as it comes first in its
+ * sentence or after one of its colons. 2026-12-20: a sign-in letter listed each machine's step as
+ * "- <box>: run <command> on <box>", which signInLineOf reads as no ask, so the letter carried no
+ * machine and the Mac certificate letter came beside it. News ("ran <command> on <box>"), "no need",
+ * a conditional ("if it breaks again, run ...") and a run's outcome are not steps.
+ */
+export function renewalStepLineOf(subject: string | undefined | null, body: string | undefined | null, loginWords: readonly string[] = []): string | null {
+  if (!loginWords.length) return null;
+  const prose = (body ?? '').replace(/<(?:br|\/p|\/li|\/div|\/h\d|\/tr)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ');
+  for (const raw of [subject ?? '', ...prose.split(/\n|(?<=[.!?])\s+|(?<=[\u3002\uff01\uff1f\uff1b;])/u)]) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (line.length < 4 || NOT_NEEDED.test(line)) continue;
+    const parts = line.split(/[:\uff1a]/u);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const step = parts.slice(i).join(':').trim();
+      // Its own clause only: "run <login> on <box>, then tasks will reconnect" is a step.
+      const clause = step.split(/[,\uff0c;\uff1b]/u)[0]!;
+      if (!STEP_FIRST.test(step) || RAN_ALREADY.test(clause) || NOT_A_STEP.test(clause)) continue;
+      if (namesLoginCommand(step, loginWords) && /\bon\s+\S|\u5728\s*\S/iu.test(step)) return step.slice(0, 300);
+    }
+  }
+  return null;
+}
+
 /** What Walnut knows of the user's sign-in now. */
 export interface SignInState {
   /**
@@ -290,16 +332,16 @@ export async function openTaskSignInLetter(): Promise<TaskSignInLetter | null> {
   const { awaitsUserDecision } = await import('./human-inbox/open-decision.js');
   const { getConfig } = await import('./config-manager.js');
   const words = loginCommandWords((await getConfig().catch(() => ({}) as { ssh_login_hint?: string })).ssh_login_hint);
+  const { storedCredentialAskOf, credentialAskContext, asksMacSignIn } = await import('./human-inbox/credential-ask.js');
   const open = (await openLettersShared())
-    .filter((l) => awaitsUserDecision(l) && !!l.sender?.taskId && (!l.credentialAsk || (l.credentialAsk.host === '__local__' && l.credentialAsk.kind !== 'login-cookie')))
+    .filter((l) => awaitsUserDecision(l) && !!l.sender?.taskId && (!l.credentialAsk || asksMacSignIn(l.credentialAsk)))
     .sort((a, b) => a.createdAt - b.createdAt);
-  const { storedCredentialAskOf, credentialAskContext } = await import('./human-inbox/credential-ask.js');
   const context = await credentialAskContext();
   for (const l of open) {
     if (!l.credentialAsk) {
       const detail = await getLetter(l.id, { inlineMaxBytes: 64_000 });
       const scope = await storedCredentialAskOf(l, typeof detail?.body === 'string' ? detail.body : l.textPreview, context);
-      if (scope && (scope.host !== '__local__' || scope.kind === 'login-cookie')) continue;
+      if (scope && !asksMacSignIn(scope)) continue;
     }
     const key = `${l.id} ${words.join(',')}`;
     let asks = letterAsksSignIn.get(key);

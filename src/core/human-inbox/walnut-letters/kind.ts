@@ -34,6 +34,22 @@ export type StillNeededRule =
   | { check: (letter: LetterRecord, ctx: StillNeededContext) => Promise<string | null> }
   | { none: string };
 
+/**
+ * What makes another open letter the same matter as this kind's (the same machine, the same cause),
+ * from Walnut or any sender, an agent's included: the store writes this kind's send into that letter
+ * as a turn instead of a second letter (store.ts sendLetterOnce, letter-fold.ts). 2026-12-21: an
+ * agent wrote "the Mac's battery is at 5%, change the charger", and 17 minutes later the battery
+ * alert wrote "the Mac's battery is at 6%, plug it in" as a letter of its own.
+ *   - `same`: whether an open letter (its subject and preview) is about this matter; `samples` are
+ *     words another sender writes about it, for the guard (tests/core/walnut-letter-matter.test.ts).
+ *   - `signIn`: its letter is a sign-in ask; the sign-in fold takes it (credential-ask.ts).
+ *   - `none`: why no other letter can be about its matter.
+ */
+export type MatterRule =
+  | { same: (letter: Pick<LetterRecord, 'subject' | 'textPreview'>) => boolean; samples: readonly string[] }
+  | { signIn: string }
+  | { none: string };
+
 export interface WalnutLetterKind<P = never> {
   /** Stable id; also the `createdByOp` prefix (`<id>:`) of the letters that carry one. */
   id: string;
@@ -48,6 +64,8 @@ export interface WalnutLetterKind<P = never> {
   /** Params the ratchet renders every language with. */
   samples: readonly P[];
   stillNeeded: StillNeededRule;
+  /** Another open letter about the same thing takes this kind's send (MatterRule). */
+  matter: MatterRule;
   /**
    * Required on a kind of type `info` (the ratchet holds it): when its letter is a report the user
    * asked for, so it is sent with `userAsked` (`asked`), and where it goes otherwise (`otherwise`: a

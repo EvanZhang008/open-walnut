@@ -119,6 +119,7 @@ export const BUDGET_PAUSED = letterKind<BudgetPausedParams>({
     { title: 'Fix the build', reason: 'unpriced', unpricedModel: 'new-model', spentUsd: 1, limitUsd: 10, stopError: 'pid gone' },
     { title: 'Fix the build', reason: 'unreadable', checkError: 'timeout', spentUsd: 2, limitUsd: 10 },
   ],
+  matter: { none: 'one letter per pause of one session, by its op key; only the budget sweep writes about a session\'s own budget pause' },
   stillNeeded: {
     check: async (letter, ctx) => (await import('../../usage/session-budget.js')).budgetLetterSettleReason(letter, ctx),
   },

@@ -24,6 +24,9 @@ import { cleanLegacyPreview } from './preview.js';
 import { normalizeItems, disableDuplicateItems } from './item-schema.js';
 import { cleanPictureNames } from '../answer-pictures.js';
 import { normalizeCredentialAsk } from './credential-ask.js';
+
+/** How many joined op keys a letter keeps (letter-fold.ts): the newest win, an alert's retry is soon after its send. */
+export const JOINED_OPS_MAX = 20;
 import { normalizeAskRead } from '../org/ask-read-mark.js';
 
 /** `lt-<timestamp36>-<rand>` — the only id shape that can name a body file. */
@@ -228,6 +231,10 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
       : {}),
     // A rewrite must keep it: it is what makes a redrain of the same journal op a no-op.
     ...(typeof r.createdByOp === 'string' && r.createdByOp ? { createdByOp: r.createdByOp } : {}),
+    // A rewrite must keep it: it is how an alert's retry finds the letter its send joined (letter-fold.ts).
+    ...(Array.isArray(r.joinedOps) && r.joinedOps.some((o) => typeof o === 'string' && o)
+      ? { joinedOps: r.joinedOps.filter((o): o is string => typeof o === 'string' && !!o).slice(-JOINED_OPS_MAX) }
+      : {}),
     // A rewrite must keep it: it is how the node's next update of the absence finds its thread.
     ...awayThreadOf(r.awayThread),
     ...(normalizeCredentialAsk(r.credentialAsk) ? { credentialAsk: normalizeCredentialAsk(r.credentialAsk)! } : {}),

@@ -111,6 +111,12 @@ export function sshCertExpiredTurn(lang: LetterLang, p: { hosts: string[]; expir
   return lines.join('\n\n');
 }
 
+/** Why its letter needs nobody any more: the sweep's words, and the alert's when it settles it (store.ts archiveAlertLetter). */
+export const SSH_CERT_DONE: ByLang<string> = {
+  en: 'The certificate is renewed (or its hosts left Settings): nothing waits on this letter any more.',
+  zh: '证书已续期（或相关主机已从设置里移除），这封信不用再处理了。',
+};
+
 export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
   id: 'ssh-cert-expiry',
   type: 'review',
@@ -143,8 +149,6 @@ export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
   ],
   // ssh-cert-expiry-alert.ts archives it once a renewed certificate is in place, or its hosts left
   // Settings; a letter open again after that (an agent's turn on it) is settled here.
-  stillNeeded: heldByAlert('cert', ['hostAuth'], {
-    en: 'The certificate is renewed (or its hosts left Settings): nothing waits on this letter any more.',
-    zh: '证书已续期（或相关主机已从设置里移除），这封信不用再处理了。',
-  }),
+  matter: { signIn: 'the Mac certificate warning carries credentialAsk (this machine, ssh-certificate, its expiry): an open letter about this machine\'s sign-in, from any sender, takes it' },
+  stillNeeded: heldByAlert('cert', ['hostAuth'], SSH_CERT_DONE, { host: '__local__', kinds: ['ssh-certificate'] }),
 });

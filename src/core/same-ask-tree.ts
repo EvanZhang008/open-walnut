@@ -411,10 +411,12 @@ async function refuseSignInAsk(
   const words = loginCommandWords((await getConfig().catch(() => ({}) as { ssh_login_hint?: string })).ssh_login_hint);
   const asked = isSignInAsk(text, words) ? text : signInLineOf(null, opts.words ?? '', words);
   if (!asked) return;
-  const { credentialAskContext, credentialAskOf } = await import('./human-inbox/credential-ask.js');
+  const { credentialAskContext, credentialAskOf, asksMacSignIn, credentialScopes } = await import('./human-inbox/credential-ask.js');
   const scope = opts.scope ?? await credentialAskContext()
     .then((ctx) => credentialAskOf({ subject: '', markdown: [text, opts.words ?? ''].join('\n') }, ctx)).catch(() => undefined);
-  if (!scope || (scope.host === '__local__' && scope.kind !== 'login-cookie')) {
+  // The machine-blind sign-in state answers only an ask about this Mac alone: an ask naming another
+  // machine too still needs that one (2026-12-21 review).
+  if (!scope || (asksMacSignIn(scope) && credentialScopes(scope).every((part) => part.host === '__local__'))) {
     const why = signInRefusal(await readSignInState(), taskId);
     if (why) {
       log.task.info('same-ask: sign-in ask refused, the sign-in state is known', { taskId, what });
@@ -426,10 +428,15 @@ async function refuseSignInAsk(
   const byId = new Map(everything.map((t) => [t.id, t] as const));
   // Another area's work (a personal task, a work task) is another person's sign-in: same-area only.
   const places = (await readSignInPlaces(everything)).filter((p) => !p.taskId || !byId.has(p.taskId) || sameTaskArea(self, byId.get(p.taskId)!));
-  const host = scope?.host ?? null;
   // Only a letter sent with its machine (letter-ops: the store folds it by machine) skips that
-  // machine's letters; a reply in a letter's thread (store.ts agentReply) folds into nothing.
-  const hit = findSignInPlace(host, places, { taskId, outlet: what, foldsIntoLetters: what === 'letter' && !!opts.scope });
+  // machine's letters; a reply in a letter's thread (store.ts agentReply) folds into nothing. An
+  // ask naming several machines meets the places of each.
+  let host: string | null = null;
+  let hit: ReturnType<typeof findSignInPlace> = null;
+  for (const h of scope ? credentialScopes(scope).map((s) => s.host) : [null]) {
+    hit = findSignInPlace(h, places, { taskId, outlet: what, foldsIntoLetters: what === 'letter' && !!opts.scope });
+    if (hit) { host = h; break; }
+  }
   if (!hit) return;
   log.task.info('same-ask: sign-in ask refused, another place asks it', { taskId, what, host, place: hit.kind, sameAsTaskId: hit.taskId, letterId: hit.letterId, threadId: hit.threadId });
   throw new SameAskError(signInPlaceMessage(hit, host, outletVerb(what)), {

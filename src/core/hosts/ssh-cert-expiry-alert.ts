@@ -28,7 +28,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
-import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../human-inbox/walnut-letters/ssh-cert-expiry.js'
+import { SSH_CERT_DONE, SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import { sshAliasOptions, sshDestination, type SshTarget } from '../../providers/session-io.js'
@@ -73,6 +73,14 @@ export interface CertExpiryEpisode {
    * went there, so it is the one letter. Archived there on a connect: forgotten here (letterGone).
    */
   signInLetter?: true
+  /**
+   * `letterId` is another sender's open letter that already asks for this machine's sign-in (one
+   * round of sign-in asked for several machines, credential-ask.ts findCredentialLetter): the
+   * warning joined it and sent none of its own. Never archived here unless it asks for this
+   * machine alone; when its sender closes it while this certificate still waits, the warning is
+   * sent again on its own (joinedLetterOpen).
+   */
+  joinedLetter?: true
 }
 
 /**
@@ -90,13 +98,22 @@ export interface CertExpiryAlertDeps {
   certExpiry: (host: string) => Promise<number | null>
   /** One fresh SSH sign-in to `host`, sharing no connection: ok, refused (what ssh said), or unknown (the host did not answer). */
   freshSignIn: (host: string) => Promise<{ ok: boolean; error?: string; unknown?: boolean }>
-  /** Send the letter, idempotent by `opKey`; resolves with its id. */
-  send: (letter: { subject: string; markdown: string; opKey: string; expiresAt: number }) => Promise<string>
+  /** Send the letter, idempotent by `opKey`; resolves with its id, or with another sender's open letter it joined. */
+  send: (letter: { subject: string; markdown: string; opKey: string; expiresAt: number }) => Promise<string | { letterId: string; joined: true }>
   ownerLabel?: () => Promise<string>
   /** Add a turn to the letter (flips it unread). */
   addTurn: (letterId: string, text: string) => Promise<void>
-  /** Archive the letter: by id, or (a send cut short by a crash) by its op key. */
-  archive: (ref: { letterId?: string; opKey: string }) => Promise<void>
+  /**
+   * Close the letter: by id, or (a send cut short by a crash) by its op key (store.ts
+   * archiveAlertLetter). False: it still asks for something else (another machine, another kind of
+   * this machine's sign-in), so it stays open for its other asks; true or nothing: it is closed.
+   */
+  archive: (ref: { letterId?: string; opKey: string }) => Promise<boolean | void>
+  /**
+   * A joined letter (another sender's) still asks the user: false once it is gone, or its sender or
+   * Walnut closed it (settled, archived by a rule). A person who archived or answered it saw it.
+   */
+  joinedLetterOpen?: (letterId: string) => Promise<boolean>
   /** The user's own renew step (config ssh_login_hint). */
   loginHint: () => Promise<string | undefined>
   /**
@@ -187,6 +204,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
       ...(ep.signInWorks ? { signInWorks: true as const } : {}),
       ...(ep.outsideLetter ? { outsideLetter: true as const } : {}),
       ...(ep.signInLetter ? { signInLetter: true as const } : {}),
+      ...(ep.joinedLetter ? { joinedLetter: true as const } : {}),
     }
   })()
 
@@ -229,8 +247,13 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     // The sign-in letter it told the expiry in is the sign-in alert's: only a renewal ends it here;
     // otherwise that alert archives it when its host connects.
     if (ep.signInLetter && !renewed) { log.session.info('ssh certificate episode closed; the sign-in letter stays', { letterId: ep.letterId, why }); return }
-    try { await deps.archive({ ...(ep.letterId ? { letterId: ep.letterId } : {}), opKey: ep.opKey }) } catch (err) {
+    let closed: boolean | void = true
+    try { closed = await deps.archive({ ...(ep.letterId ? { letterId: ep.letterId } : {}), opKey: ep.opKey }) } catch (err) {
       log.session.warn('ssh certificate letter could not be archived', { letterId: ep.letterId, error: err instanceof Error ? err.message : String(err) })
+    }
+    if (closed === false) {
+      log.session.info('ssh certificate episode closed; its letter stays for its other asks', { letterId: ep.letterId, why })
+      return
     }
     // Not awaited: unjoin runs on the sign-in alert's queue, where a send may wait on this
     // alert's queue (joinLetter) behind the check that called close.
@@ -275,10 +298,13 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
       owner: await deps.ownerLabel?.(),
       ...(expired ? { expired: true, ...(expired.error ? { error: expired.error } : {}) } : {}),
     })
-    ep.letterId = await deps.send({ subject, markdown, opKey: ep.opKey, expiresAt: ep.expiresAt })
+    const sent = await deps.send({ subject, markdown, opKey: ep.opKey, expiresAt: ep.expiresAt })
+    ep.letterId = typeof sent === 'string' ? sent : sent.letterId
+    if (typeof sent !== 'string' && sent.joined) ep.joinedLetter = true
+    else delete ep.joinedLetter
     if (expired) ep.expiredTold = true
     await save()
-    log.session.warn(expired ? 'ssh certificate expired: letter sent' : 'ssh certificate expires soon: letter sent', { letterId: ep.letterId, hosts: ep.hosts, expiresAt: new Date(ep.expiresAt).toISOString() })
+    log.session.warn(expired ? 'ssh certificate expired: letter sent' : 'ssh certificate expires soon: letter sent', { letterId: ep.letterId, hosts: ep.hosts, expiresAt: new Date(ep.expiresAt).toISOString(), ...(ep.joinedLetter ? { joined: true } : {}) })
   }
 
   function check(): Promise<void> {
@@ -331,6 +357,17 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
         opKey,
         expiresAt: soonest, hosts: same.map((h) => h.host), labels: [...new Set(same.map((h) => h.label || h.host))], openedAt: now(),
       }
+      await save()
+    }
+    // The other sender's letter it joined no longer asks the user, and the certificate still waits:
+    // this warning stands on its own again (its expired turn, if told there, is told again too).
+    if (episode.joinedLetter && episode.letterId && deps.joinedLetterOpen && !(await deps.joinedLetterOpen(episode.letterId))) {
+      log.session.info('ssh certificate: the letter it joined was closed by its sender; warning on its own', { letterId: episode.letterId, expiresAt: episode.expiresAt })
+      // A sign-in failure joined to it (host-auth-alert.ts) is let go too, so it can be told again.
+      void deps.onLetterClosed?.(episode.letterId).catch(() => {})
+      delete episode.letterId
+      delete episode.joinedLetter
+      delete episode.expiredTold
       await save()
     }
     if (!episode.letterId && !episode.expiredTold && !episode.signInWorks) {
@@ -402,6 +439,9 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
       if (await handedOff('ahead')) return null
       if (!episode?.letterId || episode.signInWorks || !hosts.some((h) => episode!.hosts.includes(h))) return null
       if (opts.pastExpiry && now() < episode.expiresAt) return null
+      // Another sender's letter it joined and that sender closed meanwhile: not one to reopen (the
+      // next check sends this warning on its own).
+      if (episode.joinedLetter && deps.joinedLetterOpen && !(await deps.joinedLetterOpen(episode.letterId))) return null
       if (now() >= episode.expiresAt) await tellExpired(error)
       return episode.letterId
     }, null),
@@ -456,7 +496,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   if (opts.enabled === false || process.env.WALNUT_SSH_CERT_LETTER === '0') return () => {}
   // A test server never runs a real ssh (the exec guard refuses it), unless a check asks for this one.
   if (process.env.VITEST && process.env.WALNUT_SSH_CERT_LETTER !== '1') return () => {}
-  const { findLetterByOp, sendLetterOnce, setArchived, agentReply } = await import('../human-inbox/store.js')
+  const { archiveAlertLetter, sendLetterOnce, agentReply, getLetter } = await import('../human-inbox/store.js')
   const { getConfig } = await import('../config-manager.js')
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js')
   const { linkTarget } = await import('./link.js')
@@ -501,15 +541,23 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
         })
       })
     },
-    send: async ({ subject, markdown, opKey, expiresAt }) => (await sendLetterOnce({
-      subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' },
-      credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt },
-    }, { opKey })).letter.id,
-    // Walnut's own turn, written by this primary process: the same sender as the letter it adds to.
+    send: async ({ subject, markdown, opKey, expiresAt }) => {
+      const { letter, joined } = await sendLetterOnce({
+        subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' },
+        credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt },
+      }, { opKey })
+      // Another sender's letter about this machine (not one of this alert's own, op-keyed).
+      return joined && !letter.createdByOp?.startsWith(`${SSH_CERT_EXPIRY.id}:`) ? { letterId: letter.id, joined: true } : letter.id
+    },
+    // Walnut's own turn, written by this primary process (into its own letter or one it joined).
     addTurn: async (letterId, text) => { await agentReply(letterId, { text }, { sender: { sessionId: 'external', host: 'local' } }) },
-    archive: async ({ letterId, opKey }) => {
-      const id = letterId ?? (await findLetterByOp(opKey))?.id
-      if (id) await setArchived(id, true)
+    // Only this machine's certificate is renewed: a letter that asks for more stays for that (archiveAlertLetter).
+    archive: async ({ letterId, opKey }) => archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, {
+      done: { host: '__local__', kinds: ['ssh-certificate'] }, reason: SSH_CERT_DONE[await walnutLetterLanguage()],
+    }).then((r) => r !== 'narrowed' && r !== 'kept'),
+    joinedLetterOpen: async (letterId) => {
+      const l = await getLetter(letterId, { deferBodies: true })
+      return !!l && !l.settled && !(l.archived && l.archivedReason)
     },
     loginHint: async () => {
       const hint = (await getConfig()).ssh_login_hint
