@@ -359,9 +359,10 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   // The Brief is off (org/brief-off.ts): nothing reminds a node to write one.
   if (await (await import('../org/brief-off.js')).briefOffOn()) return null;
   try {
-    const { listTasks } = await import('../task-manager.js');
+    // The store's own rows, read only (no copy of each task): every send into Main or a lead passes here.
+    const { taskStoreSnapshot } = await import('../task-manager.js');
     const { briefHintStateOf } = await import('../sessions/brief-hint.js');
-    return briefHintStateOf(task, await listTasks());
+    return briefHintStateOf(task, await taskStoreSnapshot());
   } catch {
     return null;
   }

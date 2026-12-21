@@ -29,10 +29,10 @@ export async function retiredLead(taskId: string | undefined): Promise<RetiredLe
   if (!taskId) return undefined;
   const tm = await import('../task-manager.js');
   const lead = await Promise.resolve().then(() => tm.getTask(taskId)).catch(() => undefined);
-  // Only a lead pays for the whole list.
+  // Only a lead reads the whole board: the store's own rows (no copy of each task), and a copy of the one it finds.
   if (lead?.org_role !== 'lead') return undefined;
-  const successor = successorOf(await tm.listTasks(), lead);
-  return successor ? { lead, successor } : undefined;
+  const successor = successorOf(await tm.taskStoreSnapshot(), lead);
+  return successor ? { lead, successor: { ...successor } } : undefined;
 }
 
 /** What a sender is told about a lead that handed over: where to send instead. */

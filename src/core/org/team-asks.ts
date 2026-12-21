@@ -222,16 +222,21 @@ export async function noteTeamAsk(
     const tasks = await taskStoreSnapshot();
     const task = tasks.find((t) => t.id === taskId);
     if (!task || task.phase === 'COMPLETE') return;
-    const owner = orgOn && tasks.some((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE') ? teamOf(tasks, task) : null;
+    // The lead whose team holds the task: it reads the whole board, so it is found only for a reader below
+    // (a person's words to a lead or the main agent need none).
+    let found: ReturnType<typeof teamOf> | undefined;
+    const ownerOf = (): ReturnType<typeof teamOf> => (found !== undefined ? found
+      : (found = orgOn && tasks.some((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE') ? teamOf(tasks, task) : null));
     // A leader outside the worker's line giving it direction: its leader hears now (direction-notice.ts).
     // Behind its switch (experimental.ts leader_hears_outside_direction): off, the VP's team note alone tells it.
     const { noticeDirection, directionNoticeOn } = await import('./direction-notice.js');
     const toldLead = peer?.taskId && await directionNoticeOn()
-      ? await noticeDirection(tasks, { fromTaskId: peer.taskId, to: task, title: peer.title, words: message, requestId: peer.request, messageId, atMs }, owner, orgOn)
+      ? await noticeDirection(tasks, { fromTaskId: peer.taskId, to: task, title: peer.title, words: message, requestId: peer.request, messageId, atMs }, ownerOf(), orgOn)
       : null;
     // A plugin's own task (Task.plugin_only) is no team's work: what the user says there stays there.
     if (!orgOn || task.org_role === 'lead' || task.org_role === 'main' || task.plugin_only) return;
     // Every person's and peer's send passes here: no open lead, no team.
+    const owner = ownerOf();
     if (!owner) return;
     if (peer && (!peer.taskId || owner.team.has(peer.taskId))) return; // the team working, or no sender to name
     if (peer && toldLead === owner.lead.id) return; // told at once, in its own line: never twice
@@ -289,7 +294,11 @@ export async function noteTeamAsk(
  * delivery or a reap moves that without any answer). A report with no turn time answers nothing.
  */
 export function answeredUserAsks(tasks: readonly Task[], asks: readonly TeamAsk[]): TeamAsk[] {
-  const byId = new Map(tasks.map((t) => [t.id, t] as const));
+  if (!asks.length) return [];
+  // Only the asks' own tasks are looked up: every send into a lead passes here with the whole board.
+  const wanted = new Set(asks.map((a) => a.taskId));
+  const byId = new Map<string, Task>();
+  for (const t of tasks) if (wanted.has(t.id)) byId.set(t.id, t);
   return asks.filter((a) => {
     if (!byUser(readAsk(a))) return false;
     const ended = Date.parse(byId.get(a.taskId)?.status_report?.turn_ended_at ?? '');
