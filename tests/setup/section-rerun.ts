@@ -9,13 +9,14 @@
  * tests/core/session-section-rerun.test.ts, which drives every write section label in src/ with one
  * pass and with two ("every label a section passes in src/ is driven here, or listed in NOT_DRIVEN").
  *
- * WALNUT_TEST_SECTION_RERUN_SAY=1 as well: each file's beforeAll says on stdout whether the setter was
- * turned on in it ("[section-rerun] on <file>"), was not there ("no-setter": the file mocks the store
- * without it, and runs one pass), or the file is in MEASURES_WORK ("measures").
+ * The switch is a global (SECTION_RERUN_KEY, read by session-db.ts runsTwiceWhenAsked), set in each
+ * file's beforeAll and cleared in its afterAll, so every copy of the store module sees it: a file that
+ * resets its modules (vi.resetModules) and imports the store again runs two passes too. A file that
+ * mocks the store whole runs no section. Off when unset: nothing is set.
  *
- * Off when unset: nothing is imported. The store module is imported in beforeAll, after the test file
- * registered its mocks, so the test's own instance is the one set; a file that mocks the store whole
- * has no setter and runs as it is.
+ * WALNUT_TEST_SECTION_RERUN_SAY=1 as well: each file's afterAll says on stdout how many second passes
+ * its sections ran ("[section-rerun] on passes=<n> <file>"), or that the file is in MEASURES_WORK
+ * ("measures"). A case that sets its own `between` (session-section-rerun.test.ts) counts its own.
  *
  * Left at one pass: the files in MEASURES_WORK, which count the work a section does (its reads, its
  * calls of a hook, the loop time it takes) or plant a one-time change inside one: two passes do that
@@ -33,27 +34,25 @@ export const MEASURES_WORK: Record<string, string> = {
   'tests/core/loop-sqlite-budget.test.ts': 'times every SQLite call on the loop thread against its budget',
 }
 
-/** The store's setter, or nothing where the file mocks the store without it (its mock throws on the name). */
-async function setter(): Promise<((o: object | null) => void) | null> {
-  const sdb = await import('../../src/core/session-db.js') as { _setSectionRerunForTesting?: (o: object | null) => void }
-  try { return typeof sdb._setSectionRerunForTesting === 'function' ? sdb._setSectionRerunForTesting : null } catch { return null }
-}
+/** The global the store's sections read (session-db.ts SECTION_RERUN_KEY): every copy of the module sees it. */
+export const SECTION_RERUN_KEY = Symbol.for('walnut.test.section-rerun')
 
 if (process.env.WALNUT_TEST_SECTION_RERUN === '1') {
-  const on = (): boolean => {
-    const file = expect.getState().testPath ?? ''
-    return !Object.keys(MEASURES_WORK).some((f) => file.endsWith(f))
-  }
+  const file = (): string => expect.getState().testPath ?? '?'
+  const on = (): boolean => !Object.keys(MEASURES_WORK).some((f) => file().endsWith(`/${f}`))
   const say = (what: string): void => {
-    if (process.env.WALNUT_TEST_SECTION_RERUN_SAY === '1') console.info(`[section-rerun] ${what} ${expect.getState().testPath ?? '?'}`)
+    if (process.env.WALNUT_TEST_SECTION_RERUN_SAY === '1') console.info(`[section-rerun] ${what} ${file()}`)
   }
-  beforeAll(async () => {
-    if (!on()) { say('measures'); return }
-    const set = await setter()
-    say(set ? 'on' : 'no-setter')
-    set?.({})
+  // Second passes this file ran (a case that sets its own `between` counts its own).
+  let passes = 0
+  beforeAll(() => {
+    passes = 0
+    if (!on()) return
+    ;(globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = { between: () => { passes++ } }
   })
-  afterAll(async () => {
-    if (on()) (await setter())?.(null)
+  afterAll(() => {
+    if (!on()) { say('measures'); return }
+    ;(globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = null
+    say(`on passes=${passes}`)
   })
 }

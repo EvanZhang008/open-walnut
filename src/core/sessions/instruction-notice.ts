@@ -389,7 +389,10 @@ export function toldOnto(record: NoticeRecord, told: Told): Noted | null {
  */
 async function recordTold(sessionId: string, told: Told, opts?: { base?: boolean }): Promise<boolean> {
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
-  // Filled in under the record's lock, from the row as it is then.
+  // Filled in under the record's lock, from the row as it is then: the predicate reads the row whole
+  // (its prompt texts), which the updates function would get only as stubs. Filled again on every
+  // pass that judges it (a section may run again), and what the write answered says whether it was
+  // told: a pass that refuses answers null, whatever an earlier pass filled in.
   const patch: { taskRoutingNoted?: SessionInstructionsNoted } = {};
   const written = await updateSessionRecordConditionally(sessionId, patch, (current) => {
     let next: SessionInstructionsNoted | null;
@@ -402,12 +405,12 @@ async function recordTold(sessionId: string, told: Told, opts?: { base?: boolean
     patch.taskRoutingNoted = next;
     return true;
   }, { preserveLastActiveAt: true })
-    .then(() => true, (error) => {
+    .then((row) => row !== null, (error) => {
       log.session.warn('Instruction notice: could not record it as told', { sessionId, error: String(error) });
       return false;
     });
   bumpNoticeTold(sessionId);
-  return written && !!patch.taskRoutingNoted;
+  return written;
 }
 
 /** The user's profile, Reply language and Threads switch ride the default instructions: compare against them as they are now. */

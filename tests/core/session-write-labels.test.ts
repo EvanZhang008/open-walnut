@@ -16,7 +16,8 @@
  *    .bind, a callback): the scan reads calls by name only;
  *  - a label not in the form, too long, or used twice.
  * The only calls that pass a label on are the functions that take one themselves (PASS_ON, counted
- * per file): a new wrapper that takes a label goes in PASS_ON and in NAMES, or its callers go unscanned.
+ * per file): a new wrapper that takes a label goes in PASS_ON and in NAMES (tests/helpers/session-write-labels-scan.ts,
+ * which the two-pass guard reads too), or its callers go unscanned.
  * A call through a namespace (`sessionDb.transactionWhenFree(...)`) reads as a call by name and is
  * judged as one. What the scan cannot read: a name built at run time (`ns[name]`), and code outside src/.
  * The type checker still wants a string label there, and the section runs labelled 'unlabelled' if
@@ -36,6 +37,7 @@ import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { holdWriteLock } from '../helpers/session-write-lock-holder.js'
+import { SESSION_DB, judgeCalls, scanSource, scanTree } from '../helpers/session-write-labels-scan.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-session-write-labels'))
 
@@ -51,160 +53,12 @@ const SID = '33333333-3333-4333-8333-333333333333'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-/** A label: lowercase words joined by dots and dashes, short enough for a log field. */
-const LABEL = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/
-const LABEL_MAX = 48
-
-/** The functions whose first argument is a section's label. session-db's whenFree is its own (other files have functions of that name). */
-const NAMES = ['transactionWhenFree', 'runLockedSessionRowJob', 'enterCallLabel']
-const SESSION_DB = 'src/core/session-db.ts'
-/** The one place enterCallLabel is called: session-db's labelled section, with the label it was given. */
-const ENTER_ALLOWED = new Set([SESSION_DB])
-
 /** The calls whose first argument is the label the enclosing function was given, per file. */
 const PASS_ON: Record<string, number> = {
   // transactionWhenFree -> whenFree (the own-row path and the plain one), inLabelledSection -> enterCallLabel.
   [SESSION_DB]: 3,
   // runLockedSessionRowJob -> transactionWhenFree.
   'src/core/session-tracker.ts': 1,
-}
-
-interface Call { file: string; line: number; fn: string; arg: string }
-interface Scan { calls: Call[]; problems: string[] }
-
-/**
- * The text with its comments and the insides of its strings, templates and regex literals turned
- * to spaces, line breaks kept: the same length, so an offset reads the same in both.
- */
-function blankCode(text: string): string {
-  const out = text.split('')
-  let i = 0
-  const blankTo = (end: number): void => { for (let k = i; k < end && k < out.length; k++) if (out[k] !== '\n') out[k] = ' '; i = end }
-  // Whether a `/` here starts a regex literal: after an operator, an opening bracket, a keyword or the start.
-  const regexCanStart = (): boolean => {
-    let k = i - 1
-    while (k >= 0 && /\s/.test(text[k]!)) k--
-    if (k < 0) return true
-    if (/[(,=:[!&|?{};+\-*%<>~^]/.test(text[k]!)) return true
-    const word = /\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/.exec(text.slice(Math.max(0, k - 10), k + 1))
-    return word !== null
-  }
-  while (i < text.length) {
-    const c = text[i]!
-    const next = text[i + 1]
-    if (c === '/' && next === '/') { const end = text.indexOf('\n', i); blankTo(end < 0 ? text.length : end); continue }
-    if (c === '/' && next === '*') { const end = text.indexOf('*/', i + 2); blankTo(end < 0 ? text.length : end + 2); continue }
-    if (c === "'" || c === '"' || c === '`') {
-      let k = i + 1
-      while (k < text.length && text[k] !== c) { if (text[k] === '\\') k++; if (c !== '`' && text[k] === '\n') break; k++ }
-      // The quotes stay: a literal reads as one, its inside blanked.
-      i += 1
-      blankTo(k)
-      i = k + 1
-      continue
-    }
-    if (c === '/' && regexCanStart()) {
-      let k = i + 1
-      let inClass = false
-      while (k < text.length && text[k] !== '\n') {
-        if (text[k] === '\\') { k += 2; continue }
-        if (text[k] === '[') inClass = true
-        else if (text[k] === ']') inClass = false
-        else if (text[k] === '/' && !inClass) break
-        k++
-      }
-      if (text[k] === '/') { i += 1; blankTo(k); i = k + 1; continue }
-    }
-    i++
-  }
-  return out.join('')
-}
-
-/** One file's label calls and what is wrong with them (see the file's header). */
-function scanSource(file: string, text: string): Scan {
-  const code = blankCode(text)
-  const calls: Call[] = []
-  const problems: string[] = []
-  const lineOf = (at: number): number => code.slice(0, at).split('\n').length
-  const names = file === SESSION_DB ? [...NAMES, 'whenFree'] : NAMES
-  // Import and export lists, and a dynamic import's destructuring (`const { name } = await import(...)`),
-  // bind the names; a name taken under another one is a use the scan cannot follow.
-  const lists: Array<[number, number]> = []
-  for (const m of code.matchAll(/\b(?:import|export)\s+(?:type\s+)?\{([^}]*)\}\s*(?:from\b)?|\b(?:const|let|var)\s*\{([^}]*)\}\s*=/g)) {
-    lists.push([m.index!, m.index! + m[0].length])
-    for (const alias of (m[1] ?? m[2]!).matchAll(new RegExp(`\\b(${names.join('|')})\\s*(?:\\bas\\s+|:\\s*)(\\w+)`, 'g'))) {
-      problems.push(`${file}:${lineOf(m.index!)} ${alias[1]} taken as ${alias[2]}: the scan reads calls by name, use the name`)
-    }
-  }
-  for (const hit of code.matchAll(new RegExp(`(?<![\\w$])(${names.join('|')})\\b`, 'g'))) {
-    const at = hit.index!
-    if (lists.some(([a, b]) => at >= a && at < b)) continue
-    const fn = hit[1]!
-    // The definitions.
-    if (/\bfunction\s*$/.test(code.slice(Math.max(0, at - 30), at))) continue
-    const call = /^\s*(?:<[^>()]*(?:<[^>()]*>[^>()]*)*>)?\s*\(/.exec(code.slice(at + fn.length))
-    const line = lineOf(at)
-    if (!call) {
-      problems.push(`${file}:${line} ${fn} used as a value (a variable, .call, .bind or a callback): call it by name with a literal label`)
-      continue
-    }
-    const argAt = at + fn.length + call[0].length
-    const literal = /^\s*('[^'\n]*')\s*,/.exec(text.slice(argAt))
-    const name = /^\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(text.slice(argAt))
-    const arg = literal?.[1] ?? name?.[1] ?? text.slice(argAt).split(/[,)\n]/)[0]!.trim()
-    if (fn === 'enterCallLabel' && !ENTER_ALLOWED.has(file)) {
-      problems.push(`${file}:${line} enterCallLabel(${arg}) outside session-db's labelled section: give the section a label through transactionWhenFree`)
-      continue
-    }
-    if (!literal && !name) {
-      problems.push(`${file}:${line} ${fn}(${arg}, ...) builds its label: pass a literal, ${fn}('area.what', ...)`)
-      continue
-    }
-    calls.push({ file, line, fn, arg })
-  }
-  return { calls, problems }
-}
-
-/** The labels of all the calls: form, length, unique, and the pass-ons per file. */
-function judgeCalls(calls: Call[], passOn: Record<string, number>): string[] {
-  const problems: string[] = []
-  const literal = calls.filter((c) => c.arg.startsWith("'"))
-  const passed = calls.filter((c) => !c.arg.startsWith("'"))
-  for (const c of literal) {
-    const label = c.arg.slice(1, -1)
-    if (!LABEL.test(label) || label.length > LABEL_MAX) problems.push(`${c.file}:${c.line} ${c.arg} is not a label ('area.what', at most ${LABEL_MAX})`)
-  }
-  for (const c of passed) if (c.arg !== 'label') problems.push(`${c.file}:${c.line} ${c.fn}(${c.arg}, ...) needs a literal label first: ${c.fn}('area.what', ...)`)
-  const counts: Record<string, number> = {}
-  for (const c of passed) if (c.arg === 'label') counts[c.file] = (counts[c.file] ?? 0) + 1
-  for (const file of new Set([...Object.keys(counts), ...Object.keys(passOn)])) {
-    if ((counts[file] ?? 0) !== (passOn[file] ?? 0)) problems.push(`${file}: ${counts[file] ?? 0} calls pass a label on, PASS_ON says ${passOn[file] ?? 0}`)
-  }
-  const seen = new Map<string, string>()
-  for (const c of literal) {
-    const at = `${c.file}:${c.line}`
-    if (seen.has(c.arg)) problems.push(`${c.arg} at ${seen.get(c.arg)} and ${at}`)
-    else seen.set(c.arg, at)
-  }
-  return problems
-}
-
-/** Every file under `root`/src that names one of the functions, tracked or not, scanned. */
-function scanTree(root: string): Scan {
-  let out = ''
-  try {
-    out = execFileSync('git', ['grep', '-l', '--untracked', '-E', `\\b(${NAMES.join('|')})\\b`, '--', 'src'], { cwd: root, encoding: 'utf8' })
-  } catch (err) {
-    // git grep exits 1 when nothing matches.
-    if ((err as { status?: number }).status !== 1) throw err
-  }
-  const all: Scan = { calls: [], problems: [] }
-  for (const file of out.split('\n').filter(Boolean)) {
-    const s = scanSource(file, fs.readFileSync(path.join(root, file), 'utf8'))
-    all.calls.push(...s.calls)
-    all.problems.push(...s.problems)
-  }
-  return all
 }
 
 describe('session write labels', () => {

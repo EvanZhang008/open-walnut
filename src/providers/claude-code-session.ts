@@ -4707,9 +4707,12 @@ export class ClaudeCodeSession {
         }, (current) => {
           // A row already on this file is never stale: the evidence's size is an earlier stat, and
           // the live stream may have read past it since.
-          if (!sameStreamEpoch(current.streamEpoch, streamEvidence.streamEpoch) && stale(current)) return true
-          movedOn = current
-          return false
+          // Set on every pass the predicate judges (a section may run again), so the pass that
+          // answered decides. Left from an earlier pass only if a later one found no row at all: the
+          // attach then seeds its watermark from a row that is gone, which no write reads again.
+          const refuse = !(!sameStreamEpoch(current.streamEpoch, streamEvidence.streamEpoch) && stale(current))
+          movedOn = refuse ? current : undefined
+          return !refuse
         }, { judgeStub: true }).catch(() => undefined)
         if (written === null && movedOn) {
           ClaudeCodeSession.seedWatermarks(session, movedOn)
@@ -14671,9 +14674,11 @@ export class SessionRunner {
             // write decided on after a wait; a row that changed since (a new turn started) is left as it is,
             // and so is one an object of this server took meanwhile (`nobodyHolds` false: a send resumed it,
             // whose first writes can leave status, pid and time as they were).
-            // `gaveWay`: told when the write gave way to an object that took the session (it wrote nothing).
-            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean; gaveWay?: () => void } = {}): Promise<SessionRecord> => {
-              const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecordConditionally }) => {
+            // Answers null only when given `nobodyHolds`: the write gave way to an object that took the
+            // session (its predicate refused; it wrote nothing), or the row is gone. Read from the write's
+            // answer, never from a flag the write's functions set: a section may run again.
+            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean } = {}): Promise<SessionRecord | null> => {
+              const write = (): Promise<SessionRecord | null> => trackerLater(({ updateSessionRecordConditionally }) => {
                 // The CLI may exit between this result and the write: its quiet exit already wrote
                 // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
                 // landing after it described the dead CLI as live again. Its own status since then wins.
@@ -14691,13 +14696,10 @@ export class SessionRunner {
                 }
                 const since = opts.unchangedSince
                 return updateSessionRecordConditionally(sessionId, (row) => {
-                  const taken = !!opts.nobodyHolds && !opts.nobodyHolds()
-                  if ((since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change))
-                    || taken) {
-                    // Only an object that took the session holds its slot; a row another writer ended
-                    // (a health check's stop) still has its slot follow the stored status.
-                    if (taken) opts.gaveWay?.()
-                    log.session.info('turn end: the row changed, or an object took the session, while its process was probed; the runner writes no status', {
+                  if (since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change)) {
+                    // A row another writer changed (a health check's stop) still has its slot follow the
+                    // stored status: an answer, with nothing written.
+                    log.session.info('turn end: the row changed while its process was probed; the runner writes no status', {
                       sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                     })
                     return {}
@@ -14707,10 +14709,17 @@ export class SessionRunner {
                     sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                   })
                   return {}
-                }, () => true, { judgeStub: true }).then((rec) => {
+                // Only an object that took the session holds its slot: the write gives way to it (no answer).
+                }, () => !opts.nobodyHolds || opts.nobodyHolds(), { judgeStub: true }).then((rec) => {
+                  if (rec) return rec
+                  if (opts.nobodyHolds) {
+                    log.session.info('turn end: an object took the session while its process was probed, or its row is gone; the runner writes no status', {
+                      sessionId, held: status,
+                    })
+                    return null
+                  }
                   // As updateSessionRecord said it: the conditional write answers a missing row with null.
-                  if (!rec) throw new Error(`Session not found: ${sessionId}`)
-                  return rec
+                  throw new Error(`Session not found: ${sessionId}`)
                 })
               })
               return keepStoreWork(opts.before ? opts.before.then(write) : write())
@@ -14750,7 +14759,8 @@ export class SessionRunner {
               // before: a wait of even one turn of the event loop let it land after the turn-end commit
               // it used to precede.
               const before = result ? cliSession?.statusCommitsBefore(result.turnGen) : undefined
-              const verdict = writeTurnEnd(turnStatusOf(liveStatus), { before })
+              // Never null: no `nobodyHolds` given, a missing row throws.
+              const verdict = writeTurnEnd(turnStatusOf(liveStatus), { before }) as Promise<SessionRecord>
               // The same turn's status commit waits for this write and skips its own when the row
               // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
               if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
@@ -14783,9 +14793,9 @@ export class SessionRunner {
                   })
                   return
                 }
-                let gaveWay = false
-                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row, nobodyHolds, gaveWay: () => { gaveWay = true } })
-                slotFollowsRow(verdict.then((rec) => gaveWay ? null : rec))
+                // No answer: it gave way to an object that took the session (its slot is its own).
+                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row, nobodyHolds })
+                slotFollowsRow(verdict)
                 await verdict
               })().catch((err) => {
                 log.session.warn('turn end of a session nobody here holds: its status was not written', {

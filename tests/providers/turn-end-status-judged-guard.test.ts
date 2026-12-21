@@ -23,6 +23,12 @@
  *   process_status, and every assignment to a process_status property, is on STATUS_WRITES, each judged
  *   by the row, an end (never a live status) or reviewed; a judged function holds only its listed
  *   number of plain updateSessionRecord calls (JUDGED_PLAIN).
+ * - every updateSessionRecordConditionally call in src/: its updates and predicate (a function there,
+ *   or one of the same file a name means) change nothing from outside them (a delete, an assignment,
+ *   ++ or --, push/add/set/delete/splice and the other changing methods, Object.assign), nor does a
+ *   function of the same file they call by name; a section may run again (the session writer's
+ *   conflict), so what decides is the write's answer, not a flag a pass set. Kept with its reason:
+ *   CHANGES_OUTSIDE; a function passed in as a parameter is its caller's: PASSED_IN.
  * A new status write, an opt-out, a new conditional write or a change of the rule fails it until it
  * is judged or listed with its reason.
  * Not seen:
@@ -35,7 +41,9 @@
  *   persistSessionRecord (running when the pid changes) and acceptAcpPrompt (an ACP prompt's
  *   acceptance writes running), both driven by stream lines;
  * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
- *   connection's ACP recovery).
+ *   connection's ACP recovery);
+ * - for the conditional writes' rule: a change made through a parameter of a called helper, a call
+ *   into another module, or an object reached through a value the function computed.
  * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
  * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that replaces a
  * person's Stop with an error (pinned as it is today, a known debt, in
@@ -170,28 +178,72 @@ function identifiersIn(n: ts.Node): string[] {
   return [...out].sort()
 }
 
-/** `arg` as a function: itself, or the local const function of emitStatusChanged it names. */
-function fnOf(scope: ts.Node, arg: ts.Node | undefined): Fn | null {
+/**
+ * The function a name means where it is used: a function declared, or a const holding one, in the
+ * scopes around `at` (this file only). 'param': a parameter of a function around it (the caller's).
+ */
+function resolveFn(at: ts.Node, name: string): Fn | 'param' | null {
+  for (let p: ts.Node | undefined = at.parent; p; p = p.parent) {
+    if (isFn(p) && p.parameters.some((q) => ts.isIdentifier(q.name) && q.name.text === name)) return 'param'
+    const statements = ts.isBlock(p) || ts.isSourceFile(p) || ts.isModuleBlock(p) ? p.statements : null
+    if (!statements) continue
+    for (const st of statements) {
+      if (ts.isFunctionDeclaration(st) && st.name?.text === name) return st
+      if (ts.isVariableStatement(st)) {
+        for (const d of st.declarationList.declarations) {
+          if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer && isFn(d.initializer)) return d.initializer
+        }
+      }
+    }
+  }
+  return null
+}
+
+/** `arg` as a function: itself, or the function a name of it means (resolveFn). */
+function fnOf(_scope: ts.Node, arg: ts.Node | undefined): Fn | null {
   if (!arg) return null
   if (isFn(arg)) return arg
   if (!ts.isIdentifier(arg)) return null
-  let found: Fn | null = null
-  walk(scope, (n) => {
-    if (ts.isVariableDeclaration(n) && n.name.getText() === arg.text && n.initializer && isFn(n.initializer)) found = n.initializer
-  })
-  return found
+  const found = resolveFn(arg, arg.text)
+  return found === 'param' ? null : found
 }
 
-/** Deletes and assignments in `fn` whose target is a name it did not declare (a parameter or a local). */
-function writesOutside(fn: Fn): string[] {
+/** Every name a function declares: its parameters, locals, inner functions, destructured names, catch variables. */
+function declaredIn(fn: Fn): Set<string> {
   const own = new Set<string>()
+  const bind = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) own.add(name.text)
+    else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bind(el.name)
+  }
   walk(fn, (n) => {
-    if ((ts.isVariableDeclaration(n) || ts.isParameter(n)) && ts.isIdentifier(n.name)) own.add(n.name.text)
+    if (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) bind(n.name)
+    else if (ts.isFunctionDeclaration(n) && n.name) own.add(n.name.text)
+    else if (ts.isCatchClause(n) && n.variableDeclaration) bind(n.variableDeclaration.name)
   })
-  const rootOf = (e: ts.Expression): string | null => {
-    let x: ts.Expression = e
-    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isParenthesizedExpression(x)) x = x.expression
-    return ts.isIdentifier(x) ? x.text : x.kind === ts.SyntaxKind.ThisKeyword ? 'this' : null
+  return own
+}
+
+/** Methods that change the object they are called on (a list, a set, a map). */
+const CHANGING_METHODS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'add', 'set', 'delete', 'clear'])
+
+const rootOf = (e: ts.Expression): string | null => {
+  let x: ts.Expression = e
+  while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isParenthesizedExpression(x) || ts.isNonNullExpression(x)) x = x.expression
+  return ts.isIdentifier(x) ? x.text : x.kind === ts.SyntaxKind.ThisKeyword ? 'this' : null
+}
+
+/**
+ * What `fn` changes that it did not declare (a parameter or a local): a delete, an assignment, ++ or
+ * --, a changing method (CHANGING_METHODS) or Object.assign on a name from outside it; and the same in
+ * each function of this file it calls by name, read through (`seen` stops a cycle).
+ */
+function writesOutside(fn: Fn, seen = new Set<Fn>()): string[] {
+  if (seen.has(fn)) return []
+  seen.add(fn)
+  const own = declaredIn(fn)
+  const outside = (e: ts.Expression, allowFresh: boolean): boolean => {
+    const root = rootOf(e)
+    return root === null ? !allowFresh : !own.has(root)
   }
   const out: string[] = []
   walk(fn, (n) => {
@@ -199,9 +251,17 @@ function writesOutside(fn: Fn): string[] {
       : ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment ? n.left
       : (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) ? n.operand
       : null
-    if (!target) return
-    const root = rootOf(target)
-    if (!root || !own.has(root)) out.push(squash(n))
+    if (target && outside(target, false)) out.push(squash(n))
+    if (!ts.isCallExpression(n)) return
+    const callee = n.expression
+    // A method that changes its object; a fresh value (a call's answer, a literal) is the function's own.
+    if (ts.isPropertyAccessExpression(callee) && CHANGING_METHODS.has(callee.name.text) && outside(callee.expression, true)) out.push(squash(n))
+    if (squash(callee) === 'Object.assign' && n.arguments[0] && outside(n.arguments[0], true)) out.push(squash(n))
+    // A function of this file it calls by name: what that changes outside itself counts here too.
+    if (ts.isIdentifier(callee) && !own.has(callee.text)) {
+      const helper = resolveFn(n, callee.text)
+      if (helper && helper !== 'param') out.push(...writesOutside(helper, seen).map((w) => `${callee.text}: ${w}`))
+    }
   })
   return out
 }
@@ -366,3 +426,93 @@ describe('a session\'s status writes judge a row a person ended', () => {
     }
   })
 })
+
+/**
+ * A conditional write's updates and predicate, at a call in src/ that changes a name from outside
+ * them, kept with its reason: the pass that answered must decide it (a later pass's value replaces
+ * an earlier one's), except where the reason says otherwise.
+ */
+const CHANGES_OUTSIDE = new Map<string, { writes: string[]; reason: string }>([
+  ['src/core/sessions/instruction-notice.ts > recordTold', { writes: ['patch.taskRoutingNoted=next'],
+    reason: 'the predicate fills the patch from the whole row (its prompt texts: the updates function gets only stubs), on every pass that passes; recordTold says told from the write\'s answer, null when a pass refuses' }],
+  ['src/core/sessions/place-notice.ts > recordTold', { writes: ['patch.placeNoted={...stated,...statementBoundary(current),...(prior?{prior}:{})}'],
+    reason: 'the predicate fills the patch from the whole row (heldPlace reads the prompt text\'s hash: the updates function gets only stubs), on every pass, and always passes: the pass that answered wrote what it filled, and nothing reads the patch after' }],
+  ['src/core/session-snapshot-apply.ts > applySnapshot', { writes: ['statusChanged=current.process_status!==projected'],
+    reason: 'assigned on every pass that gets past the predicate\'s first refusals, before any later return: the pass that answered set it, and it is read only after an answer (a null answer returns first)' }],
+  ['src/providers/claude-code-session.ts > ClaudeCodeSession > healStaleWatermark', { writes: ['movedOn=refuse?current:undefined'],
+    reason: 'set on every pass the predicate judges, so the pass that answered decides; left from an earlier pass only when a later pass finds no row at all, and the attach then seeds its watermark from a row that is gone, which no write reads again (the tracker answers null for both a refusal and a missing row)' }],
+])
+
+/**
+ * Conditional writes whose updates or predicate is a parameter of a function no call in the same
+ * file reaches by name (its callers are elsewhere): kept with its reason. A parameter of a function
+ * the same file calls by name is read at those calls (each argument there that is a function).
+ */
+const PASSED_IN = new Map<string, { count: number; reason: string }>([])
+
+describe('every conditional write in src/ changes only what its functions declare', () => {
+  const files: string[] = []
+  const walkDir = (dir: string): void => {
+    for (const e of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`
+      if (e.isDirectory()) walkDir(rel)
+      else if (/\.tsx?$/.test(e.name) && fs.readFileSync(path.join(repoRoot, rel), 'utf8').includes('updateSessionRecordConditionally')) files.push(rel)
+    }
+  }
+  walkDir('src')
+
+  it('each call\'s updates and predicate change nothing from outside them, or are kept with their reason', () => {
+    const found = new Map<string, string[]>()
+    const passedIn = new Map<string, number>()
+    let checked = 0
+    const check = (site: string, fn: Fn): void => {
+      checked++
+      const writes = writesOutside(fn)
+      if (writes.length > 0) found.set(site, [...(found.get(site) ?? []), ...writes])
+    }
+    for (const file of files) {
+      const source = parse(file)
+      for (const call of calls(source, 'updateSessionRecordConditionally')) {
+        const site = `${file} > ${siteOf(call).site}`
+        for (const arg of [call.arguments[1], call.arguments[2]]) {
+          if (!arg) continue
+          const fn = isFn(arg) ? arg : ts.isIdentifier(arg) ? resolveFn(arg, arg.text) : null
+          if (fn !== 'param') { if (fn) check(site, fn); continue }
+          // A parameter: read what the same file's calls of that function pass in its place.
+          let owner: ts.Node | undefined = arg.parent
+          while (owner && !(isFn(owner) && owner.parameters.some((q) => ts.isIdentifier(q.name) && q.name.text === (arg as ts.Identifier).text))) owner = owner.parent
+          const ownerFn = owner as Fn
+          const at = ownerFn.parameters.findIndex((q) => ts.isIdentifier(q.name) && q.name.text === (arg as ts.Identifier).text)
+          const name = fnName(ownerFn)
+          const callers = name ? calls(source, name).filter((c) => !isFn(c.parent) || c.parent !== ownerFn) : []
+          if (callers.length === 0) { passedIn.set(site, (passedIn.get(site) ?? 0) + 1); continue }
+          for (const c of callers) {
+            const given = c.arguments[at]
+            const givenFn = given && (isFn(given) ? given : ts.isIdentifier(given) ? resolveFn(given, given.text) : null)
+            if (givenFn && givenFn !== 'param') check(`${file} > ${siteOf(c).site}`, givenFn)
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(40)
+    expect(Object.fromEntries(found)).toEqual(Object.fromEntries([...CHANGES_OUTSIDE].map(([site, { writes }]) => [site, writes])))
+    expect(Object.fromEntries(passedIn)).toEqual(Object.fromEntries([...PASSED_IN].map(([site, { count }]) => [site, count])))
+  })
+
+  it('the scan sees a change through a list, a set, a map, Object.assign and a local helper', () => {
+    const fnIn = (text: string): Fn => {
+      const f = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)
+      let target: Fn | null = null
+      walk(f, (n) => { if (ts.isArrowFunction(n) && ts.isCallExpression(n.parent) && n.parent.arguments[2] === n) target = n })
+      return target!
+    }
+    expect(writesOutside(fnIn('const seen = []; update(id, {}, (row) => { seen.push(row.id); return true })'))).toEqual(['seen.push(row.id)'])
+    expect(writesOutside(fnIn('const ids = new Set(); update(id, {}, (row) => { ids.add(row.id); return true })'))).toEqual(['ids.add(row.id)'])
+    expect(writesOutside(fnIn('const m = new Map(); update(id, {}, (row) => { m.set(row.id, 1); return true })'))).toEqual(['m.set(row.id,1)'])
+    expect(writesOutside(fnIn('const patch = {}; update(id, {}, (row) => { Object.assign(patch, row); return true })'))).toEqual(['Object.assign(patch,row)'])
+    expect(writesOutside(fnIn('const patch = {}; const drop = (k) => { delete patch[k] }; update(id, {}, (row) => { drop(row.k); return true })'))).toEqual(['drop: deletepatch[k]'])
+    // What the function declares itself, and a fresh value, are its own.
+    expect(writesOutside(fnIn('update(id, {}, (row) => { const left = { ...row }; delete left.k; [...row.ids].sort(); return true })'))).toEqual([])
+  })
+})
+

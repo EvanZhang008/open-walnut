@@ -1116,13 +1116,20 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
  * outlive it). `between` runs after the rollback and before the second pass, on the section's
  * connection: another process's write that came in between. Null: one pass, as in production.
  */
-let sectionRerun: { between?: (label: string, db: DatabaseType) => void } | null = null;
-export function _setSectionRerunForTesting(opts: { between?: (label: string, db: DatabaseType) => void } | null): void {
-  sectionRerun = opts;
+export interface SectionRerun { between?: (label: string, db: DatabaseType) => void }
+/**
+ * Kept on globalThis under this key, not in this module: a test file that resets its modules
+ * (vi.resetModules) and imports the store again gets a new copy of this module, which must see the
+ * switch too. Only _setSectionRerunForTesting and the tests' setup file set it
+ * (tests/core/session-section-rerun.test.ts checks that nothing else in src/ names the key).
+ */
+const SECTION_RERUN_KEY = Symbol.for('walnut.test.section-rerun');
+export function _setSectionRerunForTesting(opts: SectionRerun | null): void {
+  (globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = opts;
 }
 
 function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T): (db: DatabaseType) => T {
-  const rerun = sectionRerun;
+  const rerun = (globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] as SectionRerun | null | undefined;
   if (!rerun) return fn;
   return (db) => {
     // The row-write counts go back with the first pass's rows: they count what the store kept.

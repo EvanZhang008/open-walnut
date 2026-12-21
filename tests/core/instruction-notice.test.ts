@@ -20,6 +20,8 @@ import { editOrgNode } from '../../src/core/org/org-node-edit.js';
 import { joinQueuedRows } from '../../src/lib/ai-only-envelope.js';
 import { renderHintBlock } from '../../src/core/hints/hint-format.js';
 import { noticeInFlight } from '../../src/core/sessions/instruction-notice-flight.js';
+import { _setSectionRerunForTesting } from '../../src/core/session-db.js';
+import { log } from '../../src/logging/index.js';
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -438,3 +440,33 @@ describe('changed default instructions for a session spawned before them', () =>
     expect(copies((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text)).toBe(0);
   });
 });
+
+describe('a delivered notice recorded as told, its write run twice (the session writer\'s conflict)', () => {
+  it('the record moves to a new boundary between the passes (a compaction): the second pass refuses, nothing is recorded, and the delivery says so', async () => {
+    const { sid } = await seed('main');
+    await sendMessageToSession(sid, 'Independent sorting goal', { source: 'ui' });
+    const [first] = await markProcessing(sid);
+    expect(copies(first.message)).toBe(1);
+    const said = vi.spyOn(log.session, 'info');
+    let moved = false;
+    _setSectionRerunForTesting({
+      between: (label, db) => {
+        if (moved || label !== 'tracker.update-conditionally') return;
+        moved = true;
+        db.prepare("UPDATE sessions SET payload = json_set(payload, '$.lastCompactUuid', 'boundary-between') WHERE claude_session_id = ?").run(sid);
+      },
+    });
+    let delivered: unknown[][] = [];
+    try {
+      await removeProcessed(sid, [first.id]);
+      delivered = said.mock.calls.filter(([what]) => what === 'Instruction notice delivered');
+    } finally {
+      _setSectionRerunForTesting(null);
+      said.mockRestore();
+    }
+    expect(moved).toBe(true);
+    expect((await getSessionByClaudeId(sid))?.taskRoutingNoted).toBeUndefined();
+    expect(delivered).toEqual([['Instruction notice delivered', expect.objectContaining({ sessionId: sid, recorded: false })]]);
+  });
+});
+

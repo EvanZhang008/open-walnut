@@ -250,15 +250,14 @@ export function defaultRunStartDeps(): RunStartDeps {
       const { startVerdictOf } = await import('./run-start.js');
       // It came up after all: that record is a real session, not ours to mark. Judged in the write's
       // own section, so a start whose pid or status still waits for the lock lands first and stays.
-      let cameUp = false;
-      await updateSessionRecordConditionally(sessionId, {
+      // Read from the write's answer (a section may run again, so no flag of a pass decides it): a
+      // row that came up is left as it is and still reads as started; a row marked failed reads as
+      // api_error, a stamp of a session that never ran (run-start.ts NEVER_RAN).
+      const answer = await updateSessionRecordConditionally(sessionId, (rec) => startVerdictOf(rec).kind === 'started' ? {} : {
         process_status: 'error', status_reason: 'api_error', status_changed_by: 'session-runner',
         errorMessage: reason.slice(0, 500),
-      }, (rec) => {
-        cameUp = startVerdictOf(rec).kind === 'started';
-        return !cameUp;
-      }, { judgeStub: true }).catch(() => {});
-      if (cameUp) return 'came_up';
+      }, () => true, { judgeStub: true }).catch(() => null);
+      if (answer && startVerdictOf(answer).kind === 'started') return 'came_up';
     },
     async hostServing(host) {
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');

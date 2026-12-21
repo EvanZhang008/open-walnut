@@ -348,6 +348,9 @@ export function _resetSessionTrackerForTesting(): void {
   touchedSessionIds = null;
   for (const key of Object.keys(sessionStoreStats) as (keyof typeof sessionStoreStats)[]) sessionStoreStats[key] = 0;
   _resetRowsSnapshotForTesting();
+  // What this process learnt of the host rows' spawn prompts (applyHostChannelBatch).
+  cutPromptResynced.clear();
+  spawnPromptNotCut.clear();
 }
 
 const MAX_STATUS_HISTORY = 10;
@@ -1463,14 +1466,13 @@ export function cannotAnswerPrompts(
  * nothing for a record that moved on (rescued, resumed) or holds no such prompt.
  */
 export async function settleStoppedPrompt(claudeSessionId: string, requestId: string): Promise<boolean> {
-  let ended: { taskId?: string; requestId: string } | undefined;
-  await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never, (current) => {
-    if (current.process_status !== 'stopped' || current.pendingPermission?.requestId !== requestId) return false;
-    ended = { taskId: current.taskId, requestId };
-    return true;
-  });
-  if (!ended) return false;
-  expirePermissionNotificationOnDeath(claudeSessionId, ended.taskId, ended.requestId);
+  // Decided from the write's answer, never from a flag its predicate set: a section may run again,
+  // and a second pass that refuses (the row moved off stopped meanwhile) must expire nothing. The
+  // predicate passes only on a row holding the prompt, so an answer is a row whose prompt was cleared.
+  const cleared = await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never,
+    (current) => current.process_status === 'stopped' && current.pendingPermission?.requestId === requestId);
+  if (!cleared) return false;
+  expirePermissionNotificationOnDeath(claudeSessionId, cleared.taskId, requestId);
   return true;
 }
 
@@ -3474,7 +3476,10 @@ export async function batchUpdateSessionRecords(
           // A row that fails after this keeps nothing it set off: the expiries go with the rows written.
           const rowAfter: Array<() => void> = [];
           if (!applyUpdateToSession(session, updates, 'clearing stale PID on batch terminal transition', { stored: read.stored, applied, afterCommit: rowAfter })) {
-            continue; // no material change — skip write
+            // No material change: nothing written. A write the snapshot gate dropped still counts
+            // and logs its suppression (the only work it can set off before this answer).
+            afterCommit.push(...rowAfter);
+            continue;
           }
           // A refusal skips this row like any other row error. The prompt changes are this row's:
           // a host-judged row keeps the prompts its host owns.

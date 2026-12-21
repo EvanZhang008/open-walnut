@@ -73,7 +73,7 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => {
 
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import * as tracker from '../../src/core/session-tracker.js'
-import { closeDb } from '../../src/core/session-db.js'
+import { closeDb, _setSectionRerunForTesting } from '../../src/core/session-db.js'
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js'
 import { addTask, getTask, linkSessionSlot, updateTaskRaw, _resetForTesting as resetTaskStore } from '../../src/core/task-manager.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
@@ -682,6 +682,63 @@ describe('the probe of a session nobody holds, at its edges', () => {
     const row = await bareTurnEnd()
     expect(row?.process_status).toBe('running')
     expect((await getTask(taskId)).exec_session_id).toBe(SID)
+  })
+})
+
+describe('the turn-end write of a session nobody holds, its section run once and twice (the session writer\'s conflict)', () => {
+  afterEach(() => { _setSectionRerunForTesting(null) })
+  const unhold = () => { (runner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions.delete(taskId) }
+  /** The probe answers gone while the write waits for the tracker; `meanwhile` runs before the write goes on. */
+  async function probedGone(meanwhile: () => void | Promise<void>, end: 'result' | 'error' = 'result'): Promise<void> {
+    const gate = heldTrackerLoads()
+    let answer!: (a: { alive: boolean }) => void
+    probe.answer = () => new Promise((resolve) => { answer = resolve })
+    if (end === 'result') bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: 'test' })
+    else bus.emit(EventNames.SESSION_ERROR, { sessionId: SID, taskId, error: 'The CLI died.' }, ['session-runner'], { source: 'test' })
+    await vi.waitFor(() => expect(probe.asked).toBeGreaterThan(0))
+    gate.arm()
+    answer({ alive: false })
+    await gate.reached
+    await meanwhile()
+    gate.open()
+    await endKeptWork()
+  }
+
+  for (const twice of [false, true]) {
+    const passes = twice ? 'two passes' : 'one pass'
+    it(`${passes}: an object took the session over a row a health check stopped: the write gives way, and the task keeps its slot`, async () => {
+      await rowRuns({ pid: null, host: 'devbox' })
+      await tracker.updateSessionRecordConditionally(SID, {
+        process_status: 'stopped', status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
+      } as never, () => true)
+      _setSectionRerunForTesting(twice ? {} : null)
+      await probedGone(() => hold(), 'error')
+      expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'reconciled_authoritative' })
+      expect((await getTask(taskId)).exec_session_id).toBe(SID)
+    })
+
+    it(`${passes}: another writer stopped the row while the probe waited: nothing written, and the slot follows the stopped row`, async () => {
+      await rowRuns({ pid: null, host: 'devbox' })
+      _setSectionRerunForTesting(twice ? {} : null)
+      await probedGone(async () => {
+        await new Promise((r) => setTimeout(r, 2))
+        await tracker.updateSessionRecordConditionally(SID, {
+          process_status: 'stopped', status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
+        } as never, () => true)
+      })
+      expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler' })
+      await slotReleased()
+    })
+  }
+
+  it('two passes: the object that held it at the first pass let go before the second: the second writes stopped, and the slot follows it', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    let first = true
+    _setSectionRerunForTesting({ between: (label) => { if (first && label === 'tracker.update-conditionally') { first = false; unhold() } } })
+    await probedGone(() => hold())
+    expect(first).toBe(false)
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_changed_by: 'session-runner' })
+    await slotReleased()
   })
 })
 
