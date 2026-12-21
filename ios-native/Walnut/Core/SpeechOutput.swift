@@ -216,7 +216,7 @@ final class SpeechOutput: NSObject {
                 let piece = self.silentQueue.removeFirst()
                 let seconds = AudioSilence.speechSeconds(piece.text)
                 // A UI test's floor once per reading, so it can see "Reading"; not per piece.
-                let total = first ? NoticeTiming.seconds(seconds) : seconds
+                let floored = first
                 first = false
                 let words = Self.wordRanges(piece.text)
                 let length = Double(max(1, (piece.text as NSString).length))
@@ -225,7 +225,8 @@ final class SpeechOutput: NSObject {
                     self.reading?.spoken = NSRange(location: piece.start + word.location, length: word.length)
                     // Each word takes its share of the piece's time, up to the next word.
                     let next = index + 1 < words.count ? words[index + 1].location : Int(length)
-                    try? await Task.sleep(for: .seconds(total * Double(next - word.location) / length))
+                    let share = Double(next - word.location) / length
+                    try? await Task.sleep(for: .seconds(share * (floored ? NoticeTiming.seconds(seconds) : seconds)))
                 }
             }
             guard let self, self.silentRunner == mine else { return }
