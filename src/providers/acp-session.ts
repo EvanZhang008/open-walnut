@@ -82,6 +82,11 @@ import {
 import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
 import { endedByPerson } from '../core/sessions/ended-since.js'
 
+/** The person's end `row` holds: the time of that Stop (status_history's newest move), or null. */
+function personEndOf(row: SessionRecord | null | undefined): string | null {
+  return row && endedByPerson(row) ? row.status_history?.[0]?.timestamp ?? null : null
+}
+
 // Session records and the message queue, through the session port (core/sessions/session-port.ts).
 const recordFn = <K extends keyof SessionTrackerPort>(name: K) => callThrough(() => sessionPort().records.tracker, name)
 const queueFn = <K extends keyof SessionQueuePort>(name: K) => callThrough(() => sessionPort().messages.queue, name)
@@ -826,6 +831,10 @@ export class AcpSession {
   /** Commands with an observed terminal fact. Recovery may append a missing
    * prompt-accepted fact after daemon repair already closed the turn. */
   private _terminalCommands = new Set<string>()
+  /** The person's end each command this object sent was sent over (personEndOf at the send: that
+   *  Stop's time, null when the row was not a person's end): its turn's end is new work over that
+   *  Stop, and is held only by a later one (commitTerminal). */
+  private _sentOverPersonEnd = new Map<string, string | null>()
   private _lastActivityTs = Date.now()
   private _journalPath: string | undefined
   private _capabilities: AcpCapabilitySnapshot | undefined
@@ -2331,6 +2340,9 @@ export class AcpSession {
     const prefix = owed ? await this.sessionContextPrefix() : ''
     const cut = this._controlCut || (await getSessionByClaudeId(this.trackingId()).catch(() => undefined))?.acpControlCut === true
     const lead = [prefix, cut ? renderHintBlock(CONTROL_CUT_HINT_KIND, CONTROL_CUT_NOTE) : ''].filter(Boolean).join('\n\n')
+    // The person's end this message goes out over, read last before it goes: its turn is new work
+    // over that Stop, so the Stop does not hold back its end (commitTerminal).
+    this._sentOverPersonEnd.set(commandId, personEndOf(await getSessionByClaudeId(this.trackingId()).catch(() => null)))
     const sendResp = await this.ask(conn, 'acpSend', {
       sid: this.runtimeId,
       commandId,
@@ -3025,6 +3037,10 @@ export class AcpSession {
     this._turnLimitText = null
     this._turnErrorText = null
 
+    const commandId = event.commandId
+    // Undefined: a command this object did not send (before a restart, or another server's).
+    const sentOver = commandId ? this._sentOverPersonEnd.get(commandId) : undefined
+    if (commandId) this._sentOverPersonEnd.delete(commandId)
     this._cursorCommit = this._cursorCommit.then(async () => {
       if (v <= this._committedV) return
       const sessionId = this.trackingId()
@@ -3040,9 +3056,12 @@ export class AcpSession {
         ...(limitText ? { errorMessage: limitText } : {}),
       }
       // A row a person ended (terminate's Stop, written while this turn's end was still unread) keeps
-      // their end: the stopped turn's own end is no new work. The read position still moves.
+      // their end: the stopped turn's own end is no new work. The read position still moves. A turn
+      // this object sent over that same Stop (a message after it) is new work: its end is written.
+      // Judged on the row inside the write's own section.
       const updated = await updateSessionRecordConditionally(sessionId, (row) => {
         if (!endedByPerson(row)) return patch
+        if (sentOver !== undefined && personEndOf(row) === sentOver) return patch
         log.session.info('acp: turn end over a row a person ended; its status is kept', {
           sessionId, rowStatus: row.process_status, held: processStatus,
         })

@@ -379,9 +379,12 @@ function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<
 }
 
 /**
- * The fields a turn's end does not write over a row a person ended (a Stop the host confirmed, the
- * runner's own Stop: ended-since.ts endedByPerson): its status and what goes with a live one. The CLI
- * they stopped may still live at that turn's end, about to exit; its 'idle' made the row live again.
+ * The fields a session's status write does not write over a row a person ended (a Stop the host
+ * confirmed, the runner's own Stop, terminate: ended-since.ts endedByPerson): its status, what goes
+ * with a live one, and who ended it, why and when. The CLI they stopped may still live and report a
+ * turn's end, a new turn or a late line, about to exit (its 'idle' or 'running' made the row live
+ * again), or end with a stamp of its own (a quiet exit, a refused start, a spawn whose outcome is not
+ * known), which replaced the person's end with another.
  */
 const PERSON_END_KEEPS = [
   'process_status', 'activity', 'errorMessage', 'pid',
@@ -389,10 +392,18 @@ const PERSON_END_KEEPS = [
   'status_reason', 'status_changed_by', 'last_status_change', 'errorKind',
 ] as const satisfies ReadonlyArray<keyof SessionRecord>
 
-/** `patch` without PERSON_END_KEEPS when `row` is ended by a person; `patch` itself otherwise. */
+/**
+ * `patch` without PERSON_END_KEEPS when `row` is ended by a person; `patch` itself otherwise. Every
+ * status write of the session's status commit but a delivery comes through here (emitStatusChanged).
+ * Not here, and so written over a person's end: a delivery (the CLI took a new line), and a start's
+ * live status decided on the row it read (endedSince: a row ended at the decision is the start's to
+ * answer). One exception to that second rule, which ended-since.ts does not state: the init line of a
+ * process this object already read (a new turn of the same CLI, personEndHolds) keeps a person's end
+ * whenever they made it.
+ */
 function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
   if (!endedByPerson(row)) return patch
-  log.session.info('turn end: the row keeps the end a person made; the session writes no status over it', {
+  log.session.info('status write: the row keeps the end a person made; the session writes no status, reason or time over it', {
     sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
   })
   const rest: Partial<SessionRecord> = { ...patch }
@@ -14658,7 +14669,8 @@ export class SessionRunner {
             // write decided on after a wait; a row that changed since (a new turn started) is left as it is,
             // and so is one an object of this server took meanwhile (`nobodyHolds` false: a send resumed it,
             // whose first writes can leave status, pid and time as they were).
-            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean } = {}): Promise<SessionRecord> => {
+            // `gaveWay`: told when the write gave way to such a row or holder (it wrote nothing).
+            const writeTurnEnd = (turnStatus: ProcessStatus, opts: { before?: Promise<void>; unchangedSince?: SessionRecord; nobodyHolds?: () => boolean; gaveWay?: () => void } = {}): Promise<SessionRecord> => {
               const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecordConditionally }) => {
                 // The CLI may exit between this result and the write: its quiet exit already wrote
                 // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
@@ -14679,6 +14691,7 @@ export class SessionRunner {
                 return updateSessionRecordConditionally(sessionId, (row) => {
                   if ((since && (row.process_status !== since.process_status || row.pid !== since.pid || row.last_status_change !== since.last_status_change))
                     || (opts.nobodyHolds && !opts.nobodyHolds())) {
+                    opts.gaveWay?.()
                     log.session.info('turn end: the row changed, or an object took the session, while its process was probed; the runner writes no status', {
                       sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                     })
@@ -14697,9 +14710,11 @@ export class SessionRunner {
               })
               return keepStoreWork(opts.before ? opts.before.then(write) : write())
             }
-            const slotFollowsRow = (verdict: Promise<SessionRecord>): void => {
+            const slotFollowsRow = (verdict: Promise<SessionRecord | null>): void => {
               // Store work, as it was inside the trackerLater above before the write was split out.
               void keepStoreWork(verdict.then(rec => {
+                  // No write to follow: it gave way to a session that runs again (its slot is its own).
+                  if (!rec) return
                   // The snapshot may reject a stale status write, and a person's end is kept: the link is
                   // cleared based only on the status that was finally saved.
                   if ((rec.process_status === 'stopped' || rec.process_status === 'error') && rec.taskId) {
@@ -14763,8 +14778,9 @@ export class SessionRunner {
                   })
                   return
                 }
-                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row, nobodyHolds })
-                slotFollowsRow(verdict)
+                let gaveWay = false
+                const verdict = writeTurnEnd(turnStatusOf('stopped'), { unchangedSince: row, nobodyHolds, gaveWay: () => { gaveWay = true } })
+                slotFollowsRow(verdict.then((rec) => gaveWay ? null : rec))
                 await verdict
               })().catch((err) => {
                 log.session.warn('turn end of a session nobody here holds: its status was not written', {
