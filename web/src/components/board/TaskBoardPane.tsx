@@ -28,7 +28,7 @@ import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
 import { ICON_REFRESH } from '@/components/common/Icons';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskToken } from '@/stores/entity-label-store';
 import { log } from '@/utils/log';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -179,20 +179,19 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
 
   // ── Live refs: the store's row wins, the payload's copy is the fallback ──
   // Task ids the text and its messages write (bare, a prefix, a task-ref) become chips too;
-  // the label version re-reads them when a lookup for an id the list lacks answers.
-  const labelsVersion = useEntityLabelsVersion();
+  // the label reader re-reads them when a lookup for an id the list lacks answers.
+  const labels = useLabelReader();
   const mentions = useMemo(
     () => (payload ? boardMentionTokens(payload.board?.html ?? '', payload.threads, payload.choices) : []),
     [payload],
   );
   const refsNow = useMemo(
-    () => (payload
+    () => labels.read(() => (payload
       ? mentionFrameRefs(buildFrameRefs(payload.refs, storeById, [
         ownerId, taskId, ...threadAuthorIds(payload.threads), ...projectTaskIds(payload.projects),
       ]), mentions, resolveTaskToken, storeById)
-      : {}),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates resolveTaskToken
-    [payload, storeById, ownerId, taskId, mentions, labelsVersion],
+      : {})),
+    [payload, storeById, ownerId, taskId, mentions, labels],
   );
   // Same content, same object: a store change elsewhere does not re-post the frame.
   const refsKept = useRef<Record<string, FrameTask>>(refsNow);
@@ -235,14 +234,14 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
   } = useBoardItemSaves(
     ownerId, ownerRef, toFrame, { mergeMark, mergeProject, mergeCheck, mergeChoice, mergeReminder },
   );
-  const renderedText = useMemo(() => {
+  const renderedText = useMemo(() => labels.read(() => {
     const out: Record<string, string> = Object.create(null);
     const add = (text: string) => { out[text] = renderMarkdownWithRefs(text, undefined, undefined, { inlineImages: false, boardText: true }); };
     for (const messages of Object.values(payload?.threads ?? {})) for (const message of messages) add(message.text);
     for (const choice of Object.values(payload?.choices ?? {})) if (choice.text) add(choice.text);
     for (const summary of summaryTexts) add(summary.text);
     return out;
-  }, [payload?.threads, payload?.choices, summaryTexts, labelsVersion]);
+  }), [payload?.threads, payload?.choices, summaryTexts, labels]);
   const frameData = () => ({
     refs, seen, renderedText,
     threads: payload?.threads ?? {}, marks: payload?.marks ?? {}, projects: payload?.projects ?? {},

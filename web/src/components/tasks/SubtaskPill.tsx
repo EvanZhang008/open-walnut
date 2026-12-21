@@ -8,7 +8,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useKeyboardOpenFocus } from '@/hooks/useKeyboardOpenFocus';
 import { useOpenTask } from '@/hooks/useOpenTask';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { openSubtasksOf, parentOf, subtaskPlaceLabel } from './subtask-index';
@@ -50,8 +50,8 @@ export function subtaskPillTitle(parentTitle: string | undefined): string {
 export function SubtaskPill({ task, className }: { task: { id?: string; parent_task_id?: string }; className?: string }) {
   const openTask = useOpenTask();
   const store = useTaskStoreActions();
-  // Before the read below: a leader outside the list is named when its lookup answers, and no other name draws this pill.
-  useEntityLabelsVersion();
+  // A leader outside the list is named when its lookup answers, and no other name draws this pill.
+  const labels = useLabelReader();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   // list (a write to any task would draw it again: useTaskRowsSelect). parent_task_id may be a short
   // prefix (legacy data): the store's rule everywhere (parentOf).
   const parent = useTaskListSelect(({ tasks }) => (parentId ? parentOf(tasks, { id: task.id ?? '', parent_task_id: parentId }) ?? null : null), [parentId, task.id]) ?? null;
-  const resolved = !parent && parentId ? resolveTaskToken(parentId) : undefined;
+  const resolved = !parent && parentId ? labels.read(() => resolveTaskToken(parentId)) : undefined;
   const leaderId = parent?.id ?? resolved?.id ?? parentId ?? '';
   // The team is read only while the list is open: a board draws this pill on every worker row.
   const workers = useTaskRowsSelect((tasks) => (open && leaderId ? openSubtasksOf(tasks, leaderId) : []), [open, leaderId]);

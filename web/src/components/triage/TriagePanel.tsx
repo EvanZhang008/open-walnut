@@ -5,7 +5,7 @@ import { fetchSessionHistory, type SessionHistoryMessage } from '@/api/sessions'
 import { useEvent } from '@/hooks/useWebSocket';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { timeAgo } from '@/utils/time';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { SessionMessage } from '@/components/sessions/SessionMessage';
@@ -72,9 +72,9 @@ function TriageSessionSection({
 
   const content = typeof entry.content === 'string' ? entry.content : '';
   const { taskRef, summary } = parseTriageContent(content);
-  // Subscribe pill titles for the inline renders below (taskRefHtml + summary).
-  useEntityLabelsVersion();
-  const taskRefHtml = taskRef ? renderMarkdownWithRefs(`[${taskRef}]`) : '';
+  // The pill's title is read through this row's own label reader: it draws again when that task's name changes.
+  const labels = useLabelReader();
+  const taskRefHtml = taskRef ? labels.read(() => renderMarkdownWithRefs(`[${taskRef}]`)) : '';
   const hasSessionId = !!entry.sessionId;
 
   // Lazy-load session history on first expand (only if entry has a linked session)

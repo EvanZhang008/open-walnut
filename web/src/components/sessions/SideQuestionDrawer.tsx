@@ -48,7 +48,6 @@ import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { ThreadArchiveIcon } from './ThreadIcons';
 import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { useEvent } from '@/hooks/useWebSocket';
@@ -242,8 +241,6 @@ function SideQuestionDrawerBody({
     send, stopTurn, optimisticMsgs, clearOptimistic,
     handleMessagesDelivered, handleBatchCompleted, handleBatchFailed,
   } = useSessionSend(null);
-  // Legacy cards render markdown with entity pills.
-  useEntityLabelsVersion();
 
   const activeThread = useMemo(
     () => findSideThread(state, state.activeThreadId),

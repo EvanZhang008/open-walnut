@@ -12,7 +12,7 @@ import { useAgentFileOpener, useSessionTextRender } from '@/hooks/useAgentFileOp
 import { AgentText } from '@/components/common/AgentText';
 import { localImageSrc, sessionTextSource } from '@/utils/agent-text-source';
 import { peekSessionRecord } from '@/api/sessions';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml, stableHtml } from '@/hooks/useStableHtml';
 import { useLivePlanContent } from '@/contexts/PlanContentContext';
 import { BackgroundTasksChip, type KnownAgent } from './BackgroundTasksPanel';
@@ -256,12 +256,11 @@ export const StableMarkdownBody = memo(function StableMarkdownBody({ text, cwd, 
   /** False while that machine is unknown: image paths stay links. Absent = as before. */
   inlineImages?: boolean;
 }) {
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const noImages = inlineImages === false;
   const html = useMemo(
-    () => renderMarkdownWithRefs(text, cwd, host, noImages ? { inlineImages: false } : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates the pill lookups inside
-    [text, cwd, host, noImages, labelsVersion],
+    () => labels.read(() => renderMarkdownWithRefs(text, cwd, host, noImages ? { inlineImages: false } : undefined)),
+    [text, cwd, host, noImages, labels],
   );
   const htmlProp = useStableHtml(html);
   return <div className="markdown-body" dangerouslySetInnerHTML={htmlProp} />;
@@ -478,11 +477,10 @@ export function PlanCard({ content, disclosureId, sessionId, sessionCwd, session
   const own = useSessionTextRender({ sessionId, sessionHost, sessionCwd });
   const writer = useAgentFileOpener(foreign ? { sessionId: foreign } : undefined);
   const { cwd: planCwd, host: imageHost, images: imagesKnown } = foreign ? writer.render : own;
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const html = useMemo(
-    () => renderMarkdownWithRefs(displayContent, planCwd, imageHost, imagesKnown ? undefined : { inlineImages: false }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates the pill lookups inside
-    [displayContent, planCwd, imageHost, imagesKnown, labelsVersion],
+    () => labels.read(() => renderMarkdownWithRefs(displayContent, planCwd, imageHost, imagesKnown ? undefined : { inlineImages: false })),
+    [displayContent, planCwd, imageHost, imagesKnown, labels],
   );
   const handleLinks = useEntityClickHandler(
     onSessionClick,
@@ -1030,7 +1028,7 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
   const [open, setOpen] = useRowDisclosure(disclosureIds.tool(tool.toolUseId), useSoleCall());
   // Pill titles resolve from the entity-label store — memo boundary is at
   // GenericToolCall, so this leaf must subscribe itself to see title changes.
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   // The tool output's writer (this session) for pictures and clicks; unknown with no host and no session.
   const file = useAgentFileOpener(sessionTextSource({ sessionId, sessionHost, sessionCwd }, peekSessionRecord));
   const { host: imageHost, images: imagesKnown } = file.render;
@@ -1075,16 +1073,15 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
   const markdownFields = useMemo(() => {
     if (!open || !tool.input) return [];
     const input = (typeof tool.input === 'object') ? tool.input : {};
-    return extractMarkdownFields(input, { host: imageHost, inlineImages: imagesKnown });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [tool.input, open, labelsVersion, imageHost, imagesKnown]);
+    return labels.read(() => extractMarkdownFields(input, { host: imageHost, inlineImages: imagesKnown }));
+  }, [tool.input, open, labels, imageHost, imagesKnown]);
 
   // Expanded JSON with pill links injected
   const expandedJsonHtml = useMemo(() => {
     if (!open) return '';
     const jsonStr = JSON.stringify(safeInput, null, 2);
-    return injectJsonIdLinks(escapeHtml(jsonStr));
-  }, [safeInput, open]);
+    return labels.read(() => injectJsonIdLinks(escapeHtml(jsonStr)));
+  }, [safeInput, open, labels]);
 
   // Result rendering with image detection (base64 content blocks + file paths)
   const { resultImages, resultTextHtml } = useMemo<{
@@ -1101,7 +1098,7 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
     if (extracted) {
       const images = extracted.imageSrcs.map((src, i) => ({ src, key: `b64-${i}` }));
       const text = extracted.textParts.length > 0
-        ? renderMarkdownWithRefs(extracted.textParts.join('\n'), undefined, imageHost, textOpts)
+        ? labels.read(() => renderMarkdownWithRefs(extracted.textParts.join('\n'), undefined, imageHost, textOpts))
         : '';
       return { resultImages: images, resultTextHtml: text };
     }
@@ -1117,10 +1114,9 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
     const images = resolved.length > 0 ? resolved : null;
 
     // 3. The whole text (a cut mid-path linked a wrong path); the box scrolls, rendered only while open.
-    const text = renderMarkdownWithRefs(result, undefined, imageHost, textOpts);
+    const text = labels.read(() => renderMarkdownWithRefs(result, undefined, imageHost, textOpts));
     return { resultImages: images, resultTextHtml: text };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [result, open, sessionCwd, labelsVersion, imageHost, imagesKnown, sessionId]);
+  }, [result, open, sessionCwd, labels, imageHost, imagesKnown, sessionId]);
 
   // Input image preview: if file_path/path/filename points to an image file, show thumbnail
   const inputImage = useMemo<{ src: string | null; path: string } | null>(() => {
@@ -1678,10 +1674,6 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const handleContentClick = useEntityClickHandler(onSessionClick, onFileOpen, sessionHost, sessionId);
   // Pictures load from the session's machine (links while unknown); clicks keep onFileOpen.
   const { host: imageHost, images: imagesKnown } = useSessionTextRender({ sessionId, sessionHost, sessionCwd });
-
-  // Subscribe pill titles for the inline renderMarkdownWithRefs below — this
-  // component is memoized, so it must re-render itself on label changes.
-  useEntityLabelsVersion();
 
   /**
    * Right-click a transcript row: the same actions as the hover strip

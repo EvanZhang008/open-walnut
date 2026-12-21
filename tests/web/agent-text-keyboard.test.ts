@@ -3,7 +3,10 @@ import { parseHTML } from 'linkedom';
 import { act, createElement } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 
-vi.mock('@/hooks/useEntityLabels', () => ({ useEntityLabelsVersion: () => 0 }));
+vi.mock('@/hooks/useEntityLabels', () => {
+  const labels = { read: <T,>(fn: () => T) => fn() };
+  return { useLabelReader: () => labels };
+});
 vi.mock('@/hooks/useStableHtml', () => ({ useStableHtml: (html: string) => ({ __html: html }) }));
 vi.mock('@/hooks/useAgentFileOpener', () => ({ useAgentFileOpener: () => ({ render: { images: false } }) }));
 const clicks = vi.hoisted(() => ({ open: vi.fn(), claim: vi.fn() }));

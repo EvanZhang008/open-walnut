@@ -34,7 +34,6 @@
  * replaced it. Hence `needsSegments`, which is true for BOTH reasons.
  */
 import { useMemo } from 'react';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { SuggestCard } from './SuggestCard';
 import { RichMarkdown } from './RichBlocks';
 import {
@@ -73,8 +72,6 @@ export function SuggestSegments({ segments, cwd, host, inlineImages, scope, onCl
   scope?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
 }) {
-  // Subscribe pill titles for the card bodies rendered in the map.
-  useEntityLabelsVersion();
   return (
     <>
       {segments.map((seg, i) => seg.kind === 'card' ? (

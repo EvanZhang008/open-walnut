@@ -250,7 +250,9 @@ describe('task row surfaces render the display name (ratchet)', () => {
 
   it('resolves dependency display names without changing the frozen task reference', () => {
     const source = fs.readFileSync(path.join(webSrc, 'components/tasks/TaskDetailEdits.tsx'), 'utf8')
-    expect(source).toMatch(/useEntityLabelsVersion\(\)/)
+    // The names are read through the component's own label reader: it draws again when one of them changes.
+    expect(source).toMatch(/const labels = useLabelReader\(\)/)
+    expect(source).toMatch(/const displayTitle = \(reference: TaskDependencyReference\) => labels\.read\(\(\) => \{/)
     expect(source).toMatch(/lookupTaskLabel\(reference\.id\)/)
     expect(source).toMatch(/resolveTaskToken\(reference\.id\)\?\.label\.project/)
     expect(source).not.toMatch(/resolveTaskToken\(reference\.id\)\?\.label\.title/)

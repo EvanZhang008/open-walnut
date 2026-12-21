@@ -19,7 +19,7 @@ import { AGENT_REF_CHANNEL, claimAgentRef, openAgentRef, parseAgentRef, register
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { linkAgentHtml } from '../../../../src/lib/agent-html-refs';
 import { secureAgentHtml } from '../../../../src/lib/agent-html-security';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { randomId } from '@/utils/random-id';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import type { AgentTextSource } from '@/utils/agent-text-source';
@@ -47,7 +47,7 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
   onRefOpen?: (ref: AgentRef) => void;
   source?: AgentTextSource;
 }) {
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const navigate = useStableNavigate();
   const file = useAgentFileOpener(source);
   const { cwd, host, images } = file.render;
@@ -74,13 +74,12 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
   const html = useMemo(
     () => {
       if (deferredSrc) return '';
-      if (format !== 'html') return renderMarkdownWithRefs(body, cwd, host, { inlineImages: images });
+      if (format !== 'html') return labels.read(() => renderMarkdownWithRefs(body, cwd, host, { inlineImages: images }));
       const plan = planLetterFrame(body);
       const linked = linkAgentHtml(plan.head + body.slice(plan.consumed) + plan.tail, { token, refBase: `${window.location.origin}/open-ref`, scriptingEnabled: false });
       return secureAgentHtml(linked, { scriptingEnabled: false, trustedPrefix: plan.head });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-    [body, format, labelsVersion, deferredSrc, token, cwd, host, images],
+    [body, format, labels, deferredSrc, token, cwd, host, images],
   );
   // One object per html string: React 19 re-sets innerHTML whenever this prop's
   // OBJECT changes, so a fresh `{ __html }` on every render rebuilt the body each

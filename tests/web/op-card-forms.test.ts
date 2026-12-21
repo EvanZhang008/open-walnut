@@ -36,11 +36,13 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 vi.mock('@/api/client', () => ({ apiPost: vi.fn(async () => ({ calls: {} })) }))
 // Clicks need a router; this test reads what the card says.
 vi.mock('@/hooks/useEntityClickHandler', () => ({ useEntityClickHandler: () => () => {} }))
-vi.mock('@/hooks/useEntityLabels', () => ({
-  useRenderedMarkdown: (text: string) => `${text}`,
-  useTaskLabel: () => undefined,
-  useEntityLabelsVersion: () => 0,
-}))
+vi.mock('@/hooks/useEntityLabels', () => {
+  const labels = { read: <T,>(fn: () => T) => fn() }
+  return {
+    useTaskLabel: () => undefined,
+    useLabelReader: () => labels,
+  }
+})
 
 const SID = 'aaaaaaaa-1111-4222-8333-444444444444'
 

@@ -15,7 +15,7 @@ import { useAgentFileOpener, type AgentFileOpener } from '@/hooks/useAgentFileOp
 import type { AgentTextSource, RenderContext } from '@/utils/agent-text-source';
 import { openFileAnywhere } from '@/utils/open-anywhere';
 import { taskPath } from '@/utils/task-path';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { lookupTaskLabel } from '@/stores/entity-label-store';
 import { projectDisplayName } from '@/utils/project-display';
@@ -705,26 +705,24 @@ export function ToolCallSection({ block, taskLookup, onSessionClick, file: fileP
     ? renderJsonWithTaskLinks(block.input, taskLookup, openTask, handleSessionClick, onFileOpen)
     : null;
 
-  // Pill titles resolve from the entity-label store — re-render when an
-  // observed title changes or the store loads after this message (boot race).
-  const labelsVersion = useEntityLabelsVersion();
+  // Pill titles resolve from the entity-label store — re-render when a
+  // title read here changes or the store loads after this message (boot race).
+  const labels = useLabelReader();
 
   // The shared renderer (letter links included) from the writer's machine, plus the JSON id pills.
   const resultHtml = useMemo(
-    () => block.result
+    () => labels.read(() => block.result
       ? linkJsonIdValues(renderMarkdownWithRefs(block.result, renderCwd, renderHost, images ? DATA_RENDER : DATA_RENDER_NO_IMAGES))
-      : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-    [block.result, labelsVersion, renderCwd, renderHost, images],
+      : null),
+    [block.result, labels, renderCwd, renderHost, images],
   );
 
   // Phase 2: Detect long multiline string values in input and render as markdown
   // Only computed when expanded (open) to avoid eager parsing cost
-  const markdownFields = useMemo(() => {
+  const markdownFields = useMemo(() => labels.read(() => {
     if (!open || !block.input) return [];
     return extractMarkdownFields(block.input, { ...(renderHost ? { host: renderHost } : {}), inlineImages: images });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [block.input, open, labelsVersion, renderHost, images]);
+  }), [block.input, open, labels, renderHost, images]);
 
   return (
     <div className={`chat-tool-block chat-tool-block-${block.status}`}>
@@ -918,9 +916,9 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
   // Unified entity click handler for .task-link, .session-link, and .file-link anchors
   const handleEntityClick = useEntityClickHandler(onSessionClick, file.onFileOpen, file.fileHost, file.fileSessionId, file.refusesAll);
 
-  // Pill titles resolve from the entity-label store — the version dep below
-  // re-renders refs when an observed title changes or the store loads late.
-  const labelsVersion = useEntityLabelsVersion();
+  // Pill titles resolve from the entity-label store — the reader in the deps below
+  // re-renders refs when a title read here changes or the store loads late.
+  const labels = useLabelReader();
 
   // Intercept clicks on task-link, session-link anchors, and lightbox images
   const handleContentClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -953,13 +951,12 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
       // Triage messages now contain all sections (notification + analysis); collapsing
       // is handled by the collapsed summary above, not by filtering content here.
       // Typed user text has no pictures or paths; the rest is agent text from the writer's machine.
-      return (role === 'user' && source !== 'triage')
+      return labels.read(() => (role === 'user' && source !== 'triage')
         ? renderUserMessage(content)
-        : renderMarkdownWithRefs(content, render.cwd, render.host, render.images ? undefined : { inlineImages: false });
+        : renderMarkdownWithRefs(content, render.cwd, render.host, render.images ? undefined : { inlineImages: false }));
     }
     return null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [content, blocks, source, notification, role, labelsVersion, render.cwd, render.host, render.images]);
+  }, [content, blocks, source, notification, role, labels, render.cwd, render.host, render.images]);
 
   // Cards on the legacy path: only assistant text without blocks can carry one
   // (user text renders verbatim, and the blocks path goes through
@@ -1091,8 +1088,8 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
       const xmlIdMatch = content.match(/<task-ref\s+id="([^"]*)"/);
       const xmlRefMatch = content.match(/<task-ref[^>]*label="([^"]*)"/);
       const legacyRefMatch = !xmlRefMatch ? content.match(/\[([^|\]]+)\|([^\]]+)\]/) : null;
-      const resolvedTitle = (xmlIdMatch?.[1] && lookupTaskLabel(xmlIdMatch[1])?.title)
-        || (legacyRefMatch?.[1] && lookupTaskLabel(legacyRefMatch[1])?.title);
+      const resolvedTitle = labels.read(() => (xmlIdMatch?.[1] && lookupTaskLabel(xmlIdMatch[1])?.title)
+        || (legacyRefMatch?.[1] && lookupTaskLabel(legacyRefMatch[1])?.title));
       const taskLabel = resolvedTitle || (xmlRefMatch?.[1] ?? legacyRefMatch?.[2] ?? '');
 
       // Extract notification message (unified-path triage with notify)
@@ -1128,8 +1125,7 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
     // Default: first line, stripped of bold markers
     const firstLine = content.split('\n').find(l => l.trim()) ?? '';
     return firstLine.replace(/\*\*/g, '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates the store lookups inside
-  }, [content, shouldAutoCollapse, isTriage, isQuickStartEcho, labelsVersion]);
+  }, [content, shouldAutoCollapse, isTriage, isQuickStartEcho, labels]);
 
   // Notification header with optional UI Only badge + collapse toggle + collapsed summary
   const notificationHeader = (isCron || isNotification || isTriage || isQuickStartEcho || isLongPlainUser) ? (
@@ -1145,7 +1141,7 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
           <span
             className="chat-collapsed-summary wn-title"
             onClick={handleContentClick}
-            dangerouslySetInnerHTML={stableHtml(renderInlineMarkdown(collapsedSummary))}
+            dangerouslySetInnerHTML={stableHtml(labels.read(() => renderInlineMarkdown(collapsedSummary)))}
           />
         )}
         {time && <div className="chat-message-time">{time}</div>}

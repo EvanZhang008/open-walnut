@@ -29,7 +29,10 @@ vi.mock('@/api/files', () => ({ locatePath: h.locatePath }))
 vi.mock('@/utils/open-anywhere', () => ({ openFileAnywhere: h.openFileAnywhere, claimAgentLinkClick: vi.fn() }))
 vi.mock('@/utils/log', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
 vi.mock('@/utils/markdown', () => ({ renderMarkdownWithRefs: (text: string) => text }))
-vi.mock('@/hooks/useEntityLabels', () => ({ useEntityLabelsVersion: () => 0 }))
+vi.mock('@/hooks/useEntityLabels', () => {
+  const labels = { read: <T,>(fn: () => T) => fn() }
+  return { useLabelReader: () => labels }
+})
 vi.mock('../../web/src/components/org/org-brief-sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../web/src/components/org/org-brief-sources')>()),
   briefPathBlocks: () => null,

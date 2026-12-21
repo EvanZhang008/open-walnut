@@ -9,7 +9,7 @@
  * every task kept. Only a task nobody can read (removed, or not on this machine) reads "a task below",
  * the words a popped card says for it (thread-origin.ts ownerName).
  */
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { resolveTaskToken } from '@/stores/entity-label-store';
 import { isTaskLookupToken } from '@/utils/task-id-shape';
 
@@ -45,13 +45,13 @@ export function openerFrom(o: OpenerLike, taskName?: string | null): string {
 }
 
 /**
- * The opener's words for a component, its task named once the store knows it: the hook subscribes to
- * the store, so a name the server answers later draws in place. Render path: the read records the id
- * and queues its lookup, never notifies (entity-label-store.ts contract).
+ * The opener's words for a component, its task named once the store knows it: the hook reads the
+ * name through its own label reader, so a name the server answers later draws in place. Render path:
+ * the read records the id and queues its lookup, never notifies (entity-label-store.ts contract).
  */
 export function useOpenerFrom(o: OpenerLike | undefined | null): string | null {
-  useEntityLabelsVersion();
-  return o ? openerFromStore(o) : null;
+  const labels = useLabelReader();
+  return o ? labels.read(() => openerFromStore(o)) : null;
 }
 
 /** The opener's words with its task's name as the store knows it now (the list, else the server's answer). Render path. */

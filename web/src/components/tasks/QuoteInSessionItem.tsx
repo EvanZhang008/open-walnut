@@ -12,7 +12,7 @@
 import type { Task } from '@open-walnut/core';
 import { useActiveSessionId } from '@/stores/active-session';
 import { lookupSessionTitle } from '@/stores/entity-label-store';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { taskRefTag } from '@/utils/entity-ref-tags';
 import { insertIntoSessionComposer } from '@/utils/composer-insert';
@@ -30,8 +30,8 @@ export function QuoteInSessionItem({ task, onDone }: { task: Task; onDone: () =>
   // of the URL while its menu was open. It only ever goes to Home's own address.
   const navigate = useStableNavigate();
   const sessionId = useActiveSessionId();
-  useEntityLabelsVersion(); // re-render when a session title arrives
-  const title = sessionId ? lookupSessionTitle(sessionId) : undefined;
+  const labels = useLabelReader(); // re-render when the session's title arrives
+  const title = sessionId ? labels.read(() => lookupSessionTitle(sessionId)) : undefined;
   const target = sessionId ? (title ? shortTitle(title) : sessionId.slice(0, 8)) : null;
   return (
     <button

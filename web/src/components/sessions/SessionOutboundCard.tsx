@@ -38,7 +38,7 @@ import {
 } from '@/stores/session-mention-index';
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
-import { useEntityLabelsVersion, useTaskLabel } from '@/hooks/useEntityLabels';
+import { useLabelReader, useTaskLabel } from '@/hooks/useEntityLabels';
 import { AgentText } from '@/components/common/AgentText';
 import { lookupTaskByRef } from '@/stores/entity-label-store';
 import { copyTextRobust } from '@/utils/clipboard';
@@ -71,10 +71,10 @@ interface ResolvedTarget {
  * leave only the answer's "delivered on this host to <id>".
  */
 function useRefTargets(send: OutboundSend, resolved: ResolvedTarget): ResolvedTarget {
-  const version = useEntityLabelsVersion();
+  const labels = useLabelReader();
   return useMemo(() => {
     if (resolved.taskId || resolved.fullId || !send.refs?.length) return resolved;
-    const tasks = send.refs.map((r) => lookupTaskByRef(r)).filter((t) => !!t);
+    const tasks = labels.read(() => (send.refs ?? []).map((r) => lookupTaskByRef(r))).filter((t) => !!t);
     if (tasks.length === 0) return resolved;
     return {
       ...resolved,
@@ -82,8 +82,7 @@ function useRefTargets(send: OutboundSend, resolved: ResolvedTarget): ResolvedTa
       title: tasks.map((t) => t.label.title).join(' and '),
       ...(tasks.length > 1 ? { others: tasks.slice(1).map((t) => ({ id: t.id, title: t.label.title })) } : {}),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version invalidates the label lookups
-  }, [resolved, send.refs, version]);
+  }, [resolved, send.refs, labels]);
 }
 
 /** '__local__' is the wire value; a card prints 'local'. */
@@ -269,13 +268,12 @@ function withRecord(send: OutboundSend, record: OpCallRecord | undefined): Outbo
 
 /** The tasks the call reached, its first target first. */
 function useToTaskIds(send: OutboundSend, resolved: ResolvedTarget): string[] {
-  const version = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const isSend = send.op === 'task_send' || send.op === 'session_send';
   return useMemo(() => {
     if (isSend) return resolved.taskId ? [resolved.taskId, ...(resolved.others ?? []).map((o) => o.id)] : [];
-    return send.fields.to.map((r) => lookupTaskByRef(r)?.id).filter((t): t is string => !!t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version invalidates the label lookups
-  }, [isSend, resolved, send.fields.to, version]);
+    return labels.read(() => send.fields.to.map((r) => lookupTaskByRef(r)?.id)).filter((t): t is string => !!t);
+  }, [isSend, resolved, send.fields.to, labels]);
 }
 
 /** Who the call went to: the target's task as a pill, else its session, else words. */

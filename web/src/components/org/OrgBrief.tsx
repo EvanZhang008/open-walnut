@@ -23,7 +23,7 @@ import { userStateOf } from '@open-walnut/org-tree';
 import { checkedLine } from '@open-walnut/user-status';
 import { briefSectionOf, briefSourcesOf, briefStateOf, structureBrief } from '@open-walnut/brief-structure';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { timeAgo } from '@/utils/time';
 import { freshnessWords, type BriefFreshness } from '@open-walnut/brief-fresh';
@@ -49,7 +49,7 @@ export function OrgBrief({ owner, tasks, name, folded, fresh, updating }: Props)
   // Its own minute clock (minute-clock.ts): "Written 5m ago" moves without the node drawing again.
   const now = useMinuteNow();
   const brief = owner?.brief;
-  const labels = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const states = useMemo(() => new Map(tasks.map((t) => [t.id, userStateOf(t)] as const)), [tasks]);
   // Each named task's section now, as one key: the letter is put in its sections again only when
   // one of them moves, never on any other task update.
@@ -83,8 +83,7 @@ export function OrgBrief({ owner, tasks, name, folded, fresh, updating }: Props)
   // The letter's markup comes from its text alone; each pill's live status is set on it in place
   // below, so a task changing state rebuilds the letter only when it moves to another section.
   const markup = useMemo(
-    () => (text ? renderMarkdownWithRefs(text, undefined, undefined, BRIEF_RENDER) : ''),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => labels.read(() => (text ? renderMarkdownWithRefs(text, undefined, undefined, BRIEF_RENDER) : '')),
     [text, labels],
   );
   // React 19 resets innerHTML for every new {__html} object, even with the same string, which

@@ -43,7 +43,7 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { holdImageBoxesIn } from '@/utils/image-size-hold';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { shortLinkLabelsHtml } from '@/utils/short-link-labels';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
 import { STAY_LIVE } from '@/utils/stay-live';
 import {
@@ -104,7 +104,7 @@ export function RichMarkdown({ text, cwd, host, inlineImages, scope, onClick, ho
    */
   hostRef?: RefObject<HTMLDivElement | null>;
 }) {
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const fallbackScope = useId();
   const scopeId = useMemo(() => richScopeId(scope ?? fallbackScope), [scope, fallbackScope]);
   // A bare whole-reply wrapper is dropped before ANY other question is asked:
@@ -119,11 +119,10 @@ export function RichMarkdown({ text, cwd, host, inlineImages, scope, onClick, ho
   const plainHtml = useMemo(
     () => {
       if (split) return '';
-      const html = renderMarkdownWithRefs(body, cwd, host, noImages ? { inlineImages: false } : undefined);
+      const html = labels.read(() => renderMarkdownWithRefs(body, cwd, host, noImages ? { inlineImages: false } : undefined));
       return shortLinks ? shortLinkLabelsHtml(html) : html;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-    [split, body, cwd, host, noImages, labelsVersion, shortLinks],
+    [split, body, cwd, host, noImages, labels, shortLinks],
   );
   const plainProp = useStableHtml(plainHtml);
   // The host for the image hold (utils/image-size-hold.ts) and the caller's
@@ -196,11 +195,10 @@ const RichChunkView = memo(function RichChunkView({ text, kind, scopeId, cwd, ho
 }) {
   // This is the ONE render path allowed to keep a model `<style>` (allowStyle),
   // because it is the one that scopes it: everywhere else a `<style>` would be
-  // unconfined page-author CSS. useRenderedMarkdown can't carry the flag, so the
-  // memo is hand-rolled here — and `useEntityLabelsVersion()` is subscribed in
-  // this LEAF (what lets memo() block everything else) and listed as a dep, which
-  // is exactly what that hook exists to make hard to forget. Keep both.
-  const labelsVersion = useEntityLabelsVersion();
+  // unconfined page-author CSS. The label reader is this LEAF's own (what lets
+  // memo() block everything else): the render reads through it, and the memo runs
+  // again when a name it read changes.
+  const labels = useLabelReader();
   const rendered = useMemo(
     // A blank line ends the raw-HTML block for CommonMark, which then
     // markdown-parses the rest of the element and destroys it: CSS turns into
@@ -208,9 +206,8 @@ const RichChunkView = memo(function RichChunkView({ text, kind, scopeId, cwd, ho
     // block. Collapsed HERE, not in renderMarkdownWithRefs: this is the only
     // surface that keeps model markup at all, and the chunker must keep seeing the
     // text byte-for-byte as it arrived.
-    () => renderMarkdownWithRefs(collapseHtmlBlankLines(text), cwd, host, { allowStyle: true, ...(noImages ? { inlineImages: false } : {}) }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates the label lookups inside
-    [text, cwd, host, noImages, labelsVersion],
+    () => labels.read(() => renderMarkdownWithRefs(collapseHtmlBlankLines(text), cwd, host, { allowStyle: true, ...(noImages ? { inlineImages: false } : {}) })),
+    [text, cwd, host, noImages, labels],
   );
   const html = useMemo(() => {
     const scoped = scopeStyleHtml(rendered, scopeId);

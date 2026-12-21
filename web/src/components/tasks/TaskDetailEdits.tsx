@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import { dependsOnThrough } from '../../../../src/lib/dependency-loop';
 import { addDependency, addNote, deleteTask, fetchTasks, removeDependency, toggleCompleteTask, type TaskDetail, type TaskDependencyReference } from '@/api/tasks';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { lookupTaskLabel, resolveTaskToken } from '@/stores/entity-label-store';
 import { projectDisplayName } from '@/utils/project-display';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
@@ -82,13 +82,13 @@ export function TaskDependencies({ task, detail, onChanged, onError }: {
   onError: (message: string) => void;
 }) {
   const openTask = useOpenTask();
-  useEntityLabelsVersion();
-  const displayTitle = (reference: TaskDependencyReference) => {
+  const labels = useLabelReader();
+  const displayTitle = (reference: TaskDependencyReference) => labels.read(() => {
     const live = lookupTaskLabel(reference.id);
     if (live) return live.title;
     const project = resolveTaskToken(reference.id)?.label.project;
     return project && projectDisplayName(reference.title).toLowerCase() === project.toLowerCase() ? project : reference.title;
-  };
+  });
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Task[]>([]);

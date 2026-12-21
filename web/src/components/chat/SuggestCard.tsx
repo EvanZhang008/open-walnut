@@ -15,7 +15,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { log } from '@/utils/log';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
 import { invokeAction } from '@/api/actions';
 import { readCardRecord, recordCardAction, terminalVerdict, type ActionVerdict } from '@/utils/suggest-card-state';
@@ -87,11 +87,10 @@ export function SuggestCard({ card, onContentClick }: {
     () => Object.values(persisted?.actions ?? {}).includes('dismissed'),
   );
 
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const bodyHtml = useMemo(
-    () => (card.body ? renderMarkdownWithRefs(card.body) : ''),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-    [card.body, labelsVersion],
+    () => labels.read(() => (card.body ? renderMarkdownWithRefs(card.body) : '')),
+    [card.body, labels],
   );
   // Stable prop identity: a card inside a streaming reply re-renders on every
   // delta, and React 19 would rewrite this body's innerHTML each time even

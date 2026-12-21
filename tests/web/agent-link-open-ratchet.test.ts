@@ -40,7 +40,7 @@ const FILES = walk(WEB)
 /**
  * What renders agent markdown (and so draws `a.file-link` / `a.letter-link`): these definitions,
  * and every function, hook or alias that calls one, followed through imports to a fixed point
- * (`renderMarkdown` in ChatMessage, `useRenderedMarkdown`, ...), so a wrapper never hides a surface.
+ * (`renderMarkdown` in ChatMessage, `markdownBlocksWithLines`, ...), so a wrapper never hides a surface.
  */
 const key = (rel: string, name: string) => `${path.resolve(WEB, rel)}#${name}`
 const SEEDS = [
@@ -130,8 +130,7 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/inbox/LetterThread.tsx': 'renderer',
   'components/chat/RichBlocks.tsx': 'renderer',
   'components/sessions/diffMarkdownBlocks.ts': 'renderer',
-  'hooks/useEntityLabels.ts': 'renderer',
-  // Found through the wrappers (`renderMarkdown`, `useRenderedMarkdown`, `markdownBlocksWithLines`).
+  // Found through the wrappers (`renderMarkdown`, `markdownBlocksWithLines`).
   'components/sessions/SessionOutboundCard.tsx': 'hook',
   'components/sessions/InjectedBannerRow.tsx': 'renderer',
   'components/sessions/SessionProvenanceCard.tsx': 'renderer',

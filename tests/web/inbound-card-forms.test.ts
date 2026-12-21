@@ -25,11 +25,13 @@ import { SessionEnvelopeSegments } from '@/components/sessions/SessionProvenance
 import { _clearOpenedFolds } from '@/components/sessions/message-fold'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
-vi.mock('@/hooks/useEntityLabels', () => ({
-  useRenderedMarkdown: (text: string) => `${text}`,
-  useTaskLabel: () => undefined,
-  useEntityLabelsVersion: () => 0,
-}))
+vi.mock('@/hooks/useEntityLabels', () => {
+  const labels = { read: <T,>(fn: () => T) => fn() }
+  return {
+    useTaskLabel: () => undefined,
+    useLabelReader: () => labels,
+  }
+})
 vi.mock('@/hooks/useHostDisplayLabel', () => ({ useHostDisplayLabels: () => (h: string) => h }))
 vi.mock('@/stores/session-mention-index', () => ({
   ensureSessionMentionIndex: async () => {},

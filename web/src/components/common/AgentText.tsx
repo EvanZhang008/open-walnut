@@ -2,7 +2,7 @@ import { useMemo, useRef, type MouseEvent, type KeyboardEvent } from 'react';
 import { useLightbox } from '@/hooks/useLightbox';
 import { Lightbox } from './Lightbox';
 import type { Task } from '@open-walnut/core';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
@@ -40,13 +40,13 @@ export function AgentText({ text, className, testId, compact = false, inline = f
   inline?: boolean;
   onClick?: (e: MouseEvent<HTMLElement>) => void;
 }) {
-  const labels = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const file = useAgentFileOpener({ task, host, sessionId, cwd, unknownSource: unknownSource ?? (!task && host === undefined && !sessionId) });
   const { cwd: renderCwd, host: renderHost, images } = file.render;
   const drawsPictures = (pictures ?? !compact) && images;
   const html = useMemo(
     () => {
-      const out = renderMarkdownWithRefs(text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}) });
+      const out = labels.read(() => renderMarkdownWithRefs(text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}) }));
       return shortLinks ? shortLinkLabelsHtml(out) : out;
     },
     [text, drawsPictures, inline, labels, renderCwd, renderHost, taskIds, shortLinks],

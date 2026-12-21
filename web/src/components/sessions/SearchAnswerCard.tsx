@@ -23,7 +23,7 @@ import { AgentSearchResultRows, type SearchResultRowView } from '@/components/ta
 import { fetchTasksBulk } from '@/api/tasks';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { lookupTaskLabel } from '@/stores/entity-label-store';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { log } from '@/utils/log';
 import { AgentText } from '@/components/common/AgentText';
 import '@/styles/search-ask.css';
@@ -98,8 +98,8 @@ function resolveRows(key: string, ids: readonly string[]): Promise<void> {
  * row's hover title.
  */
 function useResolvedRows(rows: readonly SearchAnswerRow[]): SearchResultRowView[] {
-  // The store is fed by the loaded task list; re-render when a title changes.
-  useEntityLabelsVersion();
+  // The store is fed by the loaded task list; re-render when a title read here changes.
+  const labels = useLabelReader();
   const ids = rows.map((r) => r.taskId);
   // JSON, not a comma join: an id is model text and may legally contain a comma,
   // and a key that cannot be split back is a key that cannot be misread.
@@ -129,7 +129,7 @@ function useResolvedRows(rows: readonly SearchAnswerRow[]): SearchResultRowView[
     const taskId = server?.taskId ?? row.taskId;
     if (shown.has(taskId)) continue;
     shown.add(taskId);
-    const label = lookupTaskLabel(taskId);
+    const label = labels.read(() => lookupTaskLabel(taskId));
     const title = label?.title ?? server?.title;
     const project = label?.project ?? server?.project;
     views.push({

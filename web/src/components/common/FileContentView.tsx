@@ -55,7 +55,7 @@ import { highlightLines } from '@/utils/code-highlight';
 import { computeContentHashClient } from '@/utils/content-hash';
 import { vaultRelativeNotePath } from '@/utils/notes-link';
 import { useRevealFile } from '@/hooks/useRevealFile';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useLiveEdit, liveUnreachablePausedMessage, CONFIG_WRITE_DEBOUNCE_MS, type LiveEdit } from '@/hooks/useLiveEdit';
 import { useEmbeddedImageFreshness, type EmbeddedImageFreshness } from '@/hooks/useEmbeddedImageFreshness';
@@ -1982,13 +1982,12 @@ export function FileContentView({
     }).catch(() => {});
   }, [filePath]);
 
-  const labelsVersion = useEntityLabelsVersion();
-  const markdownHtml = useMemo(() => {
+  const labels = useLabelReader();
+  const markdownHtml = useMemo(() => labels.read(() => {
     if (!isMarkdown || !data?.content) return '';
     const dir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : undefined;
     return renderMarkdownWithRefs(data.content, dir, host, { imageVersion, taskIds: 'off' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [isMarkdown, data, host, filePath, labelsVersion, imageVersion]);
+  }), [isMarkdown, data, host, filePath, labels, imageVersion]);
 
   // ── "Open in Notes": OPT-IN jump to /notes for a vault note ────────────────
   // A file click used to divert here automatically; that was reverted (the app

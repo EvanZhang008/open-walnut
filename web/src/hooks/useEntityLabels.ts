@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   claimTaskLabel,
+  collectLabelReads,
   labelReadsVersion,
   newLabelReads,
   peekTaskLabel,
-  startLabelReads,
   subscribeLabelKeys,
+  type LabelReads,
   type TaskLabel,
 } from '@/stores/entity-label-store';
-import { renderMarkdownWithRefs, type RenderMarkdownOptions } from '@/utils/markdown';
 
 /** One component's reads of the label store, with the two functions React is handed for them (the same ones every render). */
 function newLabelReader() {
@@ -20,44 +20,41 @@ function newLabelReader() {
   };
 }
 
-/**
- * Subscribe to the names this component reads from the entity-label store. Place this in the
- * LEAF that calls renderMarkdownWithRefs or reads the store (React.memo blocks parent-propagated
- * renders, not a component's own store subscription), and BEFORE those reads: what the body reads
- * after this call is what it is told about, so pills re-render when the task store loads after
- * chat history (boot race) or an observed title changes, and a name this component does not show
- * draws nothing here. The number changes when one of those names did: a memo that reads the store
- * takes it as a dependency, and comes before any other label hook of the same body (a second call
- * of this one, useOpenerFrom): from that call on the reads are noted for that hook, and this
- * number would not move for them (held by tests/web/entity-label-readers.test.ts).
- *
- * One version for every name on the page told every reader of any change: a task renamed drew
- * every message row of every open chat (tests/web/entity-label-readers.test.ts).
- */
-export function useEntityLabelsVersion(): number {
-  const reader = useState(newLabelReader)[0];
-  const version = useSyncExternalStore(reader.subscribe, reader.version, reader.version);
-  startLabelReads(reader.reads);
-  return version;
+/** What a component reads from the entity-label store goes through this: see useLabelReader. */
+export interface LabelReader {
+  /** Runs `fn`: the names it reads are this component's, and it draws again when one of them changes. */
+  read<T>(fn: () => T): T;
+}
+
+/** Made here, not in the hook: it holds the reader's reads and nothing of a render. */
+function makeLabelReader(reads: LabelReads): LabelReader {
+  return { read: (fn) => collectLabelReads(reads, fn) };
 }
 
 /**
- * renderMarkdownWithRefs with the entity-label version wired into the memo —
- * use this instead of a hand-rolled useMemo so the version dep can't be
- * forgotten (a missed dep = permanently stale pill on that surface).
+ * A component's reads of the entity-label store (a task's or a session's name, a rendered text
+ * with pills). Everything the component reads from the store goes inside `labels.read(() => ...)`:
+ * those names are then the component's, and it is drawn again when one of them changes (the
+ * task list loading after the chat, a rename, a lookup's answer) and for no other name. Call it
+ * in the LEAF that shows the names: React.memo blocks a parent's draws, not a component's own
+ * subscription. A read outside any `read` is nobody's: the component that made it is never told
+ * (tests/web/entity-label-read-scope.test.ts finds those in the sources).
+ *
+ * The reader is another object after such a change, so a memo that reads through it lists it
+ * among its dependencies and runs again: `useMemo(() => labels.read(() => ...), [text, labels])`
+ * (a memo that leaves it out keeps the old words: the same test fails it).
+ *
+ * Before, one version for every name on the page told every reader of any change (a task renamed
+ * drew every message row of every open chat), and then a read was noted for whichever reader had
+ * started last, so the order of a component's lines decided who was told
+ * (tests/web/entity-label-readers.test.ts).
  */
-export function useRenderedMarkdown(
-  text: string,
-  sessionCwd?: string,
-  host?: string,
-  taskIds?: RenderMarkdownOptions['taskIds'],
-): string {
-  const version = useEntityLabelsVersion();
-  return useMemo(
-    () => renderMarkdownWithRefs(text, sessionCwd, host, taskIds ? { taskIds } : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version invalidates the label lookups inside
-    [text, sessionCwd, host, taskIds, version],
-  );
+export function useLabelReader(): LabelReader {
+  const reader = useState(newLabelReader)[0];
+  const version = useSyncExternalStore(reader.subscribe, reader.version, reader.version);
+  // Another object when one of its names changed: `version` is why it is made again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => makeLabelReader(reader.reads), [reader, version]);
 }
 
 /** The subscription to one task's label. Made here, not in the hook: it holds the id's key and nothing of a render. */

@@ -60,7 +60,7 @@ import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries,
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { AgentText } from '@/components/common/AgentText';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
@@ -400,16 +400,15 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
   const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
   // The tasks the summary already shows as pills get no second chip (the renderer resolves them from the task labels, so it is read again when one arrives, with the summary itself).
-  const labels = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const chips = useMemo(() => {
     if (!t.tasks?.length) return [];
-    const named = new Set([...renderMarkdownWithRefs((desc ? desc.text : t.reply) ?? '').matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
+    const named = new Set([...labels.read(() => renderMarkdownWithRefs((desc ? desc.text : t.reply) ?? '')).matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
     // A task a handed-on row shows as its chip is named there, once (thread-reply-entries.tsx HandedTo).
     for (const x of holding) for (const id of x.answer?.handedTo ?? []) named.add(id);
     // Boxed: every box that shows its handed-to chips (a real answer that hands a part on, too).
     if (boxed) for (const b of [...boxes.open, ...boxes.earlier]) for (const id of b.handedTo ?? []) named.add(id);
     return t.tasks.filter((id) => !named.has(id) && id !== t.askedIn?.task);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `labels` is the renderer's own input
   }, [t.tasks, t.reply, desc, t.askedIn?.task, labels, holding, boxed, boxes]);
   const everyExchange = useMemo(() => exchangesOf(t), [t]);
   // With entries drawn the conversation folds only what they do not show (Earlier).

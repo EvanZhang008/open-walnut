@@ -26,12 +26,14 @@ Object.assign(globalThis, { window: dom.window, document: dom.document })
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@/api/client', () => ({ apiPost: vi.fn(async () => ({ calls: {} })), apiGet: vi.fn(async () => ({})) }))
 vi.mock('@/hooks/useEntityClickHandler', () => ({ useEntityClickHandler: () => () => {} }))
-vi.mock('@/hooks/useEntityLabels', () => ({
-  useRenderedMarkdown: (text: string) => `${text}`,
-  useTaskLabel: () => undefined,
-  useEntityLabelsVersion: () => 0,
-  useSessionLabel: () => undefined,
-}))
+vi.mock('@/hooks/useEntityLabels', () => {
+  const labels = { read: <T,>(fn: () => T) => fn() }
+  return {
+    useTaskLabel: () => undefined,
+    useLabelReader: () => labels,
+    useSessionLabel: () => undefined,
+  }
+})
 
 const { workedForLead, WORKING_LEAD, workDuration, secondsBetween } = await import('@/components/sessions/fold-steps')
 const { needsPerson, callLine, FoldedWordsRow, LiftedStep, drawnWordsBody } = await import('@/components/sessions/StepRows')

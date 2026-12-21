@@ -102,7 +102,7 @@ import { keepCommandFirst } from '@/components/chat/leading-command';
 import type { PrefillMode } from '@/components/chat/prefill-place';
 import { SideQuestionDrawer } from '@/components/sessions/SideQuestionDrawer';
 import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from '@/components/chat/composer-words';
-import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useAgentFileOpener, useSessionTextRender } from '@/hooks/useAgentFileOpener';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -347,11 +347,10 @@ function PlanPopoverContent({ content, writerSessionId, cwd, sessionId, sessionH
   const own = useSessionTextRender({ sessionId, sessionHost, sessionCwd: cwd });
   const writer = useAgentFileOpener(foreign ? { sessionId: writerSessionId } : undefined);
   const render = foreign ? writer.render : own;
-  const labelsVersion = useEntityLabelsVersion();
+  const labels = useLabelReader();
   const html = useMemo(
-    () => renderMarkdownWithRefs(content, render.cwd, render.host, render.images ? undefined : { inlineImages: false }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates the pill lookups inside
-    [content, render.cwd, render.host, render.images, labelsVersion],
+    () => labels.read(() => renderMarkdownWithRefs(content, render.cwd, render.host, render.images ? undefined : { inlineImages: false })),
+    [content, render.cwd, render.host, render.images, labels],
   );
   // Own plan: the panel's opener; another writer's: strictly that writer's machine.
   const onClick = useEntityClickHandler(
