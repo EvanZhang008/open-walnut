@@ -218,6 +218,8 @@ export async function resumeEarlier(
   // No message: nothing runs now; the missed turns wait for the session's next message.
   if (plan.context) held = await stashSwitchContext(prev.claudeSessionId, plan.context, state.id, held);
   await tm.linkSession(taskId, prev.claudeSessionId);
+  // His words this switch carries are filed with the session that gets them, before it reads them (engine-switch-words.ts).
+  if (plan.message && state.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, state.display_text ?? state.message, prev.claudeSessionId);
   if (plan.message) await sendResumeMessage(taskId, state, prev.claudeSessionId, plan.message, mode);
   // From here the switch is done: the earlier session holds the task's conversation again.
   // Nothing below may throw (the caller would start a second session for the same message).

@@ -231,7 +231,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(rows(t2)).toEqual([expect.objectContaining({ provisional: q, how: 'own' })])
   })
 
-  it('a message filed with no session id (an engine switch) is never joined nor made a card: an end before it keeps its mark, the end after it leaves it as chat (review N2; 2026-12-19)', async () => {
+  it('a message filed with no session id is never joined, made a card nor removed by a session that never got it (review N2; review 2026-12-20 B4)', async () => {
     let p = ''
     const { taskId, compost } = await node([], (f) => {
       const r = fileMessage(f, { text: 'and the compost lid', via: 'chat', at: at(40), asksLines: true })
@@ -239,15 +239,15 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
       p = r.thread.id
       return r.file
     })
-    // An end of a turn that ended before his message came (the old engine's session): the mark stays.
+    // An end of a turn that ended before his message came: the mark stays.
     await end(taskId, 'Sunny all week.', { turn: { ...turn, upTo: at(35) } })
     expect((await threadOf(taskId, p))?.chatOnly).toBe(at(40))
-    // An end after it whose one line writes compost: no join, and Walnut makes no card of it: it stays chat.
+    // An end after it whose one line writes compost: no join, no card, and it stays held for the session that got it.
     await end(taskId, `Done.\n\n<walnut-card thread="${compost}" state="answered" summary="Lid fixed."/>`)
-    expect(await threadOf(taskId, p), 'removed as chat').toBeUndefined()
+    expect((await threadOf(taskId, p))?.chatOnly, 'still held, not removed').toBe(at(40))
     expect((await threadOf(taskId, compost))!.messages.map((m) => m.text)).not.toContain('and the compost lid')
-    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'unread' }), expect.objectContaining({ provisional: p, by: 'none', how: 'chat' })])
-    expect(riding()).toContain('On no thread, kept as chat: "and the compost lid"')
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'no_session' }), expect.objectContaining({ provisional: p, by: 'none', how: 'no_session' })])
+    expect(riding(), 'the session that never got it is told nothing of it').not.toContain('and the compost lid')
   })
 })
 

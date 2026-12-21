@@ -3970,6 +3970,9 @@ export interface EngineSwitchState {
   message?: string;
   /** The words the user typed, for the composer's pending row. */
   display_text?: string;
+  /** His words start the new session: they are filed on the task's Threads with that session's id once
+   *  it is known (sessions/engine-switch-words.ts). An older Walnut ignores it. */
+  file_words?: true;
   /** The recordings dictated into those words and the composer's text (stt/dictation-ids.ts), kept with
    *  `message`: its delivery names them, so Voice Accuracy pairs them exactly. */
   dictation?: { ids: string[]; text?: string };

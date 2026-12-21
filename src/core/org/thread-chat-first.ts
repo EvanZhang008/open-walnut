@@ -152,13 +152,11 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     for (const t of marked) {
       const place = places.get(t.id) ?? { how: 'chat' as const };
       if (place.how === 'opened') { opened.push(t.id); row(t.id, { by: 'session', how: 'opened', kept: t.id }); }
-      // No message of this session's (filed with no session id, by an older release or another door): no end can
-      // tell it read them, so none joins it. Before its words came it keeps its mark; after, it stays chat with the
-      // reminder (2026-12-19: Walnut never makes a card of his chat by itself; it made one here).
-      else if (!t.messages.some((m) => m.sid === input.turn.sid)) {
-        if (t.messages.every((m) => m.at > input.turn.upTo)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
-        else chat.push(t);
-      }
+      // No message of this session's (another session's, or filed with no session id by an older release or
+      // another door): this end never read them, so it neither joins nor removes them, and its reminder never
+      // names them. They keep their mark for the session that got them (review 2026-12-20: any session's end
+      // removed them, and told a session that never had them; before 2026-12-19 Walnut made a card of them).
+      else if (!t.messages.some((m) => m.sid === input.turn.sid)) row(t.id, { by: 'none', how: t.messages.some((m) => m.sid) ? 'other_session' : 'no_session', kept: t.id });
       // Still queued, or filed after the end, whenever its mark was set: the turn that reads it places it.
       else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
       else if (place.how === 'join') {

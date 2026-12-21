@@ -37,6 +37,11 @@ const edges = vi.hoisted(() => ({
   outlives: new Set<string>(),
   /** What a remote host says it can run (core/agents/host-engines.ts). */
   hostEngines: {} as Record<string, Record<string, { installed: boolean; version: string | null; reason: string | null }>>,
+  /** His words a switch filed on the task's Threads (engine-switch-words.ts), with the session named. */
+  filed: [] as Array<{ taskId: string; words: string | undefined; sid: string }>,
+}));
+vi.mock('../../../src/core/sessions/engine-switch-words.js', () => ({
+  fileSwitchWords: async (taskId: string, words: string | undefined, sid: string) => { edges.filed.push({ taskId, words, sid }); },
 }));
 vi.mock('../../../src/providers/claude-code-session.js', async (orig) => {
   const real = await orig<typeof import('../../../src/providers/claude-code-session.js')>();
@@ -147,7 +152,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   edges.starts.length = 0; edges.stops.length = 0; edges.writes.length = 0;
-  edges.reads.length = 0; edges.stuck.clear(); edges.failStart = false; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
+  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failStart = false; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
   // The queue store keeps a copy in memory: a row an earlier test left (no runner consumes it here) must not make this one busy.
   await mutateStore((st) => { st.queues = {}; }, false, true);
   owner.clear();
@@ -1390,5 +1395,44 @@ describe('a switch a setting refuses (engines.codex: no provider reaches the hos
     // The setting's words alone: the panel's line says "The switch to Codex did not start:" itself.
     expect(sw?.error).toMatch(/^engines\.codex: provider "local-proxy"/);
     expect(edges.starts).toHaveLength(1);
+  });
+});
+
+// Review 2026-12-20 (B3): the composer's switch answers before the new session is up (detach), so his
+// words were filed with no session id and the new session never took them. The switch files them
+// itself once it names the session that got them, on every path that delivers them.
+describe('his words that start the new session are filed with its id', () => {
+  it('a detached switch files them with the new session, once it starts', async () => {
+    const { taskId } = await taskOn('claude');
+    const res = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Run the tests first.', displayText: 'Run the tests first.', source: 'ui', detach: true, fileWords: true });
+    expect(res.state).toBe('switching');
+    expect(res.sessionId).toBeUndefined();
+    await vi.waitFor(() => expect(edges.filed).toHaveLength(1), { timeout: 10_000, interval: 20 });
+    await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch?.state).toBe('done'), { timeout: 10_000, interval: 20 });
+    const now = (await getTask(taskId)).engine_switch!.session_id!;
+    expect(edges.filed).toEqual([{ taskId, words: 'Run the tests first.', sid: now }]);
+  });
+
+  it('a switch that waits for the old turn files them when it runs, with the session it started', async () => {
+    const { taskId, sid } = await taskOn('claude', { status: 'running' });
+    await requestEngineSwitch({ taskId, engine: 'codex', message: 'Then the docs.', displayText: 'Then the docs.', source: 'ui', fileWords: true, when: 'turn_end' });
+    const pending = (await getTask(taskId)).engine_switch!;
+    expect(pending.state).toBe('pending');
+    expect(pending.file_words).toBe(true);
+    expect(edges.filed, 'nothing filed while no session has them').toEqual([]);
+    await updateSessionRecord(sid, { process_status: 'idle' } as never);
+    const r = await runEngineSwitch(taskId, pending);
+    expect(edges.filed).toEqual([{ taskId, words: 'Then the docs.', sid: r.sessionId }]);
+  });
+
+  it('a cancel that delivers them to the old session files them there; a switch not asked to files nothing', async () => {
+    const { taskId, sid } = await taskOn('claude', { status: 'running' });
+    await requestEngineSwitch({ taskId, engine: 'codex', message: 'Keep going.', displayText: 'Keep going.', source: 'ui', fileWords: true, when: 'turn_end' });
+    await cancelPendingSwitch(taskId, { deliver: true });
+    expect(edges.filed).toEqual([{ taskId, words: 'Keep going.', sid }]);
+    edges.filed.length = 0;
+    const other = await taskOn('gemini');
+    await requestEngineSwitch({ taskId: other.taskId, engine: 'codex', message: 'An agent hand-off.', source: 'api-agent' });
+    expect(edges.filed).toEqual([]);
   });
 });

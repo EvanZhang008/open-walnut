@@ -129,6 +129,9 @@ export interface EngineSwitchRequest {
   source: string;
   /** Answer once the switch is checked and under way, not when the new session is up. */
   detach?: boolean;
+  /** `displayText` is the person's own message: filed on the task's Threads with the new session's id
+   *  once the switch names it (engine-switch-words.ts). */
+  fileWords?: boolean;
   /** A move also carries Claude Code's own records of the session's folder (engine-switch-records.ts);
    *  unset: the `move_carries_engine_data` experiment decides. */
   carryRecords?: boolean;
@@ -420,6 +423,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       throw err;
     }
     if (started.sessionId) await replaced(empty, { supersededBy: started.sessionId });
+    if (req.fileWords && started.sessionId) await (await import('./engine-switch-words.js')).fileSwitchWords(task.id, req.displayText ?? message, started.sessionId);
     if (from && started.sessionId) {
       await tm.updateTaskRaw(task.id, {
         engine_switch: {
@@ -515,6 +519,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     ...(req.userWords?.trim() ? { user_words: req.userWords.trim().slice(0, 2000) } : {}),
     ...(req.reason?.trim() ? { reason: req.reason.trim().slice(0, 200) } : {}),
     ...(message ? { message: firstMessage, display_text: req.displayText ?? message, ...(req.dictation ? { dictation: req.dictation } : {}) } : {}),
+    ...((req.fileWords && message) || carry?.file_words ? { file_words: true as const } : {}),
     by: asker,
     // The asker by name, for the session's line ("Walnut VP is moving this task..."), so a switch an
     // agent asked for never reads as the result of the person's own click (2026-11-15).
@@ -550,16 +555,18 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     const sw = cur.engine_switch;
     if (sw?.state === 'pending') {
       held = sw;
-      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', message: undefined, display_text: undefined, dictation: undefined } };
+      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
     }
     if (sw?.state === 'failed' && sw.message) {
       held = sw;
-      return { engine_switch: { ...sw, message: undefined, display_text: undefined, dictation: undefined } };
+      return { engine_switch: { ...sw, message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
     }
     return null;
   }, { source: 'engine-switch', emitEvent: true });
   if (!held) return { cancelled: false };
   if (opts.deliver && held.message) {
+    // His words go to the old session after all: filed there (engine-switch-words.ts).
+    if (held.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, held.display_text ?? held.message, held.from_session_id);
     const { sendMessageToSession } = await import('../session-message-queue.js');
     await sendMessageToSession(held.from_session_id, held.display_text ?? held.message, {
       source: held.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: held.message,
@@ -902,6 +909,8 @@ async function handOver(
       502, 'start_failed'), progress);
   }
 
+  // His words this switch carries are filed now that the session that got them is named (engine-switch-words.ts).
+  if (state.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, state.display_text ?? state.message, sessionId);
   // Its marks below go on its row: a host's session may answer before its row is here.
   if (!await untilRowHere(sessionId)) {
     log.session.warn('engine switch: the new session\'s row did not reach this server in time; its switch marks are held until it arrives', { taskId, sessionId, host });
