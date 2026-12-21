@@ -163,8 +163,9 @@ export function useVoiceConversation(
     if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
     for (const effect of step.effects) runEffect(effect);
     // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
-    // (Read from the ref: an effect may have dispatched again meanwhile.)
-    speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting');
+    // Softer on a mic the browser cancels the output from: at its usual loudness it costs the answer
+    // that follows its talk-over. (Read from the ref: an effect may have dispatched again meanwhile.)
+    speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting', !!micRef.current?.echoCancelled);
     // The live words stay while the take is heard and sent; they leave once it is out (or dropped).
     const after = stateRef.current;
     if (!after || (after.phase !== 'listening' && after.phase !== 'transcribing') || after.take !== current.take) live().clear();

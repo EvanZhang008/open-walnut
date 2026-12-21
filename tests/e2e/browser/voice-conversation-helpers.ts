@@ -16,6 +16,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
 import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
+import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue'
 
 const LOUD = 0.3
 const QUIET = 0.0005
@@ -45,6 +46,14 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
   await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: true })
+  // Every loudness a sound of the page is ramped up to (the waiting cue's notes are the only ramps voice mode makes).
+  await page.addInitScript(() => {
+    const ramp = AudioParam.prototype.linearRampToValueAtTime
+    AudioParam.prototype.linearRampToValueAtTime = function (this: AudioParam, value: number, endTime: number) {
+      ;((window as unknown as { __rampPeaks?: number[] }).__rampPeaks ??= []).push(value)
+      return ramp.call(this, value, endTime)
+    }
+  })
   // The session:send RPC is answered here, so the message is "accepted" with no server session.
   await page.addInitScript(() => {
     const send = WebSocket.prototype.send
@@ -94,6 +103,7 @@ async function sends(page: Page) {
   return page.evaluate(() => (window as unknown as { __voiceSends?: { message?: string; hints?: unknown }[] }).__voiceSends ?? [])
 }
 
+const rampPeaks = (page: Page) => page.evaluate(() => (window as unknown as { __rampPeaks?: number[] }).__rampPeaks ?? [])
 const micGain = (page: Page, g: number) => page.evaluate((v) => (window as unknown as { __micGain?: (g: number) => void }).__micGain?.(v), g)
 const phase = (page: Page) => page.getByTestId('voice-bar').getAttribute('data-phase')
 
@@ -390,7 +400,7 @@ export function registerVoiceConversationScenarios(): void {
     expect(captured.speaks[0]).toBe('Here is the real answer.')
   })
 
-  test('the answer is read as it streams: the first sentence before the turn ends, each once; it waits while the turn works', async ({ page }) => {
+  test('the answer is read as it streams: the first sentence before the turn ends, each once; it waits while the turn works', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })
     const column = await openVoice(page)
     await talkAndPause(page)
@@ -409,6 +419,11 @@ export function registerVoiceConversationScenarios(): void {
     await page.waitForTimeout(500)
     expect(await phase(page)).toBe('waiting')
     expect(captured.speaks).toEqual(['Got it, I will check the build now.'])
+    // The cue chimes while it waits. On a mic the browser cancels the output from (Chromium) it is the softer one: at its
+    // usual loudness the browser's canceller lost what it had learned, and a voice over the answer after it was heard late.
+    const webkit = testInfo.project.name === 'webkit'
+    await expect.poll(() => rampPeaks(page), { timeout: 10_000 }).toContain(webkit ? CUE_PEAK : CANCELLED_CUE_PEAK)
+    expect(await rampPeaks(page)).not.toContain(webkit ? CANCELLED_CUE_PEAK : CUE_PEAK)
 
     // The final message streams, then the turn ends with the same text.
     const final = 'The build passed. Two warnings remain.\n\n---\n\n| file | warning |\n|---|---|\n| app.ts | unused |'

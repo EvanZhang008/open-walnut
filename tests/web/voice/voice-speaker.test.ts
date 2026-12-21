@@ -26,6 +26,7 @@ vi.mock('../../../web/src/api/voice', () => ({
 }))
 
 import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
+import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue'
 import { SpeakError } from '../../../web/src/api/voice'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 
@@ -37,6 +38,8 @@ class FakeContext {
   destination = {}
   sources: FakeSource[] = []
   oscillators = 0
+  /** The loudness each note of the cue was ramped up to, in order. */
+  peaks: number[] = []
   // A steady level, so outputLevel() reads non-zero whenever it measures.
   createAnalyser() { return { fftSize: 2048, connect() {}, getFloatTimeDomainData(buf: Float32Array) { buf.fill(0.5) } } }
   decodeAudioData() { return Promise.resolve({ duration: 30 }) }
@@ -54,7 +57,7 @@ class FakeContext {
     return { type: 'sine', frequency: { value: 0 }, connect() {}, start() {}, stop() {}, onended: null }
   }
   createGain() {
-    const param = { setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }
+    const param = { setValueAtTime() {}, linearRampToValueAtTime: (value: number) => { this.peaks.push(value) }, setTargetAtTime() {}, cancelScheduledValues() {} }
     return { gain: param, connect() {}, disconnect() {} }
   }
   resume() { return Promise.resolve() }
@@ -162,6 +165,25 @@ describe('voice speaker queue', () => {
     speaker.waitingCue(true)
     vi.advanceTimersByTime(800)
     expect(ctx.oscillators).toBe(atCap + 2)
+  })
+
+  // 2026-12-21, measured on a silent sound card: the cue at its usual loudness cost the answer after it its talk-over
+  // on a mic the browser cancels the output from (its canceller lost what it had learned on the two pure tones).
+  it('the cue is under half as loud on a mic the browser cancels the output from, and the chimes to come follow the mic within one wait', () => {
+    vi.useFakeTimers()
+    speaker.waitingCue(true)
+    vi.advanceTimersByTime(800)
+    expect(ctx.peaks).toEqual([CUE_PEAK, CUE_PEAK])
+    speaker.waitingCue(false)
+    speaker.waitingCue(true, true)
+    vi.advanceTimersByTime(800)
+    expect(ctx.peaks.slice(2)).toEqual([CANCELLED_CUE_PEAK, CANCELLED_CUE_PEAK])
+    // Asked again in the same wait for the other mic: no new first chime, and the next one is as loud as that mic's.
+    speaker.waitingCue(true, false)
+    vi.advanceTimersByTime(1_800)
+    expect(ctx.peaks.slice(4)).toEqual([CUE_PEAK, CUE_PEAK])
+    expect(CANCELLED_CUE_PEAK).toBeGreaterThan(0)
+    expect(CANCELLED_CUE_PEAK).toBeLessThan(CUE_PEAK / 2)
   })
 
   it('the cue makes no notes while the audio context is suspended', () => {

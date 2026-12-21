@@ -51,7 +51,7 @@ import { joinSpoken } from './conversation-machine';
 import { charsSaid, saidUpTo, type Reading } from './read-position';
 
 export type { Reading } from './read-position';
-import { WaitingCue } from './waiting-cue';
+import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
 import { PcmFeed } from './pcm-feed';
 
 export type SpeakOutcome = 'done' | 'stopped';
@@ -260,9 +260,9 @@ export class VoiceSpeaker {
     this.said = [];
   }
 
-  /** The waiting cue on or off; any speech turns it off. */
-  waitingCue(on: boolean): void {
-    if (on && this.idle) this.cue.start();
+  /** The waiting cue on or off; any speech turns it off. `cancelled`: the mic's browser cancels the output, so the cue is softer (waiting-cue.ts). */
+  waitingCue(on: boolean, cancelled = false): void {
+    if (on && this.idle) this.cue.start(cancelled ? CANCELLED_CUE_PEAK : CUE_PEAK);
     else this.cue.stop();
   }
 
