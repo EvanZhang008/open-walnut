@@ -1,0 +1,141 @@
+/**
+ * The fields stage 1 of his thread design adds to a thread's messages (experiment threads_requests;
+ * numbered by thread-message-numbers.ts): their shapes, the check that keeps each well-formed, and
+ * what a door that sets them by id (routes/thread-items-v1.ts) is refused, read under the node's
+ * lock on the file the write holds. Browser-safe and pure; additive fields only.
+ */
+import type { OrgThread, ThreadWriter } from './threads-model.js';
+import type { ThreadReply } from './thread-requests.js';
+
+/** A message by its internal id (tm- his, rp- the node's or its first post) and the thread that held it when it was named. */
+export interface ItemRef { thread: string; id: string }
+/** Where a message was before it moved, or before it gave way to an older one holding its number: that thread and its number there. */
+export interface ItemWas { thread: string; n: number }
+/** A message of the node put aside until a time (stored only: the status rule that reads it is stage 2). */
+export interface ReplySnooze { until: string; at: string; by: ThreadWriter }
+export const ARTIFACT_KINDS = ['link', 'file', 'cr'] as const;
+export type ArtifactKind = typeof ARTIFACT_KINDS[number];
+/** Something the thread produced or points at: a link, a file path, a code review. */
+export interface ThreadArtifact { kind: ArtifactKind; ref: string; title?: string }
+export const THREAD_ARTIFACTS_MAX = 20;
+export const ARTIFACT_REF_MAX = 1000;
+export const ARTIFACT_TITLE_MAX = 200;
+/** A message's TL;DR: one line, at most this long. */
+export const ITEM_TLDR_MAX = 400;
+
+/** On every message: his, the node's reply, the node's first post. */
+export interface ItemFields { n?: number; was?: ItemWas; by?: ThreadWriter; replyTo?: ItemRef }
+/** On a message of the node (a reply, the first post): its id too, its TL;DR and its snooze. */
+export interface ReplyItemFields extends ItemFields { id?: string; tldr?: string; snoozed?: ReplySnooze }
+/** On a thread. */
+export interface ItemThreadFields { nextN?: number; artifacts?: ThreadArtifact[] }
+
+/** What a door sets by id on one thread (null takes a field off). `replies` names the node's messages, its first post included. */
+export interface ItemStamps {
+  thread: string;
+  by: ThreadWriter;
+  artifacts?: ThreadArtifact[] | null;
+  replies?: ReadonlyArray<{ id: string; tldr?: string | null; replyTo?: ItemRef | null; snooze?: { until: string } | null }>;
+  messages?: ReadonlyArray<{ id: string; replyTo?: ItemRef | null }>;
+}
+
+/** An id of the node's message: opaque, `rp-` and twelve hex digits (an id stored by an earlier build in another rp- form still reads). */
+export const REPLY_ID_RE = /^rp-[\w-]{3,80}$/;
+// Shapes only: an id an older writer gave in another form still reads (never dropped, never given again).
+const THREAD_RE = /^th-[\w-]{3,80}$/;
+const MESSAGE_RE = /^tm-[\w-]{3,80}$/;
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
+export const validN = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1;
+export const validItemRef = (v: unknown): v is ItemRef => isObj(v) && isStr(v.thread) && THREAD_RE.test(v.thread) && isStr(v.id) && (MESSAGE_RE.test(v.id) || REPLY_ID_RE.test(v.id));
+const validWas = (v: unknown): v is ItemWas => isObj(v) && isStr(v.thread) && THREAD_RE.test(v.thread) && validN(v.n);
+export const validWriter = (v: unknown): v is ThreadWriter => v === 'human' || v === 'agent' || (isStr(v) && /^task:\S{1,128}$/.test(v));
+const validSnooze = (v: unknown): v is ReplySnooze => isObj(v) && isTime(v.until) && isTime(v.at) && validWriter(v.by);
+/** One line, not blank, at most ITEM_TLDR_MAX. */
+export const validTldr = (v: unknown): v is string => isStr(v) && !!v.trim() && v.length <= ITEM_TLDR_MAX && !/[\r\n]/.test(v);
+
+/** A list of artifacts as kept: the well-formed ones, each cut to its caps, at most THREAD_ARTIFACTS_MAX; null when `v` is no list. Pure. */
+export function artifactsOf(v: unknown): ThreadArtifact[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: ThreadArtifact[] = [];
+  for (const a of v) {
+    if (!isObj(a) || !(ARTIFACT_KINDS as readonly unknown[]).includes(a.kind) || !isStr(a.ref) || !a.ref.trim()) continue;
+    const title = isStr(a.title) && a.title.trim() ? a.title.trim().slice(0, ARTIFACT_TITLE_MAX) : undefined;
+    out.push({ kind: a.kind as ArtifactKind, ref: a.ref.trim().slice(0, ARTIFACT_REF_MAX), ...(title ? { title } : {}) });
+    if (out.length >= THREAD_ARTIFACTS_MAX) break;
+  }
+  return out;
+}
+
+/** A message's fields of this module as a record holds them. */
+export type ItemRec = ReplyItemFields;
+const CHECKS: Array<[keyof ItemRec, (v: unknown) => boolean, boolean]> = [
+  ['n', validN, false], ['was', validWas, false], ['by', validWriter, false], ['replyTo', validItemRef, false],
+  ['id', (v) => isStr(v) && REPLY_ID_RE.test(v), true], ['tldr', validTldr, true], ['snoozed', validSnooze, true],
+];
+
+/** `x` without its malformed fields (his message holds no node-only field: its `id` is its own tm- id). Pure. */
+export function cleanedItem<T extends ItemRec>(x: T, node: boolean): T {
+  let out = x;
+  for (const [k, ok, nodeOnly] of CHECKS) {
+    if (nodeOnly && !node) continue;
+    if (x[k] === undefined || ok(x[k])) continue;
+    if (out === x) out = { ...x };
+    delete (out as Record<string, unknown>)[k];
+  }
+  return out;
+}
+
+/** The request view's copy of the first post among its replies (thread-requests.ts openerReply): the same message as the first post, never numbered again. */
+export const isOpenerCopy = (r: { from?: string }): boolean => r.from === 'opener';
+
+/** The node's messages of a thread by id (its first post, its replies but the first post's copy) and his. */
+function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
+  const node = new Map<string, ItemRec>();
+  const o = t.opener as (ItemRec & { replies?: ThreadReply[] }) | undefined;
+  if (o?.id) node.set(o.id, o);
+  for (const r of o?.replies ?? []) if (r.id && !isOpenerCopy(r)) node.set(r.id, r);
+  for (const m of t.messages) for (const r of m.replies ?? []) if (r.id) node.set(r.id, r);
+  return { node, his: new Set(t.messages.map((m) => m.id)) };
+}
+
+/** Why a door's fields by id cannot go on this thread now, or null: read under the lock, on the file the write holds. */
+export interface ItemsRefusal { status: 404 | 409; code: 'no_thread' | 'no_message' | 'thread_elsewhere'; message: string }
+
+/**
+ * The refusal of `s` on the file's thread `s.thread`, or null. A thread that moved to another node
+ * (its pointer or the copy it left) or was merged into another: 409 naming where it is now; a
+ * message the thread does not hold (gone since the caller read it): 404. Pure.
+ */
+export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): ItemsRefusal | null {
+  const t = threads.find((x) => x.id === s.thread);
+  if (!t) return { status: 404, code: 'no_thread', message: `No thread ${s.thread} on this node.` };
+  if (t.movedTo) return { status: 409, code: 'thread_elsewhere', message: `Thread ${s.thread} moved to ${t.movedTo.title} (${t.movedTo.task}): set its fields there (node "${t.movedTo.task}").` };
+  if (t.mergedInto) return { status: 409, code: 'thread_elsewhere', message: `Thread ${s.thread} was merged into ${t.mergedInto.id}: read that thread and name its ids.` };
+  if (!t.messages.length && !t.opener) return { status: 404, code: 'no_thread', message: `Thread ${s.thread} holds no messages here.` };
+  const { node, his } = idsOf(t);
+  const missing = [...(s.replies ?? []).filter((r) => !node.has(r.id)), ...(s.messages ?? []).filter((m) => !his.has(m.id))].map((x) => x.id);
+  return missing.length ? { status: 404, code: 'no_message', message: `Not in thread ${s.thread}: ${missing.join(', ')} (thread_get lists its message ids and each reply's id).` } : null;
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Whether the stored thread `t` holds what `s` set (the snooze by its time): a door answers 200 only then. Pure. */
+export function stampsHeld(t: OrgThread | undefined, s: ItemStamps): boolean {
+  if (!t) return false;
+  if (s.artifacts !== undefined && !same(t.artifacts?.length ? t.artifacts : null, s.artifacts?.length ? s.artifacts : null)) return false;
+  const { node } = idsOf(t);
+  for (const r of s.replies ?? []) {
+    const x = node.get(r.id);
+    if (!x) return false;
+    if (r.tldr !== undefined && !same(x.tldr, r.tldr)) return false;
+    if (r.replyTo !== undefined && !same(x.replyTo, r.replyTo)) return false;
+    if (r.snooze !== undefined && (r.snooze === null ? x.snoozed !== undefined : x.snoozed?.until !== new Date(r.snooze.until).toISOString())) return false;
+  }
+  for (const m of s.messages ?? []) {
+    const x = t.messages.find((y) => y.id === m.id);
+    if (!x || (m.replyTo !== undefined && !same(x.replyTo, m.replyTo))) return false;
+  }
+  return true;
+}

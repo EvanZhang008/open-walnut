@@ -23,7 +23,7 @@ import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js
 import { descriptionOf } from './thread-reply-view.js';
 import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck } from './thread-known.js';
-import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-numbers.js';
+import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-fields.js';
 
 /** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
 export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
@@ -37,7 +37,7 @@ export type ReplyAct = typeof REPLY_ACTS[number];
 export const REPLY_SOURCES = ['answer', 'summary', 'ask', 'opener'] as const;
 export type ReplySource = typeof REPLY_SOURCES[number];
 
-/** Its number in its thread, id, author, reply-to, TL;DR and snooze: thread-message-numbers.ts. */
+/** Its number in its thread, id, author, reply-to, TL;DR and snooze: thread-message-fields.ts. */
 export interface ThreadReply extends ReplyItemFields {
   /** Round letter and place: A1, A2, B1. Given once, never changed or reused. */
   name: string;

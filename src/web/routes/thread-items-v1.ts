@@ -10,16 +10,19 @@
  *     messages:  [{ id: 'tm-...', reply_to?: { thread, id } | null }]
  *     check: true checks it all and writes nothing (thread_update asks it before its own write).
  *
- * 409 requests_off while threads_requests is off (nothing is written); 404 when the thread or a named
- * message is not on that node.
+ * 409 requests_off while threads_requests is off (nothing is written); 409 thread_elsewhere when the
+ * thread moved to another node or was merged into another (naming where); 404 when the thread or a
+ * named message is not on that node. The check runs under the node's lock, inside the write
+ * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
+ * what was set (stampsHeld).
  */
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
-import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, parseSnoozeUntil, threadIdNow, type OrgThread } from '../../core/org/threads-model.js'
+import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, ThreadError, parseSnoozeUntil, threadIdNow, type OrgThread } from '../../core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
-import { threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
-import { REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, validItemRef, type ItemRef, type ItemStamps } from '../../core/org/thread-message-numbers.js'
+import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
+import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 
@@ -54,7 +57,7 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
   if (replies) out.replies = replies.map((r, i) => {
     const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
     if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `replies[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
-    if (x.tldr !== undefined && x.tldr !== null && (typeof x.tldr !== 'string' || !x.tldr.trim())) throw new RouteError(400, 'bad_request', `replies[${i}].tldr must be one line, or null.`)
+    if (x.tldr !== undefined && x.tldr !== null && !validTldr(x.tldr)) throw new RouteError(400, 'bad_request', `replies[${i}].tldr must be one line (no line break) of at most ${ITEM_TLDR_MAX} characters, or null to take it off.`)
     if (x.snooze !== undefined && x.snooze !== null && typeof x.snooze !== 'string') throw new RouteError(400, 'bad_request', `replies[${i}].snooze must be an ISO time or a duration ("10m", "4h"), or null.`)
     const replyTo = refOf(x.reply_to, `replies[${i}].reply_to`)
     return {
@@ -75,14 +78,6 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
   return out
 }
 
-/** The ids the call names that the thread does not hold. */
-function missingOf(t: OrgThread, s: ItemStamps): string[] {
-  const have = new Set<string>()
-  for (const r of t.opener?.replies ?? []) if (r.id) have.add(r.id)
-  for (const m of t.messages) { have.add(m.id); for (const r of m.replies ?? []) if (r.id) have.add(r.id) }
-  return [...(s.replies ?? []), ...(s.messages ?? [])].map((x) => x.id).filter((id) => !have.has(id))
-}
-
 /** The node a call names, as the threads routes resolve one (a task that keeps Threads, else their refusal). */
 async function nodeOf(req: Request, raw: unknown) {
   if (typeof raw !== 'string' || !raw.trim()) throw new RouteError(400, 'bad_request', 'node (the id of the task that keeps the threads) is required')
@@ -94,22 +89,20 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
   const b = body(req)
   const task = await nodeOf(req, b.node)
-  if (!(await threadsRequestsOn())) throw new RouteError(409, 'requests_off', 'Message fields (a reply\'s TL;DR, reply-to or snooze, a thread\'s artifacts) are kept only with numbered requests on (experiment threads_requests); nothing was written.')
+  // Both readings of the switch: the config now, and the one the write funnel goes by (threads-store.ts mutateThreads).
+  if (!(await threadsRequestsOn()) || !threadsRequestsNow()) throw new RouteError(409, 'requests_off', 'Message fields (a reply\'s TL;DR, reply-to or snooze, a thread\'s artifacts) are kept only with numbered requests on (experiment threads_requests); nothing was written.')
   if (typeof b.thread !== 'string' || !THREAD_ID_RE.test(b.thread)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
-  const file = await readThreads(task.id)
-  const id = threadIdNow(file, b.thread)
+  const id = threadIdNow(await readThreads(task.id), b.thread)
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
-  const check = (f: typeof file) => {
-    const t = f.threads.find((x) => x.id === id && (x.messages.length || x.opener))
-    if (!t) throw new RouteError(404, 'no_thread', `No thread ${b.thread} on this node.`)
-    const missing = missingOf(t, stamps)
-    if (missing.length) throw new RouteError(404, 'no_message', `Not in thread ${id}: ${missing.join(', ')} (thread_get lists its message and reply ids).`)
-  }
-  check(file)
-  if (b.check === true) { res.json({ ok: true }); return }
-  await writeThreadsFor(task.id, (cur) => ({ file: cur, out: null, changed: { kind: 'updated', threadId: id } }), { items: stamps })
-  const thread = (await readThreads(task.id)).threads.find((x) => x.id === id)
+  const refuse = (threads: readonly OrgThread[]) => { const r = itemsRefusal(threads, stamps); if (r) throw new ThreadError(r.code, r.status, r.message) }
+  if (b.check === true) { refuse((await readThreads(task.id)).threads); res.json({ ok: true }); return }
+  // Checked again under the node's lock, on the file the write holds: a move, a merge or a reply gone since refuses it, nothing written.
+  const thread = await writeThreadsFor(task.id, (cur) => {
+    refuse(cur.threads)
+    return { file: cur, out: cur.threads.find((x) => x.id === id) as OrgThread, changed: { kind: 'updated', threadId: id } }
+  }, { items: stamps })
+  if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${id} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
   log.task.info('org thread items set', { taskId: task.id, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
   res.json({ thread })
 }))

@@ -52,6 +52,7 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
+import type { ReplyItemFields } from './thread-message-fields.js';
 import { tldrRefusal } from './thread-tldr-check.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-write-mark.js';
@@ -368,7 +369,8 @@ export const THREAD_SOURCES = ['mail', 'task', 'letter', 'trigger', 'node'] as c
 export type ThreadSource = typeof THREAD_SOURCES[number];
 
 /** The first post of a thread the node opened itself: what reached it, in its words. */
-export interface ThreadOpener extends RequestFields {
+/** Its id, TL;DR and snooze as a message of the node like its replies (thread-message-fields.ts). */
+export interface ThreadOpener extends RequestFields, Pick<ReplyItemFields, 'id' | 'tldr' | 'snoozed'> {
   text: string;
   at: string;
   from: ThreadSource;
@@ -881,6 +883,14 @@ export function hisMessageThread(message: ThreadMessage, t: { id?: string; title
   };
 }
 export function newThreadMessageId(): string { return `tm-${crypto.randomBytes(6).toString('hex')}`; }
+/**
+ * The id of a message of the node (a reply, its first post): opaque, never its number
+ * (thread-message-numbers.ts). From `seed` (the write and the message's place in it) when given, so
+ * a write's step run again (the database may) gives the same ids; else random.
+ */
+export function newReplyId(seed?: string): string {
+  return `rp-${seed === undefined ? crypto.randomBytes(6).toString('hex') : crypto.createHash('sha256').update(seed).digest('hex').slice(0, 12)}`;
+}
 
 export function emptyThreads(taskId: string): ThreadsFile {
   return { version: 1, taskId, threads: [] };

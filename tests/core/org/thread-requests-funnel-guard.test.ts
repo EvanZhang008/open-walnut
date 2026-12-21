@@ -46,7 +46,8 @@ describe('the requests layer sits in the one threads write', () => {
     // After every filing and act, before the answer: nothing the write filed is left without its number.
     expect(fn.indexOf('numberItems(live, cur,')).toBeGreaterThan(fn.indexOf('keepDecisions(e,'))
     expect(fn.indexOf('numberItems(live, cur,')).toBeLessThan(fn.indexOf('if (!edits.some((e) => e.changed))'))
-    expect(fn).toMatch(/numberItems\(live, cur, \{ node: o\.node, at: o\.at, acting, stamps: o\.items \?\? null \}\)/)
+    // The layer's own reading of a live record and of where each message was, never a copy of them.
+    expect(fn).toMatch(/numberItems\(live, cur, \{ node: o\.node, at: o\.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o\.items \?\? null \}\)/)
     // The store hands the door's fields to the layer, so the switch that runs the layer is their only brake.
     expect(read('src/core/org/threads-store.ts')).toMatch(/withRequests\(read, made, \{[^}]*items: opts\.items \?\? null \}\)/)
   })

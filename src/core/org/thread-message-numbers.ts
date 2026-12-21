@@ -1,11 +1,13 @@
 /**
  * Per-thread message numbers and ids (experiment threads_requests; stage 1 of his thread design,
- * docs/reference/org-and-inbox.md "Message numbers"). Every message of a thread, his (ThreadMessage)
- * and the node's (ThreadReply, under a request's head or the first post), carries a number `n` from
- * 1 that its thread gave it. The thread keeps the high-water mark `nextN`, so a number is never given
- * twice, whatever left since (a reply over the cap, a message merged out). Each reply also gets an
- * id (`rp-...`), unique on its node and kept through every later write: `replyTo` names a message by
- * its id (tm- or rp-), never by its number, so a move keeps it.
+ * docs/reference/org-and-inbox.md "Message numbers"; the fields: thread-message-fields.ts). Every
+ * message of a thread carries a number `n` from 1 that its thread gave it: his (ThreadMessage), the
+ * node's first post (the opener, normally #1) and the node's replies. The first post's copy the
+ * request view keeps among its replies (`from: 'opener'`) is the same message, never numbered again.
+ * The thread keeps the high-water mark `nextN`, so a number is never given twice, whatever left
+ * since (a reply over the cap, a message merged out). The node's messages also get an opaque id
+ * (`rp-` and a hash of the write and its place, never its number), kept through every later write: `replyTo` names a message by its id (tm- or
+ * rp-), never by its number, so a move keeps it.
  *
  * Run at the end of the one write funnel (thread-requests-write.ts withRequests), under the node's
  * lock, on what the write left:
@@ -13,104 +15,42 @@
  *   written before is numbered whole at its next write, and a second pass changes nothing;
  * - an item a merge or split of this write brought from another thread of the node takes the next
  *   number here and keeps where it was (`was: {thread, n}`); a thread that came from another node
- *   came whole, its numbers and its mark with it (a number taken twice there gives way);
- * - an item new in this write says who wrote it (`by`); the reply it filed takes the thread's one
- *   line written with it (`tldr`); his words typed in a card's box reply to what that box showed
+ *   came whole, its numbers and its mark with it; two items holding one number: the oldest keeps
+ *   it, the other takes the next and keeps the one it gave up (`was`);
+ * - an item new in this write says who wrote it (`by`); a reply it filed, or holding words it turned
+ *   into the result in place, takes the thread's one line written with it (`tldr`) and no snooze of
+ *   the words it replaced; his words typed in a card's box reply to what that box showed
  *   (`replyTo`); a `replyTo` whose target moved in this write follows it;
- * - what a door names by id (`stamps`, routes/thread-items-v1.ts): a reply's tldr, replyTo or
- *   snooze, a message's replyTo, the thread's artifacts.
- * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Additive fields only:
- * an older build spreads them through its rewrite untouched. Pure.
+ * - what a door names by id (`stamps`, routes/thread-items-v1.ts).
+ * A thread this write did not touch whose every message already has its number and id is skipped.
+ * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
-import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
+import { cleanedItem, isOpenerCopy, validItemRef, validN, validTldr, validWriter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
 
-/** A message by its internal id (tm- his, rp- the node's) and the thread that held it when it was named. */
-export interface ItemRef { thread: string; id: string }
-/** Where a moved message was: that thread and its number there. */
-export interface ItemWas { thread: string; n: number }
-/** A reply put aside until a time (stored only: the status rule that reads it is stage 2). */
-export interface ReplySnooze { until: string; at: string; by: ThreadWriter }
-export const ARTIFACT_KINDS = ['link', 'file', 'cr'] as const;
-export type ArtifactKind = typeof ARTIFACT_KINDS[number];
-/** Something the thread produced or points at: a link, a file path, a code review. */
-export interface ThreadArtifact { kind: ArtifactKind; ref: string; title?: string }
-export const THREAD_ARTIFACTS_MAX = 20;
-export const ARTIFACT_REF_MAX = 1000;
-export const ARTIFACT_TITLE_MAX = 200;
-export const ITEM_TLDR_MAX = 400;
+type Opener = NonNullable<OrgThread['opener']> & ReplyItemFields & { replies?: ThreadReply[] };
+type Rec = ItemRec & { id?: string; at?: string; from?: ThreadReply['from']; filedAt?: string; kind?: ThreadReply['kind'] };
 
-/** On his message and on a reply. */
-export interface ItemFields { n?: number; was?: ItemWas; by?: ThreadWriter; replyTo?: ItemRef }
-/** On a reply only. */
-export interface ReplyItemFields extends ItemFields { id?: string; tldr?: string; snoozed?: ReplySnooze }
-/** On a thread. */
-export interface ItemThreadFields { nextN?: number; artifacts?: ThreadArtifact[] }
-
-/** What a door sets by id on one thread (null takes a field off). */
-export interface ItemStamps {
-  thread: string;
-  by: ThreadWriter;
-  artifacts?: ThreadArtifact[] | null;
-  replies?: ReadonlyArray<{ id: string; tldr?: string | null; replyTo?: ItemRef | null; snooze?: { until: string } | null }>;
-  messages?: ReadonlyArray<{ id: string; replyTo?: ItemRef | null }>;
+/** One message of a thread as this pass works on it: his (`msg`), the node's first post (`opener`) or a reply. */
+interface Item {
+  kind: 'msg' | 'opener' | 'reply';
+  at: string;
+  order: number;
+  /** A reply's head: the message of his it hangs under (a move takes it along), or none under the first post. */
+  head?: string;
+  get: () => Rec;
+  put: (x: Rec) => void;
 }
+const ofNode = (it: Item) => it.kind !== 'msg';
 
-/** `rp-<its first thread's id after th->-<its number there>` (a second holder of one: `-<k>` after it). */
-export const REPLY_ID_RE = /^rp-[\w-]{3,80}-\d{1,9}$/;
-// Shapes only: an id an older writer gave in another form still reads (never dropped, never given again).
-const THREAD_RE = /^th-[\w-]{3,80}$/;
-const MESSAGE_RE = /^tm-[\w-]{3,80}$/;
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const isStr = (v: unknown): v is string => typeof v === 'string';
-const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
-export const validN = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1;
-export const validItemRef = (v: unknown): v is ItemRef => isObj(v) && isStr(v.thread) && THREAD_RE.test(v.thread) && isStr(v.id) && (MESSAGE_RE.test(v.id) || REPLY_ID_RE.test(v.id));
-const validWas = (v: unknown): v is ItemWas => isObj(v) && isStr(v.thread) && THREAD_RE.test(v.thread) && validN(v.n);
-export const validWriter = (v: unknown): v is ThreadWriter => v === 'human' || v === 'agent' || (isStr(v) && /^task:\S{1,128}$/.test(v));
-const validSnooze = (v: unknown): v is ReplySnooze => isObj(v) && isTime(v.until) && isTime(v.at) && validWriter(v.by);
-const validTldr = (v: unknown): v is string => isStr(v) && !!v.trim() && v.length <= ITEM_TLDR_MAX;
-
-/** A list of artifacts as kept: the well-formed ones, each cut to its caps, at most THREAD_ARTIFACTS_MAX; null when `v` is no list. Pure. */
-export function artifactsOf(v: unknown): ThreadArtifact[] | null {
-  if (!Array.isArray(v)) return null;
-  const out: ThreadArtifact[] = [];
-  for (const a of v) {
-    if (!isObj(a) || !(ARTIFACT_KINDS as readonly unknown[]).includes(a.kind) || !isStr(a.ref) || !a.ref.trim()) continue;
-    const title = isStr(a.title) && a.title.trim() ? a.title.trim().slice(0, ARTIFACT_TITLE_MAX) : undefined;
-    out.push({ kind: a.kind as ArtifactKind, ref: a.ref.trim().slice(0, ARTIFACT_REF_MAX), ...(title ? { title } : {}) });
-    if (out.length >= THREAD_ARTIFACTS_MAX) break;
-  }
-  return out;
-}
-
-type Rec = ItemFields & { id?: string; tldr?: string; snoozed?: ReplySnooze };
-const CHECKS: Array<[keyof Rec, (v: unknown) => boolean, boolean]> = [
-  ['n', validN, false], ['was', validWas, false], ['by', validWriter, false], ['replyTo', validItemRef, false],
-  ['id', (v) => isStr(v) && REPLY_ID_RE.test(v), true], ['tldr', validTldr, true], ['snoozed', validSnooze, true],
-];
-
-/** `x` without its malformed fields of this module (a message holds no reply-only field: its `id` is its own tm- id). Pure. */
-function cleaned<T extends Rec>(x: T, reply: boolean): T {
-  let out = x;
-  for (const [k, ok, replyOnly] of CHECKS) {
-    if (replyOnly && !reply) continue;
-    if (x[k] === undefined || ok(x[k])) continue;
-    if (out === x) out = { ...x };
-    delete (out as Record<string, unknown>)[k];
-  }
-  return out;
-}
-
-/** One message of a thread as this pass works on it: his (a message) or the node's (a reply). */
-interface Item { reply: boolean; at: string; order: number; get: () => Rec & { from?: ThreadReply['from']; filedAt?: string; at?: string }; put: (x: Rec) => void }
-
-/** The working copy of one thread: its messages and their replies, written back once. */
+/** The working copy of one thread: its first post, its messages and their replies, written back once. */
 class Work {
   msgs: Msg[];
   reps: Array<ThreadReply[] | undefined>;
-  opener: ThreadReply[] | undefined;
+  opener: Opener | undefined;
+  openerReps: ThreadReply[] | undefined;
   dirtyMsg = new Set<number>();
   dirtyRep = new Set<number>();
   dirtyOpener = false;
@@ -118,122 +58,165 @@ class Work {
   constructor(readonly e: Edit) {
     this.msgs = [...e.msgs];
     this.reps = e.msgs.map((m) => (m.replies ? [...m.replies] : undefined));
-    this.opener = e.opener?.replies ? [...e.opener.replies] : undefined;
+    this.opener = e.opener as Opener | undefined;
+    this.openerReps = this.opener?.replies ? [...this.opener.replies] : undefined;
     let order = 0;
-    (this.opener ?? []).forEach((r, j) => this.items.push({ reply: true, at: r.at, order: order++, get: () => this.opener![j]!, put: (x) => { this.opener![j] = x as ThreadReply; this.dirtyOpener = true; } }));
+    if (this.opener) this.items.push({ kind: 'opener', at: this.opener.at, order: order++, get: () => this.opener as unknown as Rec, put: (x) => { this.opener = x as unknown as Opener; this.dirtyOpener = true; } });
+    (this.openerReps ?? []).forEach((r, j) => {
+      if (isOpenerCopy(r)) return;
+      this.items.push({ kind: 'reply', at: r.at, order: order++, get: () => this.openerReps![j]!, put: (x) => { this.openerReps![j] = x as ThreadReply; this.dirtyOpener = true; } });
+    });
     this.msgs.forEach((m, i) => {
-      this.items.push({ reply: false, at: m.at, order: order++, get: () => this.msgs[i]!, put: (x) => { this.msgs[i] = x as Msg; this.dirtyMsg.add(i); } });
-      (this.reps[i] ?? []).forEach((r, j) => this.items.push({ reply: true, at: r.at, order: order++, get: () => this.reps[i]![j]!, put: (x) => { this.reps[i]![j] = x as ThreadReply; this.dirtyRep.add(i); } }));
+      this.items.push({ kind: 'msg', at: m.at, order: order++, get: () => this.msgs[i]!, put: (x) => { this.msgs[i] = x as Msg; this.dirtyMsg.add(i); } });
+      (this.reps[i] ?? []).forEach((r, j) => this.items.push({ kind: 'reply', at: r.at, order: order++, head: m.id, get: () => this.reps[i]![j]!, put: (x) => { this.reps[i]![j] = x as ThreadReply; this.dirtyRep.add(i); } }));
     });
   }
   write(): void {
-    const rows = new Set([...this.dirtyMsg, ...this.dirtyRep]);
-    for (const i of rows) this.e.replaceMessage(i, { ...this.msgs[i]!, ...(this.reps[i] ? { replies: this.reps[i] } : {}) });
-    if (this.dirtyOpener && this.e.opener) this.e.replaceOpener({ ...this.e.opener, replies: this.opener });
+    for (const i of new Set([...this.dirtyMsg, ...this.dirtyRep])) this.e.replaceMessage(i, { ...this.msgs[i]!, ...(this.reps[i] ? { replies: this.reps[i] } : {}) });
+    if (this.dirtyOpener && this.opener) this.e.replaceOpener({ ...this.opener, ...(this.openerReps ? { replies: this.openerReps } : {}) });
   }
 }
 
-const keyOf = (it: Item): string | undefined => { const x = it.get() as Rec & { id?: string }; return isStr(x.id) ? x.id : undefined; };
 const set = (it: Item, patch: Partial<Rec>): void => {
-  const x = it.get();
-  const next = { ...x, ...patch } as Rec;
+  const next = { ...it.get(), ...patch } as Rec;
   for (const k of Object.keys(patch) as Array<keyof Rec>) if (patch[k] === undefined) delete next[k];
   it.put(next);
 };
+const idOf = (it: Item): string | undefined => { const id = it.get().id; return typeof id === 'string' ? id : undefined; };
+
+/**
+ * Whether every message of `t` has its number and (the node's) its id, and the thread its mark: read
+ * with no closure, stopping at the first one missing (a thread the write did not touch is skipped then).
+ */
+function complete(t: OrgThread): boolean {
+  if (!validN(t.nextN)) return false;
+  const o = t.opener as Opener | undefined;
+  if (o && (!validN(o.n) || !o.id)) return false;
+  if (o?.replies) for (const r of o.replies) if (!isOpenerCopy(r) && (!validN(r.n) || !r.id)) return false;
+  for (const m of t.messages) {
+    if (!validN(m.n)) return false;
+    if (m.replies) for (const r of m.replies) if (!validN(r.n) || !r.id) return false;
+  }
+  return true;
+}
 
 export interface NumberItemsOpts {
   node: string;
   at: string;
   /** This write's own words on a thread (no move): only then does an item new here say who wrote it, and his box a reply-to. */
   acting: (e: Edit) => boolean;
+  /** A thread record that holds a conversation (thread-requests-write.ts liveRecord). */
+  live: (t: OrgThread) => boolean;
+  /** Where each of his messages was among the live records before the write (thread-requests-write.ts curThreadOf); a reply goes with its head. */
+  curThreadOf: ReadonlyMap<string, string>;
+  /** Every message id the file held before the write. */
+  curMsgs: ReadonlySet<string>;
   stamps?: ItemStamps | null;
+  /** A new id for the node's message from its seed (default threads-model.ts newReplyId). */
+  newId?: (seed: string) => string;
 }
 
 /**
  * Number the items of the live threads `edits` hold (see the header), in place on each Edit. `cur`:
- * the file as the write read it (where each item was, the marks that never go back). Pure.
+ * the file as the write read it (the marks that never go back, the words a reply held). Answers how
+ * many threads it walked.
  */
-export function numberItems(edits: readonly Edit[], cur: ThreadsFile, o: NumberItemsOpts): void {
-  const live = (t: OrgThread) => !!(t.messages.length || t.opener) && !(t.closed && t.movedTo);
+export function numberItems(edits: readonly Edit[], cur: ThreadsFile, o: NumberItemsOpts): { walked: number } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
-  // Where each numbered item was before the write, among the node's live threads.
-  const before = new Map<string, ItemWas>();
-  const curMsgs = new Set<string>();
-  for (const t of cur.threads) {
-    for (const m of t.messages) curMsgs.add(m.id);
-    if (!live(t)) continue;
-    // The file as read: a record a hand edit or a bad sync broke is skipped, never thrown on.
-    const put = (x: unknown) => { if (isObj(x) && isStr(x.id) && validN(x.n)) before.set(x.id, { thread: t.id, n: x.n }); };
-    const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs) put(r); };
-    each((t.opener as { replies?: unknown } | undefined)?.replies);
-    for (const m of t.messages as unknown[]) { put(m); if (isObj(m)) each(m.replies); }
-  }
-  const works = edits.filter((e) => live(e.t)).map((e) => new Work(e));
-  // Every reply id on the node after cleaning: a new id never takes one, and a second holder of one gets its own.
-  const ids = new Map<string, number>();
-  for (const w of works) for (const it of w.items) {
-    const x = it.get();
-    const c = cleaned(x, it.reply);
-    if (c !== x) it.put(c);
-    const id = it.reply ? keyOf(it) : undefined;
-    if (id) ids.set(id, (ids.get(id) ?? 0) + 1);
-  }
+  const newId = o.newId ?? newReplyId;
+  const works = new Map<Edit, Work>();
+  const workOf = (e: Edit) => works.get(e) ?? works.set(e, new Work(e)).get(e)!;
+  const live = edits.filter((e) => o.live(e.t));
+  // The threads this write touched, the one a door names, and any thread with a message short of its number or id.
+  const due = live.filter((e) => e.changed || curThreads.get(e.t.id) !== e.t || o.stamps?.thread === e.t.id || !complete(e.t));
   const seenIds = new Set<string>();
-  /** Items a merge or split of this write moved: their id and the thread they are in now. */
   const movedTo = new Map<string, string>();
-  for (const w of works) numberThread(w, before, curThreads.get(w.e.t.id), ids, seenIds, movedTo, curMsgs, o);
-  // A reply-to whose target this write moved names the thread it is in now.
-  if (movedTo.size) for (const w of works) for (const it of w.items) {
+  for (const e of due) numberThread(workOf(e), curThreads.get(e.t.id), seenIds, movedTo, newId, o);
+  // A reply-to whose target this write moved names the thread it is in now, wherever the reply-to is (a merge or split: rare).
+  if (movedTo.size) for (const e of live) for (const it of workOf(e).items) {
     const ref = it.get().replyTo;
     const now = ref ? movedTo.get(ref.id) : undefined;
     if (ref && now && now !== ref.thread) set(it, { replyTo: { thread: now, id: ref.id } });
   }
-  for (const w of works) w.write();
+  for (const w of works.values()) w.write();
+  return { walked: works.size };
 }
 
-function numberThread(w: Work, before: ReadonlyMap<string, ItemWas>, was: OrgThread | undefined, ids: Map<string, number>, seenIds: Set<string>, movedTo: Map<string, string>, curMsgs: ReadonlySet<string>, o: NumberItemsOpts): void {
+function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>, movedTo: Map<string, string>, newId: (seed: string) => string, o: NumberItemsOpts): void {
   const e = w.e;
   const tid = e.t.id;
-  const hadId = new Set(w.items.filter((it) => it.reply && keyOf(it)));
-  // Numbers kept: first by the items that were here, then by those that came whole with the thread;
-  // a number taken twice gives way. An item a merge or split brought from another thread is renumbered.
-  const claimed = new Set<number>();
+  for (const it of w.items) { const x = it.get(); const c = cleanedItem(x, ofNode(it)); if (c !== x) it.put(c); }
+  const hadId = new Set(w.items.filter((it) => ofNode(it) && idOf(it)));
+  // Where each item was: his message by its own record, a reply with its head; the first post never moves.
+  const prevOf = (it: Item): string | undefined => (it.kind === 'msg' ? o.curThreadOf.get(it.get().id!) : it.head ? o.curThreadOf.get(it.head) : undefined);
   const due: Item[] = [];
   const from = new Map<Item, ItemWas>();
-  const stay: Item[] = [];
-  const whole: Item[] = [];
+  const holders = new Map<number, Item[]>();
   for (const it of w.items) {
-    const x = it.get();
-    const k = keyOf(it);
-    const b = k ? before.get(k) : undefined;
-    if (b && b.thread !== tid) { due.push(it); from.set(it, b); continue; }
-    if (!validN(x.n)) { due.push(it); continue; }
-    (b ? stay : whole).push(it);
+    const n = it.get().n;
+    const prev = prevOf(it);
+    if (prev !== undefined && prev !== tid && validN(n)) { due.push(it); from.set(it, { thread: prev, n }); continue; }
+    if (!validN(n)) { due.push(it); continue; }
+    (holders.get(n) ?? holders.set(n, []).get(n)!).push(it);
   }
-  for (const it of [...stay, ...whole]) { const n = it.get().n!; if (claimed.has(n)) due.push(it); else claimed.add(n); }
-  const marks = [e.t.nextN, was?.nextN].filter(validN);
-  let next = Math.max(1, ...marks, ...[...claimed].map((n) => n + 1));
+  // Two holding one number: the oldest keeps it; each other takes the next and keeps the one it gave up.
+  const claimed = new Set<number>();
+  for (const [n, list] of holders) {
+    claimed.add(n);
+    if (list.length < 2) continue;
+    const keep = list.reduce((a, b) => (b.at < a.at || (b.at === a.at && b.order < a.order) ? b : a));
+    for (const it of list) if (it !== keep) { due.push(it); from.set(it, { thread: tid, n }); }
+  }
+  let next = Math.max(1, ...[e.t.nextN, was?.nextN].filter(validN), ...[...claimed].map((n) => n + 1));
   due.sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
   for (const it of due) {
     const b = from.get(it);
     set(it, { n: next++, ...(b ? { was: b } : {}) });
-    if (b) movedTo.set(keyOf(it)!, tid);
+    const id = it.kind === 'msg' ? it.get().id : idOf(it);
+    if (b && b.thread !== tid && id) movedTo.set(id, tid);
   }
   if (e.t.nextN !== next) e.setThread({ nextN: next });
-  // Reply ids: kept once given; a reply with none (or a second holder of one) gets its own.
-  const hex = tid.slice(3);
+  // The node's messages: an opaque id, kept once given; one with none (or a second holder of one) gets
+  // its own, from the write and its place in the thread (the same step run again gives the same ids).
   for (const it of w.items) {
-    if (!it.reply) continue;
-    const id = keyOf(it);
+    if (!ofNode(it)) continue;
+    const id = idOf(it);
     if (id && !seenIds.has(id)) { seenIds.add(id); continue; }
-    let fresh = `rp-${hex}-${it.get().n}`;
-    for (let k = 2; ids.has(fresh) || seenIds.has(fresh); k++) fresh = `rp-${hex}-${it.get().n}-${k}`;
+    const x = it.get();
+    const seed = `${o.node}|${tid}|${o.at}|${it.kind}|${it.head ?? ''}|${it.order}|${(x as { name?: string }).name ?? ''}|${x.at ?? ''}`;
+    let fresh = newId(seed);
+    for (let k = 2; seenIds.has(fresh); k++) fresh = newId(`${seed}|${k}`);
     seenIds.add(fresh);
-    ids.set(fresh, 1);
     set(it, { id: fresh });
   }
-  if (o.acting(e)) newWords(w, was, hadId, from, curMsgs, o);
+  const renewed = renewedReplies(w, was);
+  if (o.acting(e)) newWords(w, was, hadId, renewed, from, o);
   if (o.stamps && o.stamps.thread === tid) stamp(w, o.stamps, o.at);
+}
+
+/**
+ * The replies whose words this write turned into another kind in place (holding words merged into
+ * the result: thread-requests-replies.ts fileOne): the same message, id and number kept, but its
+ * snooze, TL;DR and writer were the holding words', so they go; the new words' come with this write.
+ */
+function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
+  const out = new Set<Item>();
+  if (!was) return out;
+  // The file as read: a record a hand edit or a bad sync broke is skipped, never thrown on.
+  const kinds = new Map<string, string>();
+  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') kinds.set(r.id, String(r.kind)); };
+  each((was.opener as Opener | undefined)?.replies);
+  for (const m of was.messages) if (m) each(m.replies);
+  if (!kinds.size) return out;
+  for (const it of w.items) {
+    if (it.kind !== 'reply') continue;
+    const x = it.get();
+    const before = x.id ? kinds.get(x.id) : undefined;
+    if (before === undefined || before === x.kind) continue;
+    out.add(it);
+    if (x.snoozed || x.tldr || x.by) set(it, { snoozed: undefined, tldr: undefined, by: undefined });
+  }
+  return out;
 }
 
 /** The writer of this write on the thread: its `by`, when this write set it (a change of time or writer). */
@@ -243,15 +226,20 @@ function writerOf(t: OrgThread, was: OrgThread | undefined): ThreadWriter | unde
 }
 
 /** Who wrote each item new in this write, the line its reply takes, and what his box words reply to. */
-function newWords(w: Work, was: OrgThread | undefined, hadId: ReadonlySet<Item>, from: ReadonlyMap<Item, ItemWas>, curMsgs: ReadonlySet<string>, o: NumberItemsOpts): void {
+function newWords(w: Work, was: OrgThread | undefined, hadId: ReadonlySet<Item>, renewed: ReadonlySet<Item>, from: ReadonlyMap<Item, ItemWas>, o: NumberItemsOpts): void {
   const t = w.e.t;
   const writer = writerOf(t, was);
   const filed: Item[] = [];
   for (const it of w.items) {
-    if (from.has(it)) continue;
+    if (from.has(it) && from.get(it)!.thread !== t.id) continue;
     const x = it.get();
-    if (it.reply) {
-      if (hadId.has(it) || x.filedAt !== o.at) continue;
+    if (it.kind === 'opener') {
+      // A first post new in this write (a thread the node opened now): its writer is on it already.
+      if (!hadId.has(it) && !was?.opener) filed.push(it);
+      continue;
+    }
+    if (it.kind === 'reply') {
+      if (!renewed.has(it) && (hadId.has(it) || x.filedAt !== o.at)) continue;
       filed.push(it);
       // The answer slot holds the node's own words, read from its chat; a summary its writer's.
       const by = x.from === 'answer' ? `task:${o.node}` as ThreadWriter : x.from === 'summary' && validWriter(t.reply_by) && t.replyAt === x.at ? t.reply_by : writer;
@@ -259,11 +247,11 @@ function newWords(w: Work, was: OrgThread | undefined, hadId: ReadonlySet<Item>,
       continue;
     }
     const m = x as Msg & Rec;
-    if (curMsgs.has(m.id)) continue;
+    if (o.curMsgs.has(m.id)) continue;
     if (writer && !m.by) set(it, { by: writer });
     if (!m.replyTo && m.re) { const ref = boxTarget(w, m); if (ref) set(it, { replyTo: ref }); }
   }
-  // The thread's one line written with this write's reply is that reply's TL;DR (the newest one filed).
+  // The thread's one line written with this write is the TL;DR of the newest message of the node it filed.
   const line = (t as { latest?: unknown }).latest;
   if (validTldr(line) && (was as { latest?: unknown } | undefined)?.latest !== line && filed.length) {
     const last = filed.reduce((a, b) => (b.at >= a.at ? b : a));
@@ -272,15 +260,25 @@ function newWords(w: Work, was: OrgThread | undefined, hadId: ReadonlySet<Item>,
 }
 
 /**
- * What his words typed in a card's box reply to: the reply that box named (`reReplies`), else the
- * newest reply of that box's request said by then, else his message itself; the first post's newest
- * reply for `opener`, the newest summary for `description`. Pure.
+ * What his words typed in a card's box reply to: the reply that box named (`reReplies`; the first
+ * post's copy names the first post), else the newest reply of that box's request said by then, else
+ * the box's own message (his message, or the first post). Pure.
  */
 function boxTarget(w: Work, m: Msg): ItemRef | null {
   const tid = w.e.t.id;
-  const said = (rs: readonly ThreadReply[] | undefined, ok: (r: ThreadReply) => boolean = () => true) => (rs ?? []).filter((r) => isStr(r.id) && r.at <= m.at && ok(r)).reduce<ThreadReply | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
-  if (m.re === 'opener') { const r = said(w.opener); return r ? { thread: tid, id: r.id! } : null; }
-  if (m.re === 'description') { const r = said(w.reps.flat().filter((x): x is ThreadReply => !!x), (x) => x.from === 'summary'); return r ? { thread: tid, id: r.id! } : null; }
+  const ref = (id: string | undefined): ItemRef | null => (id ? { thread: tid, id } : null);
+  const said = (rs: readonly ThreadReply[] | undefined, ok: (r: ThreadReply) => boolean = () => true) => (rs ?? []).filter((r) => !isOpenerCopy(r) && !!r.id && r.at <= m.at && ok(r)).reduce<ThreadReply | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
+  const named = (rs: readonly ThreadReply[] | undefined): ThreadReply | 'opener' | null => {
+    if (!m.reReplies?.length) return null;
+    const hit = (rs ?? []).filter((r) => m.reReplies!.includes(r.name) && r.at <= m.at).pop();
+    return hit ? (isOpenerCopy(hit) ? 'opener' : hit) : null;
+  };
+  if (m.re === 'opener') {
+    const n = named(w.openerReps);
+    if (n === 'opener') return ref(w.opener?.id);
+    return ref((n ?? said(w.openerReps))?.id ?? w.opener?.id);
+  }
+  if (m.re === 'description') return ref(said(w.reps.flat().filter((x): x is ThreadReply => !!x), (x) => x.from === 'summary')?.id);
   const i = w.msgs.findIndex((x) => x.id === m.re);
   if (i < 0) return null;
   const box = w.msgs[i]!;
@@ -288,29 +286,30 @@ function boxTarget(w: Work, m: Msg): ItemRef | null {
   const node = box.req !== undefined ? box.reqNode : box.reactsTo?.reqNode;
   const head = req === undefined ? -1 : w.msgs.findIndex((x, k) => x.req === req && x.reqNode === node && !!w.reps[k]?.length);
   const replies = head >= 0 ? w.reps[head] : undefined;
-  const named = m.reReplies?.length ? said(replies, (r) => m.reReplies!.includes(r.name)) : null;
-  const r = named ?? said(replies);
-  return { thread: tid, id: r ? r.id! : box.id };
+  const n = named(replies);
+  const r = n === 'opener' ? null : n ?? said(replies);
+  return ref(r?.id ?? box.id);
 }
 
-/** What a door named by id on this thread (`stamps`): set, or taken off with null. */
+/** What a door named by id on this thread (`stamps`): set, or taken off with null. A malformed value never takes one off (the door refused it already). */
 function stamp(w: Work, s: ItemStamps, at: string): void {
   if (s.artifacts !== undefined) {
     const list = s.artifacts === null ? null : artifactsOf(s.artifacts);
-    w.e.setThread({ artifacts: list?.length ? list : undefined });
+    if (s.artifacts === null || list) w.e.setThread({ artifacts: list?.length ? list : undefined });
   }
   const byId = new Map<string, Item>();
-  for (const it of w.items) { const id = keyOf(it); if (id) byId.set(id, it); }
+  for (const it of w.items) { const id = it.kind === 'msg' ? it.get().id : idOf(it); if (id) byId.set(id, it); }
   for (const r of s.replies ?? []) {
     const it = byId.get(r.id);
-    if (!it?.reply) continue;
-    if (r.tldr !== undefined) set(it, { tldr: r.tldr !== null && validTldr(r.tldr) ? r.tldr : undefined });
-    if (r.replyTo !== undefined) set(it, { replyTo: r.replyTo !== null && validItemRef(r.replyTo) ? r.replyTo : undefined });
-    if (r.snooze !== undefined) set(it, { snoozed: r.snooze !== null && isTime(r.snooze.until) ? { until: new Date(r.snooze.until).toISOString(), at, by: s.by } : undefined });
+    if (!it || !ofNode(it)) continue;
+    if (r.tldr === null) set(it, { tldr: undefined }); else if (validTldr(r.tldr)) set(it, { tldr: r.tldr });
+    if (r.replyTo === null) set(it, { replyTo: undefined }); else if (validItemRef(r.replyTo)) set(it, { replyTo: r.replyTo });
+    if (r.snooze === null) set(it, { snoozed: undefined });
+    else if (r.snooze && Number.isFinite(Date.parse(r.snooze.until))) set(it, { snoozed: { until: new Date(r.snooze.until).toISOString(), at, by: s.by } });
   }
   for (const m of s.messages ?? []) {
     const it = byId.get(m.id);
-    if (!it || it.reply || m.replyTo === undefined) continue;
-    set(it, { replyTo: m.replyTo !== null && validItemRef(m.replyTo) ? m.replyTo : undefined });
+    if (!it || ofNode(it) || m.replyTo === undefined) continue;
+    if (m.replyTo === null) set(it, { replyTo: undefined }); else if (validItemRef(m.replyTo)) set(it, { replyTo: m.replyTo });
   }
 }

@@ -28,7 +28,9 @@ type Item = { id: string; n?: number; at: string; was?: { thread: string; n: num
 /** A thread's items in thread order: his messages and the node's replies. */
 function items(t: OrgThread): Item[] {
   const out: Item[] = []
-  for (const r of t.opener?.replies ?? []) out.push(r as Item)
+  // The first post is a message of its own; its copy among the request's replies is the same one.
+  if (t.opener) out.push(t.opener as unknown as Item)
+  for (const r of t.opener?.replies ?? []) if (r.from !== 'opener') out.push(r as Item)
   for (const m of t.messages) { out.push(m as Item); for (const r of (m.replies ?? []) as ThreadReply[]) out.push(r as Item) }
   return out
 }

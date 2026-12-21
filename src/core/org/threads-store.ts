@@ -37,7 +37,7 @@ import {
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
-import type { ItemStamps } from './thread-message-numbers.js';
+import type { ItemStamps } from './thread-message-fields.js';
 import { replyBox } from './thread-requests.js';
 import { judgedJoin } from './thread-matter-home.js';
 import { noteThreadsWritten } from './threads-written.js';

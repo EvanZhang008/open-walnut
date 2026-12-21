@@ -33,7 +33,8 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
-import { numberItems, type ItemStamps } from './thread-message-numbers.js';
+import { numberItems } from './thread-message-numbers.js';
+import type { ItemStamps } from './thread-message-fields.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -173,7 +174,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
   // Each message's number in its thread and each reply's id, on everything the write left (a move too).
-  numberItems(live, cur, { node: o.node, at: o.at, acting, stamps: o.items ?? null });
+  numberItems(live, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
