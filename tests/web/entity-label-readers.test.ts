@@ -849,6 +849,28 @@ describe('a reader keeps hearing of what it shows', () => {
     expect(by).toEqual({ told: 1, changed: 1, drew: ['card'], parsed: 0 })
   })
 
+  it('a read outside every reader\'s scope is noted for nobody: no reader on the page is told of that name', async () => {
+    // The old way noted such a read for whichever reader had started last: a row that never showed
+    // the name drew for it, and its words were parsed again (review of the label readers, round 1, P3).
+    function Bare({ id }: { id: string }) {
+      drew('bare')
+      return createElement('span', { 'data-row': 'bare' }, labels.lookupTaskLabel(id)?.title ?? id)
+    }
+    let list = tasks()
+    labels.syncTasks(list)
+    await mount(
+      createElement(Words, { key: 'w1', name: 'words-1', text: `Water <task-ref id="${idOf(1)}"/>.` }),
+      createElement(Bare, { key: 'bare', id: idOf(9) }),
+      createElement(Words, { key: 'w2', name: 'words-2', text: `Water <task-ref id="${idOf(2)}"/>.` }),
+    )
+    expect(shown('bare')).toBe('Bed 9')
+    list = renamed(list, 9, 'Bed 9, renamed')
+    expect(await change(() => labels.syncTasks(list))).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
+    // The part that read with no reader keeps its old words: the scan of the sources is what finds it
+    // (tests/web/entity-label-read-scope-guard.test.ts).
+    expect(shown('bare')).toBe('Bed 9')
+  })
+
   it('rows that left the page are told no more, however many came and went', async () => {
     let list = tasks()
     labels.syncTasks(list)
