@@ -353,6 +353,8 @@ describe('a name that changes draws the surfaces that show it', () => {
     await mount(
       ...list.map((_t, i) => createElement(Words, { key: `w${i}`, name: `words-${i}`, text: `On its card, thread ${threadOf(i)}.` })),
       ...list.map((t, i) => createElement(Pill, { key: `p${i}`, name: `pill-${i}`, id: t.id })),
+      // A row with no thread id in it: the switch is nothing to it.
+      createElement(Words, { key: 'plain', name: 'words-plain', text: 'No id is written on this depth-first row.' }),
     )
     const link = () => host.querySelector(`[data-row="words-4"] a.thread-link`)
     expect(link()?.getAttribute('title')).toBe('Open this thread')
@@ -361,7 +363,7 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(link()?.getAttribute('title')).toBe('Open thread: Slugs on the beans')
     expect(found).toEqual({ told: 1, changed: 1, drew: ['words-4'], parsed: 1 })
 
-    // The switch is one fact every render that links ids read: turned off, each of them draws, and no pill.
+    // The switch is one fact every render that holds a thread id read: turned off, each of them draws, and no pill or plain row.
     const off = await change(() => threads.setThreadLinksOn(false))
     expect(link()).toBeNull()
     expect(off.drew).toEqual(list.map((_t, i) => `words-${i}`).sort())

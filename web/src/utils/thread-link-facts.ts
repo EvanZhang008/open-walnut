@@ -18,7 +18,7 @@
  * runs this in a bare node env. What a render reads here is noted with the labels it read, so a
  * change tells the surfaces that drew that id and ends the cached renders that hold it
  * (stores/entity-label-store.ts LabelReads): one id's lookup draws no other chat's rows. The switch
- * is read by every render that links ids, and tells them all.
+ * is read by every render that holds a thread id (utils/id-links.ts asks it last), and tells those.
  */
 import { noteLinkFactRead, noteLinkFactsChanged } from '../stores/entity-label-store';
 

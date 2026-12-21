@@ -76,14 +76,14 @@ export function idAnchor(kind: IdLinkKindName, id: string, label?: string): stri
  * frame opens no thread yet, and a link that opens nothing is worse than text).
  */
 export type IdLinkKinds = readonly IdLinkKindName[] | undefined;
-const takes = (only: IdLinkKinds, kind: IdLinkKindName, k: IdLinkKind) => k.on() && (!only || only.includes(kind));
+const takes = (only: IdLinkKinds, kind: IdLinkKindName, k: IdLinkKind) => (!only || only.includes(kind)) && k.on();
 
 /** The id a link destination names (`letter:lt-…`, `thread:th-…`), for a kind that links now. */
 export function idHref(href: string, only?: IdLinkKinds): { kind: IdLinkKindName; id: string } | null {
   for (const [kind, k] of KINDS) {
-    if (!takes(only, kind, k)) continue;
+    // The destination's shape first: a link that names no id of this kind never reads whether the kind links.
     const m = k.href.exec(href);
-    if (m) return { kind, id: m[1]! };
+    if (m && takes(only, kind, k)) return { kind, id: m[1]! };
   }
   return null;
 }
@@ -91,7 +91,9 @@ export function idHref(href: string, only?: IdLinkKinds): { kind: IdLinkKindName
 /** The bare-id pass on rendered HTML: every id of a kind that links now becomes its anchor. */
 export function linkAgentIds(html: string, only?: IdLinkKinds): string {
   // The cheap checks first (as the letter pass did alone): text with no id is returned before the split.
-  const kinds = KINDS.filter(([kind, k]) => takes(only, kind, k) && html.includes(k.mark) && PROBES.get(kind)!.test(html));
+  // Whether a kind links now is asked last: a render with no id of that kind in it has not read the
+  // switch, so the switch turning (Threads' setting arriving after the first rows) draws it for nothing.
+  const kinds = KINDS.filter(([kind, k]) => html.includes(k.mark) && PROBES.get(kind)!.test(html) && takes(only, kind, k));
   if (!kinds.length) return html;
   const parts = splitHtml(html);
   const anchors = anchorRanges(html);
