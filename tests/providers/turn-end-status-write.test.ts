@@ -660,6 +660,22 @@ describe('the probe of a session nobody holds, at its edges', () => {
     expect((await getTask(taskId)).exec_session_id).toBe(SID)
   })
 
+  it('another writer ends the row while the probe waits (a health check\'s stop): the write gives way, and the slot follows the stopped row', async () => {
+    await rowRuns({ pid: null, host: 'devbox' })
+    let answer!: (a: { alive: boolean }) => void
+    probe.answer = () => new Promise((resolve) => { answer = resolve })
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, result: 'done', isError: false }, ['session-runner'], { source: 'test' })
+    await vi.waitFor(() => expect(probe.asked).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 2))
+    await tracker.updateSessionRecordConditionally(SID, {
+      process_status: 'stopped', status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
+    } as never, () => true)
+    answer({ alive: false })
+    await endKeptWork()
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler' })
+    await slotReleased()
+  })
+
   it('on a host replica, a copied row (no pid, its process the Mac\'s) is not known gone: nothing written, its slot kept', async () => {
     await rowRuns({ pid: null })
     role.replica = true

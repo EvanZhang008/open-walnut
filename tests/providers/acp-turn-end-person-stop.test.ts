@@ -12,9 +12,17 @@
  * work over that Stop (the Stop it was sent over is remembered at the send), so its turn's end is
  * written in every order its lines are read in. A later Stop of the person during that turn holds again.
  *
- * Not covered here (the next change): the stopped turn's own prompt acceptance read after the Stop.
- * The tracker's acceptAcpPrompt (session-tracker.ts) writes that turn running over the Stop, and its
- * end then writes idle. Holding it needs the tracker's acceptance write to judge the row.
+ * Not covered here, and not held today (the next change):
+ * - the stopped turn's own prompt acceptance read after the Stop. The tracker's acceptAcpPrompt
+ *   (session-tracker.ts) writes that turn running over the Stop, and its end then writes idle. Holding
+ *   it needs the tracker's acceptance write to judge the row;
+ * - a message sent after a person's Stop, then a server restart before its accept is read: the object
+ *   the restart attaches (claude-code-session.ts, new AcpSession on attach) has no record of that send,
+ *   so an accept and end read in one batch (the accept then writes no status) leave the row stopped;
+ * - Stop pressed again while the row still reads that first Stop (the new message's accept not yet
+ *   read): terminate's write of an unchanged status adds no status_history move (session-tracker.ts
+ *   applyUpdateToSession), so the row still holds the first Stop's time, and that message's end, sent
+ *   over it, is written idle.
  *
  * Real: the AcpSession object, its journal line reader, its send (sendAccepted) and its commit chain,
  * the tracker and its SQLite store. Stood in: the worker (its journal lines are fed in by hand) and its
@@ -181,6 +189,20 @@ describe('a new ACP message after a person\'s Stop', () => {
     expect((await t.settled())?.process_status).toBe('running')
     ended(t.line, 600, commandId)
     expect(await t.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed' })
+  })
+
+  it('a send that fails or is refused leaves no mark of the Stop it went over', async () => {
+    const t = await turnRuns()
+    await personStopped(t.sessionId)
+    const marks = () => (t.acp as unknown as { _sentOverPersonEnd: Map<string, unknown> })._sentOverPersonEnd.size
+    t.link()
+    const inner = t.acp as unknown as Inner
+    inner.ask = async () => { throw new Error('the daemon link closed') }
+    await expect(t.acp.sendAccepted('One more row of the hedge.', 'qm-send-fails')).rejects.toThrow('the daemon link closed')
+    expect(marks()).toBe(0)
+    inner.ask = async () => ({ ok: false, error: 'the worker refused it' })
+    await expect(t.acp.sendAccepted('One more row of the hedge.', 'qm-send-refused')).rejects.toThrow('the worker refused it')
+    expect(marks()).toBe(0)
   })
 
   it('a second Stop of the person during that new turn, its end read after it: the row stays stopped', async () => {
