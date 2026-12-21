@@ -71,6 +71,14 @@ describe('the thread status from its conversations', () => {
     expect(threadStatusOf({ status5: { thread: 'later' as ThreadStatus5, messages: {} } }, ['fyi'])).toBe('fyi');
   });
 
+  it('a thread with no request data reads the served status first: its head says it, its boxes draw no word (review r1, 6)', () => {
+    const old = thread('th-old2', [msg('tm-1', 300, 'Water the lilies?', { answer: { text: 'Watered.', at: at(200) } } as Partial<Msg>)], { status5: { thread: 'read', messages: { 'tm-1': 'acknowledged' } } });
+    const c = conversationsOf(old)!;
+    expect(c).toEqual({ requests: [], status: 'read' });
+    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Need you to read', dot: STATUS_LOOK.read.dot });
+    for (const key of ['tm-1', 'opener', 'decision']) expect(boxStatusOf(c, { key, kind: key }), key).toBeNull();
+  });
+
   it('the head says the served status; the boxes keep their conversations\' words', () => {
     const t = thread('th-pond', [
       msg('tm-1', 60, 'Is the pond pump on?', { req: 4, round: 'A', replies: [reply('A1', 50, 'answer', 'It runs, the water is clear.')] }),

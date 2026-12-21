@@ -71,11 +71,17 @@ export function threadStatusOf(t: ServedStatus5, statuses: readonly RequestStatu
 /** A thread's conversations and its status (threadStatusOf). */
 export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus }
 
-/** The thread's conversations, or null when it holds no request data (every request only derived). Pure. */
+/**
+ * The thread's conversations and its status. The served five-status is read first, whatever the thread
+ * holds: a thread with no request data (every request only derived) gets it for its head and no
+ * conversations for its boxes (they draw no word, as before). Without it, null for such a thread (the
+ * card keeps today's word). Pure.
+ */
 export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversations | null {
+  const served = threadStatusOf(t, []);
   const requests = entriesOf(t).map((e) => e.r);
-  if (!requests.some((r) => !r.derived)) return null;
-  const status = threadStatusOf(t, requests.map((r) => r.status));
+  if (!requests.some((r) => !r.derived)) return served ? { requests: [], status: served } : null;
+  const status = served ?? threadStatusOf(t, requests.map((r) => r.status));
   return status ? { requests, status } : null;
 }
 
