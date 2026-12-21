@@ -5,7 +5,9 @@
  * one line (OrgThreads.tsx closedAll, MergedThreadRow.tsx). So the Tree has a row for each record:
  *   tree    the node's own threads in the retired request view's tree (request-view-tree-model.ts threadTree,
  *           which leaves out a task's thread popped up here and a moved or merged copy);
- *   below   the threads of tasks below that came up here, by task, under "From tasks below";
+ *   below   the threads of tasks below that came up here, by task, under "From tasks below": the live
+ *           ones as rows, the closed ones and every thread of a task that completed folded under one
+ *           line at its end (belowClosed), as the node's own closed threads are;
  *   other   the rest the retired request view leaves out (a thread moved or merged away, a record with no
  *           words yet), under "Moved or merged".
  * One row per thread id: a list jump goes by id (thread-focus.ts), so two rows of one id would open
@@ -39,10 +41,21 @@ export function belowGroups(all: readonly OrgThread[]): BelowGroup[] {
     .map(({ id, title, threads }) => ({ id, title, threads }));
 }
 
-/** Everything the Tree draws: the node's own tree, the groups of tasks below, and the rest. */
-export interface CardsTreeRows { tree: TreeNode[]; below: BelowGroup[]; other: OrgThread[] }
+/**
+ * A thread of a task below that is over: closed, or its task completed (its row carries the only
+ * reasons it may still be listed for, thread-view.ts aboveReasonsOf: an open task's row carries none).
+ * The Tree folds it, as it folds the node's own closed threads. Pure.
+ */
+export const overBelow = (t: OrgThread): boolean => !!t.owner && (!!t.closed || t.above !== undefined);
 
-export const NO_ROWS: CardsTreeRows = { tree: [], below: [], other: [] };
+/** Everything the Tree draws: the node's own tree, the groups of tasks below (live rows, then the folded ones), and the rest. */
+export interface CardsTreeRows { tree: TreeNode[]; below: BelowGroup[]; belowClosed: BelowGroup[]; other: OrgThread[] }
+
+export const NO_ROWS: CardsTreeRows = { tree: [], below: [], belowClosed: [], other: [] };
+
+/** The groups with only the threads `keep` takes, the empty ones left out. Pure. */
+const groupsOf = (groups: readonly BelowGroup[], keep: (t: OrgThread) => boolean): BelowGroup[] =>
+  groups.map((g) => ({ ...g, threads: g.threads.filter(keep) })).filter((g) => g.threads.length > 0);
 
 const idsOf = (tree: readonly TreeNode[]): Set<string> => {
   const out = new Set<string>();
@@ -55,12 +68,12 @@ export function cardsTreeRows(all: readonly OrgThread[], walnutOn: boolean): Car
   const tree = threadTree(all, walnutOn);
   const inTree = idsOf(tree);
   // A record from below whose id the own tree holds (an open copy a cut-off move left here) has its row there.
-  const below = belowGroups(all.filter((t) => !t.owner || !inTree.has(t.id))).filter((g) => g.threads.length > 0);
-  const fromBelow = new Set(below.flatMap((g) => g.threads.map((t) => t.id)));
+  const every = belowGroups(all.filter((t) => !t.owner || !inTree.has(t.id))).filter((g) => g.threads.length > 0);
+  const fromBelow = new Set(every.flatMap((g) => g.threads.map((t) => t.id)));
   // The rest, once each: a pointer to a thread that came up from below is that thread's row there.
   const seen = new Set<string>();
   const other = all.filter((t) => !t.owner && !inTree.has(t.id) && !fromBelow.has(t.id) && !seen.has(t.id) && !!seen.add(t.id)).sort(newest);
-  return { tree, below, other };
+  return { tree, below: groupsOf(every, (t) => !overBelow(t)), belowClosed: groupsOf(every, overBelow), other };
 }
 
 /**
@@ -95,7 +108,7 @@ export function cardCounts(t: OrgThread): string {
 /** The ids of the threads the Tree has a row for. Pure. */
 export function treeIds(rows: CardsTreeRows): Set<string> {
   const out = idsOf(rows.tree);
-  for (const g of rows.below) for (const t of g.threads) out.add(t.id);
+  for (const g of [...rows.below, ...rows.belowClosed]) for (const t of g.threads) out.add(t.id);
   for (const t of rows.other) out.add(t.id);
   return out;
 }
@@ -107,7 +120,7 @@ export function missingFromTree(all: readonly OrgThread[], rows: CardsTreeRows):
 }
 
 /** An open thread is drawn below the node's own (the own tree's "No open threads" would say otherwise). Pure. */
-export const openBelow = (rows: CardsTreeRows): boolean => rows.below.some((g) => g.threads.some((t) => !t.closed));
+export const openBelow = (rows: CardsTreeRows): boolean => rows.below.length > 0;
 
 /** Where a tree row goes: the card's thread id, and the task below whose record it is (none: the node's own). */
 export interface RowCard { id: string; owner?: string }
@@ -122,6 +135,6 @@ export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
     if (n.id === id) return n.t ? { id: n.id } : n.branches[0] ? { id: n.branches[0].id } : null;
     if (n.branches.some((b) => b.id === id)) return { id };
   }
-  for (const g of rows.below) if (g.threads.some((t) => t.id === id)) return { id, owner: g.id };
+  for (const g of [...rows.below, ...rows.belowClosed]) if (g.threads.some((t) => t.id === id)) return { id, owner: g.id };
   return rows.other.some((t) => t.id === id) ? { id } : null;
 }

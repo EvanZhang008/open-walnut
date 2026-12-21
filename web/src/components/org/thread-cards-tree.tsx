@@ -10,7 +10,8 @@
  *          the one jump every thread link takes (thread-focus.ts askThreadFocus), the focus moved
  *          into it (focusCardWhenDrawn). A named parent (a name, no card of its own) opens its
  *          first sub-thread's card. Under it, "From tasks below": each task below whose threads
- *          came up here, with those threads; then "Moved or
+ *          came up here, with those threads, the ones that are over (closed, or their task
+ *          completed) folded under one line; then "Moved or
  *          merged": a thread moved or merged away, as the list's Closed draws it
  *          (thread-cards-tree-model.ts: no card of the list is left out of the Tree).
  *
@@ -23,7 +24,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePageViewOf } from '@/utils/view-memory';
-import { SegmentedControl } from '@/components/controls';
+import { DisclosureButton, SegmentedControl } from '@/components/controls';
 import { LoadingState } from '@/components/common/EmptyState';
 import { Counts, RequestTree, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
@@ -110,6 +111,8 @@ function cardsNav(rows: CardsTreeRows, owner: string | undefined, setView: (v: C
 /** The headings of the Tree's parts after the node's own tree. */
 export const BELOW_HEADING = 'From tasks below';
 export const OTHER_HEADING = 'Moved or merged';
+/** The fold of the threads of tasks below that are over: closed, or their task completed. */
+export const BELOW_CLOSED_HEADING = 'Closed, or its task is done';
 
 /** One thread's row, drawn as the tree's rows are (request-view-tree.tsx RequestTree): a whole row that opens its card. */
 function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; depth: number; counts: string }) {
@@ -133,16 +136,37 @@ function TreePart({ heading, testId, children }: { heading: string; testId: stri
   );
 }
 
-function BelowTasks({ groups, nav }: { groups: readonly BelowGroup[]; nav: TreeNav }) {
+const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
+
+/** The tasks below, each task's name over its threads. */
+function TaskGroups({ groups, nav }: { groups: readonly BelowGroup[]; nav: TreeNav }) {
+  return groups.map((g) => (
+    <li key={g.id} className="org-request-tree-row" data-testid="org-threads-tree-task" data-task-id={g.id}>
+      <span className="org-request-tree-name org-threads-tree-task-name">{g.title}</span>
+      <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={cardCounts(t)} />)}</ul>
+    </li>
+  ));
+}
+
+/**
+ * "From tasks below": the live threads by task, then the ones that are over (closed, or their task
+ * completed: thread-cards-tree-model.ts overBelow) folded under one line he can open, as the node's own
+ * closed threads are (request-view-tree.tsx RequestTree), kept per node as that fold is.
+ */
+function BelowTasks({ groups, closed, nav, node }: { groups: readonly BelowGroup[]; closed: readonly BelowGroup[]; nav: TreeNav; node: string }) {
+  const [closedOpen, setClosedOpen] = usePageViewOf(REQUEST_VIEW_PAGE, 'tree-below-closed', node, false, isFlag);
+  const n = closed.reduce((sum, g) => sum + g.threads.length, 0);
   return (
-    <TreePart heading={BELOW_HEADING} testId="org-threads-tree-below">
-      {groups.map((g) => (
-        <li key={g.id} className="org-request-tree-row" data-testid="org-threads-tree-task" data-task-id={g.id}>
-          <span className="org-request-tree-name org-threads-tree-task-name">{g.title}</span>
-          <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={cardCounts(t)} />)}</ul>
-        </li>
-      ))}
-    </TreePart>
+    <div className="org-threads-tree-part" data-testid="org-threads-tree-below">
+      <span className="org-request-note">{BELOW_HEADING}</span>
+      {groups.length > 0 && <ul className="org-request-tree"><TaskGroups groups={groups} nav={nav} /></ul>}
+      {n > 0 && (
+        <div className="org-request-tree-closed" data-testid="org-threads-tree-below-closed">
+          <DisclosureButton expanded={closedOpen} data-testid="org-threads-tree-below-closed-toggle" trailing={<span className="org-request-count">{n} {n === 1 ? 'thread' : 'threads'}</span>} onClick={() => setClosedOpen((v) => !v)}>{BELOW_CLOSED_HEADING}</DisclosureButton>
+          {closedOpen && <ul className="org-request-tree"><TaskGroups groups={closed} nav={nav} /></ul>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -182,7 +206,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       {all !== null && all.length > 0 && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
       {/* The node's own tree; with none of its own, its "No threads yet" only when nothing else is drawn either. */}
       {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} countsOf={cardCounts} />}
-      {all !== null && rows.below.length > 0 && <BelowTasks groups={rows.below} nav={nav} />}
+      {all !== null && (rows.below.length > 0 || rows.belowClosed.length > 0) && <BelowTasks groups={rows.below} closed={rows.belowClosed} nav={nav} node={node} />}
       {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : cardCounts(t)} />)}</TreePart>}
     </div>
   ) : null), [tree, all, failed, rows, nav, node]);

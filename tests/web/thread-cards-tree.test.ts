@@ -10,7 +10,7 @@
  * whatever its fields. Made-up threads only.
  */
 import { describe, it, expect } from 'vitest'
-import { NO_ROWS, cardCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
+import { NO_ROWS, cardCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, overBelow, rowCard, treeIds, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { threadGroupWhy } from '../../src/core/org/thread-groups'
 import { decidesHere } from '../../src/core/org/thread-view'
@@ -75,8 +75,39 @@ describe('the Tree holds every thread the list draws as a card', () => {
     expect(openBelow(cardsTreeRows(all.filter((t) => !t.owner || t.closed), true))).toBe(false)
   })
   it('the guard sees a thread left out', () => {
-    expect(missingFromTree(all, { ...rows, below: [] }).map((t) => t.id).sort()).toEqual(['th-bbbbbb000001', 'th-bbbbbb000002', 'th-bbbbbb000003'])
+    expect(missingFromTree(all, { ...rows, below: [], belowClosed: [] }).map((t) => t.id).sort()).toEqual(['th-bbbbbb000001', 'th-bbbbbb000002', 'th-bbbbbb000003'])
     expect(missingFromTree(all, { ...rows, other: [] }).map((t) => t.id).sort()).toEqual(['th-cccccc000001', 'th-cccccc000002', 'th-cccccc000003'])
+  })
+})
+
+describe('the threads of tasks below that are over are folded, as the node\'s own closed threads are', () => {
+  // A task below that completed: each of its rows carries the only reasons it may still be listed for (`above`).
+  const done = (id: string, title: string, min: number, extra: Record<string, unknown> = {}) => thread(id, title, min, { ...from('task-done', 'Bench repair'), above: ['reply_unread'], ...extra })
+  const withDone = [...all, done('th-eeeeee000001', 'Which paint', 20), done('th-eeeeee000002', 'Which brush', 21, { state: 'needs' })]
+  const r = cardsTreeRows(withDone, true)
+  const idsOf = (groups: CardsTreeRows['below']) => groups.map((g) => [g.title, g.threads.map((t) => t.id)])
+  it('a closed thread of a task below and every thread of a completed task are over; an open task\'s open thread and the node\'s own are not', () => {
+    expect(withDone.filter(overBelow).map((t) => t.id)).toEqual(['th-bbbbbb000002', 'th-eeeeee000001', 'th-eeeeee000002'])
+  })
+  it('the live rows hold none of them, the fold holds them all, under their tasks', () => {
+    expect(idsOf(r.below)).toEqual([['Paper supply', ['th-bbbbbb000001']], ['Printer repair', ['th-bbbbbb000003']]])
+    expect(idsOf(r.belowClosed)).toEqual([['Bench repair', ['th-eeeeee000002', 'th-eeeeee000001']], ['Paper supply', ['th-bbbbbb000002']]])
+  })
+  it('the guard of the class: no thread that is over stands among the live rows, and none is in both parts or in neither', () => {
+    const live = r.below.flatMap((g) => g.threads), folded = r.belowClosed.flatMap((g) => g.threads)
+    expect(live.filter(overBelow)).toEqual([])
+    expect(folded.filter((t) => !overBelow(t))).toEqual([])
+    expect([...live, ...folded].map((t) => t.id).sort()).toEqual(withDone.filter((t) => t.owner).map((t) => t.id).sort())
+    expect(new Set([...live, ...folded].map((t) => t.id)).size).toBe(live.length + folded.length)
+  })
+  it('a folded row is still a row: counted by the guard, and it opens its own record\'s card', () => {
+    expect(missingFromTree(withDone, r)).toEqual([])
+    expect(treeIds(r).has('th-eeeeee000001')).toBe(true)
+    expect(rowCard(r, 'th-eeeeee000001')).toEqual({ id: 'th-eeeeee000001', owner: 'task-done' })
+    expect(rowCard(r, 'th-bbbbbb000002')).toEqual({ id: 'th-bbbbbb000002', owner: 'task-paper' })
+  })
+  it('only folded threads below: no open thread is seen below', () => {
+    expect(openBelow(cardsTreeRows(withDone.filter((t) => !t.owner || overBelow(t)), true))).toBe(false)
   })
 })
 
