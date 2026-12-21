@@ -199,12 +199,18 @@ export function watchScrollInput(box: HTMLElement): { recent(): boolean; mark():
   };
 }
 
-/** The window events that end an act of his on the page: a press let go, its click, a key down or up (a key acts on either). */
-export const HIS_ACT_EVENTS = ['pointerup', 'click', 'keydown', 'keyup'] as const;
+/** The window events that end an act of his on the page: a press let go, its click, a key down (Space on a key acts as it goes up, through its click). */
+export const HIS_ACT_EVENTS = ['pointerup', 'click', 'keydown'] as const;
 
-/** Whether `e` acts on the page: any press; a key, except one typed into a field (its letters change what he types, Enter sends it). Pure. */
+/** Keys that act on nothing by themselves. */
+const BARE_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'Dead', 'Process']);
+
+/** Whether `e` acts on the page: any press; a key, except a modifier alone and one typed into a field (its letters change what he types, Enter sends it). Pure. */
 export const actsOnPage = (e: { type: string; key?: string; inField?: boolean }): boolean =>
-  !(e.type === 'keydown' || e.type === 'keyup') || !e.inField || e.key === 'Enter';
+  e.type !== 'keydown' || (!BARE_KEYS.has(e.key ?? '') && (!e.inField || e.key === 'Enter'));
+
+/** The longest an act counts as still being laid out when no frame comes (a window hidden or minimized draws none). */
+export const HIS_ACT_MAX_MS = 250;
 
 /**
  * An act of his whose change is still being laid out. One press lays out in more than one step: the
@@ -212,30 +218,44 @@ export const actsOnPage = (e: { type: string; key?: string; inField?: boolean })
  * Earlier line comes in a render of its own). The keeper's keep at the commit reads the row again, so
  * the next step, a resize in the same frame, read as news with no input of his since and held the part
  * in the middle of his view: the Earlier line drawn above that part pushed the card up by its height
- * (2026-12-21, a real list at 1256 px: Clear all moved the first card 32 px, three fixes elsewhere
- * missed it). Every step laid out before a frame is drawn after his act is the act's own (`acting`).
- * A wheel or a pointer move acts on nothing, and a pointer still held down is his already (hisSince).
- * `frame` and `later`: the page's frame callback and a task after it (tests pass their own).
+ * (2026-12-21, a real list at 1256 px with motion off: Clear all moved the first card 32 px, three
+ * fixes elsewhere missed it). Each act has a number (`act`, 0 when none is being laid out): the keeper
+ * carries the verdict of an act's first keep to the steps laid out before a frame is drawn after it
+ * (useScrollAnchor.ts hisStill). A wheel or a pointer move acts on nothing, and a pointer still held
+ * down is his already (hisSince). An act is over once that frame is drawn, HIS_ACT_MAX_MS at most (no
+ * frame is drawn in a hidden window, where news would count as his for as long as it stays hidden), and
+ * as the page is hidden.
+ * `frame`, `later` and `timer`: the page's frame callback, a task after it, and a timer (tests pass their own).
  */
 export function watchHisAct(
   frame: (run: () => void) => void = (run) => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run(); },
   later: (run: () => void) => void = (run) => { setTimeout(run, 0); },
-): { acting(): boolean; stop(): void } {
-  // Each act gets a number: only the frame drawn after the LAST act ends it.
-  let act = 0;
+  timer: (run: () => void, ms: number) => void = (run, ms) => { setTimeout(run, ms); },
+): { act(): number; stop(): void } {
+  let last = 0;
   let live = 0;
   let stopped = false;
+  const over = (mine: number) => { if (live === mine) live = 0; };
   const on = (e: Event) => {
-    const el = e.target instanceof Element ? e.target : null;
+    // The node the event began on: at the window a target inside a shadow tree reads as its host.
+    const first = typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target;
+    const el = first instanceof Element ? first : e.target instanceof Element ? e.target : null;
     if (!actsOnPage({ type: e.type, key: (e as KeyboardEvent).key, inField: !!el && isTypingField(el) })) return;
-    const mine = ++act;
+    const mine = ++last;
     live = mine;
     // A frame callback runs before its frame's layout and its resize observers; the task after it runs once the frame is drawn.
-    frame(() => later(() => { if (live === mine) live = 0; }));
+    frame(() => later(() => over(mine)));
+    timer(() => over(mine), HIS_ACT_MAX_MS);
   };
+  const hidden = () => { if (document.visibilityState === 'hidden') live = 0; };
   for (const t of HIS_ACT_EVENTS) window.addEventListener(t, on, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', hidden);
   return {
-    acting: () => !stopped && live !== 0,
-    stop: () => { stopped = true; for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, on, true); },
+    act: () => (stopped ? 0 : live),
+    stop: () => {
+      stopped = true;
+      for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, on, true);
+      document.removeEventListener('visibilitychange', hidden);
+    },
   };
 }

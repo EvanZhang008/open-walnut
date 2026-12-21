@@ -125,9 +125,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // back from here while another keeper holds the box (no row is held then).
   const seen = useRef<{ scrollTop: number; at: number } | null>(null);
   const input = useRef<ScrollInput>({ at: 0, down: false });
-  // Whether an act of his (a press let go, a key) is still being laid out (scroll-anchor-changes.ts
-  // watchHisAct): what changes the row he reads then is that act's doing, as in its first commit.
-  const acting = useRef<(() => boolean) | null>(null);
+  // The act of his being laid out now (scroll-anchor-changes.ts watchHisAct: its number, 0 for none), and
+  // the act a keep last judged his: a change of the row he reads laid out in a later step of that act,
+  // before a frame is drawn, is his as its first step was (hisStill).
+  const acts = useRef<{ act(): number; stop(): void } | null>(null);
+  const hisAct = useRef(0);
   // The box's scroll as this render began, read only while a row is held, with when, the page's own
   // scroll count and the frames drawn then: what moved it between here and the commit's keep, in the
   // same frame with no input of his and no scroll of ours since, is the commit's own DOM changes
@@ -234,6 +236,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     glideDue.current = 0;
     if (Math.abs(shift) >= 0.5) glides.current = glideOn(glides.current, box, shift);
   }).current;
+  // Whether what changed the row he reads is his own doing: input of his since the row was read
+  // (hisSince), or a later step of an act whose first keep judged it so. Only an act on no part of a row
+  // (a key of the list's bar, a card's own keys): a part he pressed in holds to the pixel through every
+  // step, as before (cutReadTop `seen`; his field as he sends from it, 2026-12-12).
+  const hisStill = (held: Anchor): boolean => {
+    const live = acts.current?.act() ?? 0;
+    if (hisSince(held, input.current)) { hisAct.current = live; return true; }
+    return live !== 0 && hisAct.current === live && pressed.current.length === 0;
+  };
   // The held mark is the copy of a row that left, still in the box (no row: the close motion's copy,
   // leave-motion-stay.ts holdInStay): the one test for its shrink (shrunkCopyTop) and its hold (keepAt).
   const copyHeld = (held: Anchor, place: { el: Element }) => place.el === held.el && !place.el.matches(rowsRef.current);
@@ -266,7 +277,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
-        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, !!acting.current?.() || hisSince(held, input.current), partSeen(held)) : place.top;
+        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
@@ -435,8 +446,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     };
     // Only a box that knows the row being read looks for the engine's pull (the others keep as before),
     // and for an act of his still being laid out (watchHisAct).
-    const acts = readingRef.current ? watchHisAct() : null;
-    acting.current = acts ? acts.acting : null;
+    acts.current = readingRef.current ? watchHisAct() : null;
     if (readingRef.current) {
       for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, onInput, { capture: true, passive: true });
     }
@@ -513,8 +523,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_RELAID_EVENT, onRelaid);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
-        acts?.stop();
-        acting.current = null;
+        acts.current?.stop();
+        acts.current = null;
         ro?.disconnect();
         endGlides(glides.current);
         room.top.set(box, 0);
