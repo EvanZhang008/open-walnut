@@ -487,6 +487,24 @@ describe('the batches kept for their Undo', () => {
     await leaveSweepBatch('sb-whole', [])
     expect(await findSweepBatch('sb-whole', NOW + 2000)).toEqual({ gone: 'unknown' })
   })
+  it('an expired batch that cannot be dropped from the file (a full disk) does not fail the Undo of a live one', async () => {
+    await keepSweepBatch(batch('sb-old', NOW), NOW)
+    const later = NOW + SWEEP_BATCH_MS - 1000
+    await keepSweepBatch({ ...batch('sb-live', later), read: [row('task-a')] }, later)
+    // Only the store's own file cannot be replaced: the file's lock renames too.
+    const real = fs.rename.bind(fs)
+    const rename = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === sweepBatchesFile()) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      return real(from, to)
+    })
+    try {
+      // sb-old ran out: finding sb-live would write the file without it, and that write fails.
+      expect(await findSweepBatch('sb-live', NOW + SWEEP_BATCH_MS + 1000)).toMatchObject({ batch: { id: 'sb-live' } })
+      expect(rename.mock.calls.some(([, to]) => String(to) === sweepBatchesFile()), 'the write was tried').toBe(true)
+      expect(await findSweepBatch('sb-old', NOW + SWEEP_BATCH_MS + 1000)).toEqual({ gone: 'expired' })
+    } finally { rename.mockRestore() }
+    expect(await take('sb-live', NOW + SWEEP_BATCH_MS + 2000)).toMatchObject({ batch: { id: 'sb-live' } })
+  })
   it('a batch that read no card is taken out by its Undo like any other', async () => {
     await keepSweepBatch(batch('sb-empty', NOW), NOW)
     expect(await take('sb-empty', NOW + 1000)).toMatchObject({ batch: { id: 'sb-empty', read: [] } })

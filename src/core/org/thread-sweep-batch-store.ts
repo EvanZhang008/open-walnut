@@ -106,14 +106,20 @@ function closedSaid(err: unknown, file: string): void {
 }
 
 /** One locked read-change-write of the file: `fn` answers the batches to keep (undefined: as they are). */
-async function changeBatches<T>(fn: (batches: SweepBatch[]) => { keep?: SweepBatch[]; out: T }, timeoutMs?: number): Promise<T> {
+async function changeBatches<T>(fn: (batches: SweepBatch[]) => { keep?: SweepBatch[]; out: T }, timeoutMs?: number, tidy = false): Promise<T> {
   const file = sweepBatchesFile();
   await ensureDir(path.dirname(file));
   return withFileLock(file, async () => {
     const cur = await readBatches(file);
     const { keep, out } = fn(cur);
-    if (keep && keep.length) await writeJsonText(file, `${JSON.stringify({ v: SWEEP_BATCHES_VERSION, batches: keep })}\n`, { always: true });
-    else if (keep) await fs.rm(file, { force: true });
+    try {
+      if (keep && keep.length) await writeJsonText(file, `${JSON.stringify({ v: SWEEP_BATCHES_VERSION, batches: keep })}\n`, { always: true });
+      else if (keep) await fs.rm(file, { force: true });
+    } catch (err) {
+      // `tidy`: the write only drops what ran out, and the answer read stands without it (a full disk).
+      if (!tidy) throw err;
+      sayOnce('tidy', 'threads sweep: the expired batches could not be dropped from the file, they stay until a write goes through', { file, error: err instanceof Error ? err.message : String(err) });
+    }
     return out;
   }, timeoutMs === undefined ? {} : { timeoutMs });
 }
@@ -168,7 +174,7 @@ export async function findSweepBatch(id: string, now: number = Date.now(), lockM
       const live = found && inReach(found, now);
       const keep = cur.filter((b) => inReach(b, now));
       return { ...(keep.length !== cur.length ? { keep } : {}), out: live ? { batch: found } : { gone: found ? 'expired' as const : 'unknown' as const } };
-    }, lockMs);
+    }, lockMs, true);
   } catch (err) {
     // A passing failure (the lock held, too many files open) is no answer about the batch: thrown on, so
     // the caller says "try again" and the Undo stays offered (a 410 took the key away for good).
