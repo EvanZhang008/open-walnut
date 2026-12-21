@@ -58,7 +58,7 @@ export function SearchField({ busy, busyClassName, count, countTitle, onClear, s
       value={value}
       fieldClassName={cls}
       before={<span className="wn-field-icon" aria-hidden="true" onPointerDown={focusBox}>
-        {busy ? <span className={busyClassName ? `wn-field-busy ${busyClassName}` : 'wn-field-busy'} /> : icon}
+        {busy ? <span className={busyClassName ? `wn-spinner wn-field-busy ${busyClassName}` : 'wn-spinner wn-field-busy'} /> : icon}
       </span>}
       after={<>
         {value && count != null && <span className="wn-field-count" title={countTitle}>{count}</span>}

@@ -629,7 +629,7 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
             </>
           ) : (
             <p className="ask-walnut-pending-status">
-              <span className="spinner ask-walnut-pending-spinner" />
+              <span className="wn-spinner" />
               {view.kind === 'resolving' ? 'Opening…' : askDraft.draft.walnut ? 'Starting Walnut…' : 'Starting the session…'}
             </p>
           )}

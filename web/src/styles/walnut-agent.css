@@ -575,15 +575,6 @@
   gap: 8px;
   margin: 0;
 }
-/* Two classes on purpose: the element is also a global `.spinner` (32px), and
-   globals.css is imported after this file (main.tsx imports App first), so a
-   single-class rule here lost on load order and every Ask spinner drew 32px. */
-.spinner.ask-walnut-pending-spinner {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-width: 2px;
-}
 .ask-walnut-pending-error {
   margin: 0;
   color: var(--error);

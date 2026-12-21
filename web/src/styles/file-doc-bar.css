@@ -121,16 +121,8 @@
 }
 .fv-save-state-mark { display: inline-flex; color: var(--success); }
 .fv-save-state-mark svg { width: 12px; height: 12px; }
-.fv-save-state-spin {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--accent);
-  animation: spin var(--spin-time) linear infinite;
-}
 @media (prefers-reduced-motion: reduce) {
-  .fv-save-state-spin { animation: none; border-color: var(--accent); }
+  .wn-spinner.fv-save-state-spin { animation: none; border-color: var(--accent); }
 }
 .fv-save-state-ring {
   width: 10px;

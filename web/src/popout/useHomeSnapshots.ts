@@ -21,7 +21,7 @@ export function useHomeSnapshots(rootRef: RefObject<HTMLDivElement | null>, acti
       const list = el.querySelector('.ext-home-tasks');
       if (!list) return true;
       return !!list.querySelector('.todo-panel')
-        && !list.querySelector('[data-testid="ext-home-loading"], [data-testid="todo-loading"], .todo-panel-list .spinner');
+        && !list.querySelector('[data-testid="ext-home-loading"], [data-testid="todo-loading"]');
     };
     const tellShown = () => {
       if (shownTold.current || !el.querySelector('.chat-input-textarea') || !listUp()) return;

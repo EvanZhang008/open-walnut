@@ -426,7 +426,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
               spellCheck={false}
               autoComplete="off"
             />
-            {loading && <span className="sdc-spinner" aria-label="Loading" />}
+            {loading && <span className="wn-spinner wn-spinner-sm sdc-spinner" aria-label="Loading" />}
           </div>
           <div className="sdc-list" role="listbox" id={listId} ref={listRef} aria-label="Comparisons">
             {items.map((it, i) => (

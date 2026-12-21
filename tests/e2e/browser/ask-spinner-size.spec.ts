@@ -1,12 +1,12 @@
 /**
  * The Ask spinners are the size their class says: 12px, a text-line spinner.
  *
- * `.ask-walnut-pending-spinner` sets 12px, but the element also carries the global
+ * `.ask-walnut-pending-spinner` set 12px, but the element also carried the global
  * `.spinner` (32px), and globals.css is imported after the component styles
  * (web/src/main.tsx imports App first), so for single-class vs single-class the
  * global rule won by load order and every one of these drew a 32px ring beside a
- * 13px sentence. The rule is now `.spinner.ask-walnut-pending-spinner`, which
- * wins on specificity whatever the order. Pinned on every surface that uses it:
+ * 13px sentence. The ring is the one family's now (`wn-spinner`, styles/spinner.css),
+ * 12px beside words with no rule of the place's own. Pinned on every surface that uses it:
  *
  *   1. the Ask slot's first-paint view (the board is still loading);
  *   2. the Ask drawer's "Loading your asks" line;
@@ -59,7 +59,7 @@ type Box = { x: number; y: number; width: number; height: number } | null
  * the boxes of the things around it (the sentence, the container, `others`).
  */
 async function record(page: Page, name: string, status: Locator, container: Locator, others: Record<string, Locator>): Promise<{ w: number; h: number }> {
-  const spinner = status.locator('.spinner, .empty-state-spinner')
+  const spinner = status.locator('.wn-spinner')
   await expect(spinner).toBeVisible()
   // The slot can redraw its loading view while the board loads, replacing the ring between
   // the locator's find and the read: measure a ring still on the page, not the one removed.
@@ -135,7 +135,7 @@ test.describe('the Ask slot and drawer', () => {
     const progress = status.locator('.setup-progress[data-progress="unknown"]')
     await expect(progress).toBeVisible()
     await expect(progress.locator('.setup-progress-label')).toHaveText(/^Starting .+…$/)
-    await expect(status.locator('.spinner')).toHaveCount(0)
+    await expect(status.locator('.wn-spinner')).toHaveCount(0)
     const bar = await progress.locator('.setup-progress-track').evaluate((el) => (el as HTMLElement).offsetHeight)
     const box = (await pending.boundingBox())!
     await page.screenshot({ path: path.join(SHOTS, `slot-pending-${test.info().project.name}.png`), clip: { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, 1280), height: box.height } })

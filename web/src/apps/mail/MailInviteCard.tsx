@@ -215,7 +215,7 @@ export function MailInviteCard({ accountId, messageId, kind }: Props) {
                 disabled={answering !== null || !!elsewhere}
                 onClick={() => { void answer(button.response); }}
               >
-                {busy && <span className="mail-reader-unsub-spin" aria-hidden="true" />}
+                {busy && <span className="wn-spinner wn-spinner-sm wn-spinner-own mail-reader-unsub-spin" aria-hidden="true" />}
                 {busy ? button.busy : button.label}
               </button>
             );

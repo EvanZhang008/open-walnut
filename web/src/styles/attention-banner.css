@@ -144,16 +144,7 @@
   min-height: 18px;
 }
 .hpb-step, .hpb-elapsed { color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
-.hpb-spinner {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
-@media (prefers-reduced-motion: reduce) { .hpb-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wn-spinner.hpb-spinner { animation: none; } }
 .hpb-receipt, .host-connect-retry-msg { color: var(--fg-muted); font-size: var(--font-size-xs); }
 /* A receipt's × (HostReceipt): on its line, after its words. */
 .hpb-receipt-close { margin: -4px 0 -4px 2px; vertical-align: middle; }

@@ -140,7 +140,7 @@ web/src/
 │   ├── cron/            # Cron job management components
 │   ├── layout/          # Sidebar, AppShell
 │   ├── search/          # SearchBar, SearchResults (child task display with indentation)
-│   └── common/          # EmptyState, LoadingSpinner, StatusBadge, PriorityBadge
+│   └── common/          # EmptyState, StatusBadge, PriorityBadge
 ├── hooks/               # useTasks, useChat, useWebSocket, useSessionStream, useResizablePanel,
 │                        # useSessionHistory, useContextInspector, useCronJobs, useFavorites, useOrdering,
 │                        # useUsage, useSettingsConfig, useModalOverlay

@@ -334,7 +334,7 @@ export function SingleHostRow({ row, defaultExpanded, dense, leaving, onDismiss,
     body = (
       <>
         <div className="hpb-trying" data-testid="hpb-trying">
-          {mine && <span className="hpb-spinner" aria-hidden="true" />}
+          {mine && <span className="wn-spinner hpb-spinner" aria-hidden="true" />}
           <span className="hpb-trying-text">{mine ? `Connecting to ${label}...` : 'Trying again...'}</span>
           <StepLabel alias={alias} />
         </div>

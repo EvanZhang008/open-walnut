@@ -30,16 +30,6 @@
 .mail-grouped-sorting + .mail-grouped-no-ai::before { content: '·'; margin-right: 6px; opacity: 0.7; }
 .mail-list-section-name + .mail-grouped-no-ai { margin-left: auto; }
 
-.mail-grouped-spin {
-  flex: 0 0 auto;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* `Grouped ▾` / `All mail ▾`: a quiet family key with a caret, at the header's right. Its fill
    (drawn on hover) ends where a row's tint ends, 8px from the pane: the controls' group reaches
    8px into the pane's edge for it (the group, not the key, so nothing hangs out of the group), and
@@ -321,7 +311,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mail-row-leaving { animation: none; }
-  .mail-grouped-spin { animation: none; }
+  .wn-spinner.mail-grouped-spin { animation: none; }
   .mail-group-twist svg { transition: none; }
 }
 

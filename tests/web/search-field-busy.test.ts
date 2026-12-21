@@ -22,7 +22,7 @@ const html = (busy: boolean) => renderToStaticMarkup(h(MemoryRouter, null, h(Sea
 describe('SearchField: the busy ring takes no room of its own', () => {
   it('while busy the ring is inside the icon slot, in place of the magnifier', () => {
     const out = html(true)
-    expect(out).toMatch(/<span class="wn-field-icon"[^>]*><span class="wn-field-busy todo-search-spinner"><\/span><\/span>/)
+    expect(out).toMatch(/<span class="wn-field-icon"[^>]*><span class="wn-spinner wn-field-busy todo-search-spinner"><\/span><\/span>/)
     expect((out.match(/wn-field-busy/g) ?? []).length).toBe(1)
     expect(out).not.toMatch(/<span class="wn-field-icon"[^>]*><svg/)
   })

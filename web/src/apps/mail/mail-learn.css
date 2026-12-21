@@ -88,16 +88,7 @@
   overflow-wrap: anywhere;
 }
 .mail-correct-model-wait { display: flex; align-items: flex-start; gap: 6px; padding-left: 8px; }
-.mail-correct-spinner {
-  width: 12px;
-  height: 12px;
-  margin-top: 3px;
-  flex-shrink: 0;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
+.mail-correct-spinner { margin-top: 3px; }
 
 .mail-correct-sample-list {
   list-style: none;
@@ -117,5 +108,5 @@
 .mail-correct-recipients { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mail-correct-spinner { animation: none; }
+  .wn-spinner.mail-correct-spinner { animation: none; }
 }

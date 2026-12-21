@@ -2269,7 +2269,7 @@ export function FileContentView({
           // reachable): a still ring, not the spinner of a write on its way.
           : saveState === 'waiting'
             ? <span className={`fv-save-state-ring${dirty ? ' fv-dirty-dot' : ''}`} aria-hidden="true" />
-            : <span className={`fv-save-state-spin${dirty ? ' fv-dirty-dot' : ''}`} aria-hidden="true" />}
+            : <span className={`wn-spinner wn-spinner-sm fv-save-state-spin${dirty ? ' fv-dirty-dot' : ''}`} aria-hidden="true" />}
       <span className="fv-save-state-word">
         {saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : saveState === 'waiting' ? (live.heldInvalid ? 'Saving when valid' : 'Waiting to save') : 'Not saved'}
       </span>

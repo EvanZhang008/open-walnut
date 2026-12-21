@@ -330,8 +330,8 @@ export function ExtHome(p: Props) {
       {!p.hidden && <>
       {/* Over the docked composer, in the page's own column. */}
       <div className="ext-home-notes">
-        {saving && <p className="ext-home-note" role="status" data-testid="ext-home-saving"><span className="spinner" /> Saving as a task…</p>}
-        {starting && <p className="ext-home-note" role="status" data-testid="ext-home-starting"><span className="spinner" /> Starting the task…</p>}
+        {saving && <p className="ext-home-note" role="status" data-testid="ext-home-saving"><span className="wn-spinner" /> Saving as a task…</p>}
+        {starting && <p className="ext-home-note" role="status" data-testid="ext-home-starting"><span className="wn-spinner" /> Starting the task…</p>}
         {error && <p className="ext-home-note ext-panel-error" role="alert" data-testid="ext-home-error">Walnut could not start it: {error}</p>}
         {saved && (
           <p className="ext-home-note" role="status" data-testid="ext-home-saved">

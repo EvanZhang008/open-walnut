@@ -16,7 +16,7 @@ export function WorkspacePill({ task }: { task: { workspace?: TaskWorkspace } })
       data-testid="workspace-pill"
       data-tone={pill.tone}
     >
-      {pill.tone === 'busy' && <span className="workspace-pill-spin" aria-hidden />}
+      {pill.tone === 'busy' && <span className="wn-spinner wn-spinner-sm wn-spinner-own workspace-pill-spin" aria-hidden />}
       <span className="workspace-pill-glyph wn-text-icon" aria-hidden>{ICON_FORK}</span>
       {/* A plain ready workspace is its glyph alone, so a narrow row keeps its title. */}
       <span className={`workspace-pill-text${pill.tone === 'ok' ? ' is-quiet' : ''}`}>{pill.text}</span>

@@ -1477,23 +1477,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   margin-top: 16px;
 }
 
-/* ===== Loading Spinner ===== */
-
-.loading-spinner {
-  display: flex;
-  justify-content: center;
-  padding: 48px;
-}
-
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* ===== Search ===== */
 
 .search-bar {
@@ -14527,15 +14510,6 @@ html .sps-section-label.wn-menu-heading {
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
 }
-.sps-host-spinner {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
 
 /* Host unreachable — readable, with the cause and a next step; never a modal.
    (The old 0.55-opacity italic line was reported as "no error shown".) */
@@ -14665,11 +14639,6 @@ html .sps-section-label.wn-menu-heading {
   flex: none;
   width: 12px;
   text-align: center;
-}
-.sps-host-step .sps-host-spinner {
-  width: 10px;
-  height: 10px;
-  border-width: 2px;
 }
 .sps-host-step-elapsed {
   font-variant-numeric: tabular-nums;
@@ -20810,14 +20779,6 @@ a.file-link:hover {
   color: var(--fg-muted); font-size: var(--font-size-sm);
 }
 
-.side-question-spinner {
-  width: 12px; height: 12px;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  display: inline-block;
-  animation: spin var(--spin-time) linear infinite;
-}
 .side-question-promoted { font-size: var(--font-size-xs); color: var(--success); }
 .side-question-error { font-size: var(--font-size-sm); color: var(--error); }
 
@@ -20983,7 +20944,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 .side-thread-archived .side-thread-chip-wrap { gap: 4px; }
 .side-thread-archived .side-thread-chip-purge { margin-left: 4px; }
-.side-thread-chip-spinner { width: 9px; height: 9px; border-width: 1.5px; }
 .side-thread-chip-badge {
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -21455,17 +21415,13 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   box-sizing: border-box;
   font-size: var(--font-size-md);
 }
+/* In the middle of the field's height, whatever the ring's size. */
 .sdc-spinner {
   position: absolute;
   right: 16px;
-  top: 50%;
-  width: 11px;
-  height: 11px;
-  margin-top: -6px;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
 }
 .sdc-list { overflow-y: auto; padding: 4px 0 6px; min-height: 0; }
 .sdc-section-ref { font-family: var(--font-mono); font-weight: 500; color: var(--fg); }
@@ -26070,14 +26026,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 
 .plugin-chat-view-header button:hover { color: var(--fg); }
 .plugin-chat-view-input { flex: 0 0 auto; }
-.plugin-chat-view-spinner {
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
-  display: inline-block;
-  vertical-align: middle;
-  margin-right: 8px;
-}
+.plugin-chat-view-spinner { margin-right: 8px; }
 
 .plugin-native-app {
   box-sizing: border-box;

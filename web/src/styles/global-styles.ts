@@ -19,6 +19,8 @@ import './layout-roots.css';
 import './overlay-glass.css';
 // The one set of durations and curves (before the family, which reads them).
 import './motion.css';
+// The one turning ring (after motion.css, whose turn it takes).
+import './spinner.css';
 import './overlay-family.css';
 import './fullscreen-tab.css';
 import './chat-reading.css';

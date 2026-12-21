@@ -80,7 +80,7 @@ export function EmptyState({
     : icon !== undefined
       ? icon
       : kind === 'loading'
-        ? <span className="empty-state-spinner" aria-hidden="true" />
+        ? <span className="wn-spinner wn-spinner-fill empty-state-spinner" aria-hidden="true" />
         : kind === 'unavailable' ? ICON_WARNING : ICON_EMPTY;
   // A reason that already reads as a plain sentence is the hint; a raw one folds behind Details.
   const detailIsHint = !hint && !!detail && readsPlain(detail);

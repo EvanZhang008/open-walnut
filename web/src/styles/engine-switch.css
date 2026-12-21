@@ -24,14 +24,6 @@
   vertical-align: bottom;
   color: var(--fg-muted);
 }
-.engine-switch-spinner {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--border);
-  border-top-color: var(--fg);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
 
 /* Earlier sessions above the current one (components/sessions/TaskEarlierSessions.tsx). */
 .task-earlier-sessions { margin: 8px 0 4px; }

@@ -88,7 +88,7 @@ export function HostConnectSteps({ hostKey, label, pending, lastHeadline, compac
             data-status={step.status}
           >
             {step.status === 'active'
-              ? <span className="sps-host-spinner" aria-hidden="true" />
+              ? <span className="wn-spinner wn-spinner-sm" aria-hidden="true" />
               : <span className="sps-host-step-mark wn-text-icon" aria-hidden="true">{step.status === 'done' ? ICON_CHECK : ICON_PHASE_TODO}</span>}
             <span className="sps-host-step-label">{step.label}</span>
             {step.status === 'active' && (

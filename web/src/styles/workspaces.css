@@ -112,16 +112,7 @@
 }
 .workspace-pill-glyph { font-size: var(--font-size-xs); opacity: 0.8; }
 .workspace-pill-text.is-quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.workspace-pill-spin {
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-  flex-shrink: 0;
-}
-@media (prefers-reduced-motion: reduce) { .workspace-pill-spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wn-spinner.workspace-pill-spin { animation: none; } }
 
 /* ── Kebab flyout ── */
 .workspace-flyout {

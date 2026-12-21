@@ -473,7 +473,7 @@ function UnsubscribeLine({ open, message, accounts, providers }: Props) {
             }
           }}
         >
-          {control.status === 'pending' && <span className="mail-reader-unsub-spin" aria-hidden="true" />}
+          {control.status === 'pending' && <span className="wn-spinner wn-spinner-sm wn-spinner-own mail-reader-unsub-spin" aria-hidden="true" />}
           {control.ai && <SparklesIcon size={12} className="mail-reader-unsub-ai" />}
           {control.status === 'done' && <><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> </>}{control.label}
         </button>

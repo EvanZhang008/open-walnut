@@ -264,7 +264,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   if (server?.state === 'switching' || (sending && !pick)) {
     return (
       <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="switching">
-        <span className="engine-switch-spinner" aria-hidden="true" />
+        <span className="wn-spinner wn-spinner-sm" aria-hidden="true" />
         <span className="engine-switch-text">{server?.state === 'switching' && server.interrupted && server.error
           // A restart cut it short: it runs again by itself once Walnut is back (engine-switch-restart.ts).
           ? <>{server.error}</>

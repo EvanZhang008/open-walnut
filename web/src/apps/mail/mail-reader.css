@@ -199,17 +199,8 @@
   color: var(--accent);
 }
 
-.mail-reader-unsub-spin {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .mail-reader-unsub-spin { animation: none; }
+  .wn-spinner.mail-reader-unsub-spin { animation: none; }
 }
 
 .mail-reader-unsub[data-state='needs-human'],

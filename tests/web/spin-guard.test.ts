@@ -9,8 +9,8 @@
  *   - one keyframe, `spin`, and one pace, `--spin-time`, both set there and nowhere else;
  *   - a rule that turns reads `animation: spin var(--spin-time) linear infinite`, whole.
  * A keyframe that turns from a start of its own, or on a page that may stand without motion.css,
- * is listed with why. What a turn does under Reduce
- * Motion is not held here: each rule still decides (most stop it, the loading state slows it).
+ * is listed with why. What a turn does under Reduce Motion is not held here (the ring's is
+ * spinner.css's, tests/web/spinner-guard.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -84,8 +84,8 @@ describe('everything that turns, turns one way', () => {
   it('the pace is set once', () => {
     const pace = decls.filter((d) => d.prop === '--spin-time');
     expect(pace.map((d) => [d.file, d.selectors.join(), d.value, d.atRules.length])).toEqual([[HOME, ':root', '0.8s', 0]]);
-    // At least the rings and icons counted on 2026-12-21 turn by it (32, less the sign-in page's).
-    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(31);
+    // The icons that turn, the one ring (styles/spinner.css) and the rings drawn by hand turn by it.
+    expect(decls.filter((d) => d.prop === 'animation' && d.value === TURN).length).toBeGreaterThanOrEqual(14);
   });
 
   it('the sign-in page\'s own turn keeps the family\'s pace', () => {
@@ -129,8 +129,8 @@ describe('everything that turns, turns one way', () => {
     const scripts = walk(WEB_SRC, ['.ts', '.tsx']).filter((f) => !/\.test\.tsx?$/.test(f));
     const own = scripts.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n')
       .map((line, i) => ({ line, i }))
-      .filter(({ line }) => /animation(?:Name)?\s*:\s*['"`][^'"`]*\bspin\b/.test(line) && !line.includes(TURN))
+      .filter(({ line }) => /animation(?:Name)?\s*:\s*['"`][^'"`]*\bspin\b/.test(line))
       .map(({ line, i }) => `${rel(f)}:${i + 1} ${line.trim().slice(0, 120)}`));
-    expect(own, `an inline turn reads "${TURN}" too, or better takes a class`).toEqual([]);
+    expect(own, 'a turn is started by a class (a ring: wn-spinner), never by an inline style').toEqual([]);
   });
 });

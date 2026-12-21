@@ -54,7 +54,7 @@ function AddedState({ row }: { row: FirstRunHostRow }) {
     return <span className="fr-state fr-state-muted" data-testid={`first-run-state-${row.alias}`}>{state.words}</span>;
   }
   if (state.type === 'connecting') {
-    return <span className="fr-state fr-state-busy" data-testid={`first-run-state-${row.alias}`}><span className="fr-spinner" aria-hidden="true" />{state.words}</span>;
+    return <span className="fr-state fr-state-busy" data-testid={`first-run-state-${row.alias}`}><span className="wn-spinner wn-spinner-sm fr-spinner" aria-hidden="true" />{state.words}</span>;
   }
   return null;
 }
@@ -367,7 +367,7 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
           </div>
           <div className="fr-body">
             {loadError && <div className="fr-error" role="alert">{`Could not read your settings: ${loadError}`}</div>}
-            {!config && !loadError && <div className="fr-state fr-state-busy"><span className="fr-spinner" aria-hidden="true" />Looking for your machines…</div>}
+            {!config && !loadError && <div className="fr-state fr-state-busy"><span className="wn-spinner wn-spinner-sm fr-spinner" aria-hidden="true" />Looking for your machines…</div>}
             {config && step === 'hosts' && <HostsStep hosts={config.hosts} saidYes={saidYes} onSaidYes={onSaidYes} onUndone={onUndone} onAddByHand={onAddByHand} />}
           </div>
           <div className="fr-foot wn-dialog-foot">

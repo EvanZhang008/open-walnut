@@ -47,7 +47,7 @@ export const SubagentBlock = memo(function SubagentBlock({ block }: SubagentBloc
   }, [block.result]);
 
   const statusIcon = isStreaming ? (
-    <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
+    <span className="wn-spinner" />
   ) : block.status === 'done' ? ICON_CHECK : ICON_CROSS;
 
   return (

@@ -152,7 +152,7 @@ export function SessionSearchPanel({ open, onClose, onOpenSession }: SessionSear
         {/* A refresh behind a list already on screen is silent; the spinner says "wait" only when
             there is nothing to read yet or the list is for an older query. */}
         <span className="session-search-spinner-slot" aria-hidden="true">
-          {loading && (results.length === 0 || query !== '') && <span className="todo-search-spinner" />}
+          {loading && (results.length === 0 || query !== '') && <span className="wn-spinner todo-search-spinner" />}
         </span>
       </div>
       <div className="session-search-results" role="listbox" ref={resultsRef} data-more={more ? 'true' : undefined}>

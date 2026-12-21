@@ -661,6 +661,21 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   var(--spin-time) linear infinite`, the keyframe and the pace (0.8 s) set once in
   `styles/motion.css`. Never a keyframe or a pace of its own (2026-12-21: 24 keyframes that were
   the same turn, at eight paces from 0.6 s to 1.5 s). `tests/web/spin-guard.test.ts` holds it.
+- The ring that turns, drawn by a border, is one ring, `wn-spinner` (`styles/spinner.css`): a
+  faint track with the accent on top, 12 px with a 2 px line beside words. Its other sizes are
+  words of the family, each with its place: `wn-spinner-sm` (10 px, 1.5 px line) in a pill, a
+  chip, a key or a line of small words; `wn-spinner-md` (16 px) where a key's icon or words
+  would stand; `wn-spinner-lg` (20 px) for a panel's state; `wn-spinner-fill` for the loading
+  state's icon slot. `wn-spinner-own` draws it in the words' own colour with a gap, inside a
+  pill or key whose fill is not the page's. A place's own class beside it adds only where the
+  ring stands (a margin, a position): never a size by an inline `style`, never a ring rule of
+  its own (2026-12-21: twenty rings in ten sizes, and a 32 px ring beside small words where the
+  inline size was forgotten). Under Reduce Motion the ring turns three times slower; a place
+  with a still form of its own stops it, in a rule that names the family too
+  (`.wn-spinner.fr-spinner`). A ring the class cannot reach (a pseudo-element) takes the
+  family's sizes by hand and is listed in `tests/web/spinner-guard.test.ts`. Not folded in yet:
+  the rings an SVG draws (Settings' `SpinnerGlyph`, the mic, the voice orb, the thread status
+  word).
 
 ## Status labels
 

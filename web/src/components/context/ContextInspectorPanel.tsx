@@ -78,7 +78,7 @@ export function ContextInspectorPanel({ data, loading, error, onRefresh }: Conte
           <span className="context-inspector-title">Agent Context Inspector</span>
         </div>
         <div style={{ padding: '24px', textAlign: 'center' }}>
-          <span className="spinner" style={{ width: 20, height: 20, borderWidth: 2, display: 'inline-block' }} />
+          <span className="wn-spinner wn-spinner-lg" />
         </div>
       </div>
     );

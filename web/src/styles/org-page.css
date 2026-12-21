@@ -458,19 +458,6 @@
   margin: 0 -3px;
 }
 
-/* A node starting by itself (OrgNodeStart): a small turning ring before the words. */
-.org-start-spinner {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: 7px;
-  vertical-align: -1px;
-  border: 1.5px solid var(--border);
-  border-top-color: var(--fg-muted);
-  border-radius: 50%;
-  animation: spin var(--spin-time) linear infinite;
-}
-
 /* The panels locked on Home that do not fit beside the chat (a window that lays side panels over the
    node): one slim tab each at the right edge, the lock and the task's name; a click opens it. */
 .org-locked-dock {

@@ -130,7 +130,7 @@ export const ClaudeStreamView = memo(function ClaudeStreamView({
         return null;
       })}
       {isStreaming && grouped.length > 0 && (
-        <span className="spinner" style={{ width: 10, height: 10, borderWidth: 2, display: 'inline-block', marginTop: 4 }} />
+        <span className="wn-spinner wn-spinner-sm" style={{ marginTop: 4 }} />
       )}
     </div>
   );

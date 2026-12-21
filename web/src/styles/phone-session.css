@@ -251,8 +251,8 @@
     content: '';
     position: absolute;
     inset: 0;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     margin: auto;
     border: 2px solid currentColor;
     border-color: var(--fg-muted) transparent var(--fg-muted) var(--fg-muted);

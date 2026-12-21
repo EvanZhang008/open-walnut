@@ -23,7 +23,7 @@ export function ScriptRunCard({ role, run, action, openOutput }: {
         <span className="script-run-role">{label}</span>
         <span className="script-run-name wn-title" title={`From the ${scriptSourceText(run.source)}`}>{run.name}</span>
         <span className="script-run-status" data-testid={`script-run-${role}-status`}>
-          {run.state === 'running' && <span className="workspace-pill-spin" aria-hidden />}
+          {run.state === 'running' && <span className="wn-spinner wn-spinner-sm workspace-pill-spin" aria-hidden />}
           {scriptRunStatus(run)}
         </span>
       </div>

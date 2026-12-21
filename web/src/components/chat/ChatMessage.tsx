@@ -731,7 +731,7 @@ export function ToolCallSection({ block, taskLookup, onSessionClick, file: fileP
       <button className="chat-tool-block-header" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
         <span className="chat-tool-block-icon wn-text-icon" role="img" aria-label={block.status === 'calling' ? 'running' : block.status === 'error' ? 'failed' : 'done'}>
           {block.status === 'calling' ? (
-            <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
+            <span className="wn-spinner" />
           ) : block.status === 'error' ? ICON_CROSS : ICON_CHECK}
         </span>
         <span className="chat-tool-block-name">{block.name}</span>
@@ -816,7 +816,7 @@ function SystemMessageGroup({ blocks, sourceLabel, taskLookup, cardScope, onSess
   if (blocks.length === 0) return null;
 
   const statusIcon = isStreaming
-    ? <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
+    ? <span className="wn-spinner" />
     : errorCount > 0 ? ICON_CROSS : ICON_CHECK;
 
   const summaryParts: string[] = [];
@@ -1376,7 +1376,7 @@ function specialChatRow({ role, content, timestamp, source, notification }: Chat
         <div className="chat-compaction-divider-header">
           <span className="chat-compaction-divider-line" />
           <span className="chat-compaction-divider-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
+            <span className="wn-spinner" />
             Compacting conversation history…
           </span>
           <span className="chat-compaction-divider-line" />

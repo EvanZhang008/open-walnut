@@ -156,7 +156,7 @@ export function PluginChatView({
             ))}
             {chat.toolActivity && (
               <div className="chat-tool-activity text-sm text-muted">
-                <span className="spinner plugin-chat-view-spinner" />
+                <span className="wn-spinner plugin-chat-view-spinner" />
                 {chat.toolActivity.name}…
               </div>
             )}

@@ -139,7 +139,7 @@ export function MailCorrectStepRule(props: StepRuleProps) {
                 <OptionRow {...props} option={modelOption} name={name} />
               ) : props.modelState === 'pending' ? (
                 <p className="mail-correct-model-wait" data-testid="mail-correct-model-wait" aria-live="polite">
-                  <span className="mail-correct-spinner" aria-hidden="true" />
+                  <span className="wn-spinner mail-correct-spinner" aria-hidden="true" />
                   {COPY.reading}
                 </p>
               ) : props.modelSentence ? (

@@ -114,7 +114,7 @@ export function KanbanCardComposer({ card, onSent, onClose }: KanbanCardComposer
         />
         <AttachPictureButton pictures={pictures} testId="kanban-card-composer-attach" disabled={sending} />
         <BoxMic boxRef={ref} text={text} setText={(v) => { setText(v); if (error) setError(''); }} handleRef={mic} disabled={sending} />
-        {sending ? <span className="kanban-spinner" data-testid="kanban-card-composer-sending" aria-label="Sending" /> : (
+        {sending ? <span className="wn-spinner kanban-spinner" data-testid="kanban-card-composer-sending" aria-label="Sending" /> : (
           <button
             type="button" className="kanban-composer-send wn-input-send" data-testid="kanban-card-composer-send" aria-label="Send"
             aria-disabled={(!text.trim() && pictures.images.length === 0 && !gate.micBusy && !gate.waiting) || undefined}

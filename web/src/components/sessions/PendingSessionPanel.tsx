@@ -208,10 +208,7 @@ export function PendingSessionPanel({ cwd, host, hostLabel, label, message, real
       {/* Body — spinner + path */}
       <div className="pending-session-body">
         <div className="pending-session-spinner-wrap">
-          <span
-            className="spinner"
-            style={{ width: 20, height: 20, borderWidth: 2, display: 'inline-block' }}
-          />
+          <span className="wn-spinner wn-spinner-lg" />
         </div>
         <div className="pending-session-info">
           <span className="pending-session-label" style={{

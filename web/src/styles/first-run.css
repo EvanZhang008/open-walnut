@@ -37,12 +37,7 @@
 .fr-state-muted { max-width: 260px; text-align: right; }
 .fr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .fr-dot-ok { background: var(--success); }
-.fr-spinner {
-  width: 10px; height: 10px; border-radius: 50%; flex: none;
-  border: 2px solid var(--border); border-top-color: var(--accent);
-  animation: spin var(--spin-time) linear infinite;
-}
-@media (prefers-reduced-motion: reduce) { .fr-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wn-spinner.fr-spinner { animation: none; } }
 
 .fr-failure { margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-secondary); font-size: var(--font-size-sm); line-height: 1.5; color: var(--fg); }
 .fr-failure-headline { font-weight: 600; }

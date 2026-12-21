@@ -68,7 +68,7 @@ export function SessionRetryButton({ sessionId, onRetried, onResuming, onFolderG
   if (state === 'retrying') {
     return (
       <button className="btn btn-sm btn-primary session-retry-btn" disabled>
-        <span className="spinner" style={{ width: 10, height: 10, borderWidth: 1.5, display: 'inline-block', verticalAlign: 'middle', marginRight: 4 }} />
+        <span className="wn-spinner wn-spinner-sm" style={{ marginRight: 4 }} />
         {words?.busy ?? (remote ? 'Reconnecting\u2026' : 'Rechecking\u2026')}
       </button>
     );

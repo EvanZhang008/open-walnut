@@ -463,7 +463,7 @@ test('opened before the board loads: says it is loading, then holds the rows it 
   const loading = page.locator('[data-testid="ask-walnut-drawer-loading"]')
   await expect(loading).toBeVisible()
   await expect(loading).toHaveText(/Loading your quick questions/)
-  // A list-line spinner, text-sized (the global `.spinner` is 32px). Layout
+  // A list-line spinner, text-sized (the row state's 12px slot). Layout
   // width, not the bounding box: the spinner rotates, and a turned 12px square's
   // box is up to 17px wide.
   expect(await loading.locator('.empty-state-spinner').evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(12)

@@ -120,7 +120,7 @@ export function KanbanCardEditor({ field, card, openedAt, api, onClose }: Kanban
           if (t.closest('.box-mic') && !t.closest('input, textarea')) e.preventDefault();
         }}
       >
-        {saving && <span className="kanban-spinner" data-testid="kanban-editor-saving" aria-label="Saving" />}
+        {saving && <span className="wn-spinner kanban-spinner" data-testid="kanban-editor-saving" aria-label="Saving" />}
         {isSummary && <span className="kanban-editor-count" data-testid="kanban-card-summary-count">{draft.length}/{max}</span>}
         {isSummary && (
           <BoxMic boxRef={ref} text={draft} handleRef={mic} disabled={saving}

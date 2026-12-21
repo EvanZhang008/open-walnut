@@ -149,8 +149,8 @@
 
 .engine-setting-saving::before {
   content: '';
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border: 1.5px solid var(--fg-muted);
   border-right-color: transparent;
   border-radius: 50%;

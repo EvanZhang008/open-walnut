@@ -192,7 +192,7 @@ export function NotesSessionChat({ taskId, sessionId: knownSessionId, onResolved
       <div className="notes-chat-header">
         {headerLeft}
         <span className={`notes-session-chat-badge${pending ? ' pending' : ''}`} title={session?.cwd}>
-          {pending && <span className="spinner" style={{ width: 10, height: 10, borderWidth: 1.5, display: 'inline-block', marginRight: 5, verticalAlign: '-1px' }} />}
+          {pending && <span className="wn-spinner wn-spinner-sm" style={{ marginRight: 5, verticalAlign: '-1px' }} />}
           {badge}
         </span>
       </div>
@@ -220,7 +220,7 @@ export function NotesSessionChat({ taskId, sessionId: knownSessionId, onResolved
               </div>
             ))}
             <div className="notes-session-chat-starting-row">
-              <span className="spinner" style={{ width: 13, height: 13, borderWidth: 2, display: 'inline-block' }} />
+              <span className="wn-spinner" />
               <span>Claude Code is starting — messages you send now are queued.</span>
             </div>
           </div>

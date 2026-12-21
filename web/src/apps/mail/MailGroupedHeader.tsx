@@ -108,7 +108,7 @@ export function MailGroupedHeader({ name, unread, explain, ai, unreadOnly, onUnr
       <span className="mail-list-head-tools">
       {sorting ? (
         <span className="mail-grouped-sorting" data-testid="mail-grouped-sorting" title={`${SORTING_TITLE}\n${explain}`} aria-live="polite">
-          <span className="mail-grouped-spin" aria-hidden="true" />
+          <span className="wn-spinner wn-spinner-sm mail-grouped-spin" aria-hidden="true" />
           {sortingText(ai!.pending)}
         </span>
       ) : unread > 0 || unreadOnly ? (

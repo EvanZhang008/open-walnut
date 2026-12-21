@@ -743,7 +743,7 @@ function SideQuestionDrawerBody({
                     pressed={isActive}
                     onClick={() => setActiveSideThread(sessionId, t.id)}
                     leading={pending
-                      ? <span className="side-question-spinner side-thread-chip-spinner" />
+                      ? <span className="wn-spinner wn-spinner-sm" />
                       : <ThreadStatusDot threadSessionId={t.threadSessionId} />}
                     trailing={t.promotedTaskId && (
                       <span
