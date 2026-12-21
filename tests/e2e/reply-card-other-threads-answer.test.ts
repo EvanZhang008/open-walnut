@@ -201,9 +201,10 @@ describe('the words after the last line, outside every part', () => {
     const mWords = `and does the rain barrel need a lid, ${k}?`
     const z = await hisMessage(mWords)
     expect(z).not.toBe(y)
-    // The session titles Z while the turn runs: a node write makes his held chat a card of its own
+    // The session titles Z while the turn runs: a session's write makes his held chat a card of its own
     // (thread-chat-only-write.ts), so the reply's one line for Y does not take it onto Y at the turn's end.
-    await patchThread(chat.leadId, z, { title: 'Rain barrel lid' }, 'agent')
+    // Written as the session ('task:<id>'): Walnut's own write ('agent') keeps it held (threads-store.ts patchThread).
+    await patchThread(chat.leadId, z, { title: 'Rain barrel lid' }, `task:${chat.leadId}`)
     expect((await threads()).find((t) => t.id === z)?.chatOnly).toBeUndefined()
     const progress = `The compost is turned halfway, ${k}.`
     const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
