@@ -20,7 +20,8 @@ const data = (id = sid, limitUsd: number | null = null): SessionUsage => ({
   sessionId: id, title: 'Session allowance', engine: 'claude', checkEverySec: 2, checkedAt: null,
   budget: { limitUsd, spentUsd: 2, revision: 1, state: limitUsd === null ? 'unlimited' : 'active', reason: null, updatedAt: null },
 });
-function Probe() { latest = useSessionBudgetUsage(sid, visible); return null; }
+let draws = 0;
+function Probe() { draws++; latest = useSessionBudgetUsage(sid, visible); return null; }
 async function render() { await act(async () => { root!.render(createElement(Probe)); }); }
 async function tick(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 
@@ -75,5 +76,19 @@ describe('session budget usage polling', () => {
     expect(fetchUsage).toHaveBeenCalledTimes(2);
     await act(async () => { root!.unmount(); }); root = undefined;
     await tick(20_000); expect(fetchUsage).toHaveBeenCalledTimes(2);
+  });
+  // The host prices a session with a limit every minute at rest and says when (`checkedAt`); each
+  // such answer drew the whole chat, which shows no time while its dialog is closed.
+  it('a closed panel does not draw for its budget priced again with nothing new; the dialog opened reads the last time', async () => {
+    let priced = 0;
+    fetchUsage.mockImplementation(async (id: string) => ({ ...data(id, 10), checkedAt: new Date(Date.UTC(2026, 11, 21, 10, priced++)).toISOString() }));
+    await render();
+    const before = draws;
+    const asked = fetchUsage.mock.calls.length;
+    await tick(45_000);
+    expect(fetchUsage.mock.calls.length - asked, 'three polls, each answered with a later pricing of the same budget').toBe(3);
+    expect(draws - before, 'draws of the panel over the three polls').toBe(0);
+    visible = true; await render();
+    expect(latest.data?.checkedAt, 'the dialog\'s Last checked is the newest pricing').toBe(new Date(Date.UTC(2026, 11, 21, 10, priced - 1)).toISOString());
   });
 });

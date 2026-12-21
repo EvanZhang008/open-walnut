@@ -556,6 +556,26 @@ export const STEPS = {
       effect: () => (ran > 0 ? null : 'no such timer was waiting'),
     }
   },
+  /**
+   * Nothing is done: the polls of a step's span fall due and the server has nothing new. It
+   * answers each with the same reading made again, dated by the ask as the real server dates it
+   * (panel-net.ts `readAt`: a git status glance's and a budget's `checkedAt`). No part of any
+   * panel runs for the time of a reading alone. Every other step holds the same, for it lets the
+   * same polls fall due; this one is that rule by its name, and says so when no poll was answered.
+   * `asked`: how many answers each dated poll has had so far.
+   */
+  readAgain(rig: PanelRig, asked: () => Record<string, number>): Step {
+    const before = asked()
+    return {
+      ...base('readAgain', 'the polls fall due and the server has nothing new'),
+      run: () => rig.run(() => {}),
+      effect: () => {
+        const now = asked()
+        const silent = Object.keys(now).filter((k) => !(now[k]! > (before[k] ?? 0)))
+        return silent.length ? `no ask of ${silent.join(', ')} was answered in the step` : null
+      },
+    }
+  },
   /** The tab goes to the background and comes back: every panel may ask the server again, and none shows anything else. */
   tabAway(rig: PanelRig): Step {
     const doc = document as unknown as { visibilityState?: string; hidden?: boolean }

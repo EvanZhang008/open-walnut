@@ -427,6 +427,21 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
     expect(await walk([() => STEPS.longTimers(rig), () => STEPS.searchOnly(rig, world), () => STEPS.longTimers(rig)])).toEqual([])
   }, STEP_TEST_MS)
 
+  // 2026-12-21: the git status is asked again every 30 s and a budget every 15 s, and the server
+  // answers with the reading it has and the time it was made. Told as a new reading for its time
+  // alone, the git status drew every chip and row that shows it, and a budget the whole body of
+  // each chat of its session; an answer landing while a page was being switched to made React
+  // render the switch again (a chat's body ran twice to mount). The rig's server answered these
+  // asks with nothing, so no step saw it; it now dates each reading by the ask (panel-net.ts).
+  it('the polls fall due and the server has nothing new: its readings carry a later time, and no part of a panel draws', async () => {
+    await atRest()
+    const asked = () => ({
+      'the git status': net.fetched.filter((url) => url.includes('/api/sessions/git-status')).length,
+      'a budget': net.fetched.filter((url) => url.includes('/api/usage/sessions/')).length,
+    })
+    expect(await walk([() => STEPS.readAgain(rig, asked), () => STEPS.readAgain(rig, asked)])).toEqual([])
+  }, STEP_TEST_MS)
+
   it('typing and sending in one panel', async () => {
     await atRest()
     expect(await walk([

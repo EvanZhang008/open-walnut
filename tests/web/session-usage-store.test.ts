@@ -115,4 +115,29 @@ describe('session usage shared store', () => {
     expect(store.getSnapshot('session-a').data?.budget.limitUsd).toBe(10);
     expect(store.getSnapshot('session-b').data?.budget.limitUsd).toBeNull();
   });
+  // The host prices a session with a limit again every minute at rest and says when; a chat with
+  // its dialog closed shows no time, and drew its whole body for each such answer.
+  it('the same budget priced again later: the dialog reads the new time, a closed panel the budget object it had', async () => {
+    const { store, fetch } = harness();
+    const pricedAt = (at: string, spentUsd = 2): SessionUsage => ({ ...value(), checkedAt: at, budget: { ...value().budget, spentUsd } });
+    fetch.mockResolvedValueOnce(pricedAt('2026-12-21T10:00:00Z'));
+    await store.refresh('session-a');
+    const shown = store.getShownSnapshot('session-a');
+    expect(shown.data?.checkedAt).toBe('2026-12-21T10:00:00Z');
+    const told = vi.fn();
+    store.subscribe('session-a', told);
+    fetch.mockResolvedValueOnce(pricedAt('2026-12-21T10:01:00Z'));
+    await store.refresh('session-a');
+    fetch.mockResolvedValueOnce(pricedAt('2026-12-21T10:02:00Z'));
+    await store.refresh('session-a');
+    expect(store.getSnapshot('session-a').data?.checkedAt, 'the dialog\'s Last checked').toBe('2026-12-21T10:02:00Z');
+    expect(store.getShownSnapshot('session-a').data, 'a closed panel\'s budget is the object it was').toBe(shown.data);
+    expect(store.getShownSnapshot('session-a'), 'and with the read over it says what it said').toEqual(shown);
+    // Money spent since is news for both.
+    fetch.mockResolvedValueOnce(pricedAt('2026-12-21T10:03:00Z', 3));
+    await store.refresh('session-a');
+    expect(store.getShownSnapshot('session-a').data).toMatchObject({ checkedAt: '2026-12-21T10:03:00Z', budget: { spentUsd: 3 } });
+    expect(store.getShownSnapshot('session-a').data).toEqual(store.getSnapshot('session-a').data);
+    expect(told).toHaveBeenCalled();
+  });
 });

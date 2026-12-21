@@ -9,6 +9,14 @@
  * KEEPALIVE_MS while the page is shown (the server re-reads only answers older
  * than that), and a reconnect asks again.
  *
+ * A reading says two things, told apart: what the repos hold (useSessionGitGlance),
+ * and when that was read (useSessionGitCheckedAt). The keepalive's answer is most
+ * often the same reading made again: only its time is new, and only what shows the
+ * time hears of it. Told to every row and chip as a new reading, it reached a page
+ * that was being switched to at that moment and the whole switch was rendered a
+ * second time (React makes a render it has not committed again when a store read
+ * in it changes; a chat panel's body ran twice to mount, 6 clicks of 6 in the lab).
+ *
  * While a session's Changed tab is open, its chip counts what the tab lists
  * (setTabCount): the two never disagree on screen, even for the moment between
  * the server's new count and the tab's re-read.
@@ -34,8 +42,10 @@ const KEEPALIVE_MAX_AGE_S = 25;
 const UNSHOWN_MAX = 500;
 
 interface Entry {
-  /** The server's last answer. */
+  /** The server's last answer that said something new of the repos (its checkedAt is that reading's). */
   glance: SessionGitGlance | null;
+  /** When the server last read, whether or not it found anything new (null = never). */
+  checkedAt: string | null;
   /** What the hooks see: the answer, its count replaced by an open tab's (tabCount). */
   view: SessionGitGlance | null;
   /** Each open Changed tab's file count, by tab; the last one written counts. */
@@ -44,6 +54,22 @@ interface Entry {
   at: number;
   askedAt: number;
   listeners: Set<() => void>;
+  /** Who shows when the reading was made, told when only that moved. */
+  timeListeners: Set<() => void>;
+  /** `subscribeTime` and `checkedAt` of this session, made once (timeReader). */
+  timeReader?: TimeReader;
+}
+
+/** What a hook hands React to read when a session was last read. */
+interface TimeReader {
+  subscribe: (listener: () => void) => () => void;
+  get: () => string | null;
+}
+const NO_TIME: TimeReader = { subscribe: () => () => {}, get: () => null };
+
+/** Two readings that say the same of the repos, whenever each was made. */
+function sameReading(a: SessionGitGlance, b: SessionGitGlance): boolean {
+  return JSON.stringify({ ...a, checkedAt: '' }) === JSON.stringify({ ...b, checkedAt: '' });
 }
 
 export interface GitGlanceClient {
@@ -62,7 +88,7 @@ export class SessionGitStore {
   private entry(id: string): Entry {
     let e = this.entries.get(id);
     if (!e) {
-      e = { glance: null, view: null, tabCounts: new Map(), at: 0, askedAt: 0, listeners: new Set() };
+      e = { glance: null, checkedAt: null, view: null, tabCounts: new Map(), at: 0, askedAt: 0, listeners: new Set(), timeListeners: new Set() };
       this.entries.set(id, e);
       if (this.entries.size > UNSHOWN_MAX * 2) this.prune();
     }
@@ -71,12 +97,16 @@ export class SessionGitStore {
 
   /** Forget the oldest entries no row listens to. */
   private prune(): void {
-    let unshown = [...this.entries].filter(([, e]) => e.listeners.size === 0);
+    let unshown = [...this.entries].filter(([, e]) => e.listeners.size + e.timeListeners.size === 0);
     unshown = unshown.sort((a, b) => a[1].at - b[1].at).slice(0, Math.max(0, unshown.length - UNSHOWN_MAX));
     for (const [id] of unshown) this.entries.delete(id);
   }
 
   get = (id: string): SessionGitGlance | null => this.entries.get(id)?.view ?? null;
+
+  /** When the server last read session `id`'s repos (null = not yet): the newest reading's time,
+   *  which the glance's own checkedAt is not once a later reading found nothing new. */
+  checkedAt = (id: string): string | null => this.entries.get(id)?.checkedAt ?? null;
 
   private publish(id: string, e: Entry): void {
     const tabCount = e.tabCounts.size ? [...e.tabCounts.values()].pop()! : null;
@@ -109,16 +139,38 @@ export class SessionGitStore {
     };
   };
 
+  /** Hear when session `id` was read again. Asks nothing itself: whoever shows the time shows the reading too. */
+  subscribeTime = (id: string, listener: () => void): (() => void) => {
+    const e = this.entry(id);
+    e.timeListeners.add(listener);
+    return () => {
+      e.timeListeners.delete(listener);
+    };
+  };
+
+  /** The two functions useSyncExternalStore takes for session `id`'s reading time: the same two
+   *  for as long as the store holds the session, so the hook keeps no closure of its own. */
+  timeReader = (id: string): TimeReader => {
+    if (!id) return NO_TIME;
+    const e = this.entry(id);
+    return (e.timeReader ??= { subscribe: (listener) => this.subscribeTime(id, listener), get: () => this.checkedAt(id) });
+  };
+
   /** Accept one glance (a response or a pushed event). */
   apply = (glance: SessionGitGlance): void => {
     if (!glance || typeof glance.sessionId !== 'string' || !Array.isArray(glance.repos)) return;
     const e = this.entry(glance.sessionId);
-    // A late response never puts back an older reading than the one shown (a new
+    // A late response never puts back an older reading than the newest taken (a new
     // Changed count goes out with the reading time it was added to, so it passes).
-    if (e.glance && Date.parse(glance.checkedAt) < Date.parse(e.glance.checkedAt)) return;
+    if (e.checkedAt && Date.parse(glance.checkedAt) < Date.parse(e.checkedAt)) return;
     e.at = this.now();
-    // The same reading again (a keepalive, a second ask): nothing re-renders.
-    if (e.glance && JSON.stringify(e.glance) === JSON.stringify(glance)) return;
+    if (e.checkedAt !== glance.checkedAt) {
+      e.checkedAt = glance.checkedAt;
+      for (const l of e.timeListeners) l();
+    }
+    // The same reading again (a second ask), or the same made again later (a keepalive: the
+    // server read once more and found nothing new): nothing that shows the reading re-renders.
+    if (e.glance && sameReading(e.glance, glance)) return;
     e.glance = glance;
     this.publish(glance.sessionId, e);
   };
@@ -168,7 +220,7 @@ export class SessionGitStore {
   }
 
   private shownIds(): string[] {
-    return [...this.entries].filter(([, e]) => e.listeners.size > 0).map(([id]) => id);
+    return [...this.entries].filter(([, e]) => e.listeners.size + e.timeListeners.size > 0).map(([id]) => id);
   }
 
   private wire(): void {
@@ -196,10 +248,20 @@ export class SessionGitStore {
 
 export const sessionGitStore = new SessionGitStore({ fetch: (ids, opts) => fetchSessionGitGlances(ids, opts) });
 
-/** A session's git glance, live; null while unknown (or for no session). */
+/**
+ * A session's git glance, live; null while unknown (or for no session). It changes when what the
+ * repos hold changes, never for a reading that found the same again: its `checkedAt` is the time
+ * of the reading that last said something new. For "checked 2m ago" read useSessionGitCheckedAt.
+ */
 export function useSessionGitGlance(sessionId: string | null | undefined): SessionGitGlance | null {
   const id = sessionId ?? '';
   const subscribe = useCallback((listener: () => void) => (id ? sessionGitStore.subscribe(id, listener) : () => {}), [id]);
   const snapshot = useCallback(() => (id ? sessionGitStore.get(id) : null), [id]);
   return useSyncExternalStore(subscribe, snapshot);
+}
+
+/** When a session's repos were last read, live; null while never (or for no session). */
+export function useSessionGitCheckedAt(sessionId: string | null | undefined): string | null {
+  const reader = sessionGitStore.timeReader(sessionId ?? '');
+  return useSyncExternalStore(reader.subscribe, reader.get);
 }

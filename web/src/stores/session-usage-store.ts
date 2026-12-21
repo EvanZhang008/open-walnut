@@ -17,12 +17,23 @@ interface UsageClient {
 }
 interface Entry {
   snapshot: SessionUsageSnapshot;
+  /** The snapshot as a panel with its dialog closed shows it: its budget stays the object it was
+   *  while the host only prices it again (`checkedAt` alone moves; the dialog alone shows that). */
+  shown: SessionUsageSnapshot;
   listeners: Set<() => void>;
   generation: number;
   controller?: AbortController;
   pending?: Promise<SessionUsage | null>;
 }
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+/** The same budget, whenever each was priced. */
+function sameBudget(a: SessionUsage | null, b: SessionUsage | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const was = { ...a, checkedAt: null };
+  return keepEqual(was, { ...b, checkedAt: null }) === was;
+}
 
 /** One read/write view for every panel of the same session in this browser. */
 export class SessionUsageStore {
@@ -31,12 +42,20 @@ export class SessionUsageStore {
   private entry(sessionId: string): Entry {
     let entry = this.entries.get(sessionId);
     if (!entry) {
-      entry = { snapshot: { data: null, loading: false, saving: false, error: null }, listeners: new Set(), generation: 0 };
+      const snapshot: SessionUsageSnapshot = { data: null, loading: false, saving: false, error: null };
+      entry = { snapshot, shown: snapshot, listeners: new Set(), generation: 0 };
       this.entries.set(sessionId, entry);
     }
     return entry;
   }
   getSnapshot = (sessionId: string): SessionUsageSnapshot => this.entry(sessionId).snapshot;
+  /**
+   * What a panel with its dialog closed reads: the snapshot, its budget the same object for as
+   * long as the host finds the same budget each time it prices the session. The host prices a
+   * session with a limit every minute at rest and says when (`checkedAt`); read as it comes, each
+   * such answer was a new budget to every open chat of the session, whose whole body drew for it.
+   */
+  getShownSnapshot = (sessionId: string): SessionUsageSnapshot => this.entry(sessionId).shown;
   subscribe = (sessionId: string, listener: () => void): (() => void) => {
     const entry = this.entry(sessionId);
     entry.listeners.add(listener);
@@ -48,6 +67,7 @@ export class SessionUsageStore {
     const next = keepEqual(entry.snapshot, { ...entry.snapshot, ...patch });
     if (next === entry.snapshot) return;
     entry.snapshot = next;
+    entry.shown = keepEqual(entry.shown, sameBudget(entry.shown.data, next.data) ? { ...next, data: entry.shown.data } : next);
     for (const listener of entry.listeners) listener();
   }
   private accept(sessionId: string, entry: Entry, data: SessionUsage): SessionUsage {

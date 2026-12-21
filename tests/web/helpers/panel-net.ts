@@ -27,6 +27,18 @@ const base = () => (epoch ??= Date.now())
 const now = () => new Date(base()).toISOString()
 const minutesAgo = (n: number) => new Date(base() - n * 60_000).toISOString()
 
+/**
+ * The time of a reading the server makes anew when it is asked: a second after the last such
+ * reading. The records above read the same whenever they are asked for; a session's git status
+ * and its budget do not: the real server reads the repos and prices the session again when asked
+ * after a while, and its answer says when (`checkedAt`), also when it found nothing new. Every
+ * step lets the panels' polls fall due (panel-rig.ts STEP_SPAN_MS), so a part of a panel that
+ * draws for the time of a reading alone draws in every step, where nothing allows it. A new
+ * poll's answer that carries the time of its reading takes it from here.
+ */
+let readings = 0
+const readAt = () => new Date(base() + ++readings * 1_000).toISOString()
+
 export const net = {
   sessions: new Map<string, FakeSession>(),
   listeners: new Map<string, Set<(data: unknown) => void>>(),
@@ -105,7 +117,6 @@ const TABLE: Record<string, () => unknown> = {
   '/api/v1/me/reply-language': () => ({}),
   '/api/v1/human-inbox': () => ({ items: [] }),
   '/api/v1/browser/view': () => ({}),
-  '/api/sessions/git-status': () => ({}),
   '/api/sessions/status': () => ({}),
   '/api/page-visits': () => ({}),
   '/api/v1/tasks/meta/tag-display': () => ({}),
@@ -139,6 +150,28 @@ const SESSION_PARTS: Record<string, (s: FakeSession, q: URLSearchParams) => unkn
   changes: (s) => ({ sessionId: s.id, groups: [], fileCount: 0, anyPartial: false, light: true }),
 }
 
+/** The git status of the sessions asked for: each one's repo clean on its branch, as just read. */
+function gitStatusAnswer(q: URLSearchParams) {
+  const checkedAt = readAt()
+  const glances: Record<string, unknown> = {}
+  for (const id of (q.get('ids') ?? '').split(',')) {
+    const s = net.sessions.get(id)
+    if (!s) continue
+    glances[id] = {
+      sessionId: id, changedFiles: 0, checkedAt,
+      repos: [{ repoRoot: `/garden/${s.taskId}`, branch: 'main', head: 'abc1234', upstream: 'origin/main', ahead: 0, behind: 0, files: 0, untracked: 0, conflicted: 0, insertions: 0, deletions: 0 }],
+    }
+  }
+  return { glances }
+}
+
+/** A session's budget: ten dollars, two spent, as just priced. */
+const usageAnswer = (s: FakeSession) => ({
+  sessionId: s.id, title: s.title, engine: 'claude', checkEverySec: 2, checkedAt: readAt(),
+  budget: { limitUsd: 10, spentUsd: 2, state: 'active', reason: null, revision: 1, updatedAt: null },
+  verifiedCostUsd: null, verifiedCalls: 0, unverifiedCalls: 0, byModel: [], byAgent: [],
+})
+
 function answer(url: string): unknown {
   const path = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]!
   if (path in TABLE) return TABLE[path]!()
@@ -155,7 +188,12 @@ function answer(url: string): unknown {
     const s = [...net.sessions.values()].find((x) => x.taskId === decodeURIComponent(task[1]!))
     if (s) return { task: taskOf(s) }
   }
-  if (/^\/api\/usage\/sessions\//.test(path)) return null
+  if (path === '/api/sessions/git-status') return gitStatusAnswer(new URLSearchParams(url.split('?')[1] ?? ''))
+  const usage = /^\/api\/usage\/sessions\/([^/]+)$/.exec(path)
+  if (usage) {
+    const s = net.sessions.get(decodeURIComponent(usage[1]!))
+    return s ? usageAnswer(s) : null
+  }
   if (/^\/api\/v1\/tasks\/[^/]+\/board\/owner$/.test(path)) return { open_subtasks: 0 }
   net.unknown.add(path)
   return {}

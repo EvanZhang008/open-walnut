@@ -10,7 +10,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { fullTime, timeAgo } from '@/utils/time';
-import { useSessionGitGlance } from '@/stores/session-git-store';
+import { useSessionGitCheckedAt, useSessionGitGlance } from '@/stores/session-git-store';
 import type { SessionGitGlance } from '@/api/session-git-status';
 import { branchLabel, compactCount, gitGlanceTitle, summarizeGitGlance, type GitGlanceSummary } from '@/utils/git-glance-text';
 import '@/styles/git-glance.css';
@@ -201,13 +201,19 @@ export const GitGlanceLine = memo(function GitGlanceLine({ sessionId, className 
   return <GitGlanceLineView glance={glance} className={className} />;
 });
 
-/** "checked 2m ago", kept current while it is on screen. */
-export function GitCheckedAgo({ at }: { at: string }) {
+/**
+ * "checked 2m ago", kept current while it is on screen. The time is read here, from the store's
+ * own count of when the session was last read: a reading that found nothing new moves these
+ * words alone, not the strip beside them nor the tab around them.
+ */
+export function GitCheckedAgo({ sessionId }: { sessionId: string }) {
+  const at = useSessionGitCheckedAt(sessionId);
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 15_000);
     return () => clearInterval(t);
   }, []);
+  if (!at) return null;
   return (
     <span className="session-diff-gitstrip-when" title={fullTime(at)}>
       checked {timeAgo(at)}

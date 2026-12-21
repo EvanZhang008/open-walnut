@@ -3062,7 +3062,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
   const gitStrip = gitGlance && gitGlance.repos.length > 0 && (
     <div className="session-diff-gitstrip" data-testid="session-diff-gitstrip">
       <GitGlanceLineView glance={gitGlance} words="long" />
-      <GitCheckedAgo at={gitGlance.checkedAt} />
+      <GitCheckedAgo sessionId={gitGlance.sessionId} />
     </div>
   );
 

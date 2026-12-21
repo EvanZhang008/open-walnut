@@ -1,8 +1,9 @@
 /**
  * The browser's shared git glance store (web/src/stores/session-git-store.ts):
  * rows mounting together ask in one request, an id read lately is not asked
- * again, a pushed event updates every row of that session, and a late answer
- * never puts back an older reading.
+ * again, a pushed event updates every row of that session, a late answer
+ * never puts back an older reading, and a reading made again that found nothing
+ * new tells only what shows its time.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { SessionGitGlance } from '../../web/src/api/session-git-status';
@@ -126,8 +127,95 @@ describe('SessionGitStore', () => {
     store.apply(glance('a', '2026-11-04T00:00:05Z'));
     expect(l).toHaveBeenCalledTimes(1);
     expect(store.get('a')).toBe(first);
-    store.apply(glance('a', '2026-11-04T00:00:06Z'));
+    store.apply(glance('a', '2026-11-04T00:00:06Z', 2));
     expect(l).toHaveBeenCalledTimes(2);
+  });
+
+  it('the same reading made again later tells no row, and the snapshot is the object it was', () => {
+    const store = new SessionGitStore({ fetch: vi.fn(async () => ({})) }, () => now);
+    const l = vi.fn();
+    store.subscribe('a', l);
+    store.apply(glance('a', '2026-11-04T00:00:05Z', 3, 4));
+    const first = store.get('a');
+    // What the server answers a keepalive with once nothing moves: the reading as it was, read at a later time.
+    store.apply(glance('a', '2026-11-04T00:00:35Z', 3, 4));
+    store.apply(glance('a', '2026-11-04T00:01:05Z', 3, 4));
+    expect(l, 'a row is told of a reading, not of the time it was made again').toHaveBeenCalledTimes(1);
+    expect(store.get('a'), 'the snapshot a mounted row holds stays the same object, so React draws nothing').toBe(first);
+    // Something new in a later reading still reaches the row, with that reading's time.
+    store.apply(glance('a', '2026-11-04T00:01:35Z', 5, 4));
+    expect(l).toHaveBeenCalledTimes(2);
+    expect(store.get('a')).toMatchObject({ checkedAt: '2026-11-04T00:01:35Z', repos: [{ files: 5 }] });
+  });
+
+  it('what shows the time is told each time the reading is made again, and of nothing else', () => {
+    const store = new SessionGitStore({ fetch: vi.fn(async () => ({})) }, () => now);
+    const row = vi.fn();
+    const when = vi.fn();
+    store.subscribe('a', row);
+    const off = store.subscribeTime('a', when);
+    expect(store.checkedAt('a')).toBeNull();
+    store.apply(glance('a', '2026-11-04T00:00:05Z'));
+    expect(store.checkedAt('a')).toBe('2026-11-04T00:00:05Z');
+    store.apply(glance('a', '2026-11-04T00:00:35Z'));
+    expect(store.checkedAt('a'), 'the time is the newest reading\'s, not the one that last found something new').toBe('2026-11-04T00:00:35Z');
+    expect(store.get('a')?.checkedAt).toBe('2026-11-04T00:00:05Z');
+    expect([row.mock.calls.length, when.mock.calls.length]).toEqual([1, 2]);
+    // A new count at the same reading time is news for the row alone.
+    store.apply(glance('a', '2026-11-04T00:00:35Z', 1, 9));
+    expect([row.mock.calls.length, when.mock.calls.length]).toEqual([2, 2]);
+    off();
+    store.apply(glance('a', '2026-11-04T00:01:05Z', 1, 9));
+    expect(when).toHaveBeenCalledTimes(2);
+    expect(store.checkedAt('a')).toBe('2026-11-04T00:01:05Z');
+    // What the hook hands React: the same two functions each render, which hear and read the same.
+    const reader = store.timeReader('a');
+    expect(store.timeReader('a')).toBe(reader);
+    const heard = vi.fn();
+    reader.subscribe(heard);
+    store.apply(glance('a', '2026-11-04T00:01:35Z', 1, 9));
+    expect([heard.mock.calls.length, reader.get()]).toEqual([1, '2026-11-04T00:01:35Z']);
+    expect(store.timeReader('').get()).toBeNull();
+  });
+
+  it('a late answer is refused against the newest reading, also one that found nothing new', () => {
+    const store = new SessionGitStore({ fetch: vi.fn(async () => ({})) }, () => now);
+    store.apply(glance('a', '2026-11-04T00:00:10Z', 4));
+    store.apply(glance('a', '2026-11-04T00:00:40Z', 4));
+    // Read before the second one, answered after it: older than what the store last took.
+    store.apply(glance('a', '2026-11-04T00:00:25Z', 1));
+    expect(store.get('a')?.repos[0]?.files).toBe(4);
+    expect(store.checkedAt('a')).toBe('2026-11-04T00:00:40Z');
+  });
+
+  it('a keepalive round that finds nothing new tells no row on screen', async () => {
+    // The store's own timer, as in the page: it runs once a window is there and the page is shown.
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', { visibilityState: 'visible' });
+    try {
+      let reading = 0;
+      const fetch = vi.fn(async (ids: string[]) => {
+        reading++;
+        return Object.fromEntries(ids.map((id) => [id, glance(id, new Date(Date.UTC(2026, 10, 4, 0, 0, 30 * reading)).toISOString(), 3, 4)]));
+      });
+      const store = new SessionGitStore({ fetch }, () => now);
+      // Four chats on screen, each with its chip and its row in the task list.
+      const rows = ['a', 'b', 'c', 'd'].flatMap((id) => [vi.fn(), vi.fn()].map((l) => { store.subscribe(id, l); return l; }));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const told = () => rows.reduce((n, l) => n + l.mock.calls.length, 0);
+      const before = told();
+      expect(before, 'the first reading reaches each of the eight').toBe(8);
+      for (let round = 1; round <= 3; round++) {
+        now += 30_000;
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(fetch, `keepalive ${round} asked`).toHaveBeenCalledTimes(1 + round);
+        expect(fetch.mock.calls[round]![0].sort()).toEqual(['a', 'b', 'c', 'd']);
+      }
+      expect(told() - before, 'rows told over three keepalive rounds whose answers differ only in their time').toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

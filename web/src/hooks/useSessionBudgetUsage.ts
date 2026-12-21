@@ -10,10 +10,11 @@ export const sessionUsageStore = new SessionUsageStore({ fetch: fetchSessionUsag
 export function useSessionBudgetUsage(sessionId: string, dialogVisible: boolean) {
   const subscribe = useCallback((listener: () => void) => sessionUsageStore.subscribe(sessionId, listener), [sessionId]);
   // With its dialog closed a panel shows only the budget (its numbers, its error) and polls on whether
-  // it has them: a read's loading flag going on and off does not draw the panel, only a change of those.
+  // it has them: a read's loading flag going on and off does not draw the panel, nor the same budget
+  // priced again at a later time (the store's shown snapshot), only a change of those.
   const shown = useRef<SessionUsageSnapshot | null>(null);
   const getSnapshot = useCallback(() => {
-    const s = sessionUsageStore.getSnapshot(sessionId);
+    const s = dialogVisible ? sessionUsageStore.getSnapshot(sessionId) : sessionUsageStore.getShownSnapshot(sessionId);
     const kept = shown.current;
     if (!dialogVisible && kept && kept.data === s.data && kept.noBudget === s.noBudget && kept.error === s.error && kept.errorStatus === s.errorStatus && kept.saving === s.saving) return kept;
     shown.current = s;
