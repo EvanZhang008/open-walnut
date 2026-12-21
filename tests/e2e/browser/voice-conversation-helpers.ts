@@ -320,11 +320,11 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     // A piece of the running turn that comes now is not read over them.
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'Here is the first part. ', msgId: 'msg-voice-w', taskId: '' })
-    await page.waitForTimeout(700)
-    expect(captured.speaks).toEqual([])
     await micGain(page, QUIET)
     await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    // Nothing was read while they talked, and what they said replaced it.
+    expect(captured.speaks).toEqual([])
   })
 
   // Review of 2026-12-21: a noise that opened a take while the session worked left the streamed answer unread.
