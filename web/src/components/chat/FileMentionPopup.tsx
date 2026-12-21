@@ -38,6 +38,7 @@ import { recordRecentFolder, getRecentFolders, fuzzyMatchRecents, type RecentFol
 import { joinPath, parentPath, relativeTo, normalizePath, parseQuery } from './mention-path';
 import { KeyHints } from '@/components/common/KeyHints';
 import '@/styles/pick-and-nav.css';
+import { pressActs } from '@/components/controls/press-acts';
 
 /**
  * The preview, loaded the first time a file is previewed: it brings the editors and the highlighter,
@@ -416,7 +417,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
         <div className="file-mention-toolbar">
           <button
             className="btn btn-icon btn-sm"
-            onMouseDown={(e) => { e.preventDefault(); goUp(); }}
+            {...pressActs(() => { goUp(); })}
             disabled={browseDir === '/'}
             title="Go to parent directory"
           >{ICON_ARROW_UP}</button>
@@ -447,14 +448,14 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
           )}
           <button
             className="btn btn-sm btn-dense btn-primary fmp-select-folder"
-            onMouseDown={(e) => { e.preventDefault(); onSelect(browseDir); }}
+            {...pressActs(() => { onSelect(browseDir); })}
             title="Select this folder (⌘⏎ also selects the highlighted item)"
           >
             Select folder
           </button>
           <button
             className="btn btn-icon btn-sm fmp-close"
-            onMouseDown={(e) => { e.preventDefault(); onClose(); }}
+            {...pressActs(() => { onClose(); })}
             title="Close (Esc)"
           >{ICON_CLOSE}</button>
         </div>
@@ -463,7 +464,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
           {recentsMode ? (
             <div className="file-mention-list file-mention-list-recents" ref={listRef} data-more={more ? 'true' : undefined}>
               {searchError && (
-                <div className="fmp-error">Nearby results may be incomplete. <button type="button" className="btn btn-link btn-link-inline" onMouseDown={(e) => { e.preventDefault(); setRetrySearch((n) => n + 1); }}>Retry</button></div>
+                <div className="fmp-error">Nearby results may be incomplete. <button type="button" className="btn btn-link btn-link-inline" {...pressActs(() => { setRetrySearch((n) => n + 1); })}>Retry</button></div>
               )}
               {searching && recentMatches.length > 0 && <LoadingState size="row" title="Searching nearby folders…" />}
               {recentMatches.length === 0 && !searchError && (searching
@@ -490,7 +491,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                     </span>
                     <button
                       className="fmp-pick"
-                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelect(r.path); }}
+                      {...pressActs((e) => { e.stopPropagation(); onSelect(r.path); })}
                       title="Select this folder (⌘⏎)"
                     >
                       Select
@@ -530,7 +531,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                       {/* Select-this affordance: works for both files and dirs */}
                       <button
                         className="fmp-pick"
-                        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); selectEntry(entry); }}
+                        {...pressActs((e) => { e.stopPropagation(); selectEntry(entry); })}
                         title="Select this (⌘⏎)"
                       >
                         Select

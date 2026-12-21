@@ -249,6 +249,27 @@ test('@? searches recent and nearby directories without replacing the draft', as
   expect(listings.sort()).toEqual(['/fixture/:1', '/fixture/work/:3'])
 })
 
+test('the folder picker\'s keys hear the keyboard: Tab from its path field to Select folder, then Enter', async ({ page }) => {
+  await page.route('**/api/files/recent-dirs', route => route.fulfill({ json: { dirs: [{ cwd: '/fixture/old/DeltaArchive', host: null }] } }))
+  await page.route('**/api/sessions/list-dirs?**', route => route.fulfill({ json: { dirs: [], parent: '/fixture/work/', exists: true } }))
+  const input = await openComposer(page, '/fixture/work/')
+  await input.fill('Review ')
+  await input.pressSequentially('@?')
+  const picker = page.locator('.file-mention-popup')
+  await expect(picker.locator('.fmp-recent-path')).toHaveText(['/fixture/old/DeltaArchive'])
+  // The picker's keys act on the mouse's press, so the composer keeps its caret (pressActs). A
+  // press on the folder's path opens the path field; Tab from it stops on Select folder, and
+  // Enter there picks the folder: it did nothing while the key heard the press only.
+  await picker.locator('.fmp-breadcrumb').click()
+  await expect(picker.locator('.fmp-breadcrumb-input')).toBeFocused()
+  await page.keyboard.press('Tab')
+  const select = picker.locator('.fmp-select-folder')
+  await expect(select).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(input).toHaveValue(/^Review @\/fixture\/work\/? $/)
+  await expect(page.getByTestId('sent')).toHaveText('[]')
+})
+
 test('folder search ranks usage before cwd proximity and keeps the draft across reopen', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

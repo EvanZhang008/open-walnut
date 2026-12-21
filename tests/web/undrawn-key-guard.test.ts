@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanCss, walk } from './css-scan';
 import { WEB_SRC, PLUGIN_SRCS, bareButtonScope, isBareButton, pluginStyles } from './ui-standard-scan';
-import { openingTags, topLevelProps, valueEnd } from './jsx-scan';
+import { hasSpread, openingTags, topLevelProps, valueEnd } from './jsx-scan';
 import { classesOf, subjectOf } from './class-words-scan';
 import { stripComments } from './source-text-scan';
 
@@ -46,19 +46,6 @@ const LOOK = /^(?:background(?:-color)?|border(?:-[\w-]+)?|padding(?:-[\w-]+)?|c
 
 /** A word for a state, which a rule may name on anything (`.a-list .selected`): alone it draws no key. */
 const STATE = /^(?:is-[\w-]+|has-[\w-]+|active|selected|current|open|closed|on|off|disabled|primary|secondary|danger|small|large)$/;
-
-/** A tag's own spread (`{...rest}`), which may bring a class: not one inside a prop's value. */
-function hasSpread(tag: string): boolean {
-  for (let i = 1; i < tag.length;) {
-    const c = tag[i]!;
-    if (c === '{') {
-      if (!/=\s*$/.test(tag.slice(0, i)) && /^\{\s*\.\.\./.test(tag.slice(i))) return true;
-      i = valueEnd(tag, i, true);
-    } else if (c === '"' || c === "'") i = valueEnd(tag, i, true);
-    else i++;
-  }
-  return false;
-}
 
 /** A template's own words and its `${ }` parts (a part may hold a template of its own). */
 function templateParts(body: string): { own: string; parts: string[] } {

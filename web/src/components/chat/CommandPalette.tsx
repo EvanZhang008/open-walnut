@@ -3,6 +3,7 @@ import type { SlashCommand } from '../../commands/types';
 import { useMoreBelow } from '@/hooks/useMoreBelow';
 import '@/styles/pick-and-nav.css';
 import { ICON_REFRESH } from '@/components/common/Icons';
+import { pressActs } from '@/components/controls/press-acts';
 
 /** Minimal shape required for palette rendering. Both SlashCommand and SlashCommandItem satisfy this. */
 export interface PaletteItem {
@@ -90,8 +91,8 @@ export function CommandPalette<T extends PaletteItem = SlashCommand>({ commands,
             <button
               type="button"
               className="command-palette-refresh"
-              // onMouseDown (not onClick) so it fires before the input's blur closes the palette.
-              onMouseDown={(e) => { e.preventDefault(); if (!refreshing) onRefresh(); }}
+              // On the press, not the click after it: the composer keeps its caret.
+              {...pressActs(() => { if (!refreshing) onRefresh(); })}
               disabled={refreshing}
               title="Re-scan skills & commands (e.g. after creating one on the remote host)"
             >

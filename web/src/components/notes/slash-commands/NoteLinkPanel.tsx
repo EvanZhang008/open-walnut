@@ -11,6 +11,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
 import '@/styles/pick-and-nav.css';
+import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 
 const MAX_RESULTS = 15;
 
@@ -66,6 +67,8 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    // The Back key's own Enter and Space go back: they do not pick the highlighted row.
+    if (keyIsTheKeysOwn(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setSelectedIdx(i => Math.min(i + 1, Math.max(0, rowCount - 1)));
@@ -87,7 +90,7 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
         <button
           type="button"
           className="btn btn-icon btn-sm notes-task-search-back"
-          onMouseDown={(e) => { e.preventDefault(); onBack(); }}
+          {...pressActs(() => { onBack(); })}
           title="Back to commands"
         >{ICON_ARROW_LEFT}</button>
         <MicInput fieldClassName="mic-field-grow mic-field-compact"

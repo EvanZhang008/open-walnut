@@ -88,6 +88,7 @@ import {
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { KeyHints } from '@/components/common/KeyHints';
 import '@/styles/pick-and-nav.css';
+import { pressActs } from '@/components/controls/press-acts';
 
 export interface MentionPaletteHandle {
   /** Move selection by delta (wraps across all groups). */
@@ -491,7 +492,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
           {entry.type === 'dir' && (
             <button
               className="btn btn-sm mention-pick-btn"
-              onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); pick(row, { forceSelect: true }); }}
+              {...pressActs((e) => { e.stopPropagation(); pick(row, { forceSelect: true }); })}
               title="Reference this folder (⌘⏎)"
             >
               Select
@@ -638,8 +639,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
                   data-tab={id}
                   // Mouse: pick on press and keep the focus in the composer. Keys (the tab list's
                   // arrows click the next tab, detail 0) pick on click.
-                  onMouseDown={(e) => { e.preventDefault(); pick(); }}
-                  onClick={(e) => { if (e.detail === 0) pick(); }}
+                  {...pressActs(() => pick())}
                 >
                   {id === ALL_TAB ? 'All' : id === TASKS_TAB ? 'Tasks' : labelOf(id)}
                 </Tab>

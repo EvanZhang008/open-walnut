@@ -58,6 +58,19 @@ export function openingTags(src: string, name: string, comments = false): string
   return out;
 }
 
+/** A tag's own spread (`{...rest}`), which may bring a class or a handler: not one inside a prop's value. */
+export function hasSpread(tag: string): boolean {
+  for (let i = 1; i < tag.length;) {
+    const c = tag[i]!;
+    if (c === '{') {
+      if (!/=\s*$/.test(tag.slice(0, i)) && /^\{\s*\.\.\./.test(tag.slice(i))) return true;
+      i = valueEnd(tag, i, true);
+    } else if (c === '"' || c === "'") i = valueEnd(tag, i, true);
+    else i++;
+  }
+  return false;
+}
+
 /**
  * A tag's own props, name to raw value (`"a"`, `{expr}`, '' for a bare prop), comments skipped. Only
  * the tag's own: a `key={...}` inside its `fallback={<X key={...} />}` is the fallback's, not the tag's.

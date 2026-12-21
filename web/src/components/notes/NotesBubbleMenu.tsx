@@ -22,6 +22,7 @@ import { KEEP_SELECTION_ATTR } from '@/utils/selection-guard';
 import { clippingAncestors } from '@/utils/clip-ancestors';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useMenuPlacement, menuPlacementStyle, type MenuPlacementOptions } from '@/hooks/useMenuPlacement';
+import { pressActs } from '@/components/controls/press-acts';
 
 interface NotesBubbleMenuProps {
   editor: Editor;
@@ -208,35 +209,35 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('bold')}
-        onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBold().run(); }}
+        {...pressActs(() => { editor.chain().focus().toggleBold().run(); })}
         title="Bold (Cmd+B)"
       ><strong>B</strong></button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('italic')}
-        onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleItalic().run(); }}
+        {...pressActs(() => { editor.chain().focus().toggleItalic().run(); })}
         title="Italic (Cmd+I)"
       ><em>i</em></button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('strike')}
-        onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleStrike().run(); }}
+        {...pressActs(() => { editor.chain().focus().toggleStrike().run(); })}
         title="Strikethrough"
       ><s>S</s></button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('code')}
-        onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleCode().run(); }}
+        {...pressActs(() => { editor.chain().focus().toggleCode().run(); })}
         title="Inline code"
       ><code>{'</>'}</code></button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('link')}
-        onMouseDown={(e) => { e.preventDefault(); setLink(); }}
+        {...pressActs(() => { setLink(); })}
         title="Link"
       >{ICON_LINK}</button>
 
@@ -246,21 +247,21 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('heading', { level: 1 })}
-        onMouseDown={(e) => { e.preventDefault(); turnInto(editor, 'h1'); }}
+        {...pressActs(() => { turnInto(editor, 'h1'); })}
         title="Heading 1"
       >H1</button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('heading', { level: 2 })}
-        onMouseDown={(e) => { e.preventDefault(); turnInto(editor, 'h2'); }}
+        {...pressActs(() => { turnInto(editor, 'h2'); })}
         title="Heading 2"
       >H2</button>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={editor.isActive('heading', { level: 3 })}
-        onMouseDown={(e) => { e.preventDefault(); turnInto(editor, 'h3'); }}
+        {...pressActs(() => { turnInto(editor, 'h3'); })}
         title="Heading 3"
       >H3</button>
 
@@ -270,15 +271,14 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
           type="button"
           className="btn btn-sm btn-ghost"
           data-testid="bubble-comment"
-          onMouseDown={(e) => {
-            e.preventDefault();
+          {...pressActs(() => {
             const range = selectionRange(editor);
             if (!range) return;
             const { from, to } = editor.state.selection;
             onComment(range, editor.state.doc.textBetween(from, to, '\n'));
             // The comment's box takes the keyboard; the menu goes with the selection.
             editor.commands.setTextSelection(to);
-          }}
+          })}
           title="Comment on this passage, right at its words"
         >Comment</button>
       )}
@@ -287,8 +287,7 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
           type="button"
           className="btn btn-sm btn-ghost"
           data-testid="bubble-ask-here"
-          onMouseDown={(e) => {
-            e.preventDefault();
+          {...pressActs(() => {
             const range = selectionRange(editor);
             if (!range) return;
             const { to } = editor.state.selection;
@@ -296,7 +295,7 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
             // The question's card takes the keyboard; the editor keeps the caret
             // at the end of the passage and the menu goes with the selection.
             editor.commands.setTextSelection(to);
-          }}
+          })}
           title="A question about this passage, answered beside it"
         >Ask here</button>
       )}
@@ -305,12 +304,11 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
           type="button"
           className="btn btn-sm btn-ghost"
           data-testid="bubble-ask-quote"
-          onMouseDown={(e) => {
-            e.preventDefault();
+          {...pressActs(() => {
             const { from, to } = editor.state.selection;
             const text = editor.state.doc.textBetween(from, to, '\n').trim();
             if (text) onAsk(text);
-          }}
+          })}
           title={onAskHere ? 'Quote this passage in the chat' : 'Ask the session about this selection'}
         >{onAskHere ? 'Quote in chat' : 'Ask'}</button>
       )}

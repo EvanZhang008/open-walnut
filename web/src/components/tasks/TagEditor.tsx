@@ -8,6 +8,7 @@ import { fetchTags } from '../../api/tasks';
 import { useTagDisplay } from '@/stores/tag-display-store';
 import '@/styles/pick-and-nav.css';
 import { isDerivedTag, normalizeTag, tagInputProblem } from '../../../../src/core/tag-model';
+import { pressActs } from '@/components/controls/press-acts';
 
 interface TagEditorProps {
   tags: string[];
@@ -210,7 +211,7 @@ export function TagEditor({ tags, onAdd, onRemove, derived = [], placeholder = '
                   type="button"
                   className="tag-autocomplete-item wn-pick-row"
                   data-active={i === selectedIdx ? 'true' : undefined}
-                  onMouseDown={(e) => { e.preventDefault(); confirm(s.tag); }}
+                  {...pressActs(() => { confirm(s.tag); })}
                 >
                   <span>{s.tag}</span>
                   <span className="tag-autocomplete-count">{s.count}</span>
