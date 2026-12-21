@@ -389,8 +389,9 @@ describe('ChatMessage.tsx draws agent text only with its writer', () => {
       expect(c.args.length, `line ${c.line}`).toBe(4)
       expect(/[Hh]ost/.test(c.args[2]!) || /inlineImages: false/.test(c.args[3]!), `line ${c.line}`).toBe(true)
     }
-    // The compaction header is model text with no writer: no pictures.
-    expect(md.filter((c) => c.inFn === 'specialChatRow').map((c) => c.args[3])).toEqual(['{ inlineImages: false }'])
+    // The compaction header is model text with no writer: no pictures. It is a component of its own, for its label reader.
+    expect(md.filter((c) => c.inFn === 'CompactionHeader').map((c) => c.args[3])).toEqual(['{ inlineImages: false }'])
+    expect(md.filter((c) => c.inFn === 'specialChatRow')).toEqual([])
     // The only helper left is the inline one, for the folded summary (no pictures).
     expect(SF.statements.some((st) => ts.isFunctionDeclaration(st) && st.name?.text === 'renderMarkdown')).toBe(false)
     expect(S.calls.filter((c) => c.key === `${KEY}#renderInlineMarkdown`).map((c) => c.args[0])).toEqual(['collapsedSummary'])

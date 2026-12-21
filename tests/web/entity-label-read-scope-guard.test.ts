@@ -49,9 +49,10 @@ const NOTE_EDITOR = {
 }
 
 /**
- * The units that read the store outside any reader's scope, as they stood on 2026-12-21. Four of
- * them show a name and are told by nobody (`drawnAgainBy` says so); none of the four had a label
- * hook before readers either (2b23e26542), so none is worse for the scope rule.
+ * The units that read the store outside any reader's scope, as they stood on 2026-12-21. One that
+ * shows a name and is told by nobody says so in `drawnAgainBy` (NOBODY); none of those had a label
+ * hook before readers either (2b23e26542), so none is worse for the scope rule. Each is given a
+ * reader in its turn and leaves this list (tests/web/entity-label-surfaces.test.ts).
  */
 const HELD: Record<string, Held> = {
   'components/board/TaskBoardPane.tsx: TaskBoardPane': {
@@ -63,11 +64,6 @@ const HELD: Record<string, Held> = {
     reads: ['inlineRefs', 'inlineRefs', 'readDraftSplit'],
     why: 'a tag becomes the box\'s own token when text enters the box (a draft restored, a prefill, a paste): the token\'s words are the user\'s text from then on',
     drawnAgainBy: 'nothing to draw: the box holds text',
-  },
-  'components/chat/ChatMessage.tsx: ChatMessageInner': {
-    reads: ['specialChatRow'],
-    why: 'the first line of a compaction row (specialChatRow), a row with no hooks of its own: a reader here would be one more subscription for every row of every chat',
-    drawnAgainBy: 'NOBODY: a name in that line reads as it did when the row was drawn. The same before readers (no label hook on 2b23e26542)',
   },
   'components/chat/useComposerPills.ts: useComposerPills': {
     reads: ['composerSegments'],

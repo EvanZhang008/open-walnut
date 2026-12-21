@@ -101,6 +101,21 @@ export function renderInlineMarkdown(text: string): string {
 // renderUserMessage lives in '@/utils/markdown' (the markdown test tier runs it); re-exported here.
 export { renderUserMessage };
 
+/**
+ * The first line of a compaction row. A component of its own for its reader: specialChatRow has
+ * no hooks, and a task the line names is then told to this line when it is renamed.
+ */
+function CompactionHeader({ text }: { text: string }) {
+  const labels = useLabelReader();
+  // The model's first line may name an image: never loaded from a guessed machine.
+  const html = useMemo(
+    () => labels.read(() => renderMarkdownWithRefs(text, undefined, undefined, { inlineImages: false })),
+    [text, labels],
+  );
+  const htmlProp = useStableHtml(html);
+  return <span className="chat-compaction-divider-text wn-model-html" dangerouslySetInnerHTML={htmlProp} />;
+}
+
 function CompactionDetails({ details }: { details: string }) {
   const [open, setOpen] = useState(false);
 
@@ -1391,11 +1406,7 @@ function specialChatRow({ role, content, timestamp, source, notification }: Chat
       <div className="chat-compaction-divider">
         <div className="chat-compaction-divider-header">
           <span className="chat-compaction-divider-line" />
-          {/* The model's first line may name an image: never loaded from a guessed machine. */}
-          <span
-            className="chat-compaction-divider-text wn-model-html"
-            dangerouslySetInnerHTML={stableHtml(renderMarkdownWithRefs(header, undefined, undefined, { inlineImages: false }))}
-          />
+          <CompactionHeader text={header} />
           <span className="chat-compaction-divider-line" />
         </div>
         {details && (
