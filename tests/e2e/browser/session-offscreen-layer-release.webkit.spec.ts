@@ -392,7 +392,9 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
     // The wait whose end ran `rel`. The stream state can turn back on for a moment just after the
     // end (the hook then clears its wait and starts another when the turn settles again), so the
     // first wait after the end is not always the one that ran; the one that ran is found by time.
+    // It carries its place in the record (`index`).
     const timerThatRan = async (endedAt: number, rel: Release | null) => (await readWatch(page)).timers
+      .map((t, index) => ({ ...t, index }))
       .find((t) => t.at > endedAt && !!rel && t.firedAt !== undefined && t.firedAt <= rel.at && rel.at <= (t.returnedAt ?? -1)) ?? null;
     // A selection in the column pauses its follow of the live end and holds the stream block
     // it overlaps (selection-guard.ts), so a selection made before the turn ends leaves the
@@ -402,7 +404,8 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
 
     // ── The selection: made after the absorption, before the hook's wait runs ──
     let selected = '';
-    let selectedAt = 0;
+    // The waits that had run when the selection was in place (their places in the record).
+    let ranBySelection: number[] = [];
     await page.evaluate(() => { (window as any).__relHoldWait = true; });
     const endedSel = await streamAndSettle(s, 1, {
       afterAbsorb: async () => {
@@ -421,7 +424,12 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
           sel.removeAllRanges(); sel.addRange(range);
           return sel.toString();
         }, selRow);
-        selectedAt = await page.evaluate(() => { (window as any).__relHoldWait = false; return performance.now(); });
+        // The hold is let go, and in that same turn of the page: which waits have run so far.
+        ranBySelection = await page.evaluate(() => {
+          const w = window as any;
+          w.__relHoldWait = false;
+          return (w.__relWatch.timers as { firedAt?: number }[]).flatMap((t, i) => (t.firedAt === undefined ? [] : [i]));
+        });
         expect(selected.length).toBeGreaterThan(0);
       },
     });
@@ -430,7 +438,9 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
     const selTimer = await timerThatRan(endedSel, relSel);
     console.log(`[layer-release] selection pass: ${JSON.stringify(relSel)} timer=${JSON.stringify(selTimer)} first=${JSON.stringify(await timerOf(endedSel))} kept="${selNow}"`);
     expect(selTimer, `the pass ran from the hook's wait armed after the end: ${JSON.stringify((await readWatch(page)).timers)}`).not.toBeNull();
-    expect(selTimer!.firedAt!, 'the selection was made before the wait ran').toBeGreaterThan(selectedAt);
+    // By the record's order, not by two clock readings: WebKit's clock gives whole milliseconds,
+    // so a wait that ran right after the hold was let go can read the same millisecond.
+    expect(ranBySelection, `the selection was made before the wait ran: ${JSON.stringify(selTimer)}`).not.toContain(selTimer!.index);
     expect(selNow, 'the selection survives').toBe(selected);
     expect(relSel, 'the release still ran for the other rows').not.toBeNull();
     expect(relSel!.marked).toBeGreaterThan(0);
