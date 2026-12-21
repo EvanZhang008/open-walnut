@@ -111,7 +111,7 @@ import { useCardFieldSlot } from './card-field-slot';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
+import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
@@ -708,7 +708,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   // Each list newest change first, or with threads_feed_stable in the order its cards came (useThreadLists.ts).
   const stable = useExperimental('threads_feed_stable');
-  const { open: openAll, listedIds, forHimIds, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, stable, tick, useLiveIdsKey(true));
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, stable, tick, useLiveIdsKey(true));
+  const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return stable ? inEntryOrder(l, null) : l; }, [all, triageIds, stable]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);
   // A merged record leaves Pending triage at its minute's end, not at the page's next minute tick.
@@ -721,7 +722,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // every list shows the pick's threads, read after the lists are made, so no card changes its group.
   // Its chips count the cards drawn for him (forHimInList), as the list above them shows.
   const origin = useThreadOrigin(foldNode, all, forHimIds);
-  const { open, triage } = useMemo(() => ({ open: origin.only(openAll), triage: origin.only(triageAll) }), [origin, openAll, triageAll]);
+  const { open, hidden, snoozed, closed, triage } = useMemo(() => ({
+    open: origin.only(openAll), hidden: origin.only(hiddenAll), snoozed: origin.only(snoozedAll), closed: origin.only(closedAll), triage: origin.only(triageAll),
+  }), [origin, openAll, hiddenAll, snoozedAll, closedAll, triageAll]);
   // Task pills outside the text blocks (an answer's About line) open the task, as they do in the
   // chat. Every block of text opens its own paths from its own writer and keeps the click; a path
   // that still reached the list has no writer to name, so it is refused, never opened on a guess.
@@ -749,7 +752,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
   useLeaveMotion(rootRef, foldNode, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
-  const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, forHim: (t) => serverShows(t, listedIds.has(t.id)) } : null);
+  const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, flat: { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)) } : null);
+  // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
+  // his kept show-this choice (those change only by his own click).
   // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).
   const revealCard = useLeanCallback((t: OrgThread) => {
     if (triageIds.has(t.id)) { openList('triage', true); return; }

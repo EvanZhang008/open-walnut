@@ -23,7 +23,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
 const { ACK_STAY_MS, NO_STAYS, placeOf, stayAcked, stayBoxes, stayFollowed } = await import('../../web/src/components/org/ack-stay')
 const { greyedCount, releaseAll, releaseBoxes, releaseIds } = await import('../../web/src/components/org/ack-stay-draw')
 const { releasedAt } = await import('../../web/src/components/org/ack-stay-release')
-const { useAckStay, useListStayClear } = await import('../../web/src/components/org/useAckStay')
+const { useAckStay, useStayClear } = await import('../../web/src/components/org/useAckStay')
 const { StayLabel } = await import('../../web/src/components/org/stay-label')
 const { CLEAR_ALL_WORD, UNDO_WORD, clearAllName } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
@@ -105,7 +105,7 @@ afterEach(async () => {
 describe('the hook: Clear all in one list', () => {
   const lists = new Map<string, { state: State; clear: Clear | null }>()
   function Probe({ node }: { node: string }) {
-    lists.get(node)!.clear = useListStayClear()
+    lists.get(node)!.clear = useStayClear()
     return null
   }
   function One({ given, node }: { given: State; node: string }) {

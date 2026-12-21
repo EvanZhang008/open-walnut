@@ -32,9 +32,8 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { BarKeysTight, CLEAR_ROOM, useBarFit } from './useBarFit';
-import { useBarHeightHold } from './bar-height-hold';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
-import { useHoldsPresses, useListStayClear } from './useAckStay';
+import { useHoldsPresses, useStayClear } from './useAckStay';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/thread-list-bar.css';
 
@@ -103,9 +102,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const keptAtTop = row === 'bar' && atTop;
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
-  // While his greyed cards stand, and past them until his next input, the row draws no shorter: what the
-  // sweep says changes with his press, and the cards below must not move for it (bar-height-hold.ts).
-  useBarHeightHold(rowRef, !!clear);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
   const pressedIn = useRef<{ list: HTMLElement; letGo: ReadonlySet<string> } | null>(null);
   const [, drawn] = useReducer((n: number) => n + 1, 0);
@@ -153,8 +149,8 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
 
 /**
  * The bar of a list that greys (useAckStay.tsx): its Clear all is the list's own, read where its cards
- * read theirs (AckClearContext), counted on the set its rows were drawn with (useListStayClear). `cards`: the list has a card to draw, so the key may come.
+ * read theirs (AckClearContext). `cards`: the list has a card to draw, so the key may come.
  */
 export function StayListBar({ cards, ...props }: Omit<ThreadListBarProps, 'clear' | 'kept'> & { cards: boolean }) {
-  return <ThreadListBar {...props} clear={useListStayClear()} kept={keyMayCome(useHoldsPresses(), cards)} />;
+  return <ThreadListBar {...props} clear={useStayClear()} kept={keyMayCome(useHoldsPresses(), cards)} />;
 }

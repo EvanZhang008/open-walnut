@@ -29,7 +29,7 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
   const line = latest.trim() ? cutToWidth(latest, LATEST_MAX) : '';
   // The same line again: it stays. Over new words (a new description took it off: setReply) it is said
   // of them, so it takes this write's time, or the card reads it as older than they are and drops it
-  // (thread-reply-card-model.ts freshLatest; 2026-12-10 live slot review, M3b); else it keeps its own.
+  // (thread-reply-card-model.ts latestLine; 2026-12-10 live slot review, M3b); else it keeps its own.
   if (line === (cur.latest ?? '')) {
     if (line) { next.latest = line; const over = next.replyAt !== cur.replyAt; if (over) next.latest_at = at; else if (cur.latest_at) next.latest_at = cur.latest_at; }
     return;

@@ -17,7 +17,7 @@ import { cardDrawn } from '../../web/src/components/org/thread-card-ack'
 import { isLive, liveBoxes, liveHeadOf, liveRow, liveRows, liveRowsThread } from '../../web/src/components/org/card-live-thread'
 import { liveHeld, type HeldRead } from '../../web/src/components/org/card-live-hold'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
-import { freshLatest } from '../../web/src/components/org/thread-reply-card-model'
+import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import { fileMessage } from '../../src/core/org/threads-model'
 
 const NOW = Date.parse('2026-12-11T09:00:00.000Z')
@@ -54,7 +54,7 @@ function picture(t: T, live: typeof LIVE | null, read: HeldRead): string {
   const boxes = [...(b.decision ? [b.decision] : []), ...b.open, ...b.earlier].filter((x) => isLive(x)).map((x) => (x as { key?: string }).key ?? '?')
   const head = liveHeadOf(t as never, live) as unknown as T
   const stored = cardView(t as never, new Set(), { reply: true })
-  const line = freshLatest(head, stored.summary.whole ? stored.summary : null) ?? '-'
+  const line = openCardLatest(head, stored.summary.whole ? stored.summary : null)?.text ?? '-'
   return `entries=${[...new Set(entries)].join(',') || '-'} boxes=${boxes.join(',') || '-'} head=${line}|${head.state}`
 }
 

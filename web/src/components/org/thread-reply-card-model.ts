@@ -18,7 +18,7 @@ import { cardMessages, type ViewMessage, type ViewThread } from '@open-walnut/th
 import { earlierHeadFor } from '../../../../src/core/org/thread-reply-view';
 
 // The grey line's width and its cut are the server's own (a wide character 2, any other 1; LATEST_MAX 60).
-import { LATEST_MAX, cutToWidth, widthUnits } from '../../../../src/lib/thread-latest';
+import { LATEST_MAX, cutToWidth, firstSentenceLatest, widthUnits } from '../../../../src/lib/thread-latest';
 export { LATEST_MAX, cutToWidth, widthUnits };
 
 /**
@@ -29,6 +29,20 @@ export { LATEST_MAX, cutToWidth, widthUnits };
 export function freshLatest(t: { latest?: string; latest_at?: string }, d: { at?: string } | null | undefined): string | null {
   const own = t.latest?.trim();
   return own && (!t.latest_at || !d?.at || t.latest_at >= d.at) ? own : null;
+}
+
+/** The grey line under the subject: `latest` while it is not older than the description (freshLatest), else the description's first sentence. */
+export function latestLine(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+  const own = freshLatest(t, d);
+  if (own) return { text: own, from: 'latest' };
+  const head = d ? firstSentenceLatest(d.text) : '';
+  return head ? { text: head, from: 'description' } : null;
+}
+
+/** The grey line on the open card: only a latest line of its own (the description under it starts with its first sentence). */
+export function openCardLatest(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
+  const line = latestLine(t, d);
+  return line?.from === 'latest' ? { text: line.text, from: 'latest' } : null;
 }
 
 /** How much of his first message the You asked line carries (the line itself ends in an ellipsis where it runs out). */

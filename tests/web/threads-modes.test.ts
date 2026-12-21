@@ -131,7 +131,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     // The list's folds live in one hook (useThreadListFolds.ts) since 2026-12-06.
     const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')
     // 2026-12-02, the user: "this need ot auto collpes also". Kept with the groups' folds (per node or task).
-    expect(view).toMatch(/triage: \{ open: foldShown\(groupMemory, 'triage'\) \|\| visit\.triage, set: \(v: boolean\) => \{ openList\('triage', v\); groupMemory\.set\('triage', v\); \} \}/)
+    expect(view).toMatch(/triage: flat\('triage', foldShown\(groupMemory, 'triage'\) \|\| visit\.triage, \(v\) => groupMemory\.set\('triage', v\)\)/)
     const group = fs.readFileSync(`${process.cwd()}/web/src/components/org/ThreadTriageGroup.tsx`, 'utf8')
     // His message before Walnut filed it is inside the fold, and a send opens the fold for the visit
     // (2026-12-01: "it shoud immediately show up"; tests/web/thread-group-folds.test.ts).
@@ -161,6 +161,9 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
   it('the Threads view keeps the threads of Pending triage out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     expect(src).toMatch(/<ThreadTriageGroup\b/)
+    // The lists are made by useThreadLists.ts: the ones in progress leave Pending triage's out.
+    const lists = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadLists.ts`, 'utf8')
+    expect(lists).toMatch(/hidden: order\([^\n]*!inTriage\.has\(t\)/)
     expect(src).toMatch(/groupThreads\(\(all \?\? \[\]\)\.filter\(\(t\) => !triageIds\.has\(t\.id\)\)/)
     // A card brought into view opens its fold for this visit only, never his kept choice (the folds' hook).
     const folds = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')

@@ -26,7 +26,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
 const { ACK_STAY_MS, NO_STAYS, cardGreyed, pressKey, stayAcked, stayBoxes, stayLastBox } = await import('../../web/src/components/org/ack-stay')
 const { clearPast, releaseAll } = await import('../../web/src/components/org/ack-stay-draw')
 const { releasedAt } = await import('../../web/src/components/org/ack-stay-release')
-const { AckUndoContext, useAckStay, useListStayClear } = await import('../../web/src/components/org/useAckStay')
+const { AckUndoContext, useAckStay, useStayClear } = await import('../../web/src/components/org/useAckStay')
 const { clearFocusOf } = await import('../../web/src/components/org/ack-stay-focus')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -110,7 +110,7 @@ describe('the hook: Clear all while a write is out', () => {
   const given = { threads: rows, error: null, update, split: async () => true, heard: vi.fn() } as unknown as State
   let list: { state: State; greyed: Stays; clear: Clear | null; undo: ((id: string) => void) | null } = { state: given, greyed: NO_STAYS, clear: null, undo: null }
   function Probe() {
-    list.clear = useListStayClear()
+    list.clear = useStayClear()
     list.undo = useContext(AckUndoContext)
     return null
   }

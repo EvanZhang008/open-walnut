@@ -11,7 +11,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RECORD_OWNS, withRecord } from '../../web/src/components/org/thread-row-merge'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
-import { freshLatest } from '../../web/src/components/org/thread-reply-card-model'
+import { latestLine, openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -37,7 +37,8 @@ describe('the server record over a listed row', () => {
     expect(out.can_answer_now).toBe(true)
     expect(out.parent).toEqual({ id: 'th-0', title: 'Farm' })
     // And the card draws no grey line from the old one.
-    expect(freshLatest(out, { at })).toBeNull()
+    expect(latestLine(out, { text: out.reply!, at })?.from).toBe('description')
+    expect(openCardLatest(out, { text: out.reply!, at })).toBeNull()
   })
 
   it('takes each owned field away when the record lacks it, one at a time', () => {

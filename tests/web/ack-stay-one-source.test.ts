@@ -267,7 +267,6 @@ describe('only what is drawn with the list\'s rows reads the list\'s set', () =>
   const LIST_READERS: Record<string, string> = {
     'components/org/ThreadGroupHead.tsx:GroupCount': 'a group head\'s count leaves out the greyed cards of the rows it heads',
     'components/org/OrgThreadsByState.tsx:OrgThreadsByState': 'the lines of cards that left the rows: a card his stay let go leaves none',
-    'components/org/useAckStay.tsx:useListStayClear': 'the list\'s Clear all bar counts the greyed cards in the rows\' own commit, so its height hold starts with them (bar-height-hold.ts)',
   }
   /** Props that carry the list's set (`file:Element.prop`) into a list-level part, never into a card. */
   const LIST_PROPS: Record<string, string> = {

@@ -4,8 +4,9 @@
  *  - where a new card lands (web/src/components/org/useFeedHold.ts landingOf): R1 a place in the view
  *    with something below waits, R2 one with nothing below lands, R3 a place above the view or before
  *    every row he sees lands above (the keeper holds), R4 one below lands;
- *  - the sections the feed reads (useThreadsHold.ts feedSections): each group, open as shown, and
- *    none while the list loads;
+ *  - the sections the feed reads, one rule for the groups and the plain list (useThreadsHold.ts
+ *    feedSections): the plain list's open cards, snoozed, in progress and closed, each open only as
+ *    its fold says;
  *  - the cards drawn with their dots (FeedDots.tsx feedItems): the waiting ones left out, one dot at
  *    the place of each run of them beside a drawn card, none for a section with nothing drawn (its
  *    dot is in the root's layer);
@@ -45,15 +46,19 @@ describe('where a new card lands (landingOf)', () => {
 })
 
 describe('the sections of a list (feedSections)', () => {
+  const folds = (open: Partial<Record<'hidden' | 'snoozed' | 'closed', boolean>>) => ({
+    hidden: { open: !!open.hidden, set: () => {} }, snoozed: { open: !!open.snoozed, set: () => {} }, closed: { open: !!open.closed, set: () => {} },
+  })
+  it('the plain list: its open cards always, the folded lists as their folds say, in the order they are drawn', () => {
+    const s = feedSections([card('a')], null, new Set(), { hidden: [card('h')], snoozed: [], closed: [card('c')], folds: folds({ hidden: true }) })
+    expect(Object.keys(s.lists)).toEqual(['open', 'snoozed', 'hidden', 'closed'])
+    expect([...s.open].sort()).toEqual(['hidden', 'open'])
+  })
   it('the groups: each group, open as shown', () => {
     const groups = { needs: [card('n')], read: [card('r')] }
-    const shown = new Set(['needs'])
-    const s = feedSections(groups, shown)
+    const s = feedSections([], groups, new Set(['needs']), { hidden: [], snoozed: [], closed: [], folds: folds({}) })
     expect(s.lists).toBe(groups)
-    expect(s.open).toBe(shown)
-  })
-  it('the list still loading (no groups yet): no section', () => {
-    expect(Object.keys(feedSections(null, new Set(['needs'])).lists)).toEqual([])
+    expect([...s.open]).toEqual(['needs'])
   })
 })
 

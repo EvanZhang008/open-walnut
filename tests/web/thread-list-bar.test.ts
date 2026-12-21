@@ -31,7 +31,8 @@ vi.mock('../../web/src/utils/clip-ancestors', async (orig) => ({ ...(await orig<
 
 const { ThreadListBar, StayListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-model')
-const { AckClearContext, AckStayContext, AckStayDrawnContext } = await import('../../web/src/components/org/useAckStay')
+const { AckClearContext, AckStayDrawnContext } = await import('../../web/src/components/org/useAckStay')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { CLEAR_ALL_WORD, clearAllName } = await import('../../web/src/components/org/stay-words')
 
@@ -298,9 +299,10 @@ describe('in a list that greys', () => {
   const inList = async (clear: Clear | null, o: { sweep?: unknown; cards?: boolean; holds?: boolean } = {}): Promise<HTMLElement> => {
     const bar = createElement('div', { 'data-testid': 'list' }, createElement(StayListBar, { cards: o.cards ?? false, ...(o.sweep ? { sweep: o.sweep } : {}) } as never))
     const held = o.holds === false ? bar : createElement(AckStayDrawnContext.Provider, { value: () => {} }, bar)
-    // The list's run in its context, its count read on the set its rows were drawn with: `n` cards greyed whole.
+    // The list's run in its context, its count read from its store: `n` cards greyed whole.
     const m = { stays: new Map(Array.from({ length: clear?.n ?? 0 }, (_, i) => [`th-grey${i}`, { whole: true, boxes: new Map() }])), deadline: null, presses: new Map() }
-    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear?.run ?? null }, createElement(AckStayContext.Provider, { value: m as never }, held))) })
+    const store = { get: () => m, subscribe: () => () => {} }
+    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear?.run ?? null }, createElement(AckStaysStoreContext.Provider, { value: store as never }, held))) })
     return host.querySelector('[data-testid="list"]') as HTMLElement
   }
 
