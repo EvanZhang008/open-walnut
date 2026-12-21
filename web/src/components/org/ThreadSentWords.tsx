@@ -6,10 +6,15 @@
  * messages after the node last spoke (an answer, its first post, or its summary), and any reply
  * still on its way, each with what became of it. A reply just sent and not yet in the record
  * (`justSent`) is shown the same way until the record holds it.
+ *
+ * His one reply is drawn once, whatever came first (2026-12-20, a card drew his reply twice): the
+ * page's own guess of it (thread-drawn-now.ts heardOn) goes once the record or the server's answer
+ * holds the same words (guessFiled), and a message listed twice (a read and an event) is one.
  */
 import { cardView, summaryAt } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { hisWords } from './thread-card-text';
+import { guessFiled } from './thread-drawn-now';
 
 /** At most this many of his newest words the task already has; every reply still on its way shows. */
 const SETTLED_MAX = 3;
@@ -20,8 +25,13 @@ const onItsWay = (m: Pick<OrgThreadMessage, 'delivery'>) => m.delivery?.state ==
 export function wordsNotAnswered(t: OrgThread, justSent?: OrgThreadMessage | null): OrgThreadMessage[] {
   const said = summaryAt(t);
   const waiting = new Set(cardView(t).waiting.flatMap((x) => x.messages.map((m) => m.id)));
-  const out = t.messages.filter((m) => onItsWay(m) || (waiting.has(m.id) && (!said || m.at > said)));
-  if (justSent && !t.messages.some((m) => m.id === justSent.id)) out.push(justSent);
+  const sent = justSent && !t.messages.some((m) => m.id === justSent.id) ? justSent : null;
+  const filed = sent ? [...t.messages, sent] : t.messages;
+  // A message listed twice is drawn once, as its later copy.
+  const last = new Map(t.messages.map((m, i) => [m.id, i]));
+  const once = (m: OrgThreadMessage, i: number): boolean => last.get(m.id) === i && !guessFiled(m, filed);
+  const out = t.messages.filter((m, i) => once(m, i) && (onItsWay(m) || (waiting.has(m.id) && (!said || m.at > said))));
+  if (sent) out.push(sent);
   const settled = new Set(out.filter((m) => !onItsWay(m)).slice(-SETTLED_MAX));
   return out.filter((m) => onItsWay(m) || settled.has(m));
 }

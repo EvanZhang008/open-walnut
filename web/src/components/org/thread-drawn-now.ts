@@ -21,12 +21,35 @@ export interface HeardBox { re: string; seen: AckSeen | null; key?: string }
 const LOCAL_WORDS = 'local-';
 export const isLocalWords = (m: { id: string }): boolean => m.id.startsWith(LOCAL_WORDS);
 
+/** How long before the page's time of his press the server's time of the message it filed may read (two clocks, a slow answer). */
+const FILED_SLACK_MS = 60_000;
+
+/**
+ * The message the server filed for his words drawn at `at` before it answered (heardOn): the same
+ * words, a message of the server's that he wrote (not one an agent sent for him), timed no earlier
+ * than that press (FILED_SLACK_MS). Once the record holds it, the page's guess is never drawn beside
+ * it: his one reply reads once, whichever of the guess, the server's answer and a read came first.
+ * The same words said twice within the slack draw one until his second send is answered (the card is
+ * greyed for it meanwhile); a guess drawn twice is the worse of the two. Pure.
+ */
+export function filedFor(messages: readonly OrgThread['messages'][number][], words: string, at: string): OrgThread['messages'][number] | undefined {
+  const text = words.trim();
+  const from = Date.parse(at) - FILED_SLACK_MS;
+  const his = (m: OrgThread['messages'][number]) => !m.delivery?.by || m.delivery.by === 'human';
+  return messages.find((m) => !isLocalWords(m) && his(m) && m.text.trim() === text && Date.parse(m.at) >= from);
+}
+
+/** The page's guess of his words (heardOn) that `messages` already hold as filed (filedFor): never drawn beside them. Pure. */
+export const guessFiled = (m: OrgThread['messages'][number], messages: readonly OrgThread['messages'][number][]): boolean =>
+  isLocalWords(m) && !!filedFor(messages, m.text, m.at);
+
 /**
  * A thread he just wrote on, as the server files it: working (the node's move), its held ask
  * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
  * that box read and the node's turn only once no unread box is left, the server's own rule
  * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
- * threads). Pure.
+ * threads). `at`: his press; a row that already holds the message filed for it (filedFor: a read
+ * came first, or the server's answer is laid under a mark drawn by this) gets no guess. Pure.
  */
 export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set()): OrgThread {
   if (t.closed) return saved ? withRecord(t, saved) : t;
@@ -35,7 +58,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   const local = { id: `${LOCAL_WORDS}${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
-    : words?.trim() ? { ...rest, messages: [...rest.messages, local] } : rest;
+    : words?.trim() && !filedFor(rest.messages, words, at) ? { ...rest, messages: [...rest.messages, local] } : rest;
   if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }

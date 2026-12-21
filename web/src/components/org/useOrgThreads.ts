@@ -606,7 +606,10 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const node = nodeOf(taskId);
     // Drawn as the server files his words: working, its held ask answered (heardOn). Its cards go now;
     // the node's lists, counts and dots a frame later, so nothing heavy runs before that frame.
-    const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words), card);
+    // Drawn at every redraw while the mark holds, over the server's record once it answered: timed at
+    // his press, so the guess goes the moment that record holds his words (heardOn, filedFor).
+    const at = new Date().toISOString();
+    const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words, at), card);
     void afterPaint().then(() => { if (nodes.get(taskId) === node) redraw(taskId); });
     // His words out until the server's answer is drawn (threads-work.ts).
     const landed = threadsWorkBegin();

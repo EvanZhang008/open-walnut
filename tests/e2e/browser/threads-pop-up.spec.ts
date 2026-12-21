@@ -86,6 +86,38 @@ async function openInProgress(page: Page, timeout = 1_000): Promise<void> {
   if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
 }
 
+/**
+ * His one reply is drawn once on its card in every frame, never only at the end (2026-12-20: a card
+ * drew it twice, the page's own guess beside the server's record, until the next read; a check that
+ * retried until one was left would miss it). Watched in the page from before his send: the most
+ * lines of his words any card of the thread drew at once (an observer sees every change React made).
+ */
+async function watchSaidOnce(page: Page, threadId: string, words: string): Promise<() => Promise<number>> {
+  await page.evaluate(({ id, words }) => {
+    type Watch = { most: number; stop: () => void }
+    const w = window as unknown as { __saidOnce?: Record<string, Watch> }
+    const watches = (w.__saidOnce ??= {})
+    watches[id]?.stop()
+    const watch: Watch = { most: 0, stop: () => {} }
+    const count = () => {
+      for (const c of document.querySelectorAll(`[data-testid="org-thread"][data-thread-id="${id}"]`)) {
+        const lines = [...c.querySelectorAll('[data-testid="org-thread-popped-sent-words"]')].filter((l) => l.textContent?.trim() === words)
+        watch.most = Math.max(watch.most, lines.length)
+      }
+    }
+    const seen = new MutationObserver(count)
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true })
+    watch.stop = () => seen.disconnect()
+    watches[id] = watch
+    count()
+  }, { id: threadId, words })
+  return () => page.evaluate((id) => {
+    const watch = (window as unknown as { __saidOnce?: Record<string, { most: number; stop: () => void }> }).__saidOnce?.[id]
+    watch?.stop()
+    return watch?.most ?? 0
+  }, threadId)
+}
+
 async function shot(page: Page, name: string, scope = page.getByTestId('org-rail')): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   const path = `${SHOTS}/threads-pop-up-${name}-${test.info().project.name}.png`
@@ -287,6 +319,7 @@ test('on: his reply stays on the card through a redraw while the task has not re
   await expect(popped).toBeVisible({ timeout: 20_000 })
   await popped.getByTestId('org-thread-popped-input').click()
   await page.keyboard.type(WORDS, { delay: 10 })
+  const mostSaid = await watchSaidOnce(page, id, WORDS)
   await popped.getByTestId('org-thread-popped-send').click()
   await openInProgress(page)
   const sent = popped.getByTestId('org-thread-popped-sent')
@@ -300,6 +333,7 @@ test('on: his reply stays on the card through a redraw while the task has not re
   await expect(popped).toBeVisible({ timeout: 20_000 })
   await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
   await expect(sent.getByTestId('org-thread-unread-by-task')).toHaveText(`Sent: Task status foundation ${STAMP} has not read it yet.`)
+  expect(await mostSaid(), 'his one reply drawn more than once at a time').toBe(1)
   await shot(page, '5-redrawn')
   // The long turn ends, the task reads his words, and the card leaves.
   endTurn()
@@ -346,6 +380,8 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     })
     await inGroup('needs').getByTestId('org-thread-popped-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
+    // The held reads are when the page's guess of his words met the server's record on the card (watchSaidOnce).
+    const mostSaid = await watchSaidOnce(page, id, WORDS)
     await inGroup('needs').getByTestId('org-thread-popped-send').click()
     // Out of Needs you at once; in Working, with his words and that the task has not read them.
     await expect(inGroup('needs')).toHaveCount(0, { timeout: 1_500 })
@@ -372,6 +408,7 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     await expect(group('needs').locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)).toContainText('Moved to Working')
     await expect(card.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
     await expect(card.getByTestId('org-thread-unread-by-task')).toHaveText(`Sent: Task status foundation ${STAMP} has not read it yet.`)
+    expect(await mostSaid(), 'his one reply drawn more than once at a time').toBe(1)
     const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ text: string; delivery?: { state: string } }> }> }
     expect(file.threads.find((t) => t.id === id)?.messages.find((m) => m.text === WORDS)?.delivery?.state).not.toBe('delivered')
     await shot(page, '6-left-needs')

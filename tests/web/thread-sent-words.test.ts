@@ -10,6 +10,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { wordsNotAnswered } from '../../web/src/components/org/ThreadSentWords'
+import { heardOn } from '../../web/src/components/org/thread-drawn-now'
+import { drawLeft, leftMark } from '../../web/src/components/org/thread-left'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
 
 const base = (over: Partial<OrgThread> = {}): OrgThread => ({
@@ -73,5 +75,66 @@ describe('his words on a card, from the record', () => {
     // The reply it sent is forgotten once the record holds it (a split or move never brings it back).
     expect(src).toMatch(/if \(recorded\) setSent\(null\)/)
     expect(src).not.toMatch(/org-thread-popped-sent-words|org-thread-unread-by-task/)
+  })
+})
+
+// 2026-12-20: his one reply was drawn twice on a card of a thread below (threads-pop-up.spec.ts, two
+// sent-words): the page's own guess of it (heardOn, id local-...) stayed drawn over the server's record
+// that already held it under the server's id. However his words reach the card, they read once.
+describe('his one reply draws once, whatever came first', () => {
+  const PRESS = '2026-11-20T10:20:00.000Z'
+  const WORDS = 'Paint the fence green, just do it'
+  const guess: OrgThreadMessage = { id: `local-${PRESS}`, at: PRESS, text: WORDS, via: 'follow-up' }
+  const filed: OrgThreadMessage = { id: 'tm-777777777777', at: '2026-11-20T10:20:01.500Z', text: WORDS, via: 'follow-up', delivery: { state: 'pending', at: '2026-11-20T10:20:01.500Z' } }
+  const asked = { reply: 'Green or white?', replyAt: '2026-11-20T10:10:00.000Z' }
+
+  it('the guess and the filed message: only the filed one', () => {
+    const t = base({ ...asked, messages: [answered, filed, guess] })
+    expect(wordsNotAnswered(t).map((m) => m.id)).toEqual([filed.id])
+  })
+
+  it('the guess and the server answer for the same press, before the record holds it: only the answer', () => {
+    const t = base({ ...asked, messages: [answered, guess] })
+    expect(wordsNotAnswered(t, filed).map((m) => m.id)).toEqual([filed.id])
+  })
+
+  it('a message listed twice (a read and an event): once, as its later copy', () => {
+    const read = { ...filed, delivery: { state: 'delivered' as const, at: '2026-11-20T10:20:09.000Z' } }
+    const t = base({ ...asked, messages: [answered, filed, read] })
+    expect(wordsNotAnswered(t, filed).map((m) => [m.id, m.delivery?.state])).toEqual([[filed.id, 'delivered']])
+  })
+
+  it('the same words an agent sent for him do not hide his own guess', () => {
+    const forHim: OrgThreadMessage = { ...filed, id: 'tm-999999999999', delivery: { state: 'pending', at: filed.at, by: 'task:t2' } }
+    expect(wordsNotAnswered(base({ ...asked, messages: [answered, forHim, guess] })).map((m) => m.id)).toEqual([forHim.id, guess.id])
+  })
+
+  it('the guess alone still shows, and the same words he said long before do not hide it', () => {
+    expect(wordsNotAnswered(base({ ...asked, messages: [answered, guess] })).map((m) => m.id)).toEqual([guess.id])
+    const before: OrgThreadMessage = { ...filed, id: 'tm-888888888888', at: '2026-11-20T10:12:00.000Z', delivery: { state: 'delivered', at: '2026-11-20T10:12:05.000Z' } }
+    expect(wordsNotAnswered(base({ ...asked, messages: [answered, before, guess] })).map((m) => m.id)).toEqual([before.id, guess.id])
+  })
+
+  it('the mark drawn over the record that holds his words adds no guess (heardOn at his press)', () => {
+    const t = base({ ...asked, messages: [answered, filed] })
+    expect(heardOn(t, undefined, WORDS, PRESS).messages.map((m) => m.id)).toEqual([answered.id, filed.id])
+    // Before the record holds them, the guess is drawn.
+    expect(heardOn(base({ ...asked, messages: [answered] }), undefined, WORDS, PRESS).messages.map((m) => m.id)).toEqual([answered.id, guess.id])
+  })
+
+  it('the store mark over the server record that holds his words draws them once, at every redraw', () => {
+    // His press marks the card (useOrgThreads.ts leave: its view is heardOn at his press); the server's
+    // answer then lays its record under the mark, and the mark is drawn again on each redraw.
+    const pressed = base({ ...asked, state: 'needs', messages: [answered] })
+    const marks = new Map([[pressed.id, leftMark(pressed, 'reply', (t: OrgThread) => heardOn(t, undefined, WORDS, PRESS))]])
+    const at = Date.now()
+    expect(drawLeft([pressed], marks, at)[0].messages.map((m) => m.id)).toEqual([answered.id, guess.id])
+    const record = base({ ...asked, messages: [answered, filed] })
+    for (let i = 0; i < 2; i++) {
+      const [drawn] = drawLeft([record], marks, at)
+      expect(drawn.left).toBeTruthy()
+      expect(drawn.messages.filter((m) => m.text === WORDS).map((m) => m.id)).toEqual([filed.id])
+      expect(wordsNotAnswered(drawn).map((m) => m.id)).toEqual([filed.id])
+    }
   })
 })
