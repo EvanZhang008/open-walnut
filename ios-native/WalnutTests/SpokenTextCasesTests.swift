@@ -134,6 +134,18 @@ final class SpokenTextCasesTests: XCTestCase {
             ("an escaped entity",
              "Use &amp;lt;tag&amp;gt; here.",
              "Use &lt;tag&gt; here."),
+            ("a drawing whose quoted attribute holds a blank line",
+             "<svg data=\"a\n\nb\" width=\"1\">\n<text>Hidden words</text>\n</svg>\nAfter the drawing.",
+             "After the drawing."),
+            ("a widget's opening tag with a blank line in it",
+             "<div\n\nclass=\"x\">Hidden</div>",
+             "The rest is on screen."),
+            ("a capitalized tag glued to a word, with attributes",
+             "Done<Card title=\"Secret words\">inside</Card> after.",
+             "Done inside after."),
+            ("a divider above capitalized lines is no front matter",
+             "---\nSummary: all tests pass.\nNext: deploy.\n---\nDetails below.",
+             "Summary: all tests pass. Next: deploy. The rest is on screen."),
             ("a Chinese answer with English in it says the rest in Chinese both ways",
              "OK " + zhOk + "\n\n---\n\nDetails.",
              "OK " + zhOk + SpokenText.restOnScreenChinese),
@@ -153,13 +165,20 @@ final class SpokenTextCasesTests: XCTestCase {
     /// A long reply full of widgets, streamed in small parts, costs little: the reader looks
     /// at the text once per part.
     func testALongReplyWithWidgetsStreamsQuickly() {
-        var raw = ""
+        var body = ""
         var n = 0
-        while raw.count < 20_000 {
+        while body.count < 20_000 {
             n += 1
-            raw += "Step \(n) passed, <b>all</b> fine. Next one.\n<div class=\"w\" data-x=\"a. b\">\n<span>\(n)</span>\n</div>\n"
-            if n % 10 == 0 { raw += "<style>\n.a { color: red; }\n</style>\n" }
+            body += "Step \(n) passed, <b>all</b> fine. Next one.\n<div class=\"w\" data-x=\"a. b\">\n<span>\(n)</span>\n</div>\n"
+            if n % 10 == 0 { body += "<style>\n.a { color: red; }\n</style>\n" }
         }
+        // Also with front matter above it, and with a table (its `|---|` row) in it.
+        for raw in [body, "---\ntitle: Long\n---\n" + body, "| a | b |\n|---|---|\n| 1 | 2 |\n\n" + body] {
+            streamsQuickly(raw)
+        }
+    }
+
+    private func streamsQuickly(_ raw: String, file: StaticString = #filePath, line: UInt = #line) {
         let grown = Self.chunks(raw, 20).reduce(into: [String]()) { $0.append(($0.last ?? "") + $1) }
         var q = VoiceReadQueue()
         q.budget = 100_000
@@ -168,8 +187,9 @@ final class SpokenTextCasesTests: XCTestCase {
         for text in grown { said += q.next(text, final: false).map(\.text) }
         said += q.next(raw, final: true).map(\.text)
         let seconds = Date().timeIntervalSince(started)
-        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s")
-        same(norm(Self.join(said)), norm(SpokenText.plain(raw)), "the long reply reads every word once")
+        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s", file: file, line: line)
+        same(norm(Self.join(said)), norm(SpokenText.plain(SpokenText.splitAtRule(raw).head)),
+             "the long reply reads every word once", file: file, line: line)
     }
 
     func testNothingInsideACardLineIsEverHandedOn() {

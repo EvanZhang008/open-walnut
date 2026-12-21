@@ -71,14 +71,13 @@ enum SpokenText {
     /// rule. A reply that OPENS with a rule (front matter, a divider), or whose part above
     /// one holds nothing that can be said (only a table, a picture, a page, a card line), has
     /// its words below: that rule is no cut, and the reply is never left silent. Front matter
-    /// (`frontMatterEnd`) is neither words nor the cut: the head starts after it.
+    /// (`frontMatter`) is neither words nor the cut: the head starts after it.
     static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
         guard raw.contains("---") else { return (raw, false, false) }
-        let lines = raw.components(separatedBy: "\n")
-        let body = frontMatterEnd(lines).map { $0 + 1 } ?? 0
+        let body = frontMatter(raw).end.map { String(raw[raw.utf8.index(raw.startIndex, offsetBy: $0)...]) } ?? raw
+        let lines = body.components(separatedBy: "\n")
         var fence: Character?
-        for i in body..<lines.count {
-            let line = lines[i]
+        for (i, line) in lines.enumerated() {
             let t = line.trimmingCharacters(in: .whitespaces)
             if let mark = t.first, mark == "`" || mark == "~", t.hasPrefix(String(repeating: mark, count: 3)) {
                 // A block opened and closed on one line ("```npm i```") is no fence.
@@ -87,56 +86,59 @@ enum SpokenText {
                 continue
             }
             guard fence == nil, isRule(line) else { continue }
-            let head = lines[body..<i].joined(separator: "\n")
+            let head = lines[..<i].joined(separator: "\n")
             guard !plain(head).isEmpty else { continue }
             let tail = lines[(i + 1)...].joined(separator: "\n")
             return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        return (body == 0 ? raw : lines[body...].joined(separator: "\n"), false, false)
+        return (body, false, false)
     }
 
-    /// The `---` line that closes a reply's front matter: its first line is `---`, its first
-    /// written line a `key: value`, and every line up to the next `---` a key, a blank, an
-    /// indented or a list line. nil when the reply has none ("---" above a sentence or a
-    /// list is a divider).
-    static func frontMatterEnd(_ lines: [String]) -> Int? {
-        guard lines.count > 2, isRule(lines[0]) else { return nil }
+    /// A reply's front matter: its first line is `---`, then lower case `key: value` lines
+    /// (at least one; a YAML list item after a key) up to the next `---`. `end`: the UTF-8
+    /// length up to just after that closing line. `open`: it may be front matter still being
+    /// written, so nothing of the reply is final yet. A `---` above a sentence ("Summary: all
+    /// tests pass.") is a divider. Looks only as far as the front matter goes.
+    static func frontMatter(_ text: String) -> (end: Int?, open: Bool) {
+        guard text.hasPrefix("---") else { return (nil, false) }
         var keys = 0
-        for k in 1..<lines.count {
-            let line = lines[k]
-            if isRule(line) { return keys > 0 ? k : nil }
-            guard let kind = frontMatterLine(line, keys: keys) else { return nil }
-            if kind == .key { keys += 1 }
+        var first = true
+        var at = text.startIndex
+        while true {
+            let newline = text[at...].firstIndex(of: "\n")
+            let line = text[at..<(newline ?? text.endIndex)]
+            if first {
+                guard newline != nil, isRule(String(line)) else { return (nil, false) }
+            } else if isRule(String(line)) {
+                guard keys > 0 else { return (nil, false) }
+                // A closing line with nothing after it may still be written ("----"): it closes a
+                // finished reply, and holds one still being written.
+                guard let newline else { return (text.utf8.count, true) }
+                return (text.utf8.distance(from: text.startIndex, to: text.index(after: newline)), false)
+            } else if let kind = frontMatterLine(line, keys: keys) {
+                if kind == .key { keys += 1 }
+            } else {
+                // The line being written may still become a key or the closing rule.
+                guard newline == nil else { return (nil, false) }
+                let typing = line.range(of: #"^([a-z_][a-z0-9_-]*)?$"#, options: .regularExpression) != nil
+                    || (keys > 0 && line.range(of: #"^\s*-{0,2}\s*$"#, options: .regularExpression) != nil)
+                return (nil, typing)
+            }
+            guard let newline else { return (nil, true) }
+            at = text.index(after: newline)
+            first = false
         }
-        return nil
     }
 
     /// The reply may be opening front matter that is not closed yet: nothing of it is final.
-    static func frontMatterOpen(_ text: String) -> Bool {
-        guard text.hasPrefix("---") else { return false }
-        let lines = text.components(separatedBy: "\n")
-        guard lines.count >= 2, isRule(lines[0]) else { return false }
-        var keys = 0
-        for line in lines[1..<(lines.count - 1)] {
-            if isRule(line) { return false }
-            guard let kind = frontMatterLine(line, keys: keys) else { return false }
-            if kind == .key { keys += 1 }
-        }
-        // The line being written: a key still being typed, or the closing rule.
-        let last = lines[lines.count - 1]
-        return frontMatterLine(last, keys: keys) != nil
-            || last.range(of: #"^[A-Za-z0-9_-]*$"#, options: .regularExpression) != nil
-            || (keys > 0 && last.range(of: #"^-{1,3}\s*$"#, options: .regularExpression) != nil)
-    }
+    static func frontMatterOpen(_ text: String) -> Bool { frontMatter(text).open }
 
-    private enum FrontMatterLine { case key, other }
+    private enum FrontMatterLine { case key, item }
 
-    /// One line of front matter: a key, or a line that goes with keys (a blank anywhere; an
-    /// indented or a list line only after a key).
-    private static func frontMatterLine(_ line: String, keys: Int) -> FrontMatterLine? {
-        if line.range(of: #"^[A-Za-z0-9_-]+:(\s|$)"#, options: .regularExpression) != nil { return .key }
-        if line.trimmingCharacters(in: .whitespaces).isEmpty { return .other }
-        return keys > 0 && (line.first == " " || line.first == "\t" || line.hasPrefix("- ")) ? .other : nil
+    /// One line of front matter: a lower case YAML key, or a list item after one.
+    private static func frontMatterLine(_ line: Substring, keys: Int) -> FrontMatterLine? {
+        if line.range(of: #"^[a-z_][a-z0-9_-]*:(\s|$)"#, options: .regularExpression) != nil { return .key }
+        return keys > 0 && line.range(of: #"^\s*- "#, options: .regularExpression) != nil ? .item : nil
     }
 
     // MARK: - Markdown and HTML to sentences

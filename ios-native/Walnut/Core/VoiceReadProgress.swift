@@ -30,10 +30,13 @@ struct VoiceReadProgress: Equatable {
         /// The spoken lines: `lines.kept` were made before (`cachedLetters` letters and digits).
         let lines: Joined<String>
         let words: Joined<Word>
-        /// The text the lines were made from (`SpokenText.splitAtRule`).
-        let head: String
+        let source: String
+        /// Where in `source` the text the lines were made from begins (after front matter), and
+        /// where it ends (`SpokenText.splitAtRule`).
+        let headRange: Range<String.Index>
         let rule: Bool
         let rest: Bool
+        var head: String { String(source[headRange]) }
         var cachedLines: Int { lines.kept.count }
         var cachedLetters: Int { words.kept.last?.end ?? 0 }
     }
@@ -42,6 +45,8 @@ struct VoiceReadProgress: Equatable {
     private var scanned = ""
     /// The reply up to where `lines` were made from.
     private var linesFrom = ""
+    /// The UTF-8 length of the reply's front matter (`SpokenText.frontMatter`): its lines begin after it.
+    private var frontEnd = 0
     private var lines: [String] = []
     private var words: [Word] = []
 
@@ -56,8 +61,7 @@ struct VoiceReadProgress: Equatable {
     /// everything.
     mutating func ready(_ text: String) -> String {
         if SpokenText.frontMatterOpen(text) { return "" }
-        // A reply that opens with `---` may hold front matter: no shortcuts for it.
-        if text.hasPrefix("---") || scanned.isEmpty || !Self.starts(text, with: scanned) { scanned = "" }
+        if scanned.isEmpty || !Self.starts(text, with: scanned) { scanned = "" }
         let base = text.utf8.index(text.startIndex, offsetBy: scanned.utf8.count)
         let t = Array(text[base...].unicodeScalars)
         let scan = SpokenMarkup.scan(t)
@@ -85,7 +89,7 @@ struct VoiceReadProgress: Equatable {
             k += 1
         }
         let before = String(text[..<base])
-        if !text.hasPrefix("---"), scan.stable > 0 {
+        if scan.stable > 0 {
             scanned = before + String(String.UnicodeScalarView(t[..<scan.stable]))
         }
         return before + String(String.UnicodeScalarView(t[..<lineStart]))
@@ -97,23 +101,26 @@ struct VoiceReadProgress: Equatable {
     /// The spoken lines of `source`, a text whose words can no longer change (`ready`, or
     /// the finished reply).
     mutating func spoken(_ source: String) -> Spoken {
-        if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) { self = VoiceReadProgress(scanned: scanned) }
-        var from = source.utf8.index(source.startIndex, offsetBy: linesFrom.utf8.count)
+        if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) {
+            self = VoiceReadProgress(scanned: scanned)
+            frontEnd = SpokenText.frontMatter(source).end ?? 0
+        }
+        var from = source.utf8.index(source.startIndex, offsetBy: max(linesFrom.utf8.count, frontEnd))
         // A rule above `linesFrom` was no cut when it was cleaned and never becomes one (what
         // is above it stays the same): only a `---` after it can be.
-        if source.hasPrefix("---") || source[from...].contains("---") {
+        if source[from...].contains("---") {
             let split = SpokenText.splitAtRule(source)
-            // After a rule or front matter the head is not the text's start: cleaned whole.
-            if split.rule || split.head != source || source.hasPrefix("---") {
+            if split.rule {
                 self = VoiceReadProgress(scanned: scanned)
                 let lines = SpokenText.plainLines(split.head)
                 return Spoken(lines: Joined(kept: [], new: lines), words: Joined(kept: [], new: Self.words(lines)),
-                              head: split.head, rule: split.rule, rest: split.rest)
+                              source: split.head, headRange: split.head.startIndex..<split.head.endIndex,
+                              rule: true, rest: split.rest)
             }
         }
         // Clean once more of it: up to the place nothing can change, when the cleaning can be
         // split there (no fenced block or link open across it).
-        if scanned.utf8.count > linesFrom.utf8.count, Self.starts(source, with: scanned) {
+        if scanned.utf8.count > source.utf8.distance(from: source.startIndex, to: from), Self.starts(source, with: scanned) {
             let to = source.utf8.index(source.startIndex, offsetBy: scanned.utf8.count)
             let part = source[from..<to]
             if Self.splitsCleanly(part) {
@@ -125,8 +132,9 @@ struct VoiceReadProgress: Equatable {
             }
         }
         let tail = SpokenText.plainLines(String(source[from...]))
+        let head = source.utf8.index(source.startIndex, offsetBy: frontEnd)
         return Spoken(lines: Joined(kept: lines, new: tail), words: Joined(kept: words, new: Self.words(tail, after: words.last?.end ?? 0)),
-                      head: source, rule: false, rest: false)
+                      source: source, headRange: head..<source.endIndex, rule: false, rest: false)
     }
 
     private init(scanned: String) { self.scanned = scanned }
