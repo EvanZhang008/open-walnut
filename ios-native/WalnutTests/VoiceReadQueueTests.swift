@@ -240,7 +240,8 @@ final class VoiceReadQueueTests: XCTestCase {
 
     func testAnEntityIsNoSentenceEnd() {
         var q = VoiceReadQueue()
-        XCTAssertEqual(texts(q.next("A &lt;b&gt; tag. Next", final: false)), ["A <b> tag."])
+        // "<b>" decoded is a word between angle brackets: read as the word (the shared rule).
+        XCTAssertEqual(texts(q.next("A &lt;b&gt; tag. Next", final: false)), ["A b tag."])
     }
 
     func testARepeatedSentenceIsPlacedWhereTheVoiceWas() {

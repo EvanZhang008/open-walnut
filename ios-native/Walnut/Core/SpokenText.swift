@@ -66,79 +66,43 @@ enum SpokenText {
         return (split.head, split.rule && split.rest)
     }
 
-    /// `raw` up to its first `---` line outside a code block (`isRule`) with something to
-    /// say above it: the head, whether a rule ended it, and whether anything follows the
-    /// rule. A reply that OPENS with a rule (front matter, a divider), or whose part above
-    /// one holds nothing that can be said (only a table, a picture, a page, a card line), has
-    /// its words below: that rule is no cut, and the reply is never left silent. Front matter
-    /// (`frontMatter`) is neither words nor the cut: the head starts after it.
+    /// `raw` up to its first `---` line outside fenced code (`isRule`) with something to say
+    /// above it: the head, whether a rule ended it, and whether anything follows the rule. A
+    /// reply that OPENS with a rule (a divider), or whose part above one holds nothing that can
+    /// be said (only a table, a picture, a page, a card line), has its words below: that rule
+    /// is no cut, and the reply is never left silent. Front matter at the very top
+    /// (`SpokenMarkup.frontMatterEnd`) is neither words nor the cut: the head starts after it.
     static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
         guard raw.contains("---") else { return (raw, false, false) }
-        let body = frontMatter(raw).end.map { String(raw[raw.utf8.index(raw.startIndex, offsetBy: $0)...]) } ?? raw
-        let lines = body.components(separatedBy: "\n")
-        var fence: Character?
-        for (i, line) in lines.enumerated() {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if let mark = t.first, mark == "`" || mark == "~", t.hasPrefix(String(repeating: mark, count: 3)) {
-                // A block opened and closed on one line ("```npm i```") is no fence.
-                if t.dropFirst(3).contains(String(repeating: mark, count: 3)) { continue }
-                if fence == nil { fence = mark } else if fence == mark { fence = nil }
-                continue
-            }
-            guard fence == nil, isRule(line) else { continue }
+        let top = SpokenMarkup.frontMatterEnd(raw, whole: true)
+        let text = top > 0 ? String(raw[raw.utf8.index(raw.startIndex, offsetBy: top)...]) : raw
+        let lines = text.components(separatedBy: "\n")
+        // A `---` inside fenced code is code (a YAML document), not the rule: the rule is looked
+        // for with the code blanked, line for line.
+        let shown = blankingFences(text).components(separatedBy: "\n")
+        for i in lines.indices where isRule(shown[i]) {
             let head = lines[..<i].joined(separator: "\n")
             guard !plain(head).isEmpty else { continue }
             let tail = lines[(i + 1)...].joined(separator: "\n")
             return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        return (body, false, false)
+        return (text, false, false)
     }
 
-    /// A reply's front matter: its first line is `---`, then lower case `key: value` lines
-    /// (at least one; a YAML list item after a key) up to the next `---`. `end`: the UTF-8
-    /// length up to just after that closing line. `open`: it may be front matter still being
-    /// written, so nothing of the reply is final yet. A `---` above a sentence ("Summary: all
-    /// tests pass.") is a divider. Looks only as far as the front matter goes.
-    static func frontMatter(_ text: String) -> (end: Int?, open: Bool) {
-        guard text.hasPrefix("---") else { return (nil, false) }
-        var keys = 0
-        var first = true
-        var at = text.startIndex
-        while true {
-            let newline = text[at...].firstIndex(of: "\n")
-            let line = text[at..<(newline ?? text.endIndex)]
-            if first {
-                guard newline != nil, isRule(String(line)) else { return (nil, false) }
-            } else if isRule(String(line)) {
-                guard keys > 0 else { return (nil, false) }
-                // A closing line with nothing after it may still be written ("----"): it closes a
-                // finished reply, and holds one still being written.
-                guard let newline else { return (text.utf8.count, true) }
-                return (text.utf8.distance(from: text.startIndex, to: text.index(after: newline)), false)
-            } else if let kind = frontMatterLine(line, keys: keys) {
-                if kind == .key { keys += 1 }
-            } else {
-                // The line being written may still become a key or the closing rule.
-                guard newline == nil else { return (nil, false) }
-                let typing = line.range(of: #"^([a-z_][a-z0-9_-]*)?$"#, options: .regularExpression) != nil
-                    || (keys > 0 && line.range(of: #"^\s*-{0,2}\s*$"#, options: .regularExpression) != nil)
-                return (nil, typing)
+    /// Fenced code, closed or running to the end, found left to right (backticks or tildes,
+    /// whichever comes first): what `plain` leaves out.
+    static let fenced = try! NSRegularExpression(pattern: #"```[\s\S]*?(```|\z)|~~~[\s\S]*?(~~~|\z)"#)
+
+    /// `text` with every character of its fenced code but line breaks made a backtick.
+    private static func blankingFences(_ text: String) -> String {
+        let ns = text as NSString
+        let out = NSMutableString(string: text)
+        for match in fenced.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            for k in match.range.location..<NSMaxRange(match.range) where ns.character(at: k) != 10 {
+                out.replaceCharacters(in: NSRange(location: k, length: 1), with: "`")
             }
-            guard let newline else { return (nil, true) }
-            at = text.index(after: newline)
-            first = false
         }
-    }
-
-    /// The reply may be opening front matter that is not closed yet: nothing of it is final.
-    static func frontMatterOpen(_ text: String) -> Bool { frontMatter(text).open }
-
-    private enum FrontMatterLine { case key, item }
-
-    /// One line of front matter: a lower case YAML key, or a list item after one.
-    private static func frontMatterLine(_ line: Substring, keys: Int) -> FrontMatterLine? {
-        if line.range(of: #"^[a-z_][a-z0-9_-]*:(\s|$)"#, options: .regularExpression) != nil { return .key }
-        return keys > 0 && line.range(of: #"^\s*- "#, options: .regularExpression) != nil ? .item : nil
+        return out as String
     }
 
     // MARK: - Markdown and HTML to sentences
@@ -154,8 +118,8 @@ enum SpokenText {
     static func plainLines(_ text: String, widgets: Bool = true) -> [String] {
         var s = text
         // Blocks that have no spoken form at all.
-        s = replace(s, #"```[\s\S]*?(```|$)"#, "\n")
-        s = replace(s, #"~~~[\s\S]*?(~~~|$)"#, "\n")
+        let whole = NSRange(location: 0, length: (s as NSString).length)
+        s = fenced.stringByReplacingMatches(in: s, range: whole, withTemplate: "\n")
         // Tags, drawings, styles and widgets: the rule the server and the web read by too.
         s = SpokenMarkup.withoutMarkup(s, widgets: widgets)
         // `&amp;` last, as the server does: "&amp;lt;" is the text "&lt;".
@@ -164,6 +128,10 @@ enum SpokenText {
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&amp;", with: "&")
+        // A word someone wrote between angle brackets is said as the word: "git push origin
+        // <branch>" is heard as "git push origin branch", a tag named in backticks as its name.
+        // What is glued to a name before it stays as written (a type: "Option<String>").
+        s = placeholders(s)
         // Links keep their words; images and bare URLs go.
         s = replace(s, #"!\[[^\]]*\]\([^)]*\)"#, "")
         s = replace(s, #"\[([^\]]+)\]\([^)]*\)"#, "$1")
@@ -198,7 +166,26 @@ enum SpokenText {
 
     /// A line that holds only `---`: the end of the spoken part (`spokenPart`).
     static func isRule(_ line: String) -> Bool {
-        line.trimmingCharacters(in: .whitespaces) == "---"
+        line.trimmingCharacters(in: .whitespacesAndNewlines) == "---"
+    }
+
+    /// One name between angle brackets, not glued to a name before it; the group after it is
+    /// a letter or digit right after it (the server's `PLACEHOLDER`).
+    private static let placeholder = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])<([A-Za-z][A-Za-z0-9_-]*)>(?=([\p{L}\p{N}])?)"#)
+
+    /// Each placeholder as its name, and a space after it when a letter or digit follows.
+    private static func placeholders(_ s: String) -> String {
+        guard s.contains("<") else { return s }
+        let ns = s as NSString
+        var out = ""
+        var at = 0
+        for m in placeholder.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+            out += ns.substring(with: m.range(at: 1))
+            if m.range(at: 2).location != NSNotFound { out += " " }
+            at = NSMaxRange(m.range)
+        }
+        return out + ns.substring(from: at)
     }
 
     /// `/Users/me/repo/src/Foo.swift` and `src/Foo.swift` are read as `Foo.swift`.

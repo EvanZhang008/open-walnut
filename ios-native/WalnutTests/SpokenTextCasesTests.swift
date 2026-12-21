@@ -134,15 +134,18 @@ final class SpokenTextCasesTests: XCTestCase {
             ("an escaped entity",
              "Use &amp;lt;tag&amp;gt; here.",
              "Use &lt;tag&gt; here."),
+            // No tag runs over a blank line, inside a quote too (the shared rule), so these are
+            // read as the server reads them.
             ("a drawing whose quoted attribute holds a blank line",
              "<svg data=\"a\n\nb\" width=\"1\">\n<text>Hidden words</text>\n</svg>\nAfter the drawing.",
-             "After the drawing."),
+             "<svg data=\"a. b\" width=\"1\">. text Hidden words. After the drawing."),
             ("a widget's opening tag with a blank line in it",
              "<div\n\nclass=\"x\">Hidden</div>",
-             "The rest is on screen."),
-            ("a capitalized tag glued to a word, with attributes",
+             "<div. class=\"x\">Hidden."),
+            // Right after a word, a name that is no element of HTML and has no hyphen is a type.
+            ("a capitalized name glued to a word, with attributes",
              "Done<Card title=\"Secret words\">inside</Card> after.",
-             "Done inside after."),
+             "Done<Card title=\"Secret words\">inside after."),
             ("a divider above capitalized lines is no front matter",
              "---\nSummary: all tests pass.\nNext: deploy.\n---\nDetails below.",
              "Summary: all tests pass. Next: deploy. The rest is on screen."),

@@ -45,7 +45,7 @@ struct VoiceReadProgress: Equatable {
     private var scanned = ""
     /// The reply up to where `lines` were made from.
     private var linesFrom = ""
-    /// The UTF-8 length of the reply's front matter (`SpokenText.frontMatter`): its lines begin after it.
+    /// The UTF-8 length of the reply's front matter (`SpokenMarkup.frontMatterEnd`): its lines begin after it.
     private var frontEnd = 0
     private var lines: [String] = []
     private var words: [Word] = []
@@ -60,7 +60,7 @@ struct VoiceReadProgress: Equatable {
     /// over several lines): the cut is never inside a tag. Front matter still open holds
     /// everything.
     mutating func ready(_ text: String) -> String {
-        if SpokenText.frontMatterOpen(text) { return "" }
+        if SpokenMarkup.frontMatterEnd(text, whole: false) < 0 { return "" }
         if scanned.isEmpty || !Self.starts(text, with: scanned) { scanned = "" }
         let base = text.utf8.index(text.startIndex, offsetBy: scanned.utf8.count)
         let t = Array(text[base...].unicodeScalars)
@@ -103,7 +103,7 @@ struct VoiceReadProgress: Equatable {
     mutating func spoken(_ source: String) -> Spoken {
         if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) {
             self = VoiceReadProgress(scanned: scanned)
-            frontEnd = SpokenText.frontMatter(source).end ?? 0
+            frontEnd = SpokenMarkup.frontMatterEnd(source, whole: true)
         }
         var from = source.utf8.index(source.startIndex, offsetBy: max(linesFrom.utf8.count, frontEnd))
         // A rule above `linesFrom` was no cut when it was cleaned and never becomes one (what
@@ -165,13 +165,16 @@ struct VoiceReadProgress: Equatable {
     }
 
     /// `part` (whole lines) is cleaned the same alone as inside the reply: every fenced block
-    /// it opens closes in it (``` first, then ~~~, as `SpokenText.plainLines` removes them),
-    /// and no link or picture runs out of it.
+    /// it opens closes in it (found as `SpokenText.plainLines` finds them), and no link or
+    /// picture runs out of it.
     private static func splitsCleanly(_ part: Substring) -> Bool {
         let s = String(part)
-        guard count(of: "```", in: s) % 2 == 0 else { return false }
-        let fenced = s.contains("```") ? s.replacingOccurrences(of: #"```[\s\S]*?(```|$)"#, with: "\n", options: .regularExpression) : s
-        guard count(of: "~~~", in: fenced) % 2 == 0 else { return false }
+        if s.contains("```") || s.contains("~~~") {
+            for m in SpokenText.fenced.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) {
+                let close = m.range(at: 1).location != NSNotFound ? m.range(at: 1) : m.range(at: 2)
+                if close.location == NSNotFound || close.length == 0 { return false }
+            }
+        }
         let open = s.range(of: "[", options: .backwards)
         let close = s.range(of: "]", options: .backwards)
         if let open, close.map({ $0.lowerBound < open.lowerBound }) ?? true { return false }
@@ -179,15 +182,6 @@ struct VoiceReadProgress: Equatable {
         return true
     }
 
-    private static func count(of mark: String, in s: String) -> Int {
-        var n = 0
-        var at = s.startIndex
-        while let r = s.range(of: mark, range: at..<s.endIndex) {
-            n += 1
-            at = r.upperBound
-        }
-        return n
-    }
 
     /// `text` starts with the same bytes as `prefix`.
     private static func starts(_ text: String, with prefix: String) -> Bool {

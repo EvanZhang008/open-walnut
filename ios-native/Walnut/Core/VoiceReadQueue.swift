@@ -89,25 +89,25 @@ struct VoiceReadQueue: Equatable {
         // Lines said already are not looked at again.
         let skip = spoken.cachedLines > 0 && spokenCount >= spoken.cachedLetters
         var seen = skip ? spoken.cachedLetters : 0
+        // The line the place is at the end of: what it says after its last letter may not have
+        // been said yet (the "}." after "red;" of ".a { color: red; }.").
+        var placeLine = skip && spokenCount == spoken.cachedLetters
+            ? spoken.lines.kept.last { $0.contains(where: Self.isWord) } : nil
         for line in skip ? spoken.lines.new : Array(spoken.lines) {
             let count = line.reduce(0) { $0 + (Self.isWord($1) ? 1 : 0) }
             defer { seen += count }
+            if count > 0, seen + count == spokenCount { placeLine = line }
             guard seen + count > spokenCount else { continue }
-            var after = Self.after(spokenCount - seen, lettersOf: line)
-            if spokenCount > seen { after = Self.dropping(spokenTrail, from: after) }
-            let rest = String(after.drop(while: Self.leadingMarks.contains))
-            guard !rest.isEmpty else { continue }
-            let (kept, cut) = fit(rest)
-            if !kept.isEmpty {
-                spentSeconds += SpokenText.estimatedSeconds(kept)
-                out.append(Piece(text: kept, language: voice(for: kept)))
-                spokenTrail = Self.trail(of: kept)
+            if let done = placeLine {
+                placeLine = nil
+                if say(Self.afterLastLetter(of: done), continuing: true, ending: true, into: &out) { return finish(out, spoken) }
             }
-            if cut {
-                ended = true
-                out.append(restPiece(spoken.lines))
-                return out
+            if say(Self.after(spokenCount - seen, lettersOf: line), continuing: spokenCount > seen, ending: false, into: &out) {
+                return finish(out, spoken)
             }
+        }
+        if let done = placeLine, say(Self.afterLastLetter(of: done), continuing: true, ending: true, into: &out) {
+            return finish(out, spoken)
         }
         spokenCount = words.last?.end ?? 0
         spokenTail = words.suffix(Self.tailWords).map(\.word)
@@ -124,6 +124,34 @@ struct VoiceReadQueue: Equatable {
             if spoken.rest { out.append(restPiece(spoken.lines)) }
         }
         return out
+    }
+
+    /// Say `text`, what of a line is not said yet: `continuing` the line the last piece was
+    /// of (what that piece said after its last word is not said again), `ending` it (all its
+    /// letters were said: only its last marks are left). True when the budget ran out.
+    private mutating func say(_ text: Substring, continuing: Bool, ending: Bool, into out: inout [Piece]) -> Bool {
+        var rest = text
+        if continuing {
+            // After what the last piece said there, only white space is left to skip; when that
+            // is not found (a new copy of the text), the marks a sentence ends with.
+            let dropped = Self.dropping(spokenTrail, from: text)
+            rest = dropped.count < text.count ? dropped : text.drop(while: Self.leadingMarks.contains)
+        }
+        let said = String(rest).trimmingCharacters(in: .whitespaces)
+        guard !said.isEmpty else { return false }
+        let (kept, cut) = fit(said)
+        if !kept.isEmpty {
+            spentSeconds += SpokenText.estimatedSeconds(kept)
+            out.append(Piece(text: kept, language: voice(for: kept)))
+            spokenTrail = ending ? String(text).trimmingCharacters(in: .whitespaces) : Self.trail(of: kept)
+        }
+        return cut
+    }
+
+    /// The budget ran out: nothing more is said but the line that the rest is on screen.
+    private mutating func finish(_ out: [Piece], _ spoken: VoiceReadProgress.Spoken) -> [Piece] {
+        ended = true
+        return out + [restPiece(spoken.lines)]
     }
 
     // MARK: - What is ready
@@ -308,6 +336,11 @@ struct VoiceReadQueue: Equatable {
     }
 
     /// `line` after its first `count` letters and digits.
+    private static func afterLastLetter(of line: String) -> Substring {
+        guard let last = line.lastIndex(where: isWord) else { return line[...] }
+        return line[line.index(after: last)...]
+    }
+
     private static func after(_ count: Int, lettersOf line: String) -> Substring {
         guard count > 0 else { return line[...] }
         var seen = 0
