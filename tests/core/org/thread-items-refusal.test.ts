@@ -52,6 +52,18 @@ describe('what the door is refused, under the lock', () => {
     expect(r!.message).toContain(B)
   })
 
+  it('a reply-to naming a message no live thread of the node holds: 400 naming it (review r3, finding 3)', () => {
+    const f = numbered()
+    const r = replyOf(f, A)
+    expect(itemsRefusal(f.threads, { thread: A, by: 'human', replies: [{ id: r, replyTo: { thread: B, id: replyOf(f, B) } }] })).toBeNull()
+    expect(itemsRefusal(f.threads, { thread: A, by: 'human', messages: [{ id: `tm-${A.slice(3)}`, replyTo: { thread: B, id: `tm-${B.slice(3)}` } }] })).toBeNull()
+    const nowhere = itemsRefusal(f.threads, { thread: A, by: 'human', replies: [{ id: r, replyTo: { thread: B, id: 'rp-0000000000ff' } }] })
+    expect(nowhere).toMatchObject({ status: 400, code: 'bad_input' })
+    expect(nowhere!.message).toContain('rp-0000000000ff')
+    const merged = mergeThreads(f, B, A, 'human', at(20)).file
+    expect(itemsRefusal(merged.threads, { thread: A, by: 'human', replies: [{ id: replyOf(merged, A), replyTo: { thread: B, id: replyOf(f, B) } }] })).toMatchObject({ status: 400 })
+  })
+
   it('a reply gone since the caller read it: 404 naming it', () => {
     const f = numbered()
     const gone = { ...f, threads: f.threads.map((t) => (t.id === A ? { ...t, messages: t.messages.map((m) => ({ ...m, replies: [] })) } : t)) }

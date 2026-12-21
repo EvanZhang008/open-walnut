@@ -7,7 +7,8 @@
  * thread_get's shape shows "#1" and "#2"; with the switch off that door writes nothing (409); a TL;DR
  * that is no line is refused (400) and the stored one stays; a thread that moved to another node
  * answers 409 naming where it went, never 200 for fields not stored (review r1, findings 1 and 2);
- * one id named twice in a call is refused (400, review r2, finding D).
+ * one id named twice in a call, or a reply-to naming a message the node does not hold, is refused
+ * (400, review r2 D, r3 3).
  * Only the Claude CLI is absent (no session runs). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -131,6 +132,11 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
     const twice = await api('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Pine straw' }, { id: rid, tldr: 'Wheat straw' }] }, asLead)
     expect(twice.status, JSON.stringify(twice.json)).toBe(400)
     expect(JSON.stringify(twice.json)).toContain(`${rid} twice`)
+    // A reply-to naming a message no thread of the node holds (review r3, finding 3): 400 naming it, nothing stored.
+    const nowhere = await api('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, reply_to: { thread: id, id: 'rp-0000000000ff' } }] }, asLead)
+    expect(nowhere.status, JSON.stringify(nowhere.json)).toBe(400)
+    expect(JSON.stringify(nowhere.json)).toContain('rp-0000000000ff')
+    expect((await getThread(id)).messages[0]!.replies!.find((x) => x.id === rid)!.replyTo).toBeUndefined()
     expect((await getThread(id)).messages[0]!.replies!.find((x) => x.id === rid)!.tldr).toBe('Straw mulch')
 
     const moved = await api('POST', `/api/v1/tasks/${lead}/threads/${id}/move`, { to: child, why: 'The mulching task does this.' }, asLead)

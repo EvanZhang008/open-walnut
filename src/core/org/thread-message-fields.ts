@@ -101,12 +101,13 @@ function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
 }
 
 /** Why a door's fields by id cannot go on this thread now, or null: read under the lock, on the file the write holds. */
-export interface ItemsRefusal { status: 404 | 409; code: 'no_thread' | 'no_message' | 'thread_elsewhere'; message: string }
+export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no_message' | 'thread_elsewhere' | 'bad_input'; message: string }
 
 /**
  * The refusal of `s` on the file's thread `s.thread`, or null. A thread that moved to another node
  * (its pointer or the copy it left) or was merged into another: 409 naming where it is now; a
- * message the thread does not hold (gone since the caller read it): 404. Pure.
+ * message the thread does not hold (gone since the caller read it): 404; a reply-to naming a message
+ * no thread of the node holds (a merge or move took it, or it never was): 400 naming it. Pure.
  */
 export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): ItemsRefusal | null {
   const t = threads.find((x) => x.id === s.thread);
@@ -116,7 +117,18 @@ export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): Item
   if (!t.messages.length && !t.opener) return { status: 404, code: 'no_thread', message: `Thread ${s.thread} holds no messages here.` };
   const { node, his } = idsOf(t);
   const missing = [...(s.replies ?? []).filter((r) => !node.has(r.id)), ...(s.messages ?? []).filter((m) => !his.has(m.id))].map((x) => x.id);
-  return missing.length ? { status: 404, code: 'no_message', message: `Not in thread ${s.thread}: ${missing.join(', ')} (thread_get lists its message ids and each reply's id).` } : null;
+  if (missing.length) return { status: 404, code: 'no_message', message: `Not in thread ${s.thread}: ${missing.join(', ')} (thread_get lists its message ids and each reply's id).` };
+  const refs = [...(s.replies ?? []), ...(s.messages ?? [])].map((x) => x.replyTo).filter((r): r is ItemRef => !!r);
+  const nowhere = refs.filter((r) => !holds(threads, r));
+  return nowhere.length ? { status: 400, code: 'bad_input', message: `reply_to names a message no thread of this node holds: ${nowhere.map((r) => `${r.id} in ${r.thread}`).join(', ')} (thread_get lists each thread's message ids and each reply's id).` } : null;
+}
+
+/** Whether a live thread of `threads` (not moved or merged away) holds the message `r` names. Pure. */
+function holds(threads: readonly OrgThread[], r: ItemRef): boolean {
+  const t = threads.find((x) => x.id === r.thread);
+  if (!t || t.movedTo || t.mergedInto) return false;
+  const { node, his } = idsOf(t);
+  return node.has(r.id) || his.has(r.id);
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
