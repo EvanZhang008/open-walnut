@@ -20,6 +20,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
 import { endStallTimers, trackSession } from './runner-quiet.js'
 import { settleBackgroundWork } from './background-work.js'
+import { _resetOwedRowsForTesting } from '../../src/core/session-channel/answered-rows.js'
 
 export const SID = '30000000-0000-4000-8000-0000000000a1'
 
@@ -158,6 +159,10 @@ export async function probeTeardown(): Promise<void> {
       }
     } finally {
       endStallTimers()
+      // The watch for a host-answered start's row (answered-rows.ts) checks the store on its own
+      // timer, 1 s to minutes later: one left armed opened sessions.sqlite while a later test's
+      // teardown removed it ("disk I/O error", host-judged-runner.test.ts in a batch of 20 files).
+      _resetOwedRowsForTesting()
       await _settleRecentTouchesForTesting()
       await settleBackgroundWork()
     }

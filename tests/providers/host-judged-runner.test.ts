@@ -29,6 +29,7 @@ import { HostRequestNotSent, type LeaderSide } from '../../src/core/session-chan
 import { applyHostChannelBatch, getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { applyHanded } from '../helpers/handed-rows.js'
 import { handsNow } from '../../src/core/session-channel/handed-sessions.js'
+import { owedRowsNow } from '../../src/core/session-channel/answered-rows.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetLineParseCountForTesting, lineParsesOf } from '../../src/providers/line-parse-count.js'
@@ -556,6 +557,17 @@ describe('a start hands the host its session, and only that one (handed-sessions
     expect(attemptStartedOn('devbox', 'att-1')).toBe(true)
     expect(attemptStartedOn('devbox-b', 'att-1')).toBe(false)
     expect(attemptStartedOn('devbox', 'att-2')).toBe(false)
+  })
+
+  it('the watch for an answered start\'s row ends with its test: no check of it opens the next test\'s store (runner-probe-harness probeTeardown)', async () => {
+    const h = harness()
+    setHostJudgeProbe((host) => host === 'devbox')
+    fakeSide({ answerSid: 'acp-moved-1' })
+    await h.runner.startSession({ taskId: 'gate-task-b', message: 'go', host: 'devbox' } as never, 'test')
+    expect(owedRowsNow().map((w) => w.sid)).toContain('acp-moved-1')
+    await probeTeardown()
+    expect(owedRowsNow()).toEqual([])
+    await probeSetup()
   })
 
   it('a start the host refuses, or one that never left, leaves no hand', async () => {
