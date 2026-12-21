@@ -69,13 +69,18 @@ enum SpokenMarkup {
         "samp", "search", "select", "slot", "small", "source", "span", "strike", "strong", "sub", "summary", "sup", "tbody",
         "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track", "tt", "u", "ul", "var", "video",
         "wbr",
+        // The parts of a drawing and of a formula nobody writes as a placeholder; `text`, `path`,
+        // `line`, `use` and `ms` are left out because people do ("wait <ms> milliseconds").
+        "defs", "g", "tspan",
+        "mfrac", "mi", "mn", "mo", "mover", "mroot", "mrow", "msqrt", "msub", "msubsup", "msup", "mtext", "munder",
     ]
     /// Walnut's own elements (`<walnut-card>`, `<walnut-choice>`): markup wherever they stand.
     private static let ownElement = "walnut-"
 
     /// The tag that starts at `t[i]` (a `<`): no tag for "a < b", "<3", "Option<String>" and a
     /// word between angle brackets (`<branch>`). `lineStart`: only white space stands before it
-    /// on its line, as the caller counts lines; nil looks back for white space.
+    /// on its line, as the caller counts lines; nil looks back for white space. `afterTag`: the
+    /// character before it is the `>` of a tag the caller took out.
     ///
     /// What only looks like a tag takes no words with it: a `<` in prose never reaches a `>` on
     /// a later line (only a widget's tag that begins its line, or whose next line is an
@@ -83,7 +88,7 @@ enum SpokenMarkup {
     /// element is markup only when written like markup (an attribute, or closing itself); and
     /// right after a word an element needs a name of two letters or more in one case
     /// ("H<sub>2</sub>O"), any other name a hyphen and an attribute.
-    static func tagAt(_ t: Text, _ i: Int, lineStart: Bool? = nil) -> Found {
+    static func tagAt(_ t: Text, _ i: Int, lineStart: Bool? = nil, afterTag: Bool = false) -> Found {
         let n = t.count
         if starts(t, "<!--", at: i) {
             guard let close = find(t, "-->", from: i + 4) else { return .partial }
@@ -122,7 +127,8 @@ enum SpokenMarkup {
             }
         }
         var attribute = false
-        var overLines = widget && (lineStart ?? startsLine(t, i))
+        let atLineStart = lineStart ?? startsLine(t, i)
+        var overLines = widget && atLineStart
         var quote: Unicode.Scalar?
         let stop = min(n, i + maxTag)
         var j = k
@@ -153,7 +159,20 @@ enum SpokenMarkup {
                 quote = ch
             } else if ch == ">" {
                 let selfClosing = t[j - 1] == "/"
-                if mustShow, !attribute, !selfClosing { return .none }
+                if mustShow, !attribute, !selfClosing {
+                    // A name and nothing else is a word ("git push origin <branch>"), except where
+                    // only markup is written: right after another tag ("<g><text>Label</text></g>"),
+                    // or alone on its line ("<thinking>" above the lines it wraps). The end of the
+                    // text is no line end: a placeholder that ends a reply is still read.
+                    if j != k { return .none }
+                    if !afterTag {
+                        if !atLineStart { return .none }
+                        var m = j + 1
+                        while m < n, t[m] == " " || t[m] == "\t" || t[m] == "\r" { m += 1 }
+                        if m >= n { return .partial }
+                        if t[m] != "\n" { return .none }
+                    }
+                }
                 return .tag(Tag(name: name, closing: closing, selfClosing: selfClosing, end: j + 1))
             } else if ch == "<" {
                 return .none
@@ -352,6 +371,8 @@ enum SpokenMarkup {
         let n = t.count
         var i = 0
         var lineStart = true
+        // Just after the last tag that was only taken out.
+        var tagEnd = -1
         while i < n {
             let c = t[i]
             if fences, c == "`" || c == "~", let mark = ["```", "~~~"].first(where: { starts(t, $0, at: i) }) {
@@ -367,13 +388,14 @@ enum SpokenMarkup {
                 continue
             }
             if c == "<" {
-                switch tagAt(t, i, lineStart: lineStart) {
+                switch tagAt(t, i, lineStart: lineStart, afterTag: i == tagEnd) {
                 case .tag(let tag):
                     if scanning { tags.append(i..<tag.end) }
                     let kind = opens(tag, lineStart: lineStart)
                     if kind == nil || (kind == .block && !widgets) {
                         if !scanning { out.append(" ") }
                         i = tag.end
+                        tagEnd = tag.end
                         continue
                     }
                     let end = kind == .raw ? rawEnd(t, name: tag.name, from: tag.end) : blockEnd(t, name: tag.name, from: tag.end)

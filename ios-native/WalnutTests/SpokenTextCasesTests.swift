@@ -197,7 +197,8 @@ final class SpokenTextCasesTests: XCTestCase {
             said = pass
         }
         let seconds = PerfGate.median(samples)
-        XCTAssertLessThan(seconds, 1.0, "20,000 characters in 20-character parts took \(seconds) s (median of 3)", file: file, line: line)
+        // Catches the whole-text rescan per part (39 s), not a slow runner (1.95 s on CI's macOS sim).
+        XCTAssertLessThan(seconds, 5.0, "20,000 characters in 20-character parts took \(seconds) s (median of 3)", file: file, line: line)
         same(norm(Self.join(said)), norm(SpokenText.plain(SpokenText.splitAtRule(raw).head)),
              "the long reply reads every word once", file: file, line: line)
     }

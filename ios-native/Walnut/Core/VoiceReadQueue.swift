@@ -81,7 +81,7 @@ struct VoiceReadQueue: Equatable {
         let source = final ? text : progress.ready(text)
         // Most flushes add nothing ready: no cleaning of the text then.
         if !final, source == lastSource { return [] }
-        let spoken = progress.spoken(source)
+        let spoken = progress.spoken(source, final: final)
         lastSource = source
         let words = spoken.words
         place(in: words)
@@ -160,7 +160,7 @@ struct VoiceReadQueue: Equatable {
     /// them and anything follows it.
     static func spoken(_ text: String, final: Bool) -> (lines: [String], head: String, rule: Bool, rest: Bool) {
         var progress = VoiceReadProgress()
-        let spoken = progress.spoken(final ? text : progress.ready(text))
+        let spoken = final ? progress.spoken(text, final: true) : progress.spoken(progress.ready(text))
         return (Array(spoken.lines), spoken.head, spoken.rule, spoken.rest)
     }
 

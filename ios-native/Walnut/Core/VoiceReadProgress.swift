@@ -99,8 +99,8 @@ struct VoiceReadProgress: Equatable {
     // MARK: - Its spoken lines
 
     /// The spoken lines of `source`, a text whose words can no longer change (`ready`, or
-    /// the finished reply).
-    mutating func spoken(_ source: String) -> Spoken {
+    /// the finished reply: `final`, when front matter with nothing to say below it is read).
+    mutating func spoken(_ source: String, final: Bool = false) -> Spoken {
         if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) {
             self = VoiceReadProgress(scanned: scanned)
             frontEnd = SpokenMarkup.frontMatterEnd(source, whole: true)
@@ -108,14 +108,14 @@ struct VoiceReadProgress: Equatable {
         var from = source.utf8.index(source.startIndex, offsetBy: max(linesFrom.utf8.count, frontEnd))
         // A rule above `linesFrom` was no cut when it was cleaned and never becomes one (what
         // is above it stays the same): only a `---` after it can be.
-        if source[from...].contains("---") {
-            let split = SpokenText.splitAtRule(source)
-            if split.rule {
+        if source[from...].contains("---") || (final && frontEnd > 0) {
+            let split = SpokenText.splitAtRule(source, final: final)
+            if split.rule || (final && frontEnd > 0) {
                 self = VoiceReadProgress(scanned: scanned)
                 let lines = SpokenText.plainLines(split.head)
                 return Spoken(lines: Joined(kept: [], new: lines), words: Joined(kept: [], new: Self.words(lines)),
                               source: split.head, headRange: split.head.startIndex..<split.head.endIndex,
-                              rule: true, rest: split.rest)
+                              rule: split.rule, rest: split.rest)
             }
         }
         // Clean once more of it: up to the place nothing can change, when the cleaning can be

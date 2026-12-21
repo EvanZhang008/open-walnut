@@ -72,14 +72,20 @@ enum SpokenText {
     /// be said (only a table, a picture, a page, a card line), has its words below: that rule
     /// is no cut, and the reply is never left silent. Front matter at the very top
     /// (`SpokenMarkup.frontMatterEnd`) is neither words nor the cut: the head starts after it.
-    static func splitAtRule(_ raw: String) -> (head: String, rule: Bool, rest: Bool) {
+    ///
+    /// Front matter with nothing that can be said below it (an answer written as `key: value`
+    /// between two dividers, or a table under a title) is all there is to say: the reply is read
+    /// as if it opened with a divider. That is told only of a `final` reply; one still being
+    /// written leaves its front matter out, as the server's stream reader does until it ends.
+    static func splitAtRule(_ raw: String, final: Bool = true) -> (head: String, rule: Bool, rest: Bool) {
         guard raw.contains("---") else { return (raw, false, false) }
         let top = SpokenMarkup.frontMatterEnd(raw, whole: true)
-        let text = top > 0 ? String(raw[raw.utf8.index(raw.startIndex, offsetBy: top)...]) : raw
-        let lines = text.components(separatedBy: "\n")
+        let below = top > 0 ? String(raw[raw.utf8.index(raw.startIndex, offsetBy: top)...]) : raw
+        let text = top > 0 && final && plain(below).isEmpty ? raw : below
+        let lines = Self.lines(of: text)
         // A `---` inside fenced code is code (a YAML document), not the rule: the rule is looked
         // for with the code blanked, line for line.
-        let shown = blankingFences(text).components(separatedBy: "\n")
+        let shown = Self.lines(of: blankingFences(text))
         for i in lines.indices where isRule(shown[i]) {
             let head = lines[..<i].joined(separator: "\n")
             guard !plain(head).isEmpty else { continue }
@@ -87,6 +93,12 @@ enum SpokenText {
             return (head, true, !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         return (text, false, false)
+    }
+
+    /// `text` cut at each line feed, a carriage return before one kept with its line (a Swift
+    /// character holds both, so a split by characters would not cut there).
+    static func lines(of text: String) -> [String] {
+        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String(String.UnicodeScalarView($0)) }
     }
 
     /// Fenced code, closed or running to the end, found left to right (backticks or tildes,
@@ -141,8 +153,8 @@ enum SpokenText {
         s = s.replacingOccurrences(of: "`", with: "")
 
         var out: [String] = []
-        for rawLine in s.components(separatedBy: "\n") {
-            var line = rawLine.trimmingCharacters(in: .whitespaces)
+        for rawLine in Self.lines(of: s) {
+            var line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
             // Table rows and their separators have no spoken form.
             if line.hasPrefix("|") { continue }
@@ -157,7 +169,7 @@ enum SpokenText {
             line = replace(line, #"(?<![\w*])\*(\S[^*\n]*?)\*(?![\w*])"#, "$1")
             line = replace(line, #"(?<![\w_])_(\S[^_\n]*?)_(?![\w_])"#, "$1")
             line = shortenPaths(line)
-            line = replace(line, #"\s{2,}"#, " ").trimmingCharacters(in: .whitespaces)
+            line = replace(line, #"\s{2,}"#, " ").trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
             out.append(endSentence(line))
         }
@@ -170,10 +182,11 @@ enum SpokenText {
     }
 
     /// One name between angle brackets, not glued to a name before it; the group after it is
-    /// a letter or digit right after it (the server's `PLACEHOLDER`).
-    private static let placeholder = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])<([A-Za-z][A-Za-z0-9_-]*)>(?=([\p{L}\p{N}])?)"#)
+    /// what stands right after it when that would glue onto the name (the server's `PLACEHOLDER`).
+    private static let placeholder = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])<([A-Za-z][A-Za-z0-9_-]*)>(?=([\p{L}\p{N}<])?)"#)
 
-    /// Each placeholder as its name, and a space after it when a letter or digit follows.
+    /// Each placeholder as its name, and a space after it when a letter, a digit or the `<` of
+    /// the next one follows ("<Ctrl><C>" is "Ctrl C").
     private static func placeholders(_ s: String) -> String {
         guard s.contains("<") else { return s }
         let ns = s as NSString
