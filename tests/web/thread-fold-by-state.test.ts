@@ -481,8 +481,8 @@ describe('every kind of thread card folds through the one fold', () => {
     // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts),
     // with the places his stay holds kept inside them (holdStayPlaces).
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? (?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
-    // top-thread-model.ts only counts the Working threads for the top bar's words: it draws no card.
-    expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/top-thread-model.ts`])
+    // No other file groups threads (the top bar's Working count went with threads_each_question, 2026-12-19).
+    expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([])
   })
 
   it('no file but thread-fold.tsx keeps a thread card\'s fold', () => {

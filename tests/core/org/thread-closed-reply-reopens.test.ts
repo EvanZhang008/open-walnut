@@ -22,7 +22,7 @@ function bed(id: string, closed?: ThreadClosed, more: Partial<OrgThread> = {}): 
 }
 const file = (...threads: OrgThread[]): ThreadsFile => ({ taskId: 'garden', threads } as ThreadsFile)
 const reply = (threadId: string, via: 'follow-up' | 'chat' = 'follow-up') =>
-  ({ text: 'And the north bed?', via, threadId, at: LATER, newThreadId: 'th-new0001' } as const)
+  ({ text: 'And the north bed?', via, threadId, at: LATER, newThreadId: 'th-0e0001' } as const)
 
 const CLOSERS: Array<[string, ThreadClosed]> = [
   ['he closed it himself, days ago', { how: 'acked', at: AT, by: 'human' }],
@@ -75,7 +75,7 @@ describe('his reply on a closed card opens that card again', () => {
     // Where his words went here (review 2026-12-20 C16): a thread of their own that follows the moved one,
     // never the moved record (the send path hands his reply on to where it lives: thread-capture.ts).
     expect(r.created).toBe(true)
-    expect(r.thread.id).toBe('th-new0001')
+    expect(r.thread.id).toBe('th-0e0001')
     expect(r.thread.follows).toBe('th-ab05')
     expect(r.thread.messages.map((m) => m.text)).toEqual(['And the north bed?'])
     expect(r.file.threads.find((t) => t.id === 'th-ab05')?.messages).toHaveLength(1)
@@ -85,7 +85,8 @@ describe('his reply on a closed card opens that card again', () => {
   // filed as a letter message naming that thread, opened a new `follows` card beside it.
   it('his letter answer\'s note lands on the letter\'s own thread: it stays closed, and no new card', () => {
     const letter = bed('th-ab06', { how: 'acked', at: AT, by: 'human' }, { letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }], done: true } } as Partial<OrgThread>)
-    const r = fileMessage(file(letter), { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: LATER, newThreadId: 'th-new0002' })
+    // The note comes with his answer, a minute after the settle closed it (a later one would find the record swept).
+    const r = fileMessage(file(letter), { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: '2026-12-01T08:01:00.000Z', newThreadId: 'th-0e0002' })
     expect(r.created).toBe(false)
     expect(r.thread.id).toBe('th-ab06')
     expect(r.thread.closed).toEqual(letter.closed)

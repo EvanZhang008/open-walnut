@@ -66,8 +66,10 @@ describe('the status answer writes no thread\'s one line, nor its card\'s words'
       const f = twelve()
       const plan = planThreadWrites(f, lines(f, state), [], {}, true, OP)
       expect(JSON.stringify(plan.writes)).not.toContain(INVENTED)
-      // The state alone moves: each working thread an answered line names is answered now; one already working stays.
-      expect(plan.writes.filter((w) => w.patch.state === 'answered').map((w) => w.id).sort()).toEqual(state === 'answered' ? f.threads.map((t) => t.id).sort() : [])
+      // No state is written either: his newest message on each waits for its answer, so an answered line
+      // leaves it as it is and says why (status-thread-line.ts answerInReply); a working line changes nothing.
+      expect(plan.writes.filter((w) => w.patch.state !== undefined)).toEqual([])
+      if (state === 'answered') expect(plan.outcomes.map((o) => o.why)).toEqual(f.threads.map(() => 'answer_in_reply'))
       for (const o of plan.outcomes) if (o.why === 'written') expect(plan.writes.some((w) => w.id === o.id)).toBe(true)
     })
   }

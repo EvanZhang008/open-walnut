@@ -454,7 +454,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_one_matter',
     name: 'One matter, one card',
     description: 'Your chat message stays chat until the agent you talk to tracks it: it opens a thread for a new matter, or its reply joins the open thread it belongs to, so one subject stays one card. Walnut never files your messages by itself, and a decision waiting on you is never joined. Off: each message of yours that names no thread opens a thread of its own, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
-    summary: 'Your chat message stays chat until the agent you talk to puts it on the thread it belongs to, or opens one for a new matter.',
+    summary: 'Your chat message stays chat until the agent puts it on the thread it belongs to, or opens one for a new matter.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,

@@ -230,7 +230,7 @@ const DRAIN_DOORS = { 'src/core/offline-merge/apply-session-send-direct.ts': 1, 
 const CAPTURES: Record<string, string> = {
   'src/core/hints/hint-send.ts': 'reached through prepareHintedSend, whose arrivals are listed above',
   'src/core/org/delivered-send-filing.ts': 'the drain\'s door, which judges first',
-  'src/web/routes/session-chat.ts': 'an engine switch\'s request, judged earlier in the same send',
+  'src/core/sessions/engine-switch-words.ts': 'an engine switch\'s request (fileWords from web/routes/session-chat.ts, judged earlier in the same send), filed once the switch names its session',
 }
 
 /**

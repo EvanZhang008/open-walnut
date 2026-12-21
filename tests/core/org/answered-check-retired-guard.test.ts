@@ -27,7 +27,11 @@ describe('no model check of a turn\'s answer runs, and Walnut merges nothing on 
   })
 
   it('no source imports it or starts a turn check', () => {
-    const found = walk('src').filter((f) => /thread-answered-check(\.js)?['"]|\bcheckTurn(Verdict|Answers)\(|\bsettleQuotedAfterAnswers\(/.test(code(read(f))))
+    // An import of the module, never its name as a usage kind: old usage records still carry 'thread-answered-check'.
+    const starts = /(?:\bfrom\s*|\bimport\(\s*)['"][^'"]*\/thread-answered-check(?:\.js)?['"]|\bcheckTurn(Verdict|Answers)\(|\bsettleQuotedAfterAnswers\(/
+    expect(starts.test(`const { checkTurnVerdict } = await import('../org/thread-answered-check.js')`)).toBe(true)
+    expect(starts.test(`  | 'thread-answered-check' // past kind`)).toBe(false)
+    const found = walk('src').filter((f) => starts.test(code(read(f))))
     expect(found).toEqual([])
   })
 

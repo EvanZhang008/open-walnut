@@ -8,7 +8,7 @@
  * The switch keeps the wish to file on its own record (EngineSwitchState.file_words), so a switch that
  * waits for the old turn's end, or runs after a restart, files it too. A switch that fails files
  * nothing: his words reached no session, and a cancel that delivers them to the old session files them
- * there (engine-switch.ts cancelPendingSwitch). Never throws.
+ * there (engine-switch.ts, its cancel). Never throws.
  */
 import { log } from '../../logging/index.js';
 

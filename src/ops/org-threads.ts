@@ -449,7 +449,7 @@ defineOp({
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
-    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his this turn still held, or those messages names (with open threads, it first lists them). '
+    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],

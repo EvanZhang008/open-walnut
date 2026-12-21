@@ -109,7 +109,7 @@ describe('every thread made for him asks the one-matter check or says why not', 
     // ...and its open reuses the matter read its checks made first: the model is asked once per card.
     expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/const first = await store\.openNodeThreadChecks\([\s\S]*openNodeThread\([^)]*matter: first\.matter/)
     // A status answer opens no thread: its new subjects are always none (thread_create alone opens one).
-    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/const opened: StatusThreadNew\[\] = \[\];/)
+    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, \[\], /)
     expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).not.toMatch(/sortByMatter\(/)
     // writeOwnThreads has that one caller.
     expect(calls().filter((k) => k.endsWith(' writeOwnThreads'))).toEqual(['src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads'])

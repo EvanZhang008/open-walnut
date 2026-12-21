@@ -156,7 +156,7 @@ describe('class guard: a line\'s words become a description only through the rep
     const patch = body(read(`${SESSIONS}/status-thread-line.ts`), 'linePatch')
     expect(patch).toMatch(/line\.part \? line\.progress : lineWords\(t, line\.progress\)/)
     expect(patch).toMatch(/!line\.part && keepsCardWords\(/)
-    expect(body(read(`${SESSIONS}/status-threads.ts`), 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, opened, a\.marks, !from,/)
+    expect(body(read(`${SESSIONS}/status-threads.ts`), 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, \[\], a\.marks, !from,/)
   })
 
   it('a part written as a description is marked as the reply, so the store keeps it whole; a decision\'s part too', () => {

@@ -187,7 +187,7 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(Object.keys(PLANNER_CALLS).filter((k) => !found.has(k)), 'named, and no longer called').toEqual([])
     expect(writes, 'a status answer\'s lines written with no turn bound: pass answerBound\'s bound').toEqual([])
     const threads = read(`${SESSIONS}/status-threads.ts`)
-    expect(body(threads, 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, opened, a\.marks, !from, from \? undefined : op(?:, undefined, vouched)?\)/)
+    expect(body(threads, 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, \[\], a\.marks, !from, from \? undefined : op(?:, undefined, vouched)?\)/)
     const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
     expect(plan.indexOf('opWroteThisTurn(t, op)')).toBeGreaterThan(0)
     expect(plan.indexOf('opWroteThisTurn(t, op)')).toBeLessThan(plan.indexOf('lineOutcome('))
