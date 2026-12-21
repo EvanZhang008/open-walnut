@@ -325,14 +325,14 @@ function SideQuestionDrawerBody({
   const fullscreenPlace = sheetAt && sessionId ? `side-threads|${sheetAt}` : undefined;
   // `drawn`: the sheet is the open drawer, which a kept full screen opens a render after it starts.
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: fullscreenPlace, drawn: expanded });
-  // Closing the drawer ends its full screen; a full screen that comes back with no
-  // drawer open (a reload, a return to the page) opens it.
   // Full screen hides the sheet this one opened over (fullscreen-tab.css): the popover says on that
   // sheet that it is over it, ahead of the re-check below.
   const popoverRef = useRef<HTMLDivElement>(null);
   useSheetMark(popoverRef, UNDER_SHEET_ATTR, expanded && fullscreenClass !== '');
   // Full screen hides the rest of the composer row (globals.css): marks painted there re-check.
   useHidesHighlights(isFullscreen && expanded);
+  // Closing the drawer ends its full screen; a full screen that comes back with no
+  // drawer open (a reload, a return to the page) opens it.
   const wasExpandedRef = useRef(expanded);
   useEffect(() => {
     const was = wasExpandedRef.current;
