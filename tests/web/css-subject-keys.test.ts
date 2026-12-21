@@ -32,7 +32,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { transform } from 'esbuild'
-import { ENGINE_PSEUDO_CLASSES, ENGINE_PSEUDO_ELEMENTS, MAX_LIST_WRITTEN_AGAIN, READER_FORMS, declaresNamespace, formsRead, highlightRulePlace, keySubject, keySubjects, keyedSubjects, keyedSubjectsReach, readsWhole, sheetSelectors, specificityOf, subjectKey, subjectOf } from '../../web/css-subject-keys'
+import { ENGINE_PSEUDO_CLASSES, ENGINE_PSEUDO_ELEMENTS, MAX_LIST_WRITTEN_AGAIN, READER_FORMS, declaresNamespace, formsRead, highlightRulePlace, keySubject, keySubjects, keyedSubjects, keyedSubjectsReach, readsWhole, sheetSelectors, simplesOf, specificityOf, subjectKey, subjectOf } from '../../web/css-subject-keys'
 import { walk } from './css-scan'
 import { BUILD_REWRITES, RUNTIME_SHEETS, recorded, shipped, without, type Debt } from './css-subject-debt'
 import { FORMS, generated } from './css-subject-forms'
@@ -434,6 +434,14 @@ describe('the forms the strict reader takes, each written out for the judges', (
 })
 
 
+/**
+ * How many selectors the baseline holds (2026-12-21). It only goes down. A record run cannot raise
+ * the baseline, but a rule renamed or a sheet moved needs CSS_UNIVERSAL_RECORD_ADD=1, which takes in
+ * every new selector the tree holds at that moment: a rename leaves this number as it is, and an
+ * addition has to raise it here, where it is read.
+ */
+const UNIVERSAL_SUBJECTS = 252
+
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.
   const universal = shipped(BUILD_REWRITES).filter((s) => !RUNTIME_SHEETS.has(s.file) && subjectKey(s.selector).ownBucket === 'universal')
@@ -478,9 +486,107 @@ describe('selectors the browser tries on every element', () => {
     for (const s of elsewhere) expect(debt[s.file], `${s.file}: ${s.selector}`).toContain(s.selector)
   })
 
-  it('holds the count the baseline says', () => {
+  it('holds no more of them than were counted', () => {
     const count = Object.values(baseline).reduce((n, l) => n + l.length, 0)
     expect(Object.values(debt).reduce((n, l) => n + l.length, 0)).toBe(count)
+    expect(count, `the baseline holds ${count}: lower UNIVERSAL_SUBJECTS to it when one is gone; a new one names its subject, it is not added`).toBe(UNIVERSAL_SUBJECTS)
+  })
+})
+
+// ── A styled compound whose only key is the class, id or style attribute ─────────────────────
+
+/**
+ * `.x [class*="icon-"]` has a key by this file's reading, an attribute, and is still tried on
+ * nearly every element. Chromium files a rule under the NAME of its attribute and tries it on every
+ * element that carries an attribute of that name, whatever the value (Chromium 145 rule_set.cc:
+ * `AddToBucket(values.attr_name, attr_rules_, rule_data)`; element_rule_collector.cc collects
+ * `AttrRules(name)` for each attribute of the element): nearly every element has a class, and many
+ * a style. WebKit files no rule under class, id or style at all (css-state-keys.ts NOT_A_KEY), so
+ * there such a rule is tried on every element. A tag beside it does not help: the attribute is
+ * taken before the tag. The ones the sheets hold are named here, each with why; a new one fails.
+ */
+const COMMON_ATTRIBUTES: ReadonlySet<string> = new Set(['class', 'id', 'style'])
+function commonAttributeOf(complex: string): string | null {
+  if (subjectKey(complex).ownBucket !== 'attr') return null
+  const attrs = simplesOf(subjectOf(complex)).filter((s) => s.kind === 'attr')
+  return attrs.length > 0 && attrs.every((s) => COMMON_ATTRIBUTES.has(s.name.toLowerCase())) ? attrs[0]!.name.toLowerCase() : null
+}
+const COMMON_ATTRIBUTE_SUBJECTS: Record<string, Record<string, string>> = {
+  'styles/settings-nav.css': {
+    '.settings-container .settings-pane [id]': 'Chromium tries it on the elements that carry an id, which are few; WebKit on every element. Not measured',
+  },
+  'styles/status-sections.css': {
+    '.status-card-meta > [style*="--wrap-shift"]': 'Chromium tries it on every element with a style attribute; WebKit on every element. A class on the element would name it. Not measured',
+  },
+}
+
+describe('a styled compound keyed by the class, id or style attribute alone', () => {
+  it('takes one whose every attribute is class, id or style, a tag beside it or not', () => {
+    expect(commonAttributeOf('.x [class*="icon-"]')).toBe('class')
+    expect(commonAttributeOf('.x [class]')).toBe('class')
+    expect(commonAttributeOf('.x [style]')).toBe('style')
+    expect(commonAttributeOf('.x [ID]')).toBe('id')
+    expect(commonAttributeOf('.x span[class^="a"]')).toBe('class')
+  })
+  it('leaves one with a class, an id or another attribute of its own', () => {
+    for (const s of ['.x .y[class*="a"]', '.x #i[style]', '.x [data-a][class]', '.x [data-x]', '.x [aria-hidden="true"]', '.x span']) expect(commonAttributeOf(s), s).toBeNull()
+  })
+  it('finds only the named ones in the sheets', () => {
+    const found: Record<string, string[]> = {}
+    for (const s of shipped(BUILD_REWRITES)) if (!RUNTIME_SHEETS.has(s.file) && commonAttributeOf(s.selector)) (found[s.file] ??= []).push(s.selector)
+    const named = Object.fromEntries(Object.entries(COMMON_ATTRIBUTE_SUBJECTS).map(([file, list]) => [file, Object.keys(list)]))
+    expect(found, 'a selector whose styled compound has no key but the class, id or style attribute: Chromium tries it on every element that carries that attribute, WebKit on every element. Name the element by a class of its own. One that is gone leaves COMMON_ATTRIBUTE_SUBJECTS').toEqual(named)
+    for (const list of Object.values(COMMON_ATTRIBUTE_SUBJECTS)) for (const [selector, why] of Object.entries(list)) expect(why.length, selector).toBeGreaterThan(20)
+  })
+})
+
+// ── What the reader of the sheets takes for granted ──────────────────────────────────────────
+
+/**
+ * The places of `css` where a comment mark stands inside a string or an unquoted `url()`. There
+ * it is text, not a comment; sheetSelectors drops comments before it looks at strings, so it would
+ * lose every rule from such a mark to the next end of a comment, and each list in these files
+ * would miss them without a word.
+ */
+function commentMarksInText(css: string): number[] {
+  const at: number[] = []
+  let i = 0
+  while (i < css.length) {
+    const c = css[i]!
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2)
+      i = end < 0 ? css.length : end + 2
+    } else if (c === '"' || c === "'") {
+      let j = i + 1
+      for (; j < css.length && css[j] !== c && css[j] !== '\n'; j++) {
+        if (css[j] === '\\') j++
+        else if (css[j] === '/' && css[j + 1] === '*') at.push(j)
+      }
+      i = j + 1
+    } else if (/^url\(\s*(?!["'])/i.test(css.slice(i, i + 12)) && !/[\w-]/.test(css[i - 1] ?? '')) {
+      const end = css.indexOf(')', i)
+      const stop = end < 0 ? css.length : end
+      for (let j = i; j < stop; j++) if (css[j] === '/' && css[j + 1] === '*') at.push(j)
+      i = stop + 1
+    } else i++
+  }
+  return at
+}
+
+describe('the sheets hold nothing the reader would read as a comment and is not one', () => {
+  it('finds a comment mark inside a string or an unquoted url(), and none outside', () => {
+    expect(commentMarksInText('.a { content: "/* not a comment"; } .b { color: red; } /* a comment */')).toHaveLength(1)
+    expect(commentMarksInText(".a::before { content: 'x /* y */ z'; }")).toHaveLength(1)
+    expect(commentMarksInText('.a { background: url(data:image/svg+xml;x/*y) }')).toHaveLength(1)
+    expect(commentMarksInText('/* "a string in a comment /* " */ .a { content: "\\"" } .b { background: url("a/*b") }')).toHaveLength(1)
+    expect(commentMarksInText('/* one */ .a { color: red } /* two */ .b::after { content: "*/" }')).toEqual([])
+  })
+  it('no sheet of web/src holds one', () => {
+    const found = walk(SRC, ['.css']).sort().flatMap((file) => {
+      const css = fs.readFileSync(file, 'utf8')
+      return commentMarksInText(css).map((i) => `${path.relative(SRC, file)}:${css.slice(0, i).split('\n').length}`)
+    })
+    expect(found, 'a comment mark inside a string or an unquoted url(): the reader these lists stand on (web/css-subject-keys.ts sheetSelectors) drops comments before it honours strings, and would lose the rules that follow. Write the mark with an escape (`\\2f *`), or teach the reader strings first').toEqual([])
   })
 })
 
