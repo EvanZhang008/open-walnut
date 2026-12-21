@@ -337,6 +337,30 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(at).toEqual([0, 30, 90, 210, 810, 840])
   })
 
+  it('two ids whose lookups failed at different times are each asked again by their own clock', async () => {
+    // One timer for the store, set again by the later failure, would leave the first id text for good.
+    vi.useFakeTimers()
+    const first = 'mvshed00-9c9c'
+    const second = 'mvbarn00-7b7b'
+    const asked: string[][] = []
+    labels.setTaskLabelFetcher(async (tokens) => { asked.push([...tokens]); throw new Error('offline') })
+    labels.syncTasks(tasks())
+    const row = (id: string, name: string) => createElement(Words, { key: name, name, text: `It is ${id} in full.` })
+    await mount(row(first, 'words-first'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(asked).toEqual([[first]])
+    // Ten seconds on, a row with another id: its lookup fails too.
+    await mount(row(first, 'words-first'), row(second, 'words-second'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(asked).toEqual([[first], [second]])
+    // 31 s: the first id's pause is over, the second's is not.
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(asked).toEqual([[first], [second], [first]])
+    // 41 s: the second's.
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(asked).toEqual([[first], [second], [first], [second]])
+  })
+
   it('a lookup that failed for a row that left the page: back after the pause, the row is rendered again, asked for and named', async () => {
     // A chat left while the server restarted, and come back to. The row that comes back takes the
     // kept render of its words: kept past the pause it said "not a link", nothing asked again, and
