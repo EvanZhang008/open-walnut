@@ -19,16 +19,19 @@
  * - a message sent after a person's Stop, then a server restart before its accept is read: the object
  *   the restart attaches (claude-code-session.ts, new AcpSession on attach) has no record of that send,
  *   so an accept and end read in one batch (the accept then writes no status) leave the row stopped;
- * - Stop pressed again while the row still reads that first Stop (the new message's accept not yet
- *   read): terminate's write of an unchanged status adds no status_history move (session-tracker.ts
- *   applyUpdateToSession), so the row still holds the first Stop's time, and that message's end, sent
- *   over it, is written idle.
+ * - Stop pressed again on a row already stopped (the new message's accept not yet read): terminate's
+ *   write of an unchanged status adds no status_history move (session-tracker.ts applyUpdateToSession).
+ *   Its conditional write leaves the row on the first Stop, so the message sent over it has its end
+ *   written idle; its branch for a live object also stamps a newer last_status_change, after which the
+ *   row reads as no person's end at all. A Stop of a running or idle row is a person's end on both
+ *   branches (the last cases here, through the real terminate). This is the only gap of a second Stop.
  *
  * Real: the AcpSession object, its journal line reader, its send (sendAccepted) and its commit chain,
  * the tracker and its SQLite store. Stood in: the worker (its journal lines are fed in by hand) and its
  * link (establish, ensureConn and ask answer at once; ask's acpSend can feed the turn's lines before it
- * answers, as a journal read can beat the RPC answer), and the terminate's own call chain (its stopped
- * write is made here as terminate makes it).
+ * answers, as a journal read can beat the RPC answer), and, except in the last cases, the terminate's
+ * own call chain (its stopped write is made here as terminate makes it). The last cases call the real
+ * terminateSession with the object in the runner's ACP map.
  */
 import fs from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,6 +43,9 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecordConditionally } from '../../src/core/session-tracker.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { AcpSession } from '../../src/providers/acp-session.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { terminateSession } from '../../src/core/sessions/session-lifecycle.js'
+import { endedByPerson } from '../../src/core/sessions/ended-since.js'
 
 beforeEach(async () => {
   _resetSessionTrackerForTesting()
@@ -221,4 +227,28 @@ describe('a new ACP message after a person\'s Stop', () => {
     const row = await t.settled()
     expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 600 })
   })
+})
+
+describe('a person\'s Stop through terminate (sessions/session-lifecycle.ts terminateSession) of a live ACP session', () => {
+  for (const from of ['running', 'idle'] as const) {
+    it(`from a ${from} row: the row reads as a person's end, and the stopped turn's end read after it keeps it`, async () => {
+      const t = await turnRuns()
+      if (from === 'idle') {
+        ended(t.line, 300, t.commandId)
+        expect((await t.settled())?.process_status).toBe('idle')
+      }
+      const runner = sessionRunner as unknown as { acpSessions: Map<string, unknown> }
+      runner.acpSessions.set(t.sessionId, t.acp)
+      try {
+        expect(await terminateSession(t.sessionId)).toMatchObject({ status: 'terminated' })
+        const row = await getSessionByClaudeId(t.sessionId)
+        expect(row).toMatchObject({ process_status: 'stopped', status_changed_by: 'user' })
+        expect(endedByPerson(row!)).toBe(true)
+        if (from === 'running') {
+          t.line(400, { kind: 'meta', ts: 4, event: { type: 'turn-interrupted', reason: 'cancelled', commandId: t.commandId } })
+          expect(await t.settled()).toMatchObject({ process_status: 'stopped', status_changed_by: 'user', consumedOffset: 400 })
+        }
+      } finally { runner.acpSessions.delete(t.sessionId) }
+    })
+  }
 })
