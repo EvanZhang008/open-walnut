@@ -17,7 +17,7 @@ import { completeClosedThread } from '../../../src/core/org/thread-complete-clos
 import { settledThread } from '../../../src/core/org/thread-settle'
 import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, numbersDueIn, readOlderIn, undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
 import fs from 'node:fs/promises'
-import { forgetSweepBatches, keepSweepBatch, sweepBatchesFile, takeSweepBatch } from '../../../src/core/org/thread-sweep-batch-store'
+import { findSweepBatch, forgetSweepBatches, keepSweepBatch, leaveSweepBatch, oneSweepUndo, sweepBatchesFile } from '../../../src/core/org/thread-sweep-batch-store'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const SINCE = '2026-12-14T08:00:00.000Z'
@@ -331,6 +331,47 @@ describe('a session\'s batch', () => {
 })
 
 describe('the batches kept for their Undo', () => {
+  /** A whole Undo as the route runs it with every node written: found, then nothing left of it. */
+  const take = async (id: string, now: number) => {
+    const found = await findSweepBatch(id, now)
+    if ('batch' in found) await leaveSweepBatch(id, [])
+    return found
+  }
+  const row = (task: string) => ({ task, thread: 'th-0000000d0009', acks: [], record: { at: AT, boxes: [], fields: {} }, stood: { updatedAt: AT } })
+  it('a batch found for its Undo stays kept until its last node is written: what is left is what a server started since reads', async () => {
+    await keepSweepBatch({ ...batch('sb-part', NOW), read: [row('task-a'), row('task-b'), row('task-c')] }, NOW)
+    const kept = async () => (JSON.parse(await fs.readFile(sweepBatchesFile(), 'utf8')) as { batches: Array<{ id: string; read: Array<{ task: string }> }> }).batches.find((b) => b.id === 'sb-part')?.read.map((r) => r.task)
+    // Found, nothing written yet: a process that dies here loses nothing.
+    expect(await findSweepBatch('sb-part', NOW + 1000)).toMatchObject({ batch: { id: 'sb-part' } })
+    expect(await kept()).toEqual(['task-a', 'task-b', 'task-c'])
+    // One node written: the file holds the two still to write, and the next try (the file is all it has) reads them.
+    await leaveSweepBatch('sb-part', [row('task-b'), row('task-c')])
+    expect(await kept()).toEqual(['task-b', 'task-c'])
+    const again = await findSweepBatch('sb-part', NOW + 2000)
+    expect('batch' in again && again.batch.read.map((r) => r.task)).toEqual(['task-b', 'task-c'])
+    await leaveSweepBatch('sb-part', [])
+    expect(await findSweepBatch('sb-part', NOW + 3000)).toEqual({ gone: 'unknown' })
+    await expect(fs.stat(sweepBatchesFile())).rejects.toMatchObject({ code: 'ENOENT' })
+    // What is left of a batch no longer kept keeps nothing.
+    await leaveSweepBatch('sb-part', [row('task-c')])
+    expect(await findSweepBatch('sb-part', NOW + 3000)).toEqual({ gone: 'unknown' })
+  })
+  it('two presses of one Undo run one after the other: the second finds the batch taken back', async () => {
+    await keepSweepBatch(batch('sb-twice', NOW), NOW)
+    const order: string[] = []
+    const press = (name: string) => oneSweepUndo('sb-twice', async () => {
+      order.push(`${name} in`)
+      const found = await findSweepBatch('sb-twice', NOW)
+      await new Promise((r) => setTimeout(r, 20))
+      if ('batch' in found) await leaveSweepBatch('sb-twice', [])
+      order.push(`${name} out`)
+      return found
+    })
+    const [first, second] = await Promise.all([press('first'), press('second')])
+    expect(order).toEqual(['first in', 'first out', 'second in', 'second out'])
+    expect(first).toMatchObject({ batch: { id: 'sb-twice' } })
+    expect(second).toEqual({ gone: 'unknown' })
+  })
   const batch = (id: string, at: number) => ({ id, at, by: 'human', read: [] })
   const onDisk = async (): Promise<string[]> => {
     const text = await fs.readFile(sweepBatchesFile(), 'utf8').catch(() => null)
@@ -339,9 +380,9 @@ describe('the batches kept for their Undo', () => {
   it('a batch is taken back once, and the file goes with the last batch', async () => {
     await keepSweepBatch(batch('sb-1', NOW), NOW)
     expect(await onDisk()).toEqual(['sb-1'])
-    expect(await takeSweepBatch('sb-1', NOW + 1000)).toMatchObject({ batch: { id: 'sb-1' } })
-    expect(await takeSweepBatch('sb-1', NOW + 2000)).toEqual({ gone: 'unknown' })
-    expect(await takeSweepBatch('sb-none', NOW)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-1', NOW + 1000)).toMatchObject({ batch: { id: 'sb-1' } })
+    expect(await take('sb-1', NOW + 2000)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-none', NOW)).toEqual({ gone: 'unknown' })
     await expect(fs.stat(sweepBatchesFile())).rejects.toMatchObject({ code: 'ENOENT' })
   })
   it('is in reach for 15 minutes; after, it says expired and is cleaned from the file', async () => {
@@ -349,31 +390,31 @@ describe('the batches kept for their Undo', () => {
     await keepSweepBatch(batch('sb-2', NOW), NOW)
     await keepSweepBatch(batch('sb-3', NOW), NOW)
     await keepSweepBatch(batch('sb-4', NOW), NOW)
-    expect(await takeSweepBatch('sb-2', NOW + SWEEP_BATCH_MS)).toMatchObject({ batch: { id: 'sb-2' } })
-    expect(await takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
+    expect(await take('sb-2', NOW + SWEEP_BATCH_MS)).toMatchObject({ batch: { id: 'sb-2' } })
+    expect(await take('sb-3', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
     // The expired ones left with that call: sb-4 was never asked for and is gone too.
     expect(await onDisk()).toEqual([])
-    expect(await takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 2)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-3', NOW + SWEEP_BATCH_MS + 2)).toEqual({ gone: 'unknown' })
   })
   it('keeps at most SWEEP_BATCHES_MAX, the oldest going first', async () => {
     for (let i = 0; i <= SWEEP_BATCHES_MAX; i++) await keepSweepBatch(batch(`sb-m${i}`, NOW), NOW)
-    expect(await takeSweepBatch('sb-m0', NOW)).toEqual({ gone: 'unknown' })
-    expect(await takeSweepBatch(`sb-m${SWEEP_BATCHES_MAX}`, NOW)).toMatchObject({ batch: { id: `sb-m${SWEEP_BATCHES_MAX}` } })
+    expect(await take('sb-m0', NOW)).toEqual({ gone: 'unknown' })
+    expect(await take(`sb-m${SWEEP_BATCHES_MAX}`, NOW)).toMatchObject({ batch: { id: `sb-m${SWEEP_BATCHES_MAX}` } })
   })
   it('no file, an unreadable file and a newer shape all read as no batch, and the next batch replaces them', async () => {
-    expect(await takeSweepBatch('sb-x', NOW)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-x', NOW)).toEqual({ gone: 'unknown' })
     for (const text of ['{ not json', JSON.stringify({ v: 99, batches: [batch('sb-new', NOW)] }), JSON.stringify([1, 2])]) {
       await fs.writeFile(sweepBatchesFile(), text)
-      expect(await takeSweepBatch('sb-new', NOW)).toEqual({ gone: 'unknown' })
+      expect(await take('sb-new', NOW)).toEqual({ gone: 'unknown' })
       await keepSweepBatch(batch('sb-5', NOW), NOW)
       expect(await onDisk()).toEqual(['sb-5'])
     }
   })
   it('a batch whose rows are not this release\'s shape is left out, the ones beside it stay in reach', async () => {
-    const row = { task: 'task-vines', thread: 'th-0000000d0009', acks: [], record: { at: AT, boxes: [], fields: {} }, stood: { updatedAt: AT } }
-    await fs.writeFile(sweepBatchesFile(), JSON.stringify({ v: 1, batches: [{ ...batch('sb-bad', NOW), read: [{ task: 'task-vines' }, null] }, { ...batch('sb-good', NOW), read: [row] }] }))
-    expect(await takeSweepBatch('sb-bad', NOW)).toEqual({ gone: 'unknown' })
-    expect(await takeSweepBatch('sb-good', NOW)).toMatchObject({ batch: { id: 'sb-good', read: [row] } })
+    const good = row('task-vines')
+    await fs.writeFile(sweepBatchesFile(), JSON.stringify({ v: 1, batches: [{ ...batch('sb-bad', NOW), read: [{ task: 'task-vines' }, null] }, { ...batch('sb-good', NOW), read: [good] }] }))
+    expect(await take('sb-bad', NOW)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-good', NOW)).toMatchObject({ batch: { id: 'sb-good', read: [good] } })
   })
   it('a batch the disk would not take is still in reach of its Undo, once, until its 15 minutes run out', async () => {
     // The file's place is a folder: no read or write of it can succeed.
@@ -382,9 +423,9 @@ describe('the batches kept for their Undo', () => {
     try {
       await keepSweepBatch(batch('sb-6', NOW), NOW)
       await keepSweepBatch(batch('sb-7', NOW), NOW)
-      expect(await takeSweepBatch('sb-6', NOW + 1000)).toMatchObject({ batch: { id: 'sb-6' } })
-      expect(await takeSweepBatch('sb-7', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
+      expect(await take('sb-6', NOW + 1000)).toMatchObject({ batch: { id: 'sb-6' } })
+      expect(await take('sb-7', NOW + SWEEP_BATCH_MS + 1)).toEqual({ gone: 'expired' })
     } finally { await fs.rm(sweepBatchesFile(), { recursive: true, force: true }) }
-    expect(await takeSweepBatch('sb-6', NOW + 2000)).toEqual({ gone: 'unknown' })
+    expect(await take('sb-6', NOW + 2000)).toEqual({ gone: 'unknown' })
   })
 })

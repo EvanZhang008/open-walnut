@@ -192,7 +192,7 @@ export function undoOlderIn(file: ThreadsFile, rows: readonly SweepRead[], at: s
     const settled = settledSince(t, row);
     if (gone(t) && !settled) return t;
     const open = settled ? openedAgain(t, row, at, by) : t;
-    // The batch's own record, judged at its own time: its reach is the batch's (takeSweepBatch), not a thread's.
+    // The batch's own record, judged at its own time: its reach is the batch's (findSweepBatch), not a thread's.
     const back = undoPress({ ...bare(open), ackUndo: [row.record] }, { at: row.record.at, boxes: row.record.boxes }, Date.parse(row.record.at));
     if (!back.undone) return t;
     const next: OrgThread = { ...bare(back.thread), ...(open.ackUndo ? { ackUndo: open.ackUndo } : {}) };

@@ -42,7 +42,7 @@ import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
 import { olderAcks } from '../../core/org/thread-sweep.js'
 import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
-import { keepSweepBatch, takeSweepBatch } from '../../core/org/thread-sweep-batch-store.js'
+import { findSweepBatch, keepSweepBatch, leaveSweepBatch, oneSweepUndo } from '../../core/org/thread-sweep-batch-store.js'
 import { sweepSince } from '../../core/org/thread-sweep-moment.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
 import { threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
@@ -207,13 +207,24 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
   if (typeof id !== 'string' || !id.trim()) throw new RouteError(400, 'bad_request', 'batch (the id ack-older answered) is required')
   primaryOnly()
   const { by } = await callerOf(req)
-  const taken = await takeSweepBatch(id.trim())
-  if ('gone' in taken) {
-    throw new RouteError(410, 'undo_gone', taken.gone === 'expired'
+  const out = await oneSweepUndo(id.trim(), () => undoBatch(id.trim(), by))
+  log.task.info('threads sweep: older cards taken back', { batch: id.trim(), ...out })
+  res.json(out)
+}))
+
+/**
+ * Batch `id` taken back, one locked write per node. The batch stays kept until its last node is
+ * written, with the rows of the nodes still to write (leaveSweepBatch), so a try cut off part way (a
+ * restart, a failed write) is finished by the next one; a row tried twice changes nothing the second time.
+ */
+async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by']): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by }> {
+  const found = await findSweepBatch(id)
+  if ('gone' in found) {
+    throw new RouteError(410, 'undo_gone', found.gone === 'expired'
       ? 'Too late to undo: that batch\'s 15 minutes ran out. The cards it read stay read.'
       : 'Too late to undo: no batch by that id is kept (it was taken back already, or its 15 minutes ran out). Nothing was changed.')
   }
-  const batch = taken.batch
+  const batch = found.batch
   const byTask = new Map<string, SweepRead[]>()
   for (const r of batch.read) (byTask.get(r.task) ?? byTask.set(r.task, []).get(r.task)!).push(r)
   let cards = 0
@@ -224,24 +235,20 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
   let reopened = 0
   const at = new Date().toISOString()
   const left = new Map(byTask)
-  try {
-    for (const [task, rows] of byTask) {
-      const made = await writeThreadsFor(task, (cur) => {
-        // One locked write per node: a card Walnut settled since is opened again and unread in the same write.
-        const r = undoOlderIn(cur, rows, at, by)
-        return { file: r.file, out: { cards: r.cards, answers: r.answers, gone: r.gone, reopened: r.reopened }, ...(r.cards ? { changed: { kind: 'swept' as const } } : {}) }
-      })
-      cards += made.cards
-      answers += made.answers
-      gone += made.gone
-      reopened += made.reopened
-      left.delete(task)
-    }
-  } catch (err) {
-    // What was not taken back yet stays in reach of another try.
-    await keepSweepBatch({ ...batch, read: [...left.values()].flat() }).catch((e: unknown) => log.task.warn('threads sweep: the rest of a batch could not be kept for another try', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
-    throw err
+  for (const [task, rows] of byTask) {
+    const made = await writeThreadsFor(task, (cur) => {
+      // One locked write per node: a card Walnut settled since is opened again and unread in the same write.
+      const r = undoOlderIn(cur, rows, at, by)
+      return { file: r.file, out: { cards: r.cards, answers: r.answers, gone: r.gone, reopened: r.reopened }, ...(r.cards ? { changed: { kind: 'swept' as const } } : {}) }
+    })
+    cards += made.cards
+    answers += made.answers
+    gone += made.gone
+    reopened += made.reopened
+    left.delete(task)
+    // Not kept: the node's rows are tried again by a later Undo, which changes nothing of them.
+    await leaveSweepBatch(batch.id, [...left.values()].flat()).catch((e: unknown) => log.task.warn('threads sweep: what is left of a batch could not be kept', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
   }
-  log.task.info('threads sweep: older cards taken back', { batch: batch.id, cards, answers, gone, reopened, by })
-  res.json({ cards, answers, gone, reopened, by })
-}))
+  return { cards, answers, gone, reopened, by }
+}
+

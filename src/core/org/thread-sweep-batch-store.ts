@@ -7,7 +7,8 @@
  * pending Undo answered 410 after one).
  *
  * The file holds only batches still in reach: each write drops the expired ones, an Undo takes its
- * batch out, and the file is removed when none is left. No file (a data home an older release wrote,
+ * batch out once its last node is written (the rows not written yet stay kept meanwhile), and the
+ * file is removed when none is left. No file (a data home an older release wrote,
  * or nothing pending) reads as no batch. A file this release cannot read (bad JSON, another shape, a
  * newer `v`) reads as no batch and is replaced by the next batch kept: a lost batch only means an
  * Undo that says it is too late, never a wrong write. A batch whose rows are not this release's shape
@@ -23,7 +24,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import { ensureDir, writeJsonText } from '../../utils/fs.js';
-import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, type SweepBatch } from './thread-sweep-batch.js';
+import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, type SweepBatch, type SweepRead } from './thread-sweep-batch.js';
 
 export const sweepBatchesFile = (): string => path.join(WALNUT_HOME, 'org', 'sweep-batches.json');
 /** The store's shape version (`v`). */
@@ -93,22 +94,54 @@ export async function keepSweepBatch(batch: SweepBatch, now: number = Date.now()
 export type SweepBatchGone = 'expired' | 'unknown';
 
 /**
- * The batch `id` while it is in reach at `now`, taken out of the file (an Undo runs once); else why
- * not (`gone`). An expired batch is dropped by this call, so a second ask reads `unknown`.
+ * The batch `id` while it is in reach at `now`, LEFT where it is kept; else why not (`gone`). An
+ * expired batch is dropped by this call, so a second ask reads `unknown`.
+ *
+ * The Undo's writes go node by node, and the batch stays kept until they are done
+ * (leaveSweepBatch): taken out before them, a restart after 3 of 10 nodes lost the other 7 and the
+ * next try answered "nothing was changed" (review of 2026-12-21). A row tried twice is safe: an Undo
+ * puts back only a mark that still stands as the batch left it (thread-sweep-batch.ts undoOlderIn).
  */
-export async function takeSweepBatch(id: string, now: number = Date.now()): Promise<{ batch: SweepBatch } | { gone: SweepBatchGone }> {
+export async function findSweepBatch(id: string, now: number = Date.now()): Promise<{ batch: SweepBatch } | { gone: SweepBatchGone }> {
   const held = unsaved.get(id);
   if (held) {
+    if (inReach(held, now)) return { batch: held };
     unsaved.delete(id);
-    return inReach(held, now) ? { batch: held } : { gone: 'expired' };
+    return { gone: 'expired' };
   }
   return changeBatches<{ batch: SweepBatch } | { gone: SweepBatchGone }>((cur) => {
     const found = cur.find((b) => b.id === id);
-    const keep = cur.filter((b) => b.id !== id && inReach(b, now));
-    const changed = keep.length !== cur.length;
-    if (!found) return { ...(changed ? { keep } : {}), out: { gone: 'unknown' as const } };
-    return { keep, out: inReach(found, now) ? { batch: found } : { gone: 'expired' as const } };
+    const live = found && inReach(found, now);
+    const keep = cur.filter((b) => inReach(b, now));
+    return { ...(keep.length !== cur.length ? { keep } : {}), out: live ? { batch: found } : { gone: found ? 'expired' as const : 'unknown' as const } };
   });
+}
+
+/**
+ * What is left of batch `id` to take back (`read`, the rows of the nodes not written yet), after each
+ * node's write; none left: the batch is taken out (an Undo runs once). A batch no longer kept stays so.
+ */
+export async function leaveSweepBatch(id: string, read: SweepRead[]): Promise<void> {
+  const held = unsaved.get(id);
+  if (held) {
+    if (read.length) unsaved.set(id, { ...held, read }); else unsaved.delete(id);
+    return;
+  }
+  await changeBatches((cur) => {
+    if (!cur.some((b) => b.id === id)) return { out: undefined };
+    return { keep: read.length ? cur.map((b) => (b.id === id ? { ...b, read } : b)) : cur.filter((b) => b.id !== id), out: undefined };
+  });
+}
+
+const undoing = new Map<string, Promise<unknown>>();
+
+/** One Undo of batch `id` at a time in this process: a second press waits, then finds the batch taken back. */
+export function oneSweepUndo<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const next = (undoing.get(id) ?? Promise.resolve()).then(fn, fn);
+  const settled = next.then(() => undefined, () => undefined);
+  undoing.set(id, settled);
+  void settled.then(() => { if (undoing.get(id) === settled) undoing.delete(id); });
+  return next;
 }
 
 /** Tests only: every kept batch reads as made `ms` earlier. */

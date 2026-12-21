@@ -12,6 +12,9 @@
  *      out"), changes nothing, and is cleaned from the file;
  *   4. a data home with no batch file (an older release's) answers an unknown batch 410 in words.
  *
+ *   5. an Undo cut off part way (the process died after the first node's write): the batch is still
+ *      kept, the next Undo writes the rest, and the node written already changes nothing again.
+ *
  * The store keeps no copy in memory, so the second server can only answer from the file; (1) fails
  * on a server that keeps batches in memory.
  */
@@ -29,7 +32,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { SWEEP_ID } from '../../src/core/org/thread-sweep.js'
-import { SWEEP_BATCH_MS } from '../../src/core/org/thread-sweep-batch.js'
+import { SWEEP_BATCH_MS, undoOlderIn, type SweepRead } from '../../src/core/org/thread-sweep-batch.js'
 import { forgetSweepBatches, sweepBatchesFile } from '../../src/core/org/thread-sweep-batch-store.js'
 
 let base = ''
@@ -135,5 +138,37 @@ describe('the Undo of a sweep batch across a restart of the server', () => {
     expect(JSON.stringify(await late.json())).toMatch(/undo_gone.*15 minutes ran out/)
     expect(await marks()).toEqual(read)
     expect(await onDisk()).toBeNull()
+  }, 60_000)
+
+  it('an Undo cut off after the first of two nodes: the batch is still kept, the next Undo writes the rest, every mark back exactly once', async () => {
+    const hops = (await ensureProjectLead('Hop yard')).id
+    const THREE = 'th-0000000c7a03'
+    const FOUR = 'th-0000000c7a04'
+    await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: [...cur.threads, thread(THREE, 'The trellis', [ask('tm-0000c7a031', 'Is the trellis mended?', 'One post left.')])] }, out: undefined }))
+    await store.writeThreadsFor(hops, (cur) => ({ file: { ...cur, threads: [...cur.threads, thread(FOUR, 'The hop bines', [ask('tm-0000c7a041', 'Are the bines strung?', 'Strung to the top wire.')])] }, out: undefined }))
+    const whole = async () => Object.fromEntries(await Promise.all([node, hops].map(async (n) => [n, (await store.readThreads(n)).threads] as const)))
+    const before = await whole()
+
+    const res = await call('POST', '/api/v1/org/threads-sweep/ack-older', { scope: 'all' })
+    expect(res.status).toBe(200)
+    const { batch } = (await res.json()) as { batch: string }
+    const kept = (JSON.parse(await fs.readFile(sweepBatchesFile(), 'utf8')) as { batches: Array<{ id: string; read: SweepRead[] }> }).batches.find((b) => b.id === batch)!
+    expect([...new Set(kept.read.map((r) => r.task))].sort()).toEqual([node, hops].sort())
+    expect(await whole()).not.toEqual(before)
+
+    // The Undo wrote its first node, and the process died before anything else: that node's write as
+    // the route makes it, the file untouched, then a server started on the same data home.
+    await store.writeThreadsFor(node, (cur) => ({ file: undoOlderIn(cur, kept.read.filter((r) => r.task === node), new Date().toISOString(), 'human').file, out: undefined }))
+    await restart()
+    expect((await onDisk())?.map((b) => b.id)).toEqual([batch])
+
+    const undo = await call('POST', '/api/v1/org/threads-sweep/undo', { batch })
+    expect(undo.status).toBe(200)
+    // Only the node not written yet is counted: the first one's rows changed nothing this time.
+    expect(await undo.json()).toMatchObject({ cards: 1, answers: 1, gone: 0 })
+    expect(await whole()).toEqual(before)
+    expect(await onDisk()).toBeNull()
+    expect((await call('POST', '/api/v1/org/threads-sweep/undo', { batch })).status).toBe(410)
+    expect(await whole()).toEqual(before)
   }, 60_000)
 })
