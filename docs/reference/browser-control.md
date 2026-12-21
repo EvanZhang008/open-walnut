@@ -246,6 +246,28 @@ extension's Settings, reached from the key's popover in the side panel or the to
   on page load (`mediation: conditional`), a silent request, and the other kinds of
   `navigator.credentials` (`CREDENTIAL_KINDS` lists each with why). With "Save and use passkeys"
   on, a passkey Walnut keeps is asked for in Walnut's own window once you have the tab.
+- **Once your passkey is given, the tab goes back by itself** (experiment
+  `passkey_given_hands_back`, off by default). 2026-12-21, real use: twice the user signed in with
+  a passkey Walnut keeps within 8 seconds of getting the tab and never pressed Done; the first cost
+  5 minutes until the reminder, the second left the agent waiting for hours. For a passkey Walnut
+  keeps, Walnut knows the moment it is given: the extension's own window hands the answer to the
+  page (`packages/browser-extension/src/bg-passkey.ts`) and tells Walnut when that tab is an
+  agent's tab you have (`POST /api/v1/browser/passkey-given`,
+  `src/core/browser-control/sign-in-given.ts`). For a sign-in on the tab's open passkey ask, with
+  the experiment on, Walnut answers that it takes the tab back, and only then does the extension
+  note, in that tab's pages, that you pressed a key, clicked or scrolled (any frame; never what,
+  only when). Left alone for 20 seconds after the passkey, the tab goes back to the agent: the tab
+  says so in a short line, and the ask ends as done in words that say nobody pressed Done, so the
+  agent looks at the page before it carries on. A key, a click or a scroll of yours after the
+  passkey means you are doing more there yourself: the tab stays yours for that time, with Done
+  and the one reminder as before. The browser decides "left alone" itself at the moment Walnut
+  asks (`view_handback {if_quiet}`), so nothing of yours is cut off in between. Not covered: a
+  passkey the browser itself gives (Touch ID in Chrome, a security key, your phone), whose answer
+  no extension sees; a new passkey being saved (a site often shows more after it); a sign-in the
+  agent asked for itself with `request_sign_in`. Known limits: a page you only read, or a code you
+  wait for, without touching the tab for 20 seconds goes back too (Take over in the view brings it
+  to you again); and what you do outside the page (the address bar, Back, a frame with no address
+  of its own) or in a page that swallows its events is not seen as use.
 - **A hand-off that outlives its page.** A page waits only so long: its passkey request is held 4
   minutes, and the agent's own wait ends at 10 (2026-12-05: the notification was held by the
   user's Focus, the page expired, and their Approve an hour later, on their phone, brought a dead

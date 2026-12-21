@@ -359,7 +359,9 @@ async function viewAct(c: WireCommand): Promise<unknown> {
   }
   if (c.action === 'view_handback') {
     const tabId = typeof c.args.tab === 'number' ? c.args.tab : NaN
-    return { tab: tabId, handedBack: await handBack(tabId, typeof c.args.owner === 'string' ? c.args.owner : undefined) }
+    // `if_quiet`: Walnut's own act after a passkey was given, refused (`used`) when the person used the tab since.
+    const back = await handBack(tabId, typeof c.args.owner === 'string' ? c.args.owner : undefined, c.args.if_quiet === true)
+    return { tab: tabId, handedBack: back === true, ...(back === 'used' ? { used: true } : {}) }
   }
   // Stop: the tab is no agent's any more, as the Stop on the page does; it stays open.
   const tabId = typeof c.args.tab === 'number' ? c.args.tab : NaN
@@ -690,7 +692,7 @@ export async function agentMessage(type: string, sender: Sender): Promise<Record
     case 'agent-handback': {
       // The pill's Hand back, the person's own click: Walnut hears at once (an agent waiting for them carries on).
       const id = sender.tab?.id
-      if (id !== undefined && await handBack(id)) await call('POST', '/browser/handback', { tab: id }, { noSession: true, timeoutMs: 8000 }).catch(() => undefined)
+      if (id !== undefined && await handBack(id) === true) await call('POST', '/browser/handback', { tab: id }, { noSession: true, timeoutMs: 8000 }).catch(() => undefined)
       return { ok: true }
     }
     case 'agent-open-holder': {

@@ -58,6 +58,12 @@ export interface SignInAsk {
   reminded?: true
   /** They said they are finished (their yes on the reminder) and the browser did not take the tab back yet: handed back as soon as it answers (sign-in-ring.ts doneDue). */
   doneSaid?: number
+  /** When a passkey Walnut keeps was given in the tab while it was theirs for this ask (sign-in-given.ts): left alone after it, the tab goes back to the agent by itself. */
+  givenAt?: number
+  /** They used the tab after that passkey was given: it stays theirs until their Done. */
+  kept?: true
+  /** The tab went back to the agent by itself after their passkey was given, with no Done of theirs: the ask's end says so (sign-in-end-words.ts). */
+  auto?: true
   at: number
   end?: { why: SignInEnd; at: number }
   /** The agent read that end in an answer of its own call; absent a moment after the end, Walnut tells its task (sign-in-late.ts). */
@@ -162,10 +168,41 @@ export function markTaken(device: string, tab: number, owner: string, now = Date
   if (!a) return undefined
   a.takenAt = now
   delete a.still
-  // They took the tab anew: a Done they said before that is not for this time.
+  // They took the tab anew: a Done they said before that is not for this time, nor a passkey given then.
   delete a.doneSaid
+  delete a.givenAt
+  delete a.kept
   asks.changed()
   return a
+}
+
+/**
+ * A passkey Walnut keeps was given in the tab (the extension saw its answer go to the page): noted
+ * on the tab's open passkey ask while the tab is with the person for it. Undefined: no such ask.
+ */
+export function markGiven(device: string, tab: number, owner: string, now = Date.now()): SignInAsk | undefined {
+  const a = openAsk(device, tab, owner)
+  if (!a || a.kind !== 'passkey' || a.takenAt === undefined) return undefined
+  a.givenAt = now
+  delete a.kept
+  asks.changed()
+  return a
+}
+
+/** They used the tab after their passkey was given: it is never taken back by itself for this time. */
+export function markKept(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.end || a.kept) return
+  a.kept = true
+  asks.changed()
+}
+
+/** The tab went back to the agent by itself (sign-in-given.ts), right before the ask ends as done. */
+export function markAuto(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.end) return
+  a.auto = true
+  asks.changed()
 }
 
 /** They said they are finished, and the tab could not be given back to the agent yet. */

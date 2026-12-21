@@ -15,6 +15,7 @@
 import { ext, type Sender } from './ext'
 import { ApiError, api, connection, vaultSession, type PasskeyMatch } from './walnut-api'
 import { getSettings } from './settings'
+import { passkeyGiven } from './agent-takeover'
 import { busyWaitOf, throwingWhileUnlockBusy } from '../../../src/core/vault/unlock-retry'
 import {
   answeredExtensions, clientDataJSON, leaveCreate, leaveGet,
@@ -331,6 +332,8 @@ export async function passkeyWindow(msg: { type: string; k?: unknown; [x: string
         : { kind: 'asserted', id: String(r.credentialId), clientDataJSON: p.clientData, authenticatorData: String(r.authenticatorData), signature: String(r.signature), ...(typeof r.userHandle === 'string' ? { userHandle: r.userHandle } : {}), extensions }
       // The window shows "done" a moment, then closes itself.
       end(p, answer, { keepWindow: true })
+      // In an agent's tab the person has for this passkey, Walnut hears it is given (agent-takeover.ts).
+      void passkeyGiven(p.tabId, p.op).catch(() => undefined)
       return { ok: true, itemId: r.itemId }
     }
     case 'passkey-leave': end(p, { kind: 'leave', why: 'person' }); return { ok: true }

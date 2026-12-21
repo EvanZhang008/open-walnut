@@ -38,6 +38,10 @@ export interface AgentTab {
   owner: string; who?: string; history?: string[]; handed?: string; taken?: boolean; popup?: boolean; fromPerson?: boolean; viaHanded?: boolean; grant?: string
   /** The person took the tab over from the Browser view (agent-takeover.ts): since when; agents wait. */
   driving?: number
+  /** While the person has it: when a passkey Walnut keeps was given to its page (agent-takeover.ts passkeyGiven). */
+  givenAt?: number
+  /** While the person has it: their last key, click or scroll in its pages (agent-takeover.ts personInput). */
+  inputAt?: number
   /** The holding (its grant) whose hand-over put this tab into its task's group of the person's window: once per holding. */
   grouped?: string
   /** When an agent last made or stepped in this holding (noteUsed): an idle one outside the agent window is let go (agent-idle.ts). */

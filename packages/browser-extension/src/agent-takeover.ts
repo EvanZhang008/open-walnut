@@ -21,6 +21,7 @@ import { HOLD_MS } from './agent-passkey-page'
 import { more } from './agent-api'
 import { call } from './walnut-api'
 import { endLinger } from './cdp'
+import { toPage } from './page-reach'
 import { AgentError, agentTabs, agentWindowId, mark, opening, personsTab, where, type AgentTab, type WireCommand } from './agent-shared'
 import { revealForPerson } from './agent-window'
 
@@ -131,20 +132,97 @@ export async function personCameTo(at: { tabId?: number; windowId?: number }): P
   releasePasskeys(tabId)
 }
 
+/** The tabs whose pages tell the person's input now. In this worker's memory: after it restarts, a frame loaded later is not told, and the top frame learns it from the tab's record. */
+const inputWatch = new Set<number>()
+/**
+ * Whether the tab's pages tell the person's input now. The tab's record is read only for a tab
+ * this worker remembers as watched (no other tab costs a read), and has the last word: a tab that
+ * was handed back, let go or closed since is not watched.
+ */
+export async function inputWatched(tabId: number | undefined): Promise<boolean> {
+  if (tabId === undefined || !inputWatch.has(tabId)) return false
+  const rec = await agentTabs.get(tabId).catch(() => undefined)
+  const on = drivingSince(rec) !== undefined && rec?.givenAt !== undefined
+  if (!on) inputWatch.delete(tabId)
+  return on
+}
+
+/** What the person reads in the tab as Walnut takes it back by itself. */
+export const BACK_BY_ITSELF = 'Your passkey was given: this tab went back to the Walnut agent. Take over in Walnut to use it again.'
+
+/**
+ * A passkey Walnut keeps was given to a page of this tab (bg-passkey.ts, as its answer goes to the
+ * page). In an agent's tab the person has, Walnut is told (POST /browser/passkey-given). Only when
+ * it answers that it takes the tab back for this (`handsBack`: the experiment is on and the tab's
+ * passkey ask is open) is the moment kept and the person's input in the tab's pages told from
+ * then on (content.ts watchPersonInput): left alone, the tab goes back to the agent by itself
+ * (`handBack` with `ifQuiet`). Any other tab, an older Walnut or the experiment off: nothing is
+ * kept and nothing is listened to.
+ */
+export async function passkeyGiven(tabId: number, op: 'create' | 'get'): Promise<void> {
+  const at = Date.now()
+  let theirs = false
+  await agentTabs.update(tabId, (rec) => {
+    if (drivingSince(rec) === undefined) return rec
+    theirs = true
+    return { ...rec, givenAt: at }
+  })
+  if (!theirs) return
+  const told = await call<{ handsBack?: boolean }>('POST', '/browser/passkey-given', { tab: tabId, op }, { noSession: true, quiet: true, timeoutMs: 5000 }).catch(() => undefined)
+  if (told?.handsBack !== true) {
+    await agentTabs.update(tabId, (rec) => { if (rec.givenAt !== at) return rec; const { givenAt: _g, ...rest } = rec; return rest })
+    return
+  }
+  inputWatch.add(tabId)
+  // Every frame of the tab tells their input from now.
+  void Promise.resolve().then(() => ext.tabs.sendMessage(tabId, { type: 'agent-person-has' })).catch(() => undefined)
+}
+
+/**
+ * The person's own key, click or scroll in a page of an agent's tab they have (content.ts tells it,
+ * with when): after their passkey was given it means they are doing more there themselves, so the
+ * tab is not taken back by itself. `at`: the page's time of that input, never one to come.
+ * True while the tab is theirs.
+ */
+export async function personInput(tabId: number | undefined, at: unknown): Promise<boolean> {
+  if (tabId === undefined) return false
+  const now = Date.now()
+  const when = typeof at === 'number' && at <= now && now - at < 60_000 ? at : now
+  let theirs = false
+  await agentTabs.update(tabId, (rec) => {
+    if (drivingSince(rec) === undefined) return rec
+    theirs = true
+    return (rec.inputAt ?? 0) >= when ? rec : { ...rec, inputAt: when }
+  })
+  // False: the tab is not theirs now (handed back, let go), and the page stops telling.
+  if (!theirs) inputWatch.delete(tabId)
+  return theirs
+}
+
 /**
  * `view_handback {tab, owner}` from the Browser view, or the pill's Hand back: the agent may use
  * the tab again. True when the person had it.
+ *
+ * `ifQuiet` (`view_handback {if_quiet}`, Walnut's own act after a passkey was given): only when the
+ * person did nothing in the tab since that passkey; 'used' when they did, or when no passkey is
+ * known to have been given here, and the tab stays theirs.
  */
-export async function handBack(tabId: number, want?: string): Promise<boolean> {
+export async function handBack(tabId: number, want?: string, ifQuiet = false): Promise<boolean | 'used'> {
   let had = false
+  let used = false
   await agentTabs.update(tabId, (rec) => {
     if ((want && rec.owner !== want) || drivingSince(rec) === undefined) return rec
+    if (ifQuiet && (rec.givenAt === undefined || (rec.inputAt ?? 0) > rec.givenAt)) { used = true; return rec }
     had = true
-    const { driving: _d, ...rest } = rec
+    const { driving: _d, givenAt: _g, inputAt: _i, ...rest } = rec
     // Back with the agent: in use from now, so the idle pass (agent-idle.ts) never takes it at once.
     return { ...rest, usedAt: Date.now() }
   })
+  if (used) return 'used'
+  if (had) inputWatch.delete(tabId)
   const rec = await agentTabs.get(tabId)
   if (rec) await mark(tabId, true, rec.who)
+  // Taken back by Walnut, not by their Done: the tab says why its pill changed.
+  if (had && ifQuiet) void toPage(tabId, { type: 'toast', text: BACK_BY_ITSELF, ms: 8000 }, 4000).catch(() => undefined)
   return had
 }

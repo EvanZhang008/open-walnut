@@ -20,7 +20,7 @@ import { displayHost, matchItem } from '../../../src/core/vault/url-match'
 import { generate, DEFAULT_PASSWORD, type GeneratorOptions } from '../../../src/core/vault/generator'
 import { cursorUp, frameHelloBox } from './agent-cursor'
 import { pageOpen } from './agent-opened'
-import { pagePasskey, personCameTo } from './agent-takeover'
+import { inputWatched, pagePasskey, personCameTo, personInput } from './agent-takeover'
 import { adoptTab, agentMessage, agentOn, initAgent, isAgentTab, releaseAllTabs, releaseTab, relayState, tabOwnerOf } from './agent'
 import { initSelfUpdate } from './self-update'
 import { initProfileKeeper, type KeeperApi } from './profile-keeper'
@@ -137,7 +137,7 @@ const ALLOWED: Record<string, SenderKind | SenderKind[]> = {
   'menu-unlock': 'menu', 'menu-connect': 'menu', 'menu-close': 'menu', 'menu-size': 'menu',
   'savebar-data': 'savebar', 'savebar-action': 'savebar', 'savebar-size': 'savebar',
   // The side panel's first page has the relay switch too (ExtRelay.tsx).
-  'agent-get': ['popup', 'sidepanel'], 'agent-on': ['popup', 'sidepanel'], 'agent-off': ['popup', 'sidepanel'], 'agent-stop': 'content', 'agent-handback': 'content', 'agent-open-holder': 'content',
+  'agent-get': ['popup', 'sidepanel'], 'agent-on': ['popup', 'sidepanel'], 'agent-off': ['popup', 'sidepanel'], 'agent-stop': 'content', 'agent-handback': 'content', 'agent-open-holder': 'content', 'agent-person-input': 'content',
   // A frame's step: its point for the agent's cursor in the top document (agent-cursor.ts).
   'agent-cursor-up': 'content',
   // A frame's menu or save bar came or went: the agent's mark in the top document makes way (content.ts makeWay).
@@ -197,6 +197,8 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
   const tabId = sender.tab?.id
   switch (msg.type) {
     // popup
+    // The person's own key, click or scroll in an agent's tab they have (content.ts watchPersonInput).
+    case 'agent-person-input': return await personInput(sender.tab?.id, msg.at) ? { ok: true } : { ok: true, off: true }
     case 'agent-get': case 'agent-on': case 'agent-off': case 'agent-stop': case 'agent-handback': case 'agent-open-holder': return agentMessage(msg.type, sender)
     // A step in a frame: the agent's cursor is drawn in the top document at the frame's place (agent-cursor.ts).
     case 'agent-cursor-up': return cursorUp(msg, sender)
@@ -412,10 +414,12 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
       }
       // An agent's tab wears its frame and Stop button (top frame only).
       const agent = sender.frameId === 0 ? await isAgentTab(tabId) : undefined
+      // A frame of an agent's tab whose pages tell the person's input now tells it too (agent-takeover.ts passkeyGiven).
+      const personHas = sender.frameId !== 0 && await inputWatched(tabId)
       // A frame of another origin learns here whether it is on the tab's site, so its fills work (frameOnSite).
       // A sandboxed frame keeps its URL but has no origin of its own ('null'): never.
       const frameFill = sender.frameId !== undefined && sender.frameId !== 0 && sender.origin !== 'null' && frameOnSite(page, sender.tab?.url ?? '')
-      return { ok: true, pageFill, connected: st.connected, unlocked: st.unlocked, count, ...(frameFill ? { frameFill } : {}), ...(others ? { others } : {}), codes, cards, identities, ...(offerCode ? { offerCode } : {}), ...(barNonce ? { barNonce } : {}), ...(agent ? { agent: { who: agent.who, ...(typeof agent.driving === 'number' ? { driving: true } : {}) } } : {}) }
+      return { ok: true, pageFill, connected: st.connected, unlocked: st.unlocked, count, ...(frameFill ? { frameFill } : {}), ...(others ? { others } : {}), codes, cards, identities, ...(offerCode ? { offerCode } : {}), ...(barNonce ? { barNonce } : {}), ...(agent ? { agent: { who: agent.who, ...(typeof agent.driving === 'number' ? { driving: true, ...(agent.givenAt !== undefined ? { watch: true } : {}) } : {}) } } : {}), ...(personHas ? { personHas: true } : {}) }
     }
     case 'frame-ready': {
       if (tabId === undefined || sender.frameId === undefined) return { ok: false }

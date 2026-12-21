@@ -13,6 +13,7 @@
  *        with no tab left, the address of a replay step (default the last) opens in the agent window first (a person's request only)
  *   POST /api/v1/browser/view/push   the extension's pictures while someone watches (browser-view-stream.ts)
  *   POST /api/v1/browser/handback    the extension: the person pressed Hand back on the tab's own pill
+ *   POST /api/v1/browser/passkey-given the extension: a passkey Walnut keeps was given in an agent's tab the person has
  *   GET  /api/v1/browser/view/replay?task=<id>          the task's recorded steps, oldest first (a person's request only)
  *   GET  /api/v1/browser/view/replay/frame?task=&id=[&size=thumb]    one step's picture, or its
  *        filmstrip thumbnail, THUMB_W px wide (a person's request only)
@@ -274,6 +275,22 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     })
   })
 
+  /**
+   * The browser gives the tab back to the agent. `ifQuiet`: Walnut's own act after a passkey was
+   * given (sign-in-given.ts), which the browser does only when the person did nothing in the tab
+   * since (`used`: they did; `not_theirs`: they do not have it, and Walnut's record follows).
+   */
+  const giveBack = async (h: Hub, at: { owner: string; device: string; tab: number }, ifQuiet: boolean): Promise<'back' | 'used' | 'not_theirs'> => {
+    const s = await sites()
+    const out = (await h.send(at.device, 'view_handback', { tab: at.tab, owner: at.owner, ...(ifQuiet ? { if_quiet: true } : {}) }, s.allowOf(await s.readSites()), 10_000) ?? {}) as Record<string, unknown>
+    if (ifQuiet && out.used === true) return 'used'
+    h.noteTab(at.device, at.tab, { driving: false })
+    if (ifQuiet && out.handedBack !== true) return 'not_theirs'
+    h.noteActed(at.device, at.tab)
+    log.web.info('browser view hand back', { device: at.device, owner: at.owner, tab: at.tab, ...(ifQuiet ? { by: 'walnut', from: 'passkey_given' } : { by: 'person', from: 'card' }) })
+    return 'back'
+  }
+
   // A sign-in's ring, answered yes, is the same Take over (the answer route takes a person's tap only);
   // so is the tab that goes to them as its page asks, in the minutes after they said they are ready.
   void Promise.all([import('../../core/browser-control/sign-in-ring.js'), hub()]).then(([ring, h]) => ring.initSignInRing({
@@ -284,15 +301,34 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       return true
     },
     driving: (at) => h.viewOf(at.owner).tabs.some((t) => t.device === at.device && t.tab === at.tab && t.driving === true),
-    handBack: async (at) => {
-      const s = await sites()
-      await h.send(at.device, 'view_handback', { tab: at.tab, owner: at.owner }, s.allowOf(await s.readSites()), 10_000)
-      h.noteTab(at.device, at.tab, { driving: false })
-      h.noteActed(at.device, at.tab)
-      log.web.info('browser view hand back', { device: at.device, owner: at.owner, tab: at.tab, by: 'person', from: 'card' })
-    },
+    handBack: async (at) => { await giveBack(h, at, false) },
+    handBackIfQuiet: (at) => giveBack(h, at, true),
     requester: (owner) => d.requesterFor(owner),
   })).catch(() => undefined)
+
+  // The extension: a passkey Walnut keeps was given to the page in an agent's tab the person has
+  // (bg-passkey.ts). Noted on the tab's passkey ask: left alone after it, the tab goes back to the
+  // agent by itself (sign-in-given.ts). The task is the one Walnut holds the tab for, never one the
+  // request names.
+  r.post('/browser/passkey-given', (req, res, next) => {
+    const device = d.extensionOf(req, res)
+    if (!device) return
+    void d.run(res, next, async () => {
+      const h = await hub()
+      const b = (req.body ?? {}) as { tab?: unknown; op?: unknown }
+      const tab = tabOf(b.tab)
+      const owner = tab === undefined ? undefined : h.tabOwner(device, tab)
+      if (tab === undefined || !owner) return { ok: true, noted: false, handsBack: false }
+      const { passkeyGiven, givenQuietMs } = await import('../../core/browser-control/sign-in-given.js')
+      const out = await passkeyGiven(device, tab, owner, b.op === 'create' ? 'create' : 'get')
+      if (out.handsBack) {
+        // Looked at right when its quiet time is over (the ring's own look every 15 s is the second try).
+        const t = setTimeout(() => { void import('../../core/browser-control/sign-in-ring.js').then((ring) => ring.givenDueNow()).catch(() => undefined) }, givenQuietMs() + 250)
+        t.unref?.()
+      }
+      return { ok: true, ...out }
+    })
+  })
 
   // The extension: a page in an agent's tab asked for a passkey while the person was not looking
   // at it (agent-passkey-page.ts). Walnut asks them; `asked` tells the extension to hold the request.

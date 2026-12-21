@@ -869,6 +869,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'passkey_given_hands_back',
+    name: 'A tab goes back to the agent once your passkey is given',
+    summary: 'A tab an agent handed you goes back by itself once you signed in with a passkey Walnut keeps and left it alone.',
+    description: 'When a page in an agent\'s tab asks for a passkey, Walnut brings the tab to you and the agent waits for your Done. With this on, once you signed in there with a passkey that Walnut keeps (in Walnut\'s own passkey window) and then leave that tab alone for 20 seconds, the tab goes back to the agent by itself: the tab says so in a short line, and the agent is told you did not press Done so it looks at the page first. A key, a click or a scroll of yours in the tab after the passkey means you are still using it: it stays yours until you press Done, as before. Only from that passkey on, and only in that tab, the extension notes that you pressed or scrolled, never what. Not covered: a passkey the browser itself gives (Touch ID in Chrome, a security key, your phone), and a new passkey being saved. Off: the agent always waits for your Done or your yes on the reminder. "Every experiment on" does not turn this on: it gives a tab back to an agent without your Done, so it keeps its own switch.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'door_daemon_calls',
     name: 'Agent tools on machines that dial in',
     summary: 'Agents run commands, web requests and MCP tools on a machine that dialed in while its usual link is down.',

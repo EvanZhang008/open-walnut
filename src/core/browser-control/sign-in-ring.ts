@@ -35,6 +35,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { askSignIn, endSignIn, endedAsks, getAsk, markDoneSaid, markHeard, markLapsed, markNotStill, markRung, markStill, markTaken, markUnrung, onSignInEnded, openAsk, openAsks, type SignInAsk } from './sign-in-ask.js'
 import { endNote, grantReady, idleAsks, lapsedAsks, lateWords, readyNote, stillWords, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
+import { givenDue, type GivenDeps } from './sign-in-given.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
 
 interface Prompt {
@@ -241,6 +242,8 @@ export interface RingDeps {
   driving: (at: { owner: string; device: string; tab: number }) => boolean
   /** The tab goes back to the agent (their no on the reminder of a tab left with them). */
   handBack: (at: { owner: string; device: string; tab: number }) => Promise<void>
+  /** The browser takes the tab back for the agent unless the person used it since their passkey was given (sign-in-given.ts). */
+  handBackIfQuiet: GivenDeps['handBackIfQuiet']
   /** Who asks, as a card names them: the task and its session. */
   requester: (owner: string) => Promise<ApprovalRequester>
 }
@@ -376,6 +379,11 @@ export async function remindDue(now = Date.now()): Promise<string[]> {
   const due = idleAsks(now, (a) => d.driving(a))
   await Promise.all(due.map((a) => remind(a, d, now)))
   return due.map((a) => a.id)
+}
+
+/** Every tab left alone since its passkey was given goes back to the agent (sign-in-given.ts); the asks that ended. */
+export async function givenDueNow(now = Date.now()): Promise<string[]> {
+  return deps ? givenDue(deps, now) : []
 }
 
 /**
@@ -524,8 +532,8 @@ export function initSignInRing(d: RingDeps): void {
   onSignInEnded((ask) => {
     const why = ask.end?.why
     // Every ending leaves a row: a hand-off is walked in the log afterwards (a closed tab left none, 2026-12-14).
-    log.web.info('browser sign-in ask: ended', { device: ask.device, owner: ask.owner, tab: ask.tab, why, ...(ask.site ? { site: ask.site } : {}), kind: ask.kind ?? 'sign-in', ...(ask.takenAt ? { takenSec: Math.round((Date.now() - ask.takenAt) / 1000) } : {}) })
-    withdraw(ask, why === 'done' ? 'You signed in' : why === 'ready' ? 'You said you are ready' : why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', why === 'done' || why === 'ready')
+    log.web.info('browser sign-in ask: ended', { device: ask.device, owner: ask.owner, tab: ask.tab, why, ...(ask.site ? { site: ask.site } : {}), kind: ask.kind ?? 'sign-in', ...(ask.takenAt ? { takenSec: Math.round((Date.now() - ask.takenAt) / 1000) } : {}), ...(ask.auto ? { auto: true } : {}) })
+    withdraw(ask, why === 'done' ? (ask.auto ? 'Your passkey was given, and the tab went back to the agent' : 'You signed in') : why === 'ready' ? 'You said you are ready' : why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', why === 'done' || why === 'ready')
     tellUnheard(ask)
     reminding.delete(ask.id)
   })
@@ -542,6 +550,7 @@ export function initSignInRing(d: RingDeps): void {
     void lapseDue().catch(() => undefined)
     void remindDue().catch(() => undefined)
     void doneDue().catch(() => undefined)
+    void givenDueNow().catch(() => undefined)
   }, LAPSE_CHECK_MS)
   t.unref?.()
 }

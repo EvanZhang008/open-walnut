@@ -32,7 +32,7 @@ import type { ApprovalRequester } from '../approvals/types.js'
 import { askGoneSince, openAsk, openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
 import { BrowserError, tabOwner } from './hub.js'
 import { siteKey } from '../vault/url-match.js'
-import { END_SAID, END_STEP, READY_MS, readyNote, siteOfAsk } from './sign-in-end-words.js'
+import { AUTO_STEP, END_SAID, END_STEP, READY_MS, readyNote, siteOfAsk } from './sign-in-end-words.js'
 
 /** How long the extension holds a page's passkey request (packages/browser-extension/src/agent-passkey-page.ts HOLD_MS; a test keeps the two equal). */
 export const PASSKEY_HOLD_MS = 4 * 60_000
@@ -303,8 +303,9 @@ export function lapsedNote(site: string | undefined, a: { rung?: boolean } = { r
 }
 
 /** What the task hears when the person finished a sign-in nobody was waiting on. */
-export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
-  return `${END_SAID.done(a)} No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Take a snapshot to see where the page is now, then carry on with the step that needed it.`
+export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab' | 'auto'>): string {
+  const said = `${END_SAID.done(a)} No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here.`
+  return a.auto ? `${said} ${AUTO_STEP}` : `${said} Take a snapshot to see where the page is now, then carry on with the step that needed it.`
 }
 
 /** The session of the task's that can be told (the one that asked, else its live one); none for a closed task. */

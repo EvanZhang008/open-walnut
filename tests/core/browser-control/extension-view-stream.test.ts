@@ -13,7 +13,22 @@
  *     window's own, and (2026-11-09, Act in tab) one in the person's window for a tab held there,
  *     never folded, left when the agent lets the tab go (more in extension-agent-release.test.ts).
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+/** What Walnut answers the extension's word that a passkey was given (null: Walnut is not there, as in every other test of this file). */
+const walnut = vi.hoisted(() => ({ given: null as null | { handsBack?: boolean }, calls: [] as Array<{ path: string; body: unknown }> }))
+vi.mock('../../../packages/browser-extension/src/walnut-api', async (actual) => {
+  const real = await actual<typeof import('../../../packages/browser-extension/src/walnut-api')>()
+  return {
+    ...real,
+    call: async (method: string, path: string, body?: unknown, opts?: unknown) => {
+      if (path !== '/browser/passkey-given') return (real.call as (...a: unknown[]) => Promise<unknown>)(method, path, body, opts)
+      walnut.calls.push({ path, body })
+      if (!walnut.given) throw new Error('The extension is not connected to Walnut yet.')
+      return walnut.given
+    },
+  }
+})
 
 const ev = () => ({ addListener() {}, removeListener() {} })
 const fake = {
@@ -53,7 +68,7 @@ const tab = (id = 7) => ({ id, windowId: 3, active: id === fake.front, url: 'htt
 }
 
 const { viewWatch, viewFrame, streaming, noteWorked, bringUpForCommand, STREAM_QUALITY, BEHIND_EVERY_MS, _resetViewForTesting } = await import('../../../packages/browser-extension/src/agent-view')
-const { takeOver, handBack, drivingRefusal } = await import('../../../packages/browser-extension/src/agent-takeover')
+const { takeOver, handBack, drivingRefusal, passkeyGiven, personInput, inputWatched, BACK_BY_ITSELF } = await import('../../../packages/browser-extension/src/agent-takeover')
 const { agentTabs } = await import('../../../packages/browser-extension/src/agent-shared')
 const { groupAgentTab, groupTitle } = await import('../../../packages/browser-extension/src/agent-groups')
 const { groupPersonTab, restorePersonTab } = await import('../../../packages/browser-extension/src/agent-groups-person')
@@ -322,5 +337,102 @@ describe('the task\'s tab group', () => {
     expect(groups.get(tabs.get(10)!.groupId!)!.title).toBe('walnut-book-a-table')
     // A browser without tab groups: nothing, and no error.
     await expect(groupAgentTab({ ...api, tabGroups: undefined } as never, 7, OWNER, 'x', 3)).resolves.toBeUndefined()
+  })
+})
+
+// 2026-12-21, real use: the person gave a passkey Walnut keeps within seconds and never pressed
+// Done. Walnut may take the tab back by itself then, but never one they are still using.
+describe('Walnut takes the tab back by itself after a passkey of its own was given', () => {
+  /** Walnut says it takes the tab back for this passkey (the experiment is on, the tab's passkey ask is open). */
+  const given = async () => { walnut.given = { handsBack: true }; walnut.calls = []; await passkeyGiven(7, 'get') }
+  const told = (type: string) => fake.messages.filter((m) => m.msg.type === type)
+
+  it('only in a tab the person has, and only when they did nothing in it since the passkey', async () => {
+    // Not theirs: Walnut is not told, nothing is kept, and nothing is taken back.
+    await given()
+    expect(walnut.calls).toEqual([])
+    expect((await agentTabs.get(7))?.givenAt).toBeUndefined()
+    expect(await handBack(7, OWNER, true)).toBe(false)
+
+    await takeOver(cmd('view_takeover', { owner: OWNER }))
+    // Taking the tab alone makes no page listen to them.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(told('agent-person-has')).toEqual([])
+    expect(await inputWatched(7)).toBe(false)
+    // No passkey known to be given here: it stays theirs.
+    expect(await handBack(7, OWNER, true)).toBe('used')
+    await given()
+    expect(walnut.calls).toEqual([{ path: '/browser/passkey-given', body: { tab: 7, op: 'get' } }])
+    const at = (await agentTabs.get(7))!.givenAt!
+    expect(at).toBeGreaterThan(0)
+    // From the passkey on, every frame of the tab tells their input.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(told('agent-person-has')).toHaveLength(1)
+    expect(await inputWatched(7)).toBe(true)
+    // What they did before the passkey is not use after it.
+    expect(await personInput(7, at - 500)).toBe(true)
+    expect((await agentTabs.get(7))!.inputAt).toBe(at - 500)
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(at))
+    // A key, click or scroll of theirs after it: the tab stays theirs, and the agent is still refused.
+    expect(await personInput(7, Date.now())).toBe(true)
+    expect(await handBack(7, OWNER, true)).toBe('used')
+    expect(drivingRefusal(await agentTabs.get(7))).toMatchObject({ code: 'person_driving' })
+    expect(told('toast')).toEqual([])
+    // Their own Done still gives it back, with no word in the tab, and the passkey of that time is behind them.
+    expect(await handBack(7, OWNER)).toBe(true)
+    expect(told('toast')).toEqual([])
+    expect(await inputWatched(7)).toBe(false)
+    expect(await agentTabs.get(7)).not.toHaveProperty('givenAt')
+    expect(await agentTabs.get(7)).not.toHaveProperty('inputAt')
+  })
+
+  it('left alone since the passkey, it goes back, the tab says why, and a page still listening is told it is not theirs', async () => {
+    await takeOver(cmd('view_takeover', { owner: OWNER }))
+    await given()
+    const at = (await agentTabs.get(7))!.givenAt!
+    await personInput(7, at - 1)
+    expect(await handBack(7, OWNER, true)).toBe(true)
+    expect(drivingRefusal(await agentTabs.get(7))).toBeNull()
+    expect(told('agent-mark').at(-1)!.msg).toMatchObject({ type: 'agent-mark', on: true })
+    expect(told('agent-mark').at(-1)!.msg.mode).toBeUndefined()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(told('toast').map((m) => m.msg)).toEqual([{ type: 'toast', text: BACK_BY_ITSELF, ms: 8000 }])
+    // The page's toast shows at most 120 characters.
+    expect(BACK_BY_ITSELF.length).toBeLessThanOrEqual(120)
+    // A frame still listening hears it is not theirs any more, and stops.
+    expect(await personInput(7, Date.now())).toBe(false)
+    expect(await inputWatched(7)).toBe(false)
+    expect(await agentTabs.get(7)).not.toHaveProperty('inputAt')
+    // Another owner's word takes nothing back.
+    await takeOver(cmd('view_takeover', { owner: OWNER }))
+    await given()
+    expect(await handBack(7, 'task:other', true)).toBe(false)
+    expect(drivingRefusal(await agentTabs.get(7))).toMatchObject({ code: 'person_driving' })
+  })
+
+  it('Walnut takes nothing back for it (the experiment off, an older Walnut, or Walnut away): nothing is kept and no page listens', async () => {
+    await takeOver(cmd('view_takeover', { owner: OWNER }))
+    for (const answer of [{ handsBack: false }, {}, null]) {
+      walnut.given = answer
+      walnut.calls = []
+      await passkeyGiven(7, 'get')
+      expect(walnut.calls).toHaveLength(1)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(await agentTabs.get(7)).not.toHaveProperty('givenAt')
+      expect(told('agent-person-has')).toEqual([])
+      expect(await inputWatched(7)).toBe(false)
+      expect(await handBack(7, OWNER, true)).toBe('used')
+    }
+  })
+
+  it('a time the page gives that is still to come, or long past, counts as now', async () => {
+    await takeOver(cmd('view_takeover', { owner: OWNER }))
+    await personInput(7, Date.now() + 60_000)
+    expect((await agentTabs.get(7))!.inputAt).toBeLessThanOrEqual(Date.now())
+    const before = (await agentTabs.get(7))!.inputAt!
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(before))
+    await personInput(7, 5)
+    expect((await agentTabs.get(7))!.inputAt).toBeGreaterThan(before)
+    expect(await personInput(undefined, Date.now())).toBe(false)
   })
 })

@@ -303,10 +303,11 @@ export function focusMoved(target: EventTarget | null): void {
 
 let toastHost: Host | null = null
 let toastTimer = 0
-export function toast(text: string, ms = 2400): void {
+/** `lift`: how far above its usual place, in px (an agent's tab has its pill at the bottom: the note sits above it). */
+export function toast(text: string, ms = 2400, lift = 0): void {
   if (toastHost) dropHost(toastHost)
   const { host, root } = makeHost(2147483646)
-  hostStyle(host, 'z-index: 2147483646 !important; bottom: 24px !important; left: 50% !important; top: auto !important; transform: translateX(-50%) !important; pointer-events: none !important;')
+  hostStyle(host, `z-index: 2147483646 !important; bottom: ${24 + Math.max(0, Math.round(lift))}px !important; left: 50% !important; top: auto !important; transform: translateX(-50%) !important; pointer-events: none !important;`)
   const el = document.createElement('div')
   el.setAttribute('role', 'status')
   el.textContent = text

@@ -43,7 +43,7 @@ const KEPT_SWITCHES: Record<string, [string, string]> = {
 
 /** Switches that decide what is allowed, what leaves this machine or who is trusted: never kept. */
 const ALWAYS_FRESH_SWITCHES = new Set([
-  'payments_always_ask', 'switchable_leader', 'walnut_connect', 'sync_masks_credentials', 'browser_opens_itself',
+  'payments_always_ask', 'switchable_leader', 'walnut_connect', 'sync_masks_credentials', 'browser_opens_itself', 'passkey_given_hands_back',
   'agent_window_hides_while_sharing',
 ])
 

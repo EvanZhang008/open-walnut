@@ -927,7 +927,7 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     // said yes after the page stopped waiting; the step is done again, sign-in-late.ts) also sends
     // them as a hand_off, which a client older than `ready` prints beside its own words.
     const { endWords } = await import('../../core/browser-control/sign-in-end-words.js')
-    const note = endWords(now.end.why, { tab: at.tab, site: now.site, page: now.page })
+    const note = endWords(now.end.why, { tab: at.tab, site: now.site, page: now.page, auto: now.auto === true })
     return {
       browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}),
       note, ...(now.end.why === 'ready' ? { ready: true, hand_off: { why: 'person_ready', note } } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),

@@ -354,9 +354,46 @@ const AGENT_MARK_HOST = 'z-index: 2147483645 !important; top: 0 !important; left
 let markWay: (() => void) | null = null
 /** What the pill shows now: the agent's tab, or the person's while they took it over. */
 let agentMarkKey = ''
+/** How often, at most, the person's input in an agent's tab they have is told to the background. */
+const INPUT_TELL_MS = 2000
+/** Ends the watch of the person's input (watchPersonInput). */
+let inputOff: (() => void) | null = null
+/**
+ * In an agent's tab the person has, once a passkey Walnut keeps was given there and Walnut said it
+ * takes the tab back for it (agent-takeover.ts passkeyGiven): their own keys, clicks and scrolling
+ * in this frame are told to the background with when (the first at once, then the last of each
+ * INPUT_TELL_MS), so a tab they are using after their passkey is never taken back by itself
+ * (handBack `ifQuiet`). Only that they did something is told, never what. The pill's own buttons
+ * are not use of the page. Every frame listens (the background tells them, a frame or page loaded
+ * later learns it as it starts), until the tab is handed back or the background says it is not
+ * theirs any more. Before that passkey, with the experiment off, and in every other tab, nothing
+ * is listened to.
+ */
+function watchPersonInput(on: boolean): void {
+  if (!on) { inputOff?.(); inputOff = null; return }
+  if (inputOff) return
+  let told = 0
+  let last = 0
+  let later: ReturnType<typeof setTimeout> | undefined
+  // `off`: the tab is not theirs any more (handed back, or let go): this frame stops listening.
+  const tell = () => { told = Date.now(); later = undefined; void ask<{ off?: boolean }>({ type: 'agent-person-input', at: last }).then((r) => { if (r.off) watchPersonInput(false) }) }
+  const seen = (e: Event) => {
+    if (!e.isTrusted || (agentMark && e.composedPath().includes(agentMark.el))) return
+    last = Date.now()
+    if (later !== undefined) return
+    if (last - told >= INPUT_TELL_MS) tell()
+    else later = setTimeout(tell, INPUT_TELL_MS - (last - told))
+  }
+  const kinds = ['keydown', 'pointerdown', 'wheel'] as const
+  for (const k of kinds) addEventListener(k, seen, { capture: true, passive: true })
+  inputOff = () => { clearTimeout(later); for (const k of kinds) removeEventListener(k, seen, { capture: true }) }
+}
+
 function showAgentMark(on: boolean, who?: string, mode?: string): void {
   // The person took the tab over: the agent's cursor is not where anything happens now.
   if (mode === 'driving') cursorOff()
+  // The tab is not theirs any more: nothing of theirs is listened to here.
+  if (!on || mode !== 'driving') watchPersonInput(false)
   if (SELF !== 'top') return
   const key = `${mode === 'driving' ? 'driving' : 'agent'}\0${who ?? ''}`
   if (!on || (agentMark && agentMarkKey !== key)) { if (agentMark) { dropHost(agentMark); agentMark = null; markBox = null; markWay?.(); markWay = null } }
@@ -503,7 +540,8 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (fillsHere(msg.origin)) asFill(() => fillNewPassword(String(msg.password ?? '')))
       sendResponse({ ok: true }); return
     case 'toast':
-      if (!cs.off && typeof msg.text === 'string') toast(msg.text.slice(0, 120))
+      // `ms`: how long it stays, for a line that takes longer to read (10 s at most). In an agent's tab it sits above the pill.
+      if (!cs.off && typeof msg.text === 'string') toast(msg.text.slice(0, 120), typeof msg.ms === 'number' && msg.ms > 0 ? Math.min(msg.ms, 10_000) : undefined, agentMark ? 44 : 0)
       sendResponse({ ok: true }); return
     case 'close-menu': closeMenu(msg.refocus === true); sendResponse({ ok: true }); return
     case 'check-shown': {
@@ -517,6 +555,7 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: true }); return
     case 'show-savebar': showBar(String(msg.nonce ?? '')); sendResponse({ ok: true }); return
     case 'agent-mark-quiet': if (SELF === 'top' && typeof msg.frame === 'number') makeWay(msg.frame, msg.on === true); sendResponse({ ok: true }); return
+    case 'agent-person-has': watchPersonInput(true); sendResponse({ ok: true }); return
     case 'agent-mark': showAgentMark(msg.on === true, typeof msg.who === 'string' ? msg.who : undefined, typeof msg.mode === 'string' ? msg.mode : undefined); sendResponse({ ok: true }); return
     // `hidden`: the page is not drawn (its window covered or minimized, or a tab behind): Chrome drops
     // the debugger's real input there (agent-trusted.ts), so a step takes the page's events instead.
@@ -590,7 +629,7 @@ if (SELF === 'top') {
 
 function start(): void {
   if (isWalnutApp()) return
-  void ask<{ off?: boolean; barNonce?: string; agent?: { who?: string; driving?: boolean }; offerCode?: boolean; pageFill?: boolean; frameFill?: boolean }>({ type: 'page-init', top: SELF === 'top' }).then((r) => {
+  void ask<{ off?: boolean; barNonce?: string; agent?: { who?: string; driving?: boolean; watch?: boolean }; personHas?: boolean; offerCode?: boolean; pageFill?: boolean; frameFill?: boolean }>({ type: 'page-init', top: SELF === 'top' }).then((r) => {
     if (!r.ok || r.off) return
     cs.off = false
     // A frame of another origin: fills here only when the background says it is on the top page's site.
@@ -598,6 +637,7 @@ function start(): void {
     cs.pageFill = r.pageFill !== false
     offerCode = r.offerCode === true
     if (r.agent) showAgentMark(true, r.agent.who, r.agent.driving ? 'driving' : undefined)
+    if (r.agent?.watch || r.personHas) watchPersonInput(true)
     reported = null
     rescan()
     if (r.barNonce) showBar(r.barNonce)
