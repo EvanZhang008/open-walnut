@@ -93,7 +93,7 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   const DOORS: Array<[file: string, fn: string]> = [
     ['src/core/org/threads-store.ts', 'fileThreadMessage'],
     ['src/core/org/thread-handoff-run.ts', 'handOffThread'],
-    ['src/core/org/thread-tree-merge.ts', 'mergeAcrossTree'],
+    ['src/core/org/thread-tree-merge.ts', 'mergeAcrossNodes'],
     ['src/core/org/reply-card-decision.ts', 'cardsNowRead'],
     // The status question's lines and marks (its ids come from its own list, seconds old).
     ['src/core/sessions/status-threads.ts', 'applyThreadLines'],

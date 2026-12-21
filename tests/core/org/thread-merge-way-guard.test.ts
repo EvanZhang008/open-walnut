@@ -184,7 +184,7 @@ describe('the merge refusals, read from the source', () => {
     const patch = routes.slice(start, routes.indexOf('\n}))', start))
     expect(patch.indexOf('delete patch.decision'), 'the route takes decision "same" out before "goes alone"').toBeGreaterThan(0)
     expect(patch.indexOf('delete patch.decision')).toBeLessThan(patch.indexOf('merge_into goes alone'))
-    const merges = patch.split('\n').filter((l) => /mergeAcrossTree\(\{|await mergeThread\(/.test(l))
+    const merges = patch.split('\n').filter((l) => /mergeAcrossNodes\(\{|await mergeThread\(/.test(l))
     expect(merges).toHaveLength(2)
     for (const l of merges) expect(l, `a merge of the route that drops the caller's statement: ${l.trim()}`).toMatch(/sameDecision/)
   })

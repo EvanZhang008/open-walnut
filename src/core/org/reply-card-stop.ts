@@ -63,7 +63,7 @@ import { cameAfter, reachedTurn, wroteSince } from './reply-turn-reached.js';
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
-import { endsDecision, holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
+import { holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
 import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -201,8 +201,6 @@ export const CARD_STOP_LINES = {
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
   /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
   returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. ${answerBeforeAskNow() && lacks.includes('since') ? 'If he only asked about it, your answer is enough: it goes back when he asks for the choices. If he told you to ask it again: its' : 'Its'} line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
-  /** A state line for a thread that waits on his decision: a line never ends one (reply-card.ts cardLines leaves it out). */
-  waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
   /** A line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
@@ -221,14 +219,11 @@ export type CardStopKind = keyof typeof CARD_STOP_LINES;
 /** The kinds with nothing to write in their place: named beside another thing, never holding a turn by themselves. */
 export const CARD_STOP_NO_HOLD: readonly CardStopKind[] = ['gone', 'unnamed'];
 
-/** The kinds that ask for a call, not a line: what a line cannot carry (the end of a decision he was asked). */
-export const CARD_STOP_CALLS: readonly CardStopKind[] = ['waits'];
-
 /** The kinds whose answer may be no line at all (`alike`: another decision needs nothing): their reason ends as a call's does. */
 export const CARD_STOP_MAYBE: readonly CardStopKind[] = ['alike'];
 
-/** A thing that asks for no line to write (CARD_STOP_CALLS, CARD_STOP_MAYBE): the reason's end says so (cardStopEnd `calls`). */
-export const asksNoLine = (kind: CardStopKind): boolean => CARD_STOP_CALLS.includes(kind) || CARD_STOP_MAYBE.includes(kind);
+/** A thing that asks for no line to write (CARD_STOP_MAYBE): the reason's end says so (cardStopEnd `calls`). */
+export const asksNoLine = (kind: CardStopKind): boolean => CARD_STOP_MAYBE.includes(kind);
 
 /**
  * How every reason ends: the lines and nothing else, since anything else the session adds is a chat
@@ -345,7 +340,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (no && no.kind === 'tldr') { things.push({ key: `tldr:${c.thread}`, kind: 'tldr', thread: c.thread, line: CARD_STOP_LINES.tldr(no.why) }); continue; }
     if (no && no.kind === 'close') { things.push({ key: `close:${closeKey(c)}`, kind: 'close', thread: c.thread, line: CARD_STOP_LINES.close(c.thread, no.why) }); continue; }
     if (no && no.kind === 'merge') { things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, no.why) }); continue; }
-    if (no) { things.push({ key: `${no.kind === 'waits' ? 'waits' : 'gone'}:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(no.why) }); continue; }
+    if (no) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(no.why) }); continue; }
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
     // Held for its split: tried where the turn's end writes it (the new card, or this one when the split is refused), never written here.
     const apartHeld = apartDue.has(c);
@@ -368,11 +363,6 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
         continue;
       } finally { noteStopWrite(sid, turn, closeKey(c), false); }
       good.push(c);
-      continue;
-    }
-    // A line that says a decision still before him is over: never written, and never dropped unsaid.
-    if (!c.merge && endsDecision(c.state) && tried.file.threads.find((t) => t.id === tried.card.thread)?.state === 'needs') {
-      things.push({ key: `waits:${c.thread}`, kind: 'waits', thread: c.thread, line: CARD_STOP_LINES.waits(c.thread) });
       continue;
     }
     // A merge inside the task's own Threads is tried on a copy (this reply answers his question on the thread it merges: thread-question.ts

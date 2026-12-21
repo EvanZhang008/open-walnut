@@ -13,14 +13,14 @@
  *   moved: a live record here is answered from the node's file alone (no read of any task below).
  * - namedPlace: a caller that names whose record it is (`owner`, the web's card of a task below) gets
  *   that record. One that names none gets the reading every route had before (an older client, an op).
- * - ownThreadOnly: a split, move or merge from the node's list is of its own threads only.
+ * - livesOn: a split or move from the node's list is done where the thread lives, on any node.
  *
  * Guard: tests/e2e/thread-id-below-routes-guard.test.ts.
  */
 import { movedAway, threadIdNow, ThreadError } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
 import { readThreads } from './threads-store.js';
-import { elsewhereThread, viewerIdsOf } from './thread-popup.js';
+import { elsewhereThread, threadWhereItLives, viewerIdsOf } from './thread-popup.js';
 
 /** A record another node holds that a write from this node's list reaches (elsewhereThread's answer). */
 export type ThreadPlace = NonNullable<Awaited<ReturnType<typeof elsewhereThread>>>;
@@ -66,16 +66,16 @@ export async function namedPlace(taskId: string, id: string, owner: unknown): Pr
 }
 
 /**
- * A thread split, moved or merged away from this node's list is one of its own: one that lives on a
- * task below (or moved on) is refused, naming where it lives, never done to a record here that shares
- * its id (a merge's or a move's), nor to the thread that record went into. `named`: namedPlace's
- * answer. Called before anything of the request is written.
+ * The node a split or move of `id` from this node's list is done on: where the thread lives
+ * (2026-12-21: no longer refused as another node's, as thread_update writes it there since
+ * 2026-12-19), never a record here that shares its id (a merge's or a move's), nor the thread that
+ * record went into. `named`: namedPlace's answer. An id no node holds is this node's, whose own
+ * write then refuses it.
  */
-export async function ownThreadOnly(taskId: string, id: string, what: string, named?: ThreadPlace | null): Promise<void> {
-  if (named) throw new ThreadError('thread_elsewhere', 409, `Thread ${id} lives on ${named.node}'s Threads, not this node's: ${what} it there.`);
-  if (named === null) return;
+export async function livesOn(taskId: string, id: string, named?: ThreadPlace | null): Promise<string> {
+  if (named) return named.node;
+  if (named === null) return taskId;
   const here = (await readThreads(taskId)).threads.find((t) => t.id === id);
-  if (here && !movedAway(here) && !mergedAway(here)) return;
-  const there = await elsewhereThread(taskId, id);
-  if (there) throw new ThreadError('thread_elsewhere', 409, `Thread ${id} lives on ${there.node}'s Threads, not this node's: ${what} it there.`);
+  if (here && !movedAway(here) && !mergedAway(here)) return taskId;
+  return (await threadWhereItLives(taskId, id))?.node ?? taskId;
 }

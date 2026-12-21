@@ -31,7 +31,7 @@ import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -1521,11 +1521,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   if (from.task === to.task) throw new ThreadError('same_node', 409, `Thread ${threadId} is already on ${to.title}'s Threads.`);
   const cur = (await readThreads(from.task)).threads.find((t) => t.id === threadId);
   if (!cur) throw new ThreadError('no_thread', 404, `No thread ${threadId} on this node.`);
-  if (cur.closed) {
-    throw new ThreadError('thread_closed', 409, cur.movedTo
-      ? `Thread ${threadId} already moved to ${cur.movedTo.title} (${cur.movedTo.task}).`
-      : `Thread ${threadId} is closed: only an open thread moves with its work.`);
-  }
+  checkMovable(cur);
   const at = new Date().toISOString();
   let prior: OrgThread | undefined;
   let moved = await mutateThreads(to.task, (f) => {
@@ -1560,6 +1556,13 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       return { file: { ...f, threads: prior ? [...rest, prior] : rest }, out: undefined };
     }, { move: {}, identityTold: true });
     throw err;
+  }
+  // A close written on the source while the copy went in (his or a node's) goes with the copy too.
+  if (left.closed && !cur.closed && !left.movedTo) {
+    moved = await mutateThreads(to.task, (f) => {
+      const next = { ...f, threads: f.threads.map((t) => (t.id === threadId && !t.closed ? { ...t, closed: left.closed } : t)) };
+      return { file: next, out: next.threads.find((t) => t.id === threadId) ?? moved };
+    }, { move: {}, identityTold: true });
   }
   if (left.messages.length !== cur.messages.length || left.messages.some((m, i) => m.id !== cur.messages[i]?.id)) {
     moved = await mutateThreads(to.task, (f) => {

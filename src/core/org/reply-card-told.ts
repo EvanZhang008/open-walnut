@@ -46,7 +46,7 @@ import type { DoneKind } from './done-has-result.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest' | 'newer' | 'turnunread' | 'said' | 'notapplied' | 'unchecked' | 'described';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'latest' | 'newer' | 'turnunread' | 'said' | 'notapplied' | 'unchecked' | 'described';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -114,7 +114,6 @@ export const refusal = {
       : { kind: 'needs' as const, thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
     ...(standing ? { standing: true as const } : {}),
   }),
-  waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
   yielded: (c: Pick<CardTag, 'thread'>, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),
   /**
@@ -175,7 +174,6 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
       : `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Give its line again with words of at most ${room ?? 'a few hundred'} characters: Walnut keeps the result under them itself, whole and unshortened.`;
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
-    case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
     case 'nothing_to_read': return `${head}: it gave no words of its own (none, or only words that point elsewhere or say the work goes on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it was not marked answered and keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
@@ -260,7 +258,6 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'close': return L.close(t, r.reason);
     case 'needs': return L.needs(t, r.reason);
     case 'returned': return L.returned(t, r.lacks ?? []);
-    case 'waits': return L.waits(t);
     case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : r.done === 'handed' ? DONE_HANDED_LATE_TAIL : DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
@@ -268,7 +265,6 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'thin':
     case 'asks':
     case 'cut':
-    case 'titled':
     case 'latest':
     case 'newer':
     case 'said':

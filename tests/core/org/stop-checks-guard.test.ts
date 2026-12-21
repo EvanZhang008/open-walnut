@@ -181,7 +181,6 @@ describe('the card line check sends back only lines to write', () => {
     expect(ALIKE_NUDGES).toBe(1)
     expect([...CARD_STOP_MAYBE]).toEqual(['alike'])
     expect(asksNoLine('alike')).toBe(true)
-    expect(asksNoLine('waits')).toBe(true)
     expect(asksNoLine('missing')).toBe(false)
     const line = CARD_STOP_LINES.alike('th-0000000000a1', { id: 'ask-0000000a1', ask: 'Larch or oak for the orchard fence posts?', on: 'th-0000000000b2' })
     expect(line).toBe('the decision on th-0000000000a1 looks like the open "Larch or oak for the orchard fence posts?" on th-0000000000b2: if it is that one, its line again with decision="ask-0000000a1"; else write nothing.')

@@ -82,7 +82,6 @@ describe('a refusal reads as the Stop check says it', () => {
     expect(refusal.merge(card({ merge: SHED }), new Error('x')).key).toBe(`merge:${FENCE}:${SHED}`)
     expect(await refusalText(refusal.needs(needs, new Error('name its user_kind')))).toBe(CARD_STOP_LINES.needs(FENCE, 'name its user_kind'))
     expect(await refusalText(refusal.needs(needs, new CardLineLacks(FENCE, ['since'])))).toBe(CARD_STOP_LINES.returned(FENCE, ['since']))
-    expect(await refusalText(refusal.waits(FENCE))).toBe(CARD_STOP_LINES.waits(FENCE))
     expect(await refusalText(refusal.unread('state is not "finished"', FENCE))).toBe(CARD_STOP_LINES.unread('state is not "finished"'))
     expect(await refusalText(refusal.unnamed('none'))).toBe(CARD_STOP_LINES.unnamed('none'))
     expect(threadIn(`2 card lines name ${FENCE}: one line per thread`)).toBe(FENCE)
@@ -116,9 +115,9 @@ describe('told once', () => {
   })
 
   it('a message told it first: the question says nothing of it', async () => {
-    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.waits(FENCE)] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.newer(FENCE)] })
     const note = pendingRiding(SID)!
-    expect(note.text).toContain(CARD_STOP_LINES.waits(FENCE))
+    expect(note.text).toContain(await refusalText(refusal.newer(FENCE)))
     note.markTold()
     expect(refusedRowsFor(TASK, SID).size).toBe(0)
   })

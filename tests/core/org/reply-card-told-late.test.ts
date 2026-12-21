@@ -77,17 +77,15 @@ describe('a decision refused late', () => {
     expect(ridingLine(sid, `card-line:${BED}:needs`)).toBeUndefined()
   })
 
-  it('a decision the line lacked fields for (returned) is one too; a state line\'s refusal (gone, waits) only rides', async () => {
+  it('a decision the line lacked fields for (returned) is one too; a state line\'s refusal (gone) only rides', async () => {
     const { taskId, sid } = await node()
     const { CardLineLacks } = await import('../../../src/core/org/reply-card-decision.js')
     const returned = refusal.needs(needsLine(SHED), new CardLineLacks(SHED, ['since']))
     expect(returned.kind).toBe('returned')
     const gone = refusal.gone({ thread: BED, state: 'working' } as CardTag, `${BED} is no thread Walnut holds`, false)
-    const waits = refusal.waits(BED)
-    await tellRefusals({ taskId, sessionId: sid, refusals: [gone, waits], turnEnd: at(0), late: () => true, now: NOW })
+    await tellRefusals({ taskId, sessionId: sid, refusals: [gone], turnEnd: at(0), late: () => true, now: NOW })
     expect(sent.notes).toHaveLength(0)
     expect(ridingLine(sid, `card-line:${BED}:gone`)).toBeDefined()
-    expect(ridingLine(sid, `card-line:${BED}:waits`)).toBeDefined()
     await tellRefusals({ taskId, sessionId: sid, refusals: [returned], turnEnd: at(1000), late: () => true, now: NOW + 1000 })
     expect(sent.notes).toHaveLength(1)
     expect(sent.notes[0].message).toContain(await refusalText(returned))

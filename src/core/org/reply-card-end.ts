@@ -19,9 +19,9 @@ import { markTurnLines } from './turn-wrote.js';
  * `unwritten` goes by its reason (lineStands).
  */
 export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> = {
-  gone: false, newer: false, waits: false, yielded: false, needs: false, returned: false, merge: false, close: false,
+  gone: false, newer: false, yielded: false, needs: false, returned: false, merge: false, close: false,
   unwritten: 'by_reason',
-  unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, titled: true, latest: true, turnunread: true, said: true, notapplied: true, unchecked: true, described: true,
+  unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, latest: true, turnunread: true, said: true, notapplied: true, unchecked: true, described: true,
 };
 
 /**

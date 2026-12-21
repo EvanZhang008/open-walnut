@@ -4,8 +4,8 @@
  * maintained by a single task ... so that it wouldn't cause a single thread to appear in all
  * different places, like in VP, in leaders, and in the subtask"). This file is the telling-word
  * index of the threads around a task (`sameSubjectCandidates`, `strongMatch`, `treeOpenThreads`), read by:
- *   - a status line's new subject (FOR_USER_THREAD_NEW, `newSubjectsOnly`): it cannot be asked back,
- *     so one that repeats an open title opens nothing;
+ *   - a status line's new subject (FOR_USER_THREAD_NEW, `newSubjectsOnly`): one that repeats an open
+ *     title of the task's own is that thread's line;
  *   - a thread_update that hands him a decision a task around already asks (`refuseSameSubjectAsk`,
  *     409 `same_subject` unless `separate_reason`): one decision, one card;
  *   - the thread check's candidate pairs (thread-audit-rules.ts).
@@ -260,19 +260,18 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
 }
 
 /**
- * The new subjects of a status answer, sorted: `fresh` repeat no open thread of the tree (they open
- * one), `own` repeat an open thread of the task itself (the line is that thread's), `elsewhere` one
- * of another task (it keeps it; the line opens nothing). Never throws.
+ * The new subjects of a status answer, sorted: `fresh` open a thread as given (one that repeats
+ * another task's open thread too: 2026-12-21, it never vanishes), `own` repeat an open thread of the
+ * task itself (the line is that thread's). Never throws.
  */
-export async function newSubjectsOnly<T extends { title: string }>(taskId: string, opened: readonly T[]): Promise<{ fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }> {
-  const out = { fresh: [] as T[], own: [] as Array<{ item: T; id: string }>, elsewhere: [] as Array<{ item: T; id: string; taskId: string }> };
+export async function newSubjectsOnly<T extends { title: string }>(taskId: string, opened: readonly T[]): Promise<{ fresh: T[]; own: Array<{ item: T; id: string }> }> {
+  const out = { fresh: [] as T[], own: [] as Array<{ item: T; id: string }> };
   const tree = await treeOpenThreads(taskId).catch(() => [] as TreeThreads[]);
   const now = Date.now();
   for (const item of opened) {
     const match = tree.length ? strongMatch(sameSubjectCandidates(item.title, tree, now)) : undefined;
-    if (!match) out.fresh.push(item);
-    else if (match.taskId === taskId) out.own.push({ item, id: match.id });
-    else out.elsewhere.push({ item, id: match.id, taskId: match.taskId });
+    if (match?.taskId === taskId) out.own.push({ item, id: match.id });
+    else out.fresh.push(item);
   }
   return out;
 }

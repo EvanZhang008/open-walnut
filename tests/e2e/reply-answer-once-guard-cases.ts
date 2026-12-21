@@ -427,7 +427,7 @@ function coverageTests(): void {
 }
 
 /** He asks on this node; the turn's only line merges his thread into `target`, a thread of `sub`, another task of the tree. Answers his question's thread and the turn's end. */
-async function mergeAcrossTree(o: { title: string; target: string; targetTitle: string; asked: string; question: string; line: (x: string) => string }): Promise<{ sub: string; ended: number }> {
+async function mergeAcrossNodes(o: { title: string; target: string; targetTitle: string; asked: string; question: string; line: (x: string) => string }): Promise<{ sub: string; ended: number }> {
   const sub = (await addTask({ title: o.title, project: 'Garden', parent_task_id: flow.taskId })).task.id
   await updateTaskRaw(sub, { threads_on: true } as never, { source: 'test' })
   const at = new Date(Date.now() - 3_600_000).toISOString()
@@ -443,16 +443,16 @@ async function mergeAcrossTree(o: { title: string; target: string; targetTitle: 
   return { sub, ended }
 }
 
-/** The merges into another task's thread (thread-tree-merge.ts mergeAcrossTree), run after the cases of a joins slice, with its switches. */
+/** The merges into another task's thread (thread-tree-merge.ts mergeAcrossNodes), run after the cases of a joins slice, with its switches. */
 export function acrossTreeTests(): void {
   // Round 1 item 3, QA r13 item 4: a worded merge line into a thread on another task of the tree (thread-tree-merge.ts
-  // mergeAcrossTree). His message goes with the thread there; the words are filed on no request of either node and the
+  // mergeAcrossNodes). His message goes with the thread there; the words are filed on no request of either node and the
   // session is told once, on its next message (reply-card-merged.ts wordsAcrossTree).
   it('a worded merge into another task\'s thread: filed nowhere, told once', async () => {
     const target = 'th-be0000000001'
     const question = 'Separately: are cedar boards fine for the raised beds?'
     const words = 'Cedar boards in the raised beds last about ten seasons untreated.'
-    const { sub, ended } = await mergeAcrossTree({ title: 'Raised beds', target, targetTitle: 'Raised bed boards', asked: 'Which boards for the raised beds?', question, line: (x) => `${words}\n\n<walnut-card thread="${x}" merge="${target}"/>` })
+    const { sub, ended } = await mergeAcrossNodes({ title: 'Raised beds', target, targetTitle: 'Raised bed boards', asked: 'Which boards for the raised beds?', question, line: (x) => `${words}\n\n<walnut-card thread="${x}" merge="${target}"/>` })
     await chatReadAfter(ended, 'a worded merge into another task\'s thread')
     // Every thread he sees on either node (the record left here once it moved is history he does not see: the chat's read
     // may still file the whole reply there, thread-answers.ts pendingBySession, left in stage3/left-answer-once.md).
@@ -477,7 +477,7 @@ export function acrossTreeTests(): void {
     const question = 'Separately: should the leaf bin have a lid?'
     // An ask of its own: the cases before put NEEDS's ask on threads of this node.
     const ask = 'Lid or no lid on the leaf bin?'
-    const { sub, ended } = await mergeAcrossTree({ title: 'Compost bins', target, targetTitle: 'Compost bin build', asked: 'Which compost bin should we build?', question, line: (x) => tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS.replace(/ask="[^"]*"/, `ask="${ask}"`)}`) })
+    const { sub, ended } = await mergeAcrossNodes({ title: 'Compost bins', target, targetTitle: 'Compost bin build', asked: 'Which compost bin should we build?', question, line: (x) => tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS.replace(/ask="[^"]*"/, `ask="${ask}"`)}`) })
     await chatReadAfter(ended, 'a decision merge line into another task\'s thread')
     // His message went with the thread to the other task; no thread of either node waits on the decision.
     expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)

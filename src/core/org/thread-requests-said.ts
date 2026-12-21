@@ -15,8 +15,8 @@
  * one says so), an unknown one with the thread's numbers.
  * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
- * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), a
- * request another node numbered (its replies are that node's), or a request with nothing to replace.
+ * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), or a
+ * request with nothing to replace. A request another node numbered is corrected as any other (2026-12-21).
  * A needs line takes no continues: its decision stays under his newest request.
  * A thread closed before the write, or moved away, takes no place at all.
  * Pure.
@@ -27,7 +27,7 @@ import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'foreign' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
@@ -126,8 +126,8 @@ function newestOfChain(replies: readonly ThreadReply[], r: ThreadReply): ThreadR
 
 /** The reply `replaces` corrects under request `key`, or why there is none. Pure. */
 function replacedOf(e: Edit, key: string, name: string | undefined): { name: string } | { code: SaidRefusalCode; why: string } {
-  const { node, req } = splitRequestKey(key);
-  if (node) return { code: 'foreign', why: `#${req} came to ${e.t.id} from ${node}: its replies are that node's, not yours to replace` };
+  // Under another node's request too: any node corrects a reply on its thread (2026-12-21).
+  const { req } = splitRequestKey(key);
   const replies = e.head(key)?.replies() ?? [];
   const decision = (n: string) => ({ code: 'decision' as const, why: `${n} under #${req} is a decision: a decision is changed with decision="same" or "new" on a needs line, never replaced` });
   const opener = (n: string) => ({ code: 'opener' as const, why: `${n} under #${req} is the first post that opened it, not an answer of yours` });

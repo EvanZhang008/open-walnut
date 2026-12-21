@@ -5,9 +5,10 @@
  *    (holdersOf: the card lines of one turn in one pass, thread-holder-find.ts findThreadHolders);
  *  - his words a close or merge quotes, read on the writer's own node, where he wrote them (hisWordsOn):
  *    the store files them under the thread it writes (threads-model.ts withHisWordsFrom);
- *  - a merge on another node, which goes where both threads live, or is refused (mergeElsewhere).
+ *  - a merge on another node, which goes where both threads live, or moves the thread to the target's
+ *    node first (mergeElsewhere).
  */
-import { movedAway, quotesHim, threadIdNow, ThreadError, type OrgThread, type ThreadMessage, type ThreadWriter } from './threads-model.js';
+import { movedAway, quotesHim, threadIdNow, type OrgThread, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
 
 export interface ThreadThere { node: string; thread: OrgThread }
@@ -41,14 +42,11 @@ export async function hisWordsOn(taskId: string, words: string | undefined): Pro
   return hit ? { at: hit.at, text: hit.text, via: hit.via } : undefined;
 }
 
-/** What a merge across nodes is told when its two threads live on different nodes. */
-export const mergeApartWords = (id: string, node: string, into: string): string =>
-  `${id} is on the Threads of ${node}, and ${into} is not: a merge joins two threads one node holds. Merge ${id} into a thread of ${node}, or leave both as they are.`;
-
 /**
  * thread_update merge_into on a thread `writer` does not hold: merged on the node that holds both, by
- * the writer, with his words read on the writer's node; refused (409) when the target lives on
- * another node. Null when the writer holds the thread itself (its own merge goes as before) or no
+ * the writer, with his words read on the writer's node; a target on a third node takes the thread
+ * there first (thread-tree-merge.ts mergeAcrossNodes, 2026-12-21: no merge is refused for where its
+ * threads live). Null when the writer holds the thread itself (its own merge goes as before) or no
  * node holds it. `title`: the holder's name, for the answer's merged_on.
  */
 export async function mergeElsewhere(x: { writer: string; id: string; into: string; by: ThreadWriter; userWords?: string; sameDecision?: boolean }): Promise<{ node: string; title: string; thread: OrgThread } | null> {
@@ -59,7 +57,11 @@ export async function mergeElsewhere(x: { writer: string; id: string; into: stri
   if (!there) return null;
   const file = await store.readThreads(there.node);
   const intoId = threadIdNow(file, x.into);
-  if (!file.threads.some((t) => t.id === intoId && !movedAway(t))) throw new ThreadError('bad_input', 409, mergeApartWords(there.thread.id, there.node, x.into));
+  if (!file.threads.some((t) => t.id === intoId && !movedAway(t))) {
+    const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
+    const across = await mergeAcrossNodes({ from: there.node, threadId: there.thread.id, intoId: x.into, by: x.by, opts: { ...(x.userWords ? { userWords: x.userWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) } });
+    if (across) return { node: across.on.task, title: across.on.title, thread: across.thread };
+  }
   const hisWords = x.userWords ? await hisWordsOn(x.writer, x.userWords) : undefined;
   const thread = await store.mergeThread(there.node, there.thread.id, intoId, x.by, { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) });
   await (await import('./thread-holder-told.js')).tellHolder(there.node, x.writer, there.thread, undefined, intoId);

@@ -118,9 +118,9 @@ describe('the check asks for a merge only where the merge goes', () => {
     const body = /export function mergeTakes\([^)]*\): boolean \{([\s\S]*?)\n\}/.exec(source)![1]!
     // One node: the merge. Two nodes: the cross-task merge's own steps, then the merge.
     for (const call of ['checkMovable(', 'moveThreadIn(', 'mergeThreads(']) expect(body, call).toContain(call)
-    // The cross-task merge looks for its target in the tree of the card it moves.
+    // The cross-task merge finds its target on any node by its id (2026-12-21), so every pair the check reads in the tree is one it can make.
     const merge = readFileSync(new URL('../../../src/core/org/thread-tree-merge.ts', import.meta.url), 'utf8')
-    expect(/export async function mergeAcrossTree\(([\s\S]*)/.exec(merge)![1]).toContain('threadTreeOf(from.id')
+    expect(/export async function mergeAcrossNodes\(([\s\S]*)/.exec(merge)![1]).toContain('holdersOf(fromId')
     // Both doors go through it: the pairs it reads and the finding it tells.
     expect(source.match(/mergeTakes\(/g)!.length).toBeGreaterThanOrEqual(5)
   })

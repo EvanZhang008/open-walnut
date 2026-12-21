@@ -262,7 +262,7 @@ export function wayRefusal(from: OrgThread, into: OrgThread, tryWay: TryMerge, w
 export function supersedeCall(keep: OrgThread, gone: OrgThread, who: { by: ThreadWriter; node: string }): string | null {
   const writer = writerTask(who.by);
   if (!writer || keep.state !== 'needs' || keep.closed || keep.movedTo) return null;
-  if (namedVerdict(gone, writer, { own: who.node === writer, below: false, node: who.node }).verdict !== 'replace') return null;
+  if (namedVerdict(gone, writer).verdict !== 'replace') return null;
   return `thread_update {"id":"${keep.id}","supersedes":["${gone.id}"]}`;
 }
 

@@ -182,7 +182,7 @@ function carrierTarget(after: ThreadsFile, c: CardTag, merged: ReadonlySet<strin
  * end). `after`: the threads once the turn's merges are written (or, for a merge done before, as they are).
  *  - its thread is on another thread now (merged by this line, or before the turn's end by the session's own
  *    thread_update or an earlier turn): there, the thread his message is on (`to`);
- *  - its thread went to another task's Threads (thread-tree-merge.ts mergeAcrossTree): told once, never filed
+ *  - its thread went to another task's Threads (thread-tree-merge.ts mergeAcrossNodes): told once, never filed
  *    (`across`: wordsAcrossTree);
  *  - the merge was refused: on the target's own plain state line of the turn's `lines`, if it has one (`to`);
  *    else filed nowhere, and the merge's refusal says so (`nowhere`: writeMerges), never silent.
@@ -208,7 +208,7 @@ export const carrierOf = (c: CardTag, to: string): CardTag => ({
 });
 
 /**
- * A merge line with words whose thread went to another task of the tree (thread-tree-merge.ts mergeAcrossTree,
+ * A merge line with words whose thread went to another task of the tree (thread-tree-merge.ts mergeAcrossNodes,
  * `on`): told once, never filed. His message went with the thread to that task's Threads, and a turn's end files
  * a reply's words only on its own task's threads, where its chat and its said places are read; the thread's
  * other lines here are told as gone the same way (cardLines). So the session hears its words reached no card
@@ -289,11 +289,11 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
     const c = rider ? { ...m, part: [...new Set([m.part, rider.part].filter((p) => replyPartText(p)))].join('\n\n') } : m;
     const lines = rider ? x.cards.filter((y) => y !== rider) : x.cards;
     try {
-      const [{ mergeAcrossTree }, store] = await Promise.all([import('./thread-tree-merge.js'), import('./threads-store.js')]);
+      const [{ mergeAcrossNodes }, store] = await Promise.all([import('./thread-tree-merge.js'), import('./threads-store.js')]);
       // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
       // answers his question on the thread it merges (thread-question.ts mergedState).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
-      const across = await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
+      const across = await mergeAcrossNodes({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
       // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).
       if (across) { x.refuse(...wordsAcrossTree(c, across.on, !!rider)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
       merged(c.thread);

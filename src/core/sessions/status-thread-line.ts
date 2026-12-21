@@ -93,7 +93,6 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   acked          he acknowledged its result: only a done line closes it (org/thread-known.ts lineMay)
  *   words_dropped  words that say nothing on their own (point elsewhere, or say his own words back)
  *   asks_him       words that ask him to decide: the status question names it (status-thread-asked.ts)
- *   waits_on_him   it waits on his decision: only a needs line changes its card
  *   he_wrote_since he wrote in it since the line's answer was given: his message is answered next
  *   closed         closed (a reply's line for it is refused as gone before the plan, reply-card.ts)
  *   own_question   a done line on the task's own question while it asks: its report's ask settles it
@@ -112,11 +111,11 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  * words off (`room`), and `picture_lost` for a line that moved the card's state with words that do not
  * fit above the node's own picture: its words went on alone, and that picture is no longer on the card.
  */
-export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'picture_lost', 'answer_in_reply', 'nothing_to_read'] as const;
+export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'picture_lost', 'answer_in_reply', 'nothing_to_read'] as const;
 export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
-export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'picture_lost', 'nothing_to_read']);
+export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'store_refused', 'picture_lost', 'nothing_to_read']);
 /** Of those, the ones told whatever threads_line_words_current says, as answer_in_reply is: a card left with nothing to read. */
 export const LINE_TOLD_ALWAYS: ReadonlySet<LineReason> = new Set<LineReason>(['nothing_to_read']);
 /**
@@ -249,10 +248,8 @@ const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
 const wrote = (patch: ThreadPatch, room?: number, lost?: boolean): LinePlan => ({ patch, why: 'written', ...(room !== undefined ? { room } : {}), ...(lost ? { lost: true as const } : {}) });
 
 function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
-  // A thread waiting on him stays his until he answers or the task settles it with thread_update:
-  // no line moves it, whatever it says (it may have moved into needs since the question was asked).
+  // A thread waiting on him takes a line as any other (2026-12-21: the node moves its card as it sees fit).
   if (t.closed) return none('closed');
-  if (t.state === 'needs') return none('waits_on_him');
   // The thread of the task's own question while it asks (ask_threads): a done would close the question
   // away; its report's ask settles it (the place comes off, and an untouched one closes by itself).
   if (line.state === 'done' && askQuestionStands(t)) return none('own_question');
@@ -516,8 +513,7 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
  * title it was asked for, then the known mark of an answer he reacted to (Walnut's own check of
  * the timing still holds: threads-model.ts knownThrough), then the line. A done line on his own
  * request he reacted to, still answered, closes it as acknowledged (checkClose still decides).
- * Nothing is written to a thread that waits on him, is closed, or has words of his newer than the
- * question. `side`: the lines are the status question's (not his reply's card lines), so an answer
+ * Nothing is written to a thread that is closed, or has words of his newer than the question. `side`: the lines are the status question's (not his reply's card lines), so an answer
  * that says its list of cards again writes none of those words (`restated`, status-thread-card.ts).
  * Every line given comes back in `outcomes`, in order. `op`: the status answer's turn bound
  * (org/reply-card-op.ts answerBound): a thread the session's own op wrote in that turn takes no line,

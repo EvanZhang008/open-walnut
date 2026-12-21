@@ -27,7 +27,6 @@
  * The reply then writes its words between the thread's open and end lines, as for any thread.
  */
 import { tldrRefusal } from './thread-tldr-check.js';
-import { DESCRIPTION_WHAT } from './thread-label-check.js';
 import type { OrgThread, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
@@ -50,15 +49,12 @@ export interface ChatOpenInput {
 /** What the open did: the thread, his messages it took (oldest first), and his messages of the turn it left held as chat. */
 export interface ChatOpened { thread: OrgThread; took: ThreadMessage[]; left?: ThreadMessage[] }
 
-/**
- * The fields a chat open needs (title, tldr), with the one sentence that says which is missing. Its
- * description is never required: one missing is said in the answer (thread-label-check.ts). Pure.
- */
+/** A chat open needs only its title (2026-12-21: tldr and description are the node's to add when it likes; one missing is said in the answer, thread-label-check.ts). Pure. */
 export function chatOpenRefusal(input: Partial<Record<keyof ChatOpenInput, unknown>>): string | null {
-  const missing = (['title', 'tldr'] as const).filter((k) => typeof input[k] !== 'string' || !(input[k] as string).trim());
-  if (missing.length) return `A thread for his chat needs ${missing.join(', ')}: title (a few words), tldr (one short line: where it stands), and a description (${DESCRIPTION_WHAT}).`;
-  // Its TL;DR is checked as every node's is (thread-tldr-check.ts).
-  return tldrRefusal({ id: 'the new thread', title: input.title as string, ...(typeof input.description === 'string' ? { description: input.description } : {}) }, input.tldr as string);
+  if (typeof input.title !== 'string' || !input.title.trim()) return 'A thread for his chat needs a title (a few words).';
+  // A TL;DR it gives is checked as every node's is (thread-tldr-check.ts).
+  const tldr = typeof input.tldr === 'string' ? input.tldr : '';
+  return tldr.trim() ? tldrRefusal({ id: 'the new thread', title: input.title, description: typeof input.description === 'string' ? input.description : '' }, tldr) : null;
 }
 
 /**
@@ -253,7 +249,7 @@ export async function openChatThread(taskId: string, input: ChatOpenInput, by: T
   // A thread holding no message of his: its first post is the description, opened by the session.
   const fresh = (): OrgThread => ({
     id: model.newThreadId(), title: input.title, titled: true, state: 'working', messages: [],
-    opener: { text: clipTo(input.description?.trim() ? input.description : input.tldr, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
+    opener: { text: clipTo(input.description?.trim() || input.tldr.trim() || input.title, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
     createdAt: at, updatedAt: at, by,
   } as OrgThread);
   return store.writeThreadsFor(taskId, (cur) => {

@@ -230,15 +230,17 @@ const CASES: Record<string, () => Promise<void>> = {
     })
   },
   'POST /tasks/:id/threads/:thread/split': async () => {
+    // 2026-12-21: a split of a thread below is done where it lives, never on the record here that shares its id.
     const f = await fixture()
     await yUntouched(f, async () => {
-      const r = await api<{ error: { code: string } }>('POST', `/tasks/${ids.vp}/threads/${f.x}/split`, { message: f.messages[0]!.id })
-      expect(r.status).toBe(409)
-      expect(r.json.error.code).toBe('thread_elsewhere')
+      const r = await api('POST', `/tasks/${ids.vp}/threads/${f.x}/split`, { message: f.messages[0]!.id })
+      expect(r.status).toBeLessThan(300)
+      expect((await threadOn(ids.trays, f.x))?.messages.map((m) => m.id)).not.toContain(f.messages[0]!.id)
     })
     const two = await twoOpen()
-    await bothUntouched(two.x, async () => {
-      expect((await api<Refused>('POST', `/tasks/${ids.vp}/threads/${two.x}/split`, { message: two.messages[0]!.id, owner: ids.trays })).json.error.code).toBe('thread_elsewhere')
+    await vpUntouched(two.x, async () => {
+      expect((await api('POST', `/tasks/${ids.vp}/threads/${two.x}/split`, { message: two.messages[0]!.id, owner: ids.trays })).status).toBeLessThan(300)
+      expect((await threadOn(ids.trays, two.x))?.messages.map((m) => m.id)).not.toContain(two.messages[0]!.id)
     })
     // None named: the VP's own copy is split, as before; the task's untouched.
     await belowUntouched(two.x, async () => {
@@ -246,17 +248,18 @@ const CASES: Record<string, () => Promise<void>> = {
     })
   },
   'POST /tasks/:id/threads/:thread/move': async () => {
+    // 2026-12-21: a thread below is moved from where it lives.
     const f = await fixture()
     await yUntouched(f, async () => {
-      const r = await api<{ error: { code: string } }>('POST', `/tasks/${ids.vp}/threads/${f.x}/move`, { to: ids.trays })
-      expect(r.status).toBe(409)
-      expect(r.json.error.code).toBe('thread_elsewhere')
+      const r = await api('POST', `/tasks/${ids.vp}/threads/${f.x}/move`, { to: ids.other })
+      expect(r.status).toBeLessThan(300)
     })
-    expect((await threadOn(ids.trays, f.x))?.closed).toBeUndefined()
+    expect((await threadOn(ids.trays, f.x))?.movedTo).toBeTruthy()
     const two = await twoOpen()
-    await bothUntouched(two.x, async () => {
-      expect((await api<Refused>('POST', `/tasks/${ids.vp}/threads/${two.x}/move`, { to: ids.other, owner: ids.trays })).json.error.code).toBe('thread_elsewhere')
+    await vpUntouched(two.x, async () => {
+      expect((await api('POST', `/tasks/${ids.vp}/threads/${two.x}/move`, { to: ids.other, owner: ids.trays })).status).toBeLessThan(300)
     })
+    expect((await threadOn(ids.trays, two.x))?.movedTo).toBeTruthy()
   },
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': async () => {
     const f = await fixture()

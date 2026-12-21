@@ -1,17 +1,17 @@
 /**
  * Any task writes any thread, whoever holds it (2026-12-19, the user: "No just keep it simple every
- * task can change the thread status"), on a real server with only the CLI faked
- * (src/core/org/card-line-below.ts, reply-card-stop.ts, routes/org-threads-v1.ts thread_update).
+ * task can change the thread status"; 2026-12-21: no rule of its own keeps a write off another
+ * task's thread), on a real server with only the CLI faked (src/core/org/card-line-below.ts,
+ * reply-card-stop.ts, routes/org-threads-v1.ts thread_update, thread-tree-merge.ts mergeAcrossNodes).
  *
  * A task's reply holds card lines for threads of another task that is neither above nor below it:
- *   - a state line for an open thread there is written there, by the writer;
- *   - a line for a thread there that waits on his decision is refused, at the Stop check and at the
- *     turn's end, and the thread still waits on him;
+ *   - a state line for an open thread there is written there, by the writer, on a card waiting on
+ *     his decision too, at the Stop check and at the turn's end;
  *   - a line for an id no node holds is `gone`, as before;
- * and the writer's thread_update closes that other task's thread as finished with close_why. Review
- * round 1 (2026-12-19) adds: a close and a merge on his words by line, his words read where he wrote
- * them (the writer's chat); a merge by thread_update, refused when its target lives on another node; a
- * supersedes of the other task's decision waiting on him, refused; a line on an id merged there; the
+ * and the writer's thread_update closes that other task's thread as finished with close_why. Also: a
+ * close and a merge on his words by line, his words read where he wrote them (the writer's chat); a
+ * merge by thread_update on the holder, and into a thread of another node (the thread moves there
+ * first); a supersedes of the other task's decision waiting on him; a line on an id merged there; the
  * holder hearing what was written, and its next line on a thread the writer closed reading who closed it.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -65,6 +65,8 @@ const LILY1 = 'th-a11e0005'
 const LILY2 = 'th-a11e0006'
 const REED1 = 'th-a11e0007'
 const REED2 = 'th-a11e0008'
+const BEDS = 'th-a11e0009'
+const FERN = 'th-a11e000a'
 const SID2 = '55555555-5555-6666-7777-0000000a11e2'
 const CLOSE_WORDS = 'the kettle pond card is done now, close it'
 const COMBINE_WORDS = 'lily pads one and two are one subject, combine them'
@@ -94,6 +96,11 @@ const others = (): OrgThread[] => [
   plain(LILY2, 'Lily pads two', 'And the lily pads by the reeds?', 3),
   plain(REED1, 'Reed bed', 'Do the reeds need cutting?', 4),
   plain(REED2, 'Reed cutting', 'When should the reeds be cut?', 5),
+  plain(FERN, 'Fern bank', 'Should the ferns by the bank be moved?', 6),
+  { id: BEDS, title: 'Marsh beds', titled: true, state: 'needs', ask: 'Dig the marsh beds now or in spring?', reply: 'The marsh beds are waterlogged. I recommend spring: the soil is too wet now.',
+    options: [{ id: 'o1', label: 'Spring', recommended: true }, { id: 'o2', label: 'Now' }], user_kind: 'user_own', user_kind_why: 'He digs the beds himself.',
+    needsAt: ago(10), replyAt: ago(10), createdAt: ago(60), updatedAt: ago(10), by: 'task:y',
+    messages: [{ id: 'tm-a11e0009', at: ago(60), text: 'When should the marsh beds be dug?', via: 'chat', answer: { text: 'Asking you below.', at: ago(10) } }] },
 ] as OrgThread[]
 
 async function setFlags(): Promise<void> {
@@ -142,28 +149,28 @@ afterAll(async () => {
 
 describe('a task writes a thread another, unrelated task holds', () => {
   const pumpLine = `<walnut-card thread="${PUMP}" state="answered" summary="The pump runs again: the filter was cleaned and the flow is back to full."/>`
-  const padsLine = `<walnut-card thread="${PADS}" state="answered" summary="The pads were thinned."/>`
+  const bedsLine = `<walnut-card thread="${BEDS}" state="answered" summary="He picked spring for the marsh beds: the soil is too wet now."/>`
   const nobodyLine = `<walnut-card thread="${NOBODY}" state="working"/>`
 
-  it('the Stop check holds back the line on his pending decision and the id no node holds, never the line on the open thread', async () => {
+  it('the Stop check holds back only the id no node holds, never a line on an open thread or one waiting on his decision', async () => {
     fresh()
-    const held = await stop(`x\n${pumpLine}\n${padsLine}\n${nobodyLine}\n<walnut-card thread="${OWN}" state="needs" ask="Turn it weekly?"/>`)
-    expect(held.reason ?? '').toContain(`${PADS} waits on his decision, and a write of another task does not settle that`)
+    const held = await stop(`x\n${pumpLine}\n${bedsLine}\n${nobodyLine}\n<walnut-card thread="${OWN}" state="needs" ask="Turn it weekly?"/>`)
     expect(held.reason ?? '').toContain(`${NOBODY} is no thread Walnut holds`)
     expect(held.reason ?? '').not.toContain(PUMP)
+    expect(held.reason ?? '').not.toContain(BEDS)
   })
 
-  it('at the turn\'s end the open thread is written there by the writer; the pending decision is refused and still waits; the unknown id is gone', async () => {
+  it('at the turn\'s end both lines are written there by the writer, the card waiting on him moved as the line says; the unknown id is gone', async () => {
     fresh()
     const task = await getTask(taskId) as Task
-    const done = await applyReplyCards({ task, sessionId: SID, reply: `The pump runs.\n\n${pumpLine}\n${padsLine}\n${nobodyLine}` })
+    const done = await applyReplyCards({ task, sessionId: SID, reply: `The pump runs.\n\n${pumpLine}\n${bedsLine}\n${nobodyLine}` })
     const pump = await on(otherId, PUMP)
     expect(pump).toMatchObject({ state: 'answered', reply: 'The pump runs again: the filter was cleaned and the flow is back to full.' })
-    expect((await on(otherId, PADS)).state).toBe('needs')
+    expect(await on(otherId, BEDS)).toMatchObject({ state: 'answered', reply: 'He picked spring for the marsh beds: the soil is too wet now.' })
     const why = Object.fromEntries(done.refused.map((r) => [r.thread, r.reason]))
-    expect(why[PADS]).toMatch(/waits on his decision/)
     expect(why[NOBODY]).toMatch(/is no thread Walnut holds/)
     expect(why[PUMP]).toBeUndefined()
+    expect(why[BEDS]).toBeUndefined()
     // Nothing was written on the writer's own Threads for them.
     expect((await readThreads(taskId)).threads.map((t) => t.id)).toEqual([OWN])
   })
@@ -210,26 +217,26 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect((await on(otherId, LILY2)).reply).toBe('Thinning the pads by the bridge and by the reeds together.')
   })
 
-  it('a merge by thread_update goes on the holder; one into a thread of another node is refused, naming why', async () => {
+  it('a merge by thread_update goes on the holder, and into a thread of another node too: the thread moves there first', async () => {
     const call = (args: Record<string, unknown>) => executeOp('thread_update', args, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
-    const apart = await call({ id: REED1, merge_into: OWN })
-    expect(apart.ok).toBe(false)
-    expect((apart as { message: string }).message).toContain(`${REED1} is on the Threads of ${otherId}, and ${OWN} is not`)
     const r = await call({ id: REED1, merge_into: REED2 })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect((await on(otherId, REED1)).mergedInto?.id).toBe(REED2)
     expect((await readThreads(taskId)).threads.some((t) => t.id === REED2)).toBe(false)
+    const across = await call({ id: FERN, merge_into: OWN })
+    expect(across.ok, JSON.stringify(across)).toBe(true)
+    expect((await on(taskId, OWN)).messages.map((m) => m.text)).toContain('Should the ferns by the bank be moved?')
+    expect((await on(otherId, FERN)).movedTo?.task).toBe(taskId)
   })
 
-  it('a supersedes of the other task\'s decision waiting on him is refused: another node\'s write never settles it', async () => {
+  it('a supersedes of the other task\'s decision waiting on him steps it aside: the new card asks the decision', async () => {
     const r = await executeOp('thread_create', {
-      title: 'Compost bins: buy a third one?', from: 'task', text: 'Buy a third compost bin? I recommend it: the two are full by August.',
-      reply: 'Buy a third compost bin for the garden? I recommend it: the two bins are full by August and the heap then sits on the lawn.',
-      options: [{ label: 'Buy one', recommended: true }, { label: 'Not now' }], user_kind: 'spending', user_kind_why: 'A bin costs money he has to approve.',
-      separate_reason: 'Asked by the garden task for its own pond work.', supersedes: [PADS],
+      title: 'Lily pads: thin them now?', from: 'task', text: 'Thin the lily pads now? I recommend it: the fish need light.',
+      reply: 'Thin the lily pads now rather than in spring? I recommend now: they cover most of the pond and the fish need light.',
+      options: [{ label: 'Now', recommended: true }, { label: 'In spring' }], user_kind: 'user_own', user_kind_why: 'He tends the pond himself.',
+      separate_reason: 'Asked by the garden task, which now owns the pond work.', supersedes: [PADS],
     }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
-    expect(r.ok).toBe(false)
-    expect((r as { message: string }).message).toContain(`${PADS} waits on his decision, and a write of another task does not settle that`)
-    expect((await on(otherId, PADS)).state).toBe('needs')
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect((await on(otherId, PADS)).state).not.toBe('needs')
   })
 })

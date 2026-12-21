@@ -52,7 +52,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'losesNothing: a pure trial of the merge on a copy, nothing written', apart: { none: 'a trial on a copy: no thread of his is merged' } },
   }
   it('every merge or move Walnut writes as its own writer is listed with the word it rests on', () => {
-    const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto)\s*\(/g
+    const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossNodes|moveThread|splitMessageInto)\s*\(/g
     const found: Record<string, number> = {}
     const unchecked: string[] = []
     for (const f of files(SRC)) {
@@ -86,7 +86,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // list above (Walnut's writer only) never saw it. The class is every write that leaves a merged record,
   // whoever's writer it carries: found from the source (who builds a `mergedInto`, who calls those
   // builders, who calls the merge), each call listed with the word it rests on. A new one fails here.
-  const MERGE_CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|markMergedThere|mergedRecord|threadsAfterMerge)\s*\(/g
+  const MERGE_CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossNodes|markMergedThere|mergedRecord|threadsAfterMerge)\s*\(/g
   const callsIn = (text: string, re: RegExp) => [...text.matchAll(re)].filter((m) => !/function\s*\*?\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!)))
   it('only the merge itself builds a merged record, and only the merge calls the builders', () => {
     // A thread's `mergedInto` given a value (an optional field's type is written `mergedInto?:`).
@@ -169,7 +169,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // nor a split that undoes one, nor a model's read.
   it('the turn end merges nothing and reads no model', () => {
     const forNow = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-for-now.ts'), 'utf8')
-    expect(forNow).not.toMatch(/\b(mergeThreads?|mergeAcrossTree|moveThread|splitMessageInto|joinFollowUp)\s*\(/)
+    expect(forNow).not.toMatch(/\b(mergeThreads?|mergeAcrossNodes|moveThread|splitMessageInto|joinFollowUp)\s*\(/)
     expect(forNow).not.toMatch(/splitBackWords/)
     expect(forNow).not.toMatch(/\bauditRead\(/)
   })
@@ -275,7 +275,7 @@ describe('only the agent files his messages', () => {
     'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
   }
   it('every merge or split Walnut writes as its own writer has the switch\'s gate or a reason', () => {
-    const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto|splitOutRun)\s*\(/g
+    const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossNodes|moveThread|splitMessageInto|splitOutRun)\s*\(/g
     const FN = /(?:^|\n)(?:export )?(?:async )?function\s+(\w+)\s*\(/g
     const found = new Set<string>()
     const ungated: string[] = []

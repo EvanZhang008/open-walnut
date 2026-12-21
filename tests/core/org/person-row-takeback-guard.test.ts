@@ -246,7 +246,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     const movers = callSitesOf(/\b(moveThreadIn|moveThreadOut|relocateThreadOut)\(/).filter((k) => !k.startsWith('src/core/org/threads-model.ts '))
     expect(movers.sort()).toEqual([
       'src/core/org/thread-audit-rules.ts mergeTakes', // a trial: would the merge take? Pure.
-      'src/core/org/thread-tree-merge.ts mergeAcrossTree', // a trial before the move (moveThreadTo moves it)
+      'src/core/org/thread-tree-merge.ts mergeAcrossNodes', // a trial before the move (moveThreadTo moves it)
       'src/core/org/threads-store.ts moveThreadNow',
     ])
   })

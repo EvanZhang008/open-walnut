@@ -1,16 +1,13 @@
 /**
- * merge_into across one task tree (2026-11-23, the user's real data: a task with Threads on, under
- * a VP, with subtasks that keep their own Threads, held several threads about one issue on
- * different tasks, and merge_into answered no_thread for each: it looked only at the caller's own
- * Threads).
+ * merge_into across nodes: a thread merged into a thread another node holds, any node (2026-11-23,
+ * the user's real data: threads about one issue on different tasks of one tree, and merge_into
+ * answered no_thread for each; 2026-12-21: no longer only the caller's own task tree).
  *
- * The tree is the one the Threads views already read (thread-popup.ts threadTreeOf): the tasks
- * above the caller that read its threads (its parent chain, its lead, VP and Main) and the tasks
- * below it whose threads it reads. Only an open task that keeps Threads holds one. The caller's
- * thread moves to the task holding the target (thread-follow.ts moveThreadTo: its copy here closes
- * as moved, pointing there, and the nodes are told) and is merged there under that task's lock
- * (threads-store.ts mergeThread). The merge is tried on a copy first, so one the target refuses
- * (a closed target, his ask over the node's own post) moves nothing.
+ * The node holding the target is found by its id alone (thread-elsewhere.ts holdersOf). The thread
+ * moves to that node (thread-follow.ts moveThreadTo: its copy here closes as moved, pointing there,
+ * and the nodes are told) and is merged there under that node's lock (threads-store.ts mergeThread).
+ * The merge is tried on a copy first, so one the target refuses (a closed target, his ask over the
+ * node's own post) moves nothing.
  */
 import type { Task } from '../types.js';
 import { orgDisplayTitle } from './org-tree.js';
@@ -24,34 +21,31 @@ export interface TreeMergeResult {
 }
 
 /**
- * Merge `threadId` of `from` into `intoId` on another task of its tree. Null when the plain merge
- * on the caller's own Threads answers (the target is there, or the caller has no such thread: its
- * own refusals apply). Throws no_thread, saying why, when no task of the tree holds the target.
+ * Merge `threadId` of `from` (a task, or its id) into `intoId` on another node. Null when the plain
+ * merge on `from`'s own Threads answers (the target is there, or `from` has no such thread: its own
+ * refusals apply). Throws no_thread, saying so, when no node holds the target.
  */
-export async function mergeAcrossTree(input: { from: Task; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'carry' | 'sameDecision'> }): Promise<TreeMergeResult | null> {
-  const { from, threadId, by } = input;
+export async function mergeAcrossNodes(input: { from: Task | string; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'carry' | 'sameDecision'> }): Promise<TreeMergeResult | null> {
+  const { threadId, by } = input;
   if (threadId === input.intoId) return null;
   const store = await import('./threads-store.js');
-  const own = (await store.readThreads(from.id)).threads;
+  const fromId = typeof input.from === 'string' ? input.from : input.from.id;
+  const own = (await store.readThreads(fromId)).threads;
   const here = own.find((t) => t.id === input.intoId);
   const cur = own.find((t) => t.id === threadId);
   if ((here && !movedAway(here)) || !cur) return null;
   checkMovable(cur);
-  const { threadTreeOf } = await import('./thread-popup.js');
-  let holder: Task | undefined;
-  let target: OrgThread | undefined;
-  for (const t of await threadTreeOf(from.id, new Set(await store.threadTaskIds()))) {
-    // An id a merge there put under another thread names that thread (threads-model.ts threadIdNow).
-    const there = await store.readThreads(t.id);
-    const now = threadIdNow(there, input.intoId);
-    target = there.threads.find((x) => x.id === now && !movedAway(x));
-    if (target) { holder = t; break; }
-  }
-  if (!holder || !target) {
-    const went = here?.movedTo
-      ? ` It moved to ${here.movedTo.title} (${here.movedTo.task}), outside your tree: thread_move ${threadId} there first, then merge it there.`
-      : ' For a thread elsewhere: thread_move yours to the task that holds it, then merge it there.';
-    throw new ThreadError('no_thread', 404, `No open thread ${input.intoId} on your Threads or on a task above or below yours that keeps Threads: merge_into reaches only your own task tree.${went}`);
+  const { holdersOf } = await import('./thread-elsewhere.js');
+  const there = (await holdersOf(fromId, [input.intoId])).get(input.intoId);
+  const { listTasksByIds } = await import('../task-manager.js');
+  const [from, holder] = await (async () => {
+    const found = await listTasksByIds([fromId, ...(there ? [there.node] : [])]).catch(() => [] as Task[]);
+    const of = (id: string) => found.find((t) => t.id === id);
+    return [typeof input.from === 'string' ? of(fromId) : input.from, there ? of(there.node) : undefined] as const;
+  })();
+  const target = there?.thread;
+  if (!holder || !target || !from) {
+    throw new ThreadError('no_thread', 404, `No open thread ${input.intoId} on any node's Threads: read its id again with thread_list.`);
   }
   const intoId = target.id;
   const on: MoveEnd = { task: holder.id, title: orgDisplayTitle(holder) };

@@ -47,7 +47,7 @@ import type { CardTag } from '../../../src/lib/card-tag.js'
 afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
-const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'nothing_to_read']
+const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'store_refused', 'nothing_to_read']
 /** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
 const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
 /** Told by a refusal of their own (refusal.yielded, refusal.unwritten answer_in_reply), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
@@ -198,9 +198,11 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     expect(plan.outcomes[0]).toMatchObject({ why: 'kept_result', news: true })
     expect(unwrittenRefusals(plan.outcomes)).toEqual([])
     const needs = STATES.needs(b.f, b.id)
+    // A card waiting on him takes the line too (2026-12-21): nothing unwritten, nothing told.
     const waits = cardLines(needs, [{ thread: b.id, state: 'working', summary: NEW }], { queued: new Map(), endedAt: ENDED })
     expect(waits.refused).toEqual([])
-    expect(waits.unwritten).toEqual([{ thread: b.id, why: 'waits_on_him' }])
+    expect(waits.unwritten).toEqual([])
+    expect(waits.fields.threads?.map((l) => l.id)).toEqual([b.id])
   })
 })
 
@@ -217,9 +219,6 @@ describe('(c) the planner always says what became of a line', () => {
     const write = card.slice(card.indexOf('async function writeCards('))
     expect(write).toMatch(/applyThreadLines\([^\n]*'reply card lines', undefined, undefined, said[,)]/)
     expect(write).toMatch(/refuse\(\.\.\.unwrittenRefusals\(said\.outcomes/)
-    // cardLines' own silent case (a working or waiting line on a card that waits on him) is counted and told.
-    const lines = card.slice(card.indexOf('export function cardLines('), card.indexOf('\n}\n', card.indexOf('export function cardLines(')))
-    expect(lines).toMatch(/refused\.push\(refusal\.unwritten\(t\.id, 'waits_on_him'\)\)/)
     expect(card).toMatch(/'reply card lines applied'[^\n]*\bunwritten\b/)
   })
 })
@@ -244,7 +243,6 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
     expect(full).not.toMatch(/once he has read/)
     expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('A done line closes it')
     expect(await refusalText(refusal.unwritten(T, 'words_dropped'))).toContain('summary itself')
-    expect(await refusalText(refusal.unwritten(T, 'waits_on_him'))).toContain('only with a needs line')
     for (const why of TOLD) expect(unwrittenText(T, why as never)).toMatch(new RegExp(`^${T}: the words of this card line were not written: `))
     expect(await refusalText(refusal.unwritten(T, 'picture_lost'))).toMatch(new RegExp(`^${T}: its line's state and words were written, .*no longer on the card.*thread_update \\{"id":"${T}","reply":`))
   })

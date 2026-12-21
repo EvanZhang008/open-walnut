@@ -190,10 +190,12 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
     expect(refusedLike(f, summary('The greenhouse heater is on; the beds are covered.', 9), said('answer', { replaces: { req: 1, name: 'A1' } })).map((r) => r.code)).toEqual(['opener'])
   })
 
-  it('C7: replaces aimed at a request another node numbered, and continues there is taken', () => {
+  it('C7: replaces aimed at a request another node numbered is taken, and continues there too (2026-12-21)', () => {
     const moved = thread(T, 1, [msg('tm-f00014', 1, 'Fence the beans?', { req: 7, round: 'A', reqNode: 'node-other', replies: [{ name: 'A1', at: at(2), filedAt: at(2), kind: 'answer', text: 'Yes, 1 m high.', from: 'answer' }] } as Partial<ThreadMessage>)], { tno: 1 })
     const f = file([moved])
-    expect(refusedLike(f, summary('Fence is up: 1.2 m.', 9), said('answer', { replaces: { req: 7 } })).map((r) => r.code)).toEqual(['foreign'])
+    const replaced = run(f, summary('Fence is up: 1.2 m.', 9), 9, [said('answer', { replaces: { req: 7 } })])
+    expect(replaced.refused).toEqual([])
+    expect(replaced.file).not.toEqual(write(f, summary('Fence is up: 1.2 m.', 9), 9, [plain(said('answer', { replaces: { req: 7 } }))]))
     const placed = run(f, summary('Fence is up: 1.2 m.', 9), 9, [said('answer', { reqs: [7] })])
     expect(placed.refused).toEqual([])
     expect(shape(placed.file)[0]!.replies).toEqual(['A1 answer', 'A2 answer'])

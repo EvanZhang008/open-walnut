@@ -97,33 +97,32 @@ describe('a line for a thread another node holds', () => {
     expect((await threadOf(CHILD, id)).closed).toBeUndefined()
   })
 
-  it('a decision line is refused there (thread_update with user_kind puts it); an id no node holds is left for the own write', async () => {
+  it('a decision line is written there as the holder\'s own (2026-12-21); an id no node holds is left for the own write', async () => {
     const id = await childThread()
-    const needs = { thread: id, state: 'needs', ask: 'Which pump?' } as CardTag
+    const needs = { thread: id, state: 'needs', ask: 'Which pump should be ordered?', summary: 'Two pumps fit the pond; the quieter one costs more.', options: ['Quiet pump', 'Cheap pump'], kind: 'user_own', why: 'He asked to pick the pump himself.' } as CardTag
     const stranger = { thread: 'th-0a1d000000ff', state: 'answered', summary: 'x' } as CardTag
     const told: Array<{ kind: string; reason: string }> = []
     expect(await linesForBelow({ id: LEAD }, 'sid-lead', [needs, stranger], (...rs) => told.push(...(rs as Array<{ kind: string; reason: string }>)))).toEqual([stranger])
-    expect(told.map((r) => r.kind)).toEqual(['gone'])
-    expect(told[0]!.reason).toMatch(/thread_update .*user_kind/)
-    expect((await threadOf(CHILD, id)).state).toBe('working')
+    expect(told).toEqual([])
+    expect((await threadOf(CHILD, id)).state).toBe('needs')
   })
 
-  it('the rules every writer meets hold there: a card waiting on his decision or closed is not written, an unread answer keeps its state, a TL;DR that says the title is left off', async () => {
+  it('a line moves a card waiting on his decision and an answered card as it says (2026-12-21); a closed card is not written, a TL;DR that says the title is left off', async () => {
     // The TL;DR check (thread-tldr-check.ts).
     const asked = await childThread({ state: 'needs', ask: 'Which pump should be ordered?', reply: 'Two pumps fit; pick one.', options: [{ label: 'Order the quiet pump' }, { label: 'Order the cheap pump' }], user_kind: 'user_own', user_kind_why: 'He asked to pick the pump himself.' })
     const done = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ key: string }> = []
     await linesForBelow({ id: LEAD }, 'sid-lead', [
-      { thread: asked, state: 'answered', summary: 'Both pumps fit.' } as CardTag,
+      { thread: asked, state: 'answered', summary: 'Both pumps fit; he picked the quiet one.' } as CardTag,
       { thread: done, state: 'working', summary: 'Checking the flow too.', latest: 'Pond pump check' } as CardTag,
     ], (...rs) => told.push(...(rs as Array<{ key: string }>)))
     const file = (await readThreads(CHILD)).threads
-    expect(file.find((x) => x.id === asked)!.state).toBe('needs')
-    const kept = file.find((x) => x.id === done)!
-    expect(kept.state).toBe('answered')
-    expect(kept.latest).toBe('Pond pump: filter clogged, cleaning it.')
-    expect(told.map((r) => r.key).sort()).toEqual([`tldr:${done}`, `waits:${asked}`].sort())
-    expect(belowRefusal({ ...kept, closed: { how: 'acked', at: at(5), by: 'human' } }, { thread: done, state: 'answered' } as CardTag)?.kind).toBe('closed')
+    expect(file.find((x) => x.id === asked)!.state).toBe('answered')
+    const moved = file.find((x) => x.id === done)!
+    expect(moved.state).toBe('working')
+    expect(moved.latest).toBe('Pond pump: filter clogged, cleaning it.')
+    expect(told.map((r) => r.key)).toEqual([`tldr:${done}`])
+    expect(belowRefusal({ ...moved, closed: { how: 'acked', at: at(5), by: 'human' } }, { thread: done, state: 'answered' } as CardTag)?.kind).toBe('closed')
   })
 
   it('an outrun end writes nothing there and says so; a moved copy in the writer\'s file names the node it moved to', async () => {

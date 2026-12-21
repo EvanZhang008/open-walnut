@@ -8,7 +8,7 @@
  *
  * Read from the source, two kinds:
  *   performers  every call under src/ of the merge itself (the model's mergeThreads, the store's
- *               mergeThread, mergeAcrossTree), by file, the declaration it is in, and its place among
+ *               mergeThread, mergeAcrossNodes), by file, the declaration it is in, and its place among
  *               that declaration's calls of the same kind (`#2` on: a new call in a door already
  *               listed is a new entry);
  *   words       every string under src/ that names a merge for a node (merge_into, a line's merge=,
@@ -29,7 +29,7 @@ const KNOWS = 'knows'
 const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|branchCandidates\(|\{ branch \}|\.under\b/
 
 const PERFORMERS: Record<string, string> = {
-  'src/core/org/reply-card-merged.ts writeMerges mergeAcrossTree': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
+  'src/core/org/reply-card-merged.ts writeMerges mergeAcrossNodes': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
   'src/core/org/reply-card-merged.ts writeMerges mergeThread': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
   'src/core/org/thread-elsewhere.ts mergeElsewhere mergeThread': 'thread_update merge_into on a thread another node holds, as the caller gave it; branch_of goes with its own call there',
   'src/core/org/card-line-below.ts linesForBelow mergeThread': 'a reply\'s merge line on a thread another node holds, as the session gave it (both on one holder); a line\'s under= is not read for another node\'s thread',
@@ -43,15 +43,15 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the Organize key already let through (never one layer: mergeRefusal)',
   'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the merge of a proposed pair goes through; one-layer pairs are left out before it (repeatCandidates)',
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
-  'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThreads': 'a trial on a copy before a merge across a task tree, which a branch cannot cross (branch_of is node-local)',
-  'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThread': 'the merge across a task tree carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',
+  'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThreads': 'a trial on a copy before a merge across a task tree, which a branch cannot cross (branch_of is node-local)',
+  'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThread': 'the merge across a task tree carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',
   'src/core/org/threads-model.ts carryHisWords mergeThreads': 'his own words that close a thread, carried into it: no matter is read',
   'src/core/org/threads-model.ts mergeThreads mergeThreads': 'the merge\'s own try of the other way, on the same file, only so a refusal names a call that goes (thread-merge-way.ts): nothing of it is written',
   'src/core/org/threads-model.ts mergeThreads mergeThreads #2': 'the merge\'s own try of the merge that states one decision, on the same file, only so the join refusal names it when it goes: nothing of it is written',
   'src/core/org/threads-model.ts splitMessageInto mergeThreads': 'a split straight into another thread: the one made in the same write only carries the message on',
   'src/core/org/threads-store.ts mergeThread mergeThreads': 'the store\'s one write of every merge its callers decided (it logs a session\'s join of the thread his message opened)',
   'src/core/sessions/status-thread-title.ts settleHeldTitles mergeThreads': 'the node\'s own merge word in its status answer (a held title asked only for the same subject); its branch is thread_update branch_of, named in the branch paragraph of its prompt',
-  'src/web/routes/org-threads-v1.ts projected mergeAcrossTree': 'thread_update merge_into: the caller\'s own word that it is the same question; branch_of is the same op\'s other argument',
+  'src/web/routes/org-threads-v1.ts projected mergeAcrossNodes': 'thread_update merge_into: the caller\'s own word that it is the same question; branch_of is the same op\'s other argument',
   'src/web/routes/org-threads-v1.ts projected mergeThread': 'thread_update merge_into: the caller\'s own word that it is the same question; branch_of is the same op\'s other argument',
 }
 
@@ -78,7 +78,7 @@ const WORDS: Record<string, string> = {
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
   'src/core/op-cards.ts threadWords': 'the receipt card of a merge op already made: no choice is offered there',
-  'src/core/org/thread-tree-merge.ts mergeAcrossTree': 'the refusal of a merge already asked, naming where merge_into reaches',
+  'src/core/org/thread-tree-merge.ts mergeAcrossNodes': 'the refusal of a merge already asked, naming where merge_into reaches',
   'src/core/org/threads-model.ts notReacted': 'the refusal of a close\'s quote of his words, naming where they are',
   'src/core/org/threads-model.ts splitMessageInto': 'the refusal of a split into the thread it is already in',
   'src/lib/card-merge-line.ts mergeLine': 'the reader\'s words for a merge line it cannot read (moved out of card-tag.ts parseCardLine): its form, and with mergeRides the decision it may carry, no choice',
@@ -153,7 +153,7 @@ function scan(): { performers: Map<string, Found>; words: Map<string, Found> } {
     const rel = path.relative(ROOT, file)
     const lines = code(file).split('\n')
     lines.forEach((line, i) => {
-      for (const m of line.matchAll(/(?<![\w.])(?:store\.)?(mergeThreads|mergeThread|mergeAcrossTree)\(/g)) {
+      for (const m of line.matchAll(/(?<![\w.])(?:store\.)?(mergeThreads|mergeThread|mergeAcrossNodes)\(/g)) {
         if (/function\s+$/.test(line.slice(0, m.index))) continue
         const d = declOf(lines, i)
         // One entry per call: a second call of the same kind in one declaration is `#2`, so it is listed (and proved) on its own.

@@ -82,8 +82,10 @@ describe('the open', () => {
     const r = mergeThreads(opened.file, id, other.id, 'task:task-1', at(6))
     expect(r.file.threads.find((t) => t.id === id)?.mergedInto?.id).toBe(other.id)
   })
-  it('refuses a create missing a field, naming it', () => {
-    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr:')
+  it('needs only a title: tldr and description are optional (2026-12-21)', () => {
+    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toBeNull()
+    expect(chatOpenRefusal({ title: 'Compost' })).toBeNull()
+    expect(chatOpenRefusal({ title: ' ', tldr: 'Turn it weekly.' })).toContain('needs a title')
     expect(chatOpenRefusal(input)).toBeNull()
   })
   it('cuts a description to its cap and clears it on ""', () => {

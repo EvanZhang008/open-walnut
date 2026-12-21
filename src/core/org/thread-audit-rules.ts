@@ -55,7 +55,7 @@ const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, ta
  * stays where he sees it, his words never join a card waiting on his decision, a node's first post
  * is kept, and whatever the merge refuses next (2026-11-30: a pair was told to a node three times,
  * and the merge refused it both ways: one card held a decision, the other his words). Two cards on
- * two tasks merge by moving one to the other's task first (thread-tree-merge.ts mergeAcrossTree):
+ * two tasks merge by moving one to the other's task first (thread-tree-merge.ts mergeAcrossNodes):
  * the same steps run here, on a file holding only the card that stays. Pure.
  */
 export function mergeTakes(from: RepeatSide, into: RepeatSide, at: string): boolean {

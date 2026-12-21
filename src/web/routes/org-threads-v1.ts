@@ -100,7 +100,7 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
-import { namedPlace, ownThreadOnly, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
+import { livesOn, namedPlace, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
@@ -1088,9 +1088,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
       thread = elsewhere.thread
     } else {
       // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
-      const { mergeAcrossTree } = await import('../../core/org/thread-tree-merge.js')
+      const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
       const turn = await callerTurn(req, task, by)
-      const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
+      const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
       thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
@@ -1106,10 +1106,11 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
-  await ownThreadOnly(task.id, id, 'split', named)
+  // Split where it lives, on any node (core/org/thread-id-place.ts livesOn).
+  const node = await livesOn(task.id, id, named)
   const message = str(b, 'message') ?? ''
   if (!THREAD_MESSAGE_ID_RE.test(message)) throw new RouteError(400, 'bad_request', 'message (a tm- id of this thread) is required')
-  const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
+  const mergeInto = await mergeIntoNow(node, str(b, 'merge_into'))
   if (mergeInto !== undefined && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `merge_into must be a thread id (th-...), not ${mergeInto}`)
   if (b.keep_open !== undefined && typeof b.keep_open !== 'boolean') throw new RouteError(400, 'bad_request', 'keep_open must be true or false.')
   if (b.request !== undefined && typeof b.request !== 'boolean') throw new RouteError(400, 'bad_request', 'request must be true or false.')
@@ -1117,8 +1118,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   const by = await writerOf(req)
   const turn = mergeInto ? await callerTurn(req, task, by) : undefined
   // reply_turn_threads: the calling session's turn is linked to the thread it made (core/org/turn-wrote.ts).
-  const out = await writtenByTurn(opTurn((await callerOf(req)).source, 'thread_split', req.headers['x-walnut-op-id']), () => splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}), ...(b.request === true ? { request: true } : {}) }))
-  log.task.info('org thread split', { taskId: task.id, threadId: id, newThreadId: mergeInto ? undefined : out.thread.id, mergeInto, closedFrom: out.closedFrom, by })
+  const out = await writtenByTurn(opTurn((await callerOf(req)).source, 'thread_split', req.headers['x-walnut-op-id']), () => splitThread(node, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}), ...(b.request === true ? { request: true } : {}) }))
+  log.task.info('org thread split', { taskId: task.id, ...(node !== task.id ? { owner: node } : {}), threadId: id, newThreadId: mergeInto ? undefined : out.thread.id, mergeInto, closedFrom: out.closedFrom, by })
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),
   // `already_split` when Walnut had taken it out before this call (thread-join-check.ts splitWhereItIs).
@@ -1134,12 +1135,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
-  await ownThreadOnly(task.id, id, 'move', named)
+  // Moved from where it lives, on any node (core/org/thread-id-place.ts livesOn).
+  const node = await livesOn(task.id, id, named)
   const to = (str(b, 'to') ?? '').trim()
   if (!to) throw new RouteError(400, 'bad_request', 'to (the node, a task in its team, a project or a VP\'s name) is required')
   const by = await writerOf(req)
   const { moveThreadTo } = await import('../../core/org/thread-follow.js')
-  const out = await moveThreadTo({ from: task, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
+  const from = node === task.id ? task : (await (await import('../../core/task-manager.js')).listTasksByIds([node]))[0] ?? task
+  const out = await moveThreadTo({ from, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
   res.json({ task_id: task.id, thread: out.thread, moved_to: out.to })
 }))
 

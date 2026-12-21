@@ -24,8 +24,7 @@ describe('acceptedLines', () => {
       const told: LineRefusal[] = [{ kind, thread: A, key: `${kind}:${A}`, reason: 'x' }]
       expect(acceptedLines([A, B], told), kind).toEqual(LISTED_AFTER[kind] ? [A, B] : [B])
     }
-    // The ones that wrote nothing, by name: a line for a thread waiting on his decision among them.
-    expect(acceptedLines([A, B], [refusal.waits(A)])).toEqual([B])
+    // The ones that wrote nothing, by name.
     expect(acceptedLines([A, B], [refusal.yielded({ thread: A })])).toEqual([B])
     expect(acceptedLines([A, B], [refusal.newer(A)])).toEqual([B])
   })

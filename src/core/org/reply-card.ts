@@ -56,7 +56,6 @@ import { noteTurnCardsRead } from './turn-cards-read.js';
 import { doneLines, hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
 import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
-import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut, settleSeenOwnNow } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
@@ -137,16 +136,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo, !!t && closedByHim(t))); continue; }
     if (newer?.has(t.id)) { refused.push(refusal.newer(t.id)); continue; }
     // One Walnut closed by itself (within the day: notOpenReason) is read as open: its line reopens it when it brings news (status-thread-line.ts lineOutcome).
+    // A thread waiting on his decision takes a line too (2026-12-21: the node moves its card as it sees fit).
     const settled = settledByWalnut(t);
-    if (!openNotWaiting(settled ? { ...t, closed: undefined } : t)) {
-      // A line that says its decision is over is named; working or waiting changes nothing he sees (new words: counted, and told with the switch).
-      if (endsDecision(c.state)) refused.push(refusal.waits(c.thread));
-      else if (newWords(t, c.summary)) {
-        unwritten.push({ thread: t.id, why: 'waits_on_him' });
-        if (lineWordsCurrentNow()) refused.push(refusal.unwritten(t.id, 'waits_on_him'));
-      }
-      continue;
-    }
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).

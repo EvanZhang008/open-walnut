@@ -802,7 +802,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read' | 'thread_elsewhere';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -2891,14 +2891,13 @@ export interface MoveEnd { task: string; title: string }
 /**
  * The thread leaves this node for `to` (thread-follow.ts): it is closed here (movedAway), pointing at
  * the node it went to, and the node is counted as told (the move tells it itself). Returns the thread
- * as it was the moment it left, the copy the other node gets. Refuses a closed thread.
+ * as it was the moment it left, the copy the other node gets. Refuses a thread that lives elsewhere.
  */
-/** Only an open thread moves (moveThreadOut, relocateThreadOut). */
+/** A thread here moves, open or closed (moveThreadOut, relocateThreadOut); one moved or merged away does not. */
 export function checkMovable(t: OrgThread): void {
-  if (!t.closed) return;
-  throw new ThreadError('thread_closed', 409, t.movedTo
-    ? `Thread ${t.id} already moved to ${t.movedTo.title} (${t.movedTo.task}).`
-    : `Thread ${t.id} is closed: only an open thread moves with its work.`);
+  // A closed thread moves too, and stays closed where it goes (moveThreadIn; 2026-12-21). One that moved or was merged away lives elsewhere.
+  if (t.movedTo) throw new ThreadError('thread_closed', 409, `Thread ${t.id} already moved to ${t.movedTo.title} (${t.movedTo.task}).`);
+  if (mergedAway(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} was merged into ${t.mergedInto?.id ?? 'another thread'}: move that one.`);
 }
 
 export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work', pointerOnly = false): { file: ThreadsFile; thread: OrgThread } {
@@ -2947,7 +2946,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
-  const { closed: _c, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, askAfterAnswer: aside, ...kept } = thread;
+  const { closed, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, askAfterAnswer: aside, ...kept } = thread;
   // A decision set aside for his question is still his to make, whoever holds the card (thread-held-ask.ts).
   const rest = { ...kept, ...(aside ? { askAfterAnswer: asideCarried(aside) } : {}) };
   const movedFrom: ThreadMove = {
@@ -2961,7 +2960,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
     // close of it included, and gains what the source has that it lacks.
     const merged = mergeMovedCopy(prior, rest);
     next = { ...merged, movedFrom, ...(prior.closed ? { state: prior.state } : {}) };
-  } else next = { ...rest, updatedAt: at, movedFrom };
+  } else next = { ...rest, updatedAt: at, movedFrom, ...(closed && !thread.movedTo ? { closed } : {}) };
   const others = file.threads.filter((t) => t.id !== thread.id);
   return { file: { ...file, threads: prune([...others, next], at) }, thread: next, ...(prior ? { prior } : {}) };
 }
