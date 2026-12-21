@@ -89,6 +89,13 @@ const QUIET_ROOM_LEAK = 0.1;
 const EARLIER_LEAK_MARGIN = 1.1;
 const EARLIER_LEAK_MIN = 0.02;
 const UNKNOWN_LEAK = 0.15;
+/**
+ * What a mic whose browser cancels the output is taken to leak before any answer was measured:
+ * next to nothing, so a measure far over it is a voice from the first answer on. Where the
+ * cancelling does not work after all, the first answer cuts itself once and the next one's
+ * measure is taken for the room (see `settleLeak`).
+ */
+export const CANCELLED_ROOM_LEAK = 0.1;
 /** A first measure this high may be a voice (nothing says which): it is used, and not kept as the room's. */
 const FIRST_LEAK_MAX = 0.6;
 /**
@@ -173,6 +180,11 @@ export class VoiceActivity {
 
   get inSpeech(): boolean {
     return this.speaking;
+  }
+
+  /** Loud time is being counted toward a speech start right now: someone may be starting to talk. */
+  get rising(): boolean {
+    return this.loudMs !== null;
   }
 
   /**
@@ -316,14 +328,19 @@ export class VoiceActivity {
       const sorted = [...this.body].sort((a, b) => a - b);
       this.roomLeak = Math.min(MAX_LEAK, sorted[Math.floor(sorted.length / 2)]! * BODY_TO_MEASURE);
     }
-    this.cutOnJump = how === 'cut' && this.jumped;
+    // Only the take after it, or the next answer's measure, takes this back.
+    if (how === 'cut') this.cutOnJump = this.jumped;
     this.body = [];
     this.jumped = false;
   }
 
-  /** Another room: a new conversation, or the sound now comes out of or goes into another device. */
-  forgetRoom(): void {
-    this.roomLeak = null;
+  /**
+   * Another room: a new conversation, or the sound now comes out of or goes into another device.
+   * `assumed`: what it is taken to leak until an answer says (CANCELLED_ROOM_LEAK for a mic the
+   * browser cancels the output from); null when nothing is known.
+   */
+  forgetRoom(assumed: number | null = null): void {
+    this.roomLeak = assumed;
     this.jumped = false;
     this.cutOnJump = false;
   }

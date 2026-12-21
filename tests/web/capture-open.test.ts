@@ -597,7 +597,7 @@ describe('every capture the page opens goes through openCapture', () => {
     const found: Record<string, string[]> = {}
     for (const c of calls.filter((c) => homes.includes(c.file))) (found[c.file] ??= []).push(`${c.fn} ${c.how} ${c.firstArg}`)
     expect(found, 'a wrapper opens one device for each press of its callers. A second call in its file is a second place that opens a device: open it where it is pressed, or list it here and give it its cases in tests/web/capture-press-taken-back.test.ts').toEqual({
-      'web/src/voice/voice-mic.ts': ['openCapture call { audio: DICTATION_AUDIO_CONSTRAINTS }'],
+      'web/src/voice/voice-mic.ts': ['openCapture call { audio: conversationAudioConstraints() }'],
     })
   })
 

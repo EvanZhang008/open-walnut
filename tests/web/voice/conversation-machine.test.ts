@@ -151,11 +151,40 @@ describe('voice conversation', () => {
     expect(state.error).toContain('did not open')
   })
 
-  it('a minute of silence turns the mic off', () => {
-    const { state, effects } = run([{ type: 'idle-timeout' }])
-    expect(state.phase).toBe('paused')
-    expect(effects).toEqual(['discard-take'])
-    expect(run([{ type: 'speech-start' }, { type: 'idle-timeout' }]).state.phase).toBe('listening')
+  // 2026-12-21, the user: "why did it become paused after I said nothing for a while? Only the user says so."
+  it('nothing but the person pauses it: no event of silence exists, and listening with nothing heard stays listening', () => {
+    const paths: VoiceEvent[][] = [[{ type: 'take-quiet' }], [{ type: 'barge-in' }], [{ type: 'speech-done' }], [{ type: 'run-stopped' }], [{ type: 'reply', spoken: null }]]
+    for (const events of paths) expect(run(events).state.phase, JSON.stringify(events)).toBe('listening')
+  })
+
+  it('words while the session works open a take, as a tap there does, and the turn goes on', () => {
+    const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'do it' }]).state
+    expect(waiting.phase).toBe('waiting')
+    const talked = run([{ type: 'barge-in' }], waiting)
+    expect(talked.state).toMatchObject({ phase: 'listening', heard: false, listenFirst: true, turn: true })
+    expect(talked.effects).toEqual(['start-take'])
+    expect(talked.state).toEqual(run([{ type: 'tap' }], waiting).state)
+    // The answer does not start over what they say: a piece that comes now is not read.
+    expect(run([{ type: 'piece', spoken: 'Working.' }], talked.state).effects).toEqual([])
+  })
+
+  it('a take they asked for and said nothing into gives way: the turn\'s answer is read again', () => {
+    const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'do it' }]).state
+    // A cough while it worked opened a take; nobody spoke.
+    const quiet = run([{ type: 'barge-in' }, { type: 'take-quiet' }], waiting)
+    expect(quiet.state).toMatchObject({ phase: 'waiting', listenFirst: false, turn: true })
+    expect(quiet.effects).toEqual(['start-take', 'discard-take'])
+    expect(run([{ type: 'piece', spoken: 'Here it is.' }], quiet.state).state.phase).toBe('speaking')
+    // An answer that had ended meanwhile is read.
+    const held = run([{ type: 'barge-in' }, { type: 'reply', spoken: 'All done.' }], waiting).state
+    expect(held).toMatchObject({ phase: 'listening', pending: 'All done.' })
+    expect(run([{ type: 'take-quiet' }], held).state).toMatchObject({ phase: 'speaking', lastSpoken: 'All done.' })
+    // With no turn running it keeps listening, and an answer may start again.
+    const idle = run([{ type: 'reply', spoken: 'Hi.' }, { type: 'barge-in' }, { type: 'take-quiet' }])
+    expect(idle.state).toMatchObject({ phase: 'listening', listenFirst: false })
+    // Words were heard: it is theirs, and nothing takes it back.
+    const heard = run([{ type: 'barge-in' }, { type: 'speech-start' }], waiting).state
+    expect(run([{ type: 'take-quiet' }], heard).state).toBe(heard)
   })
 
   it('every event in every phase gives a state (no phase is a dead end)', () => {
@@ -163,7 +192,7 @@ describe('voice conversation', () => {
       { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'x' },
       { type: 'transcribe-failed', take: 1, error: 'e' }, { type: 'send-failed', error: 'e' }, { type: 'reply', spoken: 'x' },
       { type: 'reply', spoken: null }, { type: 'barge-in' }, { type: 'speech-done' }, { type: 'speak-failed', error: 'e' },
-      { type: 'tap' }, { type: 'idle-timeout' }, { type: 'replay', spoken: 'x' }, { type: 'mic-failed', error: 'e' },
+      { type: 'tap' }, { type: 'take-quiet' }, { type: 'replay', spoken: 'x' }, { type: 'mic-failed', error: 'e' },
       { type: 'piece', spoken: 'x' }, { type: 'reply', spoken: 'x', streamed: true }, { type: 'reply', spoken: null, streamed: true },
       { type: 'run-stopped' },
     ]

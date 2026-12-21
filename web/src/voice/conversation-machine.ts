@@ -5,8 +5,15 @@
  *       ▲  ▲                                   │ (no words)            │ (the turn's answer)
  *       │  └───────────────────────────────────┘                       ▼
  *       └──────(done speaking, or the person talks over it)──── speaking
- *   paused: the mic is off (a tap, nothing said for a while, an error); a tap listens again.
+ *   paused: the mic is off (a tap, an error); a tap listens again. Silence never pauses it:
+ *   only the person does (2026-12-21: "only the user says so").
  *   An answer that ends while paused is kept for Replay, never read on its own: paused stays paused.
+ *
+ * The person can talk at any time. Talking while the answer is read stops the voice
+ * (`barge-in`); talking while the session still works (`waiting`) opens a take the same
+ * way a tap does, and the message queues behind the running turn. A take opened that
+ * way in which nothing is said (`take-quiet`: a cough set it off) gives way again, so
+ * a noise never leaves the answer unread.
  *
  * The answer is read as it streams: each `piece` (a few sentences of a turn still
  * running) starts the voice or joins what it says, and when the voice runs out
@@ -90,16 +97,16 @@ export type VoiceEvent =
   | { type: 'run-stopped' }
   /** Read the last answer again (the Replay button). */
   | { type: 'replay'; spoken: string }
-  /** The person talked while the answer was being read. */
+  /** The person talked while the answer was being read, or while the session worked on it. */
   | { type: 'barge-in' }
+  /** A take the person asked for (talked over, tapped while it worked) heard nothing for a while. */
+  | { type: 'take-quiet' }
   | { type: 'speech-done' }
   | { type: 'speak-failed'; error: string }
   /** The mic did not open again (after a pause). */
   | { type: 'mic-failed'; error: string }
   /** The big button. `sound`: the take running now picked up something louder than the room. */
-  | { type: 'tap'; sound?: boolean }
-  /** Listening with nothing heard for a long while: stop listening. */
-  | { type: 'idle-timeout' };
+  | { type: 'tap'; sound?: boolean };
 
 export interface Step {
   state: VoiceState;
@@ -256,8 +263,18 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
     }
 
     case 'barge-in':
-      if (state.phase !== 'speaking') return same(state);
-      return interrupt(state);
+      if (state.phase === 'speaking') return interrupt(state);
+      // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
+      if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true });
+      return same(state);
+
+    case 'take-quiet':
+      if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
+      // Nobody spoke after all. An answer that waited is read; a turn still working is waited for
+      // again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
+      if (state.pending) return speak(state, state.pending);
+      if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'discard-take' }] };
+      return same({ ...state, listenFirst: false });
 
     case 'speech-done':
       if (state.phase !== 'speaking') return same(state);
@@ -272,10 +289,6 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
 
     case 'mic-failed':
       return { state: { ...state, phase: 'paused', heard: false, pauseIfEmpty: false, error: event.error }, effects: [] };
-
-    case 'idle-timeout':
-      if (state.phase === 'listening' && !state.heard) return { state: { ...state, phase: 'paused' }, effects: [{ type: 'discard-take' }] };
-      return same(state);
 
     case 'tap':
       switch (state.phase) {

@@ -102,8 +102,10 @@ export interface SyntheticMicOptions {
 export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}): Promise<void> {
   await page.addInitScript((given: SyntheticMicOptions) => {
     const hold = (ms: number) => { const until = performance.now() + ms; while (performance.now() < until) { /* the page's thread is held */ } }
-    const fake = async (): Promise<MediaStream> => {
-      const win = window as unknown as { __micAsked?: number[]; __micOpen?: SyntheticMicOptions; __micStreams?: MediaStream[] }
+    const fake = async (constraints?: MediaStreamConstraints): Promise<MediaStream> => {
+      const win = window as unknown as { __micAsked?: number[]; __micOpen?: SyntheticMicOptions; __micStreams?: MediaStream[]; __micConstraints?: unknown[] }
+      // What each open asked the browser for (the synthetic stream itself takes no constraint).
+      win.__micConstraints = [...(win.__micConstraints ?? []), constraints?.audio ?? null]
       // `bare` is the engine's, not the call's: an override keeps it.
       const o = win.__micOpen ? { bare: given.bare, ...win.__micOpen } : given
       win.__micAsked = [...(win.__micAsked ?? []), performance.now()]

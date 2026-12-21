@@ -1,3 +1,5 @@
+import { hasBlinkSign, renderingEngine, type RenderingEngine } from './webkit-engine';
+
 /**
  * What the dictation mic asks the browser for.
  *
@@ -20,3 +22,21 @@ export const DICTATION_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   sampleRate: { ideal: 16000 },
   echoCancellation: false,
 };
+
+/**
+ * What voice mode's mic asks the browser for. Voice mode does play while it
+ * listens: the answer read aloud reaches the mic, and through a laptop's own
+ * speakers it arrives as loud as the person does (2026-12-21, Chrome on a Mac:
+ * the mic read the answer at 1.0 to 1.4 times the output's own level on every
+ * answer, so talking over it was heard only close to the mic or in a pause).
+ * A Chromium browser cancels what it plays itself out of the mic in its own
+ * audio processing, with no audio device rebuilt, so there it is asked for,
+ * with the noise suppression and gain control that come with it (a voice from
+ * further away is brought up). WebKit keeps dictation's constraints: its echo
+ * cancellation is the voice processing unit that stalls the mic (above), and
+ * the answer is told from the person by loudness instead (voice-activity.ts).
+ */
+export function conversationAudioConstraints(engine: RenderingEngine | undefined = renderingEngine(), blink: boolean = hasBlinkSign()): MediaTrackConstraints {
+  if (engine !== 'blink' || !blink) return DICTATION_AUDIO_CONSTRAINTS;
+  return { channelCount: { ideal: 1 }, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+}

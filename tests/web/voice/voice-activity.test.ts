@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BARGE_IN_OPTIONS, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity } from '../../../web/src/voice/voice-activity'
+import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity } from '../../../web/src/voice/voice-activity'
 
 /** Feed `ms` of a constant loudness at 50 ms a sample; returns the events. */
 function feed(v: VoiceActivity, rms: number, ms: number, t0: number): { events: string[]; t: number } {
@@ -388,6 +388,68 @@ describe('voice activity', () => {
     expect(learned(0.015)).toBeLessThanOrEqual(learned(0.001) * 1.1)
   })
 
+  // A mic the browser cancels the output from (a Chromium browser): next to nothing is expected to leak, from the first answer on.
+  describe('a mic whose browser cancels the output', () => {
+    function opened(): { v: VoiceActivity; t: number } {
+      const v = new VoiceActivity(LISTEN_OPTIONS)
+      v.forgetRoom(CANCELLED_ROOM_LEAK)
+      const t = feed(v, 0.003, 1000, 0).t
+      v.reset(BARGE_IN_OPTIONS)
+      return { v, t }
+    }
+
+    it('on the very first answer, a voice through the half second is told from the speaker and heard right after', () => {
+      const { v, t } = opened()
+      const start = feedEcho(v, 0.2, 0.02, 0.1, ECHO_LEARN_MS, t)
+      expect(start.events).toEqual([])
+      expect(feedEcho(v, 0.2, 0.02, 0.1, 600, start.t).events.length).toBe(1)
+      expect(v.levels()).toMatchObject({ leakFromEarlier: true })
+    })
+
+    it('a voice from further away (a quarter as loud) interrupts too, once the half second is over', () => {
+      const { v, t } = opened()
+      const quiet = feedEcho(v, 0.2, 0.02, 0, 1000, t)
+      expect(quiet.events).toEqual([])
+      expect(feedEcho(v, 0.2, 0.02, 0.03, 600, quiet.t).events.length).toBe(1)
+    })
+
+    it('where the cancelling does not work after all, one answer cuts itself, and the next one\'s measure is taken for the room', () => {
+      const { v, t: t0 } = opened()
+      // The mic hears the speaker as loud as the output: the first answer is taken for a voice.
+      const cut = feedEcho(v, 0.2, 0.9, 0, 1200, t0)
+      expect(cut.events.length).toBe(1)
+      v.answerOver('cut')
+      // Nobody speaks in the take; the next answer reads the same, and is left alone from then on.
+      const t = takeThenAnswer(v, 0, cut.t)
+      expect(feedEcho(v, 0.2, 0.9, 0, 5000, t).events).toEqual([])
+      expect(roomLeak(v)).toBeCloseTo(0.9, 2)
+    })
+
+    it('a change of audio device goes back to what a cancelled mic is taken to leak', () => {
+      const { v } = opened()
+      v.forgetRoom(CANCELLED_ROOM_LEAK)
+      expect(v.levels().roomLeak).toBe(CANCELLED_ROOM_LEAK)
+      v.forgetRoom()
+      expect(v.levels().roomLeak).toBeNull()
+    })
+  })
+
+  it('a cut is taken back only by speech in the take after it or by the next answer\'s measure, never by an answer stopped in between', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const cut = feedEcho(v, 0.2, 0.4, 0, 1000, t0)
+    expect(cut.events.length).toBe(1)
+    v.answerOver('cut')
+    // The session worked for a while in between (the hook reports that stretch as stopped).
+    v.reset(LISTEN_OPTIONS)
+    let t = feed(v, 0.003, 500, cut.t).t
+    v.reset(BARGE_IN_OPTIONS)
+    for (const end = t + 1000; t < end; t += 50) v.push(0.003, t, 0)
+    v.answerOver('stopped')
+    v.reset(BARGE_IN_OPTIONS)
+    expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
+    expect(roomLeak(v)).toBeCloseTo(0.4, 2)
+  })
+
   it('forgetRoom() (a new conversation, another device) takes the next measure as it is', () => {
     const { v, t } = afterAnswers(2, 0.05)
     v.forgetRoom()
@@ -460,9 +522,24 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped')")
   })
 
-  it('a new conversation and a change of audio device forget the room', () => {
-    expect(hook.match(/activityRef\.current\.forgetRoom\(\)/g)?.length).toBe(2)
+  it('a new conversation and a change of audio device forget the room, and say what a cancelled mic is taken to leak', () => {
+    expect(hook).toContain('activityRef.current.forgetRoom(mic.echoCancelled ? CANCELLED_ROOM_LEAK : null)')
+    expect(hook).toContain('activityRef.current.forgetRoom(micRef.current?.echoCancelled ? CANCELLED_ROOM_LEAK : null)')
+    expect(hook.match(/activityRef\.current\.forgetRoom\(/g)?.length).toBe(2)
     expect(hook).toContain("addEventListener('devicechange'")
+  })
+
+  // 2026-12-21, the user: "why did it become paused after I said nothing for a while? Only the user says so."
+  it('silence never pauses the conversation: a take that only waits is started afresh, and one they asked for gives way', () => {
+    expect(hook).not.toContain('idle-timeout')
+    expect(hook).toContain("if (s.listenFirst && quietMs > LISTEN_FIRST_MS) dispatch({ type: 'take-quiet' })")
+    expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*mic\.startTake\(\);/)
+  })
+
+  it('while the session works the mic is heard as under an answer, and what it picked up is no part of the next answer', () => {
+    expect(hook).toContain("if (current.phase === 'waiting') activityRef.current.answerOver('stopped')")
+    expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(BARGE_IN_OPTIONS)")
+    expect(hook).toContain("} else if (s.phase === 'speaking' || s.phase === 'waiting') {")
   })
 })
 

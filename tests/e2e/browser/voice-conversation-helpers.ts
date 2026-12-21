@@ -305,6 +305,28 @@ export function registerVoiceConversationScenarios(): void {
     expect(captured.speaks.slice(4)).toEqual(captured.speaks.slice(0, 4))
   })
 
+  // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.
+  test('talking while the session works is heard: a take opens, and what is said is sent behind the running turn', async ({ page }, testInfo) => {
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    // Voice mode's mic asks a Chromium browser to cancel what it plays; WebKit's is left as dictation's (it stalls the mic there).
+    const asked = await page.evaluate(() => (window as unknown as { __micConstraints?: Array<{ echoCancellation?: boolean } | null> }).__micConstraints ?? [])
+    expect(asked.at(-1)?.echoCancellation).toBe(testInfo.project.name === 'webkit' ? false : true)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(1)
+    // No tap: they just talk.
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    // A piece of the running turn that comes now is not read over them.
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'Here is the first part. ', msgId: 'msg-voice-w', taskId: '' })
+    await page.waitForTimeout(700)
+    expect(captured.speaks).toEqual([])
+    await micGain(page, QUIET)
+    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+  })
+
   test('talking over a streaming answer mutes the rest of that turn', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)

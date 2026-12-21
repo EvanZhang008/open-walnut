@@ -19,7 +19,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
-import { BARGE_IN_OPTIONS, LISTEN_OPTIONS, VoiceActivity } from '../voice/voice-activity';
+import { BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { VoiceAnswer } from '../voice/voice-answer';
@@ -29,8 +29,10 @@ import { useEvent } from './useWebSocket';
 
 /** How often the mic's loudness is read. setInterval, not rAF: rAF stops in a background tab. */
 const SAMPLE_MS = 50;
-/** Listening with nothing said this long: the mic turns off (tap to talk again). */
-const IDLE_MS = 60_000;
+/** Listening with nothing said this long: the take starts afresh (the mic stays on; only the person pauses it). */
+const TAKE_REFRESH_MS = 60_000;
+/** A take the person asked for by talking or tapping while an answer came, with nothing said this long: the answer may be read again. */
+const LISTEN_FIRST_MS = 6_000;
 
 export interface VoiceConversation {
   /** Shown: opening the mic, or running. */
@@ -123,6 +125,10 @@ export function useVoiceConversation(
       // a voice. A streamed answer says so once per stretch read out (it waits for more in between); an answer that follows
       // another with no take between is one stretch with it.
       if (current.phase === 'speaking') activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped');
+      // While the session works the mic is heard the way it is under an answer (the waiting cue sounds too);
+      // what it picked up there is no part of the answer that follows.
+      if (current.phase === 'waiting') activityRef.current.answerOver('stopped');
+      if (step.state.phase === 'waiting') activityRef.current.reset(BARGE_IN_OPTIONS);
     }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
     if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };
@@ -338,12 +344,12 @@ export function useVoiceConversation(
       speakerRef.current = speaker;
       micRef.current = mic;
       // A new conversation may be in another room or on other devices: what the last one measured of the speaker is not kept.
-      activityRef.current.forgetRoom();
+      activityRef.current.forgetRoom(mic.echoCancelled ? CANCELLED_ROOM_LEAK : null);
       const step = openVoice();
       stateRef.current = step.state;
       setState(step.state);
       setOpening(false);
-      log.info('voice', 'voice conversation opened', { sessionId: sessionRef.current, engine: tts });
+      log.info('voice', 'voice conversation opened', { sessionId: sessionRef.current, engine: tts, mic: mic.processing });
       for (const effect of step.effects) runEffect(effect);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -354,7 +360,7 @@ export function useVoiceConversation(
     const devices = navigator.mediaDevices;
     if (!devices?.addEventListener) return;
     const changed = () => {
-      activityRef.current.forgetRoom();
+      activityRef.current.forgetRoom(micRef.current?.echoCancelled ? CANCELLED_ROOM_LEAK : null);
       if (stateRef.current) log.info('voice', 'audio devices changed: what the room leaked is forgotten', { sessionId: sessionRef.current });
     };
     devices.addEventListener('devicechange', changed);
@@ -400,8 +406,19 @@ export function useVoiceConversation(
         const ev = activityRef.current.push(rms, now);
         if (ev === 'speech-start') dispatch({ type: 'speech-start' });
         else if (ev === 'end-of-speech') dispatch({ type: 'end-of-speech' });
-        else if (!s.heard && now - listenSinceRef.current > IDLE_MS) dispatch({ type: 'idle-timeout' });
-      } else if (s.phase === 'speaking') {
+        else if (!s.heard && !activityRef.current.rising) {
+          // Silence never pauses the conversation. A take they asked for and said nothing into gives way
+          // again; a take that only waits is started afresh now and then, so it never holds minutes of a room.
+          const quietMs = now - listenSinceRef.current;
+          if (s.listenFirst && quietMs > LISTEN_FIRST_MS) dispatch({ type: 'take-quiet' });
+          else if (quietMs > TAKE_REFRESH_MS) {
+            mic.startTake();
+            activityRef.current.reset(LISTEN_OPTIONS);
+            listenSinceRef.current = now;
+          }
+        }
+      } else if (s.phase === 'speaking' || s.phase === 'waiting') {
+        // Talking over the answer, or while the session works on it, is heard the same way.
         const echo = speakerRef.current ? speakerRef.current.outputLevel() : 0;
         if (activityRef.current.push(rms, now, echo) === 'speech-start') dispatch({ type: 'barge-in' });
       }

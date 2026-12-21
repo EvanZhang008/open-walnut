@@ -3,17 +3,18 @@
  * (for voice activity), whether it delivers sound at all (mic-health.ts, the same
  * rule dictation uses) and a recorder per take.
  *
- * It asks for dictation's constraints (utils/mic-constraints.ts), echo
- * cancellation off: in WebKit it rebuilds the audio device whenever the output
+ * What it asks for is in utils/mic-constraints.ts (conversationAudioConstraints):
+ * a Chromium browser cancels the answer it plays out of the mic; WebKit keeps
+ * echo cancellation off (there it rebuilds the audio device whenever the output
  * changes, and voice mode changes the output on every answer, so the mic would
- * stall mid-sentence. The answer that leaks from the speaker into the mic is
- * told apart from the person by voice-activity.ts instead (it hears the output
- * level too). While the mic is open the music of this machine stays paused
+ * stall mid-sentence). What still leaks from the speaker into the mic is told
+ * apart from the person by voice-activity.ts (it hears the output level too).
+ * While the mic is open the music of this machine stays paused
  * (api/media-hold.ts), as it does for dictation.
  */
 
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
-import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
+import { conversationAudioConstraints } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { floatRms } from './voice-activity';
@@ -83,7 +84,7 @@ export class VoiceMic {
     const hold = acquireMediaHold('voice-conversation');
     let stream: MediaStream | null = null;
     try {
-      stream = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS }, wanted);
+      stream = await openCapture({ audio: conversationAudioConstraints() }, wanted);
       if (!stream) { hold.release(); return null; }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -96,6 +97,17 @@ export class VoiceMic {
       hold.release();
       throw err;
     }
+  }
+
+  /** What the browser says it does to this mic's sound (for the log line real use is read by). */
+  get processing(): { echoCancellation: boolean | null; noiseSuppression: boolean | null; autoGainControl: boolean | null } {
+    const s = this.stream.getAudioTracks()[0]?.getSettings?.() ?? {};
+    return { echoCancellation: s.echoCancellation ?? null, noiseSuppression: s.noiseSuppression ?? null, autoGainControl: s.autoGainControl ?? null };
+  }
+
+  /** The browser takes what it plays out of this mic. */
+  get echoCancelled(): boolean {
+    return this.processing.echoCancellation === true;
   }
 
   /** One reading. The health rule counts its own ticks, so it is fed at its own pace. */

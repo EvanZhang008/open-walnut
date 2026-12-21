@@ -1,6 +1,8 @@
 /**
  * Every mic the web app opens asks for the dictation constraints, and those
- * keep echo cancellation off.
+ * keep echo cancellation off. One mic plays while it listens, voice mode's: it
+ * asks for echo cancellation where the browser does it without the stall
+ * (Chromium), and for the dictation constraints in WebKit.
  *
  * 2026-11-01, the user on the Mac app: the mic went silent while he talked and
  * came back seconds later. In WebKit, echo cancellation runs the capture
@@ -15,7 +17,8 @@
  * (openCapture, web/src/utils/capture-open.ts; found by capture-open-scan.ts).
  */
 import { describe, it, expect } from 'vitest';
-import { DICTATION_AUDIO_CONSTRAINTS } from '../../web/src/utils/mic-constraints.js';
+import { conversationAudioConstraints, DICTATION_AUDIO_CONSTRAINTS } from '../../web/src/utils/mic-constraints.js';
+import { renderingEngine } from '../../web/src/utils/webkit-engine.js';
 import { cameraVideoConstraints } from '../../web/src/components/chat/camera/camera-model.js';
 import { captureCalls } from './capture-open-scan';
 
@@ -24,11 +27,40 @@ describe('mic constraints', () => {
     expect(DICTATION_AUDIO_CONSTRAINTS.echoCancellation).toBe(false);
   });
 
-  it('every capture the page opens passes DICTATION_AUDIO_CONSTRAINTS as its audio', () => {
+  it('every capture the page opens passes DICTATION_AUDIO_CONSTRAINTS as its audio, but voice mode\'s', () => {
     const calls = captureCalls().filter((c) => c.fn === 'openCapture');
     expect(calls.length).toBeGreaterThan(0);
-    // The chat camera's picture is the one other call, and it opens no mic (its sound is asked for as dictation is).
-    for (const c of calls) expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^(?:\{\s*audio:\s*DICTATION_AUDIO_CONSTRAINTS\s*,?\s*\}|cameraVideoConstraints\(\w+\))$/);
+    // The chat camera's picture is one other call, and it opens no mic (its sound is asked for as dictation is).
+    // Voice mode's mic is the other: what it asks for depends on the browser (the cases below).
+    for (const c of calls) {
+      if (c.file === 'web/src/voice/voice-mic.ts') expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^\{\s*audio:\s*conversationAudioConstraints\(\)\s*,?\s*\}$/);
+      else expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^(?:\{\s*audio:\s*DICTATION_AUDIO_CONSTRAINTS\s*,?\s*\}|cameraVideoConstraints\(\w+\))$/);
+    }
+  });
+
+  const UA = {
+    macApp: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    safari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    iphoneChrome: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1',
+    chrome: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    firefox: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:130.0) Gecko/20100101 Firefox/130.0',
+  };
+
+  // The stall is WebKit's (see the header): voice mode never asks WebKit for echo cancellation, whatever the browser's brand.
+  it.each([['the Mac app', UA.macApp], ['Safari', UA.safari], ['Chrome on an iPhone (drawn by WebKit)', UA.iphoneChrome]])('voice mode in %s keeps echo cancellation off', (_name, ua) => {
+    for (const blinkSign of [false, true]) expect(conversationAudioConstraints(renderingEngine(ua), blinkSign)).toBe(DICTATION_AUDIO_CONSTRAINTS);
+  });
+
+  // 2026-12-21, the user in Chrome on a Mac, through its own speakers: the mic read the answer as loud
+  // as the output itself on every answer, and talking over it was heard only close to the mic.
+  it('voice mode in a Chromium browser asks for echo cancellation, with noise suppression and gain control', () => {
+    expect(conversationAudioConstraints(renderingEngine(UA.chrome), true)).toMatchObject({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+  });
+
+  it('a browser that only says it is Chromium, or another engine, keeps the dictation constraints', () => {
+    expect(conversationAudioConstraints(renderingEngine(UA.chrome), false)).toBe(DICTATION_AUDIO_CONSTRAINTS);
+    expect(conversationAudioConstraints(renderingEngine(UA.firefox), false)).toBe(DICTATION_AUDIO_CONSTRAINTS);
+    expect(conversationAudioConstraints(undefined, true)).toBe(DICTATION_AUDIO_CONSTRAINTS);
   });
 
   it('the chat camera\'s picture asks for no sound', () => {

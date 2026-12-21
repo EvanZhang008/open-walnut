@@ -8,7 +8,8 @@
  *    back from it are sent or kept in the composer, never dropped;
  *  - nothing is sent that nobody said (no empty send, none from an old take, none
  *    from a take the tap meant to pause on);
- *  - the voice never starts over the person's words, nor into a take they asked for;
+ *  - the voice never starts over the person's words, nor into a take they asked for
+ *    (until that take has stayed quiet);
  *  - one take at a time, open exactly while listening;
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
@@ -51,7 +52,7 @@ function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
     { type: 'speak-failed', error: 'no voice' },
     { type: 'mic-failed', error: 'no mic' },
     { type: 'tap', sound: r() < 0.5 }, { type: 'tap', sound: r() < 0.5 },
-    { type: 'idle-timeout' },
+    { type: 'take-quiet' },
   ])
 }
 
@@ -89,8 +90,9 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         break
       case 'speak':
       case 'enqueue':
-        // Replay is the person's own ask, so it may start in a take they asked for; never over words already heard.
-        expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay')), `the voice started over the person, ${where()}`).toBe(false)
+        // Replay is the person's own ask, so it may start in a take they asked for, and so may an answer once
+        // that take stayed quiet (take-quiet: nobody spoke into it); never over words already heard.
+        expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay' && event.type !== 'take-quiet')), `the voice started over the person, ${where()}`).toBe(false)
         expect(next.phase, `a voice with no speaking phase, ${where()}`).toBe('speaking')
         break
     }

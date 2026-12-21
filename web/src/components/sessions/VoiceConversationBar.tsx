@@ -12,7 +12,7 @@ import '@/styles/voice-conversation.css';
 const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }> = {
   listening: { title: 'Listening', hint: 'Pause to send', button: 'Send now' },
   transcribing: { title: 'Sending', hint: 'Turning speech into text', button: 'Sending' },
-  waiting: { title: 'Working on it', hint: 'Tap to add more', button: 'Say more' },
+  waiting: { title: 'Working on it', hint: 'Talk or tap to add more', button: 'Say more' },
   speaking: { title: 'Speaking', hint: 'Talk or tap to interrupt', button: 'Interrupt' },
   paused: { title: 'Paused', hint: 'Tap to talk', button: 'Talk' },
 };
