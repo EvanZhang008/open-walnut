@@ -217,5 +217,22 @@ describe('SessionGitStore', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('a session first shown once the store holds a thousand is kept: its row and its time are told', () => {
+    const store = new SessionGitStore({ fetch: vi.fn(async () => ({})) }, () => now);
+    // A thousand sessions read and no longer on screen (a long day of rows scrolled past).
+    for (let i = 0; i < 1000; i++) store.apply(glance(`gone-${i}`, '2026-11-04T00:00:00Z'));
+    const row = vi.fn();
+    const when = vi.fn();
+    store.subscribe('new', row);
+    store.subscribeTime('later', when);
+    store.apply(glance('new', '2026-11-04T00:00:05Z', 3));
+    store.apply(glance('later', '2026-11-04T00:00:05Z', 3));
+    expect(row, 'the row that asked for it is the one the store tells').toHaveBeenCalledTimes(1);
+    expect(when).toHaveBeenCalledTimes(1);
+    expect(store.get('new')?.repos[0]?.files).toBe(3);
+    // The readings no row shows are what goes, the oldest first, down to the five hundred kept.
+    expect(store.get('gone-0')).toBeNull();
+    expect(store.get('gone-999')).not.toBeNull();
+  });
 });
 

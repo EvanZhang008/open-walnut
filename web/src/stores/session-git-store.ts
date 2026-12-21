@@ -88,9 +88,12 @@ export class SessionGitStore {
   private entry(id: string): Entry {
     let e = this.entries.get(id);
     if (!e) {
+      // Before the new one is in: it has no listener and no reading yet, so it was the oldest of
+      // all and the first to go, and the row that asked for it listened to an entry the store no
+      // longer held (never told of its reading, never asked again by the keepalive).
+      if (this.entries.size >= UNSHOWN_MAX * 2) this.prune();
       e = { glance: null, checkedAt: null, view: null, tabCounts: new Map(), at: 0, askedAt: 0, listeners: new Set(), timeListeners: new Set() };
       this.entries.set(id, e);
-      if (this.entries.size > UNSHOWN_MAX * 2) this.prune();
     }
     return e;
   }
