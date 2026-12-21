@@ -9,6 +9,7 @@ import { more } from './agent-api'
 import { ext, isChrome } from './ext'
 import { WATCH_NOTE, inBridge, inPage, offInPage } from './agent-passkey-page'
 import { call } from './walnut-api'
+import { within } from './within'
 
 /** While the tab is an agent's: until a take-over or the agent lets it go. */
 const AGENTS_TAB = Number.MAX_SAFE_INTEGER
@@ -52,36 +53,30 @@ export async function watchPasskeys(tabId: number, from?: WatchFrom): Promise<bo
   if (!s) return false
   const since = watching.get(tabId) ?? Date.now()
   watching.set(tabId, since)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const both = async () => {
-      // The relay first: a page's request never asks before it can be heard.
-      const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge, injectImmediately: true }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
-      if (!relay) return false
-      const top = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [AGENTS_TAB, ...NOTE] as [number, string?], injectImmediately: true }).then((rs) => rs.find((r) => r.frameId === 0)?.result, () => false)
-      const late = typeof top === 'object' && top !== null ? Number((top as { lateMs?: unknown }).lateMs) : undefined
-      // The hold was in and a request still went to the browser unheld: told whenever it happens.
-      const unheld = typeof top === 'object' && top !== null && (top as { unheld?: unknown }).unheld === true
-      // Told for a load or an open. Before a step, only for a document that began while the tab
-      // was watched already (the watch of its load missed it): a page that was there before the
-      // agent had the tab says nothing.
-      if (late !== undefined && (from || unheld || Date.now() - late > since)) void tellLate(tabId, from, late, unheld).catch(() => undefined)
-      return top === true || late !== undefined
-    }
-    return await Promise.race([both(), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), PATCH_MS) })])
-  } finally {
-    clearTimeout(timer)
+  const both = async () => {
+    // The relay first: a page's request never asks before it can be heard.
+    const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge, injectImmediately: true }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
+    if (!relay) return false
+    const top = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [AGENTS_TAB, ...NOTE] as [number, string?], injectImmediately: true }).then((rs) => rs.find((r) => r.frameId === 0)?.result, () => false)
+    const late = typeof top === 'object' && top !== null ? Number((top as { lateMs?: unknown }).lateMs) : undefined
+    // The hold was in and a request still went to the browser unheld: told whenever it happens.
+    const unheld = typeof top === 'object' && top !== null && (top as { unheld?: unknown }).unheld === true
+    // Told for a load or an open. Before a step, only for a document that began while the tab
+    // was watched already (the watch of its load missed it): a page that was there before the
+    // agent had the tab says nothing.
+    if (late !== undefined && (from || unheld || Date.now() - late > since)) void tellLate(tabId, from, late, unheld).catch(() => undefined)
+    return top === true || late !== undefined
   }
+  return within(both(), PATCH_MS, false)
 }
 
 /** The tab is no agent's now, or the person has it: its pages' passkey requests are the browser's own again. Pages without the watch are left alone. */
 export async function passkeysOff(tabId: number): Promise<void> {
   watching.delete(tabId)
-  let timer: ReturnType<typeof setTimeout> | undefined
   // The tab's note for the early hold goes with the watch: the next page of this origin here is the person's.
-  const told = more.scripting?.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: offInPage, args: NOTE }).catch(() => undefined)
+  const told = more.scripting?.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: offInPage, args: NOTE })
   // A page held by a dialog or a busy script never holds a take-over or a release.
-  await Promise.race([told, new Promise((r) => { timer = setTimeout(r, PATCH_MS) })]).finally(() => clearTimeout(timer))
+  if (told) await within(told, PATCH_MS, undefined)
 }
 
 /** The person has the tab in front of them now: every passkey request held in it goes to the browser, whose prompt shows. */

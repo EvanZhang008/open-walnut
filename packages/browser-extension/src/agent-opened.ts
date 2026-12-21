@@ -22,7 +22,7 @@
 import { ext, type Sender, type Tab } from './ext'
 import { more, type NewTab } from './agent-api'
 import { popupRecord } from './agent-tab-kind'
-import { AGENTS_TAB, minimizeAgentPopup, openCalls, popupsAsTabs } from './agent-popups'
+import { AGENTS_TAB, lastOpenCall, minimizeAgentPopup, popupsAsTabs } from './agent-popups'
 import { watchPasskeys } from './agent-passkey'
 import { muteAgentTab } from './agent-media'
 import { noteAgentMade } from './agent-tidy'
@@ -64,8 +64,6 @@ async function adoptOpened(tabId: number, rec: AgentTab, url?: string, openerId?
  * sets openerTabId only within one window), each with the check of which agent tab opened it.
  */
 const unnamed: Array<{ tab: number; at: number; check: Promise<number | undefined> }> = []
-/** Each tab's window.open count when its step began (agent.ts beforeStep), to tell whether the step opened one. */
-export const openCallsBefore = new Map<number, number>()
 /** New tabs whose opener the browser named, while their adoption is under way. */
 const named: Array<{ tab: number; opener: number; at: number; check: Promise<number | undefined> }> = []
 
@@ -196,7 +194,7 @@ export async function openLink(allow: WireCommand['allow'], tabId: number, tab: 
 export async function openedSince(tabId: number, started: number): Promise<{ tab: number; url?: string } | { refused: string; url: string } | undefined> {
   // The page called window.open during the step (agent-popups.ts counts it): its tab can come a
   // moment after the step's input, so it is waited for briefly.
-  if (!opened.some((o) => o.opener === tabId && o.at >= started) && (await openCalls(tabId) ?? 0) > (openCallsBefore.get(tabId) ?? 0)) {
+  if (!opened.some((o) => o.opener === tabId && o.at >= started) && ((await lastOpenCall(tabId)) ?? 0) >= started) {
     for (const until = Date.now() + 3000; Date.now() < until && !opened.some((o) => o.opener === tabId && o.at >= started) && !((refused.get(tabId)?.at ?? 0) >= started) && !named.some((n) => n.opener === tabId && n.at >= started) && !unnamed.some((u) => u.at >= started); ) await sleep(100)
   }
   if (!opened.some((o) => o.opener === tabId && o.at >= started)) {

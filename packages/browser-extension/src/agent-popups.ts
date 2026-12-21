@@ -34,6 +34,7 @@
 import { more } from './agent-api'
 import { ext } from './ext'
 import { inBridge, inPage } from './agent-popups-page'
+import { within } from './within'
 
 /** The page asks the extension for its windows while the tab is an agent's: until a take-over or the agent lets it go (agent-shared.ts letGo). */
 export const AGENTS_TAB = Number.MAX_SAFE_INTEGER
@@ -45,31 +46,28 @@ const PATCH_MS = 1500
 export async function popupsAsTabs(tabId: number, until: number): Promise<boolean> {
   const s = more.scripting
   if (!s) return false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const both = async () => {
-      // The relay first: a page's window.open never asks before it can be heard.
-      const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
-      if (!relay) return false
-      return s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [until] as [number] }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
-    }
-    return await Promise.race([
-      both(),
-      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), PATCH_MS) }),
-    ])
-  } finally {
-    clearTimeout(timer)
+  const both = async () => {
+    // The relay first: a page's window.open never asks before it can be heard.
+    const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
+    if (!relay) return false
+    return s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [until] as [number] }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
   }
+  return within(both(), PATCH_MS, false)
 }
 
-/** How many times the tab's top page called window.open since it took the patch (undefined: no patch there). */
-export async function openCalls(tabId: number): Promise<number | undefined> {
+/**
+ * When a page of the tab last called window.open since it took the patch (the latest of every
+ * frame's), or undefined: no patch there, or no answer within PATCH_MS (a busy page, a loaded
+ * machine). Read after a step (agent-opened.ts openedSince), so nothing is read before it. With
+ * no answer in time the step does not wait for a late tab: it still names one already made, and a
+ * tab that comes later is the agent's all the same (watchOpened), only not named in this answer.
+ */
+export async function lastOpenCall(tabId: number): Promise<number | undefined> {
   const s = more.scripting
   if (!s) return undefined
-  // Every frame's (a frame the step reached counts its own).
-  const rs = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: () => (window as unknown as Record<symbol, unknown>)[Symbol.for('walnut.popups-opened')] }).catch(() => [])
-  const ns = rs.map((r) => r.result).filter((n): n is number => typeof n === 'number')
-  return ns.length ? ns.reduce((a, b) => a + b, 0) : undefined
+  const rs = await within(s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: () => (window as unknown as Record<symbol, unknown>)[Symbol.for('walnut.popups-opened-at')] }), PATCH_MS, null)
+  const ts = (rs ?? []).map((r) => r.result).filter((n): n is number => typeof n === 'number' && n > 0)
+  return ts.length ? Math.max(...ts) : undefined
 }
 
 /**
@@ -77,13 +75,12 @@ export async function openCalls(tabId: number): Promise<number | undefined> {
  * again: the person took the tab over, it was given back). Pages not patched are left alone.
  */
 export async function popupsLive(tabId: number, until: number): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
   const told = more.scripting?.executeScript({
     target: { tabId, allFrames: true }, world: 'MAIN', args: [until] as [number],
     func: (u: number) => { const w = window as unknown as Record<symbol, unknown>; if (w[Symbol.for('walnut.popups-as-tabs')]) w[Symbol.for('walnut.popups-live')] = u },
-  }).catch(() => undefined)
+  })
   // A page held by a dialog or a busy script never holds a take-over.
-  await Promise.race([told, new Promise((r) => { timer = setTimeout(r, PATCH_MS) })]).finally(() => clearTimeout(timer))
+  if (told) await within(told, PATCH_MS, undefined)
 }
 
 /** Whether the tab sits in a popup window (its own window.open must stay a popup: a tab would go to the person's window). */

@@ -40,12 +40,15 @@ export const WAYS = ['open', 'link', 'form'] as const
  */
 export function inPage(until: number): boolean {
   const mark = Symbol.for('walnut.popups-as-tabs')
-  const count = Symbol.for('walnut.popups-opened')
+  // When the page last asked for a window (agent-popups.ts lastOpenCall): a step that ends looks for one since it began.
+  const lastAt = Symbol.for('walnut.popups-opened-at')
+  // The clock as the patch found it: a page's own Date.now later never moves a call out of the step.
+  const clock = Date.now.bind(Date)
   const live = Symbol.for('walnut.popups-live')
   const top = window as unknown as Window & Record<symbol, unknown>
   // Until when this tab is an agent's own (a release or a take-over sets 0): the page's own open again after.
   if (top[mark]) { top[live] = until; return true }
-  Object.defineProperty(top, count, { value: 0, writable: true })
+  Object.defineProperty(top, lastAt, { value: 0, writable: true })
   Object.defineProperty(top, live, { value: until, writable: true })
   const isLive = () => Date.now() <= Number(top[live] ?? 0)
   const doc = document
@@ -129,7 +132,7 @@ export function inPage(until: number): boolean {
   const ask = (url: unknown, name: unknown, features: unknown, o: { form?: unknown; replay?: (url?: string) => unknown; base?: string } = {}) => {
     // No user activation: the browser's popup blocker would refuse it too; nothing opens.
     if (!activated()) return null
-    ;(top as unknown as Record<symbol, number>)[count]++
+    ;(top as unknown as Record<symbol, number>)[lastAt] = clock()
     const n = name === undefined || name === null ? '' : String(name)
     const href = abs(url, o.base)
     if (href === undefined) return null

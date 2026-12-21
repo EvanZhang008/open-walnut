@@ -31,6 +31,10 @@ export interface StepClock {
   spent: Record<string, number>
   /** The step answered that it ran out of time: one not started yet never runs. */
   gaveUp: boolean
+  /** Milliseconds of each part of the set-up (prepare: holder, bring_up, passkeys, popups), once it ended. */
+  parts?: Record<string, number>
+  /** When each part still running began: an answer out of time names it with its time so far. */
+  partsRunning?: Record<string, number>
 }
 
 /** The clock of the step running in each tab now (a page load notes what it waits on there). */
@@ -64,6 +68,17 @@ export function enter(clk: StepClock, phase: string, now = Date.now()): void {
 export function endClock(tab: unknown, clk: StepClock): void {
   if (typeof tab === 'number' && clocks.get(tab) === clk) clocks.delete(tab)
   for (const [t, c] of clocks) if (c === clk) clocks.delete(t)
+}
+
+/** `p`, its time noted as the set-up part `part` of the step once it ends (an answer out of time names them). */
+export function timePart<T>(clk: StepClock | undefined, part: string, p: Promise<T>, now = Date.now): Promise<T> {
+  if (!clk) return p
+  const from = now()
+  ;(clk.partsRunning ??= {})[part] = from
+  return p.finally(() => {
+    if (clk.partsRunning) delete clk.partsRunning[part]
+    ;(clk.parts ??= {})[part] = Math.round(now() - from)
+  })
 }
 
 /** The step in this tab waits on `what` (a page load) until the returned call. */
@@ -102,6 +117,7 @@ export function slowAnswer(clk: StepClock, holder: string | undefined, now = Dat
       ...(clk.phase === 'turn' && holder ? { held_by: holder } : {}),
       ...(clk.waiting ? { waiting: clk.waiting.what } : {}),
       ms: Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, Math.round(v)])),
+      ...(clk.parts || clk.partsRunning ? { parts: { ...clk.parts, ...Object.fromEntries(Object.entries(clk.partsRunning ?? {}).map(([k, from]) => [k, Math.round(now - from)])) } } : {}),
     },
   }
 }

@@ -24,14 +24,14 @@ import {
   type AgentTab, type WireCommand,
 } from './agent-shared'
 import { PAGE_OPS, pageOp } from './agent-page'
-import { openCallsBefore, watchOpened } from './agent-opened'
+import { watchOpened } from './agent-opened'
 import { CHANGE_ACTS, withChange } from './agent-change'
 import { screenshot } from './agent-shot'
 import { downloadsAction, watchDownloads } from './agent-downloads'
 import { DEBUGGER_OPS, TRUSTED_OPS, defaultTrustedAct, trustedAct, trustedByDefault, trustedReady } from './agent-trusted'
 import { fileAccessOn } from './agent-upload'
 import { QUIET_WHYS, wakeForStep } from './agent-awake'
-import { AGENTS_TAB, openCalls, popupsAsTabs } from './agent-popups'
+import { AGENTS_TAB, popupsAsTabs } from './agent-popups'
 import { watchPasskeys } from './agent-passkey'
 import { fillFrames } from './bg-fill'
 import { inHandedReach } from './agent-tab-kind'
@@ -53,7 +53,8 @@ import { refuseWhileDialog } from './agent-dialog'
 import { backAct, closeAct, navigateAct } from './agent-leave'
 import { closeTab } from './tab-close'
 import { inTurn, STALE_MS, TURN_MS } from './tab-turn'
-import { bindClock, clockOf, endClock, enter, inTime, startClock, trackClock } from './step-time'
+import { bindClock, clockOf, endClock, enter, inTime, startClock, timePart, trackClock, type StepClock } from './step-time'
+import { within } from './within'
 import { replayStep } from './agent-replay'
 
 export { setTrustedInput, trustedInputState } from './trusted-switch'
@@ -388,14 +389,16 @@ const NO_PATCH_ACTS = new Set(['close', 'dialog'])
  * window asks the extension for its windows, opened as background tabs there (agent-popups.ts).
  * Never in a tab of the person's window. A passkey request waits for the person in either.
  */
-async function beforeStep(action: string, tabId: number, allow: WireCommand['allow']): Promise<void> {
+async function beforeStep(action: string, tabId: number, allow: WireCommand['allow'], clk?: StepClock): Promise<void> {
   opening.set(tabId, Date.now() + STEP_MS + ACTING_MS)
   stepAllow.set(tabId, allow)
   if (NO_PATCH_ACTS.has(action)) return
+  // Side by side, each page injection bounded (within.ts): the set-up never takes the step's time.
   // A passkey the page asks for from now on waits for the person (agent-passkey.ts): in any tab an agent holds.
-  const passkeys = watchPasskeys(tabId).catch(() => false)
-  if (await agentsOwnHere(tabId) && await popupsAsTabs(tabId, AGENTS_TAB)) openCallsBefore.set(tabId, (await openCalls(tabId)) ?? 0)
-  await passkeys
+  const passkeys = timePart(clk, 'passkeys', watchPasskeys(tabId).catch(() => false))
+  // The patch notes when the page asks for a window, so nothing is counted before the step (openedSince reads it after).
+  const popups = timePart(clk, 'popups', (async () => { if (await agentsOwnHere(tabId)) await popupsAsTabs(tabId, AGENTS_TAB) })().catch(() => undefined))
+  await Promise.all([passkeys, popups])
 }
 
 async function run(c: WireCommand): Promise<void> {
@@ -430,10 +433,10 @@ async function run(c: WireCommand): Promise<void> {
       bindClock(c.args.tab, clk)
       enter(clk, 'prepare')
       // Taken over while this command waited for its turn.
-      const late = typeof c.args.tab === 'number' ? drivingRefusal(await agentTabs.get(c.args.tab)) : null
+      const late = typeof c.args.tab === 'number' ? drivingRefusal(await timePart(clk, 'holder', agentTabs.get(c.args.tab))) : null
       if (late) throw late
       // A click or a key acts on the tab in front: a folded group left the agent window's page there.
-      if (screenTab !== undefined && c.action !== 'screenshot' && c.action !== 'zoom') await bringUpForCommand(screenTab)
+      if (screenTab !== undefined && c.action !== 'screenshot' && c.action !== 'zoom') await timePart(clk, 'bring_up', bringUpForCommand(screenTab))
       enter(clk, 'wake')
       // A page Chrome counts as hidden (the agent window behind the person's) keeps running while the agent works there (agent-awake.ts).
       const wake = await wakeForStep(c).catch(() => ({ awake: false, why: 'refused' as const }))
@@ -441,7 +444,7 @@ async function run(c: WireCommand): Promise<void> {
       // Whatever the step is (a click, a key, an evaluate, a dialog's answer), a tab or window the
       // page opens now is this tab's (agent-opened.ts), and in an agent's own tab it
       // opens as a tab of the agent window, never a popup over the person's (agent-popups.ts).
-      if (typeof c.args.tab === 'number') await beforeStep(c.action, c.args.tab, c.allow)
+      if (typeof c.args.tab === 'number') await beforeStep(c.action, c.args.tab, c.allow, clk)
       // Out of time before it acted (its answer said it was not done): it never acts late.
       if (clk.gaveUp) throw new AgentError('The step ran out of time before it acted: it was not done. Call it again.', 'page_not_ready')
       enter(clk, 'act')
@@ -506,12 +509,6 @@ let loopBeat = 0
  * agent alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
  */
 export const LOOP_STUCK_MS = 3 * 60_000
-/** `p`, or `fallback` once `ms` passed with no answer. */
-function within<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  return Promise.race([p.catch(() => fallback), new Promise<F>((r) => { timer = setTimeout(() => r(fallback), ms) })]).finally(() => clearTimeout(timer))
-}
-
 /** Poll Walnut for work while agents are on and the extension is connected. */
 export async function agentLoop(): Promise<void> {
   if (running && Date.now() - loopBeat < LOOP_STUCK_MS) return

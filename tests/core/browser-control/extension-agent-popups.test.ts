@@ -300,8 +300,8 @@ describe('every step goes through beforeStep before it reaches the page', () => 
     const agent = src('agent.ts')
     const runAt = agent.indexOf('async function run(c: WireCommand)')
     const body = agent.slice(runAt, agent.indexOf('\n}\n', runAt))
-    expect(body.indexOf('beforeStep(c.action, c.args.tab, c.allow)')).toBeGreaterThan(0)
-    expect(body.indexOf('beforeStep(c.action, c.args.tab, c.allow)')).toBeLessThan(body.indexOf('act(c)'))
+    expect(body.indexOf('beforeStep(c.action, c.args.tab, c.allow, clk)')).toBeGreaterThan(0)
+    expect(body.indexOf('beforeStep(c.action, c.args.tab, c.allow, clk)')).toBeLessThan(body.indexOf('act(c)'))
     const callers = [...agent.matchAll(/[^\w.]act\(c\)/g)].map((m) => agent.lastIndexOf('async function run', m.index!) === runAt)
     expect(callers.length).toBeGreaterThan(0)
     expect(callers.every(Boolean)).toBe(true)
@@ -311,7 +311,7 @@ describe('every step goes through beforeStep before it reaches the page', () => 
     expect(step).toMatch(/opening\.set\(tabId, Date\.now\(\) \+ STEP_MS \+ ACTING_MS\)/)
     expect(step).toMatch(/stepAllow\.set\(tabId, allow\)/)
     expect(step).not.toMatch(/\bacting\b/)
-    expect(step).toMatch(/if \(await agentsOwnHere\(tabId\) && await popupsAsTabs\(tabId, AGENTS_TAB\)\)/)
+    expect(step).toMatch(/if \(await agentsOwnHere\(tabId\)\) await popupsAsTabs\(tabId, AGENTS_TAB\)/)
     // The same test of an agent's own tab of the agent window gates the page's asks (agent-opened.ts pageOpen).
     expect(src('agent-opened.ts')).toMatch(/const here = await agentsOwnHere\(k\.opener\)[\s\S]{0,400}if \(!here \|\| here\.rec\.driving !== undefined \|\| !allow \|\| \(opening\.get\(k\.opener\) \?\? 0\) < Date\.now\(\)\)/)
     // A take-over and a release (agent-letgo.ts, the test above) each give the page its own open back.
