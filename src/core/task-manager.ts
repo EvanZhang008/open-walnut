@@ -5027,7 +5027,25 @@ export async function listTasks(filter: ListTasksFilter = {}): Promise<Task[]> {
   }
 
   storeStats.copiedRows += tasks.length;
-  return tasks.map(cloneTask);
+  return handed(tasks.map(cloneTask));
+}
+
+/**
+ * Tests only: every list of tasks the store hands out (taskStoreSnapshot, listTasks, listTasksByIds,
+ * getTask, taskStoreForReplica) goes through `wrap` first, so a test can count what a caller reads of
+ * the board (tests/core/send-before-store-ratchet.test.ts). Unset, nothing is wrapped. Kept on
+ * globalThis, as the SQLite observer is (lib/sqlite.ts): a test runner may load this module twice.
+ */
+type HandOutMeter = <T extends object>(tasks: readonly T[]) => readonly T[];
+const HAND_OUT_METER = Symbol.for('open-walnut.taskHandOutMeter');
+const meterSlot = globalThis as { [HAND_OUT_METER]?: HandOutMeter };
+export function _meterHandedTasksForTest(wrap: HandOutMeter | null): void {
+  if (wrap) meterSlot[HAND_OUT_METER] = wrap;
+  else delete meterSlot[HAND_OUT_METER];
+}
+function handed<T extends object, L extends readonly T[]>(tasks: L): L {
+  const meter = meterSlot[HAND_OUT_METER];
+  return meter ? meter(tasks) as L : tasks;
 }
 
 /**
@@ -7356,7 +7374,7 @@ export async function listTasksByIds(ids: string[]): Promise<Task[]> {
       const task = index.get(id);
       if (task) out.push(cloneTask(task));
     }
-    return out;
+    return handed(out);
   }
   const db = getDb()!;
   const out: Task[] = [];
@@ -7388,7 +7406,7 @@ export async function getTask(idPrefix: string): Promise<Task> {
   // An exact id is the common case (every route and hook passes a full id) and
   // costs one map lookup; only a real prefix scans the snapshot.
   const exact = (await taskIndex()).get(idPrefix);
-  if (exact) return cloneTask(exact);
+  if (exact) return handed([cloneTask(exact)])[0]!;
   const store = await readStoreView();
   const matches = matchIdRef(store.tasks, idPrefix);
 
@@ -10006,9 +10024,9 @@ let storeSnapshot: { gen: number; tasks: readonly Task[] } | null = null;
  * cannot give. 2026-11-24: withTaskAsks copied every task (listTasks) on each threads read.
  */
 export async function taskStoreSnapshot(): Promise<readonly Task[]> {
-  const { tasks } = await taskStoreForReplica();
-  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: Object.freeze([...tasks]) };
-  return storeSnapshot.tasks;
+  const { tasks } = await readStoreView();
+  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: Object.freeze([...tasks as readonly Task[]]) };
+  return handed(storeSnapshot.tasks);
 }
 
 /**
@@ -10019,7 +10037,7 @@ export async function taskStoreSnapshot(): Promise<readonly Task[]> {
 export async function taskStoreForReplica(): Promise<{ tasks: readonly Task[]; registry: TaskReplicaRegistry }> {
   const store = await readStoreView();
   return {
-    tasks: store.tasks as readonly Task[],
+    tasks: handed(store.tasks as readonly Task[]),
     registry: { projects: store.projects ?? {}, task_groups: store.task_groups ?? {}, custom_tiers: store.custom_tiers ?? [] },
   };
 }

@@ -392,8 +392,15 @@ function vpOf(lead: OrgTaskLike, project: string): string | undefined {
   return projectKey(lead.project) !== projectKey(project) ? projectOrInbox(lead.project) : undefined;
 }
 
+/** The trees built so far, on globalThis (a test runner may load this module twice). */
+const TREE_BUILDS = Symbol.for('open-walnut.orgTreeBuilds');
+const builds = globalThis as { [TREE_BUILDS]?: number };
+/** Tests: the trees built so far in this process (a send builds one, tests/core/send-before-store-ratchet.test.ts). */
+export function _orgTreeBuildsForTest(): number { return builds[TREE_BUILDS] ?? 0; }
+
 /** Build the whole org from the task list. */
 export function buildOrgTree(all: readonly OrgTaskLike[]): OrgTree {
+  builds[TREE_BUILDS] = (builds[TREE_BUILDS] ?? 0) + 1;
   // A task kept to a plugin's own view, or a test run's (src/core/test-run.ts), is in no part of
   // the tree: not a member, and not a lead that keeps an empty project on the chart.
   const tasks = all.filter((t) => !isPluginOnlyTask(t));
