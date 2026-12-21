@@ -111,6 +111,76 @@ const SAME_LINE: Record<string, string> = {
   'components/sessions/WorkflowTranscriptModal.tsx | wf-modal-header': 'a transcript\'s bar: its live dot and its counts stand after the title on the same line (one inline row)',
 };
 
+/**
+ * Heads that hold their dialog's close key under a class of their own, by
+ * `file | the head's class`, each with why it is not the family's head. Their sides are read
+ * as a head's.
+ */
+const HEAD_BY_ANOTHER_NAME: Record<string, string> = {
+  'components/drawing/LibraryBrowser.tsx | drawing-library-head': 'a head that is a tool row: the title, a search field that takes the room, then the key (the family\'s head gives the room to its first part)',
+  'components/tasks/HomeBoardSheet.tsx | home-board-head': 'the board is a sheet as large as the window: its head is a page header that holds the board\'s controls',
+  'components/routines/RoutineForm.tsx | routine-modal-header': 'the routine form is an older modal (`modal card`), not a family dialog yet',
+};
+
+/**
+ * Dialogs with no head, whose close key hangs at the corner, by `file | the key's class`: the
+ * dialog's own class and why it has no head. The key's rule ends (`right`) at the dialog's side
+ * padding: the dialog's own when it sets one, else the family panel's.
+ */
+const KEY_AT_THE_CORNER: Record<string, { panel: string; why: string }> = {
+  'components/approvals/ApprovalPrompts.tsx | approval-dialog-close': { panel: 'approval-dialog', why: 'an approval has no title row: its first line holds only how long it waits' },
+};
+
+/** The dialog family's panel: its `padding` is a dialog's inset unless the dialog sets its own. */
+const PANEL = 'app-modal';
+/** Other ways to move a placed key off its `right`. */
+const MOVES = /^(?:inset(?:-inline(?:-end)?)?|margin(?:-right|-inline(?:-end)?)?|translate|transform)$/;
+
+interface CloseKey { file: string; line: number; own: string[]; head: string | null }
+
+/**
+ * Every close key of one file (`wn-dialog-close`, on an element or a component), with its other
+ * classes and the head it stands in: the family's, or a class of `named`.
+ */
+function closeKeysIn(file: string, src: string, named: ReadonlySet<string>): CloseKey[] {
+  const code = stripComments(src);
+  const spans: { from: number; to: number; name: string }[] = [];
+  const keys: { at: number; own: string[] }[] = [];
+  for (const m of code.matchAll(/<[A-Za-z][\w.]*\b(?:=>|[^<>])*?className=/g)) {
+    const open = m.index!;
+    const tag = /^<[A-Za-z][\w.]*\b(?:=>|[^<>])*?>/.exec(code.slice(open))?.[0];
+    if (!tag) continue;
+    const classes = classWords(tag);
+    if (classes.includes('wn-dialog-close')) keys.push({ at: open, own: classes.filter((c) => c !== 'wn-dialog-close' && c !== 'btn' && !c.startsWith('btn-')) });
+    const name = classes.includes(HEAD_CLASS) ? HEAD_CLASS : classes.find((c) => named.has(c));
+    const end = name ? elementEnd(code, open) : -1;
+    if (name && end > 0) spans.push({ from: open, to: end, name });
+  }
+  return keys.map(({ at, own }) => ({ file, line: code.slice(0, at).split('\n').length, own, head: spans.find((s) => s.from < at && at < s.to)?.name ?? null }));
+}
+
+/** The side padding a rule's `padding` gives: its second part (one value pads all four sides). */
+const sideOf = (padding: string): string | undefined => { const parts = valueParts(padding); return parts[1] ?? parts[0]; };
+
+/**
+ * What is wrong with where the style sheets place a corner key of class `key` in a dialog of
+ * class `panel`: every `right` on it, in any rule and at any width, is the dialog's side padding
+ * (the dialog's own, else the family panel's), and nothing else moves it.
+ */
+function cornerKeyBreaks(decls: readonly Decl[], key: string, panel: string): string[] {
+  const subject = (d: Decl, cls: string) => d.selectors.some((s) => classesOf(subjectOf(s.trim())).includes(cls));
+  const paddings = (cls: string) => decls.filter((d) => d.prop === 'padding' && d.atRules.length === 0 && d.selectors.some((s) => s.trim() === `.${cls}`));
+  const side = sideOf((paddings(panel).at(-1) ?? paddings(PANEL).at(-1))?.value ?? '');
+  const mine = decls.filter((d) => subject(d, key));
+  const rights = mine.filter((d) => d.prop === 'right');
+  const out: string[] = [];
+  if (!side || !/^\d+px$/.test(side)) out.push(`.${panel} and .${PANEL} set no side padding in px`);
+  if (rights.length === 0) out.push(`.${key} has no right`);
+  for (const d of rights) if (d.value.trim() !== side) out.push(`${d.file}:${d.line} ${d.selectors.join(', ')} { right: ${d.value} } is not the dialog's side padding (${side})`);
+  for (const d of mine.filter((x) => MOVES.test(x.prop))) out.push(`${d.file}:${d.line} ${d.selectors.join(', ')} { ${d.prop}: ${d.value} } moves the key off its right`);
+  return out;
+}
+
 interface Uneven { file: string; line: number; selector: string; decl: string }
 
 /** Padding declarations that set the two sides of a dialog head apart. */
@@ -155,8 +225,11 @@ describe('dialog heads: the close key stands where the title stands', () => {
     .map((f) => ({ file: path.relative(WEB_SRC, f).split(path.sep).join('/'), src: fs.readFileSync(f, 'utf8') }));
   const decls = walk(WEB_SRC, ['.css']).sort().flatMap((f) => scanCss(path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')));
   const heads = sources.flatMap((s) => headsIn(s.file, s.src, wrappingClasses(decls)));
-  const headClasses = new Set([HEAD_CLASS, ...sources.flatMap((s) => besideIn(s.src, HEAD_CLASS)).filter((c) => c !== 'app-modal-title')]);
+  const otherHeads = (file: string) => new Set(Object.keys(HEAD_BY_ANOTHER_NAME).filter((k) => k.startsWith(`${file} | `)).map((k) => k.split(' | ')[1]!));
+  const headClasses = new Set([HEAD_CLASS, ...sources.flatMap((s) => besideIn(s.src, HEAD_CLASS)).filter((c) => c !== 'app-modal-title'), ...Object.keys(HEAD_BY_ANOTHER_NAME).map((k) => k.split(' | ')[1]!)]);
   const uneven = unevenSides(decls, headClasses);
+  const closeKeys = sources.flatMap((s) => closeKeysIn(s.file, s.src, otherHeads(s.file)));
+  const cornerKey = (k: CloseKey) => k.own.map((c) => `${k.file} | ${c}`).find((e) => e in KEY_AT_THE_CORNER);
   const headKey = (h: HeadEl) => `${h.file} | ${h.own}`;
   const ruleKey = (u: Uneven) => `${u.file} | ${u.selector}`;
 
@@ -177,13 +250,52 @@ describe('dialog heads: the close key stands where the title stands', () => {
     expect(off, 'the close key ends as far from the dialog\'s right edge as the title starts from its left').toEqual([]);
   });
 
+  it('a close key stands in a head, or hangs at the corner of a dialog with none, at the dialog\'s inset', () => {
+    expect(closeKeys.length).toBeGreaterThanOrEqual(28);
+    const loose = closeKeys.filter((k) => !k.head && !cornerKey(k)).map((k) => `${k.file}:${k.line}`);
+    expect(loose, 'put the close key in the dialog\'s head (wn-dialog-head). A head under another class joins HEAD_BY_ANOTHER_NAME; a dialog with no head joins KEY_AT_THE_CORNER by its key\'s own class').toEqual([]);
+    // The corner key ends as far from the dialog's right edge as the dialog pads its sides.
+    for (const [entry, { panel }] of Object.entries(KEY_AT_THE_CORNER)) expect(cornerKeyBreaks(decls, entry.split(' | ')[1]!, panel), entry).toEqual([]);
+  });
+
   it('each listed head and rule is still there, and the uneven rules only get fewer', () => {
+    const named = new Set(closeKeys.filter((k) => k.head && k.head !== HEAD_CLASS).map((k) => `${k.file} | ${k.head}`));
+    expect(Object.keys(HEAD_BY_ANOTHER_NAME).filter((k) => !named.has(k)), 'gone, or it is the family\'s head now: take it out of HEAD_BY_ANOTHER_NAME').toEqual([]);
+    const atCorner = new Set(closeKeys.filter((k) => !k.head).map(cornerKey));
+    expect(Object.keys(KEY_AT_THE_CORNER).filter((e) => !atCorner.has(e)), 'its key stands in a head now: take it out of KEY_AT_THE_CORNER').toEqual([]);
+    for (const why of [...Object.values(HEAD_BY_ANOTHER_NAME), ...Object.values(KEY_AT_THE_CORNER).map((k) => k.why)]) expect(why.length).toBeGreaterThan(20);
     const still = new Set(heads.filter((h) => h.under && !h.top).map(headKey));
     expect(Object.keys(SAME_LINE).filter((k) => !still.has(k)), 'gone, or it keeps its key at the top now: take it out of SAME_LINE').toEqual([]);
     const live = new Set(uneven.map(ruleKey));
     expect(Object.keys(UNEVEN_ON_PURPOSE).filter((k) => !live.has(k)), 'gone from the style sheets: take it out of UNEVEN_ON_PURPOSE').toEqual([]);
     expect(Object.keys(UNEVEN_ON_PURPOSE).length).toBeLessThanOrEqual(0);
     for (const why of [...Object.values(SAME_LINE), ...Object.values(UNEVEN_ON_PURPOSE)]) expect(why.length).toBeGreaterThan(20);
+  });
+
+  it('finds a close key outside every head, and a corner key moved off the dialog\'s inset', () => {
+    const tsx = [
+      '<div className="a-head wn-dialog-head"><h2 className="app-modal-title">A</h2><button className="btn btn-icon wn-dialog-close" /></div>',
+      '<header className="b-tools"><input className="b-search" /><button className="btn btn-icon b-close wn-dialog-close" /></header>',
+      '<div className="app-modal c-dialog wn-dialog"><button className="btn btn-icon c-close wn-dialog-close" /><p>C</p></div>',
+      '{/* <button className="btn btn-icon wn-dialog-close" /> in a comment */}',
+      '<div className="d-body"><IconKey className="wn-dialog-close d-close" onPress={() => close()} /></div>',
+    ].join('\n');
+    expect(closeKeysIn('x.tsx', tsx, new Set(['b-tools'])).map((k) => [k.line, k.own.join(' '), k.head])).toEqual([
+      [1, '', HEAD_CLASS],
+      [2, 'b-close', 'b-tools'],
+      [3, 'c-close', null],
+      [5, 'd-close', null],
+    ]);
+    const sheet = (css: string) => scanCss('a.css', `.app-modal { padding: 20px 22px 16px; }\n${css}`);
+    expect(cornerKeyBreaks(sheet('.c-close { position: absolute; top: 15px; right: 22px; }'), 'c-close', 'c-dialog')).toEqual([]);
+    expect(cornerKeyBreaks(sheet('.c-close { right: 12px; }'), 'c-close', 'c-dialog')).toHaveLength(1);
+    // The dialog's own padding is its inset.
+    expect(cornerKeyBreaks(sheet('.c-dialog { padding: 16px; }\n.c-close { right: 16px; }'), 'c-close', 'c-dialog')).toEqual([]);
+    expect(cornerKeyBreaks(sheet('.c-dialog { padding: 16px; }\n.c-close { right: 22px; }'), 'c-close', 'c-dialog')).toHaveLength(1);
+    // A rule at some width, or under a layer, counts; so does another way to move the key.
+    expect(cornerKeyBreaks(sheet('.c-close { right: 22px; }\n@media (max-width: 768px) { .is-phone-layer .c-close { right: 12px; } }'), 'c-close', 'c-dialog')).toHaveLength(1);
+    expect(cornerKeyBreaks(sheet('.c-close { right: 22px; margin-right: -10px; }'), 'c-close', 'c-dialog')).toHaveLength(1);
+    expect(cornerKeyBreaks(sheet('.c-close { inset: 10px 12px auto auto; }'), 'c-close', 'c-dialog')).toHaveLength(2);
   });
 
   it('finds a head whose title wraps or has something under it, and a head padded apart', () => {

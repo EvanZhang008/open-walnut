@@ -332,7 +332,7 @@
   gap: 12px;
   height: 52px;
   flex: 0 0 auto;
-  padding: 0 12px 0 20px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
 }
 .drawing-library-head h2 { margin: 0; }

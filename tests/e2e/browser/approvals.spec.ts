@@ -18,6 +18,7 @@
  */
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from '@playwright/test'
 import { holdApprovalsLock } from './approvals-lock'
+import { expectDialogCornerKey } from './dialog-title'
 import { isolateUiPrefsContext } from './status-section-helpers'
 import { openSection, openTasksBy, sectionCount, taskSection } from './org-view-helpers'
 import { BOTTOM_LEFT, stackPlace, taskbarLift } from './corner-stack-place'
@@ -84,6 +85,8 @@ test('a tap approval shows up live, and Approve and Deny each reach the asker', 
   // detail wait in one Details fold, closed (2026-11-12, the user: "I just need to know which task and
   // which path right.. this si confuing"). No title of its own.
   await expect(opened.getByTestId('approval-task')).toContainText('Task')
+  // With no head, the close key hangs at the dialog's inset, level with the first line.
+  await expectDialogCornerKey(opened.locator('.approval-dialog'), opened.locator('.approval-dialog > .approval-head'), 'the approval dialog')
   await expect(opened.getByTestId('approval-where')).toHaveText(/^Folder\s*\/work\/site \(this computer\)$/)
   await expect(opened.getByTestId('approval-asks')).toContainText(what)
   await expect(opened.locator('.approval-kicker')).toHaveCount(0)

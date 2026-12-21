@@ -31,9 +31,10 @@ export async function expectDialogTitleType(title: Locator, what: string): Promi
  * `head` is a dialog's head (`wn-dialog-head`). With a title and a close key in it: the key's
  * centre is on the title's first line, and the key ends as far from the dialog's right edge as
  * the head's first part (its first words or its first picture) starts from the dialog's left.
- * The dialog's edges are its own, inside its border and any scrollbar it draws.
+ * The dialog's edges are its own, inside its border and any scrollbar it draws. A head with no
+ * title or no key shown is passed over, unless the caller says it `must` have both.
  */
-export async function expectDialogHeadLine(head: Locator, what: string): Promise<void> {
+export async function expectDialogHeadLine(head: Locator, what: string, must = false): Promise<void> {
   const at = await head.evaluate((el) => {
     const r = (n: number) => Math.round(n * 10) / 10
     const shown = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 }
@@ -64,9 +65,46 @@ export async function expectDialogHeadLine(head: Locator, what: string): Promise
     const key = close.getBoundingClientRect()
     return { titleLine: r(line.top + line.height / 2), keyLine: r(key.top + key.height / 2), left: r(first.left - left), right: r(left + dialog.clientWidth - key.right) }
   })
+  if (must) expect(at, `${what}: the head shows a title and a close key`).not.toBeNull()
   if (!at) return
   expect(Math.abs(at.titleLine - at.keyLine), `${what}: the close key (centre ${at.keyLine}) is level with the title's first line (centre ${at.titleLine})`).toBeLessThanOrEqual(1)
   expect(Math.abs(at.left - at.right), `${what}: the close key ends ${at.right} px from the dialog's right edge, the head's first part starts ${at.left} px from its left`).toBeLessThanOrEqual(0.5)
+}
+
+/**
+ * A dialog with no head hangs its close key at the corner: as far from the dialog's right edge as
+ * `line` (the dialog's first line, a block as wide as the dialog's content) starts from its left, its
+ * centre on that line's centre, and the line's words end 8 px or more before the key.
+ * 2026-12-21: the approval dialog's key stood 12 px from the edge beside words at 22, and 5 px
+ * above the first line (tests/web/dialog-head-guard.test.ts ties the rule to the dialog's padding).
+ */
+export async function expectDialogCornerKey(dialog: Locator, line: Locator, what: string): Promise<void> {
+  await expect(line, `${what}: its first line shows`).toBeVisible()
+  const first = await line.elementHandle()
+  const at = first && await dialog.evaluate((el, row) => {
+    const r = (n: number) => Math.round(n * 10) / 10
+    const key = el.querySelector('.wn-dialog-close')?.getBoundingClientRect()
+    if (!key || !el.contains(row)) return null
+    const left = el.getBoundingClientRect().left + el.clientLeft
+    const box = row.getBoundingClientRect()
+    // The words of the line that stand beside the key (a line that wraps goes on under it).
+    const words: DOMRect[] = []
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!(n.textContent ?? '').trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      words.push(...[...range.getClientRects()].filter((x) => x.width > 0 && x.bottom > key.top && x.top < key.bottom))
+    }
+    return {
+      keyLine: r(key.top + key.height / 2), rowLine: r(box.top + box.height / 2), left: r(box.left - left), right: r(left + el.clientWidth - key.right),
+      room: words.length ? r(key.left - Math.max(...words.map((x) => x.right))) : null,
+    }
+  }, first)
+  expect(at, `${what}: its first line stands in the dialog, which has a close key`).not.toBeNull()
+  expect(Math.abs(at!.keyLine - at!.rowLine), `${what}: the close key (centre ${at!.keyLine}) is level with the first line (centre ${at!.rowLine})`).toBeLessThanOrEqual(1)
+  expect(Math.abs(at!.left - at!.right), `${what}: the close key ends ${at!.right} px from the dialog's right edge, its first line starts ${at!.left} px from the left`).toBeLessThanOrEqual(0.5)
+  if (at!.room !== null) expect(at!.room, `${what}: the first line's words end 8 px or more before the close key`).toBeGreaterThanOrEqual(7.5)
 }
 
 /**

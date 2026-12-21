@@ -231,16 +231,25 @@
   font-size: var(--font-size-md);
 }
 
-.approval-dialog .approval-what { font-size: var(--font-size-xl); padding-right: 24px; }
-
+/* Whatever the dialog's first line is (the clock of a waiting request, a settled line, the
+   "stopped asking" line, the "no longer waiting" note), it leaves the close key its room, the
+   28 px key and 8 px beside it, and starts at the dialog's top padding, level with the key. */
 .approval-dialog .approval-head,
 .approval-dialog > .approval-settled-line,
-.approval-dialog > .approval-note { padding-right: 28px; }
+.approval-dialog > .approval-note,
+.approval-dialog .approval-stopped-inline > .approval-stopped-line { padding-right: 36px; }
+.approval-dialog > .approval-dialog-close + .approval-note { margin-top: 0; }
 
+/* An approval has no head: its close key hangs where a head would hold it, as far from the
+   dialog's right edge as the dialog pads its sides (22 px) and level with the first line (20 px
+   down, 18 px tall: the key's centre on its centre). With nothing but the key in it (the moment
+   before its note comes) the dialog still holds the key whole.
+   tests/web/dialog-head-guard.test.ts ties `right` to the dialog's side padding. */
+.approval-dialog { min-height: 58px; }
 .approval-dialog-close {
   position: absolute;
-  top: 10px;
-  right: 12px;
+  top: 15px;
+  right: 22px;
 }
 
 /* A Needs you row, on Home and the Org page. */
@@ -512,7 +521,7 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .approval-stopped-line { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
 .approval-stopped-what { font-size: var(--font-size-md); color: var(--fg-muted); overflow-wrap: anywhere; }
 .approval-stopped-sub { font-size: var(--font-size-md); color: var(--fg); }
-.approval-dialog .approval-stopped-inline { margin-top: 4px; padding: 0; border: 0; }
+.approval-dialog .approval-stopped-inline { margin-top: 0; padding: 0; border: 0; }
 .approval-stopped-actions { display: flex; align-items: center; gap: 14px; font-size: var(--font-size-md); }
 
 /* The one × (NoticeClose) at the end of a card's first line: a receipt's, the stop-asking note's. */

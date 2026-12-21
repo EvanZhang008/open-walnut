@@ -17,6 +17,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { holdApprovalsLock } from './approvals-lock'
+import { expectDialogCornerKey } from './dialog-title'
 import { isolateUiPrefsContext } from './status-section-helpers'
 
 test.use({ video: process.env.APR_VIDEO || process.env.PW_VIDEO ? 'on' : 'off', viewport: { width: 1440, height: 900 } })
@@ -150,6 +151,8 @@ test('an approved ask asked again says his approval did not apply, and leads to 
   await openAsNotification(page, old)
   const d = dialog(page)
   await expect(d.getByTestId('approval-dialog-settled')).toContainText('Approved')
+  // A settled request's first line is its own: the close key is level with it too, and has its room.
+  await expectDialogCornerKey(d.locator('.approval-dialog'), d.getByTestId('approval-dialog-settled'), 'a settled approval')
   await expect(d.getByTestId('approval-asked-again')).toContainText(ASKED_AGAIN)
   await expect(d.getByTestId('approval-asked-again')).not.toContainText('no longer waiting')
   await expect(d.getByTestId('approval-dialog-gone')).toHaveCount(0)
