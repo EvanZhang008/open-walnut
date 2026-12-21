@@ -614,10 +614,12 @@ defineOp({
   name: 'thread_file',
   title: 'File a request as a Thread',
   description: 'Files words of the user\'s that Walnut did not file itself (a request he made elsewhere, or before Threads existed) on your Threads (the user\'s requests, one per subject), '
-    + 'as a new thread or under thread. Quote his words; never your own. A new thread then gets a short title with thread_update.',
+    + 'as a new thread or under thread. Quote his words; never your own. Without thread, on a node with open threads, the first call files nothing and lists them: '
+    + 'call it again with thread (the one they belong to) or separate_reason (why they are a new matter). A new thread then gets a short title with thread_update.',
   input: {
     text: z.string().min(1).max(8000).describe('The user\'s words, quoted'),
     thread: THREAD_ID.optional().describe('Put it under this thread'),
+    separate_reason: z.string().max(400).optional().describe('Without thread, on a node with open threads: why his words are none of them (10+ characters); the first call lists them instead'),
     at: z.string().optional().describe('When he said it (ISO); default now'),
     task: TASK_ARG,
   },
@@ -625,13 +627,20 @@ defineOp({
     const id = await ownTask(args, call)
     const body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads`, {
       text: args.text, ...(args.thread ? { thread: args.thread } : {}), ...(args.at ? { at: args.at } : {}),
-    }) as { thread: ThreadView; created: boolean }
+      ...(typeof args.separate_reason === 'string' ? { separate_reason: args.separate_reason } : {}),
+    }) as { thread: ThreadView; created: boolean; listed?: true; open_threads?: string[]; words?: string }
+    // Nothing filed yet: the node's open threads, and the two ways on.
+    if (body.listed) return withOutcome(body, body.words ?? 'Nothing filed yet.', 'Call thread_file again with "thread" or "separate_reason".')
     return withOutcome(body, body.created ? `Filed as a new thread ${body.thread.id}.` : `Filed under ${body.thread.id} "${body.thread.title}".`,
       body.created ? `Give it a short title with thread_update {"id":"${body.thread.id}","title":"..."}.` : 'No further action is required.')
   },
   answer: {
-    kind: 'receipt', whole: READ_WHOLE,
-    shape: ({ result }) => threadWriteReceipt(result, { ...(typeof objOf(objOf(result).message).id === 'string' ? { message_id: objOf(objOf(result).message).id } : {}) }),
+    // A first call on a node with open threads answers every one of them (open_threads): the same room as thread_create's.
+    kind: 'receipt', max: CONTENT_MAX_CHARS, whole: READ_WHOLE,
+    shape: ({ result }) => threadWriteReceipt(result, {
+      ...(typeof objOf(objOf(result).message).id === 'string' ? { message_id: objOf(objOf(result).message).id } : {}),
+      ...(Array.isArray(objOf(result).open_threads) ? { open_threads: objOf(result).open_threads } : {}),
+    }),
   },
   tags: { readonly: false, remote: 'allow' },
 })

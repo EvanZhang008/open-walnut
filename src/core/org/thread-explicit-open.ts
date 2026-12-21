@@ -40,6 +40,7 @@ import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
+import { waitsOnHisDecision } from './thread-one-matter.js';
 
 /** `description`: absent when none was given, so a thread it takes keeps its own. */
 export interface ChatOpenInput {
@@ -104,18 +105,48 @@ export function chatOpenChoices(threads: readonly OrgThread[]): OrgThread[] {
   return threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto && !heldAsChat(t)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** One compact line per open thread: `th-... state "title": tldr`. Pure. */
+/** The mark of a listed thread his chat may not go on: it waits on his decision (thread-one-matter.ts joinRefusal). */
+export const DECIDES_MARK = '(his decision waits: not for into)';
+
+/**
+ * The room the listed lines take in the answer, in UTF-8 bytes as the CLI counts them (src/ops/answer.ts:
+ * 8,000 bytes there), leaving the rest of the receipt its own room. Lines past it name their thread by id alone.
+ */
+export const CHOICE_LIST_BYTES = 6_000;
+
+/**
+ * One compact line per open thread: `th-... state "title": tldr`. One that waits on his decision is
+ * marked (DECIDES_MARK): his chat never goes on it as an `into` (review 2026-12-20 B7). Past
+ * CHOICE_LIST_BYTES (a node with many open threads, or titles in a script of 3 bytes a character),
+ * the rest are one last line of their ids, so the session still sees every one (review 2026-12-20 C17). Pure.
+ */
 export function chatChoiceLines(threads: readonly OrgThread[]): string[] {
-  return threads.map((t) => {
+  const lines: string[] = [];
+  let used = 0;
+  for (const [i, t] of threads.entries()) {
     const title = JSON.stringify(cutToWidth(t.title.replace(/\s+/g, ' ').trim(), CHOICE_TITLE_MAX));
     const tldr = t.latest?.trim() ? `: ${cutToWidth(t.latest.replace(/\s+/g, ' ').trim(), CHOICE_TLDR_MAX)}` : '';
-    return `${t.id} ${t.state} ${title}${tldr}`;
-  });
+    const line = `${t.id} ${t.state}${waitsOnHisDecision(t) ? ` ${DECIDES_MARK}` : ''} ${title}${tldr}`;
+    // Printed as a JSON string in the list, with its comma.
+    const cost = Buffer.byteLength(JSON.stringify(line), 'utf8') + 1;
+    if (used + cost > CHOICE_LIST_BYTES) {
+      const rest = threads.slice(i);
+      lines.push(`and ${rest.length} more open, by id (thread_get reads one): ${rest.map((x) => x.id).join(' ')}`);
+      break;
+    }
+    used += cost;
+    lines.push(line);
+  }
+  return lines;
 }
 
-/** What the first call answers: nothing opened, and the two ways on. Pure. */
-export function chatChoiceWords(n: number): string {
-  return `Nothing opened yet: you hold ${n} open thread${n === 1 ? '' : 's'} (open_threads). If his message belongs to one, call thread_create again with "into":"<its id>"; `
+/**
+ * What the first call answers: nothing opened, and the two ways on. `door`: the call that asked
+ * (thread_create from chat names the thread with `into`, thread_file with `thread`). Pure.
+ */
+export function chatChoiceWords(n: number, door: 'thread_create' | 'thread_file' = 'thread_create'): string {
+  const into = door === 'thread_file' ? 'thread' : 'into';
+  return `Nothing ${door === 'thread_file' ? 'filed' : 'opened'} yet: you hold ${n} open thread${n === 1 ? '' : 's'} (open_threads). If his message belongs to one, call ${door} again with "${into}":"<its id>"; `
     + `if it is a new matter, call it again with "separate_reason":"<why it is none of these, ${SEPARATE_REASON_MIN}+ characters>".`;
 }
 

@@ -712,6 +712,18 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   const onto = thread ? (await readThreads(task.id)).threads.find((t) => t.id === thread) : undefined
   const refused = onto ? fileRefusal(onto, await writerOf(req)) : null
   if (refused) throw new ThreadError('bad_input', 409, refused)
+  // A session filing his words as a new thread goes through the same list first as a chat open
+  // (thread_create from chat, core/org/thread-explicit-open.ts): with open threads here and no
+  // separate_reason it answers them all and files nothing (review 2026-12-20 B6). His own post is his.
+  const filer = await writerOf(req)
+  if (!thread && filer !== 'human' && filer !== 'agent' && !askOnly) {
+    const open = await import('../../core/org/thread-explicit-open.js')
+    const choices = open.chatOpenChoices((await readThreads(task.id)).threads)
+    if (choices.length && !open.separateReasonGiven(b.separate_reason)) {
+      res.json({ task_id: task.id, listed: true, open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length, 'thread_file') })
+      return
+    }
+  }
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
     // Who wrote it: his post here is his new words (a request's readable version); an agent's never as his.

@@ -195,10 +195,29 @@ describe('a chat open on a node with open threads lists them first', () => {
     const full = Array.from({ length: 61 }, (_, i) => open(i + 1, { id: `th-${i.toString(16).padStart(12, 'a')}`, state: 'answered', title: 'Which compost suits the raised tomato beds by the fence', latest: 'Turned weekly since the first frost; the north heap still needs more leaves.' } as Partial<OrgThread>))
     expect(JSON.stringify(chatChoiceLines(full)).length).toBeLessThan(7_500)
   })
+  // Review 2026-12-20 C17: the CLI counts the answer in UTF-8 bytes (8,000), where a character of Chinese is 3.
+  it('80 open threads with Chinese titles fit the CLI\'s 8,000 bytes, and every one is named', () => {
+    const han = '\u82b1\u56ed\u91cc\u7684\u756a\u8304\u5e8a\u9700\u8981\u591a\u5c11\u5806\u80a5\u548c\u6c34'
+    const many = Array.from({ length: 84 }, (_, i) => open(i + 1, { id: `th-${i.toString(16).padStart(12, 'b')}`, title: han.repeat(3), latest: han.repeat(4) } as Partial<OrgThread>))
+    const lines = chatChoiceLines(many)
+    const bytes = Buffer.byteLength(JSON.stringify(lines), 'utf8')
+    expect(bytes).toBeLessThan(8_000)
+    const named = lines.join('\n')
+    for (const t of many) expect(named, t.id).toContain(t.id)
+    expect(lines.at(-1)).toMatch(/^and \d+ more open, by id/)
+    // A short list is whole lines only.
+    expect(chatChoiceLines(many.slice(0, 3)).every((l) => !l.startsWith('and '))).toBe(true)
+  })
+  // Review 2026-12-20 B7: a card waiting on his decision takes no chat of his by `into`, and the list says so.
+  it('a card waiting on his decision is marked as no place for into', () => {
+    const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch' } as Partial<OrgThread>)])
+    expect(line).toBe('th-000009 needs (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
+  })
   it('the words name both ways on, and only a reason that says something opens apart', () => {
     expect(chatChoiceWords(2)).toContain('"into":"<its id>"')
     expect(chatChoiceWords(2)).toContain('"separate_reason"')
     expect(chatChoiceWords(1)).toContain('1 open thread ')
+    expect(chatChoiceWords(2, 'thread_file')).toContain('call thread_file again with "thread":"<its id>"')
     expect(separateReasonGiven('new matter')).toBe(true)
     expect(separateReasonGiven(' short ')).toBe(false)
     expect(separateReasonGiven(undefined)).toBe(false)

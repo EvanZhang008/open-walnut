@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { fileMessage, type OrgThread, type ThreadClosed, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { planThreadWrites, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 
 const AT = '2026-12-01T08:00:00.000Z'
 /** Nine days after the card was closed: far past any window the old rule had. */
@@ -71,5 +72,39 @@ describe('his reply on a closed card opens that card again', () => {
     const r = fileMessage(file(moved), reply('th-ab05'))
     expect(r.joined).toBeUndefined()
     expect(r.file.threads.find((t) => t.id === 'th-ab05' && !t.closed)).toBeUndefined()
+    // Where his words went here (review 2026-12-20 C16): a thread of their own that follows the moved one,
+    // never the moved record (the send path hands his reply on to where it lives: thread-capture.ts).
+    expect(r.created).toBe(true)
+    expect(r.thread.id).toBe('th-new0001')
+    expect(r.thread.follows).toBe('th-ab05')
+    expect(r.thread.messages.map((m) => m.text)).toEqual(['And the north bed?'])
+    expect(r.file.threads.find((t) => t.id === 'th-ab05')?.messages).toHaveLength(1)
+  })
+
+  // Review 2026-12-20 B5: his letter answer with a note settled and closed the letter's thread; the note,
+  // filed as a letter message naming that thread, opened a new `follows` card beside it.
+  it('his letter answer\'s note lands on the letter\'s own thread: it stays closed, and no new card', () => {
+    const letter = bed('th-ab06', { how: 'acked', at: AT, by: 'human' }, { letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }], done: true } } as Partial<OrgThread>)
+    const r = fileMessage(file(letter), { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: LATER, newThreadId: 'th-new0002' })
+    expect(r.created).toBe(false)
+    expect(r.thread.id).toBe('th-ab06')
+    expect(r.thread.closed).toEqual(letter.closed)
+    expect(r.thread.follows).toBeUndefined()
+    expect(r.thread.messages.at(-1)?.text).toBe('Yes, and water them first.')
+    expect(r.file.threads.map((t) => t.id)).toEqual(['th-ab06'])
+  })
+
+  // Review 2026-12-20 C11: the turn's own done line, read before his reply came, must not close the card
+  // his reply opened again (status-thread-line.ts movedSince: the line names the last message it read).
+  it('a done line of the same turn, read before his reply, closes nothing his reply opened again', () => {
+    const closed = bed('th-ab07', { how: 'acked', at: AT, by: 'task:garden' })
+    const stale: StatusThreadLine = { id: 'th-ab07', title: closed.title, state: 'done', progress: 'Two spades deep.', upTo: closed.messages.at(-1)!.id }
+    const r = fileMessage(file(closed), reply('th-ab07'))
+    expect(r.joined).toBe('reopened')
+    for (const side of [false, true]) {
+      const plan = planThreadWrites(r.file, [stale], [], {}, side)
+      expect(plan.outcomes.map((o) => o.why), String(side)).toEqual(['he_wrote_since'])
+      expect(plan.writes).toEqual([])
+    }
   })
 })

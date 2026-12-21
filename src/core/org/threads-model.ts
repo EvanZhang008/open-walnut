@@ -59,7 +59,7 @@ import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-wr
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -1475,7 +1475,9 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
   const now = Date.parse(at);
   let best: { t: OrgThread; ms: number } | undefined;
   for (const t of file.threads) {
-    if (!isOpen(t)) continue;
+    // A card waiting on his decision takes no bare word as his reaction: it would hang there while the
+    // card stays on Needs you (review 2026-12-20 B8); his word goes the older way, the agent's to file.
+    if (!isOpen(t) || waitsOnHisDecision(t)) continue;
     for (const when of [t.opener?.at, t.replyAt, ...t.messages.map((m) => m.answer?.at)]) {
       const ms = when ? Date.parse(when) : NaN;
       if (Number.isFinite(ms) && ms <= now + 60_000 && now - ms <= REACTION_JOINS_MS && (!best || ms > best.ms)) best = { t, ms };
@@ -1572,6 +1574,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // His letter answer on the letter's own thread is the word that settled and closed it (held-thread-model.ts
   // settleHeldThread): filed there as its answer, it opens nothing again.
   const settledByIt = input.via === 'letter' && !!named?.letter?.done;
+  if (named && settledByIt && named.closed && !named.movedTo && !named.mergedInto) {
+    // Its note lands there, the thread closed as it is: never a new card beside it (review 2026-12-20 B5).
+    const next: OrgThread = { ...named, messages: [...named.messages, message], updatedAt: input.at };
+    return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false };
+  }
   const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto && !settledByIt;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own

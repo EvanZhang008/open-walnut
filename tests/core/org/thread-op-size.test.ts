@@ -22,7 +22,7 @@ const CAPS: Record<string, number> = {
   thread_list: 1_675 + 150,
   thread_get: 1_129 + 150,
   thread_split: 1_199 + 150,
-  thread_file: 782 + 150,
+  thread_file: 782 + 150 + 420, // + 420 for separate_reason and the list first (review 2026-12-20 B6: a session's new thread from his words lists the open ones first, its whole schema entry and its words)
   thread_move: 1_341 + 150, // carries THREADS_MOVE_RULE: a task with Threads on reads it nowhere else
 }
 /** A new thread op: about the size of the small ones. */

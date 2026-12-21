@@ -319,12 +319,17 @@ describe('his act is read by its mark, decided once when filed', () => {
           .toEqual({ joined: off.joined, state: off.thread.state, options: off.thread.options, created: off.created })
       }
     }
-    // His bare "ok" in the composer is his reaction to the node's newest answer, never an answer to the
-    // decision: the card stays waiting on him (no join by timing answers it any more), and it is no act.
+    // His bare "ok" in the composer never hangs on a card waiting on his decision as his reaction (review
+    // 2026-12-20 B8: it hung there while the card stayed on Needs you): it goes the older way, his own
+    // message for the agent to file, and the card still waits on him, untouched.
     setSettleSeenOwn(true)
     const r = fileMessage(forState('needs'), { text: '\u597d\u7684', via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
-    expect(r.joined).toBe('reaction')
-    expect(r.thread.state).toBe('needs')
+    expect(r.joined).toBeUndefined()
+    expect(r.created).toBe(true)
+    expect(r.thread.id).toBe('th-0202a0b2')
+    const card = r.file.threads.find((t) => t.id === 'th-0101a0b1')!
+    expect(card.state).toBe('needs')
+    expect(card.messages).toHaveLength(1)
     expect(r.message.act).toBeUndefined()
   })
 
