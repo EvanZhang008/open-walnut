@@ -101,6 +101,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
     <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
+      {/* His reply above the field, where the card draws it once the thread holds it. */}
+      {sending.shown && <SendingLine text={sending.shown.text} taken={sending.shown.taken} />}
       <ReplyComposer
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
@@ -125,7 +127,6 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         }}
       />
       {goesTo && <GoesTo to={goesTo} sent={sentTo === threadId} />}
-      {sending.shown && <SendingLine text={sending.shown.text} taken={sending.shown.taken} />}
       {note && <span className="org-answer-note org-thread-field-target" data-testid="org-thread-field-target" {...(note.hidden ? { style: { visibility: 'hidden' }, 'aria-hidden': true } : {})}>{note.text}</span>}
       {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>

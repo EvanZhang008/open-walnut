@@ -35,6 +35,7 @@ export function SendingLine({ text, taken }: { text: string; taken: boolean }) {
   return (
     <p className="org-thread-sending" data-testid="org-thread-sending" role="status">
       <span className="org-thread-sending-words">{text}</span>
+      {' \u00b7 '}
       <span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{taken ? 'Sent' : 'Sending'}</span>
     </p>
   );
