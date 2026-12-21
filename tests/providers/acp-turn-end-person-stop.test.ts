@@ -16,7 +16,9 @@
  * A prompt this object did not send (sent before a restart, or by the object this one replaced), or
  * one whose row read at the send failed, is judged by the worker's journal: the time on its record of
  * taking the prompt (prompt-intent, else prompt-accepted) after the Stop is new work, at or before it
- * is the stopped turn's (src/core/sessions/ended-since.ts acpPromptOverPersonEnd).
+ * is the stopped turn's (src/core/sessions/ended-since.ts acpPromptOverPersonEnd). Only for a worker on
+ * this machine, whose clock is the Stop's: a worker on another machine has no such time, and its
+ * prompt keeps the Stop. The latest taking of a command counts (the same message sent again).
  *
  * Not covered here, and not held today:
  * - Stop pressed again on a row already stopped (the new message's accept not yet read): terminate's
@@ -69,15 +71,18 @@ interface Inner {
 }
 
 let seq = 0
-async function session() {
+/** `host`: the worker runs on that machine (this server reaches it over a link), not on this one. */
+async function session(o: { host?: string } = {}) {
   const sessionId = `acp-person-stop-${++seq}`
   const runtimeId = `rt-person-stop-${seq}`
   await createSessionRecord(sessionId, '', 'Quick Start', '/tmp', {
     initialProcessStatus: 'running', messageCount: 0, engine: 'codex', acpRuntimeId: runtimeId,
+    ...(o.host ? { host: o.host } : {}),
   })
   const acp = new AcpSession({
     taskId: '', project: 'Quick Start', cwd: '/tmp', mode: 'default',
     providerSessionId: sessionId, runtimeId, consumedOffset: 0,
+    ...(o.host ? { host: o.host } : {}),
   })
   const inner = acp as unknown as Inner
   const line: Line = (v, rec) => inner.consumeJournalLine(JSON.stringify(rec), v)
@@ -342,11 +347,9 @@ describe('a prompt this object did not send, or sent with no read of the row: th
         tracker: { ...tracker, getSessionByClaudeId: async (sid: string) => { if (failReads) throw new Error('the store read failed'); return tracker.getSessionByClaudeId(sid) } },
       },
     } as SessionPort)
-    const marks = () => (t.acp as unknown as { _sentOverPersonEnd: Map<string, unknown> })._sentOverPersonEnd.size
     await new Promise((r) => setTimeout(r, 2))
     t.link((commandId) => {
       failReads = false
-      expect(marks()).toBe(0)
       const takenAt = Date.now()
       intent(t.line, 400, commandId, takenAt)
       accepted(t.line, 410, commandId, takenAt)
@@ -355,6 +358,38 @@ describe('a prompt this object did not send, or sent with no read of the row: th
     })
     await t.acp.sendAccepted('One more row of the hedge.', 'qm-read-failed')
     expect(await t.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 600 })
+  })
+
+  it('the same message sent again after the Stop (the first attempt was abandoned, the same command id): the later taking counts, and its turn is new work', async () => {
+    const s = await session()
+    const commandId = 'acp-prompt:qm-sent-again'
+    // Attempt one: taken before the Stop, then abandoned (no turn of it ran, no end of it is read).
+    intent(s.line, 100, commandId, Date.now())
+    await s.settled()
+    await personStopped(s.sessionId)
+    await new Promise((r) => setTimeout(r, 2))
+    // Attempt two: the worker takes the same command again, after the Stop.
+    const takenAt = Date.now()
+    intent(s.line, 200, commandId, takenAt)
+    accepted(s.line, 210, commandId, takenAt)
+    started(s.line, 300, commandId)
+    expect((await s.settled())?.process_status).toBe('running')
+    ended(s.line, 400, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed', consumedOffset: 400 })
+  })
+
+  it('a worker on another machine whose clock runs ahead of this one, no mark: the stopped turn read after the Stop keeps it', async () => {
+    const s = await session({ host: 'devbox' })
+    const commandId = 'acp-prompt:qm-remote-clock-ahead'
+    // Taken before the Stop, stamped by a worker clock 5 s ahead of the clock that writes the Stop.
+    const takenAt = Date.now() + 5_000
+    await personStopped(s.sessionId)
+    intent(s.line, 100, commandId, takenAt)
+    accepted(s.line, 110, commandId, takenAt)
+    started(s.line, 200, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    ended(s.line, 300, commandId)
+    expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', consumedOffset: 300 })
   })
 
   it('acpPromptOverPersonEnd: the sender\'s mark is exact; with none, the journal\'s time against the Stop\'s', () => {

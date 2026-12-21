@@ -838,7 +838,8 @@ export class AcpSession {
   /** When the worker took each prompt this object read (its journal's prompt-intent record, else its
    *  prompt-accepted one; the record's own time, ms): which side of a person's Stop the prompt came
    *  in on, for a prompt this object did not send (acpPromptOverPersonEnd). The intent is written as
-   *  the worker takes it; a crash repair writes a missing prompt-accepted later, so it comes second. */
+   *  the worker takes it; a crash repair writes a missing prompt-accepted later, so it comes second.
+   *  Kept only for a worker on this machine (not `remote`): one clock stamps both times. */
   private _promptTakenAt = new Map<string, number>()
   private _lastActivityTs = Date.now()
   private _journalPath: string | undefined
@@ -1080,8 +1081,12 @@ export class AcpSession {
       const t = record.event.type
       if (t === 'background-work') this.noteBackgroundWork(record.event, v)
       if (t === 'prompt-accepted' || t === 'steer-accepted') this.noteTaken(record.event.walnutMessageId)
-      if ((t === 'prompt-intent' || t === 'prompt-accepted') && typeof record.ts === 'number'
-        && !this._promptTakenAt.has(record.event.commandId)) {
+      // Only for a worker on this machine: its time and the Stop's are then one clock. A remote
+      // worker's clock may run ahead of this one, so its prompt keeps a person's Stop (no takenAt).
+      // A prompt-intent always sets it (the same command sent again is taken again); a
+      // prompt-accepted only fills one that is missing.
+      if ((t === 'prompt-intent' || t === 'prompt-accepted') && !this.remote && typeof record.ts === 'number'
+        && (t === 'prompt-intent' || !this._promptTakenAt.has(record.event.commandId))) {
         if (this._promptTakenAt.size >= 256) this._promptTakenAt.clear()
         this._promptTakenAt.set(record.event.commandId, record.ts)
       }

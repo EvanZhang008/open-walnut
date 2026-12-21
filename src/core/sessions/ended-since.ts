@@ -91,7 +91,8 @@ export function endedByPerson(row: Pick<SessionRecord, 'process_status' | 'statu
  * object since replaced, or the row's read at the send failed) the worker's journal says when it
  * took the prompt (`takenAt`, ms): after the Stop is a prompt sent over it, at or before is the
  * stopped turn's. The two times come from the clocks of the worker's machine and the Stop's writer,
- * the same machine for a session that runs where its row is judged. Neither known: the stopped turn's.
+ * so the caller gives `takenAt` only for a worker on its own machine (acp-session.ts: not `remote`).
+ * Neither known: the stopped turn's.
  */
 export function acpPromptOverPersonEnd(endAt: string, sentOver: string | null | undefined, takenAt: number | undefined): boolean {
   if (sentOver !== undefined) return sentOver === endAt
