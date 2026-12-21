@@ -80,6 +80,22 @@ export interface StreamEndpointOptions {
   pace?: (purpose: string) => UploadPacer | null
   /** Told the frame bytes each stream sent, by its purpose ('' when it had none). */
   sent?: (purpose: string, bytes: number) => void
+  /**
+   * Whether a stream of this purpose may be written before the far side accepted it: the daemon
+   * of this link holds what is sent meanwhile ('stream-early-data-v1', stream-relay-core.ts) and
+   * its opener can ask again whatever became of it (a read). Then `open` answers at once, and the
+   * request goes with the open: one round trip, not two. Absent or false: `open` answers at the accept.
+   */
+  earlyData?: (purpose: string) => boolean
+}
+
+/**
+ * Why a stream opened with early data ended before its accept (a refusal, no answer in the open's
+ * time, the link gone), or null: one that was accepted, or one still open. Its opener's request
+ * then counts as not sent, as an open that failed always did.
+ */
+export function streamOpenFailure(stream: Duplex): Error | null {
+  return stream instanceof LinkStream ? stream.openFailure : null
 }
 
 /** How a terminal's process ended, as the daemon saw it ('pty-stream-v1'). */
@@ -190,6 +206,8 @@ class LinkStream extends Duplex {
   remoteClosed = false
   remotePid = 0
   exit: PtyStreamExit | null = null
+  /** Opened with early data and ended before its accept: why (streamOpenFailure). */
+  openFailure: Error | null = null
 
   constructor(private readonly ep: Endpoint, readonly sid: string, readonly purpose = '', readonly kind = purpose) {
     super({ allowHalfOpen: true })
@@ -325,6 +343,12 @@ class LinkStream extends Duplex {
   cut(err?: Error): void {
     this.destroy(err && this.listenerCount('error') > 0 ? err : undefined)
   }
+
+  /** Opened with early data, and no accept came (a refusal, the open's time, the link gone): ended, saying why. */
+  failOpen(err: Error): void {
+    this.openFailure = err
+    this.cut(err)
+  }
 }
 
 class Endpoint implements StreamEndpoint {
@@ -332,7 +356,7 @@ class Endpoint implements StreamEndpoint {
   readonly room: LinkWindow
   private readonly openTimeoutMs: number | (() => number)
   private readonly streams = new Map<string, LinkStream>()
-  private readonly opening = new Map<string, { resolve: (s: LinkStream) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; stream: LinkStream }>()
+  private readonly opening = new Map<string, { resolve: (s: LinkStream) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; stream: LinkStream; early: boolean }>()
   private counter = 0
   /** Moves on at every closeAll (a link drop): an acceptor decided after it answers nothing. */
   private epoch = 0
@@ -373,6 +397,12 @@ class Endpoint implements StreamEndpoint {
     const stream = this.streams.get(sid)
     this.streams.delete(sid)
     if (stream) this.room.gone(stream)
+    // One written before its accept that its own caller ended: its open waits for nothing more.
+    const pending = this.opening.get(sid)
+    if (pending?.early && pending.stream === stream) {
+      this.opening.delete(sid)
+      clearTimeout(pending.timer)
+    }
   }
 
   size(): number {
@@ -384,7 +414,10 @@ class Endpoint implements StreamEndpoint {
   }
 
   open(to: StreamPeer, opts: { purpose?: string } = {}): Promise<Duplex> {
-    return this.openFrame({ to, ...(opts.purpose ? { purpose: opts.purpose } : {}) }, `the ${to}`, opts.purpose ?? '', true)
+    // Written before its accept, where the daemon of this link holds it meanwhile (earlyData).
+    let early = false
+    try { early = !!opts.purpose && this.opts.earlyData?.(opts.purpose) === true } catch { /* asked as always */ }
+    return this.openFrame({ to, ...(opts.purpose ? { purpose: opts.purpose } : {}) }, `the ${to}`, opts.purpose ?? '', true, early)
   }
 
   openPort(port: number, host: string): Promise<Duplex> {
@@ -401,7 +434,7 @@ class Endpoint implements StreamEndpoint {
    * stream to another server only: a terminal or a port on the host is opened by the daemon itself,
    * and one that is stuck there would hold its caller up to the ceiling while sessions print.
    */
-  private openFrame(fields: Record<string, unknown>, what: string, purpose: string, whileBusy = false): Promise<LinkStream> {
+  private openFrame(fields: Record<string, unknown>, what: string, purpose: string, whileBusy = false, early = false): Promise<LinkStream> {
     const sid = `o${++this.counter}`
     const kind = purpose || (fields.to === 'port' ? `port:${String(fields.port)}` : String(fields.to ?? ''))
     const stream = new LinkStream(this, sid, purpose, kind)
@@ -433,13 +466,18 @@ class Endpoint implements StreamEndpoint {
           return
         }
         this.opening.delete(sid)
-        stream.destroy()
-        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(Math.max(waited, windowMs) / 1000)}s${heardNote(heard)}`, heard))
+        const silent = new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(Math.max(waited, windowMs) / 1000)}s${heardNote(heard)}`, heard)
+        if (early) stream.failOpen(silent)
+        else stream.destroy()
+        reject(silent)
       }
       const timer = arm(windowMs)
-      this.opening.set(sid, { resolve, reject, timer, stream })
+      this.opening.set(sid, { resolve, reject, timer, stream, early })
       try {
         this.send({ cmd: 'stream.open', sid, ...fields })
+        // Written from now on: the daemon holds it until the accept. The open's own wait goes on
+        // above, and ends the stream (failOpen) when no accept comes.
+        if (early) resolve(stream)
       } catch (err) {
         clearTimeout(timer)
         this.opening.delete(sid)
@@ -466,9 +504,11 @@ class Endpoint implements StreamEndpoint {
         pending.resolve(pending.stream)
         return true
       }
+      const refused = new Error(typeof msg.error === 'string' && msg.error ? msg.error : 'the stream was refused')
       pending.stream.remoteClosed = true
-      pending.stream.destroy()
-      pending.reject(new Error(typeof msg.error === 'string' && msg.error ? msg.error : 'the stream was refused'))
+      if (pending.early) pending.stream.failOpen(refused)
+      else pending.stream.destroy()
+      pending.reject(refused)
       return true
     }
     const stream = this.streams.get(sid)
@@ -543,7 +583,8 @@ class Endpoint implements StreamEndpoint {
       this.opening.delete(sid)
       clearTimeout(p.timer)
       p.stream.remoteClosed = true
-      p.stream.destroy()
+      if (p.early) p.stream.failOpen(new Error(reason))
+      else p.stream.destroy()
       p.reject(new Error(reason))
     }
     for (const stream of [...this.streams.values()]) {

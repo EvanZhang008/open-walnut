@@ -139,7 +139,7 @@ import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hos
 import { inCallerContext, outsidePersonCall } from '../core/session-channel/person-call.js'
 import { notLinuxSentence, classifyHostConnectError, CONNECT_IN_FLIGHT_PHASES, credentialRetryDelayMs, PROXY_LOGIN_EVIDENCE } from '../core/sessions/host-connect-hint.js'
 import { isSshTransportFailure, markedUploadCommand, extractMarkedOutput, runRemoteSh, runSshBounded, shq } from './remote-sh.js'
-import { PACED_STREAM_PURPOSES, rideMaster, UPLOAD_FRAME_MAX_SECS } from './ssh-upload-budget.js'
+import { EARLY_DATA_STREAM_PURPOSES, PACED_STREAM_PURPOSES, rideMaster, UPLOAD_FRAME_MAX_SECS } from './ssh-upload-budget.js'
 import { diffHostSlice, sliceKeys, type HostSliceDelta, type SliceKeys } from './host-slice-delta-core.js'
 import type { HostSlice } from './offline-host-core.js'
 import { pacedForward } from './paced-forward.js'
@@ -5461,6 +5461,15 @@ export class DaemonConnection {
   private static LANE_WAIT_MS = 10_000
 
   /**
+   * Whether a stream of this purpose sends its request with its open, on the lane or the session
+   * link alike (both end at this host's daemon): a purpose that may be asked again, to a daemon
+   * that holds what comes before the accept ('stream-early-data-v1').
+   */
+  private sendsWithOpen(purpose: string): boolean {
+    return EARLY_DATA_STREAM_PURPOSES.has(purpose) && this.hasCapability('stream-early-data-v1')
+  }
+
+  /**
    * A terminal on this host through its daemon link ('pty-stream-v1',
    * pty-stream-core.ts): what `ssh -tt host CMD` gives an SSH host, for any link.
    * On the session link (a lane is never the server's own socket there).
@@ -5532,6 +5541,7 @@ export class DaemonConnection {
       // follows the link's round trip, and more while the lane is busy bringing other bytes.
       openTimeoutMs: () => conn.probeDeadlineMs(DaemonConnection.STREAM_OPEN_MS),
       openWhileHearingMs: DaemonConnection.STREAM_OPEN_WHILE_HEARING_MS,
+      earlyData: (purpose) => conn.sendsWithOpen(purpose),
     })
     this.lane.start()
   }
@@ -5578,6 +5588,7 @@ export class DaemonConnection {
         // and more while the link is busy bringing other bytes (its answer is in line, not lost).
         openTimeoutMs: () => this.probeDeadlineMs(DaemonConnection.STREAM_OPEN_MS),
         openWhileHearingMs: DaemonConnection.STREAM_OPEN_WHILE_HEARING_MS,
+        earlyData: (purpose) => this.sendsWithOpen(purpose),
         // On a host network machine the bulk socket is a QUIC stream of its own: its bytes put no open in line.
         heardBytes: () => this._heardBytes - (this.isNetHost ? this._bulkHeardBytes : 0),
         send: (frame) => {

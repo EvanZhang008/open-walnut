@@ -470,6 +470,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // daemon passes frames on and holds none. Optional: the host
   // server needs it.
   'stream-relay-v1',
+  // 'stream-early-data-v1' (stream-relay-core.ts): what a stream's opener sends before the other
+  // server's accept is held here (at most a window) and goes on at the accept, so a request may
+  // go with its open: one round trip, not two. Optional: without it an opener waits for the
+  // accept before it sends, as it always did.
+  'stream-early-data-v1',
   // 'stream-lane-v1': the leader may make a second socket its lane with
   // `stream.lane {home, walnutId}` (the Walnut its leader.configure described).
   // The Mac dials it on its own SSH connection, so stream bytes never ride the

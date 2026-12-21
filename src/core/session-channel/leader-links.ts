@@ -13,7 +13,7 @@
  * (tests/core/hosts/every-feature-every-connection.test.ts).
  */
 import type { Duplex } from 'node:stream'
-import { HOST_CHANNEL_PATH } from './host-api.js'
+import { HOST_CHANNEL_PATH, HOST_SESSIONS_PATH } from './host-api.js'
 import { READS_ROWS_PARTS } from './channel.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { noteWireText } from '../observability/wire-text.js'
@@ -41,6 +41,11 @@ export interface HostCallAnswer { ok: boolean; value?: unknown; error?: string; 
 
 /**
  * A request that never left this server (no stream to the host): the host cannot have taken it.
+ * One exception, a read sent with its stream's open (`session-read`, requestOverStream): its
+ * stream ended before the accept came, which nearly always means the host's server never had it
+ * (a refusal drops it at the host's process manager), but an accept lost with the link, or later
+ * than the open's time, leaves a read the host did answer. So only what may be asked again goes
+ * that way (isSessionRead), and nothing else ever reads "not sent" for a request that was.
  * Always a `no-link` link failure (providers/link-failure.ts), wherever it is made, so a reader, the
  * request bound and the app's error handler answer it as the host away, never as a route's own 5xx
  * (2026-12-09: made untagged here, a history read of clouddev whose stream open timed out answered 502).
@@ -111,14 +116,39 @@ export async function dialOverStream(openStream: (hostKey: string, purpose: stri
   }
 }
 
-/** One POST to the host's server on a stream of its own (`session-call`). */
+/**
+ * A read of a session on its host (the history target of sessions/call, host-calls.ts): asked again
+ * whatever became of it, so its request goes with its stream's open (`session-read`).
+ */
+export function isSessionRead(route: string, body: unknown): boolean {
+  return route.split('?')[0] === `${HOST_SESSIONS_PATH}/call` && (body as { target?: unknown } | null)?.target === 'history'
+}
+
+/**
+ * One POST to the host's server on a stream of its own: `session-call`, written once the host's
+ * server accepted the stream, or `session-read` for a read, written with the open where the
+ * host's daemon holds it until the accept (lib/link-stream.ts earlyData): one round trip, not two.
+ */
 export async function requestOverStream(openStream: (hostKey: string, purpose: string) => Promise<Duplex>, hostKey: string, route: string, body: unknown, timeoutMs: number): Promise<HostCallAnswer> {
+  // Loaded before the open: nothing is awaited between a stream written with its open and its request.
+  const [{ requestOver }, { streamOpenFailure }] = await Promise.all([import('../host-server/request-over.js'), import('../../lib/link-stream.js')])
   let stream: Duplex
   // No stream: nothing reached the host (not connected, the stream refused). The caller knows the
   // host never saw it, unlike a request sent whose answer was lost.
-  try { stream = await openStream(hostKey, 'session-call') } catch (err) { throw new HostRequestNotSent(hostKey, err) }
-  const { requestOver } = await import('../host-server/request-over.js')
-  const res = await requestOver(stream, 'POST', route, Buffer.from(JSON.stringify(body ?? {})), timeoutMs)
+  try { stream = await openStream(hostKey, isSessionRead(route, body) ? 'session-read' : 'session-call') } catch (err) { throw new HostRequestNotSent(hostKey, err) }
+  // Refused already (a daemon inside this process answers in the same turn): the open failed.
+  const refused = streamOpenFailure(stream)
+  if (refused) throw new HostRequestNotSent(hostKey, refused)
+  let res: Response
+  try {
+    res = await requestOver(stream, 'POST', route, Buffer.from(JSON.stringify(body ?? {})), timeoutMs)
+  } catch (err) {
+    // A read sent with its open whose stream got no accept: the open failed, as one that waited
+    // for the accept fails above.
+    const open = streamOpenFailure(stream)
+    if (open) throw new HostRequestNotSent(hostKey, open)
+    throw err
+  }
   const text = await res.text()
   // 2026-12-10: these answers were 304 MB of one host's stream data in a server's first 20 minutes,
   // and only the route says which call brought them.

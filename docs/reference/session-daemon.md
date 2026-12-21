@@ -1540,6 +1540,19 @@ read, a write and a call never sent mark nothing).
 
 Operations do not change: a send, an interrupt and a prompt's answer keep one road at a time.
 
+**A read of a host's session crosses the link once before the host's server has it.** Each call of
+a session on its host is one HTTP request on a stream of its own (`leader-links.ts`
+`requestOverStream`). A stream's opener used to wait for the host's server to accept it before it
+sent anything: two round trips a call. 2026-12-21, on a link of 65 to 70 ms: no history read's link
+time was under 129 ms, and 3,685 reads a day of one host took over 0.3 s. A read (the `history`
+target, purpose `session-read`) now sends its request with the open, and the host's process manager
+holds it until the accept (`stream-early-data-v1`, `stream-relay-core.ts`: at most 512 KiB, dropped
+at a refusal, so the host's server never sees a refused stream's bytes). A send, a start, an
+interrupt and a control (`session-call`) still wait for the accept: an open that got no accept may
+or may not have reached the host's server, and those are never sent twice. A host whose process
+manager lacks the capability is asked as before. `tests/providers/stream-early-data.test.ts`
+counts the crossings.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)

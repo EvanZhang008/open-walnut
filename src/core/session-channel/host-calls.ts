@@ -52,6 +52,10 @@ export const HOST_CALL_ALLOWLIST = {
     // The held lines the host keeps for sessions its leader took back (sessions/handed-holds-back.ts).
     'heldLinesForLeader', 'dropLinesHandedBack',
   ],
+  // Each of these may reach the host while its leader believes it did not (a read goes with its
+  // stream's open, leader-links.ts isSessionRead): a member here changes nothing a second ask, or
+  // none, would leave wrong. One that does is not a `history` member
+  // (tests/providers/stream-early-data.test.ts lists them).
   history: [
     'readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow', 'readSessionHistoryRange',
     'readSessionRowToolResult', 'extractPlanContent', 'readSingleSubagentHistory', 'reconstructWorkflowProgress',

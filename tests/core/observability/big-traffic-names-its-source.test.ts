@@ -21,10 +21,13 @@ describe('big traffic names its source', () => {
 
   it('every host call over a stream notes its answer on the host-call wire', () => {
     const src = fs.readFileSync(path.join(SRC, 'core/session-channel/leader-links.ts'), 'utf8')
-    const body = src.slice(src.indexOf('export async function requestOverStream('))
-    expect(body.slice(0, 1800)).toMatch(/noteWireText\('host-call', `\$\{hostKey\} \$\{route/)
+    // The function's own text, to its closing brace, whatever its length.
+    const from = src.indexOf('export async function requestOverStream(')
+    expect(from).toBeGreaterThan(0)
+    const body = src.slice(from, src.indexOf('\n}\n', from))
+    expect(body).toMatch(/noteWireText\('host-call', `\$\{hostKey\} \$\{route/)
     // A session call is labelled by the member it calls, not only the route every member shares.
-    expect(body.slice(0, 1800)).toMatch(/member/)
+    expect(body).toMatch(/const member = /)
   })
 
   it('a big GET answer logs its caller', () => {

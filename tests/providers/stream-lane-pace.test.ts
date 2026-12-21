@@ -23,6 +23,7 @@ import path from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import { StreamLane, _setLaneForwardForTesting, laneUploadSummary } from '../../src/providers/stream-lane.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { streamOpenFailure } from '../../src/lib/link-stream.js'
 import { IMMEDIATE_STREAM_PURPOSES, PACED_STREAM_PURPOSES } from '../../src/providers/ssh-upload-budget.js'
 import { resetUploadPacesForTest, uploadPaceFor } from '../../src/providers/upload-pace.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
@@ -250,6 +251,61 @@ describe('DaemonConnection.openStream keeps a background stream off the session 
     expect(daemon.getCommandHistoryFor('stream.open')).toEqual([])
     await expect(conn.openStream('follower', 'web')).rejects.toThrow('mock: nobody there')
     expect(daemon.getCommandHistoryFor('stream.open').map((c) => c.connIndex)).toEqual([0])
+  })
+
+  // The wiring of 'stream-early-data-v1' (sendsWithOpen): a read's stream is written before its
+  // accept only to a daemon that says it holds what comes before it. The mock daemon refuses every
+  // open ("nobody there"): an open that waited for its answer rejects, one written early resolves
+  // and its stream then says the open failed.
+  it("a 'session-read' stream is written with its open only where the daemon holds early data; 'session-call' never", async () => {
+    await setUp()
+    const read = await conn.openStream('follower', 'session-read')
+    read.on('error', () => {})
+    await waitFor(() => read.destroyed, 5_000, 'the refusal')
+    expect(streamOpenFailure(read)?.message).toBe('mock: nobody there')
+    await expect(conn.openStream('follower', 'session-call')).rejects.toThrow('mock: nobody there')
+  })
+
+  // A read goes on the lane whenever one is up (openStreamNow): the lane's endpoint asks the same question.
+  it("on the lane too: 'session-read' is written with its open, 'session-call' waits, and neither without the capability", async () => {
+    const laneTo = async (omit: string[]) => {
+      daemon = await createMockDaemon()
+      if (omit.length) daemon.omitCapabilities(omit)
+      cleanups.push(() => daemon.stop())
+      conn = new DaemonConnection('lane-host', { hostname: '127.0.0.1', user: undefined, port: undefined })
+      cleanups.push(() => conn.disconnect())
+      await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+      await waitFor(() => conn.bulkChannelActive, 5_000, 'the bulk channel')
+      _setLaneForwardForTesting(async () => ({ port: daemon.port, onExit: () => {}, stop: () => {} }))
+      conn.keepStreamLane(true)
+      await waitFor(() => conn.streamLaneUp, 5_000, 'the lane')
+    }
+    await laneTo([])
+    const read = await conn.openStream('follower', 'session-read')
+    read.on('error', () => {})
+    await waitFor(() => read.destroyed, 5_000, 'the refusal')
+    expect(streamOpenFailure(read)?.message).toBe('mock: nobody there')
+    await expect(conn.openStream('follower', 'session-call')).rejects.toThrow('mock: nobody there')
+    // Both went on the lane's own socket, not the session link (connection 0).
+    const lane = daemon.getCommandHistoryFor('stream.lane').map((c) => c.connIndex)
+    expect(lane).toHaveLength(1)
+    expect(daemon.getCommandHistoryFor('stream.open').map((c) => c.connIndex)).toEqual([lane[0], lane[0]])
+    conn.disconnect()
+    await daemon.stop()
+
+    await laneTo(['stream-early-data-v1'])
+    await expect(conn.openStream('follower', 'session-read')).rejects.toThrow('mock: nobody there')
+  })
+
+  it("to a daemon without 'stream-early-data-v1', a 'session-read' stream waits for its accept as before", async () => {
+    daemon = await createMockDaemon()
+    daemon.omitCapabilities(['stream-early-data-v1'])
+    cleanups.push(() => daemon.stop())
+    conn = new DaemonConnection('lane-host', { hostname: '127.0.0.1', user: undefined, port: undefined })
+    cleanups.push(() => conn.disconnect())
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    await waitFor(() => conn.bulkChannelActive, 5_000, 'the bulk channel')
+    await expect(conn.openStream('follower', 'session-read')).rejects.toThrow('mock: nobody there')
   })
 
   it('with no lane at all (a host off SSH), a background stream rides the link as before', async () => {

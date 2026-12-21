@@ -14,7 +14,14 @@
  *
  * The daemon holds no bytes: a frame goes on as it came. Each end acks what it
  * took (link-stream.ts keeps a window), so a slow end slows its peer, never the
- * daemon. `end` is one side's FIN; the pair is forgotten once both ends ended,
+ * daemon. One exception ('stream-early-data-v1'): what the opener sends before the
+ * other server's accept is held here, at most EARLY_MAX_BYTES, and goes on at the accept
+ * in the order it came (a refusal drops it: the other server never saw it). So an
+ * opener that need not know the answer first sends its request with the open, one
+ * round trip in place of two. 2026-12-21: every history read of a host's session
+ * waited for the accept before it sent its request; on a link of 65 to 70 ms no
+ * read's link time was under 129 ms, and 3,685 reads a day took over 0.3 s.
+ * `end` is one side's FIN; the pair is forgotten once both ends ended,
  * or at a `close` (an abort, with an optional error), or when either link drops.
  *
  * A port stream ('port-stream-v1') has a TCP connection as its other end: the
@@ -126,8 +133,21 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
   /** Ids the opener picks; the daemon's own start with `r`, so they never meet. */
   const OPENER_SID = /^o[A-Za-z0-9_-]{1,63}$/
 
+  /**
+   * What an opener may have sent before the accept, in bytes (not base64 characters: a stream of
+   * tiny writes is no larger for its frames): the stream window and one piece more (link-window.ts
+   * STREAM_WINDOW 256 KiB, LINK_PIECE 48 KiB; an opener waits for acks past that), with room to spare.
+   */
+  const EARLY_MAX_BYTES = 512 * 1024
+  /**
+   * The bytes a base64 text stands for, near enough for the cap (its padding counts as bytes),
+   * and 64 at least: a held frame costs that much whatever it carries, so no more than 8,192 are held.
+   */
+  const base64Bytes = (d: string) => Math.max(64, Math.ceil(d.length * 3 / 4))
+
   interface End { link: L; sid: string; ended: boolean }
-  interface Pair { a: End; b: End; accepted: boolean }
+  /** `early`: the opener's data frames (and its end, null) before the accept, in order; `earlyBytes` their size. */
+  interface Pair { a: End; b: End; accepted: boolean; early: Array<string | null>; earlyBytes: number }
   const byLink = new Map<L, Map<string, Pair>>()
   let counter = 0
 
@@ -535,7 +555,7 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
       deps.send(from, 'stream-close', { sid, error: 'too many streams on this link' })
       return
     }
-    const pair: Pair = { a: { link: from, sid, ended: false }, b: { link: to, sid: `r${++counter}`, ended: false }, accepted: false }
+    const pair: Pair = { a: { link: from, sid, ended: false }, b: { link: to, sid: `r${++counter}`, ended: false }, accepted: false, early: [], earlyBytes: 0 }
     onLink(from).set(pair.a.sid, pair)
     onLink(to).set(pair.b.sid, pair)
     deps.send(to, 'stream-open', { ...meta, sid: pair.b.sid })
@@ -559,6 +579,33 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
       if (me !== pair.b || pair.accepted) return
       pair.accepted = true
       deps.send(other.link, 'stream-accept', { sid: other.sid })
+      // What the opener sent meanwhile, in its order ('stream-early-data-v1').
+      const early = pair.early
+      pair.early = []
+      pair.earlyBytes = 0
+      for (const d of early) {
+        if (d === null) deps.send(me.link, 'stream-end', { sid: me.sid })
+        else deps.send(me.link, 'stream-data', { sid: me.sid, d })
+      }
+      return
+    }
+    // Before the accept only the opener's bytes wait here, and at most a window of them.
+    const heldEarly = !pair.accepted && me === pair.a
+    if (kind === 'data' && heldEarly && !me.ended && typeof msg.d === 'string' && msg.d.length <= MAX_DATA_CHARS) {
+      const bytes = base64Bytes(msg.d)
+      if (pair.earlyBytes + bytes > EARLY_MAX_BYTES) {
+        deps.log('warn', 'stream relay: the opener sent too much before the stream was open', { sid, bytes: pair.earlyBytes + bytes })
+        abort(pair, 'too much sent before the stream was open')
+        return
+      }
+      pair.early.push(msg.d)
+      pair.earlyBytes += bytes
+      return
+    }
+    if (kind === 'end' && heldEarly) {
+      if (me.ended) return
+      me.ended = true
+      pair.early.push(null)
       return
     }
     if (kind === 'data') {

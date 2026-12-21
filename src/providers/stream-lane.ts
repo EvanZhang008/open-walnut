@@ -80,6 +80,8 @@ export interface StreamLaneOptions {
   openTimeoutMs?: () => number
   /** The longest an open goes on waiting while the lane is busy bringing other bytes (link-stream.ts openWhileHearingMs). */
   openWhileHearingMs?: number
+  /** Whether a stream of this purpose is written before its accept (link-stream.ts earlyData). */
+  earlyData?: (purpose: string) => boolean
 }
 
 const BEAT_MS = 15_000
@@ -231,6 +233,7 @@ export class StreamLane {
         heardBytes: () => this.heardBytes,
         ...(this.opts.openTimeoutMs ? { openTimeoutMs: this.opts.openTimeoutMs } : {}),
         ...(this.opts.openWhileHearingMs !== undefined ? { openWhileHearingMs: this.opts.openWhileHearingMs } : {}),
+        ...(this.opts.earlyData ? { earlyData: this.opts.earlyData } : {}),
         // A background stream's upload is paced: a relay ends a connection that bursts (ssh-upload-budget.ts).
         pace: (purpose) => (PACED_STREAM_PURPOSES.has(purpose) ? pacer : null),
         sent: (purpose, bytes) => { sentByPurpose.set(purpose || 'none', (sentByPurpose.get(purpose || 'none') ?? 0) + bytes) },

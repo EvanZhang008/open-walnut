@@ -192,7 +192,7 @@ describe('a stream through the daemon', () => {
     await vi.waitFor(() => { expect(h.relay.count()).toBe(0) }, { timeout: 10_000, interval: 10 })
   })
 
-  it('the daemon refuses an id that is not an opener id, a reused one, and data before accept', () => {
+  it('the daemon refuses an id that is not an opener id, a reused one, and the other side\'s data before its accept', () => {
     const sent: Array<[string, string, Record<string, unknown>]> = []
     const relay = createStreamRelay<string>({ send: (l, ev, d) => sent.push([l, ev, d]), log: () => {} })
     relay.open('a', 'r1', 'b', {})
@@ -202,10 +202,14 @@ describe('a stream through the daemon', () => {
     relay.open('a', 'o1', 'b', {})
     expect(sent[0]).toEqual(['b', 'stream-open', { from: 'follower', sid: 'r1' }])
     expect(sent[1]).toEqual(['a', 'stream-close', { sid: 'o1', error: 'that stream id is already in use' }])
-    // The opener may not accept its own stream, nor send before the other side accepted.
+    // The opener may not accept its own stream. What it sends before the other side accepted is
+    // held, not passed on ('stream-early-data-v1', stream-early-data.test.ts); the other side may
+    // send nothing before its own accept.
     relay.frame('a', 'accept', { sid: 'o1' })
     expect(sent).toHaveLength(2)
     relay.frame('a', 'data', { sid: 'o1', d: 'aGk=' })
+    expect(sent).toHaveLength(2)
+    relay.frame('b', 'data', { sid: 'r1', d: 'aGk=' })
     expect(sent.slice(2)).toEqual([
       ['a', 'stream-close', { sid: 'o1', error: 'bad data frame' }],
       ['b', 'stream-close', { sid: 'r1', error: 'bad data frame' }],

@@ -56,7 +56,15 @@ export const PACED_STREAM_PURPOSES: ReadonlySet<string> = new Set(['replica'])
  * waits on, a tool call, a write to the leader.
  * Every purpose is in one of the two sets (tests/providers/stream-lane-pace.test.ts).
  */
-export const IMMEDIATE_STREAM_PURPOSES: ReadonlySet<string> = new Set(['web', 'session-channel', 'session-call', 'leader-relay', 'plugin-backend'])
+export const IMMEDIATE_STREAM_PURPOSES: ReadonlySet<string> = new Set(['web', 'session-channel', 'session-call', 'session-read', 'leader-relay', 'plugin-backend'])
+/**
+ * Stream purposes whose request goes with the open, before the far side accepted it, on a link
+ * whose daemon holds it meanwhile ('stream-early-data-v1', lib/link-stream.ts earlyData): a read
+ * of a session on its host ('session-read', core/session-channel/leader-links.ts). Only what may
+ * be asked again whatever became of it: an open that got no accept may or may not have reached
+ * the host's server, so a send, a start or an interrupt ('session-call') waits for the accept.
+ */
+export const EARLY_DATA_STREAM_PURPOSES: ReadonlySet<string> = new Set(['session-read'])
 
 /** The lowest pace a cut sets on the stream lane: its frames are small (64 KB), so it may go slow. */
 export const LANE_PACE_FLOOR_BYTES_PER_SEC = 4 * 1024
