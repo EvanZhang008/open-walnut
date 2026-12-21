@@ -27,6 +27,7 @@ import { DEFAULT_ENGINE, engineCaps, isAcpEngine } from '../agents/engine-regist
 import { unavailableHistoryReason } from './history-unavailable.js';
 import { judgeOf } from './judge-of.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
+import { endedByPerson } from './ended-since.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 
@@ -791,7 +792,7 @@ export async function terminateSession(
   opts: { force?: boolean; /** 'human' or 'task:<id>', kept on a lost session's record. */ by?: string } = {},
 ): Promise<TerminateResult> {
   const startedAt = Date.now();
-  const { getSessionByClaudeId, updateSessionRecord, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
+  const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
 
@@ -816,11 +817,16 @@ export async function terminateSession(
   if (acpLive) {
     log.session.info('session terminate: stopping ACP session', { sessionId });
     await acpLive.gracefulStop();
-    const stopped = await updateSessionRecord(sessionId, {
+    const stop: Partial<SessionRecord> = {
       process_status: 'stopped', activity: undefined,
       last_status_change: new Date().toISOString(),
       status_reason: 'user_stopped', status_changed_by: 'user',
-    }).catch(() => null);
+    };
+    // A second Stop over a person's end keeps that end whole: a newer last_status_change with no status
+    // move would make endedByPerson read false, and a later ACP acceptance would write running over it.
+    const stopped = await updateSessionRecordConditionally(
+      sessionId, (row) => (endedByPerson(row) ? {} : stop), () => true, { judgeStub: true },
+    ).catch(() => null);
     // Without this the open panel kept saying Idle for a stopped Codex session.
     if (stopped) emitSessionStatusChanged(stopped, {}, ['*'], { source: 'terminate' });
     return { status: 'terminated', sessionId, tookMs: Date.now() - startedAt };

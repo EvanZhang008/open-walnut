@@ -312,7 +312,7 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
   })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
-    const [{ createHostStaleRepair }, { listSessions, updateSessionRecord }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
+    const [{ createHostStaleRepair }, { listSessions, updateSessionRecord, settleStoppedPrompt }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
       import('./host-stale-repair.js'), import('../session-tracker.js'), import('../sessions/session-row-owner.js'), import('../agents/engine-registry.js'),
     ])
     const runner = sessionRunner as unknown as { getOrAttachLiveSession(sid: string): Promise<unknown> }
@@ -321,6 +321,7 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
       alive: async (row) => !!(await runner.getOrAttachLiveSession(row.claudeSessionId)),
       probes: (row) => engineCaps(row.engine).sidLivenessProbe,
       write: (sid, patch) => updateSessionRecord(sid, patch),
+      settle: (sid, requestId) => settleStoppedPrompt(sid, requestId),
       // A row last seen before this service (its session runtime) started died while nothing here
       // watched it: a restart's death, which recovery takes on before the row is written stopped.
       // Not while an older leader recovers this host's rows itself (sessions/restart-recovery-side.ts).

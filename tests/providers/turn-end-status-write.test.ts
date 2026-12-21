@@ -31,7 +31,8 @@
  * - process.kill in the EPERM case (a spy that throws EPERM for the CLI's pid);
  * - the session port's MCP mount loader, and in one case its tracker loader (held at a gate);
  * - some cases call a session's private methods directly, as their callers would:
- *   handleQuietProcessExit (the transport's exit), keepRefusedSession (a refused start),
+ *   handleQuietProcessExit (the transport's exit), handleRemoteProcessExit (the daemon's exit
+ *   report of a failed CLI), keepRefusedSession (a refused start),
  *   emitStatusChanged (a start's or a send's status commit);
  * - some cases set a session's fields by hand: _transportGeneration (a spawn), _processStatus (the
  *   status a refused start or a send set before its commit).
@@ -85,6 +86,7 @@ import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import { endedByPerson } from '../../src/core/sessions/ended-since.js'
 import { STATUS_PROBE_TIMEOUT_MS } from '../../src/providers/daemon-status-reply.js'
 
 const SID = '7b000000-0000-4000-8000-0000000000e1'
@@ -769,33 +771,38 @@ describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemotePr
   const exits = (code: number, stderr: string) =>
     (session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void }).handleRemoteProcessExit(code, stderr)
 
-  it('the stop coordinator confirmed a person\'s Stop and the CLI then exits with code 1: the row ends as error over the person\'s stop (known debt, fixed later)', async () => {
+  it('the stop coordinator confirmed a person\'s Stop and the CLI then exits with code 1: the row keeps the person\'s stop, and no status move is added', async () => {
     hold()
     await turnRuns()
     transport(true)
     await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
     exits(1, 'The CLI was killed.')
     const row = await settled()
-    // Today: the exit's plain write (daemon_reported_exit, by 'system') replaces the person's end,
-    // and the runner's turn-end write of the error that follows says api_error.
-    expect(row).toMatchObject({ process_status: 'error', status_reason: 'api_error', status_changed_by: 'session-runner', errorMessage: 'Session process exited with code 1 — The CLI was killed.' })
-    expect(row?.status_history?.slice(0, 2)).toMatchObject([
-      { process_status: 'error', reason: 'daemon_reported_exit', changed_by: 'system' },
-      { process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' },
-    ])
+    // The exit's write and the runner's turn-end write of the error that follows both give way to the
+    // person's end: no error, no reason or author of theirs, the pid gone.
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    expect(row?.errorMessage).toBeUndefined()
+    expect(row?.pid).toBeUndefined()
+    expect(endedByPerson(row!)).toBe(true)
+    expect(row?.last_status_change).toBe(before?.last_status_change)
+    expect(row?.status_history).toEqual(before?.status_history)
   })
 
-  it('a person\'s Stop through terminate, which marks the teardown as asked, then the exit with code 1: the row stays stopped, as an expected teardown', async () => {
+  it('a person\'s Stop through terminate, which marks the teardown as asked, then the exit with code 1: the row keeps the person\'s stop', async () => {
     hold()
     await turnRuns()
     transport(true)
     session.markExpectedTeardown('user_terminated')
     await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
     exits(1, 'The CLI was killed.')
     const row = await settled()
-    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown', status_changed_by: 'system' })
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
     expect(row?.errorMessage).toBeUndefined()
+    expect(endedByPerson(row!)).toBe(true)
     // No status move: the newest is still the person's Stop.
+    expect(row?.status_history).toEqual(before?.status_history)
     expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' })
   })
 })

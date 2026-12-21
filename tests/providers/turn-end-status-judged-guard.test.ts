@@ -17,6 +17,9 @@
  *     or a predicate that reads endedByPerson); its three judgements (the default arrow, the decidedOn
  *     condition, the merge path's person's-end line) read word for word as they do today;
  *   - keepPersonEnd keeps its one rule and its list of the fields a person's end keeps;
+ *   - the process exit (handleRemoteProcessExit: an expected teardown, a daemon-reported exit, an exit
+ *     message with no code read as 1) writes each patch through exitWriteOn, which is keepPersonEnd
+ *     and the pid gone, and holds no plain write;
  *   - every emitStatusChanged call that opts out (decidedOn, a delivery) is on OPT_OUTS;
  * - that file, src/providers/acp-session.ts (an ACP session's own turn end) and
  *   src/providers/session-server-client.ts (an SDK worker's status): every object literal that names
@@ -56,11 +59,8 @@
  *   (`new X()`), `super`'s methods, a global's method called on another value (`.call`, `.apply`), a
  *   name built at run time, and a change through a parameter a call leaves out whose default value is
  *   from outside (`function note(id, seen = SEEN)` called `note(id)`).
- * Not covered: the process-exit path (ClaudeCodeSession.handleRemoteProcessExit). Its writes are on
- * STATUS_WRITES as ends, but its daemon_reported_exit 'error' is a plain write that replaces a
- * person's Stop with an error (pinned as it is today, a known debt, in
- * tests/providers/turn-end-status-write.test.ts); it is outside this rule and is the next change's
- * first step.
+ * The process exit's rule at work, through the stop coordinator's resend and the daemon's exit message:
+ * tests/providers/process-exit-after-person-stop.test.ts and tests/providers/turn-end-status-write.test.ts.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -97,8 +97,8 @@ const STATUS_WRITES = new Map<string, { count: number; kind: Kind; reason: strin
     reason: 'a turn the stream opens: none of it over a person\'s end' }],
   [`${MAIN} > SessionRunner > init > writeTurnEnd > write`, { count: 1, kind: 'judged',
     reason: 'the runner\'s turn-end write: judged on the row inside the write' }],
-  [`${MAIN} > ClaudeCodeSession > handleRemoteProcessExit`, { count: 2, kind: 'end',
-    reason: 'the process exited (an expected teardown, a daemon-reported exit): an end over any end' }],
+  [`${MAIN} > ClaudeCodeSession > handleRemoteProcessExit`, { count: 2, kind: 'judged',
+    reason: 'the process exited (an expected teardown, a daemon-reported exit): an end, judged on the row inside each write (exitWriteOn), so a person\'s end keeps its status, reason, author and time' }],
   [`${MAIN} > SessionRunner > failUnspawnedStart`, { count: 1, kind: 'end',
     reason: 'a start that spawned no process: an end, judged against a spawn\'s pid in its own write' }],
   [`${MAIN} > ClaudeCodeSession > downgradeOnAttach`, { count: 1, kind: 'reviewed',
@@ -118,6 +118,7 @@ const JUDGED_PLAIN = new Map<string, number>([
   [`${MAIN} > ClaudeCodeSession > emitStatusChanged`, 1],
   [`${MAIN} > ClaudeCodeSession > _onTurnStartEdge`, 0],
   [`${MAIN} > SessionRunner > init > writeTurnEnd > write`, 0],
+  [`${MAIN} > ClaudeCodeSession > handleRemoteProcessExit`, 0],
   ['src/providers/acp-session.ts > AcpSession > commitTerminal', 0],
 ])
 
@@ -355,6 +356,28 @@ describe('a session\'s status writes judge a row a person ended', () => {
     expect(keeps).toEqual(PERSON_END_KEEPS)
   })
 
+  it('the process exit writes every patch through exitWriteOn, which is keepPersonEnd and the pid gone', () => {
+    const exit = method('ClaudeCodeSession', 'handleRemoteProcessExit')
+    expect(calls(exit, 'updateSessionRecord')).toEqual([])
+    const judged = calls(exit, 'updateSessionRecordConditionally')
+    // Each write judges the row in its own section: its updates are exitWriteOn itself, it passes every row.
+    expect(judged.map((c) => [squash(c.arguments[1]), squash(c.arguments[2]), squash(c.arguments[3])])).toEqual([
+      ['(row)=>exitWriteOn(row,teardown,sid,\'expectedteardownexit\')', '()=>true', '{judgeStub:true}'],
+      ['(row)=>exitWriteOn(row,patch,sid,\'processexit\')', '()=>true', '{judgeStub:true}'],
+    ])
+    // Every patch of the exit goes through that one write: the archive, the error kind, the error status.
+    const writeFn = judged[1]!.parent
+    expect(isFn(writeFn) && ts.isVariableDeclaration(writeFn.parent) && writeFn.parent.name.getText()).toBe('write')
+    let viaWrite = 0
+    walk(exit, (n) => { if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'write') viaWrite++ })
+    expect(viaWrite).toBe(3)
+    const rule = functionNamed('exitWriteOn')
+    const returns: string[] = []
+    walk(rule, (n) => { if (ts.isReturnStatement(n)) returns.push(squash(n)) })
+    expect(returns).toEqual(['returnkept!==patch&&\'pid\'inpatch?{...kept,pid:undefined}:kept'])
+    expect(squash(rule).includes('constkept=keepPersonEnd(row,patch,sessionId,phase)')).toBe(true)
+  })
+
   it('every emitStatusChanged call that opts out of the rule is listed with its reason', () => {
     const seen = new Map<string, number[]>()
     for (const call of calls(src, 'emitStatusChanged')) {
@@ -423,7 +446,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
         if (kind === 'judged') {
           // Judged inside the write: the conditional write, and the person's end read on its row.
           expect(at.fn && calls(at.fn, 'updateSessionRecordConditionally').length > 0, `${site} line ${at.line}: a conditional write`).toBe(true)
-          expect(at.fn && mentions(at.fn, ['endedByPerson', 'keepPersonEnd']), `${site} line ${at.line}: judges a person's end`).toBe(true)
+          expect(at.fn && mentions(at.fn, ['endedByPerson', 'keepPersonEnd', 'exitWriteOn']), `${site} line ${at.line}: judges a person's end`).toBe(true)
           // No plain write beside it but the listed ones (one reusing the judged patch would pass the above).
           expect(at.fn ? calls(at.fn, 'updateSessionRecord').length : -1, `${site}: plain updateSessionRecord calls`).toBe(JUDGED_PLAIN.get(site))
         } else if (kind === 'end') {
@@ -482,7 +505,7 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
-const CHECKED = 81
+const CHECKED = 87
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

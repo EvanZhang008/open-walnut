@@ -10,7 +10,10 @@
  *                     the record's process attached again)
  *   twice dead        a row found dead on two sweeps in a row is written stopped
  *                     (`liveness_check_failed`, as the monitor writes it) through the own-row
- *                     writer; the channel carries the row to the leader
+ *                     writer; the channel carries the row to the leader. The process was seen dead
+ *                     right here, so the stop is final: a prompt the row kept for a rescue goes with
+ *                     it (`settle`: session-tracker.ts settleStoppedPrompt, as the health monitor
+ *                     settles after its own stopped write); only the host may clear its row's prompt
  *   a restart's death before that write, the death goes to this host's restart recovery
  *                     (`noteDeath`: sessions/restart-death.ts noteRestartDeath, found by 'boot'),
  *                     which resumes the work a reboot or a restart of this service cut short, as the
@@ -29,6 +32,8 @@ export interface HostStaleRepairDeps {
   /** Does this engine answer liveness by session id (claude CLI: yes; an ACP worker: no)? */
   probes(row: SessionRecord): boolean
   write(sid: string, patch: Partial<SessionRecord>): Promise<unknown>
+  /** Drop the prompt `requestId` the row kept for a rescue, and expire its card (a final stop). */
+  settle?(sid: string, requestId: string): Promise<unknown>
   /** Offer the death to restart recovery before it is written (the row as it stood); true when taken on. */
   noteDeath?(row: SessionRecord): Promise<boolean>
   everyMs?: number
@@ -69,6 +74,8 @@ export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promis
           process_status: 'stopped', last_status_change: new Date(now()).toISOString(),
           status_reason: 'liveness_check_failed', status_changed_by: 'system',
         } as Partial<SessionRecord>)
+        const asked = row.pendingPermission?.requestId
+        if (asked && d.settle) await d.settle(row.claudeSessionId, asked).catch(() => false)
         repaired.push(row.claudeSessionId)
       }
       deadLast = new Set([...dead].filter((sid) => !repaired.includes(sid)))

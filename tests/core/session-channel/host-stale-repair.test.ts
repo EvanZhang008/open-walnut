@@ -2,7 +2,8 @@
  * A host repairs its own rows whose process is gone (src/core/session-channel/host-stale-repair.ts):
  * the leader's monitor skips a host-run session and no monitor runs on a replica, so without this a
  * CLI killed without a turn end reads `running` forever. Dead on two sweeps in a row, quiet, of an
- * engine whose liveness its id answers: written stopped. Anything else is left alone.
+ * engine whose liveness its id answers: written stopped, and a prompt it kept for a rescue settled
+ * (the stop is final). Anything else is left alone.
  */
 import { describe, expect, it } from 'vitest'
 import { createHostStaleRepair } from '../../../src/core/session-channel/host-stale-repair.js'
@@ -15,14 +16,16 @@ const row = (sid: string, over: Partial<SessionRecord> = {}): SessionRecord =>
 
 function harness(rows: SessionRecord[], dead: Set<string>) {
   const writes: Array<{ sid: string; patch: Partial<SessionRecord> }> = []
+  const done: string[] = []
   const repair = createHostStaleRepair({
     ownRows: async () => rows,
     alive: async (r) => !dead.has(r.claudeSessionId),
     probes: (r) => r.engine !== 'codex',
-    write: async (sid, patch) => { writes.push({ sid, patch }) },
+    write: async (sid, patch) => { done.push(`write ${sid}`); writes.push({ sid, patch }) },
+    settle: async (sid, requestId) => { done.push(`settle ${sid} ${requestId}`) },
     now: () => NOW,
   })
-  return { repair, writes }
+  return { repair, writes, done }
 }
 
 describe('the stale repair of a host\'s own rows', () => {
@@ -38,6 +41,15 @@ describe('the stale repair of a host\'s own rows', () => {
     expect(writes).toEqual([])
     expect((await repair.sweep()).sort()).toEqual(['dead', 'idle-dead'])
     expect(writes.find((w) => w.sid === 'dead')!.patch).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed', status_changed_by: 'system' })
+  })
+
+  it('a row it writes stopped that was asking: its prompt is settled after the write; a row that asks nothing is only written', async () => {
+    const asking = row('asking', { pendingPermission: { requestId: 'req-asking', toolName: 'Bash' } as never })
+    const { repair, done } = harness([asking, row('quiet')], new Set(['asking', 'quiet']))
+    await repair.sweep()
+    expect(done).toEqual([])
+    expect((await repair.sweep()).sort()).toEqual(['asking', 'quiet'])
+    expect(done).toEqual(['write asking', 'settle asking req-asking', 'write quiet'])
   })
 
   it('a row alive again between two sweeps starts over', async () => {

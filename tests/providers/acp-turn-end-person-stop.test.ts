@@ -20,13 +20,15 @@
  * this machine, whose clock is the Stop's: a worker on another machine has no such time, and its
  * prompt keeps the Stop. The latest taking of a command counts (the same message sent again).
  *
+ * A second Stop of a live object on a row a person already stopped leaves their end whole: it would
+ * otherwise stamp a newer last_status_change with no status_history move (session-tracker.ts
+ * applyUpdateToSession writes a move only for a new status), and the row would read as no person's end
+ * (the last case here, Stop, Stop, then the stopped turn's acceptance, through the real terminate).
+ *
  * Not covered here, and not held today:
- * - Stop pressed again on a row already stopped (the new message's accept not yet read): terminate's
- *   write of an unchanged status adds no status_history move (session-tracker.ts applyUpdateToSession).
- *   Its conditional write leaves the row on the first Stop, so the message sent over it has its end
- *   written idle; its branch for a live object also stamps a newer last_status_change, after which the
- *   row reads as no person's end at all. A Stop of a running or idle row is a person's end on both
- *   branches (the last cases here, through the real terminate). This is the only gap of a second Stop.
+ * - Stop pressed again on a row already stopped through the stop coordinator's branch (the new
+ *   message's accept not yet read): its conditional write leaves the row on the first Stop, so the
+ *   message sent over it has its end written idle.
  *
  * Real: the AcpSession object, its journal line reader, its send (sendAccepted) and its commit chain,
  * the tracker and its SQLite store. In one case the session port's tracker read is wrapped, to fail at
@@ -290,6 +292,31 @@ describe('a person\'s Stop through terminate (sessions/session-lifecycle.ts term
       } finally { runner.acpSessions.delete(t.sessionId) }
     })
   }
+
+  it('Stop, Stop again, then the stopped turn\'s acceptance read after them: the row stays the first Stop\'s, and the acceptance writes no running', async () => {
+    const s = await session()
+    const runner = sessionRunner as unknown as { acpSessions: Map<string, unknown> }
+    runner.acpSessions.set(s.sessionId, s.acp)
+    try {
+      expect(await terminateSession(s.sessionId)).toMatchObject({ status: 'terminated' })
+      const first = await getSessionByClaudeId(s.sessionId)
+      expect(endedByPerson(first!)).toBe(true)
+      // The second click, a moment later.
+      await new Promise((r) => setTimeout(r, 5))
+      expect(await terminateSession(s.sessionId)).toMatchObject({ status: 'terminated' })
+      const again = await getSessionByClaudeId(s.sessionId)
+      // The turn the worker had taken before the Stops: its accept read now keeps the person's end.
+      const commandId = 'acp-prompt:qm-stopped-twice'
+      accepted(s.line, 100, commandId)
+      started(s.line, 200, commandId)
+      expect(await s.settled()).toMatchObject({ process_status: 'stopped', status_reason: 'user_stopped', status_changed_by: 'user', lastAcceptedAcpCommandId: commandId })
+      // Why: the second Stop left the first one's end whole, its time and its status move.
+      expect(again).toMatchObject({ process_status: 'stopped', status_reason: 'user_stopped', status_changed_by: 'user' })
+      expect(again?.last_status_change).toBe(first?.last_status_change)
+      expect(again?.status_history).toEqual(first?.status_history)
+      expect(endedByPerson(again!)).toBe(true)
+    } finally { runner.acpSessions.delete(s.sessionId) }
+  })
 })
 
 describe('a prompt this object did not send, or sent with no read of the row: the worker\'s journal decides', () => {

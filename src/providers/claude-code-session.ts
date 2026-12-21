@@ -411,6 +411,18 @@ function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessio
   return rest
 }
 
+/**
+ * A process exit's write (handleRemoteProcessExit), judged on the row as keepPersonEnd judges a
+ * status write. Over a person's end (their Stop the host confirmed, then the CLI's exit report: an
+ * exit with no code reads as code 1, remote-session-manager.ts) the exit writes only what it knows of
+ * the process, that its pid is gone: the person's status, reason, author and time stay, and so does
+ * their end (endedByPerson). `patch` itself on any other row.
+ */
+function exitWriteOn(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
+  const kept = keepPersonEnd(row, patch, sessionId, phase)
+  return kept !== patch && 'pid' in patch ? { ...kept, pid: undefined } : kept
+}
+
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
 
 /**
@@ -8112,13 +8124,15 @@ export class ClaudeCodeSession {
       })
       if (this.claudeSessionId) {
         const sid = this.claudeSessionId
-        trackerLater(({ updateSessionRecord }) =>
-          updateSessionRecord(sid, {
-            process_status: 'stopped',
-            status_reason: 'expected_teardown',
-            status_changed_by: 'system',
-            pid: undefined,
-          } as Record<string, unknown>),
+        const teardown = {
+          process_status: 'stopped',
+          status_reason: 'expected_teardown',
+          status_changed_by: 'system',
+          pid: undefined,
+        } as Partial<SessionRecord>
+        // Judged on the row in the write's own section: a person's Stop it followed keeps its reason and author.
+        trackerLater(({ updateSessionRecordConditionally }) =>
+          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, teardown, sid, 'expected teardown exit'), () => true, { judgeStub: true }),
         ).catch((err) => {
           log.session.warn('failed to persist expected teardown', { sessionId: sid, error: String(err) })
         })
@@ -8231,29 +8245,35 @@ export class ClaudeCodeSession {
     // write below: that one carries the ('system','daemon_reported_exit')
     // category-① pair, which the C2 snapshot gate drops WHOLESALE in enforce
     // mode — an archive folded into it silently never lands.
+    //
+    // Each write is judged on the row in its own section (exitWriteOn): an exit after a person's Stop
+    // (an exit message with no code, read as 1) writes no error over their end, only that the pid is
+    // gone; an archive keeps its mark and drops its words.
     if (this.claudeSessionId) {
       const sid = this.claudeSessionId
-      trackerLater(async ({ updateSessionRecord }) => {
+      trackerLater(async ({ updateSessionRecordConditionally }) => {
+        const write = (patch: Partial<SessionRecord>) =>
+          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, patch, sid, 'process exit'), () => true, { judgeStub: true })
         if (conversationLost) {
-          await updateSessionRecord(sid, {
+          await write({
             archived: true,
             archive_reason: 'remote_conversation_lost',
             errorMessage: errMsg,
-          } as Record<string, unknown>)
+          } as Partial<SessionRecord>)
         }
         // Its own patch for the same reason as the archive: the status write below
         // is dropped whole in enforce mode, and errorKind is what keeps automatic
         // recovery from respawning a CLI that cannot start (session-error-kind.ts).
         if (startupFailure) {
-          await updateSessionRecord(sid, { errorKind: 'terminal', errorMessage: errMsg } as Record<string, unknown>)
+          await write({ errorKind: 'terminal', errorMessage: errMsg } as Partial<SessionRecord>)
         }
-        await updateSessionRecord(sid, {
+        await write({
           process_status: 'error',
           errorMessage: errMsg,
           status_reason: 'daemon_reported_exit',
           status_changed_by: 'system',
           pid: undefined,
-        } as Record<string, unknown>)
+        } as Partial<SessionRecord>)
       }).catch((err) => {
         log.session.warn('failed to persist remote exit error', { sessionId: sid, error: String(err) })
       })

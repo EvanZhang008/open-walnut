@@ -4959,7 +4959,7 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
 
   it('a startup failure marks its record terminal, so automatic recovery never respawns it', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, '../../src/providers/claude-code-session.ts'), 'utf-8');
-    expect(src).toMatch(/if \(startupFailure\) \{\s*await updateSessionRecord\(sid, \{ errorKind: 'terminal', errorMessage: errMsg \}/);
+    expect(src).toMatch(/if \(startupFailure\) \{\s*await write\(\{ errorKind: 'terminal', errorMessage: errMsg \}/);
   });
 });
 
