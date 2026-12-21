@@ -37,8 +37,9 @@ export type FoldStep =
   | { kind: 'received'; from: ReceivedKind; title?: string }
   /** Tool calls (not messages to someone). */
   | { kind: 'calls'; tools: ToolRunMember[] }
-  /** A message the session sent to another task, one per target; `to`: the
-   *  target task's title when the call names it (send-targets.ts). */
+  /** A message the session sent to another task, one per target (send-targets.ts).
+   *  `to`: the target task's title. The chat history gives none: the line counts
+   *  the sends and names no one (foldStepsPhrase), so nothing shows it. */
   | { kind: 'sent'; to?: string }
   /** A letter the session wrote to the person's inbox. */
   | { kind: 'inbox' }

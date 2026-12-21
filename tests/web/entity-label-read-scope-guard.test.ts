@@ -81,11 +81,6 @@ const HELD: Record<string, Held> = {
     why: 'a click on a path in the Brief: the letter is rendered again to find the block that holds the path',
     drawnAgainBy: 'nothing to draw: the render is read for its paths and thrown away',
   },
-  'components/sessions/SessionChatHistory.tsx: SessionChatHistoryView': {
-    reads: ['lookupTaskByRef'],
-    why: 'the task a folded send went to, named in its fold line; the history view takes no reader, since one would draw a whole history for one name',
-    drawnAgainBy: 'the history view\'s next draw (a row or a stream frame of its session, a fold opened); while the chat is idle a renamed target is told to NOBODY. The same before readers (no label hook on 2b23e26542)',
-  },
   'contexts/notifications/NotificationProvider.tsx: NotificationProvider': {
     reads: ['stripEntityRefsToText'],
     why: 'a scheduled job\'s notification, made once as its event comes: a toast and a feed line are plain text',

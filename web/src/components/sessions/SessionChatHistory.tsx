@@ -113,7 +113,6 @@ import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, drawnWordsBody, needsPerson } from './StepRows';
-import { lookupTaskByRef } from '@/stores/entity-label-store';
 import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
@@ -5698,18 +5697,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!isOutboundTool(t)) return [{ kind: 'calls', tools: [{ name: t.name, input: t.input as Record<string, unknown> | undefined, ...(t.toolUseId ? { toolUseId: t.toolUseId } : {}), ...(t.result !== undefined ? { result: t.result } : {}), ...(t.isError ? { isError: true } : {}) }] }];
     const calls = outboundCallsOf(t);
     if (calls.length === 0) return [/__human_inbox_(?:send|reply)$/.test(t.name) ? { kind: 'inbox' } : { kind: 'sent' }];
-    // One step per call, and per target of a send, named by its task
-    // (send-targets.ts): a loop over two tasks is two sends, a command that sends
-    // and then updates two threads is three, and the line says to whom.
+    // One step per call, and per target of a send (send-targets.ts): a loop over two
+    // tasks is two sends, a command that sends and then updates two threads is three.
+    // The line counts them and names no one (fold-steps.ts foldStepsPhrase), so the
+    // target's name is not read here.
     return calls.flatMap((c): FoldStep[] => {
       if (c.op.startsWith('human_inbox_')) return [{ kind: 'inbox' }];
-      // A thread, a Brief or a Board names the node's own task: only a send names whom.
+      // A thread, a Brief or a Board names the node's own task: only a send has targets.
       const refs = c.fields.kind === 'send' || c.fields.kind === 'reply' ? c.refs ?? [] : [];
       if (refs.length === 0) return [{ kind: 'sent' }];
-      return refs.map((r) => {
-        const to = lookupTaskByRef(r)?.label.title;
-        return to ? { kind: 'sent', to } : { kind: 'sent' };
-      });
+      return refs.map((): FoldStep => ({ kind: 'sent' }));
     });
   });
   const foldStepsOf = (part: HistoryPart): FoldStep[] => {
