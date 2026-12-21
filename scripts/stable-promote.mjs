@@ -31,7 +31,7 @@ import { commitVerdict, gh } from './ci-gate.mjs'
 import { releaseInFlight, releaseInFlightNow } from './lib/release-in-flight.mjs'
 import { launcherManifest } from './npm-packages.mjs'
 import { nextVersion, setManifestVersion } from './release.mjs'
-import { releaseNotes } from './release-notes.mjs'
+import { RELEASE_BODY_LIMIT, fitReleaseBody, releaseNotes } from './release-notes.mjs'
 
 export const PACKAGE = 'open-walnut'
 /**
@@ -148,7 +148,10 @@ export function planRelease({ packument, now, soakHours = SOAK_HOURS, minGapHour
   if (verdict !== 'green') return { publish: false, reason: `CI on ${candidate.sha.slice(0, 8)} is ${verdict}` }
   const other = inFlight()
   if (other) return { publish: false, reason: `an older Release run is promoting already: ${other}` }
-  const notes = written ?? generatedNotes(commits)
+  // Written notes are rolled into CHANGELOG.md by their entries, so they are never cut:
+  // too long, the plan fails (a red run the release watch reports) before anything is published.
+  if (written && written.length >= RELEASE_BODY_LIMIT) return { publish: false, error: true, reason: `the CHANGELOG's Unreleased section is ${written.length} characters, over the ${RELEASE_BODY_LIMIT - 1} a GitHub Release's notes may hold; shorten it` }
+  const notes = written ?? fitReleaseBody(generatedNotes(commits))
   return { publish: true, sha: candidate.sha, version: nextVersion(latest, bump), bump, from: latest, nightly: candidate.version, notes, written: Boolean(written) }
 }
 
@@ -248,6 +251,10 @@ async function main() {
       ? `promote ${plan.nightly} (${plan.sha.slice(0, 8)}) to ${plan.version}: a ${plan.bump} after ${plan.from}, notes ${plan.written ? 'from CHANGELOG' : 'from commit subjects'}\n`
       : `nothing to release: ${plan.reason}\n`)
     process.stdout.write(`publish=${plan.publish}\n`)
+    if (plan.error) {
+      process.stderr.write(`::error::${plan.reason}\n`)
+      process.exit(1)
+    }
     if (plan.publish) process.stdout.write(`sha=${plan.sha}\nversion=${plan.version}\nnightly=${plan.nightly}\n`)
     return
   }

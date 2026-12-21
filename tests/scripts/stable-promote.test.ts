@@ -4,10 +4,11 @@
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { MIN_GAP_HOURS, SOAK_HOURS, allowedScripts, bumpFor, generatedNotes, holdReason, planRelease, promoteInFlight, rollReleased, soakedNightly } from '../../scripts/stable-promote.mjs'
-import { releaseNotes } from '../../scripts/release-notes.mjs'
+import { RELEASE_BODY_LIMIT, fitReleaseBody, releaseNotes } from '../../scripts/release-notes.mjs'
 import { managerArgv } from '../../src/core/self-update/install-kind.js'
 
 const HOUR = 3_600_000
@@ -345,5 +346,102 @@ describe('a promotion already on its way', () => {
     }
     expect(/\n  promote-files:\n    name: (.+)\n/.exec(yml)?.[1]).toBe('The files of ${{ needs.promote-plan.outputs.version }} on every system')
     expect(/\n  promote-smoke:\n    name: (.+)\n/.exec(yml)?.[1]).toBe('${{ needs.promote-plan.outputs.nightly }} installs and starts (${{ matrix.os }})')
+  })
+})
+
+/**
+ * GitHub refuses a release body over 125,000 characters. 0.6.51's notes (a week of commit subjects,
+ * 128,369 characters) were refused after npm had published it, so the tag got no Release, files,
+ * formula or Mac app until someone finished it by hand.
+ */
+describe('a GitHub Release body always fits', () => {
+  const entry = (i: number) => `fix(area${i}): a fix whose subject is long enough to look like the real ones in this repository, number ${i}`
+  // Both writers end the file with a newline, and GitHub counts it.
+  const FITS = RELEASE_BODY_LIMIT - 1
+
+  it('notes that fit stay as they are, up to one under the limit', () => {
+    expect(fitReleaseBody('### Fixed\n\n- A')).toBe('### Fixed\n\n- A')
+    const exact = 'x'.repeat(FITS)
+    expect(fitReleaseBody(exact)).toBe(exact)
+    expect(fitReleaseBody(`${exact}x`).length).toBeLessThanOrEqual(FITS)
+  })
+
+  it('longer notes keep whole lines and name how many entries were left out', () => {
+    const lines = ['### Added', '', ...Array.from({ length: 300 }, (_, i) => `- Added ${i}`), '', '### Fixed', '', ...Array.from({ length: 3000 }, (_, i) => `- ${entry(i)}`)]
+    const text = lines.join('\n')
+    expect(text.length).toBeGreaterThan(RELEASE_BODY_LIMIT)
+    const out = fitReleaseBody(text)
+    expect(out.length).toBeLessThanOrEqual(FITS)
+    const body = out.split('\n\n_...and ')[0]!
+    expect(text.startsWith(body)).toBe(true)
+    const shown = body.split('\n').filter((l) => l.startsWith('- ')).length
+    const total = lines.filter((l) => l.startsWith('- ')).length
+    expect(out).toContain(`_...and ${total - shown} more entries not listed here`)
+  })
+
+  it('a cut never ends on a heading whose entries were all left out', () => {
+    const text = ['### Added', '', '- A', '', '### Fixed', '', `- ${'y'.repeat(500)}`].join('\n')
+    expect(fitReleaseBody(text, 230)).toBe('### Added\n\n- A\n\n_...and 1 more entry not listed here; the commits between this version\'s tag and the previous one hold them all._')
+    expect(fitReleaseBody(`- ${'z'.repeat(500)}`, 230)).toMatch(/^_\.\.\.and 1 more entry/)
+  })
+
+  it('the promoted notes fit however many commits the soak held', () => {
+    const commitsSince = () => Array.from({ length: 5000 }, (_, i) => entry(i))
+    const plan = planRelease(deps({ commitsSince }))
+    expect(plan.publish).toBe(true)
+    expect(`${plan.notes}\n`.length).toBeLessThanOrEqual(RELEASE_BODY_LIMIT)
+    expect(plan.notes.startsWith('### Fixed\n\n- A fix whose subject')).toBe(true)
+  })
+
+  it('written notes too long for GitHub publish nothing and fail the plan, so the run goes red', () => {
+    const long = Array.from({ length: 2000 }, (_, i) => `- ${entry(i)}`).join('\n')
+    const plan = planRelease(deps({ changelogAt: () => `# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n${long}\n\n## [0.6.0] - 2026-10-01\n\n- Old.\n` }))
+    expect(plan).toMatchObject({ publish: false, error: true })
+    expect(plan.reason).toMatch(/^the CHANGELOG's Unreleased section is \d+ characters, over the 124999 a GitHub Release's notes may hold/)
+  })
+
+  it('release-notes.mjs prints notes that fit, newline included', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-notes-'))
+    try {
+      fs.mkdirSync(path.join(dir, 'scripts'))
+      fs.copyFileSync(path.resolve(__dirname, '../../scripts/release-notes.mjs'), path.join(dir, 'scripts/release-notes.mjs'))
+      const long = Array.from({ length: 2000 }, (_, i) => `- ${entry(i)}`).join('\n')
+      fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), `# Changelog\n\n## [9.9.9] - 2026-10-01\n\n${long}\n`)
+      const out = execFileSync(process.execPath, [path.join(dir, 'scripts/release-notes.mjs'), '9.9.9'], { encoding: 'utf8' })
+      expect(out.length).toBeLessThanOrEqual(RELEASE_BODY_LIMIT)
+      expect(out).toContain('more entries not listed here')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('every GitHub Release body a workflow or script sends comes from a writer that fits it', () => {
+    const root = path.resolve(__dirname, '../..')
+    const sources = [
+      ...fs.readdirSync(path.join(root, '.github/workflows')).filter((f) => /\.ya?ml$/.test(f)).map((f) => `.github/workflows/${f}`),
+      ...(fs.readdirSync(path.join(root, 'scripts'), { recursive: true }) as string[])
+        .filter((f) => /\.(sh|mjs|ts)$/.test(f) && !/(^|\/)node_modules\//.test(f)).map((f) => `scripts/${f}`),
+    ]
+    let files = 0
+    for (const name of sources) {
+      const text = fs.readFileSync(path.join(root, name), 'utf8')
+      // A release body sent any other way than gh's notes flags is not checked here: refuse it.
+      expect(text, `${name}: a release body through the API or body_path`).not.toMatch(/releases[^\n]*-[fF]\s+body=|body_path:/)
+      const lines = text.split('\n')
+      lines.forEach((line, n) => {
+        // gh release create/edit lines and their continuation lines.
+        if (!/gh release (create|edit)\b/.test(line)) return
+        let cmd = line
+        for (let k = n; lines[k]?.trimEnd().endsWith('\\') && k + 1 < lines.length; k++) cmd += `\n${lines[k + 1]}`
+        for (const m of cmd.matchAll(/(?:--notes-file[= ]|-F\s+)("?)([^"\s]+)\1/g)) {
+          files++
+          const file = m[2]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const writer = new RegExp(`release-notes\\.mjs[^\\n]*>\\s*"?${file}"?\\s*$|stable-promote\\.mjs plan --notes\\s+"?${file}"?`, 'm')
+          expect(writer.test(text), `${name}: the Release notes ${m[2]} are not written by release-notes.mjs or stable-promote.mjs plan --notes`).toBe(true)
+        }
+        for (const m of cmd.matchAll(/(?:--notes[= ]|-n\s+)"([^"$]*)"/g)) expect(m[1]!.length, `${name}: a literal --notes`).toBeLessThan(RELEASE_BODY_LIMIT)
+      })
+    }
+    expect(files).toBeGreaterThanOrEqual(2)
   })
 })
