@@ -10,6 +10,7 @@
  */
 import { parseHTML } from 'linkedom';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installTruncationPeek } from '../../web/src/utils/truncation-peek';
 
 const html = `<!doctype html><html><body>
   <div class="chat">
@@ -42,7 +43,7 @@ function send(type: string, target: Element, x: number, y: number, buttons = 0):
 }
 const el = (id: string) => doc.getElementById(id)!;
 
-beforeAll(async () => {
+beforeAll(() => {
   const parsed = parseHTML(html);
   win = parsed.window as unknown as Window & typeof globalThis;
   doc = parsed.document as unknown as Document;
@@ -59,7 +60,6 @@ beforeAll(async () => {
   }
   (doc as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => underPointer;
   vi.useFakeTimers();
-  const { installTruncationPeek } = await import('../../web/src/utils/truncation-peek');
   installTruncationPeek();
 });
 afterAll(() => { vi.useRealTimers(); for (const [k, v] of Object.entries(saved)) g[k] = v; });
