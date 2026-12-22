@@ -236,7 +236,7 @@ describe('every read of the entity-label store on the render path is some reader
   it('the scan sees a hook that keeps what a reader made, however the hook is written', () => {
     // The lines of a component's body, from line 7 of its file.
     const missing = (...body: string[]) => page(owner(
-      'import React, { useMemo, useRef, useState } from \'react\';',
+      'import React, { useCallback, useMemo, useRef, useState } from \'react\';',
       'import { useLabelReader, type LabelReader } from \'@/hooks/useEntityLabels\';',
       'import { titleOf } from \'@/utils/names\';',
       'const both = (labels: LabelReader, id: string) => labels.read(() => titleOf(id));',
@@ -251,6 +251,11 @@ describe('every read of the entity-label store on the render path is some reader
     expect(missing('  return <span>{React.useMemo(() => labels.read(() => titleOf(id)), [id])}</span>')).toEqual(['components/Owner.tsx:7 labels'])
     // The reader handed to a helper inside the memo.
     expect(missing('  return <span>{useMemo(() => both(labels, id), [id])}</span>')).toEqual(['components/Owner.tsx:7 labels'])
+    // The function wrapped in a call, in parentheses or under `as`: it is the hook's function all the same.
+    expect(missing('  const say = useCallback(debounce(() => { document.title = labels.read(() => titleOf(id)) }, 300), [id]);', '  return <span onClick={say} />'))
+      .toEqual(['components/Owner.tsx:7 labels'])
+    expect(missing('  return <span>{useMemo((() => labels.read(() => titleOf(id))) as () => string, [id])}</span>')).toEqual(['components/Owner.tsx:7 labels'])
+    expect(missing('  React.useEffect(debounce(function () { document.title = both(labels, id) }, 0), [id]);', '  return <span />')).toEqual(['components/Owner.tsx:7 labels'])
     // An effect and a callback, each on its own line; a list that is no list is no list of the reader.
     expect(missing(
       '  React.useEffect(() => { document.title = labels.read(() => titleOf(id)) }, [id]);',
@@ -273,7 +278,8 @@ describe('every read of the entity-label store on the render path is some reader
       '  const c = useEach(() => labels.read(() => titleOf(id)));',
       '  React.useEffect(() => { document.title = labels.read(() => titleOf(id)) });',
       '  const [d] = useState(id);',
-      '  return <span onClick={b}>{a}{c}{d}{labels.read(() => titleOf(id))}</span>',
+      '  const e = useCallback(debounce(() => both(labels, id), 300), [id, labels]);',
+      '  return <span onClick={b} onBlur={e}>{a}{c}{d}{labels.read(() => titleOf(id))}</span>',
     )).toEqual([])
   })
 })

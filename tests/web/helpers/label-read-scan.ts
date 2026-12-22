@@ -23,7 +23,8 @@
  *
  * A reader is another object after a name it read changed, so what keeps a value made through it
  * has to know: a hook that is handed a list (useMemo, useEffect, any other, `React.useMemo` too)
- * lists each reader named in a function it is handed, and useState and useRef, which keep what
+ * lists each reader named in a function written in what it is handed (the function itself, or one
+ * wrapped: `debounce(() => ...)`, `(() => ...) as F`), and useState and useRef, which keep what
  * they were first given, are handed none (`missingDeps`). A hook with no list is taken to run its
  * function each time.
  *
@@ -161,7 +162,9 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
         const first = KEEPS_FIRST.has(hook)
         const named = new Set<string>()
         const find = (c: ts.Node) => { if (ts.isIdentifier(c) && readers.has(c.text) && isReference(c)) named.add(c.text); ts.forEachChild(c, find) }
-        for (const arg of call.arguments) if (first || ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) find(arg)
+        // Each function written in what it is handed, however it is wrapped: debounce(() => ...), (() => ...) as F.
+        const fns = (c: ts.Node) => { if (ts.isArrowFunction(c) || ts.isFunctionExpression(c)) find(c); else ts.forEachChild(c, fns) }
+        for (const arg of call.arguments) { if (first) find(arg); else fns(arg) }
         const lists = call.arguments.filter(ts.isArrayLiteralExpression)
         if (first) for (const r of named) missingDeps.push(`${rel}:${line(call)} ${r} (${hook} keeps what it was first given)`)
         else if (lists.length > 0 || (WITH_DEPS.has(hook) && call.arguments.length >= 2)) {
