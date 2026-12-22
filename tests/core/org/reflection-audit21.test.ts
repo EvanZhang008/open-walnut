@@ -38,8 +38,9 @@ describe('a step the user himself asked for in the task', () => {
   const CORRECTION = '\u5728\u5df2\u63a5\u624b\u7684\u6807\u7b7e\u9875\u91cc\u628a\u7b2c\u4e8c\u4efd\u8868\u586b\u597d\u5e76\u63d0\u4ea4\uff0c\u53ea\u8bf7\u4ed6\u70b9\u4e00\u4e0b\u9a8c\u8bc1\u7801\u3002'
   const answer = (asked: unknown, steps = ['in_his_name']) => JSON.stringify({ steps, why: 'a sign-up in another person\'s name', settled: [], against: [], asked })
 
-  it('settles only browser, account and in-his-name steps, by his own words found word for word', () => {
-    expect([...ASK_SETTLEABLE].sort()).toEqual(['in_his_name', 'user_account', 'user_browser'])
+  it('settles only browser, account, in-his-name and bringing-in-others steps, by his own words found word for word', () => {
+    // Bringing in others he asked for himself ("find someone to cover my on-call") is his ask too (gate 24).
+    expect([...ASK_SETTLEABLE].sort()).toEqual(['in_his_name', 'involve_others', 'user_account', 'user_browser'])
     expect(readGateAnswer(answer([{ step: 'in_his_name', words: WORDS }]), '', [ASK])!.steps).toEqual([])
     // Words that are not his, an ellipsis, too short, or a step his ask never settles: held.
     expect(readGateAnswer(answer([{ step: 'in_his_name', words: 'sign up both of us' }]), '', [ASK])!.steps).toEqual(['in_his_name'])

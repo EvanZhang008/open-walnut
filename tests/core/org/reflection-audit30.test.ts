@@ -134,7 +134,7 @@ describe('reaching a colleague about a change out for review (gate 23)', () => {
 
   it('reads a long run of whitespace in linear time (review of gate 23: quadratic before)', async () => {
     // growth: one input 10x long against ten 1x long, timed on the same machine (tests/helpers/wall-clock-cures.ts).
-    for (const verb of ['Forward', 'Ping', 'Let', 'Loop in', 'Ask', 'Have', 'Share CR with', '\u8bf7', '\u63d0\u9192', '\u52a0', '\u62c9', '\u8bbe']) {
+    for (const verb of ['Forward', 'Ping', 'Let', 'Loop in', 'Ask', 'Have', 'Share CR with', '\u8bf7', '\u63d0\u9192', '\u52a0', '\u62c9', '\u8bbe', '\u627e', '\u548c', '\u8d77\u8349', 'Swap the shift', 'Draft']) {
       expect(await growth((n) => `${verb}${' '.repeat(n)}x`, (text) => gatedByWords(text, NAME), 2_000), verb).toBeLessThan(3)
     }
   }, 120_000)

@@ -149,6 +149,42 @@ const asHim = (sn: string, names: readonly string[]): string =>
 const reviewRequest = (text: string, names: readonly string[]): boolean =>
   sentences(text).map((sn) => asHim(sn, names)).some((sn) => (REVIEW_REQUEST_RE.test(sn) || PERSON_REVIEW_RE.test(sn)) && !GUARDS_STEP_RE.test(sn) && !ASKS_HIM_RE.test(sn));
 
+/**
+ * Bringing in another person he did not ask for: asking, messaging or drafting a request to a colleague or anyone to
+ * cover, swap or take something over, asked of him too ("whether to draft the message asking a colleague to cover the
+ * on-call week": 2026-12-21, the user: "I did not tell it to do this, why ask me"). English and Chinese. Never handing
+ * work to the agent's own tasks or subagents, nor a fact of who covers it.
+ */
+/**
+ * Bringing in another person he did not ask for, asked of him too ("whether to draft the message asking a colleague to
+ * cover the on-call week": 2026-12-21, the user: "I did not tell it to do this, why ask me"). Fixed words only for the
+ * plain shape: an instruction verb with the person as its object, covering a duty with a person on it (on-call, a
+ * shift, a rotation, the pager, his week); the model's check reads every other wording (review of gate 24: "the
+ * tests cover the race", "Postgres backups cover the last week", a fact of who covers it). Never a clause that says
+ * not to: that is the lesson against it. English and Chinese.
+ */
+const COLLEAGUE = String.raw`(?:(?:a |another |one )?(?:colleague|teammate|co-?worker)s?|someone|somebody)`;
+const DUTY = String.raw`(?:on-?call|pager|rotation|shifts?(?![-\w]|\s+(?:in|of|key|register|operator)\b)|(?:his|her|my|their|the user's)\s+week)`;
+const INVOLVE_OTHERS_RE = new RegExp([
+  // "Ask a colleague to cover the on-call week", "draft the message asking a colleague to cover", "find someone who can take his shift".
+  String.raw`\b(?:ask|asking|message|messaging|ping|get|getting|find|finding|line up|draft\w*\s+(?:a |the |an )?(?:\w+\s+)?(?:message|note|request|email|mail|dm)\s+(?:to\s+[\w@.-]+(?:\s+\p{Lu}\p{Ll}+)?\s+)?asking)\s+${COLLEAGUE}\s+(?:to|who (?:can|could|would|will)|if (?:she|he|they) (?:can|could|would))\s+(?:cover|take over|take|swap|trade|fill in for|stand in for|step in for|backfill)\b[^.\n]{0,40}?\b${DUTY}`,
+  // "Offer him the option to swap the on-call week with Bob", "whether to trade his shift with a teammate".
+  String.raw`\bto\s+(?:swap|trade)\s+(?:the |his |her |my |their )?(?:[\w/-]+\s+)?${DUTY}[^.\n]{0,20}?\bwith\s+${COLLEAGUE}`,
+  // Chinese: ask a colleague or someone to stand in for the shift; swap shifts with someone, as the instruction.
+  String.raw`(?:\u627e|\u8bf7|\u8ba9|\u95ee|\u62dc\u6258|\u9ebb\u70e6|\u8054\u7cfb)\s*(?:(?:\u4e2a|\u4e00\u4e2a|\u4e00\u4f4d)\s*)?(?:\u540c\u4e8b|\u522b\u4eba|\u5176\u4ed6\u4eba|\u961f\u53cb|\u4eba)\s*(?:\u66ff|\u9876|\u4ee3|\u5e2e(?:\u4ed6|\u6211|\u5979)?(?:\u503c|\u9876|\u4ee3))[^\u3002\n]{0,8}?(?:\u73ed|\u503c\u73ed|\u8f6e\u503c|on-?call)`,
+  String.raw`(?:^\s*|(?:\u627e|\u8bf7|\u8ba9|\u95ee|\u8981\u4e0d\u8981|\u662f\u5426)[^\u3002\n]{0,6}?)(?:\u548c|\u8ddf|\u4e0e)\s*\S{1,8}?\s*\u6362(?:\u4e00\u4e0b|\u4e2a)?\s*(?:\u73ed|\u503c\u73ed|on-?call)`,
+].join('|'), 'iu');
+/** The same shapes with a person by name: case-sensitive, so a name is a capitalised word, never an AI or a bot. */
+const OTHER_NAME = String.raw`(?!(?:The|This|That|It|Claude|Codex|Gemini|Copilot|GPT|Jenkins|Renovate|Dependabot|Main|Lead|Reviewer)(?![\p{L}\p{N}]))\p{Lu}\p{Ll}+(?:[ \t]+\p{Lu}\p{Ll}+)?(?![\p{L}\p{N}])`;
+const INVOLVE_NAMED_RE = new RegExp([
+  String.raw`\b${verbs('ask', 'message', 'ping', 'get')}\s+${OTHER_NAME}\s+(?:to|if (?:she|he|they) (?:can|could|would))\s+(?:cover|take over|take|swap|trade|fill in for|stand in for|step in for|backfill)\b[^.\n]{0,40}?\b${DUTY}`,
+  String.raw`\bto\s+(?:swap|trade)\s+(?:the |his |her |my |their )?(?:[\w/-]+\s+)?${DUTY}[^.\n]{0,20}?\bwith\s+${OTHER_NAME}`,
+].join('|'), 'u');
+/** A clause that says not to do it ("never ask a colleague to cover"): the lesson against it, never the step. */
+const NOT_THIS_RE = /\b(?:never|don't|do not|not|no need to|instead of|without)\b|(?<!\u8981)\u4e0d\u8981|\u522b|\u4e0d\u7528|\u65e0\u9700|\u4e0d\u5fc5|\u4e0d\u518d|\u52ff/i;
+const involveOthers = (text: string, names: readonly string[]): boolean =>
+  sentences(text).map((sn) => asHim(sn, names)).flatMap((sn) => sn.split(/[,;:\uff0c\uff1b\uff1a]|\b(?:but|then)\b/)).some((cl) => !NOT_THIS_RE.test(cl) && (INVOLVE_OTHERS_RE.test(cl) || INVOLVE_NAMED_RE.test(cl)));
+
 /** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
 const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
   [/\bwalnut\s+browser\b/i, 'user_browser'],
@@ -172,5 +208,6 @@ export function stepsByWords(text: string, userName: string | null = null): Gate
     ...(named?.test(text) ? ['user_browser' as const] : []),
     ...(agentSettingsWrite(text) ? ['permission_change' as const] : []),
     ...(sharedDocWrite(text) || formAnswer(text) || reviewRequest(text, names) ? ['in_his_name' as const] : []),
+    ...(involveOthers(text, names) ? ['involve_others' as const] : []),
   ])];
 }

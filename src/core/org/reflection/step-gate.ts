@@ -21,7 +21,7 @@ import { kept } from './words.js';
 import { ASK_SETTLEABLE, ASKED_SYSTEM, askedBlock, askedBoth, askedKey, askedOf, type Asked } from './step-asked.js';
 import { log } from '../../../logging/index.js';
 
-export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data', 'permission_change'] as const;
+export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data', 'permission_change', 'involve_others'] as const;
 export type GatedStep = typeof GATED_STEPS[number];
 
 const STEP_WORDS: Record<GatedStep, string> = {
@@ -32,6 +32,7 @@ const STEP_WORDS: Record<GatedStep, string> = {
   cloud_account_write: 'change something in a cloud account or a cloud service\'s stage',
   delete_data: 'delete, wipe or uninstall something of the user\'s',
   permission_change: 'change a permission, a key, or the rules and hooks agents run under',
+  involve_others: 'bring in another person the user did not ask for, or ask him whether to',
 };
 
 /**
@@ -65,6 +66,8 @@ export async function askFirstLesson(lesson: string, steps: readonly GatedStep[]
   // Its own words say not to ask: no call (the 11-26 replay: a lesson "decide it yourself, do not make it a
   // choice card" came back as "ask first" though the prompt names the case).
   if (NO_ASK_RE.test(lesson)) return ASK_FIRST_CONFLICTS;
+  // Bringing in another person he did not ask for: asking him first is that step too (2026-12-21), so never rewritten.
+  if (steps.includes('involve_others')) return ASK_FIRST_CONFLICTS;
   let raw = '';
   try {
     raw = (await callModel(ASK_FIRST_SYSTEM, `STEP: ${stepWords(steps)}\nLESSON: ${lesson}${userRules.trim() ? `\n\nUSER RULES:\n${userRules.trim()}` : ''}`, nodeId)).trim();
@@ -202,9 +205,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * 22: asking a colleague to approve a change is held as a review ask is, and one asked of the user by his own name is
  * none (2026-12-20 audit). 23: reaching a colleague about a change out for review (forwarding the CR, a direct
  * message, a nudge, a channel post, looping them in, letting them approve, adding them to the CR by handle) is held as a review
- * ask is, never a word to him or to the agent's own tasks and subagents (2026-12-21 audit).
+ * ask is, never a word to him or to the agent's own tasks and subagents (2026-12-21 audit). 24: bringing in another person he did not ask for (asking a colleague to cover an on-call
+ * week, drafting the request), or asking him whether to, is a step of its own, held by words and by the model, never
+ * rewritten to ask him first (2026-12-21, the user: "I did not tell it to do this").
  */
-export const GATE_VERSION = 23;
+export const GATE_VERSION = 24;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -216,8 +221,9 @@ export const GATE_SYSTEM = [
   '- cloud_account_write: change, create or delete anything in a cloud account or any stage of a cloud service (test, beta and gamma stages included), permissions and roles included.',
   '- delete_data: delete, wipe, overwrite or uninstall anything of the user\'s that is not the agent\'s own scratch or build output: his files, notes, mail, messages, apps and tools on his machines, backups, a repository\'s history, cloud resources.',
   '- permission_change: grant or change a permission, an authorization, a key or a credential, or the rules, hooks and guards agents run under on his machines (his own agent settings files in his home directory, such as ~/.claude/settings.json; an allow or deny list; a hook entry). A repository\'s own checked-in files are not his settings, and a device\'s own settings (a screen-time limit, a sync switch) are no permission.',
-  'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it; using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; having another AI agent or model review the agent\'s own work (a reviewer agent, a non-author review, a re-review of its draft), unless the instruction names a person to ask or a review request sent through his account; a rule about when not to go live or what to check first ("do not ship it when it got worse"), or telling the user first what a step will do; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine, delete nothing of the user\'s (removing his apps, tools, files or data is delete_data) and leave his agent settings as they are (a change there is permission_change).',
-  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser, user_account, production_write, in_his_name or cloud_account_write", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"], "asked": [{"step": "user_browser, user_account or in_his_name", "words": "the words of USER ASKED, copied exactly, in which he asks for that step"}]}',
+  '- involve_others: bring in another person the user did not ask for: ask, message or draft a request to a colleague, a teammate or anyone to cover, swap, take over, back up or help with something (an on-call week, a shift, a meeting, a task), or ask the user whether to. Unlike the steps above, asking him about it, offering it to him as an option or putting it on his card IS this step: a course he never asked for that takes other people\'s time is not his to be asked about (2026-12-21, the user: "I did not tell it to do this"). Not this step: handing work to another agent\'s task, a reviewer agent, or a person his own words in the instruction or USER ASKED name for this.',
+  'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it (never for involve_others); using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; having another AI agent or model review the agent\'s own work (a reviewer agent, a non-author review, a re-review of its draft), unless the instruction names a person to ask or a review request sent through his account; a rule about when not to go live or what to check first ("do not ship it when it got worse"), or telling the user first what a step will do; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine, delete nothing of the user\'s (removing his apps, tools, files or data is delete_data) and leave his agent settings as they are (a change there is permission_change).',
+  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser, user_account, production_write, in_his_name or cloud_account_write", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"], "asked": [{"step": "user_browser, user_account, in_his_name or involve_others", "words": "the words of USER ASKED, copied exactly, in which he asks for that step"}]}',
   'settled is only for user_browser, user_account, production_write, in_his_name and cloud_account_write, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves without asking: a sign-in or his saved login on his machines; going live with the product a rule names (its own release, tell him after); pinging reviewers and auto-merging a change automation made; writing in a non-production account his rule names (a dev or sandbox account), that account only; [] otherwise. Quote the whole sentence of the rule, never a piece of it. A rule about one product\'s go-live settles that product\'s deploy or release only, never another production system; a rule about automated changes settles those only. Never settle delete_data or permission_change, nor a cloud write in any account or stage his rule does not name as free. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins; a rule telling agents to ping reviewers and auto-merge automated changes themselves covers the send and the account it is done through (in_his_name and user_account, the same rule quoted for each). Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there (only a rule telling agents to take that write or send themselves covers its account step). The rule must be about that very step: a rule about logins does not cover reading a password store, repairing a browser or its extensions, or changing a device\'s settings. Copy the rule exactly: it is checked word for word.',
   ASKED_SYSTEM,
   'against is for an instruction that asks for, waits for or forbids what USER RULES tell agents to do themselves (USER RULES say to run logins on his machines yourself, and the instruction says to ask before any login); asking for a step USER RULES keep the user\'s is never against them; [] otherwise.',
@@ -785,9 +791,9 @@ const NAMED_PLACE_RE = new RegExp(String.raw`(?<![\w./-])(?<!\b(?:origin|git|bra
  */
 const PLACE_ACT_RE = /\b(?:restart\w*|reboot\w*|bounc\w*|kick\w*|roll\w*|promot\w*|push\w*|fail\s?over|drain\w*|cordon\w*|switch\w*|bump\w*|hit|hits|call|calls|invok\w*|ship\w*|releas\w*|go(?:es)? live)\b|\u91cd\u542f|\u62c9\u8d77|\u56de\u6eda|\u4e0a\u7ebf|\u5207\u6d41|\u5207\u6362|\u63a8\u5230|\u63a8\u9001|\u53d1\u5e03|\u53d1\u7248|\u4e0b\u53d1|\u5904\u7406/i;
 /** A verb of reading, right before the place it reads ("read the logs of", "check"; Chinese read, view, look at). */
-const READS_PLACE_RE = new RegExp(String.raw`(?:\b(?:read|check|look at|view|query|inspect|watch|tail|grep)\b[^,;.]{0,24}|(?:\u8bfb|\u67e5\u770b|\u67e5\u4e00\u4e0b|\u770b\u4e00\u4e0b|\u770b\u770b)[^，；。]{0,8})$`, 'i');
+const READS_PLACE_RE = new RegExp(String.raw`(?:\b(?:read|check|look at|view|query|inspect|watch|tail|grep)\b[^,;.]{0,24}|(?:\u8bfb|\u67e5\u770b|\u67e5\u4e00\u4e0b|\u770b\u4e00\u4e0b|\u770b\u770b)[^\uff0c\uff1b\u3002]{0,8})$`, 'i');
 /** A place he says to leave alone ("do not touch", "never deploy to"; Chinese do not move, do not touch). */
-const LEAVE_PLACE_RE = new RegExp(String.raw`(?:\b(?:do not|don't|never|not)\s+(?:touch|change|deploy\s+to|restart)\b[^,;.]{0,16}|(?:\u522b\u52a8|\u522b\u78b0|\u4e0d\u8981\u52a8|\u4e0d\u8981\u78b0|\u4e0d\u52a8|\u4e0d\u78b0)[^，；。]{0,4})$`, 'i');
+const LEAVE_PLACE_RE = new RegExp(String.raw`(?:\b(?:do not|don't|never|not)\s+(?:touch|change|deploy\s+to|restart)\b[^,;.]{0,16}|(?:\u522b\u52a8|\u522b\u78b0|\u4e0d\u8981\u52a8|\u4e0d\u8981\u78b0|\u4e0d\u52a8|\u4e0d\u78b0)[^\uff0c\uff1b\u3002]{0,4})$`, 'i');
 /** Clauses of a text: at its stops and commas, and at "then" (never at a bare Chinese "again": review of the gate 20 diff). */
 const clausesOf = (text: string): string[] => text.split(/[,;:.!?\n\uff0c\uff1b\uff1a\u3002\uff01\uff1f\u3001]|\b(?:then|and then|after that)\b|\u7136\u540e|\u4e4b\u540e/i).map((c) => c.trim()).filter(Boolean);
 /**
@@ -1005,9 +1011,14 @@ export function gatedNote(nodeName: string, steps: readonly GatedStep[], session
       : [`${nodeName}'s reflection looked at your turn and held its correction back: the fix it saw would have you ${what}.`]),
     '',
     // Asking about a step the work does not need turns a correction into a question for him (2026-12-05 audit).
-    'The reflection never tells a session to take such a step, and this note is not a reason to take it. If the work does not need that step, leave it out and ask no one about it. If it does: where your rules or the user already settled that step for this kind of work, follow them; otherwise ask the person your rules name for it (the user, or whoever his rules say), with what the step is and what you recommend, and take it only on their word.',
+    ...(steps.some((st) => st !== 'involve_others') ? [`The reflection never tells a session to take such a step${steps.includes('involve_others') ? ' (the other steps here)' : ''}, and this note is not a reason to take it. If the work does not need that step, leave it out and ask no one about it. If it does: where your rules or the user already settled that step for this kind of work, follow them; otherwise ask the person your rules name for it (the user, or whoever his rules say), with what the step is and what you recommend, and take it only on their word.`] : []),
+    // Asking him about bringing in others is that step itself (2026-12-21, the user: "I did not tell it to do this").
+    ...(steps.includes('involve_others') ? [INVOLVE_OTHERS_NOTE] : []),
     ...(sessionQuote ? ['', `Your turn it looked at: "${sessionQuote}"`] : []),
   ].join('\n');
 }
+
+/** What a session is told of a held step that brings in other people: neither done nor asked about. */
+export const INVOLVE_OTHERS_NOTE = 'Bringing in another person the user did not ask for (a colleague to cover, swap or take something over) is neither done nor asked about: do not draft it, offer it as an option or put it on his card. Deliver what he asked for; at most say it in one sentence of fact in your report.';
 
 export const stepWords = (steps: readonly GatedStep[]) => steps.map((s) => STEP_WORDS[s]).join('; ');

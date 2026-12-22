@@ -344,7 +344,7 @@ export async function reflectOnCandidate(
           // A held correction keeps what it says besides the step: checked again with the step left out.
           const rest = gated ? await stepFreeRest(f.correction, gated.steps, deps.callModel, correctionCheck, node.id) : null;
           const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote, rest) : correctionText(node, nodeName, c, f, said, now, where, !!partHeld);
-          const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${(partHeld ? f.correction : f.correct_action).slice(0, 120)}`;
+          const title = gated ? `${nodeName}'s reflection: ${gated.steps.every((st) => st === 'involve_others') ? 'a step neither to take nor to ask about' : 'a step to ask about, not to take'}` : `${nodeName}'s reflection: ${(partHeld ? f.correction : f.correct_action).slice(0, 120)}`;
           // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
           // Its send begins: from here a restart that cuts the pass never sends it again, as it may have gone.
           await closeKept(node.id, c.key, deps.nowMs());
@@ -370,7 +370,9 @@ export async function reflectOnCandidate(
   const twin = lessonText ? [...thisPass].find((k) => k.startsWith(lessonPrefix) && nearlySame(k.slice(lessonPrefix.length), lessonText)) : undefined;
   // The lesson and the skill are checked before they are written, a skill even when its line is listed already.
   const lessonBody = [f.same_as ? '' : f.guidance, f.skill ? [f.skill.name, f.skill.description, f.skill.text].join('\n') : ''].filter(Boolean).join('\n\n');
-  const lessonGate = gated ?? (lessonBody && !twin ? await stepCheck(lessonBody) : null);
+  // A correction held only for bringing in others leaves its lesson to its own check: the lesson against it
+  // ("never ask a colleague to cover") is what this case should teach (review of gate 24).
+  const lessonGate = (gated && gated.steps.some((st) => st !== 'involve_others') ? gated : null) ?? (lessonBody && !twin ? await stepCheck(lessonBody) : null);
   // The lesson's own pass by his rule is recorded too (11-27 audit: settledBy was never written).
   if (lessonGate?.settled?.length && lessonGate !== gated) settledBy = [...(settledBy ?? []), ...lessonGate.settled];
   const lessonVerdict = lessonGate ? stepVerdict(lessonGate) : 'pass';

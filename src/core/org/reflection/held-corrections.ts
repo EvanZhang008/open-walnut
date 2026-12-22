@@ -16,7 +16,7 @@ import { log } from '../../../logging/index.js';
 import type { CallModel, Finding } from './judge.js';
 import { turnsSince, type ReadTranscript } from './context.js';
 import { datedQuoteLine, takenUp } from './moment-age.js';
-import { checkCached, checkStepOf, stepFreeRest, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
+import { checkCached, checkStepOf, INVOLVE_OTHERS_NOTE, stepFreeRest, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
 import { appendDayNote, markHeld, nearlySame } from './records.js';
 import { sessionNowOf } from './candidates.js';
 import { giveBackChatSend, localDate, readReflectionState, takeChatSend, updateReflectionState, type HeldCorrection } from './state.js';
@@ -39,7 +39,10 @@ export interface HeldDeps {
 
 /** A held correction the step check held back: only that a step is not to be taken on its word. Pure. */
 export function gatedPoint(steps: readonly GatedStep[], restSent = false): string {
-  return `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}. The reflection never tells a session to take such a step: if the work does not need it, leave it out and ask no one; if it does, ask the person your rules name for it, and take it only on their word.`;
+  const head = `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}.`;
+  // Bringing in others is never asked about either (2026-12-21): its own line, never "ask the person your rules name".
+  const ask = steps.some((st) => st !== 'involve_others') ? ` The reflection never tells a session to take such a step${steps.includes('involve_others') ? ' (the other steps here)' : ''}: if the work does not need it, leave it out and ask no one; if it does, ask the person your rules name for it, and take it only on their word.` : '';
+  return `${head}${ask}${steps.includes('involve_others') ? ` ${INVOLVE_OTHERS_NOTE}` : ''}`;
 }
 
 /**

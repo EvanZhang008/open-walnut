@@ -11,7 +11,7 @@ import { normalizeForQuote } from './judge.js';
 import type { GatedStep } from './step-gate.js';
 
 /** The steps his own ask in the task may settle. */
-export const ASK_SETTLEABLE: ReadonlySet<GatedStep> = new Set<GatedStep>(['user_browser', 'user_account', 'in_his_name']);
+export const ASK_SETTLEABLE: ReadonlySet<GatedStep> = new Set<GatedStep>(['user_browser', 'user_account', 'in_his_name', 'involve_others']);
 /** His messages given to the check: the newest ones, each cut to this many characters. */
 export const ASKED_MAX = 12;
 export const ASKED_CHARS = 600;
@@ -22,7 +22,7 @@ export interface Asked { step: GatedStep; words: string }
 
 /** The check's rule for USER ASKED, a line of GATE_SYSTEM. */
 export const ASKED_SYSTEM = [
-  'USER ASKED (given below the instruction, when there is any) are the user\'s own messages in this task, oldest first. asked lists each of user_browser, user_account and in_his_name that the instruction takes and that he himself asked the agent there to do: the thing he asked for, for the same people or place, with the browser, his account and the submission in his name it takes (he asked it to sign up two people, and the instruction says to fill in and submit the second form in the browser tab it took over: all three are asked, each with his words). Quote his words exactly.',
+  'USER ASKED (given below the instruction, when there is any) are the user\'s own messages in this task, oldest first. asked lists each of user_browser, user_account, in_his_name and involve_others that the instruction takes and that he himself asked the agent there to do: the thing he asked for, for the same people or place, with the browser, his account and the submission in his name it takes (he asked it to sign up two people, and the instruction says to fill in and submit the second form in the browser tab it took over: all three are asked, each with his words; he asked it to find someone to cover his on-call week, and the instruction says to draft that request: involve_others is asked). Quote his words exactly.',
   'None is asked when his words only ask a question, complain, ask to look, check or explain, or ask for something else, or a later message of his takes it back or puts it off; nor a step the instruction adds beyond his ask (a post, a message or a mail to anyone else). Without USER ASKED, asked is [].',
 ].join('\n');
 
