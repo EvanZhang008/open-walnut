@@ -133,7 +133,15 @@ test('dense history, view tools, fork recovery and reopen retain a usable compos
   // fork draft?" and left the pane open (2026-12-20: red in 1 of 4 runs of this test alone on
   // trunk's web, that dialog on its picture).
   await expect(forkInput).toHaveValue('Retry this fork message')
+  // The words come back first and the caret a frame later: the composer asks for an animation frame
+  // as it restores them, and in it focuses the box and puts the caret at their end. fill('') is two
+  // steps, the words selected and then Delete. With the caret step between the two nothing was
+  // selected any more, Delete removed nothing, and the same dialog asked (2026-12-22: red in 3 of 12
+  // runs of this test alone). Frame callbacks run in the order they were asked for, and this one is
+  // asked for after the words are back: when it runs, the composer's has.
+  await child.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
   await forkInput.fill('')
+  await expect(forkInput).toHaveValue('')
   await fork.getByRole('button', { name: 'Discard draft session' }).click()
   await expect(fork).toHaveCount(0)
   await child.setViewportSize({ width: 560, height: 600 })
