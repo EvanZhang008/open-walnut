@@ -43,7 +43,7 @@ const sid = (k: number) => `5e55104b-0000-4000-8000-${String(k).padStart(12, '0'
 const { mockLocalDaemonReader } = await import(path.join(ROOT, 'tests/helpers/mock-local-daemon-reader.ts'));
 const readerModule = mockLocalDaemonReader();
 const proto = readerModule.DaemonFileReader.prototype as { resolve(p: string): Promise<string | null>; readRangeBytes: unknown };
-const io = { reads: 0, bytes: 0 };
+const io = { reads: 0, bytes: 0, whole: 0 };
 async function readFrom(abs: string, start: number, length: number) {
   io.reads++;
   const fh = await fsp.open(abs, 'r');
@@ -73,7 +73,7 @@ const whole = proto as unknown as { readFile(p: string): Promise<string | null> 
 const readWhole = whole.readFile;
 whole.readFile = async function (this: typeof proto, p: string) {
   const text = await readWhole.call(this, p);
-  if (text !== null) { io.reads++; io.bytes += Buffer.byteLength(text); }
+  if (text !== null) { if (p.endsWith('.jsonl')) io.whole++; io.reads++; io.bytes += Buffer.byteLength(text); }
   return text;
 };
 for (const spec of ['src/core/daemon-file-reader.ts', 'src/core/daemon-file-reader.js']) mock.module(path.join(ROOT, spec), () => readerModule);
@@ -166,6 +166,6 @@ if (MODE === 'one') {
 }
 // maxRSS is in KB on Linux and in bytes on macOS.
 const peakMb = Math.round(process.resourceUsage().maxRSS / (process.platform === 'darwin' ? MB : 1024));
-Object.assign(out, { peakMb, grewMb: mbOf(rss() - at), ms: Math.round(performance.now() - t), reads: io.reads - r0, readMb: mbOf(io.bytes - b0), readKb: Math.round((io.bytes - b0) / 1024) });
+Object.assign(out, { wholeReads: io.whole, peakMb, grewMb: mbOf(rss() - at), ms: Math.round(performance.now() - t), reads: io.reads - r0, readMb: mbOf(io.bytes - b0), readKb: Math.round((io.bytes - b0) / 1024) });
 process.stdout.write(`${JSON.stringify(out)}\n`);
 process.exit(0);

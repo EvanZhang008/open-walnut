@@ -19,7 +19,7 @@ const CHILD = path.join(ROOT, 'tests/helpers/last-turn-allocation-proc.ts')
 const SESSIONS = 12
 const FILE_MB = 24
 
-interface Got { pages: number; readMb: number; turns: number; said: number[] }
+interface Got { wholeReads: number; pages: number; readMb: number; turns: number; said: number[] }
 
 function runChild(home: string): Promise<Got> {
   return new Promise((resolve, reject) => {
@@ -40,14 +40,15 @@ function runChild(home: string): Promise<Got> {
 }
 
 describe('paging many local sessions back to their start', () => {
-  it.skipIf(!process.versions.bun)('reads each file about once, never whole per page, and misses no turn', async () => {
+  it.skipIf(!process.versions.bun)('never reads a transcript whole, and misses no turn', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'older-pages-'))
     try {
       const got = await runChild(home)
       expect(got.pages).toBeGreaterThan(SESSIONS * 2)
       expect(got.said, 'every turn of every session came on some page').toEqual(Array.from({ length: SESSIONS }, () => got.turns))
-      // Every byte once, plus each page's windows at its edges and its own tail: far under a whole file a page.
-      expect(got.readMb, `${got.pages} pages read ${got.readMb} MB of ${SESSIONS * FILE_MB} MB`).toBeLessThan(SESSIONS * FILE_MB * 3)
+      expect(got.wholeReads, `whole reads in ${got.pages} pages of ${FILE_MB} MB files`).toBe(0)
+      // Each page reads a few windows and its own tail, not the file.
+      expect(got.readMb, `${got.pages} pages read ${got.readMb} MB`).toBeLessThan(got.pages * FILE_MB / 2)
     } finally {
       fs.rmSync(home, { recursive: true, force: true })
     }
