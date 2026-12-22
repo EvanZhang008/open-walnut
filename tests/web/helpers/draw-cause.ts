@@ -88,7 +88,7 @@ const probe = {
   /** While on: every memo answers "changed", so a draw of the root runs every body under it. */
   force: false,
   /** While on: every call of a state setter of a watched component (`traceSets`). */
-  sets: null as Array<{ where: string; same: boolean | 'fn'; from: string }> | null,
+  sets: null as Array<{ where: string; same: boolean | 'fn' | 'fn same'; from: string }> | null,
 }
 
 /**
@@ -167,6 +167,8 @@ export function takePasses(): Record<string, Record<string, number>> {
 /**
  * Start or stop noting every call of a state setter (`useState`) that a watched component holds:
  * which state, whether the value given is the one it holds, and where the call was made from. A
+ * call that gives a function is asked what it would make of the value last rendered (as React may
+ * ask it, more than once): `'fn same'` where it hands that value back, `'fn'` otherwise. A
  * body that runs with no hook value changed was asked by such a call (React runs the body once
  * more before it can tell the value is the same). Turn it on before the components mount, after
  * `watchDraws`: a watched component's setters are handed out wrapped from then on.
@@ -176,7 +178,7 @@ export function traceSets(on: boolean): void {
 }
 
 /** The setter calls noted since the last `resetSets`. */
-export function setsMade(): Array<{ where: string; same: boolean | 'fn'; from: string }> {
+export function setsMade(): Array<{ where: string; same: boolean | 'fn' | 'fn same'; from: string }> {
   return probe.sets?.slice() ?? []
 }
 
@@ -196,6 +198,11 @@ function callerOf(stack: string): string {
   return out.join(' < ')
 }
 
+/** What an updater makes of the value last rendered: that value again, or something else (or it threw, which React will hear when it runs it). */
+function handsBack(updater: (was: unknown) => unknown, latest: unknown): 'fn' | 'fn same' {
+  try { return Object.is(updater(latest), latest) ? 'fn same' : 'fn' } catch { return 'fn' }
+}
+
 interface WatchedSetter { wrapped: AnyFn; where: string; latest: unknown }
 const setters = new WeakMap<object, WatchedSetter>()
 
@@ -211,7 +218,7 @@ function watchedSetter(value: unknown, set: AnyFn): AnyFn {
       const where = `${m[1]!.replace(/\d+$/, '')}:${own ? own[2] : '?'} > ${chainOf(stack, m.index).chain}`
       const made: WatchedSetter = { where, latest: value, wrapped: set }
       made.wrapped = ((next: unknown) => {
-        probe.sets?.push({ where, same: typeof next === 'function' ? 'fn' : Object.is(next, made.latest), from: callerOf(new Error().stack ?? '') })
+        if (probe.sets) probe.sets.push({ where, same: typeof next === 'function' ? handsBack(next as (was: unknown) => unknown, made.latest) : Object.is(next, made.latest), from: callerOf(new Error().stack ?? '') })
         return (set as unknown as (n: unknown) => unknown)(next)
       }) as AnyFn
       rec = made
