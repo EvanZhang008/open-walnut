@@ -504,7 +504,14 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
         </div>
       )}
       <PictureStrip pictures={pictures} className="thread-card-pictures" testId="thread-card-pictures" />
-      <div className={`thread-card-composer wn-input is-line${pictureInput.dragOver ? ' is-drag-over' : ''}`} {...pictureInput.dropProps}>
+      {/* A press on a button here keeps the keyboard in the field. On a Mac, WebKit focuses nothing for
+          a pressed button: the card, no longer typed in, would drop (ThreadReviewSidebar) and the
+          button leave the pointer before the release. */}
+      <div
+        className={`thread-card-composer wn-input is-line${pictureInput.dragOver ? ' is-drag-over' : ''}`}
+        onMouseDown={(e) => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); }}
+        {...pictureInput.dropProps}
+      >
         <textarea
           ref={boxRef}
           className="thread-card-input"

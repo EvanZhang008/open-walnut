@@ -30,7 +30,7 @@ import type { ThreadMarkState } from '@/utils/thread-mark-state';
 import { hasWords, questionBodyOf } from '@/utils/thread-card';
 import { displayTitleOf, type ThreadMetaIndex } from '@/utils/thread-meta';
 import { isTurnHead, type ThreadTree } from '@/utils/thread-tree';
-import { liftReviewCard, askedLine, clampReviewWidth, plainExcerpt, REVIEW_BODY_MAX, REVIEW_BODY_MIN, REVIEW_DRAG_SLOP, REVIEW_GAP, REVIEW_TYPING_BODY, stackReviewCards, stepReviewWidth } from '@/utils/review-sidebar';
+import { liftReviewCard, askedLine, clampReviewWidth, plainExcerpt, REVIEW_BODY_MAX, REVIEW_BODY_MIN, REVIEW_DRAG_SLOP, REVIEW_GAP, REVIEW_TYPING_BODY, stackReviewCards, stepReviewWidth, typingFoot } from '@/utils/review-sidebar';
 import type { ReviewResize } from '@/hooks/useReviewSidebar';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -286,13 +286,19 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     let typedBody = typed ? bodyOf(typed, cap) : 0;
     if (typed) {
       const top = tops.get(typed.key) ?? 0;
+      // The card rises for the field's next line under the box (typingFoot); at the view's
+      // top its conversation gives up the line, down to the readable piece (REVIEW_TYPING_BODY).
+      // The card's own field, not the focused element: Tab to Send must not drop the card.
+      const field = cards.current.get(typed.key)?.querySelector<HTMLTextAreaElement>('textarea.thread-card-input') ?? null;
+      const fs = field ? getComputedStyle(field) : null;
+      const keep = typingFoot(foot, field && fs ? { lineHeight: parseFloat(fs.lineHeight), height: field.getBoundingClientRect().height, maxHeight: parseFloat(fs.maxHeight) || Number.POSITIVE_INFINITY } : null);
       // A card wholly past the foot (read elsewhere, focus left in it) stays put.
       if (top < foot) {
-        const over = top + typed.head + typedBody - foot;
+        const over = top + typed.head + typedBody - keep;
         if (over > 0) {
           tops = liftReviewCard(tops, new Map(parts.map((x) => [x.key, x.head + bodyOf(x, cap)])), typed.key, Math.max(ceiling, top - over), REVIEW_GAP);
           const now = tops.get(typed.key) ?? top;
-          typedBody = Math.min(typedBody, Math.max(REVIEW_BODY_MIN, foot - now - typed.head));
+          typedBody = Math.min(typedBody, Math.max(REVIEW_BODY_MIN, Math.min(foot - now - typed.head, Math.max(keep - now - typed.head, REVIEW_TYPING_BODY))));
         }
       }
     }

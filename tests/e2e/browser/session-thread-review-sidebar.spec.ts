@@ -19,6 +19,7 @@ import { leaveFullscreen } from './draft-helpers'
 import { gateFiles, turnGates } from './gate-files'
 import { centreInHistory, clickInPlace, loadEarlierUntil, openThreadsSession, settledScrollTop, passageRects, readRecord, resetThreadsFixture, test, whenRowBack } from './threads-helpers'
 import { REVIEW_COUNT, REVIEW_FOLLOW_MAIN, REVIEW_FOLLOW_OLD_MAIN, REVIEW_FOLLOW_OLD_SESSION, REVIEW_FOLLOW_OLD_TASK, REVIEW_FOLLOW_SESSION, REVIEW_FOLLOW_TASK, REVIEW_MIXED_PASSAGES, REVIEW_MIXED_READY, REVIEW_MIXED_SESSION, REVIEW_MIXED_TASK, REVIEW_OLD_PASSAGES, REVIEW_OLD_READY, REVIEW_OLD_SESSION, REVIEW_OLD_TASK, REVIEW_READY, REVIEW_ROUNDS, REVIEW_ROUND_CODE, REVIEW_SESSION, REVIEW_TASK, REVIEW_TITLES, reviewPassage } from './threads-review-fixture'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 const SHOTS = () => `/tmp/ask-review/e2e/${test.info().project.name}`
 async function shot(page: Page, name: string): Promise<void> {
@@ -823,6 +824,20 @@ test.describe('the fullscreen review sidebar', () => {
       await expect.poll(() => body.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 3_000 }).toBeLessThan(2)
     }
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), 'its conversation scrolls inside the card').toBeGreaterThan(40)
+    // A slow press on Send: the card holds still between the press and the release.
+    await expect(box).toBeFocused()
+    await page.keyboard.type('Sent by a slow press?')
+    const send = card.getByRole('button', { name: 'Send', exact: true })
+    await expect(send).toBeEnabled()
+    const at = (await send.boundingBox())!
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    // A card placed again moves on the next frames.
+    await framesDrawn(page, 6)
+    const held = (await send.boundingBox())!
+    await page.mouse.up()
+    expect(Math.abs(held.y - at.y), 'Send stays under the pointer while it is pressed').toBeLessThan(1)
+    await expect(body).toContainText('processed your message: Sent by a slow press?', { timeout: 30_000 })
   })
 
   test('crowded cards: the one typed in at the view\'s foot keeps a readable piece of its conversation and its box on screen; one-line placeholder', async ({ page }) => {

@@ -216,3 +216,15 @@ export function passageAnchors<M extends { key: string; draft?: boolean }>(
   }
   return next;
 }
+
+/**
+ * The foot a card's reply box keeps above while it is typed in: one line higher while its field can
+ * still grow. The field takes its next line with the key that wraps the text, and the engine then
+ * scrolls the timeline to the caret at once, before the card can rise (2026-12-22, WebKit: a line
+ * that wrapped at the view's foot put the caret 10 px under it and moved the timeline 13 px). A field
+ * at its tallest scrolls inside itself, so the box may sit at the foot.
+ */
+export function typingFoot(foot: number, field: { lineHeight: number; height: number; maxHeight: number } | null): number {
+  if (!field || !(field.lineHeight > 0)) return foot;
+  return field.height + 1 < field.maxHeight ? foot - field.lineHeight : foot;
+}

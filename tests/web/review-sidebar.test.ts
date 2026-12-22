@@ -4,7 +4,7 @@
  * a card shows.
  */
 import { describe, expect, it } from 'vitest';
-import { liftReviewCard, passageAnchors, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards, type PassagePlace } from '@/utils/review-sidebar';
+import { liftReviewCard, passageAnchors, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards, typingFoot, type PassagePlace } from '@/utils/review-sidebar';
 
 const tops = (m: Map<string, number>) => Object.fromEntries(m);
 
@@ -121,5 +121,18 @@ describe('passageAnchors', () => {
     const tops = passageAnchors([{ key: 'a' }, { key: 'b' }, { key: 'c' }], before, place({ a: 44, b: 'out', c: 'out' }));
     // b stays where it was; c, out before it was ever read, waits for its row to come back.
     expect(Object.fromEntries(tops)).toEqual({ a: 44, b: 900 });
+  });
+});
+
+describe('typingFoot', () => {
+  it('keeps a line of room under a box whose field can still grow (2026-12-22: a wrapped line put the caret under the foot and the engine scrolled the timeline)', () => {
+    expect(typingFoot(500, { lineHeight: 20, height: 72, maxHeight: 112 })).toBe(480);
+  });
+  it('a field at its tallest scrolls inside itself: the box may sit at the foot', () => {
+    expect(typingFoot(500, { lineHeight: 20, height: 112, maxHeight: 112 })).toBe(500);
+  });
+  it('no field, or no line height read: the foot as it is', () => {
+    expect(typingFoot(500, null)).toBe(500);
+    expect(typingFoot(500, { lineHeight: Number.NaN, height: 32, maxHeight: 112 })).toBe(500);
   });
 });
