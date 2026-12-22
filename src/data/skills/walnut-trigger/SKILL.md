@@ -236,7 +236,12 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   whole word), `hosts` (the hosts it lives on, as trigger_list names them,
   `__local__` for this machine) and optional `except` (trigger ids that name
   those words but do not read through it, such as the sign-in's own watcher).
-  The probe exits 2 when it cannot tell, and holds no token itself. Read
+  The probe exits 2 when it cannot tell, and holds no token itself. One entry
+  per credential, each probe reading only its own expiry: a web cookie and an
+  SSH certificate in one probe made 358 checks read as could
+  not read (2026-12-22, only the certificate was out). In `uses` name the tools that
+  do the reading, never a word scripts also use in comments or shared helpers.
+  Read
   the list first (`api` GET /api/config), then write it whole with PUT
   /api/config `{"trigger_sign_ins": [...]}`.
 
