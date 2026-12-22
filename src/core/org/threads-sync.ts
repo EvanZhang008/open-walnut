@@ -101,7 +101,7 @@ function forget(): void {
   endBootRead()
   ownMoves.clear()
   for (const t of timers.values()) clearTimeout(t)
-  timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0
+  timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0; letGoAt.clear()
   evictedSaidAt = -Infinity; evictedSince = 0
   heldSaid = false
   versionThisTurn = undefined
