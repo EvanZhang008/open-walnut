@@ -1,0 +1,20 @@
+/**
+ * The calls of one function in a source text, read by the TypeScript parser: for a guard that says "this
+ * handler does X". A character window (`addListener[\s\S]{0,600}releaseIdle`) says it only until someone
+ * adds a comment between the two: 2026-12-22, main CI red on a handler that still did its work.
+ */
+import ts from 'typescript'
+
+const printer = ts.createPrinter({ removeComments: true })
+
+/** Each call whose callee reads `callee` (`ext.alarms.onAlarm.addListener`), whole, without its comments. */
+export function callsOf(source: string, callee: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && n.expression.getText(sf) === callee) out.push(printer.printNode(ts.EmitHint.Unspecified, n, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}

@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { callsOf } from '../../helpers/source-calls'
 
 const ev = () => ({ addListener() {}, removeListener() {} })
 type T = { id: number; windowId: number; url: string; active?: boolean; status?: string; openerTabId?: number }
@@ -218,7 +219,9 @@ describe('a holding outside the agent window that no agent used lately is let go
 
   it('runs on the agent alarm, and every step notes its tab\'s use', () => {
     const a = src('agent.ts')
-    expect(a).toMatch(/onAlarm\.addListener[\s\S]{0,600}releaseIdle\(\)/)
+    const wake = callsOf(a, 'ext.alarms.onAlarm.addListener').filter((c) => c.includes("'walnut-agent'"))
+    expect(wake).toHaveLength(1)
+    expect(wake[0]).toContain('releaseIdle()')
     expect(a).toMatch(/noteWorked\(c\.args\.tab\); noteUsed\(c\.args\.tab\)/)
   })
 })
