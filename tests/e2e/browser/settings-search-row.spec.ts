@@ -148,13 +148,28 @@ test('words that name no row of the open pane leave it whole and in place, typed
   expect(before).toBeGreaterThan(100)
   const filter = page.getByTestId('settings-filter')
   await filter.click()
-  await filter.pressSequentially('model', { delay: 30 })
+  // "idle" finds Sessions alone (its Idle timeout row), the pane already open: nothing opens or narrows.
+  await filter.pressSequentially('idle', { delay: 30 })
+  await expect(page.locator('.settings-nav-list .settings-nav-item')).toHaveCount(1)
+  // A hold on a row says so on window as it starts (settings-anchor-event.ts): count them from here.
+  await page.evaluate(() => {
+    const w = window as unknown as { __anchors: number }
+    w.__anchors = 0
+    window.addEventListener('walnut:settings-anchor', () => { w.__anchors += 1 })
+  })
   await filter.press('Escape')
   await expect(filter).toHaveValue('')
   await expect(page.getByTestId('settings-row-filter-note')).toHaveCount(0)
-  // Nothing was narrowed, so nothing is held: the pane stays where the person left it.
-  await page.waitForTimeout(600)
-  expect(Math.abs((await pane.evaluate((el) => el.scrollTop)) - before)).toBeLessThanOrEqual(2)
+  // Nothing was narrowed, so nothing is held: no hold started, and two frames later the pane is
+  // where the person left it.
+  const after = await page.evaluate(() => new Promise<{ anchors: number; top: number }>((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => done({
+      anchors: (window as unknown as { __anchors: number }).__anchors,
+      top: document.querySelector('.settings-pane')!.scrollTop,
+    })))
+  }))
+  expect(after.anchors).toBe(0)
+  expect(Math.abs(after.top - before)).toBeLessThanOrEqual(2)
 
   // On the way to Experimental by its own name, its rows all stay.
   await filter.pressSequentially('exper', { delay: 30 })
@@ -162,4 +177,53 @@ test('words that name no row of the open pane leave it whole and in place, typed
   await expect(page.locator('#experimental.settings-section')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('settings-row-filter-note')).toHaveCount(0)
   expect(await visibleSwitches(page)).toBeGreaterThan(80)
+})
+
+test('S1: typing opens the pane the highlight names; S2: the open pane stays marked and in view after the search', async ({ page }) => {
+  await openSettings(page)
+  await expect(page.getByTestId('settings-nav-general')).toHaveAttribute('aria-current', 'page')
+  const filter = page.getByTestId('settings-filter')
+  await filter.click()
+  await filter.pressSequentially('thread', { delay: 30 })
+  // S1: no click: the highlighted entry is the open pane, drawn narrowed beside the list.
+  const experimental = page.getByTestId('settings-nav-experimental')
+  await expect(experimental).toHaveClass(/is-highlighted/)
+  await expect(experimental).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#experimental.settings-section')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('#general.settings-section')).toHaveCount(0)
+  await expect(page.locator('#experimental-threads')).toBeVisible()
+  expect(await visibleSwitches(page)).toBeLessThanOrEqual(2)
+  // The keys stayed in the box.
+  await expect(filter).toBeFocused()
+  await page.screenshot({ scale: 'css', path: `${SHOTS}/s1-typing-opens-pane.png`, clip: { x: 0, y: 0, width: 1280, height: 320 } })
+
+  // S2: cleared, the whole list is back and the open pane's entry is marked and in view in it.
+  await filter.press('Escape')
+  await expect(filter).toHaveValue('')
+  const marked = page.locator('.settings-nav-list .settings-nav-item[aria-current="page"]')
+  await expect(marked).toHaveCount(1)
+  await expect(marked).toHaveAttribute('data-testid', 'settings-nav-experimental')
+  await expect.poll(() => marked.evaluate((el) => {
+    const list = el.closest('.settings-nav-list')!.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return r.top >= list.top && r.bottom <= list.bottom
+  }), { timeout: 5_000 }).toBe(true)
+  await page.screenshot({ scale: 'css', path: `${SHOTS}/s2-open-pane-marked.png`, clip: { x: 0, y: 0, width: 1280, height: 775 } })
+
+  // Arrows move the highlight; the pane follows it.
+  await filter.pressSequentially('session', { delay: 30 })
+  const first = page.locator('.settings-nav-list .settings-nav-item.is-highlighted')
+  await expect(first).toHaveCount(1)
+  const firstKey = (await first.getAttribute('data-testid'))!.replace('settings-nav-', '')
+  await expect(page.locator(`.settings-pane[data-pane="${firstKey}"]`)).toHaveCount(1, { timeout: 20_000 })
+  // Down to the next pane entry (a page link is passed over by the pane: it never opens one).
+  const next = page.locator('.settings-nav-list .settings-nav-item.is-highlighted')
+  for (let i = 0; i < 10; i += 1) {
+    await filter.press('ArrowDown')
+    if (!(await next.evaluate((el) => el.classList.contains('settings-nav-page-link')))) break
+  }
+  const nextKey = (await next.getAttribute('data-testid'))!.replace('settings-nav-', '')
+  expect(nextKey).not.toBe(firstKey)
+  await expect(page.locator(`.settings-pane[data-pane="${nextKey}"]`)).toHaveCount(1, { timeout: 20_000 })
+  await expect(next).toHaveAttribute('aria-current', 'page')
 })

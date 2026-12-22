@@ -13,6 +13,7 @@
  * Off-page links (Agents, Commands, Memory) route away and carry an arrow-up-right mark.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCommittedRef } from '@/hooks/useCommittedRef'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout'
 import { CORE_SETTINGS_CONTRIBUTIONS, type CoreSettingsContribution } from './core-settings-registry'
@@ -184,6 +185,9 @@ interface SettingsNavProps {
   setQuery: (query: string) => void
 }
 
+/** How long typing in Find a setting pauses before the pane beside the list follows its highlight. */
+const PANE_FOLLOW_MS = 200
+
 function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el || typeof el.closest !== 'function') return false
@@ -224,14 +228,37 @@ export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: 
     setHighlight(filtering ? primaryHit(hits)?.key ?? null : null)
   }, [hits, filtering])
 
-  // The current entry stays in view in a short window. Not on a phone: there
-  // the list is the page under the open pane, and back must find it where the
-  // finger left it.
+  // The current entry stays in view in a short window, also when a search ends and the whole list
+  // comes back (2026-12-21 QA: after clearing, the open pane's entry sat below the fold, so no entry
+  // looked selected). Not on a phone: there the list is the page under the open pane, and back must
+  // find it where the finger left it.
   useEffect(() => {
     if (isPhoneLayout()) return
     const item = navRef.current?.querySelector<HTMLElement>('.settings-nav-item[aria-current="page"]')
     item?.scrollIntoView?.({ block: 'nearest' })
-  }, [activePane])
+  }, [activePane, filtering])
+
+  // The pane beside the list follows the highlighted entry while words are typed (or the arrows move
+  // it), once the typing pauses: the page shows what Enter would open (2026-12-21 QA: "thread" marked
+  // Experimental while General stayed open). The keys stay in the box. A page link is never followed,
+  // and on a phone the list is the page, so nothing opens under the finger.
+  // Anything the person does to leave or pick (an entry, a page link, the Apps hint) drops the follow
+  // still waiting, and a follow never runs once the address has left Settings (the sidebar). The
+  // address, not the list's box: a timer reads no layout (background-pass-waits-ratchet.test.ts).
+  const openNow = useCommittedRef({ activePane, onOpenPane, hitByKey })
+  const follow = useRef(0)
+  const dropFollow = () => window.clearTimeout(follow.current)
+  useEffect(() => {
+    if (!filtering || !highlight || phone) return
+    follow.current = window.setTimeout(() => {
+      if (!window.location.pathname.startsWith('/settings')) return
+      const { activePane: open, onOpenPane: openPane, hitByKey: byKey } = openNow.current
+      const hit = byKey.get(highlight)
+      if (!hit || hit.kind !== 'pane' || hit.key === open) return
+      openPane(hit.key, { anchor: hit.anchor })
+    }, PANE_FOLLOW_MS)
+    return () => window.clearTimeout(follow.current)
+  }, [highlight, filtering, phone])
 
   const focusFilter = () => {
     setOverlay(true)
@@ -271,6 +298,7 @@ export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: 
   }, [overlay])
 
   const activate = (row: NavRow, via: 'click' | 'enter') => {
+    dropFollow()
     setOverlay(false)
     if (row.kind === 'link') {
       if (via === 'enter' && row.to) navigate(row.to)
@@ -348,7 +376,7 @@ export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: 
           className={className}
           data-testid={row.testId}
           title={`Opens the ${row.label} page`}
-          onClick={() => setOverlay(false)}
+          onClick={() => { dropFollow(); setOverlay(false) }}
         >
           {body}
         </NavLink>
@@ -437,7 +465,7 @@ export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: 
         {filtering && (
           <p className="settings-nav-empty settings-nav-empty-apps" data-testid="settings-filter-apps-hint">
             A plugin&apos;s settings and sign-in are on its page in{' '}
-            <button type="button" className="btn btn-link btn-link-inline" data-testid="settings-filter-open-apps" onClick={() => navigate(APPS_PATH)}>Apps</button>.
+            <button type="button" className="btn btn-link btn-link-inline" data-testid="settings-filter-open-apps" onClick={() => { dropFollow(); navigate(APPS_PATH) }}>Apps</button>.
           </p>
         )}
       </div>

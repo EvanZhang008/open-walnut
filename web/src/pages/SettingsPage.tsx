@@ -56,6 +56,7 @@ import { log } from '@/utils/log'
 import { usePhoneSettingsPane } from '@/components/settings/usePhoneSettingsPane'
 import '@/styles/phone-settings.css'
 import { ANCHOR_MARGIN, holdAnchor } from '@/components/settings/hold-anchor'
+import { useLeanCallback } from '@/hooks/useLeanCallback'
 import { rowKeptOnClear, SettingsRowFilterProvider } from '@/components/settings/settings-row-filter'
 import { recordVisit, settingsVisitKey } from '@/api/page-visits'
 import { rememberLocation } from '@/utils/last-location'
@@ -308,7 +309,7 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
   const queryNow = useRef('')
   const keepHold = useRef<(() => void) | null>(null)
   useEffect(() => () => keepHold.current?.(), [])
-  const setQuery = useCallback((next: string): string | null => {
+  const setQuery = useLeanCallback((next: string): string | null => {
     const clearing = queryNow.current.trim() !== '' && next.trim() === ''
     const kept = clearing && scroller ? rowKeptOnClear(scroller, ANCHOR_MARGIN) : null
     queryNow.current = next
@@ -319,18 +320,15 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
     return kept.id
   }, [scroller])
   const paneEntry = useMemo(() => model.rows.find((r) => r.key === paneId)?.filter ?? null, [model.rows, paneId])
-  const rowFilter = useMemo(() => ({
-    query,
-    entry: paneEntry,
-    clear: () => {
-      // The pane's button goes with the note: the keys go to the row kept in place, else the pane title.
-      const keepId = setQuery('')
-      requestAnimationFrame(() => {
-        const to = (keepId && document.getElementById(keepId)) || document.getElementById(`${paneId}-title`)
-        to?.focus({ preventScroll: true })
-      })
-    },
-  }), [query, paneEntry, setQuery, paneId])
+  const clearRowFilter = useLeanCallback(() => {
+    // The pane's button goes with the note: the keys go to the row kept in place, else the pane title.
+    const keepId = setQuery('')
+    requestAnimationFrame(() => {
+      const to = (keepId && document.getElementById(keepId)) || document.getElementById(`${paneId}-title`)
+      to?.focus({ preventScroll: true })
+    })
+  }, [setQuery, paneId])
+  const rowFilter = useMemo(() => ({ query, entry: paneEntry, clear: clearRowFilter }), [query, paneEntry, clearRowFilter])
 
   // After a nav open: focus the pane title (Enter in Find a setting) and scroll to a row hit.
   useEffect(() => {
