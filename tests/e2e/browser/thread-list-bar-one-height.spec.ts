@@ -37,7 +37,8 @@
  *
  * The parts are the ones the page drew; only their words are
  * rewritten in place, since the row is laid out by its style sheet alone. Made-up garden threads.
- * BAR_ROW_SHOTS=<dir> writes pictures of the row; BAR_ROW_AB=1 reads a build without the rule (its
+ * BAR_ROW_SHOTS=<dir> writes pictures of the row (and, in the side pane, of a greyed card under it
+ * with its own Clear all); BAR_ROW_AB=1 reads a build without the rule (its
  * checks do not stop the walk).
  */
 import fs from 'node:fs'
@@ -301,12 +302,13 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   }
   noted.data = ''
   // What the keys' threshold is the sum of (thread-list-bar.css): a count of two digits, one decision, the keys.
-  say(count ?? said, count ? '99 to acknowledge' : 'All seen'); if (open) open.style.display = ''; say(decisions, '9 decisions open'); runs(false)
+  const first = count ?? said
+  say(first, count ? '99 to acknowledge' : 'All seen'); if (open) open.style.display = ''; say(decisions, '9 decisions open'); runs(false)
   const spanOf = decisions?.querySelector('span') ?? null
   const wholeOpen = open ? open.getBoundingClientRect().width - (spanOf?.clientWidth ?? 0) + (spanOf?.scrollWidth ?? 0) : 0
   const keysLine = row.querySelector<HTMLElement>('.thread-list-bar-keys')
   const lineGap = parseFloat(getComputedStyle(row.querySelector('.thread-sweep-top') ?? row).columnGap) || 0
-  const sum99 = `count ${(count ?? said)!.scrollWidth} + ${lineGap} + decisions ${Math.ceil(wholeOpen)} + ${lineGap} (the note's gap) + 8 (the keys' margin) + keys [${keysLine ? Array.from(keysLine.children).map((k) => Math.ceil(k.getBoundingClientRect().width)).join(' + 6 + ') : ''}] = ${Math.ceil((count ?? said)!.scrollWidth + lineGap + wholeOpen + lineGap + 8 + (keysLine?.getBoundingClientRect().width ?? 0))}`
+  const sum99 = `count ${first?.scrollWidth ?? 0} + ${lineGap} + decisions ${Math.ceil(wholeOpen)} + ${lineGap} (the note's gap) + 8 (the keys' margin) + keys [${keysLine ? Array.from(keysLine.children).map((k) => Math.ceil(k.getBoundingClientRect().width)).join(' + 6 + ') : ''}] = ${Math.ceil((first?.scrollWidth ?? 0) + lineGap + wholeOpen + lineGap + 8 + (keysLine?.getBoundingClientRect().width ?? 0))}`
   // The widest words: where the keys and the older cards' key stand, and what one line of each needs.
   widest(true)
   // With them the decisions key is the one that may be cut; the count key is whole (faultsNow reads every key but that span).
@@ -376,6 +378,29 @@ async function shot(page: Page, l: Layout, state: string): Promise<void> {
   const x = Math.max(0, r.x - 8)
   console.log(`[thread-list-bar-one-height] picture ${AB ? 'before' : 'one'}-${l.shot}-${state}: the row is ${r.height} px tall, ${r.width} px wide`)
   await page.screenshot({ path: `${SHOTS}/${AB ? 'before' : 'one'}-${l.shot}-${state}.png`, clip: { x, y: Math.max(0, r.y - 8), width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(r.height + 110, vp.height - Math.max(0, r.y - 8)) } })
+}
+
+/** A picture of the row with the greyed card `id` brought under it: the card's own Clear all stands beside its Undo. */
+async function shotGreyed(page: Page, l: Layout, id: string): Promise<void> {
+  if (!SHOTS || !l.shot) return
+  const card = page.locator(cardSel(id))
+  await expect(card.getByTestId('thread-ack-stay-clear'), 'the greyed card offers its own Clear all').toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('thread-ack-stay-undo'), 'beside its Undo').toBeVisible()
+  await page.evaluate(([rail, sel]) => {
+    const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
+    const row = body.querySelector<HTMLElement>('[data-testid="thread-list-bar"]')!
+    body.scrollTop += Math.round(document.querySelector<HTMLElement>(sel)!.getBoundingClientRect().top - row.getBoundingClientRect().bottom - 8)
+  }, [RAIL, cardSel(id)] as const)
+  await page.mouse.move(0, 0)
+  await frames(page, 8)
+  const r = (await page.locator(`${RAIL} [data-testid="thread-list-bar"]`).boundingBox())!
+  const c = (await card.boundingBox())!
+  const vp = page.viewportSize()!
+  const x = Math.max(0, r.x - 8), y = Math.max(0, r.y - 8)
+  console.log(`[thread-list-bar-one-height] picture one-${l.shot}-greyed: the row is ${r.height} px tall, ${r.width} px wide; the greyed card ${c.height} px tall`)
+  await page.screenshot({ path: `${SHOTS}/one-${l.shot}-greyed.png`, clip: { x, y, width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(c.y + Math.min(c.height, 320) + 8 - y, vp.height - y) } })
+  await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
+  await frames(page, 6)
 }
 
 /** The list of `project` at this layout, at its top, its row as wide as the layout says. */
@@ -464,7 +489,8 @@ for (const l of LAYOUTS) {
       await words(null, null)
     }
     // His Acknowledge greys a card: the row is as it was, and still holds no Clear all (that key is the greyed card's own).
-    await acknowledge(page, PLAIN[nextPlain++]!)
+    const greyedId = PLAIN[nextPlain++]!
+    await acknowledge(page, greyedId)
     await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
     await frames(page, 6)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
@@ -472,6 +498,7 @@ for (const l of LAYOUTS) {
     const after = await walk(page, !!l.phone)
     holds(l, at, after, 'a card greyed')
     check([...new Set(Object.values(after.heights))], `${l.name}: a card greys and the row and the first card stay`).toEqual([...new Set(Object.values(before.heights))])
+    if (l.shot === '442' && !AB) await shotGreyed(page, l, greyedId)
     // The decisions key may be cut in a line too narrow for it; its name is its whole words at every width.
     await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`)).toHaveAccessibleName(/^\d+ decisions? open$/)
     expect(errors).toEqual([])

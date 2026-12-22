@@ -2,11 +2,10 @@
  * The Threads list's bar row holds still and covers nothing he focuses
  * (web/src/components/org/ThreadListBar.tsx, web/src/styles/thread-list-bar.css).
  *
- *  1. Clear all comes and its number grows: nothing else moves. The keys are at the row's right and
- *     Clear all is the first of them, so it comes, and gains a digit, at the left of List / Tree and
- *     Organize: the count key, the decisions key, List / Tree and Organize stand at the same pixel
- *     with no key, with "Clear all (1)", "(9)" and "(10)", and the row is as tall (QA 2026-12-20:
- *     about 7 px a digit). Ten real Acknowledges.
+ *  1. Acknowledges grey cards and nothing in the row moves: the count key (or the words in its place),
+ *     the decisions key, List / Tree and Organize stand at the same pixel before any Acknowledge and
+ *     after the 1st, 9th and 10th, and the row is as tall. "Clear all" stays on the greyed cards; the
+ *     row never draws a key of its own for it. Ten real Acknowledges.
  *  2. A control that takes the keyboard focus is never under the row kept at the list's top: walking
  *     back up a scrolled list with Shift+Tab, in the Org page's rail AND in a task's Threads-only page
  *     (its see-through header over the scroller's top as well), what has the focus is below the row
@@ -22,7 +21,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, RAIL, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { acknowledge, hx, plainOf, threadsOf, topKey } from './thread-clear-all-top-helpers'
+import { acknowledge, hx, plainOf, threadsOf } from './thread-clear-all-top-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -88,11 +87,8 @@ const rowPlaces = (page: Page, root: string) => page.evaluate((sel) => {
   put('decisions', row.querySelector('[data-testid="thread-sweep-open"]'))
   put('list', row.querySelector('[data-testid="org-threads-view-list"]'))
   put('tree', row.querySelector('[data-testid="org-threads-view-tree"]'))
-  row.querySelectorAll('.thread-list-bar-keys > :not([data-testid="thread-list-clear"])').forEach((el, i) => put(`key ${i}`, el))
-  const clear = row.querySelector('[data-testid="thread-list-clear"]')?.getBoundingClientRect()
-  // Clear all's right edge against the left edge of the key after it (px): it stands at their left.
-  const next = row.querySelector('[data-testid="thread-list-clear"]')?.nextElementSibling?.getBoundingClientRect()
-  return { places: out, clearToNext: clear && next ? next.left - clear.right : null, height: row.getBoundingClientRect().height }
+  row.querySelectorAll('.thread-list-bar-keys > *').forEach((el, i) => put(`key ${i}`, el))
+  return { places: out, height: row.getBoundingClientRect().height }
 }, root)
 
 /**
@@ -194,11 +190,10 @@ test('Threads only: a Tree row picked with Enter lands its card below the bar ro
 })
 
 // Last: its ten Acknowledges take ten cards off the rail's list, which the walks above need whole.
-test('the bar row moves nothing when only Clear all\'s number changes: no key, (1), (9), (10)', async ({ page }) => {
+test('ten Acknowledges move nothing in the bar row, and the row never draws a Clear all of its own', async ({ page }) => {
   await preparePage(page, V, ON)
   await openLead(page, PROJECT, A[A.length - 1]!)
-  const key = topKey(page)
-  await expect(key).toHaveCount(0)
+  const barClear = page.locator(`${RAIL} .thread-list-bar [data-testid="thread-list-clear"]`)
   await expect(page.locator(`${RAIL} .thread-sweep-top`), 'the sweep draws its line').toBeVisible({ timeout: 30_000 })
   const before = await rowPlaces(page, RAIL)
   expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['list', 'tree', 'key 0']))
@@ -206,15 +201,15 @@ test('the bar row moves nothing when only Clear all\'s number changes: no key, (
   // before the switch (this one), the words that stand in the key's place. One of the two, and it is read.
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-key"], ${RAIL} [data-testid="thread-sweep-said"]`)).toHaveCount(1)
   expect(['count', 'said'].filter((k) => k in before.places), 'the count key, or the words in its place, is in the row').toHaveLength(1)
+  await expect(barClear, 'no Clear all in the row before any Acknowledge').toHaveCount(0)
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
   for (let n = 1; n <= 10; n++) {
     await acknowledge(page, A[A.length - n]!)
-    await expect(key).toHaveText(`Clear all (${n})`, { timeout: 30_000 })
+    await expect(barClear, `no Clear all in the row after Acknowledge ${n}`).toHaveCount(0)
     if (n === 1 || n === 9 || n === 10) read.push({ n, row: await rowPlaces(page, RAIL) })
   }
   for (const { n, row } of read) {
-    expect(row.places, `with Clear all (${n}) the count and every other key stand where they stood with no key`).toEqual(before.places)
-    expect(row.height, `with Clear all (${n}) the row is as tall`).toBe(before.height)
-    expect(Math.abs(row.clearToNext! - 6), `Clear all (${n}) stands at the left of the keys that are always there, the keys' gap away (px off 6)`).toBeLessThanOrEqual(0.5)
+    expect(row.places, `after ${n} Acknowledges the count and every key stand where they stood`).toEqual(before.places)
+    expect(row.height, `after ${n} Acknowledges the row is as tall`).toBe(before.height)
   }
 })

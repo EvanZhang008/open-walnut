@@ -2,9 +2,10 @@
  * List or Tree on the Threads list (experiment threads_cards_tree, with threads_layers on;
  * web/src/components/org/thread-cards-tree.tsx). The new Threads screen had List / Tree on its bar;
  * the cards had none, so a node showed the switch on one screen and not the other. Real clicks only
- * after the first load, in a node's grouped Threads with his switches (Organize, the sweep and Clear all
- * on, so the switch shares the bar with their keys), at 1440x900, 800 wide and 390 wide:
- *  - the bar holds List / Tree beside the list's other keys, List picked; the cards as before;
+ * after the first load, in a node's grouped Threads with his switches (Organize and the sweep on, so the
+ * switch shares the bar with the Organize key and the sweep's count), at 1440x900, 800 wide and 390 wide:
+ *  - the bar holds List / Tree beside the Organize key, List picked, the keys beside the count from the
+ *    keys' threshold up (KEYS_BESIDE) and under it below; the cards as before;
  *  - Tree: the cards give way to the tree, each sub-thread under its parent, a named parent with its
  *    sub-threads, a closed thread with a sub-thread still at the top, every row with its counts;
  *  - the threads of a task below that came up here (threads_pop_up) under the task's name, and a

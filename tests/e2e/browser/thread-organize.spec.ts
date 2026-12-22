@@ -56,12 +56,11 @@
  *      no request and the run leaves the step that sends out; stills of the menu, the confirm, the
  *      progress, the stopped and the full result, the proposals, the prompt dialog and the Outdated
  *      card (ORGANIZE_STILLS);
- *  12. the sweep and Clear all on beside it (threads_sweep and threads_ack_clear on the page; on the
- *      server, held for this test alone, the sweep's switch and the one that records his press so a
- *      card greys in place; the cards it counts are posted after that): the list has ONE bar row,
- *      the sweep's count at its left and, at its right, "Clear all (1)" then the Organize key at
- *      the row's end; the count key puts the
- *      focus on a card whose top lands below the row, the row stays at the top while the list
+ *  12. the sweep on beside it (threads_sweep on the page; on the server, held for this test alone,
+ *      the sweep's switch; the cards it counts are posted after that): the list has ONE bar row, the
+ *      sweep's count at its left and the Organize key at the row's right end, its keys line holding
+ *      that key alone (beside the count from the keys' threshold up, under it below); the count key
+ *      puts the focus on a card whose top lands below the row, the row stays at the top while the list
  *      scrolls, the Organize key opens its menu inside the window and Escape hands the focus back;
  *      the same at 390 px wide and dark. Stills of both.
  */
@@ -78,7 +77,6 @@ import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
-import { CLEAR_ALL_WORD } from '../../../web/src/components/org/stay-words'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 import type { OrganizeActionId, OrganizePreview } from '../../../web/src/api/org-organize'
 
@@ -1277,12 +1275,11 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   await still(page, card, 'outdated-390-dark')
 })
 
-test('the sweep and Clear all on beside it: one bar row, the count at its left, Clear all then the Organize key at its right, and each works', async ({ page, request }) => {
-  // What the server itself reads for this row, held for this test alone: his press is recorded, so the
-  // card greys in place (threads_ack_stays), and the moment the sweep came on (threads_sweep), so the
-  // cards posted after it count as not seen.
+test('the sweep on beside it: one bar row, the count at its left, the Organize key at its right, and each works', async ({ page, request }) => {
+  // What the server itself reads for this row, held for this test alone: the moment the sweep came on
+  // (threads_sweep), so the cards posted after it count as not seen.
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  const release = await holdServerFlags(request, walnutHome, { threads_ack_stays: true, [SWEEP_ID]: true })
+  const release = await holdServerFlags(request, walnutHome, { [SWEEP_ID]: true })
   try {
     await oneRowWalk(page, request)
   } finally {
@@ -1291,53 +1288,35 @@ test('the sweep and Clear all on beside it: one bar row, the count at its left, 
 })
 
 async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void> {
-  const ALL = [...FLAGS, SWEEP_ID, 'threads_ack_clear']
-  // News on cards of this test's own, as the node files it: two for each width, one he acknowledges
-  // (greyed in place: what Clear all counts) and one he has not seen (what the count counts).
-  const post = async (title: string, text: string) => (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `${title} ${STAMP}`, text, from: 'node', state: 'answered', reply: `${text} All of it, as asked.` })).thread.id
-  const poles = await post('Bean poles', 'The bean poles are up along the south bed.')
+  const ALL = [...FLAGS, SWEEP_ID]
+  // News on cards of this test's own, as the node files it, after the sweep came on: what the count counts.
+  const post = async (title: string, text: string) => { await send(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `${title} ${STAMP}`, text, from: 'node', state: 'answered', reply: `${text} All of it, as asked.` }) }
+  await post('Bean poles', 'The bean poles are up along the south bed.')
   await post('Pea sticks', 'The pea sticks are cut and bundled.')
-  const onions = await post('Onion sets', 'The onion sets are planted in two rows.')
+  await post('Onion sets', 'The onion sets are planted in two rows.')
   await post('Leek seedlings', 'The leek seedlings are pricked out.')
 
-  /** His press on a card's own key for all its replies (a card posted above has two): one write, answered, and the card greyed whole in place. */
-  const acknowledge = async (id: string): Promise<void> => {
-    const c = page.locator(cardSel(id))
-    await expect(c).toHaveCount(1, { timeout: 30_000 })
-    await c.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
-    if (await c.getByTestId('org-thread-folded').count()) await c.getByTestId('org-thread-show').click()
-    const ack = c.getByTestId('org-thread-ack-all')
-    await expect(ack).toBeVisible({ timeout: 30_000 })
-    const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
-    await ack.click()
-    expect((await answered).status()).toBe(200)
-    await expect(c).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
-  }
-  /** The list's one bar row: the count at its left, Clear all then the Organize key at its right, all on one line. */
+  /** The list's one bar row: the count at its left, the Organize key at its right, the keys line holding that key alone. */
   const oneRow = async (rail: Locator, width: number): Promise<{ bar: Locator; count: Locator }> => {
     const bar = rail.locator('[data-testid="org-threads"] > [data-thread-list-bar]')
     await expect(bar).toHaveCount(1)
     await expect(rail.getByTestId('thread-list-bar')).toHaveCount(1)
     const count = bar.getByTestId('thread-sweep-key')
-    const clear = bar.getByTestId('thread-list-clear')
     await expect(count).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
-    await expect(clear).toHaveText(`${CLEAR_ALL_WORD} (1)`, { timeout: 30_000 })
     await expect(bar.getByTestId('thread-organize-key')).toBeVisible()
-    expect(await bar.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-testid')))).toEqual(['thread-list-clear', 'thread-organize-key'])
+    expect(await bar.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-testid')))).toEqual(['thread-organize-key'])
+    await expect(bar.getByTestId('thread-list-clear'), 'the row holds no Clear all').toHaveCount(0)
     await framesDrawn(page, 6)
     const b = (await bar.boundingBox())!
     const c = (await count.boundingBox())!
-    const x = (await clear.boundingBox())!
     const k = (await key(page).boundingBox())!
     const mid = (r: { y: number; height: number }) => r.y + r.height / 2
     // The keys beside the count from the keys' threshold up, on the line under it in a narrower row (thread-list-bar.css).
     const inner = await bar.evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
     if (inner >= KEYS_BESIDE) expect(Math.abs(mid(c) - mid(k)), `a row ${inner} px wide: the count and the Organize key are on one line`).toBeLessThanOrEqual(3)
     else expect(k.y, `a row ${inner} px wide: the Organize key is on the line under the count's`).toBeGreaterThanOrEqual(c.y + c.height - 1)
-    expect(Math.abs(mid(x) - mid(k)), 'Clear all and the Organize key are on one line').toBeLessThanOrEqual(3)
     expect(c.x - b.x, 'the count is at the row\'s left').toBeLessThanOrEqual(12)
-    if (inner >= KEYS_BESIDE) expect(c.x + c.width, 'the count ends before Clear all').toBeLessThan(x.x)
-    expect(x.x + x.width, 'Clear all ends before the Organize key').toBeLessThanOrEqual(k.x)
+    if (inner >= KEYS_BESIDE) expect(c.x + c.width, 'the count ends before the Organize key').toBeLessThan(k.x)
     expect(b.x + b.width - (k.x + k.width), 'the Organize key is at the row\'s right end').toBeLessThanOrEqual(12)
     expect(k.x + k.width, 'the Organize key is inside the row').toBeLessThanOrEqual(b.x + b.width + 0.5)
     expect(b.x + b.width, 'the row ends inside the window').toBeLessThanOrEqual(width + 0.5)
@@ -1370,7 +1349,6 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
   // 1280 wide, light.
   const rail = await openList(page, V, ALL)
   await openGroups(page)
-  await acknowledge(poles)
   const wide = await oneRow(rail, V.width)
   await scrollList(page, 0)
   const top = (await wide.bar.boundingBox())!.y
@@ -1380,13 +1358,11 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
   expect(Math.abs((await wide.bar.boundingBox())!.y - top), 'the row stays at the top of the scroller').toBeLessThanOrEqual(20)
   await menuOpens()
   await jumpLands(rail, wide.bar, wide.count)
-  await expect(wide.bar.getByTestId('thread-list-clear')).toHaveText(`${CLEAR_ALL_WORD} (1)`)
   await still(page, rail, 'both-bars-1280-light')
 
   // 390 wide, dark: opened wide (the sidebar leads to the node), then narrowed, the list full screen.
   const narrow = await openList(page, { ...V, theme: 'dark' }, ALL)
   await openGroups(page)
-  await acknowledge(onions)
   await page.setViewportSize({ width: 390, height: 844 })
   await framesDrawn(page, 10)
   await page.getByTestId('org-rail-fullscreen').click()

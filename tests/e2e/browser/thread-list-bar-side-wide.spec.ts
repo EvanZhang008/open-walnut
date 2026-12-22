@@ -1,18 +1,19 @@
 /**
  * The Threads list's bar row (ThreadListBar.tsx) in a side bar a little wider than its default: its row
- * about 442 px, the count and a "2 decisions open" key at its left. A 2026-12-20 walk on a copy of real
- * data, 1256 x 775, found the row 72 px tall, 95 px once Clear all came (the decisions key went under
- * the count, the keys' column grew), 72 again once it went, and the first card moving 32 px up in one
- * frame as Clear all let a greyed box of it go, his pointer resting on the key. The row's height now
- * depends on its width and its lines alone (thread-list-bar.css; every wording at every width:
- * thread-list-bar-one-height.spec.ts); this walk holds the presses themselves.
+ * about 442 px, the count and a "2 decisions open" key at its left, List / Tree and Organize at its right.
+ * A 2026-12-20 walk on a copy of real data, 1256 x 775, found the row changing height as a key came into
+ * it and went, and the cards in his view moving with it. The row now holds no key that comes and goes
+ * ("Clear all" stays on the greyed cards, stay-label.tsx), and its height depends on its width and its
+ * lines alone (thread-list-bar.css; every wording at every width: thread-list-bar-one-height.spec.ts);
+ * this walk holds the presses themselves.
  *
  * At 1440 x 775 with the side bar set to that width:
- *  1. an Acknowledge on a card in his view brings Clear all into the row: the row's height and every
- *     card in his view stay, every frame for 3 s;
- *  2. a tall first card with its head under the row and one of its boxes in his view: his Acknowledge of
- *     that box, then Clear all pressed with his pointer left resting on it: the row's height and the
- *     card's top stay, every frame for 3 s, as the greyed box goes.
+ *  1. the row is ONE line: its width inside its padding is at least the keys' threshold (KEYS_BESIDE,
+ *     read from the style sheet), so the keys stand beside the count;
+ *  2. an Acknowledge on a card in his view greys it: the row's height and every card in his view stay,
+ *     every frame for 3 s, and no key comes into the row;
+ *  3. that card's own Clear all, pressed with his pointer left resting on it, lets it go: the row's
+ *     height stays, every frame for 3 s.
  * Made-up garden threads, seeded per run. Never production.
  */
 import fs from 'node:fs'
@@ -22,6 +23,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
+import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -80,10 +82,13 @@ test.afterAll(async ({ request }) => {
 
 const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((done) => { let k = 0; const f = () => (++k >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
 
-interface Held { moved: number; tracked: number; scroll: number[]; rowBefore: number; rowAfter: number; rowMost: number; rowLeast: number; keyAt: number | null; done: boolean }
+interface Held { moved: number; tracked: number; scroll: number[]; rowBefore: number; rowAfter: number; rowMost: number; rowLeast: number; changedAt: number | null; done: boolean }
 
-/** From now, for 3 s: how far the cards `ids` (all in his view when none) moved, the list's scroll, and the row's height through it. */
-const watch = (page: Page, ids: string[] = []) => page.evaluate(([rail, ids]) => {
+/**
+ * From now, for 3 s: how far the cards `ids` (all in his view when none) moved, the list's scroll, the
+ * row's height through it, and when (ms from its start) `change` first stopped or started matching.
+ */
+const watch = (page: Page, change: string, ids: string[] = []) => page.evaluate(([rail, change, ids]) => {
   const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
   const v = body.getBoundingClientRect()
   const rowH = () => Math.round(body.querySelector<HTMLElement>('[data-testid="thread-list-bar"]')?.getBoundingClientRect().height ?? 0)
@@ -91,14 +96,14 @@ const watch = (page: Page, ids: string[] = []) => page.evaluate(([rail, ids]) =>
   const picked = cards().filter((c) => ids.length ? ids.includes(c.dataset.threadId!) : (() => { const r = c.getBoundingClientRect(); return r.height > 0 && r.bottom > v.top && r.top < v.bottom })())
   const tops = new Map(picked.map((c) => [c.dataset.threadId!, c.getBoundingClientRect().top]))
   const w = window as unknown as { __mv: Held }
-  w.__mv = { moved: 0, tracked: tops.size, scroll: [Math.round(body.scrollTop)], rowBefore: rowH(), rowAfter: rowH(), rowMost: rowH(), rowLeast: rowH(), keyAt: null, done: false }
-  // When Clear all came or went inside the watch (ms from its start): the frames read cover that change.
-  const keyNow = () => !!body.querySelector('[data-testid="thread-list-clear"]')
-  const keyWas = keyNow()
+  w.__mv = { moved: 0, tracked: tops.size, scroll: [Math.round(body.scrollTop)], rowBefore: rowH(), rowAfter: rowH(), rowMost: rowH(), rowLeast: rowH(), changedAt: null, done: false }
+  // When the change came inside the watch (ms from its start): the frames read cover it.
+  const now = () => !!body.querySelector(change)
+  const was = now()
   const t0 = performance.now()
   const until = t0 + 3000
   const tick = () => {
-    if (w.__mv.keyAt === null && keyNow() !== keyWas) w.__mv.keyAt = Math.round(performance.now() - t0)
+    if (w.__mv.changedAt === null && now() !== was) w.__mv.changedAt = Math.round(performance.now() - t0)
     for (const c of cards()) { const t = tops.get(c.dataset.threadId!); if (t !== undefined) w.__mv.moved = Math.max(w.__mv.moved, Math.round(Math.abs(c.getBoundingClientRect().top - t))) }
     const s = Math.round(body.scrollTop); if (w.__mv.scroll[w.__mv.scroll.length - 1] !== s) w.__mv.scroll.push(s)
     const h = rowH(); w.__mv.rowAfter = h; w.__mv.rowMost = Math.max(w.__mv.rowMost, h); w.__mv.rowLeast = Math.min(w.__mv.rowLeast, h)
@@ -106,7 +111,7 @@ const watch = (page: Page, ids: string[] = []) => page.evaluate(([rail, ids]) =>
     else w.__mv.done = true
   }
   requestAnimationFrame(tick)
-}, [RAIL, ids] as const)
+}, [RAIL, change, ids] as const)
 const watched = async (page: Page): Promise<Held> => { await page.waitForFunction(() => (window as unknown as { __mv?: { done?: boolean } }).__mv?.done === true); return page.evaluate(() => (window as unknown as { __mv: Held }).__mv) }
 
 /** Press `key` with the pointer moved onto it first and left resting there: nothing over it. */
@@ -121,7 +126,7 @@ async function pressResting(page: Page, key: ReturnType<Page['locator']>): Promi
 /** The list's own scroll set so `el`'s top is `px` below the view's top. */
 const scrollToTop = (page: Page, sel: string, px: number) => page.evaluate(([rail, sel, px]) => { const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!; const el = body.querySelector<HTMLElement>(sel as string)!; body.scrollTop += Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top - (px as number)) }, [RAIL, sel, px] as const)
 
-test('a side bar a little wider than its default: Clear all comes and goes, the row and the cards in his view stay', async ({ page }) => {
+test('a side bar a little wider than its default: one line, and the row and the cards in his view stay as a card greys and goes', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await preparePage(page, { width: 1440, height: 775, theme: 'light' }, ON)
@@ -130,65 +135,56 @@ test('a side bar a little wider than its default: Clear all comes and goes, the 
   await expect(rail).toHaveAttribute('data-placement', 'side')
   const bar = page.locator(`${RAIL} [data-testid="thread-list-bar"]`)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`), 'the row draws its decisions key').toBeVisible({ timeout: 30_000 })
+  const keysLine = bar.getByTestId('thread-list-bar-keys')
+  await expect(keysLine.getByTestId('org-threads-view-tree'), 'the row draws List / Tree').toBeVisible()
   const shape = await bar.evaluate((row) => { const cs = getComputedStyle(row); return { inner: Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), kept: row.hasAttribute('data-thread-list-bar'), h: Math.round(row.getBoundingClientRect().height) } })
-  console.log(`[thread-list-bar-side-wide] the row: ${JSON.stringify(shape)}`)
+  console.log(`[thread-list-bar-side-wide] the row: ${JSON.stringify({ ...shape, KEYS_BESIDE })}`)
   expect(shape.inner, 'the side bar\'s row is wider than its default, about 442 px (px inside)').toBeGreaterThanOrEqual(420)
   expect(shape.kept, 'the row is kept at the top of the list\'s view').toBe(true)
   fs.mkdirSync(OUT, { recursive: true })
 
-  // 1. A card in his view greyed by its Acknowledge: Clear all comes into the row.
-  const card = page.locator(cardSel(PLAIN[0]!))
-  const ack = card.locator('[data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"]').filter({ visible: true }).first()
-  await scrollToTop(page, `[data-testid="org-thread"][data-thread-id="${PLAIN[0]}"]:not([data-copy])`, shape.h + 40)
-  await frames(page, 10)
-  await rail.screenshot({ path: `${OUT}/before-key.png` })
-  await watch(page)
-  await pressResting(page, ack)
-  const keyIn = await watched(page)
-  console.log(`[thread-list-bar-side-wide] the Acknowledge, 3 s of frames: ${JSON.stringify(keyIn)}`)
-  await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`), 'Clear all comes into the row').toHaveCount(1, { timeout: 15_000 })
-  await rail.screenshot({ path: `${OUT}/with-key.png` })
-  expect(keyIn.keyAt, 'Clear all came while the frames were read (ms)').not.toBeNull()
-  expect(keyIn.tracked, 'cards in his view were read').toBeGreaterThan(0)
-  check(keyIn.moved, 'the cards in his view as Clear all comes (px, every frame for 3 s)').toBeLessThanOrEqual(1)
-  check([keyIn.rowLeast, keyIn.rowMost], 'the row\'s height through its coming (px, least and most)').toEqual([keyIn.rowBefore, keyIn.rowBefore])
-  // Clear all lets the card go (the cards after it glide up into its place): the row's height through it.
-  await watch(page)
-  await pressResting(page, page.locator(`${RAIL} [data-testid="thread-list-clear"]`))
-  const keyOut = await watched(page)
-  console.log(`[thread-list-bar-side-wide] Clear all, 3 s of frames: ${JSON.stringify(keyOut)}`)
-  await expect(page.locator(cardSel(PLAIN[0]!))).toHaveCount(0, { timeout: 15_000 })
-  await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(0)
-  expect(keyOut.keyAt, 'Clear all went while the frames were read (ms)').not.toBeNull()
-  check([keyOut.rowLeast, keyOut.rowMost], 'the row\'s height through its going (px, least and most)').toEqual([keyOut.rowBefore, keyOut.rowBefore])
+  // 1. One line: a row this wide is at or above the keys' threshold, so the keys stand beside the count, sharing its line.
+  expect(KEYS_BESIDE, 'the keys\' threshold is read from the style sheet').toBeGreaterThan(0)
+  expect(shape.inner, `a row ${shape.inner} px wide inside is at least the keys' threshold (${KEYS_BESIDE} px)`).toBeGreaterThanOrEqual(KEYS_BESIDE)
+  const count = (await bar.locator('[data-testid="thread-sweep-key"], [data-testid="thread-sweep-said"]').first().boundingBox())!
+  const keys = (await keysLine.boundingBox())!
+  const mid = count.y + count.height / 2
+  expect(mid >= keys.y - 1 && mid <= keys.y + keys.height + 1, `the count (middle at ${mid}) stands beside the keys (${keys.y} to ${keys.y + keys.height}), on one line`).toBe(true)
+  expect(keys.x >= count.x + count.width - 1, 'the keys stand at the count\'s right').toBe(true)
 
-  // 2. The tall first card, its head under the row, its first box in his view: his Acknowledge of that box,
-  // then Clear all with his pointer left on it. The card's top stays as its greyed box goes.
-  await page.mouse.move(5, 5)
-  const big = page.locator(cardSel(BIG))
-  const boxAck = big.locator('[data-testid="org-thread-entry-ack"]').filter({ visible: true }).first()
-  await scrollToTop(page, `[data-testid="org-thread"][data-thread-id="${BIG}"]:not([data-copy])`, -40)
+  // 2. A card in his view greyed by its Acknowledge: the row and the cards in his view stay, no key comes into the row.
+  const id = PLAIN[0]!
+  const card = page.locator(cardSel(id))
+  const ack = card.locator('[data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"]').filter({ visible: true }).first()
+  await scrollToTop(page, `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`, shape.h + 40)
   await frames(page, 10)
-  const at = await boxAck.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return { top: Math.round(r.top - v.top), inView: r.top >= v.top && r.bottom <= v.bottom } })
-  console.log(`[thread-list-bar-side-wide] the box's Acknowledge: ${JSON.stringify(at)}`)
-  expect(at.inView, 'the box\'s Acknowledge he presses is in his view').toBe(true)
-  await pressResting(page, boxAck)
-  await expect(big.locator('[data-ack-stay-box]'), 'the box is greyed in place').toHaveCount(1, { timeout: 15_000 })
-  const clear = page.locator(`${RAIL} [data-testid="thread-list-clear"]`)
-  await expect(clear).toHaveCount(1, { timeout: 15_000 })
+  await rail.screenshot({ path: `${OUT}/before-ack.png` })
+  await watch(page, `[data-testid="org-thread"][data-thread-id="${id}"][data-ack-stay]:not([data-copy])`)
+  await pressResting(page, ack)
+  const greyedIn = await watched(page)
+  console.log(`[thread-list-bar-side-wide] the Acknowledge, 3 s of frames: ${JSON.stringify(greyedIn)}`)
+  await expect(card, 'the card is greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  await rail.screenshot({ path: `${OUT}/greyed.png` })
+  expect(greyedIn.changedAt, 'the card greyed while the frames were read (ms)').not.toBeNull()
+  expect(greyedIn.tracked, 'cards in his view were read').toBeGreaterThan(0)
+  check(greyedIn.moved, 'the cards in his view as the card greys (px, every frame for 3 s)').toBeLessThanOrEqual(1)
+  check([greyedIn.rowLeast, greyedIn.rowMost], 'the row\'s height as the card greys (px, least and most)').toEqual([greyedIn.rowBefore, greyedIn.rowBefore])
+  await expect(bar.locator('[data-testid="thread-list-clear"]'), 'no Clear all comes into the row').toHaveCount(0)
+
+  // 3. The card's own Clear all lets it go (the cards after it glide up into its place): the row's height through it.
+  const clear = card.getByTestId('thread-ack-stay-clear')
+  await expect(clear, 'the greyed card offers its own Clear all').toBeVisible({ timeout: 15_000 })
+  await clear.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
   await frames(page, 10)
-  await rail.screenshot({ path: `${OUT}/box-with-key.png` })
-  await watch(page, [BIG])
+  await watch(page, `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   await pressResting(page, clear)
-  const boxOut = await watched(page)
-  console.log(`[thread-list-bar-side-wide] Clear all on the box, his pointer resting, 3 s of frames: ${JSON.stringify(boxOut)}`)
-  await expect(big.locator('[data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
-  await rail.screenshot({ path: `${OUT}/box-gone.png` })
-  expect(boxOut.keyAt, 'Clear all went while the frames were read (ms)').not.toBeNull()
-  expect(boxOut.tracked, 'the tall card was read').toBe(1)
-  expect(boxOut.moved, 'the tall card\'s top as its greyed box goes, his pointer on the bar (px, every frame for 3 s)').toBeLessThanOrEqual(1)
-  expect([boxOut.rowLeast, boxOut.rowMost], 'the row\'s height through it (px, least and most)').toEqual([boxOut.rowBefore, boxOut.rowBefore])
+  const gone = await watched(page)
+  console.log(`[thread-list-bar-side-wide] the card's Clear all, 3 s of frames: ${JSON.stringify(gone)}`)
+  await expect(page.locator(cardSel(id))).toHaveCount(0, { timeout: 15_000 })
+  await rail.screenshot({ path: `${OUT}/gone.png` })
+  expect(gone.changedAt, 'the card went while the frames were read (ms)').not.toBeNull()
+  check([gone.rowLeast, gone.rowMost], 'the row\'s height as the card goes (px, least and most)').toEqual([gone.rowBefore, gone.rowBefore])
   // One height through the whole walk.
-  check(boxOut.rowAfter, 'the row\'s height at the end, as at the start (px)').toBe(shape.h)
+  check(gone.rowAfter, 'the row\'s height at the end, as at the start (px)').toBe(shape.h)
   expect(errors).toEqual([])
 })
