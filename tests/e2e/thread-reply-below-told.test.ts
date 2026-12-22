@@ -10,6 +10,9 @@
  * The lead's session gets one line riding its next message (never a wake) naming the task and his
  * words (the leaders' line once the task read it still comes, as before); a chat Follow up, whose
  * words reach the lead's session themselves, adds no line.
+ *
+ * A Reply from an older box of that card while it waits on his decision (threads_box_input; web
+ * thread-box-reply.tsx) names that box: the decision stands, and the task hears which question it follows.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -32,6 +35,8 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
+import { updateConfig } from '../../src/core/config-manager.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { ANSWERED_KEY, _clearAnsweredForTest } from '../../src/core/org/thread-answered-notes.js'
@@ -40,16 +45,24 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 const LEAD_SID = '55555555-5555-6666-7777-0000000be001'
 const CHILD_SID = '55555555-5555-6666-7777-0000000be002'
 const CARD = 'th-be0e0001'
+const DECISION = 'th-be0e0002'
+const OLDER = 'tm-be0e0002'
 const WORDS = 'Use the long ladder from the shed for the tall trees, and ask someone to hold it.'
 let base = ''
 let leadId = ''
 let childId = ''
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const OLDER_AT = ago(45)
 
 /** The child's card: its question to him. */
 const childThreads = (): OrgThread[] => [
   { id: CARD, title: 'Ladder for the tall trees', titled: true, state: 'working', reply: 'The tall trees need a ladder: which one?', replyAt: ago(20), createdAt: ago(30), updatedAt: ago(20), by: 'task:child',
     messages: [{ id: 'tm-be0e0001', at: ago(30), text: 'Prune the tall apple trees too.', via: 'chat', answer: { text: 'Which ladder should I use?', at: ago(20) } }] },
+  { id: DECISION, title: 'Which day to prune', titled: true, state: 'needs', needsAt: ago(10), ask: 'Saturday or Sunday?', askId: 'ask-be0e0002', options: [{ id: 'sat', label: 'Saturday' }, { id: 'sun', label: 'Sunday' }], reply: 'The shears are sharp.', replyAt: ago(10), createdAt: ago(60), updatedAt: ago(10), by: 'task:child',
+    messages: [
+      { id: OLDER, at: ago(50), text: 'Do the pears need it too?', via: 'chat', readsNothing: true, answer: { text: 'Only the old one.', at: OLDER_AT, part: true } },
+      { id: 'tm-be0e0003', at: ago(40), text: 'Which shears?', via: 'chat', readsNothing: true, answer: { text: 'The long ones.', at: ago(35), part: true } },
+    ] },
 ] as OrgThread[]
 
 beforeAll(async () => {
@@ -101,5 +114,25 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     const before = ridingLine(LEAD_SID, ANSWERED_KEY) ?? ''
     await replyOnThread({ viewer: leadId, node: childId, threadId: CARD, text: 'And wear gloves for the thorny branches.', by: 'human', at: new Date().toISOString(), viewerHeard: true })
     expect(ridingLine(LEAD_SID, ANSWERED_KEY) ?? '').toBe(before)
+  })
+
+  it('a Reply from an older box while the card waits on his decision: it names that box, the decision stands, and the task hears which question it follows', async () => {
+    await updateConfig({ experimental: { threads_box_input: true } } as never)
+    const words = 'Leave the old pear for spring.'
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: words, thread: DECISION, owner: childId, key: 'pr-be0e0002', threadRe: OLDER, threadReAt: OLDER_AT }),
+    })
+    expect(res.status, await res.clone().text()).toBeLessThan(300)
+    const card = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!
+    expect(card.state).toBe('needs')
+    expect(card.options?.map((o) => o.label)).toEqual(['Saturday', 'Sunday'])
+    const mine = card.messages.find((m) => m.text === words)!
+    expect(mine).toMatchObject({ re: OLDER })
+    // It reads that box, as its own Acknowledge would, and no other.
+    expect(card.messages.map((m) => !!m.readAt).slice(0, 2)).toEqual([true, false])
+    expect(mine.answers, 'never the decision\'s answer').toBeUndefined()
+    // The task's own session: his words, and the question they follow.
+    await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It follows his question "Do the pears need it too?".')
   })
 })
