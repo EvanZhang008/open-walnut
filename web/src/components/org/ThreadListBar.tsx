@@ -29,12 +29,6 @@ import '@/styles/thread-list-bar.css';
 export interface ThreadListBarProps {
   /** The list's sweep, when it has one: its count and lines are the row's left side while it draws them. */
   sweep?: ThreadSweep;
-  /**
-   * A segmented switch is among its keys (the list's List / Tree, thread-cards-tree.tsx): on a phone a
-   * segment is drawn 44 px tall in a track of 48, so the count's line and the keys' line are each 48
-   * and centre what they hold (thread-list-bar.css).
-   */
-  segmented?: boolean;
   /** The list's keys (a key that is not there is passed as null, never as an empty element). */
   children?: ReactNode;
 }
@@ -42,7 +36,7 @@ export interface ThreadListBarProps {
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
 const NO_ROW = { current: null };
 
-export function ThreadListBar({ sweep, segmented = false, children }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length);
@@ -86,7 +80,7 @@ export function ThreadListBar({ sweep, segmented = false, children }: ThreadList
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={BAR_ROW} data-testid="thread-list-bar" {...(segmented ? { 'data-segmented': '' } : {})} {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
+    <div ref={rowRef} className={BAR_ROW} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{more}</div>}
     </div>

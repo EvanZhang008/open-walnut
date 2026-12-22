@@ -109,7 +109,7 @@ describe('Clear all is no key of the row', () => {
     expect(q(list, 'thread-list-bar')!.textContent).not.toContain('Clear all')
   })
 
-  it('the row takes no prop for it: the component reads the sweep, the segmented mark and its keys', async () => {
+  it('the row takes no prop for it: the component reads the sweep and its keys', async () => {
     const list = await draw({ clear: { n: 2, run: () => {} }, kept: true })
     expect(list.innerHTML).toBe('')
   })
@@ -123,8 +123,7 @@ describe('the row\'s place', () => {
     expect(listBarOf(list)).toBe(row)
   })
 
-  it('a segmented switch among its keys marks the row', async () => {
-    expect(q(await draw({ segmented: true }, [], [key('a-key')]), 'thread-list-bar')!.hasAttribute('data-segmented')).toBe(true)
+  it('the row carries no mark for the kind of key it holds: every key keeps its drawing by its family\'s rule', async () => {
     expect(q(await draw({}, [], [key('a-key')]), 'thread-list-bar')!.hasAttribute('data-segmented')).toBe(false)
   })
 })

@@ -36,6 +36,9 @@ outlined pin. Both used the same `.btn` class, but each card restyled it in its 
    rule at its component's one definition, never a screen's own: a key keeps its drawing and gets a
    centred 44 px `::before` and a 44 px width (`buttons.css`, as the phone app's keys keep their
    drawing); a tab and a segment are drawn 44 px tall, as their strip scrolls and clips an outset;
+   a small segmented control (`size="sm"`: among keys in one line, in a menu row, in a popover)
+   keeps its drawing, as a small switch does (a 28 px track, so beside keys it is as tall as they
+   are), its 44 px targets inside the strip's own padding, which takes no room in the line;
    a disclosure line, a list row and a chip row are 44 px apart; a switch is 51x31 with a 45 px
    target (`choice-controls.css`). A key draws no `::before` of its own (the outset takes it). A
    key that is no family key (a card's title, its text keys, a grip) takes `wn-finger-target`
@@ -365,7 +368,7 @@ width); it never gives them a fill, border, corner or size of its own, and never
 | Kind | Component | Use it for | Look | On state |
 |---|---|---|---|---|
 | Tabs | `Tabs` (items), or `TabList` + `Tab` for tabs that carry a close button | switching between the panels or pages of one view, at the top of a pane | text tabs on one line in a 32 px strip, 2 px apart, each a 26 px capsule (`--radius-full`), padding 0 10 px, 13 px weight 500 `--fg-secondary`, `--bg-hover` under the pointer; the selected one a capsule of `--accent-subtle` with `--accent-text` words (the 11-19 round tab the user asked back for); a 1 px `--border` line under the strip (`flush` drops it on a header that has its own); a count in 11 px `--fg-muted`; a vertical list (`aria-orientation="vertical"`, the model picker's engine rail) has no lines and draws the selected tab as a Nav item's current page (`--accent-subtle` fill, `--accent-text`, weight 500) | `aria-selected` on `role=tab`; arrows, Home and End move and select |
-| Segmented | `SegmentedControl` (also exported as `Segmented`) | one of 2 to 6 values of a setting or a view mode, inline in a row or a toolbar | a 28 px `--choice-track` (`--bg-tertiary`) track, round (`--radius-full`), 2 px inset; segments 24 px, padding 0 12 px, round, 12 px weight 500 `--fg-secondary`; the selected one a lifted thumb (`--bg-elevated`, a white tint in dark) with a 1 px shadow and `--fg` text; `fill` makes equal segments across the line; `size="sm"` (segments padded 0 8 px) in a menu row or a popover; it never runs past its container (it shrinks and scrolls); icon segments are 28 px circles; `value={null}` picks nothing, for a setting that is not in effect yet (no vault for its length) | `aria-checked` on `role=radio` in a `role=radiogroup`; arrows move and select |
+| Segmented | `SegmentedControl` (also exported as `Segmented`) | one of 2 to 6 values of a setting or a view mode, inline in a row or a toolbar | a 28 px `--choice-track` (`--bg-tertiary`) track, round (`--radius-full`), 2 px inset; segments 24 px, padding 0 12 px, round, 12 px weight 500 `--fg-secondary`; the selected one a lifted thumb (`--bg-elevated`, a white tint in dark) with a 1 px shadow and `--fg` text; `fill` makes equal segments across the line; `size="sm"` (segments padded 0 8 px) in a line of keys, a menu row or a popover, where on a phone it keeps this drawing (item 7); it never runs past its container (it shrinks and scrolls); icon segments are 28 px circles; `value={null}` picks nothing, for a setting that is not in effect yet (no vault for its length) | `aria-checked` on `role=radio` in a `role=radiogroup`; arrows move and select |
 | Chip | `Chip`, several in a `ChipGroup` | a filter over a list (one or many on), or a pick among options that wrap | 24 px, round (`--radius-full`), padding 0 8 px, 12 px weight 500; off `--bg-secondary` fill and `--fg-secondary` text, hover `--bg-tertiary`; on `--accent-subtle` fill, `--accent-text` text and an accent hairline; a count in 11 px `--fg-muted` | `aria-pressed` (or `aria-checked` on a `role=radio` chip) |
 | Switch | `ToggleSwitch` | an on/off setting that takes effect at once | 38 x 22 track (`size="sm"`: 28 x 16 in a menu row or a dense toolbar), off `--choice-switch-off`, on `--accent`, white round thumb; round, as every key | `aria-checked` on `role=switch` |
 | Checkbox, Radio | `Checkbox`, `Radio` (`SettingsCheckbox` for a Settings list row) | picking items of a list, or a choice a form applies on Save; a radio for one of a few choices that each need a line of words | the native input drawn: 16 px, corner 4 px (half of `--radius-sm`; a radio is round), 1 px `--choice-box-border`; checked `--accent` with a white tick (a radio a 5 px accent ring); with `label` the box and words are one clickable row, 8 px apart, 13 px, an optional 12 px `--fg-muted` detail line | `:checked` (`:indeterminate` for "some") |
@@ -456,7 +459,8 @@ column of radios. Several of a list of items (rows, calendars) are checkboxes; s
 over a list are chips.
 
 Heights next to the neighbours: a 28 px segmented control or a 24 px chip sits in a toolbar beside
-28 px tool buttons; in a card's 34 px answer row there is no segmented control or chip (its choices
+28 px tool buttons, on a phone too, where the control is the small one (keys of one line are drawn
+at one height; only the tap grows); in a card's 34 px answer row there is no segmented control or chip (its choices
 are the option rows of "The button family").
 
 Controls that only mean something while a master switch is on (an Inbox Triage rule under the

@@ -1081,7 +1081,8 @@ fieldset.wn-group {
    tabs took a 24 px tap and its segments 22, the Org list's "2 directors" lines 22, an Apps card's
    switch 20). A tab and a segment stand in a strip that scrolls sideways and so clips anything drawn
    past it: they are drawn 44 px tall, as Home's tabs and the Calendar's Day / Week / Month already
-   were (their own rules went with this one). A disclosure line in a list (and a <summary>) is a row, 44 px tall; the
+   were (their own rules went with this one). A small segmented control keeps its drawing instead,
+   as a small switch does (below). A disclosure line in a list (and a <summary>) is a row, 44 px tall; the
    chevron alone is a row's own fold and keeps its size (an outset took the tap meant for the line
    under it, Home's "1 Needs you"); a disclosure inside a line of text is a link in a sentence and
    keeps the line's height. A switch takes
@@ -1098,6 +1099,41 @@ fieldset.wn-group {
     min-width: 44px;
     min-height: 44px;
     justify-content: center;
+  }
+  /* A small segmented control (size="sm": among keys in one line, in a menu row, in a popover)
+     keeps its drawing, as a key and a small switch do: a 28 px track, 24 px segments, each with the
+     key's centred 44 px target, so beside keys it is as tall as they are and its line does not grow
+     (2026-12-22: the Threads list's List / Tree stood 48 px tall beside a 28 px Organize, two
+     heights in one line). The strip scrolls sideways and so clips what is past its padding box: the
+     room for the targets is the strip's own padding, 8 px above and below the track, which takes no
+     room in the line (the margin takes it back) and draws nothing (the track is the content box,
+     its corners a 14 px circle). The track's 2 px round the segments are theirs: a margin above and
+     below each, and before the first and after the last. */
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm {
+    min-height: 44px;
+    margin-block: -8px;
+    padding: 8px 0;
+    border-radius: 14px / 22px;
+    background-clip: content-box;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm > .wn-seg-item {
+    min-height: 0;
+    margin-block: 2px;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm > .wn-seg-item:first-of-type {
+    margin-left: 2px;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm > .wn-seg-item:last-of-type {
+    margin-right: 2px;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm > .wn-seg-item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
   }
   :is(.app-shell-navigation, .is-phone-layer) .wn-disclosure:not(.wn-disclosure-inline, .wn-disclosure-icon) {
     min-height: 44px;

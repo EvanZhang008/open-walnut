@@ -105,6 +105,17 @@ describe('each shared control has its phone finger rule at its definition', () =
     expect(px44(find(list, /\.wn-tabs:not\(\.wn-tabs-tiles\) > \.wn-tab$/, 'min-height')?.value)).toBe(true);
     expect(px44(find(list, /\.wn-seg-item$/, 'min-height')?.value)).toBe(true);
     expect(px44(find(list, /\.wn-seg-item$/, 'min-width')?.value)).toBe(true);
+    // A small one keeps its drawing, as a key does: a 44 px target about each segment's middle, in
+    // the room the strip's own padding keeps for it (a strip that scrolls clips what is past its
+    // padding box), which the strip's margin takes back from the line.
+    const small = /\.wn-seg\.wn-seg-sm$/;
+    expect(find(list, /\.wn-seg\.wn-seg-sm > \.wn-seg-item$/, 'min-height')?.value, 'a small segment is not drawn taller').toBe('0');
+    expect(find(list, /\.wn-seg\.wn-seg-sm > \.wn-seg-item::before$/, 'height')?.value).toBe('max(100%, 44px)');
+    expect(find(list, /\.wn-seg\.wn-seg-sm > \.wn-seg-item::before$/, 'position')?.value).toBe('absolute');
+    expect(px44(find(list, small, 'min-height')?.value), 'the strip holds the targets').toBe(true);
+    expect(find(list, small, 'padding')?.value).toBe('8px 0');
+    expect(find(list, small, 'margin-block')?.value, 'and takes no more room than its track').toBe('-8px');
+    expect(find(list, small, 'background-clip')?.value, 'the track is drawn 28 px tall').toBe('content-box');
     expect(px44(find(list, /\.wn-disclosure:not\(\.wn-disclosure-inline, \.wn-disclosure-icon\)$/, 'min-height')?.value)).toBe(true);
     expect(find(list, /\.toggle-switch\.settings-switch:not\(\.wn-switch-sm\)$/, 'width')?.value).toBe('51px');
     expect(find(list, /\.toggle-switch\.settings-switch:not\(\.wn-switch-sm\)$/, 'height')?.value).toBe('31px');

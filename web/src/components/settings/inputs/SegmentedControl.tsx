@@ -46,7 +46,8 @@ export interface SegmentedControlProps<V extends string> {
   className?: string
   /** Stretch to the container's width, each segment the same width. */
   fill?: boolean
-  /** `sm`: segments padded 0 8 px, for a menu row or a popover (as ToggleSwitch's `sm`). */
+  /** `sm`: segments padded 0 8 px, for a line of keys, a menu row or a popover (as ToggleSwitch's
+   *  `sm`); on a phone it keeps its drawing and takes a 44 px target, as a key does (choice-controls.css). */
   size?: 'md' | 'sm'
   /** Only Left/Right/Home/End move the pick: Up and Down are left to a menu that moves between its rows. */
   horizontalKeys?: boolean

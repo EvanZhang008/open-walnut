@@ -97,11 +97,9 @@
 /* On a phone a key takes a finger, 44 px tall about its middle (buttons.css): under a count every line
    of the row is that tall and centres what it holds, so the targets of one line never meet those of
    the line above or below it. One rule for every line (each line of the sweep, and the keys' line): a
-   new line has it with no word here. With a segmented switch among the keys (the list's List / Tree,
-   thread-cards-tree.tsx; ThreadListBar.tsx `segmented`), whose segments are drawn 44 px tall in a
-   track of 48 (choice-controls.css), the keys' line and the row's one line are 48 (standard.md: a
-   strip taller than its keys centres them, never stretches them); the count's line beside the keys
-   is as tall as they are (above), and on its own it is 44.
+   new line has it with no word here. Every key of the row keeps its drawing by its own family's rule
+   (a key and a small segmented switch are 28 px, each with a 44 px target: buttons.css, choice-controls.css),
+   so the row has no word for the kind of key it holds.
    The lines are already a finger apart by their own height, so the row keeps little more between
    them: 2 px between its lines, and the older cards' strip, whose key is a finger tall by itself,
    keeps 4 px above its words and nothing under its key; the key's finger-tall box reaches 4 px out
@@ -115,6 +113,4 @@
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older-ask > .btn { margin-block: -4px; }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
 }
