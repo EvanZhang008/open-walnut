@@ -337,6 +337,41 @@ describe('a name that changes draws the surfaces that show it', () => {
     expect(at).toEqual([0, 30, 90, 210, 810, 840])
   })
 
+  it('a run of failures that ended hours ago does not set the pause of the next one', async () => {
+    // A server down for twenty minutes took an id's pause to ten minutes, and the chat was left
+    // before it came back. Hours later the chat is opened during a deploy: with the old count kept,
+    // that one failure waited ten minutes and the id stayed text on screen for as long.
+    vi.useFakeTimers()
+    const outside = 'mvshed00-9c9c'
+    const start = Date.now()
+    const at: number[] = []
+    let offline = true
+    labels.setTaskLabelFetcher(async (tokens) => {
+      at.push(Math.round((Date.now() - start) / 1000))
+      if (offline) throw new Error('offline')
+      return tokens.map((token) => ({ token, task: { id: token, title: 'Fix the shed roof' } }))
+    })
+    labels.syncTasks(tasks())
+    const row = () => createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` })
+    await mount(row())
+    // Twenty minutes of failures: six requests, the pause stands at ten minutes.
+    await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60_000) })
+    expect(at).toEqual([0, 30, 90, 210, 450, 930])
+    // The row leaves before the server is back, and three hours pass: nothing is asked.
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60 * 60_000) })
+    expect(at).toHaveLength(6)
+    // The row comes back while the server is down for a moment: its one request fails.
+    await mount(row())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(at).toEqual([0, 30, 90, 210, 450, 930, 12_000])
+    // The server is back. The pause after that failure is the short one: asked 30 s on, and named.
+    offline = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(at).toEqual([0, 30, 90, 210, 450, 930, 12_000, 12_030])
+    expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
+  })
+
   it('two ids whose lookups failed at different times are each asked again by their own clock', async () => {
     // One timer for the store, set again by the later failure, would leave the first id text for good.
     vi.useFakeTimers()

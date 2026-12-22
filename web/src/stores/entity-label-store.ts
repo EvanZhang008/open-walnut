@@ -238,11 +238,15 @@ const undecidedRefs = new Set<string>();
 const retryAt = new Map<string, number>();
 const RETRY_MS = 30_000;
 /**
- * How many lookups of a token have failed in a row. Each failure doubles its pause, from
- * RETRY_MS up to MISSING_TTL_MS, so a server that stays down is asked ten times an hour for an
- * id on show and not a hundred and twenty; any answer for the token ends the count.
+ * How many lookups of a token have failed in a row (`n`), and when the pause of the last one
+ * ends (`until`). Each failure doubles the pause, from RETRY_MS up to MISSING_TTL_MS, so a server
+ * that stays down is asked ten times in the first hour for an id on show, six an hour after, and
+ * not a hundred and twenty. A run ends with any answer for the token, and when the token fails
+ * again MISSING_TTL_MS or more after its last pause was over: nobody asked in between or the
+ * server was back, and an outage of hours ago says nothing of this one. A token let go keeps its
+ * count till then, which is what bounds a row that comes and goes.
  */
-const failures = new Map<string, number>();
+const failures = new Map<string, { n: number; until: number }>();
 /** Moves at a test's reset: an answer on its way from before the reset is dropped when it comes. */
 let lookupEpoch = 0;
 /** The timers that ask again (askAgainLater): one a batch of answers, ended by a test's reset. */
@@ -527,9 +531,10 @@ function runLookups(): void {
     const now = Date.now();
     const byPause = new Map<number, string[]>();
     for (const t of tokens) {
-      const failed = (failures.get(t) ?? 0) + 1;
-      failures.set(t, failed);
+      const before = failures.get(t);
+      const failed = before && now - before.until < MISSING_TTL_MS ? before.n + 1 : 1;
       const pause = Math.min(RETRY_MS * 2 ** (failed - 1), MISSING_TTL_MS);
+      failures.set(t, { n: failed, until: now + pause });
       retryAt.set(t, now + pause);
       byPause.set(pause, [...(byPause.get(pause) ?? []), t]);
     }
