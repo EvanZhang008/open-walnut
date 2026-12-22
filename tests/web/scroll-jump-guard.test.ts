@@ -165,7 +165,7 @@ describe('every scroll write in the Threads list\'s code', () => {
     const keeperOwn = new Set(['web/src/hooks/useScrollAnchor.ts', 'web/src/hooks/scroll-jump.ts'])
     // A box no list keeper (useScrollAnchor) holds: nothing to tell.
     const NO_KEEPER: Record<string, string> = {}
-    const TELLS = /\btellKeepers(Moved)?\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED|RELAID)_EVENT/
+    const TELLS = /\btellKeeper(s(Moved)?|Of)\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED|RELAID)_EVENT/
     const files = [...new Set(Object.entries(WRITERS).filter(([, w]) => w.role === 'keeper').map(([site]) => site.split(': ')[0]!))].filter((f) => !keeperOwn.has(f))
     expect(files.length).toBeGreaterThan(0)
     const silent = files.filter((f) => !NO_KEEPER[f] && !TELLS.test(disk.read(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')))
