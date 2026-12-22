@@ -302,25 +302,29 @@ describe('a composer row drawn again, in the page', () => {
   })
 
   // The row redrawn under a hidden ancestor (the `hidden` attribute, not in the key): its read finds no
-  // box, so it keeps the widths of before. Shown again, it must read them, not trust the key of that read.
+  // box, so it keeps the widths of before. Shown again in the same shape (condensed, as it was before it
+  // was hidden: its short widths are all kept), it must read them, not trust the key of that read.
   // The observer's report of the controls is left out, so this rule is tested alone.
   it('a read that found no box for a shown control does not keep its key: shown again, the controls read again', async () => {
     __resetKeptFits()
-    width = 60
+    width = 30
     controlWidth = 20
     await mount()
     deliver()
     await runFrames()
+    expect(keptFit<Shape>(key)!.shape.condensed, 'a narrow row: its short forms').toBe(true)
     at.setAttribute('hidden', '')
     controlWidth = 30
     await act(async () => { root!.render(draw('Ask')) })
     at.removeAttribute('hidden')
     controlReads = 0
-    width = 90
     deliver((el) => !el.closest('.composer-control'))
+    // The first measure once shown, outside React's batch: the one that decides the shape it is drawn in.
+    for (const f of frames.splice(0)) f()
+    expect(controlReads, 'the first measure once shown reads the controls').toBeGreaterThan(0)
+    await act(async () => {})
     await runFrames()
-    expect(controlReads, 'the controls read again').toBeGreaterThan(0)
-    expect(JSON.parse(maps(keptFit<Shape>(key)!))[0], 'at the widths drawn now').toEqual([['model', 30], ['mode', 30]])
+    expect(new Map(JSON.parse(maps(keptFit<Shape>(key)!))[1]).get('model'), 'the model\'s short width as drawn now').toBe(30)
     await unmount()
     width = 60
   })
