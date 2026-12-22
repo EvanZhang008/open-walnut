@@ -53,7 +53,8 @@ export interface ViewInputs {
   node?: Task | null;
   /**
    * The rows treeAround gave, when it was read: treeAroundTasks' own list, shared by every reader of
-   * that node on that task list and frozen. Never sort, splice or rewrite it; copy it first.
+   * that node on that task list and frozen (a kept view whose rows were swapped holds its own copy,
+   * node-view.ts takeRows). Never sort, splice or rewrite it; copy it first.
    */
   around?: readonly Task[];
   own: Array<{ id: string; threads: readonly OrgThread[] }>;

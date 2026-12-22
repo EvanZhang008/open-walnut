@@ -12,7 +12,8 @@
  *   loose boards (a test's list): rows and lists not frozen, a row edited, its org_leads pushed to;
  *   frozen boards (the store, and WALNUT_STORE_FREEZE=0, where the list is frozen and its rows are not):
  *     frozen lists of mostly sealed rows, some rows not frozen (edited with Object.assign) and some
- *     frozen with org_leads not frozen (pushed to);
+ *     frozen with org_leads not frozen (pushed to); one in three starts with every row sealed, so the
+ *     sealed list's shortcut is compared too;
  *   sealed-row boards: every row sealed, the list not frozen, an element of it replaced in place.
  */
 import { describe, expect, it } from 'vitest'
@@ -85,7 +86,7 @@ function step(r: Rng, b: Board): { list: readonly Task[]; inPlace: boolean } {
     case 1: rows[i] = copyOf(t, { user_status: { state: 'needs', source: 'session', ask: `Now ${made++}?` } as Task['user_status'] }); break
     case 2: rows[i] = copyOf(t, { phase: r.pick(PHASES), status: r.chance(0.5) ? 'done' : 'todo' }); break
     case 3: rows[i] = copyOf(t, r.chance(0.5) ? { project: r.pick(PROJECTS) } : { parent_task_id: r.pick(rows).id }); break
-    case 4: rows.splice(r.int(rows.length + 1), 0, b.frozen ? sealRow(randomTask(r, rows.map((x) => x.id))) : randomTask(r, rows.map((x) => x.id))); break
+    case 4: rows.splice(r.int(rows.length + 1), 0, seal(randomTask(r, rows.map((x) => x.id)))); break
     case 5: if (rows.length > 3) rows.splice(i, 1); break
     // Unfrozen boards only: the row edited in place, read on the old list too.
     case 6: Object.assign(t, r.chance(0.5) ? { phase: r.pick(PHASES) } : { parent_task_id: r.pick(rows).id }); inPlace = true; break
@@ -148,6 +149,7 @@ describe('the frozen-list tree reads answer as the code before them did', () => 
       const r = rng(seed)
       const mode: Mode = (['loose', 'frozen', 'frozen', 'sealed-rows'] as const)[seed % 4]!
       const frozen = mode !== 'loose'
+      const allSealed = mode === 'frozen' && r.chance(1 / 3)
       const n = 8 + r.int(40)
       const first: Task[] = []
       for (let k = 0; k < n; k++) first.push(randomTask(r, first.map((x) => x.id)))
@@ -155,7 +157,7 @@ describe('the frozen-list tree reads answer as the code before them did', () => 
         mode,
         list: mode === 'loose' ? first
           : mode === 'sealed-rows' ? first.map(sealRow)
-          : Object.freeze(first.map((x) => { const u = r.next(); return u < 0.85 ? sealRow(x) : u < 0.93 ? halfSealRow(r, x) : x })),
+          : Object.freeze(allSealed ? first.map(sealRow) : first.map((x) => { const u = r.next(); return u < 0.85 ? sealRow(x) : u < 0.93 ? halfSealRow(r, x) : x })),
       }
       let prev: readonly Task[] | null = null
       const steps = 4 + r.int(6)
