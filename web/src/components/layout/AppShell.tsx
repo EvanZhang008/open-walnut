@@ -22,6 +22,7 @@ import { HostProblemNotices } from '../common/HostProblemNotices';
 import { TransferDialogHost } from '../transfer/TransferDialogHost';
 import { ContentActionsHost } from '../content/ContentActionsHost';
 import { PHONE_LAYOUT_QUERY } from '@/hooks/usePhoneLayout';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import {
   installPhoneOverlayHistory, usePhoneOverlay, usePhoneOverlayEdgeSwipe, isStandaloneDisplay,
 } from '@/hooks/usePhoneOverlayHistory';
@@ -103,7 +104,9 @@ export function AppShell({ children }: AppShellProps) {
 }
 
 function AppShellInner({ children }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Closed is set at every route change, and the drawer is closed at nearly all of them: the state
+  // passes over the value it holds (useSetOnChange.ts tells why a set of the value held costs a run).
+  const [sidebarOpen, setSidebarOpen] = useSetOnChange(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsed);
   const [isMobileSidebar, setIsMobileSidebar] = useState(
     () => window.matchMedia(MOBILE_SIDEBAR_QUERY).matches,
@@ -230,7 +233,7 @@ function AppShellInner({ children }: AppShellProps) {
 
   const toggleSidebar = useCallback(() => {
     if (sidebarOpen && isMobileSidebar) { closeDrawerLayer(); return; }
-    setSidebarOpen((prev) => !prev);
+    setSidebarOpen(!sidebarOpen);
   }, [closeDrawerLayer, isMobileSidebar, sidebarOpen]);
 
   const closeSidebar = useCallback(() => {
