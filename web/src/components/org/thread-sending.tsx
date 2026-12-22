@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { flat } from '../../../../src/core/org/thread-card-boxes';
 
 export type SendingMark = 'Sending' | 'Sent';
@@ -61,6 +62,8 @@ export function useSending(t: CardNews, staying: boolean) {
  * his words go, else the room the slot keeps (hidden). One line, so one becoming another moves nothing.
  */
 export function FieldNote({ note, failure }: { note: FieldNoteOf | null | undefined; failure: string | null }) {
+  // The kept room holds the words it showed, and the Threads search may have marked them (threads-found-marks.ts).
+  useHidesHighlights(!failure && !!note?.hidden && !note.mark);
   if (failure) return <span className="org-answer-note org-thread-field-target org-thread-error" data-testid="org-thread-follow-failed">{failure}</span>;
   if (!note) return null;
   if (note.mark) {

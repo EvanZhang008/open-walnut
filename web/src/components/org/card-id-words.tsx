@@ -17,10 +17,13 @@ import type { CardWords } from './thread-message-rows';
 
 export { messageRowsOf, saysToHim } from './thread-message-rows';
 
+/** Made outside the render, so the kept reader holds the card's id alone (hooks/useLeanCallback.ts). */
+const richIdsOutOf = (id: string) => (text: string): string => (threadLinksOn() ? text : withoutThreadIds(text, id));
+
 /** What the card's rich words draw of a text (AgentTextWords): its ids out under the switch, kept as links with thread_id_links on. */
 function useRichIds(id: string): ((text: string) => string) | null {
   const on = useExperimental('threads_one_card');
-  return useMemo(() => (on ? (text: string) => (threadLinksOn() ? text : withoutThreadIds(text, id)) : null), [on, id]);
+  return useMemo(() => (on ? richIdsOutOf(id) : null), [on, id]);
 }
 
 export function CardIdWordsOf({ id, children }: { id: string; children: ReactNode }) {

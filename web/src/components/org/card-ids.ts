@@ -12,8 +12,11 @@ export const CardIds = createContext<{ own: string } | null>(null);
 
 const asWritten = (text: string): string => text;
 
+/** Made outside the render, so a card's kept reader holds its own id alone, never a whole render (hooks/useLeanCallback.ts). */
+const idsOutOf = (own: string) => (text: string): string => withoutThreadIds(text, own);
+
 /** What a card's plain-text line draws of `text`: its ids out under the switch, the card's own one "this thread". */
 export function useCardIds(): (text: string) => string {
   const ids = useContext(CardIds);
-  return useMemo(() => (ids ? (text: string) => withoutThreadIds(text, ids.own) : asWritten), [ids]);
+  return useMemo(() => (ids ? idsOutOf(ids.own) : asWritten), [ids]);
 }
