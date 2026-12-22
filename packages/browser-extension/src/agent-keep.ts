@@ -137,7 +137,8 @@ async function snapshot(api: KeepApi, current: () => boolean = () => true): Prom
   const holdings: Map_ = {}
   for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const { history: _h, ...rest } = asMap(rec); holdings[k] = rest }
   // Only where an update gives new ids (`relocated`): no other browser reads it.
-  state.window = typeof values.agentWindow === 'number' ? values.agentWindow : undefined
+  // (A write whose turn has passed read an older window: it tells nobody.)
+  if (current()) state.window = typeof values.agentWindow === 'number' ? values.agentWindow : undefined
   const window = state.renumbers ? await agentWindowPages(api, values, current) : undefined
   return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs, ...(window ? { window } : {}) }
 }
@@ -195,6 +196,21 @@ async function unmarkLeft(api: KeepApi): Promise<void> {
   if (!left.length) return
   state.turn++
   for (const id of left) { state.marked.delete(id); void pageMark(api, id, crypto.randomUUID()) }
+  // The mirror on disk names a mark those pages no longer hold: the next write says what is there now.
+  mirrorSoon(api)
+}
+
+/**
+ * Something that may change whose the agent window's pages are was seen (a kept key, a tab of that
+ * window). Where pages are marked, a write under way read them before the change: its turn is past
+ * now, before anything else runs, so it marks and writes nothing; the write asked for here does.
+ */
+function changed(api: KeepApi): void {
+  if (state.renumbers) {
+    state.turn++
+    void unmarkLeft(api).catch(() => undefined)
+  }
+  mirrorSoon(api)
 }
 
 /** The agent window's pages, when every tab there is the agents' (above): their sites in the order of the tabs, and their tabs. */
@@ -438,24 +454,20 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
     if (state.restored) void dropRestored(api)
   })
   api.storage.onChanged?.addListener((changes, area) => {
-    if (area !== 'session' || !KEPT_KEYS.some((k) => k in changes)) return
-    void unmarkLeft(api).catch(() => undefined)
-    mirrorSoon(api)
+    if (area === 'session' && KEPT_KEYS.some((k) => k in changes)) changed(api)
   })
   // A tab the person dragged to another window: where it is now. A page that holds the mark of the
   // mirror on disk loses it at once, and a write under way is past (it would put the mark back).
   api.tabs.onAttached?.addListener((tabId) => {
-    if (state.marked.delete(tabId)) { state.turn++; void pageMark(api, tabId, crypto.randomUUID()) }
-    mirrorSoon(api)
+    if (state.marked.delete(tabId)) void pageMark(api, tabId, crypto.randomUUID())
+    changed(api)
   })
   if (renumbers) {
     // The agent window's pages changed with no kept key changing (the person closed a page there
     // and opened one of their own, a page went to another site, tabs were put in another order):
     // the mirror's sites are the ones there now, not the ones of a minute ago.
     const inAgentWindow = (windowId: number | undefined) => {
-      if (windowId === undefined || windowId !== state.window) return
-      void unmarkLeft(api).catch(() => undefined)
-      mirrorSoon(api)
+      if (windowId !== undefined && windowId === state.window) changed(api)
     }
     api.tabs.onCreated?.addListener((tab) => inAgentWindow(tab?.windowId))
     api.tabs.onRemoved?.addListener((_id, info) => inAgentWindow(info?.windowId))

@@ -652,6 +652,39 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     expect(b.scripts).toEqual([])
   })
 
+  it('the first write of a start is under way (no page holds a mark yet) when the person takes a page: it marks and writes nothing', async () => {
+    working()
+    vi.useFakeTimers()
+    b.queryHangs = 1
+    await keep.startKeep(api, true)
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MS + 10)
+    expect(b.release).toHaveLength(1)
+    await fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', taken: true, history: [] } } })
+    b.release.shift()!()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(b.tabs.get(31)!.mark).toBeUndefined()
+    expect((b.local[keep.KEPT] as { window?: unknown } | undefined)?.window).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + keep.MARK_MS)
+    expect(b.tabs.get(31)!.mark).toBeUndefined()
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+  })
+
+  it('changes that come one after the other do not keep the mirror from being written', async () => {
+    working()
+    await keep.startKeep(api, true)
+    vi.useFakeTimers()
+    let half = 0
+    for (let i = 0; i < 60; i++) {
+      if (i === 30) half = Date.now()
+      await fake.storage.session.set({ agentFilled: { [i]: ['https://github.com'] } })
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    // Written again while the changes still came, not only before them.
+    const kept = b.local[keep.KEPT] as { at: number; window?: { mark: string } }
+    expect(kept.at).toBeGreaterThan(half)
+    expect(b.tabs.get(31)!.mark).toBe(kept.window?.mark)
+  })
+
   it('a write under way when a page is dragged out does not put the mark back', async () => {
     working()
     await keep.startKeep(api, true)
@@ -687,7 +720,7 @@ describe('Safari: an update gives everything a new id, and the old agent window 
       'page-leave-ask.ts': 'the leave-page ask is the page\'s own handler',
       'bg-passkey.ts': 'the passkey page script answers the page\'s own calls',
     }
-    const found = fs.readdirSync(SRC).filter((f) => f.endsWith('.ts') && /['"`]MAIN['"`]/.test(code(f)))
+    const found = fs.readdirSync(SRC).filter((f) => f.endsWith('.ts') && /\bMAIN\b/.test(code(f)))
     expect(found.sort()).toEqual(Object.keys(main).sort())
   })
 
