@@ -3,7 +3,7 @@
  *
  * On a phone each Chip's finger target is 44px tall over its drawn 24px (choice-controls.css), so
  * rows of chips must sit 20px apart or a chip's target covers the row above. 2026-11-25: the workers
- * line under a lead's chat stacked its 13 chips with no gap; at 390px the first chip's target
+ * line under a lead's chat (chips then, a list of rows since 2026-12-22) stacked its 13 with no gap; at 390px the first chip's target
  * covered the "13 subtasks are working…" toggle, and a tap meant to fold the list opened that worker.
  *
  * The phone rule gives the gap to a ChipGroup and to any row a chip sits in directly. This scan
@@ -148,8 +148,8 @@ describe('wrapped rows of chips sit a finger apart on a phone', () => {
   it('the phone rule reaches a ChipGroup and any row a chip sits in directly', () => {
     const css = fs.readFileSync(path.join(WEB, 'styles/choice-controls.css'), 'utf-8')
     expect(css).toMatch(/:is\(\.app-shell-navigation, \.is-phone-layer\) \.wn-chips,\s*:is\(\.app-shell-navigation, \.is-phone-layer\) :has\(> \.wn-chip\) \{\s*row-gap: 20px;/)
-    // The scan sees the rows: the workers line is one of them.
-    expect(found.rows.has('session-working-row')).toBe(true)
+    // The scan sees the rows: the mail account dialog's service chips are one of them.
+    expect(found.rows.has('mail-setup-options')).toBe(true)
   })
 
   it('every chip in a wrapper of its own sits in a row the phone rule reaches', () => {
@@ -207,7 +207,6 @@ describe('wrapped rows of chips sit a finger apart on a phone', () => {
     // What may stay narrow, with why. The list only shrinks.
     const NARROW_AS_IS: Record<string, string> = {
       '.ext-chip-page > .wn-chip': 'the browser extension popout, outside the phone scopes',
-      '.session-worker-item > .wn-chip': 'a worker under a lead\'s chat shrinks to cut its name: not measured on a phone yet',
       'session-server-chip-open': 'the servers strip is one line whose chips shrink to fit: not measured on a phone yet',
       '.org-threads-origin .wn-chip': 'a thread\'s origin chip shrinks to cut its title: not measured on a phone yet',
     }

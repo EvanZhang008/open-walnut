@@ -7,12 +7,14 @@ import { backgroundAgentsOnly, backgroundRunningLabel } from './background-ledge
 import { useMemo } from 'react';
 import { useTaskListSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
-import { Chip, ChipGroup, DisclosureButton } from '@/components/controls';
+import { DisclosureButton } from '@/components/controls';
+import { keepPress } from '@/components/controls/press-keeps-target';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { TeamUnlinkButton, releaseTitle } from '@/components/tasks/TeamUnlinkButton';
 import { log } from '@/utils/log';
 import { WORKERS_VIEW_ID, workersWorkingLabel, workersWorkingOf, type WorkingWorker } from './workers-working';
+import '@/styles/subtask-pill.css';
 import '@/styles/session-working.css';
 
 /**
@@ -27,10 +29,12 @@ import '@/styles/session-working.css';
  *    working… ›";
  *  - the turn over, background work still going: one quiet "1 command still running
  *    in the background ›" line in the working line's place;
- *  - its task's workers (subtasks) at work: "3 subtasks are working…" with each one, which
- *    opens it, under whichever line shows, its own turn's included, so it never blinks out when
- *    the lead's turn starts; past three it is one folded line (workers-working.ts). Each one
- *    ends in the team's unlink icon, which releases it from this task (TeamUnlinkButton.tsx).
+ *  - its task's workers (subtasks) at work: "3 subtasks are working…", folded until he opens it
+ *    (workers-working.ts), under whichever line shows, its own turn's included, so it never blinks
+ *    out when the lead's turn starts. Open, it is a list, one worker a row (2026-12-22, the user, on
+ *    eleven workers drawn as wrapping chips: "this should list in a vertical clean way, not like
+ *    this, so messy"). A row opens its worker and ends in the team's unlink icon, which releases it
+ *    from this task (TeamUnlinkButton.tsx).
  *
  * Every one opens the Background tasks panel; the session's ⋮ menu opens it too, also
  * after everything finished.
@@ -124,23 +128,33 @@ function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers:
   const [picked, setPicked] = usePageViewOf<boolean | null>('session', WORKERS_VIEW_ID, sessionId, null, (v): v is boolean | null => v === null || isBoolean(v));
   const open = picked ?? false;
   const label = workersWorkingLabel(workers.length);
-  // The working line's own row and label; each worker is a one-shot chip (pressed undefined) that opens it.
-  // A ChipGroup, so on a phone its wrapped rows sit apart and no chip's 44 px finger target covers
-  // the toggle or the chip above (2026-11-25: at 390px the first chip took the tap meant to fold).
+  // The rows are the Leader pill's list rows (subtask-pill.css), so a team reads the same in both.
   return (
-    <ChipGroup className="session-working-row" data-testid="session-workers-working" data-open={open ? 'true' : 'false'}>
+    <div className="session-working-row session-workers" data-testid="session-workers-working" data-open={open ? 'true' : 'false'}>
       <DisclosureButton expanded={open} inline data-testid="session-workers-toggle" title={open ? 'Hide the subtasks' : 'Show each subtask'} onClick={() => setPicked(!open)}>
         <span className="session-working-label">{label}</span>
       </DisclosureButton>
-      {open && workers.map((w) => (
-        // A worker and its unlink icon wrap as one, so the icon never starts a line of its own.
-        <span key={w.id} className="session-worker-item" data-testid="session-worker-item" data-task-id={w.id}>
-          <Chip pressed={undefined} title={`Open ${w.title}`} trailing={<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>} onClick={() => openTask(w.id)}>
-            {w.title}
-          </Chip>
-          {actions && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
-        </span>
-      ))}
-    </ChipGroup>
+      {open && (
+        <ul className="session-workers-list" aria-label="Subtasks at work">
+          {workers.map((w) => (
+            <li key={w.id} className="leader-sub-item" data-testid="session-worker-item" data-task-id={w.id}>
+              <button
+                type="button"
+                className="leader-sub-row"
+                data-testid="session-worker-open"
+                title={`Open ${w.title}`}
+                // The chat above grows while he presses: the press keeps its row (press-keeps-target.ts).
+                onPointerDown={(e) => keepPress(e.currentTarget, e)}
+                onClick={() => openTask(w.id)}
+              >
+                <span className="leader-sub-title wn-title">{w.title}</span>
+                <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
+              </button>
+              {actions && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

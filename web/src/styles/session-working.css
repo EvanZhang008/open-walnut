@@ -21,8 +21,6 @@
   flex-wrap: wrap;
   column-gap: 6px;
 }
-/* The workers line is a ChipGroup (its phone row gap keeps finger targets apart); its words keep the line's spacing. */
-.session-working-row.wn-chips { column-gap: 6px; }
 .session-background-note {
   display: inline-flex;
   align-items: center;
@@ -79,24 +77,38 @@
 
 /* The workers line under the live turn's working line takes its own line (SessionWorkingIndicator),
    no wider than the column: a flex item's min-width is its content's by default, so without the
-   zero the longest worker's chip widened the line past a narrow column and its title lost its
-   ellipsis (2026-11-25, 13 workers in a 508px column while the lead's turn ran). */
+   zero the longest worker's title widened the line past a narrow column (2026-11-25, 13 workers in
+   a 508px column while the lead's turn ran). */
 .session-working-row > .session-working-row { flex-basis: 100%; min-width: 0; max-width: 100%; }
 
-/* A worker of the workers line and its unlink icon (TeamUnlinkButton.tsx), one item of the row: they
-   wrap together, and a long title gives way inside its chip, never the icon. */
-.session-worker-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  /* An icon reads with the worker before it, not the one after: 2 px to its own chip, 12 to the next. */
-  margin-right: 6px;
+/* The workers line: its toggle, then one worker a row (the Leader pill's rows, subtask-pill.css).
+   A title wraps in full and its marks end every row at the same place, so the list reads as three
+   columns: title, open, unlink. In a wide chat it stops at 640 px, where a mark is still read with
+   its title. A title starts under the toggle's words: its 12 px chevron and 4 px gap, less the
+   row's own 6 px. */
+.session-workers {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
 }
-.session-worker-item > .wn-chip { flex: 0 1 auto; min-width: 0; }
-/* On a phone the icon's finger target is 44 px wide over its drawn 24 (buttons.css): the item keeps
-   it clear of its own chip and of the next worker's, so a tap on a chip's end never releases it. */
+.session-workers > .wn-disclosure { max-width: 100%; }
+.session-workers-list {
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 640px;
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.session-workers-list .wn-dir-mark { height: 18px; color: var(--fg-muted); }
+/* On a phone a row is a finger tall, and the unlink icon's 44 px target (buttons.css) round its drawn
+   24 keeps clear of the row beside it and of the column's edge. The first row starts a finger's reach
+   under the toggle. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .app-shell-navigation .session-worker-item { gap: 12px; margin-right: 8px; }
+  .app-shell-navigation .session-workers-list { margin-top: 14px; }
+  .app-shell-navigation .session-workers-list > .leader-sub-item { gap: 10px; padding-right: 10px; }
+  .app-shell-navigation .session-workers-list .leader-sub-row { min-height: 44px; padding-block: 13px; }
+  .app-shell-navigation .session-workers-list .team-unlink { margin-top: 10px; }
 }

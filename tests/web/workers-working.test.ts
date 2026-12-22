@@ -60,7 +60,15 @@ describe('the workers line starts folded at every count', () => {
     expect(row).toMatch(/const open = picked \?\? false;/)
     expect(row).toMatch(/^\s+<DisclosureButton expanded=\{open\}[^\n]*data-testid="session-workers-toggle"/m)
     // No count decides whether it folds or whether the toggle shows.
-    expect(row.slice(0, row.indexOf('</ChipGroup>'))).not.toMatch(/workers\.length\s*[<>]=?|\?\s*<DisclosureButton/)
+    expect(row.slice(0, row.indexOf('{open && ('))).not.toMatch(/workers\.length\s*[<>]=?|\?\s*<DisclosureButton/)
+  })
+  // 2026-12-22, the user, on eleven workers drawn as wrapping chips: "this should list in a vertical
+  // clean way". In a real page: tests/e2e/browser/session-workers-narrow.spec.ts.
+  it('open, it is a list of the team rows, one worker an item, never chips', () => {
+    expect(row).toMatch(/<ul className="session-workers-list"/)
+    expect(row).toMatch(/workers\.map\(\(w\) => \(\s*<li key=\{w\.id\} className="leader-sub-item"/)
+    expect(row).toMatch(/className="leader-sub-title wn-title"/)
+    expect(src).not.toMatch(/<Chip\b|ChipGroup/)
   })
   it('his choice is kept per session under the id that started with this change', () => {
     expect(WORKERS_VIEW_ID).toBe('workers-shown')
