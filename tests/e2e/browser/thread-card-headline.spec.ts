@@ -254,7 +254,7 @@ async function titleLeaves(card: Locator, title: string, more: string): Promise<
 async function noBoxStatus(card: Locator): Promise<void> {
   const earlier = card.getByTestId('org-thread-history')
   if ((await earlier.count()) && (await earlier.first().getAttribute('aria-expanded')) !== 'true') await earlier.first().click()
-  await expect(card.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-entry-head"], [data-testid="org-thread-boxes"] [data-testid="org-thread-entry-head"]').getByText(/^(For your information|In progress|Done|Needs you)$/)).toHaveCount(0)
+  await expect(card.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-entry-head"], [data-testid="org-thread-boxes"] [data-testid="org-thread-entry-head"]').getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(0)
 }
 
 /** A folded row (by its word, by his \u00d7, a closed one): its line from the thread's data (data-tldr), never the title. */

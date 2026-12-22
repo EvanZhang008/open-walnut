@@ -72,6 +72,7 @@ const { AckStayContext } = await import('../../web/src/components/org/useAckStay
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS } = await import('../../web/src/components/org/ack-stay')
 const { NOW, BELOW, ID, at, owner } = await import('./helpers/reply-place-walk')
+const { STATUS_LOOK } = await import('../../web/src/components/org/conversation-status')
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -145,9 +146,10 @@ const HIS = ['hisOpener', 'hisOnly', 'hisCarried']
 /** The shapes with unread answers: how many Acknowledges a Threads list card draws for them at least. */
 // The update's: its first answer is read by the later message after it (thread-view.ts exchangesOf `later`).
 const UNREAD: Record<string, number> = { answerRepeatsTitle: 1, updateRepeatsDescription: 2 }
-const STATE_WORDS = /^(For your information|In progress|Working|Done|Needs you|Snoozed)$/
 const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card']
 
+/** Every state word a card's head may say (STATUS_LOOK, the five-status ones included), and the list's own: never in a box. */
+const STATE_WORDS = new RegExp(`^(${[...Object.values(STATUS_LOOK).map((l) => l.word), 'Working', 'Snoozed'].join('|')})$`)
 /** What is wrong with one drawn card, in words. */
 function wrongOf(card: Element, name: string, way: string): string[] {
   const out: string[] = []

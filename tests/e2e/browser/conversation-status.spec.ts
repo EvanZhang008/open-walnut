@@ -134,7 +134,7 @@ test('the old Threads list: the head says the thread\'s status once, no box a wo
   const entries = card.getByTestId('org-thread-entry')
   await expect.poll(() => entries.count()).toBeGreaterThan(2)
   await expect(card.getByTestId('org-thread-entry').getByTestId('org-thread-state')).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-entry').getByText(/^(For your information|In progress|Done|Needs you)$/)).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-entry').getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(0)
   // Everything the card had is still there: the answer's words, the title.
   await expect(box(M.fyi)).toContainText('three times as deep')
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
@@ -170,7 +170,7 @@ test('the chat card: its head says the thread\'s status once', async ({ page }) 
   await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
-  await expect(card.getByText(/^(For your information|In progress|Done|Needs you)$/)).toHaveCount(1)
+  await expect(card.getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(1)
   // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')
