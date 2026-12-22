@@ -117,10 +117,10 @@ const { act, createElement: h, useState } = await import('../../web/node_modules
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
-const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { useOrgThreads, useThreadsSource, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsOfChat } = await import('../../web/src/components/sessions/threads-of-chat')
-const { ReplyThreadContext, ReplyThreadLine } = await import('../../web/src/components/sessions/reply-thread-line')
+const { ReplyThreadContext, ReplyThreadsContext, ReplyThreadLine } = await import('../../web/src/components/sessions/reply-thread-line')
 const { FiledThreadLine, HiddenCardLines } = await import('../../web/src/components/sessions/hidden-card-lines')
 const { useCardThreadIds } = await import('../../web/src/components/sessions/chat-cards')
 
@@ -185,6 +185,15 @@ const LEAF_PARTS = ['ReplyThreadLine', 'HiddenPieces', 'FiledThreadLine', 'Messa
 const HOST = { chat: NODE, showOwn: () => {} }
 function Chat() {
   return h('div', { 'data-testid': 'chat' }, h(ReplyThreadContext.Provider, { value: HOST }, h(ThreadsOfChat, { taskId: NODE }, LEAVES)))
+}
+/**
+ * The same chat as an Org node shows it (OrgNodeDetail): the node hands down where its threads are
+ * kept, and the panel's ThreadsOfChat, given no task there, hands that on to the leaves. It starts
+ * no read: the node's own list beside it does (Pane).
+ */
+function NodeChat() {
+  const kept = useThreadsSource(NODE, true)
+  return h('div', { 'data-testid': 'chat' }, h(ReplyThreadsContext.Provider, { value: kept }, h(ReplyThreadContext.Provider, { value: HOST }, h(ThreadsOfChat, { taskId: undefined }, LEAVES))))
 }
 
 const page: { state: ReturnType<typeof useOrgThreads> | null; setOwner: ((o: Record<string, unknown>) => void) | null } = { state: null, setOwner: null }
@@ -292,14 +301,14 @@ function keyOf(id: string, key: string): Element {
   return el!
 }
 
-/** Mount the pane and the chat and wait until they are at rest: a second of app time at a go, until one passes with nothing drawn. */
-async function open(): Promise<void> {
+/** Mount the pane and the chat (`chat`: as which host shows it) and wait until they are at rest: a second of app time at a go, until one passes with nothing drawn. */
+async function open(chat: typeof Chat = Chat): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   mounted = root
   bodies.take()
-  await act(async () => { root.render(h(MemoryRouter, null, h(Pane), h(Chat))); await settle(STEP_MS) })
+  await act(async () => { root.render(h(MemoryRouter, null, h(Pane), h(chat))); await settle(STEP_MS) })
   // Everything the mount draws until the page rests (the list mounts its cards over a few frames).
   const seen = { cards: new Set<string>(), all: {} as Record<string, number> }
   const note = (runs: BodyRuns) => {
@@ -345,6 +354,23 @@ afterAll(() => { bodies.stop(); vi.useRealTimers() })
 
 /** The leaves of the chat a step drew, by component. */
 const leavesDrawn = (drawn: BodyRuns): Record<string, number> => Object.fromEntries(LEAF_PARTS.filter((part) => (drawn.all[part] ?? 0) > 0).map((part) => [part, drawn.all[part]!]))
+
+const RENAMED = 'Net the strawberry rows'
+/** What a rename of NAMED draws of the chat: the two lines that print its title, once each. No other line, no hidden line, no message. */
+const RENAME_DRAWS = { ReplyThreadLine: 1, FiledThreadLine: 1 }
+/** The node renames the thread the chat's lines name: both lines print the title the node held, then the new one. Answers what the page drew for it. */
+async function renameNamed(): Promise<BodyRuns> {
+  const line = () => host.querySelector(`[data-testid="chat"] [data-testid="msg-reply-thread"][data-thread-id="${NAMED}"]`)?.textContent
+  const filed = () => host.querySelector('[data-testid="chat"] [data-testid="msg-filed-thread"]')?.textContent
+  expect(line(), 'the line prints the title the node holds, not the row\'s').toContain('One answer')
+  const drawn = await step(() => {
+    api.list = (api.list as OrgThread[]).map((t) => (t.id === NAMED ? { ...t, title: RENAMED, updatedAt: new Date().toISOString() } as OrgThread : t))
+    emit('org-threads:changed', { taskId: NODE })
+  })
+  expect(line()).toContain(RENAMED)
+  expect(filed()).toContain(RENAMED)
+  return drawn
+}
 
 /**
  * The test of one step: `run` mounts, takes the step, and what it drew is held to the step's line
@@ -405,17 +431,8 @@ describe('a press in the Threads pane beside a chat, 80 threads', () => {
 
   stepIt('a thread the chat names is renamed', 'a thread renamed by its node shows its new title on the chat\'s lines that print it', async () => {
     await open()
-    const line = () => host.querySelector(`[data-testid="chat"] [data-testid="msg-reply-thread"][data-thread-id="${NAMED}"]`)?.textContent
-    const filed = () => host.querySelector('[data-testid="chat"] [data-testid="msg-filed-thread"]')?.textContent
-    expect(line(), 'the line prints the title the node holds, not the row\'s').toContain('One answer')
-    const drawn = await step(() => {
-      api.list = (api.list as OrgThread[]).map((t) => (t.id === NAMED ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
-      emit('org-threads:changed', { taskId: NODE })
-    })
-    expect(line()).toContain('Net the strawberry rows')
-    expect(filed()).toContain('Net the strawberry rows')
-    // The two lines that print its title, once each: no other line, no hidden line, no message.
-    return { drawn, about: NAMED, leaves: { ReplyThreadLine: 1, FiledThreadLine: 1 } }
+    const drawn = await renameNamed()
+    return { drawn, about: NAMED, leaves: RENAME_DRAWS }
   })
 })
 
@@ -433,6 +450,12 @@ describe('the chat\'s leaves follow the node\'s threads', () => {
     // The message whose cards moved and the hidden lines that hold the id drew; no message without cards did.
     expect(drawn.all.MessageCards, 'only the message whose card moved drew').toBe(1)
     expect(drawn.all.HiddenPieces).toBe(1)
+  })
+
+  it('a chat with no task of its own under an Org node reads the node\'s threads the host hands down: a renamed thread shows its new title on its lines', async () => {
+    await open(NodeChat)
+    const drawn = await renameNamed()
+    expect(leavesDrawn(drawn), 'the leaves of the chat\'s messages the rename drew').toEqual(RENAME_DRAWS)
   })
 })
 
@@ -458,6 +481,14 @@ describe('the chat reads the node\'s threads through one selector', () => {
     const given = named.flatMap((f) => [...f.text.matchAll(/<ReplyThreadsContext\.Provider value=\{([^}]*)\}/g)].map((m) => `${f.file}: ${m[1]}`))
     expect(given.sort()).toEqual(['web/src/components/org/OrgNodeDetail.tsx: chatThreads', 'web/src/components/sessions/threads-of-chat.tsx: taskId ? own : outer'])
     for (const f of named.filter((x) => !x.file.endsWith('reply-thread-line.tsx'))) expect(f.text, f.file).toMatch(/= useThreadsSource\(/)
+  })
+
+  it('the Org node hands down the threads it reads: its source is asked for the node and the switch its own read is', () => {
+    // Its chat is not mounted here (NodeChat stands in for it), so what it passes is held by its text.
+    const node = named.find((f) => f.file.endsWith('/OrgNodeDetail.tsx'))!.text
+    const read = /= useOrgThreads\(([^)]*)\)/.exec(node)?.[1]
+    expect(read, 'the node reads its threads').toBeTruthy()
+    expect(/const chatThreads = useThreadsSource\(([^)]*)\)/.exec(node)?.[1]).toBe(read)
   })
 
   it('every leaf that asks is one of this file\'s chat: a new one joins LEAVES above', () => {

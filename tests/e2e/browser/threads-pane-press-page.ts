@@ -16,12 +16,15 @@
  *
  * Judged: a press draws no message of that chat and not its history, by the app's own counters
  * (web/src/utils/render-count.ts). A count does not move with the machine's load, so it is held
- * exactly. Printed, not judged: the panel's body and the pane's list and cards.
+ * exactly. Before the presses the same two counters are read for the chat's mount and must have
+ * counted: a counter renamed, or one that counts under another id, would leave every press at
+ * nothing drawn and the guard green on any code. Printed, not judged: the panel's body and the
+ * pane's list and cards.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
-import { chatKey, drawsDuring, openHeavyHome, rest, ROWS_KEY, type Counts } from './click-draws-page'
+import { chatKey, countsNow, drawsDuring, openHeavyHome, rest, ROWS_KEY, type Counts } from './click-draws-page'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -186,6 +189,14 @@ export function definePanePressDraws(): void {
       const shown = await pane.messages()
       console.log(`PANE-PRESS ${browserName} page ${JSON.stringify({ messages: shown, cards: await pane.list.locator('[data-testid="org-thread"]').count(), nodes: await page.evaluate(() => document.getElementsByTagName('*').length) })}`)
       expect(shown, 'the chat beside the pane is a long one: a guard on a chat of two messages would hold little').toBeGreaterThan(100)
+      // The two counters the presses are judged by, and that they count on this page: the chat's mount drew under both.
+      const rowsKey = `${ROWS_KEY}${pane.sid}`
+      const historyKey = chatKey(pane.sid)
+      const sinceLoad = await countsNow(page)
+      const mount = { messages: total(drawsOf(sinceLoad, rowsKey)), history: total(drawsOf(sinceLoad, historyKey)) }
+      console.log(`PANE-PRESS ${browserName} mount ${JSON.stringify(mount)}`)
+      expect(mount.messages, `the chat's mount drew its messages, counted under ${rowsKey}: the counter the presses are judged by counts here`).toBeGreaterThan(0)
+      expect(mount.history, `the chat's mount drew its history, counted under ${historyKey}: the counter the presses are judged by counts here`).toBeGreaterThan(0)
       const BOX = 'button.org-thread-entry-ack:not([disabled])'
       const presses: Array<{ name: string; id: string; key: string }> = [
         { name: 'an answer of a card of three', id: pane.three[0]!, key: BOX },
@@ -200,8 +211,8 @@ export function definePanePressDraws(): void {
         await expect(key, `${press.name}: the card draws its key`).toBeVisible({ timeout: 20_000 })
         const before = await stays()
         const draws = await drawsDuring(page, () => key.click())
-        const rows = drawsOf(draws, `${ROWS_KEY}${pane.sid}`)
-        const history = drawsOf(draws, chatKey(pane.sid))
+        const rows = drawsOf(draws, rowsKey)
+        const history = drawsOf(draws, historyKey)
         console.log(`PANE-PRESS ${browserName} ${press.name} ${JSON.stringify({ messages: rows, history, otherChats: total(drawsOf(draws, ROWS_KEY)) - total(rows), panelBody: drawsOf(draws, 'SessionPanelBody@'), list: draws.OrgThreads ?? 0, cards: total(drawsOf(draws, 'ThreadCard@')) })}`)
         // Not green by doing nothing: his Acknowledge took, and its answer stays, greyed.
         expect(await stays(), `${press.name}: the answer he acknowledged stays, greyed`).toBeGreaterThan(before)

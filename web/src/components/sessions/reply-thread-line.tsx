@@ -80,6 +80,16 @@ const sameDeps = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
  * changed (what it reads besides the threads), the moments a memo over the list was; the leaf draws
  * again only when the answer changed. An answer is plain data: one that reads the same as JSON is the
  * answer held before, the same object.
+ *
+ * What a caller keeps to, checked by nothing:
+ *  - No lint reads `deps`: a value `select` reads and `deps` leaves out keeps the answer of the last
+ *    time it was asked. Name every value it reads besides the threads.
+ *  - Answers are compared as JSON (sameJson), where a Set or a Map reads as `{}` whatever it
+ *    holds: a change inside one would never draw. Plain values only (a set goes as an array,
+ *    chat-cards.tsx useCardThreadIds).
+ *  - The answer held is kept in a ref written while rendering. A render React throws away (a
+ *    transition) leaves its `deps` there, so the next write of the threads asks once more and may
+ *    draw the leaf once more, with the same content: a draw too many, never a wrong one.
  */
 export function useThreadsOf<T>(select: (threads: ReadonlyArray<HostThread> | null) => T, deps: readonly unknown[]): T {
   const source = useContext(ReplyThreadsContext) ?? NO_THREADS;
