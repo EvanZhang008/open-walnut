@@ -17,7 +17,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { leaveFullscreen } from './draft-helpers'
 import { gateFiles, turnGates } from './gate-files'
-import { centreInHistory, clickInPlace, loadEarlierUntil, openThreadsSession, settledScrollTop, passageRects, readRecord, resetThreadsFixture, test } from './threads-helpers'
+import { centreInHistory, clickInPlace, loadEarlierUntil, openThreadsSession, settledScrollTop, passageRects, readRecord, resetThreadsFixture, test, whenRowBack } from './threads-helpers'
 import { REVIEW_COUNT, REVIEW_FOLLOW_MAIN, REVIEW_FOLLOW_OLD_MAIN, REVIEW_FOLLOW_OLD_SESSION, REVIEW_FOLLOW_OLD_TASK, REVIEW_FOLLOW_SESSION, REVIEW_FOLLOW_TASK, REVIEW_MIXED_PASSAGES, REVIEW_MIXED_READY, REVIEW_MIXED_SESSION, REVIEW_MIXED_TASK, REVIEW_OLD_PASSAGES, REVIEW_OLD_READY, REVIEW_OLD_SESSION, REVIEW_OLD_TASK, REVIEW_READY, REVIEW_ROUNDS, REVIEW_ROUND_CODE, REVIEW_SESSION, REVIEW_TASK, REVIEW_TITLES, reviewPassage } from './threads-review-fixture'
 
 const SHOTS = () => `/tmp/ask-review/e2e/${test.info().project.name}`
@@ -296,12 +296,18 @@ test.describe('the fullscreen review sidebar', () => {
     await page.evaluate(() => localStorage.removeItem('walnut:review-sidebar.v1'))
     await goFullscreen(panel)
     await expect(panel.locator('.session-history[data-review-sidebar="open"]')).toHaveCount(1, { timeout: 15_000 })
-    const geometry = () => panel.evaluate((root) => {
+    // The chat's width is read on the first reply, which can lie far above the view (the earlier
+    // tests leave the reader at the newest turn): a fold changes the box's width, and WebKit's layer
+    // release then takes that row's content out of the layout for a frame or more, where it reads
+    // 0 wide (2026-12-21: "the chat kept its width" got 1263, the whole width, only after the
+    // earlier tests). Read once the row is back (threads-helpers.ts whenRowBack).
+    const geometry = async () => (await whenRowBack(() => panel.evaluate((root) => {
       const left = parseFloat(getComputedStyle(root).getPropertyValue('--fullscreen-left')) || 0
       const r = root.getBoundingClientRect()
-      const text = root.querySelector('.session-history [data-message-id][data-msg-role="assistant"] .session-msg-content')!.getBoundingClientRect()
-      return { area: innerWidth - left, marginLeft: r.left - left, marginRight: innerWidth - r.right, width: r.width, text: text.width }
-    })
+      const content = root.querySelector('.session-history [data-message-id][data-msg-role="assistant"] .session-msg-content')!
+      const text = content.getBoundingClientRect()
+      return { out: !!content.closest('[data-layer-release]'), area: innerWidth - left, marginLeft: r.left - left, marginRight: innerWidth - r.right, width: r.width, text: text.width }
+    }), 'the first reply'))!
     const base = (area: number) => Math.max(12, Math.min(area * 0.1, (area - 960) / 2))
     const open = await geometry()
     expect(Math.abs(open.marginLeft - Math.max(12, base(open.area) - 160)), 'open: the left margin gave half the column').toBeLessThan(2)

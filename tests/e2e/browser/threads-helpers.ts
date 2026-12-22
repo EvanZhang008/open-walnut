@@ -151,7 +151,7 @@ export async function openQuestionList(page: Page, panel: Locator): Promise<Loca
  * view), and the page treats it as shown (utils/layer-release-mark.ts). 2026-12-21: a passage read
  * in that window had no rects, and the review spec's first test failed every WebKit run.
  */
-async function whenRowBack<T extends { out: boolean } | null>(read: () => Promise<T>, what: string): Promise<T> {
+export async function whenRowBack<T extends { out: boolean } | null>(read: () => Promise<T>, what: string): Promise<T> {
   let got = await read()
   if (!got?.out) return got
   // Seen out for up to 2.9 s at once on a loaded box (2026-12-21, load average near 180): the
