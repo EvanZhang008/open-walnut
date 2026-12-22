@@ -150,7 +150,7 @@ interface Measure {
 /**
  * The class that names the control best: the longest of its first few (`btn btn-icon
  * session-panel-expand` is the expand key, not a `btn`; `task-row selected` is a task row). Never a
- * class a model wrote in a reply (model-names.ts keeps it as `wnm-<its text>`): the reply's words.
+ * class a model wrote in a reply (model-names.ts keeps it as MODEL_NAME_PREFIX plus its text): the reply's words.
  */
 function mostSpecificClass(list: string): string {
   let best = '';
