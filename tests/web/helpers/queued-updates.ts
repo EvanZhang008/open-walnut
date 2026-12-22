@@ -33,13 +33,15 @@ interface Hook { next: Hook | null; queue?: { pending?: Update | null } | null; 
 /** The fibers that carry hooks: a function, a forwardRef, a memo without a compare. */
 const HOOK_TAGS = new Set([0, 11, 15])
 
-/** The updates of one of React's rings (it keeps the last one, whose `next` is the first). */
+/** The updates of one of React's rings that it has not rendered (it keeps the last one, whose `next` is the first). */
 function lanesOf(last: Update | null | undefined): number[] {
   const lanes: number[] = []
   if (!last) return lanes
   let update = last.next
   for (let n = 0; update && n < 10_000; n++) {
-    lanes.push(update.lane)
+    // Lane 0 is React's copy of an update it rendered, kept behind one it passed over so that one
+    // can be worked in before it later (updateReducerImpl): rendered, so not held.
+    if (update.lane !== 0) lanes.push(update.lane)
     if (update === last) break
     update = update.next
   }

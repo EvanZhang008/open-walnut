@@ -310,11 +310,13 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
     named.set(type, name)
     return name
   }
-  // The updates of one of React's rings (it keeps the last one, whose `next` is the first).
+  // The updates of one of React's rings that it has not rendered (it keeps the last one, whose
+  // `next` is the first). Lane 0 is its copy of an update it rendered, kept behind one it passed
+  // over so that one can be worked in before it later: rendered, so not counted.
   const ringOf = (last: any): number => {
     if (!last) return 0
     let n = 0
-    for (let u = last.next; u && n < 10_000; u = u.next) { n++; if (u === last) break }
+    for (let u = last.next, seen = 0; u && seen < 10_000; u = u.next, seen++) { if (u.lane !== 0) n++; if (u === last) break }
     return n
   }
   /** The hook queues of every committed tree that hold an update React has not rendered (tests/web/helpers/queued-updates.ts reads the same). */

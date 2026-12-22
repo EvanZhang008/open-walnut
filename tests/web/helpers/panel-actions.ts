@@ -634,8 +634,10 @@ export function allowancesKept(): string[] {
 
 /**
  * The components that may hold an update React has not rendered once a step's span is over, with
- * the most hook queues of each that may (panel-rig.ts `held`, the whole page). Any other component,
- * or more queues on one of these, is a fault of the step.
+ * the most of its hooks that may hold one (panel-rig.ts `held`, the whole page), however many of
+ * it are mounted: a count of queues would grow with every column a walk opens, and would hide a
+ * new hook of a component behind the room its instances leave. Any other component, or one more
+ * hook of one of these, is a fault of the step.
  *
  * A state set to the value it already holds starts no render, but React keeps the call in the
  * hook's queue, and the component's next draw in another lane runs once more for it alone
@@ -656,7 +658,7 @@ export const HELD_AT_REST: Readonly<Record<string, number>> = {
   // While a confirm dialog is up (web/src/components/common/ConfirmDialog.tsx).
   ConfirmDialog: 1,
   // A composer's controls row measured at its mount to what it holds (web/src/components/chat/ComposerControlsBar.tsx).
-  ComposerControlsBarBody: 5,
+  ComposerControlsBarBody: 2,
 }
 
 /**
@@ -686,17 +688,17 @@ export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<strin
   const name = step.name
   const why = step.effect()
   if (why) out.push(`${name}: ${why}`)
-  // The page's hook queues that hold an update, by component, each with the places that do.
-  const held = new Map<string, { queues: number; places: string[]; piled: string[] }>()
+  // The hooks of each component that hold an update, each with how many of its instances do.
+  const held = new Map<string, { places: string[]; piled: string[] }>()
   for (const [place, { queues, most }] of Object.entries(rig.held())) {
     const component = place.slice(0, place.lastIndexOf('#'))
     if (HELD_BY_THE_STILL_CLOCK.has(component)) continue
-    const of = held.get(component) ?? { queues: 0, places: [], piled: [] }
-    held.set(component, { queues: of.queues + queues, places: [...of.places, `${place} ${queues}`], piled: most > 1 ? [...of.piled, `${place} ${most}`] : of.piled })
+    const of = held.get(component) ?? { places: [], piled: [] }
+    held.set(component, { places: [...of.places, `${place} in ${queues}`], piled: most > 1 ? [...of.piled, `${place} ${most}`] : of.piled })
   }
-  for (const [component, { queues, places, piled }] of [...held].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [component, { places, piled }] of [...held].sort(([a], [b]) => a.localeCompare(b))) {
     const most = HELD_AT_REST[component] ?? 0
-    if (queues > most) out.push(`${name}: ${component} holds an update React has not rendered in ${queues} hook queues, the page at rest (at most ${most}): ${places.sort().join(', ')}`)
+    if (places.length > most) out.push(`${name}: ${component} holds an update React has not rendered at ${places.length} of its hooks, the page at rest (at most ${most}): ${places.sort().join(', ')} (the hook's place, then the instances that hold one there)`)
     if (piled.length) out.push(`${name}: ${component} holds more than one update in a hook queue, the page at rest: ${piled.sort().join(', ')}`)
   }
   const ownSids = new Set(step.own.map(sidOf))
