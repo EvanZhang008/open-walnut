@@ -617,6 +617,39 @@ export function allowancesKept(): string[] {
   return out
 }
 
+/**
+ * The components that may hold an update React has not rendered once a step's span is over, with
+ * the most hook queues of each that may (panel-rig.ts `held`, the whole page). Any other component,
+ * or more queues on one of these, is a fault of the step.
+ *
+ * A state set to the value it already holds starts no render, but React keeps the call in the
+ * hook's queue, and the component's next draw in another lane runs once more for it alone
+ * (web/src/hooks/useSetOnChange.ts tells the rule): a page left with such calls pays for them at
+ * its next click. 2026-12-22, Home > Org in the browser: 881 queues at rest, 770 of them on message
+ * rows (two switches of Settings each, web/src/hooks/ui-flag.ts; none since).
+ *
+ * Ceilings, only ever lowered: the change that takes a call away takes its name away here, or
+ * lowers its number, in the same commit. What is left, read on this rig on 2026-12-22:
+ */
+export const HELD_AT_REST: Readonly<Record<string, number>> = {
+  // The folder registry's three states, set with a function that hands back the record it was given (web/src/hooks/useTasks.ts).
+  TasksProvider: 3,
+  // The shortcut overrides, a store read through a state that an effect sets at mount (web/src/keyboard/shortcut-overrides.ts); one for each hint on show.
+  ShortcutHint: 2,
+  // The sheet's width range, measured again to the same range (web/src/components/sessions/SheetWidthEdges.tsx).
+  SheetWidthEdges: 1,
+  // While a confirm dialog is up (web/src/components/common/ConfirmDialog.tsx).
+  ConfirmDialog: 1,
+  // A composer's controls row measured at its mount to what it holds (web/src/components/chat/ComposerControlsBar.tsx).
+  ComposerControlsBarBody: 5,
+  // The clock of a queued message's note, set at its mount to the time it started with (web/src/components/sessions/QueuedRowNotes.tsx).
+  QueuedWaitNote: 1,
+  // The pill of a prompt that waits, counted again to the same count: set with a function that hands back the state it was given (web/src/components/sessions/PhoneTimelinePills.tsx).
+  PromptWaitingPill: 1,
+  // The browser chip's menu closed again for another task, closed as it was (web/src/components/sessions/SessionBrowserChip.tsx).
+  SessionBrowserChip: 1,
+}
+
 /** A name as `takeRan` lists it, without the mark of a run that changed nothing. */
 const plain = (name: string) => name.replace(RAN_FOR_NOTHING, '')
 
@@ -629,12 +662,24 @@ const plain = (name: string) => name.replace(RAN_FOR_NOTHING, '')
  * A bystander ran no component but those the step names, each no more often than it says: its
  * body and its chat history's are never among them, and a part that an allowed part draws in
  * turn is allowed by its own name or is a fault.
+ * And the page, at rest after the step, holds an unrendered update only where HELD_AT_REST says.
  */
 export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<string, Record<string, number>>): string[] {
   const out: string[] = []
   const name = step.name
   const why = step.effect()
   if (why) out.push(`${name}: ${why}`)
+  // The page's hook queues that hold an update, by component, each with the places that do.
+  const held = new Map<string, { queues: number; places: string[] }>()
+  for (const [place, n] of Object.entries(rig.held())) {
+    const component = place.slice(0, place.lastIndexOf('#'))
+    const of = held.get(component) ?? { queues: 0, places: [] }
+    held.set(component, { queues: of.queues + n, places: [...of.places, `${place} ${n}`] })
+  }
+  for (const [component, { queues, places }] of [...held].sort(([a], [b]) => a.localeCompare(b))) {
+    const most = HELD_AT_REST[component] ?? 0
+    if (queues > most) out.push(`${name}: ${component} holds an update React has not rendered in ${queues} hook queues, the page at rest (at most ${most}): ${places.sort().join(', ')}`)
+  }
   const ownSids = new Set(step.own.map(sidOf))
   let names = kept.get(step.kind)
   if (!names) kept.set(step.kind, (names = new Map()))

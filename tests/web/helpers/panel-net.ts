@@ -50,6 +50,8 @@ export const net = {
   linked: null as string | null,
   /** A session's history as a test sets it; six rows of its own where none is set (historyOf). */
   histories: new Map<string, FakeRow[]>(),
+  /** The `ui` block of the server's config: empty until a test sets a key or the page writes one. */
+  ui: {} as Record<string, unknown>,
 }
 
 /** A made-up session: its task waters one bed of the garden. The task's id has a real id's shape, so a reference to it in a chat is a link. */
@@ -70,6 +72,7 @@ export function resetNet(): void {
   net.queueSeq = 0
   net.linked = null
   net.histories.clear()
+  net.ui = {}
 }
 
 const recordOf = (s: FakeSession) => ({
@@ -109,7 +112,11 @@ const TABLE: Record<string, () => unknown> = {
   '/api/focus/tasks': () => ({ pinned_tasks: [], focus_tasks: [], satellite_tasks: [], wait_tasks: [] }),
   '/api/tasks': () => ({ tasks: [...net.sessions.values()].map(taskOf), completedHidden: 0 }),
   '/api/subscription-limits': () => ({ hosts: [] }),
-  '/api/config': () => ({}),
+  // As the server answers it: the config under `config` (web/src/api/config.ts fetchConfig reads
+  // that key). Answered as `{}` until 2026-12-22, every read of the config failed here, so no
+  // switch of the `ui` block was ever read (web/src/hooks/ui-flag.ts) and what a row does once
+  // one is could not be seen on this rig.
+  '/api/config': () => ({ config: { ui: { ...net.ui } } }),
   // The drafts the server holds, asked for as the draft sync starts: none.
   '/api/drafts': () => ({ drafts: {} }),
   '/api/quiet': () => ({}),
@@ -199,10 +206,18 @@ function answer(url: string): unknown {
   return {}
 }
 
-/** `fetch`, answered from the table. An address the table does not know answers `{}` and is kept in `net.unknown`. */
-export const fakeFetch = async (input: unknown): Promise<Response> => {
+/**
+ * `fetch`, answered from the table. An address the table does not know answers `{}` and is kept in
+ * `net.unknown`. A write of the config's `ui` block is kept (the whole block, as the page sends it
+ * to a server that does not merge), so a later read answers it.
+ */
+export const fakeFetch = async (input: unknown, init?: { method?: string; body?: unknown }): Promise<Response> => {
   const url = typeof input === 'string' ? input : String((input as { url?: string }).url ?? input)
   net.fetched.push(url)
+  if (init?.method === 'PUT' && url.replace(/^https?:\/\/[^/]+/, '').split('?')[0] === '/api/config' && typeof init.body === 'string') {
+    const sent = JSON.parse(init.body) as { ui?: Record<string, unknown> }
+    if (sent.ui) net.ui = { ...sent.ui }
+  }
   return new Response(JSON.stringify(answer(url)), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 

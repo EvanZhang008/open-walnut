@@ -19,6 +19,7 @@ import { createRoot, type Root } from '../../../web/node_modules/react-dom/clien
 import { fakeFetch } from './panel-net'
 import { forceEveryDraw } from './draw-cause'
 import { advance } from './panel-clock'
+import { queuesByPlace, watchQueuedUpdates } from './queued-updates'
 
 type Counts = Record<string, number>
 
@@ -68,6 +69,12 @@ export interface PanelRig {
   rest(): Promise<void>
   /** Draws since the last call. */
   take(): Draws
+  /**
+   * The hook queues of the whole page that hold an update React has not rendered, by component
+   * and hook place (queued-updates.ts): a state set to the value it holds, which costs its
+   * component one more run at its next draw in another lane.
+   */
+  held(): Record<string, number>
   /**
    * What Home's coming back on show did before its commit ended (inside the layout effect that
    * moves the shown signal): the requests that started there, by path, since the last call.
@@ -281,6 +288,8 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
 
   const host = document.createElement('div')
   document.body.appendChild(host)
+  // Before the first commit: the reader knows a root from the commits it hears.
+  const queued = watchQueuedUpdates()
   const root: Root = createRoot(host)
   await act(async () => { root.render(makeTree()) })
 
@@ -325,6 +334,7 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     run: async (what) => { await act(async () => { await what() }); await rest() },
     rest,
     take,
+    held: () => queuesByPlace(queued.read()),
     takeShowWork: () => showWork.splice(0),
     redrawAll: async () => {
       forceEveryDraw(true)
@@ -332,7 +342,7 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
       await rest()
       take()
     },
-    unmount: async () => { await act(async () => { root.unmount() }); host.remove(); g.fetch = realFetch },
+    unmount: async () => { await act(async () => { root.unmount() }); queued.stop(); host.remove(); g.fetch = realFetch },
   }
   take()
   return rig

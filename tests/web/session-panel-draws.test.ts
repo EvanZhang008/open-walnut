@@ -599,6 +599,9 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * this panel's own key (its session, task, place, host), or is it one thing every panel shows
  * (the phone layout, an experiment, the engine list)? Anything else runs every panel for one
  * panel's click.
+ * 2026-12-22: the three switches of Settings the chat history reads (web/src/hooks/ui-flag.ts:
+ * Walnut's additions always shown, the hidden parts' engine and its unseen mark) are stores now,
+ * where each was a state set from an effect: one value for every chat, changed in Settings.
  */
 const BODY_STORES: Record<string, number> = {
   '(body)': 24,
@@ -635,13 +638,13 @@ const BODY_STORES: Record<string, number> = {
 }
 
 const HISTORY_STORES: Record<string, number> = {
-  '(body)': 16,
+  '(body)': 17,
   'useReleaseOffscreenLayers': 1,
   'useSessionStream': 3,
   'useThreadMapLayout>useThreadMapCollapsed': 1,
   'useThreadReviewPane>useReviewSidebar>usePageView>useView': 1,
   'useThreadReviewPane>useReviewSidebar>useReviewSidebarCollapsed': 1,
-  'useWrittenReplies': 1,
+  'useWrittenReplies': 3,
   'useWrittenReplies>useChatCardsOn': 1,
   'useWrittenReplies>useChatCardsOn>useChatCardsView>useView': 1,
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { Config } from '@open-walnut/core';
 import { fetchConfig, updateConfigKeys } from '@/api/config';
 import { wsClient } from '@/api/ws';
@@ -20,6 +20,15 @@ export interface UiFlag {
  * localStorage so a value never flashes to its default while the config loads. Our own write
  * echoes back as `config:changed` about 2 s later; that window is ignored.
  *
+ * A view reads the value as a store (useSyncExternalStore), and the store tells its views only
+ * when the value moves. It was a state of each view, set from an effect: every view that mounted
+ * once the config was read set its state to the value it had started from, and the first read of
+ * the config told every mounted view the value it already showed. React renders nothing for such a
+ * call but keeps it in the view's queue, and the view's next draw at another priority runs once
+ * more for it alone (useSetOnChange.ts tells the rule). 2026-12-22, Home > Org in both engines: a
+ * message row reads two switches, and 770 of the 881 hook queues that held such a call once the
+ * page was at rest were theirs (385 rows). Tests: tests/web/ui-flag.test.ts.
+ *
  * `fallback`: the value while nothing was ever read here. `whenUnset`: what an unset key means,
  * when that is a fact of the server rather than a constant (read once with the config).
  */
@@ -34,7 +43,9 @@ export function createUiFlag(opts: {
   let inflight: Promise<void> | null = null;
   let wsBound = false;
   let lastSelfChange = 0;
-  const listeners = new Set<(v: boolean) => void>();
+  /** What the views show until the config is read: the last value read here, looked up once. */
+  let start: boolean | null = null;
+  const listeners = new Set<() => void>();
   const SELF_CHANGE_COOLDOWN = 3000;
 
   const lastRead = (): boolean => {
@@ -43,10 +54,15 @@ export function createUiFlag(opts: {
       return v === '1' ? true : v === '0' ? false : fallback;
     } catch { return fallback; }
   };
+  /** The value every view shows now. */
+  const shown = (): boolean => cached ?? (start ??= lastRead());
   const publish = (v: boolean) => {
+    const before = shown();
     cached = v;
     try { localStorage.setItem(storageKey, v ? '1' : '0'); } catch { /* private mode */ }
-    for (const l of listeners) l(v);
+    // A read that finds what the views already show (the first one, most often; the config
+    // changed in another key) tells none of them.
+    if (v !== before) for (const tell of listeners) tell();
   };
   const load = (): Promise<void> => {
     if (inflight) return inflight;
@@ -70,16 +86,16 @@ export function createUiFlag(opts: {
     });
   };
 
+  /** A view starts to listen, after its first draw: the config is asked for then, once for the page. */
+  const subscribe = (tell: () => void): (() => void) => {
+    listeners.add(tell);
+    bindConfigChanges();
+    if (cached === null) void load();
+    return () => { listeners.delete(tell); };
+  };
+
   function useFlag(): boolean {
-    const [value, setValue] = useState<boolean>(() => cached ?? lastRead());
-    useEffect(() => {
-      listeners.add(setValue);
-      bindConfigChanges();
-      if (cached === null) void load();
-      else setValue(cached);
-      return () => { listeners.delete(setValue); };
-    }, []);
-    return value;
+    return useSyncExternalStore(subscribe, shown);
   }
 
   return {

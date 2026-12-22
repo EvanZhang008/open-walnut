@@ -90,3 +90,10 @@ export function queuedByComponent(queued: Queued[]): Record<string, number> {
   }
   return by
 }
+
+/** How many hook queues hold an update, by component and the hook's place (`Name#<place>`): one for each instance. */
+export function queuesByPlace(queued: Queued[]): Record<string, number> {
+  const by: Record<string, number> = {}
+  for (const q of queued) by[`${q.component}#${q.hook}`] = (by[`${q.component}#${q.hook}`] ?? 0) + 1
+  return by
+}
