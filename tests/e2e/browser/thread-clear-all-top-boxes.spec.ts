@@ -127,8 +127,13 @@ for (const width of WIDTHS) {
     // In a view too short to hold both (at 800 px the list's view is shorter than a box), the box's key
     // alone is found, and he turns the wheel to the greyed card's Clear all after his Acknowledge.
     let pick: { id: string; x: number; y: number; h: number; one: number } | null = null
-    const from = await scroller(page).evaluate((el) => Math.max(0, Math.round(el.scrollTop) - 1_200))
-    for (const both of [true, false]) for (let to = from; to < from + 2_400 && !pick; to += 60) {
+    // Where the list stands with the greyed card in the middle of the view: a box found alone is the
+    // nearest below it (the card after the greyed one), so both stand in his view once he wheels back.
+    const centre = await scroller(page).evaluate((el) => Math.round(el.scrollTop))
+    const from = Math.max(0, centre - 1_200)
+    const steps = Array.from({ length: 40 }, (_, i) => from + i * 60)
+    for (const both of [true, false]) for (const to of both ? steps : [...steps.filter((x) => x >= centre), ...steps.filter((x) => x < centre).reverse()]) {
+      if (pick) break
       await scroller(page).evaluate((el, to) => { el.scrollTop = Math.min(to, el.scrollHeight - el.clientHeight) }, to)
       await framesDrawn(page, 20)
       pick = await page.evaluate(([grey, both]) => {
@@ -169,15 +174,21 @@ for (const width of WIDTHS) {
       const v = box.getBoundingClientRect(), r = k.getBoundingClientRect()
       const floor = Math.max(v.top, box.querySelector<HTMLElement>('.thread-list-bar')?.getBoundingClientRect().bottom ?? v.top)
       const whole = r.height > 0 && r.top > floor + 8 && r.bottom < v.bottom && k.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
-      return { whole, by: Math.round(r.top + r.height / 2 - (floor + v.bottom) / 2) }
+      // The least turn of the wheel that brings it whole into the view: to just under the bar row, or to just above the view's bottom.
+      return { whole, by: Math.round(r.top <= floor + 8 ? r.top - floor - 12 : r.bottom >= v.bottom ? r.bottom - v.bottom + 12 : 0) }
     })
     const view = (await scroller(page).boundingBox())!
-    for (let i = 0, at = await inReach(); i < 12 && !at.whole; i++, at = await inReach()) {
+    for (let i = 0, at = await inReach(); i < 12 && !at.whole && at.by !== 0; i++, at = await inReach()) {
       await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2)
       await page.mouse.wheel(0, at.by)
       await framesDrawn(page, 20)
     }
-    expect((await inReach()).whole, 'the greyed card\'s Clear all is whole in his view').toBe(true)
+    // The wheel has stopped: the list's scroll reads the same ten frames apart.
+    const scrollNow = () => scroller(page).evaluate((el) => Math.round(el.scrollTop))
+    await expect.poll(async () => { const was = await scrollNow(); await framesDrawn(page, 10); return (await scrollNow()) === was }, { timeout: 15_000, message: 'the list stands still before the press' }).toBe(true)
+    expect((await inReach()).whole, 'the greyed card\'s Clear all is whole in his view, nothing drawn over it').toBe(true)
+    // The card whose box he greyed is in his view at the press: its place is among those read as the box folds.
+    expect(await card.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }), 'the card of the greyed box is in his view at the Clear all').toBe(true)
     const kb = (await key.boundingBox())!
     await pressAt(page, kb.x + kb.width / 2, kb.y + kb.height / 2)
     const clear = await watched(page)

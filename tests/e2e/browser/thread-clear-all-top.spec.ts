@@ -158,8 +158,13 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   // Whole in his view, so the click scrolls nothing to reach it.
   await expect(key, 'the greyed card\'s Clear all is whole in his view').toBeInViewport({ ratio: 1 })
   await shot(page, rail(page), 'clear-two-1440-light')
-  // The room of what leaves: the two cards, each with the gap after it.
-  const room = (await Promise.all([one, two].map(async (id) => (await card(page, id).boundingBox())!.height))).reduce((sum, h) => sum + h + 24, 0)
+  // The room of what leaves: the two cards, each with the gap its list keeps between cards (px).
+  const room = (await Promise.all([one, two].map((id) => card(page, id).evaluate((el) => {
+    // The card's row in its list (the card itself, or the item that holds it) and the list's own gap.
+    const list = el.closest<HTMLElement>('.org-thread-list')
+    const row = list ? Array.from(list.children).find((c) => c.contains(el)) ?? el : el
+    return row.getBoundingClientRect().height + (list ? parseFloat(getComputedStyle(list).rowGap) || 0 : 0)
+  })))).reduce((sum, h) => sum + h, 0)
   // The press: both leave in the same frame, as one close, and nothing is written.
   const writes: string[] = []
   const heard = (q: Request) => { if (q.method() !== 'GET' && q.url().includes('/threads')) writes.push(`${q.method()} ${q.url()}`) }
@@ -187,10 +192,10 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   // The list is never scrolled for the focus (ack-stay-focus.ts focusPastClear moves it without a scroll,
   // where the bar's key once took the list to its first card). The scroll gives only the room of what
   // left: a card above his view goes and the scroll takes its room (leave-motion-parts.ts readsBelow),
-  // or the list's end comes up as the list gets shorter. Never further, and never down.
+  // or the list's end comes up as the list gets shorter. Never further, never down, and never back.
   const tops = frames.map((f) => f.top)
-  expect(Math.max(...tops), `the list is never scrolled down from ${tops[0]} px`).toBeLessThanOrEqual(tops[0]!)
-  expect(tops[0]! - Math.min(...tops), `the list's scroll gives no more than the room of the two cards that left (${Math.round(room)} px)`).toBeLessThanOrEqual(room)
+  expect(tops.filter((t, i) => i > 0 && t > tops[i - 1]!), `the list's scroll only gives room, it never comes back down (from ${tops[0]} px: ${told(frames)})`).toEqual([])
+  expect(tops[0]! - Math.min(...tops), `the list's scroll gives no more than the room of the two cards that left (${Math.round(room)} px)`).toBeLessThanOrEqual(room + 1)
   // No greyed card is left, so none offers Clear all.
   await expect(rail(page).getByTestId('thread-ack-stay-clear')).toHaveCount(0)
   // The focus: on the head of a card that stays, never the page.
