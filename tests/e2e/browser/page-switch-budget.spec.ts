@@ -44,6 +44,7 @@ import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from '
 import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
+import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -103,11 +104,19 @@ function denseTasks(n: number): Array<Record<string, unknown>> {
 }
 
 async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>
-    // The last trusted press (the click's own time stamp, performance.now() base).
+    // The last trusted press, on the page's clock (event-start.ts: its own time stamp, or the
+    // listener's where that is on another clock).
     let pressedAt = 0
-    document.addEventListener('pointerdown', (e) => { if (e.isTrusted) pressedAt = e.timeStamp }, true)
+    let pressedFrom: EventStartFrom = 'event'
+    document.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted) return
+      const s = (window as unknown as EventStartPage).__walnutEventStart(e)
+      pressedAt = s.t0
+      pressedFrom = s.from
+    }, true)
     // Main-thread blocks while a watch is armed: a chained zero-delay timer; a gap over 50 ms is a
     // block (WebKit too). Off between watches, so it adds no load to the rest of the run.
     const blocks: Array<{ s: number; e: number }> = []
@@ -135,7 +144,7 @@ async function instrument(page: Page): Promise<void> {
         const end = (at: number) => {
           ticking = false
           const longest = Math.max(0, ...blocks.filter((b) => b.e > t0() && b.s < at).map((b) => Math.min(b.e, at) - Math.max(b.s, t0())))
-          resolve({ ...out, longest: Math.round(longest) })
+          resolve({ ...out, longest: Math.round(longest), from: pressedAt ? pressedFrom : 'armed' })
         }
         // Seen inside a frame's callbacks, that frame draws it: the task after it (as client-budgets.ts
         // measures). Seen at once, the next frame's.
@@ -156,7 +165,8 @@ async function instrument(page: Page): Promise<void> {
   })
 }
 
-interface Switch { shown: number; filled: number; longest: number }
+/** `from`: where the press's time was read (event-start.ts), or 'armed' (no press seen: from the watch's arming). */
+interface Switch { shown: number; filled: number; longest: number; from: EventStartFrom | 'armed' }
 
 async function timed(page: Page, sel: string, filled: string, act: () => Promise<void>): Promise<Switch> {
   await page.evaluate(([s, f]) => (window as unknown as { __switchWatch: (s: string, f: string) => void }).__switchWatch(s!, f!), [sel, filled] as const)
@@ -295,11 +305,11 @@ test('every page of the rail shows within the page-switch budget of its click, a
     await idle(page)
   }
 
-  const worstOf = (key: keyof Switch) => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, Math.max(...v.map((r) => r[key]))]))
+  const worstOf = (key: 'shown' | 'filled' | 'longest') => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, Math.max(...v.map((r) => r[key]))]))
   const worst = { shown: worstOf('shown'), filled: worstOf('filled'), longest: worstOf('longest') }
   const facts = JSON.stringify({ browserName, mode: mode.name, judged, budget: CLIENT_BUDGETS.pageSwitch, fastCoreReference: fastCore, shares, census: { home: homeCensus, org: orgCensus }, worst, seen })
   test.info().annotations.push({ type: 'timings', description: facts })
-  console.log('PAGE-SWITCH ' + facts)
+  console.log('PAGE-SWITCH ' + facts + startNote(Object.values(seen).flat().map((r) => r.from)))
   // A step passes when most of its switches drew the page within their budget, and most filled it
   // within four times that (a page that shows a placeholder at once and its content seconds later
   // fails too). One switch alone is not the verdict on a shared dev host, where the load moves a
@@ -309,9 +319,9 @@ test('every page of the rail shows within the page-switch budget of its click, a
   for (const [k, v] of Object.entries(seen)) {
     if (NOT_JUDGED.has(k)) continue
     const within = v.filter((r) => r.shown <= r.budget).length
-    expect(within * 2, `${k}, click to the page drawn, ms against each round's budget: ${JSON.stringify(v)}; ${facts}`).toBeGreaterThan(v.length)
+    expect(within * 2, `${k}, click to the page drawn, ms against each round's budget: ${JSON.stringify(v)}${startNote(v.map((r) => r.from))}; ${facts}`).toBeGreaterThan(v.length)
     const filledWithin = v.filter((r) => r.filled <= 4 * r.budget).length
-    expect(filledWithin * 2, `${k}, click to the page filled, ms against four times each round's budget: ${JSON.stringify(v)}`).toBeGreaterThan(v.length)
+    expect(filledWithin * 2, `${k}, click to the page filled, ms against four times each round's budget: ${JSON.stringify(v)}${startNote(v.map((r) => r.from))}`).toBeGreaterThan(v.length)
   }
 })
 })

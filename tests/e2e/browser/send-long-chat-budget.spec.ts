@@ -21,6 +21,7 @@ import { beforeAnySend } from './sent-row-time'
 import { test } from './fixture-lease'
 import { open } from './composer-send-harness'
 import { serveProductionBundle } from './production-bundle'
+import { installEventStart, startNote, type EventStartFrom } from './event-start'
 
 const ROWS = 620
 /** Timed sends; every fifth send after them is traced instead (the trace's own cost stays out of the times). */
@@ -80,6 +81,7 @@ function longChat(n: number): unknown[] {
  * the measure (a frame, then a task).
  */
 async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
     const w = window as any
     w.__rowsDrawn = 0
@@ -120,7 +122,8 @@ async function instrument(page: Page): Promise<void> {
       if (isAck) w.__afterPaint((t: number) => { w.__ackPainted = t })
       return out
     }
-    window.addEventListener('keydown', (e) => { if (e.key === 'Enter') w.__enterAt = e.timeStamp }, true)
+    // Enter's time (event-start.ts): from the listener where the event's is on another clock.
+    window.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const s = w.__walnutEventStart(e); w.__enterAt = s.t0; w.__enterFrom = s.from } }, true)
   })
 }
 
@@ -137,7 +140,7 @@ test.describe('a send in a long chat', () => {
     const input = page.locator('.session-panel-input .chat-input-textarea').first()
     const browser = page.context().browser()!
     const historyElements = await page.evaluate(() => document.querySelectorAll('.session-history *').length)
-    const sends: Array<{ ack: number; bubble: number; rows: number; restyled?: number }> = []
+    const sends: Array<{ ack: number; bubble: number; rows: number; from: EventStartFrom; restyled?: number }> = []
     for (let i = 0; i < SENDS + TRACED + 2; i++) {
       const words = `measure send number ${i} now`
       await input.fill(words)
@@ -164,7 +167,7 @@ test.describe('a send in a long chat', () => {
       const s = await page.evaluate(() => {
         const w = window as any
         w.__countOn = false
-        return { ack: Math.round(w.__ackPainted - w.__enterAt), bubble: Math.round(w.__bubblePainted - w.__enterAt), rows: w.__rowsDrawn as number }
+        return { ack: Math.round(w.__ackPainted - w.__enterAt), bubble: Math.round(w.__bubblePainted - w.__enterAt), rows: w.__rowsDrawn as number, from: w.__enterFrom as EventStartFrom }
       })
       let restyled: number | undefined
       if (traced) {
@@ -187,7 +190,7 @@ test.describe('a send in a long chat', () => {
       bubble: { p50: quantile(bubbles, 0.5), p95: quantile(bubbles, 0.95), all: bubbles },
       restyled: restyles, rowsDrawn: sends.map((s) => s.rows),
     }
-    console.log('send budget in a long chat', JSON.stringify(report))
+    console.log('send budget in a long chat', JSON.stringify(report) + startNote(timed.map((s) => s.from)))
     expect(historyElements, 'the chat is long').toBeGreaterThan(800)
     expect(sends.every((s) => s.rows === 0), `a send drew message rows again: ${JSON.stringify(report.rowsDrawn)}`).toBe(true)
     // The bubble, the composer and their frames restyle tens of elements; the old rules restyled the chat.

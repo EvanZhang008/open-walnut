@@ -19,6 +19,7 @@ import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { ONE_BURST_MS } from './typing-round-judge'
+import { installEventStart, type EventStartPage } from './event-start'
 
 export { ONE_BURST_MS }
 
@@ -57,22 +58,28 @@ export function statusWrite(tasks: Row[], n: number): Row {
 }
 
 export async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>
+    const startOf = (e: Event) => (window as unknown as EventStartPage).__walnutEventStart(e)
     w.__walnutRenderCounts = {}
     const Native = window.WebSocket
     const socks: WebSocket[] = []
     w.__pwSocks = socks
     class Probe extends Native { constructor(u: string | URL, p?: string | string[]) { super(u, p); socks.push(this) } }
     window.WebSocket = Probe as unknown as typeof WebSocket
-    // A key's time: its own event time to the task after the frame that follows.
+    // A key's time: its own event time to the task after the frame that follows (event-start.ts:
+    // the listener's time, and counted as such, where the event's is on another clock).
     const times: number[] = []
-    w.__keyTimes = times
+    const fromListener = { n: 0 }
+    w.__keyTimes = () => { const got = { times: times.splice(0), fromListener: fromListener.n }; fromListener.n = 0; return got }
     document.addEventListener('keydown', (e) => {
       if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return
+      const { t0, from } = startOf(e)
+      if (from === 'listener') fromListener.n++
       const i = times.length
       times.push(-1)
-      requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { times[i] = performance.now() - e.timeStamp }; c.port2.postMessage(0) })
+      requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { times[i] = performance.now() - t0 }; c.port2.postMessage(0) })
     }, true)
     const deliver = (frames: unknown[]) => {
       const sock = socks.find((s) => s.readyState === 1)
@@ -82,12 +89,15 @@ export async function instrument(page: Page): Promise<void> {
     w.__deliver = deliver
     // The widest gap between two keys since it was last asked, by the keys' own event times: a
     // runner that stalled between two presses for the page's quiet gap typed two bursts, not one.
+    // Where an event's time is on another clock it is the listener's (event-start.ts), which also
+    // counts a stall of the page between the two keys.
     let lastKey = 0
     let widest = 0
     document.addEventListener('keydown', (e) => {
       if (!e.isTrusted) return
-      if (lastKey) widest = Math.max(widest, e.timeStamp - lastKey)
-      lastKey = e.timeStamp
+      const { t0 } = startOf(e)
+      if (lastKey) widest = Math.max(widest, t0 - lastKey)
+      lastKey = t0
     }, true)
     w.__widestKeyGap = () => { const gap = widest; widest = 0; lastKey = 0; return gap }
     // The page's own long tasks since last asked, each in ms, as the engine reports them
@@ -126,7 +136,12 @@ export async function instrument(page: Page): Promise<void> {
 
 export const draws = (page: Page): Promise<Counts> => page.evaluate(() => { const w = window as unknown as { __walnutRenderCounts: Record<string, number> }; const c = { ...w.__walnutRenderCounts }; w.__walnutRenderCounts = {}; return c })
 export const deliver = (page: Page, frames: Row[]): Promise<void> => page.evaluate((f) => (window as unknown as { __deliver: (f: unknown[]) => void }).__deliver(f), frames)
-export const keyTimes = (page: Page): Promise<number[]> => page.evaluate(() => (window as unknown as { __keyTimes: number[] }).__keyTimes.splice(0))
+/**
+ * Each key's time since the last ask, in ms (and the list starts again), and how many of those keys
+ * were timed from the listener (event-start.ts): their times are then lower bounds, and the gaps
+ * between them (widestKeyGap) count the page's own stalls too.
+ */
+export const keyTimes = (page: Page): Promise<{ times: number[]; fromListener: number }> => page.evaluate(() => (window as unknown as { __keyTimes: () => { times: number[]; fromListener: number } }).__keyTimes())
 
 /** Until Home draws nothing for 700 ms. */
 export async function quiet(page: Page): Promise<void> {

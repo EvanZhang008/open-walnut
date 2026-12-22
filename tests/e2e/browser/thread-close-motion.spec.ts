@@ -34,6 +34,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
+import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
 import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectFadesInPlace, frameControl, framesDrawn, freezeMidFade, untilRecorded, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS } from '../../../web/src/components/org/close-motion'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
@@ -475,11 +476,12 @@ test('the card above the chat fades in place, the next thread waiting unseen in 
     const first = await top.getAttribute('data-thread-id')
     const ack = top.getByTestId('org-thread-ack')
     await ack.hover()
+    await installEventStart(page)
     await page.evaluate(() => {
-      const rec = { t0: 0, frames: [] as TopFrame[], stop: false }
+      const rec = { t0: 0, t0From: 'event' as EventStartFrom, frames: [] as TopFrame[], stop: false }
       ;(window as unknown as { __top: typeof rec }).__top = rec
-      // On the page's clock, as watchFrames reads it: macOS WebKit stamps an automated click on another.
-      document.addEventListener('click', (e) => { const now = performance.now(); if (!rec.t0) rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now }, true)
+      // On the page's clock, as watchFrames reads it (event-start.ts): macOS WebKit stamps an automated click on another.
+      document.addEventListener('click', (e) => { if (!rec.t0) { const s = (window as unknown as EventStartPage).__walnutEventStart(e); rec.t0 = s.t0; rec.t0From = s.from } }, true)
       const tick = (ts: number) => {
         if (rec.stop) return
         const topEl = document.querySelector('[data-testid="top-thread"]')
@@ -498,7 +500,8 @@ test('the card above the chat fades in place, the next thread waiting unseen in 
     await ack.click()
     await expect(top.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 10_000 })
     await afterRest(page, 18)
-    const r = await page.evaluate(() => { const x = (window as unknown as { __top: { stop: boolean; t0: number; frames: TopFrame[] } }).__top; x.stop = true; return x })
+    const r = await page.evaluate(() => { const x = (window as unknown as { __top: { stop: boolean; t0: number; t0From: EventStartFrom; frames: TopFrame[] } }).__top; x.stop = true; return x })
+    sayStart('the top thread\'s frames', r.t0From)
     return { r, first }
   }, (x) => [[x.r, 0, FADE_MS + 200]])
   await video.hold(800)

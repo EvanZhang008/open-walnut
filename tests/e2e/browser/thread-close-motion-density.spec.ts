@@ -18,6 +18,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
 import { OUT, STAMP, afterRest, call, threadsOf, untilGone } from './thread-close-motion-helpers'
 import * as plan from '../../../web/src/components/org/close-motion'
 
@@ -84,6 +85,8 @@ test.afterAll(async ({ request }) => {
 
 interface Seen {
   t0: number
+  /** Where the click's time was read (event-start.ts). */
+  t0From: EventStartFrom
   frames: number[]
   fetches: Array<{ url: string; method: string; start: number; end: number | null }>
   commits: Array<{ at: number; n: number }>
@@ -118,13 +121,15 @@ async function instrument(page: Page): Promise<void> {
 }
 
 async function record(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.evaluate(() => {
     const w = window as unknown as { __dn: { fetches: unknown[]; loafs: unknown[] }; __rec: Seen & { stop: boolean } }
     w.__dn.fetches.length = 0
     w.__dn.loafs.length = 0
-    const rec = { t0: 0, frames: [] as number[], fetches: [], commits: [] as Array<{ at: number; n: number }>, loafs: [], ghostAt: [] as number[], stop: false }
+    const rec = { t0: 0, t0From: 'event' as EventStartFrom, frames: [] as number[], fetches: [], commits: [] as Array<{ at: number; n: number }>, loafs: [], ghostAt: [] as number[], stop: false }
     w.__rec = rec as unknown as Seen & { stop: boolean }
-    document.addEventListener('click', (e) => { if (!rec.t0) { const now = performance.now(); rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now } }, true)
+    // On the page's clock (event-start.ts): from the listener where the click's own time is on another.
+    document.addEventListener('click', (e) => { if (!rec.t0) { const s = (window as unknown as EventStartPage).__walnutEventStart(e); rec.t0 = s.t0; rec.t0From = s.from } }, true)
     new MutationObserver((records) => { if (!rec.stop) rec.commits.push({ at: performance.now(), n: records.length }) }).observe(document.body, { childList: true, subtree: true, characterData: true })
     // Only stamps and one query a frame: the recorder itself reads no style and no layout.
     const tick = (ts: number) => {
@@ -138,11 +143,13 @@ async function record(page: Page): Promise<void> {
 }
 
 async function stop(page: Page): Promise<Seen> {
-  return page.evaluate(() => {
+  const seen = await page.evaluate(() => {
     const w = window as unknown as { __dn: { fetches: Seen['fetches']; loafs: Seen['loafs'] }; __rec: Seen & { stop: boolean } }
     w.__rec.stop = true
     return { ...w.__rec, fetches: [...w.__dn.fetches], loafs: [...w.__dn.loafs] }
   })
+  sayStart('the close\'s frames', seen.t0From)
+  return seen
 }
 
 /** Every gap between frames from the press on, with its phase (where its frame was drawn) and what ran in it. */

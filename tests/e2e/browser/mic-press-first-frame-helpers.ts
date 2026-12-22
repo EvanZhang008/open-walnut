@@ -27,6 +27,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'
 import { machineQuiet } from './cpu-reference'
+import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
 import { stubEngine, openComposer, type Dictation, type EngineLane } from './stt-failure-helpers'
 import { useSyntheticMic, type SyntheticMicOptions } from './fake-mic'
 import { useStandInRecorder } from './webkit-recorder'
@@ -56,12 +57,12 @@ export interface MicPress {
   /** The click to the start of the frame after the first, in ms. */
   nextFrameMs: number
   /** Where the click's time was read: its event's own time stamp, or the page's listener (see watchMicPresses). */
-  clickTimeFrom: 'event' | 'listener'
+  clickTimeFrom: EventStartFrom
 }
 
 interface PressRecord {
   t0: number
-  t0From: 'event' | 'listener'
+  t0From: EventStartFrom
   nextFrameAt: number
   firstFrameAt: number | null
   look: string
@@ -80,12 +81,13 @@ interface PressRecord {
  * the frame was read as drawn, at any load.
  *
  * The click's time is its event's own time stamp where that is on the page's clock, as the click
- * budget takes it. macOS WebKit under automation stamps events on another clock (watchFrames in
- * thread-close-motion-helpers.ts meets the same), which read every first frame as long before its
+ * budget takes it. macOS WebKit under automation stamps events on another clock (event-start.ts,
+ * the one reader of an event's time in these specs), which read every first frame as long before its
  * click: there the click's time is this listener's, the first to run for the click, so the wait
  * from the input to the listener is not in the number, and each reading says which of the two it is.
  */
 export async function watchMicPresses(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
     const win = window as unknown as { __micPresses?: PressRecord[]; __micAsked?: number[] }
     win.__micPresses = []
@@ -96,10 +98,9 @@ export async function watchMicPresses(page: Page): Promise<void> {
       const mic = e.target instanceof Element ? e.target.closest('.mic-btn') : null
       if (!mic || !e.isTrusted) return
       const asked = () => (win.__micAsked?.length ?? 0) - press.askedBefore
-      const now = performance.now()
-      const stamped = e.timeStamp > 0 && e.timeStamp <= now
+      const { t0, from } = (window as unknown as EventStartPage).__walnutEventStart(e)
       const press: PressRecord = {
-        t0: stamped ? e.timeStamp : now, t0From: stamped ? 'event' : 'listener',
+        t0, t0From: from,
         nextFrameAt: 0, firstFrameAt: null, look: '', title: null,
         askedBefore: win.__micAsked?.length ?? 0, askedInFirstFrame: 0, askedWhenDrawn: null, askedByNextFrame: null,
       }
@@ -297,7 +298,7 @@ export function registerMicPressScenarios(): void {
       const quiet = machineQuiet()
       const firstFrames = presses.map((press) => Math.round(press.firstFrameMs ?? -1))
       const from = [...new Set(presses.map((press) => press.clickTimeFrom))].join(' and ')
-      const read = `first frames ${JSON.stringify(firstFrames)} ms after the click (its time read from the ${from}), budget ${CLIENT_BUDGETS.click} ms, a core to spare: ${quiet}`
+      const read = `first frames ${JSON.stringify(firstFrames)} ms after the click (its time read from the ${from}), budget ${CLIENT_BUDGETS.click} ms, a core to spare: ${quiet}${startNote(presses.map((press) => press.clickTimeFrom))}`
       test.info().annotations.push({ type: 'mic-press-first-frame', description: read })
       // Said before anything is judged, so a run that fails on the order still carries its readings.
       console.log(`[mic-press] ${how}: ${read}`)

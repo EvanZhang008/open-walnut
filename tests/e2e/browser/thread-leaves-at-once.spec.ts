@@ -33,6 +33,7 @@ import { pinPageFlags } from './page-flags'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes, type TaskTime } from './cpu-reference'
 import { serveProductionBundle } from './production-bundle'
 import { withAfterPick } from '../../helpers/choice-card'
+import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -45,7 +46,7 @@ const made: string[] = []
 const ids = { task: '', sid: '' }
 const times: Record<string, Record<string, number>> = {}
 /** The actions timed in this test: the wall time to the frame without the card, and the CPU of the longest task in it (-1: no trace in this engine). */
-const judged: Array<{ what: string; frame: number; cpu: number }> = []
+const judged: Array<{ what: string; frame: number; cpu: number; from: EventStartFrom }> = []
 let stopTrace: (() => Promise<TaskTime[]>) | null = null
 const isChromium = (page: Page) => page.context().browser()?.browserType().name() === 'chromium'
 
@@ -119,13 +120,14 @@ const cardOf = (page: Page, id: string) => page.locator(CARD(id))
 async function armLeave(page: Page, id: string): Promise<void> {
   // The CPU of each task from here to the frame, from Chrome's trace (Chromium only).
   stopTrace = isChromium(page) ? await traceTaskTimes(page, 10) : null
+  await installEventStart(page)
   // The page idle first (the pointer just moved onto the control): the clock times his action, not the hover's work.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
     const idle = (window as unknown as { requestIdleCallback?: (fn: () => void, o: { timeout: number }) => void }).requestIdleCallback
     if (idle) idle(() => resolve(), { timeout: 1_000 }); else setTimeout(resolve, 0)
   }))))
   await page.evaluate((sel) => {
-    const rec = { t0: 0, handler: 0, gone: 0, frame: 0, back: 0, longest: 0, write: 0, tasks: [] as Array<[number, number]> }
+    const rec = { t0: 0, from: 'event' as EventStartFrom, handler: 0, gone: 0, frame: 0, back: 0, longest: 0, write: 0, tasks: [] as Array<[number, number]> }
     const was = (window as unknown as { __leave?: { reads: number } }).__leave
     ;(rec as unknown as { reads: number }).reads = was?.reads ?? 0
     ;(window as unknown as { __leave: typeof rec }).__leave = rec
@@ -159,8 +161,11 @@ async function armLeave(page: Page, id: string): Promise<void> {
     } catch { /* no long task timing */ }
     const start = (e: Event) => {
       if (rec.t0 || (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Enter')) return
-      rec.t0 = e.timeStamp || performance.now()
-      // How long the event waited before the page handled it (work an earlier input started).
+      // On the page's clock (event-start.ts): from the listener where the event's own time is on another.
+      const s = (window as unknown as EventStartPage).__walnutEventStart(e)
+      rec.t0 = s.t0
+      rec.from = s.from
+      // How long the event waited before the page handled it (work an earlier input started; 0 from the listener).
       rec.handler = performance.now()
       document.removeEventListener('click', start, true)
       document.removeEventListener('keydown', start, true)
@@ -193,13 +198,13 @@ async function leaveTime(page: Page, what?: string): Promise<{ input: number; fr
     const idle = (window as unknown as { requestIdleCallback?: (fn: () => void, o: { timeout: number }) => void }).requestIdleCallback
     if (idle) idle(() => resolve(), { timeout: 1_000 }); else requestAnimationFrame(() => resolve())
   }))
-  const r = await page.evaluate(() => (window as unknown as { __leave: { t0: number; handler: number; gone: number; frame: number; back: number; longest: number; write: number; tasks: Array<[number, number]> } }).__leave)
+  const r = await page.evaluate(() => (window as unknown as { __leave: { t0: number; from: EventStartFrom; handler: number; gone: number; frame: number; back: number; longest: number; write: number; tasks: Array<[number, number]> } }).__leave)
   r.longest = Math.max(0, ...r.tasks.filter(([at, d]) => at + d >= r.t0 && at <= r.frame).map(([, d]) => d))
   const tasks = stopTrace ? await stopTrace() : null
   stopTrace = null
   const cpu = tasks ? Math.max(0, ...tasks.map((t) => t.cpu)) : -1
   const frame = Math.round(r.frame - r.t0)
-  if (what) judged.push({ what, frame, cpu })
+  if (what) judged.push({ what, frame, cpu, from: r.from })
   return { input: Math.round(r.handler - r.t0), frame, gone: Math.round(r.gone - r.t0), longest: Math.round(r.longest), write: r.write ? Math.round(r.write - r.t0) : -1, back: r.back > 0, cpu }
 }
 
@@ -217,7 +222,7 @@ async function judgeFrames(page: Page): Promise<void> {
   const reference = await referenceDrawMs(page, clock)
   const budget = longTaskBudget(FRAME_BUDGET_MS, reference)
   const quiet = machineQuiet()
-  const why = `frames ${JSON.stringify(steps)} (budget ${budget} ms, reference ${reference} ms, quiet ${quiet})`
+  const why = `frames ${JSON.stringify(steps)} (budget ${budget} ms, reference ${reference} ms, quiet ${quiet})${startNote(steps.map((s) => s.from))}`
   console.log('leave frames', why)
   for (const s of steps) {
     if (s.cpu >= 0) expect(s.cpu, `${s.what}: the longest task the action started, its CPU; ${why}`).toBeLessThanOrEqual(budget)

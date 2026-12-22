@@ -29,6 +29,7 @@ import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
 import { census } from './heavy-page'
 import { longTaskBudget, machineQuiet, referenceDrawMs } from './cpu-reference'
 import { pinPageFlags } from './page-flags'
+import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.describe.configure({ mode: 'default' })
@@ -37,18 +38,20 @@ test.setTimeout(300_000)
 const COLUMNS = [...HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS[0]]
 const BUDGET = { paint: 100, settled: 300 }
 
-interface ClickTime { paint: number; settled: number }
+/** `from`: where the click's time was read (event-start.ts); from 'listener' the times are lower bounds. */
+interface ClickTime { paint: number; settled: number; from: EventStartFrom }
 
 /** Each trusted click from now on, timed in the page: its first frame drawn, then its work settled. */
 async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
-    const w = window as unknown as { __clicks: Array<{ paint: number; settled: number }> }
+    const w = window as unknown as EventStartPage & { __clicks: ClickTime[] }
     w.__clicks = []
     const task = (cb: () => void) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(); c.port2.postMessage(0) }
     document.addEventListener('click', (e) => {
       if (!e.isTrusted) return
-      const t0 = e.timeStamp
-      const out = { paint: -1, settled: -1 }
+      const { t0, from } = w.__walnutEventStart(e)
+      const out: ClickTime = { paint: -1, settled: -1, from }
       w.__clicks.push(out)
       requestAnimationFrame(() => task(() => {
         const painted = performance.now()
@@ -145,7 +148,7 @@ for (const every of [false, true]) test(`a chat goes full screen and back within
   const spare = machineQuiet()
   const budget = (ms: number) => longTaskBudget(ms, reference)
   const facts = JSON.stringify({ browserName, every, census: c, cost, seen, reference, spare })
-  console.log('FULLSCREEN CLICKS ' + facts)
+  console.log('FULLSCREEN CLICKS ' + facts + startNote(Object.values(seen).flat().map((c) => c.from)))
   test.info().annotations.push({ type: 'clicks', description: facts })
   // The fixture is at the user's weight: four chats, each a full window of working turns.
   expect(c.panels, facts).toBeGreaterThanOrEqual(2)

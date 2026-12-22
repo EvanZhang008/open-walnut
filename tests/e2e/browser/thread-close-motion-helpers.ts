@@ -6,6 +6,7 @@
 import os from 'node:os'
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
+import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
 import { COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, SETTLE_MAX_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -53,7 +54,8 @@ export interface Frame {
   /** How opaque each tracked thing is drawn (its opacity times its boxes'). */
   opacity?: Record<string, number | null>
 }
-export interface Rec { t0: number; frames: Frame[] }
+/** `t0From`: where the press's time was read (event-start.ts); from 'listener' the times from it are lower bounds. */
+export interface Rec { t0: number; t0From?: EventStartFrom; frames: Frame[] }
 
 /**
  * Page side, for any surface: every frame (read at its rAF stamp), the top of the first element each
@@ -68,15 +70,17 @@ let lastPage: { page: Page; testId: string } | null = null
 
 export async function watchFrames(page: Page, tracks: Record<string, string>, opts: { box?: string; scrollOf?: string; glass?: string; focusIn?: string } = {}): Promise<void> {
   lastPage = { page, testId: test.info().testId }
+  await installEventStart(page)
   await page.evaluate(({ tracks, box, scrollOf, glass, focusIn }) => {
-    const rec = { t0: 0, frames: [] as unknown[], stop: false }
+    const rec = { t0: 0, t0From: 'event' as EventStartFrom, frames: [] as unknown[], stop: false }
     ;(window as unknown as { __cm: typeof rec }).__cm = rec
-    // On the page's clock: macOS WebKit under automation stamps events on another (about 8.2e11 ms),
+    // On the page's clock (event-start.ts): macOS WebKit under automation stamps events on another,
     // which once left every frame "before" the press and a close read as 700 ms without a frame.
     const start = (e: Event) => {
       if (rec.t0 || !(e.type === 'click' || (e as KeyboardEvent).key === 'Enter')) return
-      const now = performance.now()
-      rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
+      const s = (window as unknown as EventStartPage).__walnutEventStart(e)
+      rec.t0 = s.t0
+      rec.t0From = s.from
     }
     document.addEventListener('click', start, true)
     document.addEventListener('keydown', start, true)
@@ -155,8 +159,9 @@ export async function stopFrames(page: Page): Promise<Rec> {
   const rec = await page.evaluate(() => {
     const r = (window as unknown as { __cm: Rec & { stop: boolean } }).__cm
     r.stop = true
-    return { t0: r.t0, frames: r.frames }
+    return { t0: r.t0, t0From: r.t0From, frames: r.frames }
   })
+  sayStart('the close motion\'s frames', rec.t0From)
   // The page records the fill as the browser wrote it; the one colour reader turns it into sRGB here.
   for (const f of rec.frames) for (const g of f.ghosts ?? []) g.color = g.paint ? cssColorToRgba(g.paint).slice(0, 3) : null
   return rec

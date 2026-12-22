@@ -38,7 +38,8 @@ import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
 import { census } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
-import { bodyKey, CHAT_TASKS_RULE, chatKey, chatTasksOffSeed, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
+import { startNote, type EventStartFrom } from './event-start'
+import { bodyKey, CHAT_TASKS_RULE, chatKey, chatTasksOffSeed, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type ClickRecord, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
@@ -49,6 +50,8 @@ const BUDGET = { paint: 100, settled: 300 }
 const CLICK_MS = 20_000
 interface Click {
   paint: number; settled: number; draws: Counts; reference: number; budget: { paint: number; settled: number }
+  /** Where the click's time was read (event-start.ts): from 'listener', paint and settled are lower bounds. */
+  from: EventStartFrom
   /** The click on the page's clock (ms), the commits a chat's body ran in since, and what reached the page since. */
   at: number; ran: BodyRun[]; heard: Heard[]
 }
@@ -66,13 +69,13 @@ async function clickRead(page: Page, browserName: string, target: Locator, after
   if (after) await after()
   await rest(page)
   const read = await page.evaluate((i) => {
-    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ at: number; paint: number; settled: number; before: Record<string, number> }>; __bodyRuns: BodyRun[]; __heard: Heard[] }
+    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: ClickRecord[]; __bodyRuns: BodyRun[]; __heard: Heard[] }
     const c = w.__clicks[i]!
     const draws: Record<string, number> = {}
     for (const [k, v] of Object.entries(w.__walnutRenderCounts)) { const d = v - (c.before[k] ?? 0); if (d > 0) draws[k] = d }
     // A commit counted before the click is no part of this read.
     const ran = w.__bodyRuns.splice(0).filter((r) => r.error !== undefined || r.count > (c.before[`SessionPanelBody@${r.chat}`] ?? 0))
-    return { paint: c.paint, settled: c.settled, draws, at: c.at, ran, heard: w.__heard.filter((h) => h.at >= c.at) }
+    return { paint: c.paint, settled: c.settled, from: c.from, draws, at: c.at, ran, heard: w.__heard.filter((h) => h.at >= c.at) }
   }, n)
   return { ...read, reference, budget: { paint: longTaskBudget(BUDGET.paint, reference, fast), settled: longTaskBudget(BUDGET.settled, reference, fast) } }
 }
@@ -130,7 +133,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
   const seen: Record<string, Click[]> = {}
   const add = (k: string, c: Click) => {
     (seen[k] ??= []).push(c)
-    console.log(`CLICK-DRAWS-STEP ${browserName}${mode.tag} ${k} ${JSON.stringify({ paint: c.paint, settled: c.settled, draws: c.draws, reference: c.reference, budget: c.budget })}`)
+    console.log(`CLICK-DRAWS-STEP ${browserName}${mode.tag} ${k} ${JSON.stringify({ paint: c.paint, settled: c.settled, from: c.from, draws: c.draws, reference: c.reference, budget: c.budget })}`)
     return c
   }
   /** Why each chat's body ran for a click; for one over its limit also what reached the page meanwhile. */
@@ -296,6 +299,6 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
   const draws = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.map((c) => ({ panels: c.draws.SessionPanelBody ?? 0, histories: c.draws.SessionChatHistory ?? 0, home: c.draws.MainPage ?? 0, list: c.draws.TodoPanel ?? 0 }))]))
   const facts = JSON.stringify({ browserName, mode: mode.name, budget: BUDGET, census: { home: homeCensus, org: orgCensus }, worst: { paint: worst('paint'), settled: worst('settled') }, draws, foldNotes })
   test.info().annotations.push({ type: 'click-draws', description: facts })
-  console.log('CLICK-DRAWS ' + facts)
+  console.log('CLICK-DRAWS ' + facts + startNote(Object.values(seen).flat().map((c) => c.from)))
 })
 })

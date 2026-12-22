@@ -18,6 +18,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { setup, connected, failed, connecting, stamp, chatShownLayout, type HS, type Hosts } from './host-problems-helpers'
 import { openSystemHosts, closePanel, goRail } from './host-attention-helpers'
+import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
 
 test.setTimeout(240_000)
 
@@ -57,14 +58,18 @@ test('random host status frames while typing and switching pages; "Unstable" end
   // below draws only for host status (and the store's own clock).
   await page.route((url) => url.pathname === '/api/search-index/status', (route) => route.fulfill({ json: { status: 'ready', error: null, model: { name: 'Test model', downloaded: true }, stores: {} } }))
   const h: Hosts = await setup(page, [connected(...HOSTS[0]), failed(...HOSTS[1], 'unreachable'), connecting(...HOSTS[2])], 'ready', { listHosts: true })
-  // Keydown to the frame after it, in the page.
+  // Keydown to the frame after it, in the page (event-start.ts: from the listener where the key's
+  // own time is on another clock, and counted).
+  await installEventStart(page)
   await page.evaluate(() => {
-    const w = window as unknown as { __keys: number[] }
+    const w = window as unknown as EventStartPage & { __keys: number[]; __keyFroms: EventStartFrom[] }
     w.__keys = []
+    w.__keyFroms = []
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); return }
       if (e.key.length !== 1) return
-      const t0 = e.timeStamp
+      const { t0, from } = w.__walnutEventStart(e)
+      w.__keyFroms.push(from)
       requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => w.__keys.push(Math.round(performance.now() - t0)); c.port2.postMessage(0) })
     }, true)
   })
@@ -143,8 +148,8 @@ test('random host status frames while typing and switching pages; "Unstable" end
   await expect(line(page, HOSTS[0][0])).toHaveText(/^Connected/, { timeout: 35_000 })
   await expect(page.getByTestId('nfc-remote-hosts')).not.toHaveClass(/\bwarn\b/)
 
-  const keys = await page.evaluate(() => (window as unknown as { __keys: number[] }).__keys)
+  const { keys, froms } = await page.evaluate(() => { const w = window as unknown as { __keys: number[]; __keyFroms: EventStartFrom[] }; return { keys: w.__keys, froms: w.__keyFroms } })
   const sorted = [...keys].sort((a, b) => a - b)
-  console.log('HOST-RANDOM ' + JSON.stringify({ seed: SEED, steps: STEPS, log, keys: keys.length, keyP50: sorted[Math.floor(sorted.length / 2)] ?? -1, keyMax: sorted.at(-1) ?? -1 }))
+  console.log('HOST-RANDOM ' + JSON.stringify({ seed: SEED, steps: STEPS, log, keys: keys.length, keyP50: sorted[Math.floor(sorted.length / 2)] ?? -1, keyMax: sorted.at(-1) ?? -1 }) + startNote(froms))
   expect(errors, 'no page error').toEqual([])
 })

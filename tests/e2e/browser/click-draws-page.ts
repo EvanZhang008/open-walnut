@@ -12,6 +12,7 @@ import { keepTaskFramesTo } from './task-list-stub'
 import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS, HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS, HEAVY_SESSIONS, heavyTaskOf } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
+import { installEventStart, type EventStartFrom, type EventStartPage } from './event-start'
 
 export type Counts = Record<string, number>
 
@@ -74,21 +75,36 @@ function denseTasks(n: number): Array<Record<string, unknown>> {
   }))
 }
 
+/** One trusted click as the page timed it (`instrument`). */
+export interface ClickRecord {
+  at: number
+  /** Its first frame drawn, then its work settled: ms from the click, -1 until then. */
+  paint: number
+  settled: number
+  /** Where the click's time was read (event-start.ts): from 'listener' the two are lower bounds. */
+  from: EventStartFrom
+  /** The first frame on the wall clock (performance.timeOrigin + now()), for a spec that sends the click itself. */
+  paintWall: number
+  before: Record<string, number>
+}
+
 /** The draw counters on, and each trusted click timed in the page: its first frame, then its work settled. */
 export async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
-    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ at: number; paint: number; settled: number; before: Record<string, number> }>; __hear?: (what: string) => void }
+    const w = window as unknown as EventStartPage & { __walnutRenderCounts: Record<string, number>; __clicks: ClickRecord[]; __hear?: (what: string) => void }
     w.__walnutRenderCounts = {}
     w.__clicks = []
     const task = (cb: () => void) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(); c.port2.postMessage(0) }
     document.addEventListener('click', (e) => {
       if (!e.isTrusted) return
-      const t0 = e.timeStamp
-      const out = { at: performance.now(), paint: -1, settled: -1, before: { ...w.__walnutRenderCounts } }
+      const { t0, from } = w.__walnutEventStart(e)
+      const out: ClickRecord = { at: performance.now(), paint: -1, settled: -1, from, paintWall: -1, before: { ...w.__walnutRenderCounts } }
       w.__clicks.push(out)
       requestAnimationFrame(() => task(() => {
         const painted = performance.now()
         out.paint = Math.round(painted - t0)
+        out.paintWall = performance.timeOrigin + painted
         let prev = painted
         let busy = painted
         const frame = () => {

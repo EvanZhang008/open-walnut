@@ -29,6 +29,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
+import { installEventStart, startNote, type EventStartFrom } from './event-start'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerTaskList } from './task-list-stub'
 import { DENSE_SESSION } from './threads-fixture'
@@ -97,6 +98,7 @@ function threadsList(sends: number, version: number): Array<Record<string, unkno
  * counted by session and answered with an empty queue.
  */
 async function instrument(page: Page): Promise<void> {
+  await installEventStart(page)
   await page.addInitScript(() => {
     const w = window as any
     w.__walnutRenderCounts = {}
@@ -116,7 +118,8 @@ async function instrument(page: Page): Promise<void> {
     const q: Array<() => void> = []
     ch.port1.onmessage = () => { q.shift()?.() }
     w.__afterPaint = (cb: (t: number) => void) => requestAnimationFrame(() => { q.push(() => cb(performance.now())); ch.port2.postMessage(0) })
-    window.addEventListener('keydown', (e) => { if (e.key === 'Enter') w.__enterAt = e.timeStamp }, true)
+    // Enter's time (event-start.ts): from the listener where the event's is on another clock.
+    window.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const s = w.__walnutEventStart(e); w.__enterAt = s.t0; w.__enterFrom = s.from } }, true)
 
     const Orig = window.WebSocket
     window.WebSocket = class extends Orig {
@@ -218,7 +221,7 @@ async function clearOfTheMinute(page: Page, need = 10_000): Promise<void> {
   await quiet(page)
 }
 
-interface Send { ackMs: number; draws: Record<string, number>; commits: number; queueReads: number }
+interface Send { ackMs: number; draws: Record<string, number>; commits: number; queueReads: number; from: EventStartFrom }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 const quantile = (xs: number[], q: number) => { const s = [...xs].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))]!) }
@@ -277,7 +280,7 @@ test('a send from the chat of an Org node draws each big component a few times a
     const s = await page.evaluate(() => {
       const w = window as any
       w.__countOn = false
-      return { ackMs: Math.round(w.__ackPainted - w.__enterAt), draws: { ...w.__walnutRenderCounts }, commits: w.__rootCommits as number, queueReads: (w.__queueReads as string[]).length }
+      return { ackMs: Math.round(w.__ackPainted - w.__enterAt), draws: { ...w.__walnutRenderCounts }, commits: w.__rootCommits as number, queueReads: (w.__queueReads as string[]).length, from: w.__enterFrom as EventStartFrom }
     })
     if (i >= WARMUP) sends.push(s)
   }
@@ -311,7 +314,7 @@ test('a send from the chat of an Org node draws each big component a few times a
     draws: Object.fromEntries(names.map((n) => [n, per(n)])),
     threadsMoved, taskWrote,
   }
-  console.log('SEND ORG ' + JSON.stringify(report))
+  console.log('SEND ORG ' + JSON.stringify(report) + startNote(sends.map((s) => s.from)))
 
   // The controls: the same page still draws what shows the change.
   expect(sum(per('SessionPanelBody')), 'the chat panel draws for a send').toBeGreaterThan(0)

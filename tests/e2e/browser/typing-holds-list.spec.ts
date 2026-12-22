@@ -71,6 +71,7 @@ import {
   AFTER_PAUSE_MS, COUNTED, HOME_SHOWN, KEY_BUDGET_MS, KEY_GAP_MS, LETTERS, NEW_TASK, WRITE_GAP_MS,
   ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, longTasks, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, widestKeyGap, type Counts, type KeySummary,
 } from './typing-hold-page'
+import { listenerNote } from './event-start'
 import { MAX_BUDGET_SCALE, gapCause, roundUse, timeIsJudged, type GapCause } from './typing-round-judge'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -95,6 +96,8 @@ const DECLARED: Array<{ is: string; draws: string[]; why: string }> = [
 interface Round extends KeySummary {
   /** Task writes the spec sent inside the typing. */
   writes: number
+  /** Keys timed from the listener (event-start.ts): their times are lower bounds. */
+  fromListener: number
   /** The round's reference draw, and the key budget as it holds here by it, both in ms. */
   reference: number
   budget: number
@@ -158,10 +161,10 @@ test('keys typed while the server writes the task list draw neither Home nor the
     const arrived = home.arrived()
     await page.waitForTimeout(AFTER_PAUSE_MS)
     const after = await draws(page)
-    const times = await keyTimes(page)
+    const { times, fromListener } = await keyTimes(page)
     const keys = keySummary(times, budget)
     const cause = gapCause({ widestGapMs: gap, worstKeyMs: keys.max, longestTaskMs: longestTask, keyGapMs: KEY_GAP_MS })
-    const round: Round = { writes, ...keys, reference, budget, quiet: calm, timeJudged, gap, longestTask, gapCause: cause, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
+    const round: Round = { writes, fromListener, ...keys, reference, budget, quiet: calm, timeJudged, gap, longestTask, gapCause: cause, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
     const use = roundUse({ cause, timeJudged, notMeant: arrived.taskFrames > writes || arrived.listReads > 0 })
     if (!use.judge) {
       // Not the round this meant to type: it is typed again, never judged. What it read is printed
@@ -189,7 +192,7 @@ test('keys typed while the server writes the task list draw neither Home nor the
   // The key budget, judged round by round where the round's times are judged (typing-round-judge.ts).
   const judgedRounds = rounds.filter((r) => r.timeJudged)
   for (const r of judgedRounds) {
-    expect.soft(r.overHere, `keys over the ${KEY_BUDGET_MS} ms key budget as it holds here (${r.budget} ms, the reference draw ${r.reference} ms), ${r.writes} write(s): ${JSON.stringify(r)}`).toBe(0)
+    expect.soft(r.overHere, `keys over the ${KEY_BUDGET_MS} ms key budget as it holds here (${r.budget} ms, the reference draw ${r.reference} ms), ${r.writes} write(s): ${JSON.stringify(r)}${listenerNote(r.fromListener, r.keys)}`).toBe(0)
   }
   const judged = { withWrites: judgedRounds.filter((r) => r.writes > 0).length, withNone: judgedRounds.filter((r) => r.writes === 0).length }
   const notJudged = { busy: rounds.filter((r) => !r.quiet).length, slowerThanTheScale: rounds.filter((r) => r.quiet && !r.timeJudged).length }

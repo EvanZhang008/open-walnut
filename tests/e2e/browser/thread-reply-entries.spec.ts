@@ -51,6 +51,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
@@ -725,10 +726,12 @@ interface EntryFrame { at: number; ghost: { top: number; bottom: number; opacity
  * its data-entry), how many card copies.
  */
 async function watchEntry(page: Page, below: string): Promise<void> {
+  await installEventStart(page)
   await page.evaluate((below) => {
-    const rec = { t0: 0, frames: [] as EntryFrame[], stop: false }
+    const rec = { t0: 0, t0From: 'event' as EventStartFrom, frames: [] as EntryFrame[], stop: false }
     ;(window as unknown as { __en: typeof rec }).__en = rec
-    document.addEventListener('click', (e) => { const now = performance.now(); if (!rec.t0) rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now }, true)
+    // On the page's clock (event-start.ts): from the listener where the click's own time is on another.
+    document.addEventListener('click', (e) => { if (!rec.t0) { const s = (window as unknown as EventStartPage).__walnutEventStart(e); rec.t0 = s.t0; rec.t0From = s.from } }, true)
     const tick = (ts: number) => {
       if (rec.stop) return
       const g = document.querySelector<HTMLElement>('[data-testid="thread-entry-leaving"]')
@@ -768,7 +771,11 @@ async function watchInCard(page: Page): Promise<void> {
     requestAnimationFrame(tick)
   })
 }
-const stopEntry = (page: Page) => page.evaluate(() => { const x = (window as unknown as { __en: { stop: boolean; t0: number; frames: EntryFrame[] } }).__en; x.stop = true; return x })
+async function stopEntry(page: Page): Promise<{ stop: boolean; t0: number; t0From: EventStartFrom; frames: EntryFrame[] }> {
+  const rec = await page.evaluate(() => { const x = (window as unknown as { __en: { stop: boolean; t0: number; t0From: EventStartFrom; frames: EntryFrame[] } }).__en; x.stop = true; return x })
+  sayStart('the answer\'s frames', rec.t0From)
+  return rec
+}
 const STILLS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/ackhold/stills`
 
 // The leave rule since 2026-12-07 (leave-motion.ts, close-motion.ts): no grey box and no hold. These two
