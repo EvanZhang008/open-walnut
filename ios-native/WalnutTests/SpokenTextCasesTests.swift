@@ -168,39 +168,44 @@ final class SpokenTextCasesTests: XCTestCase {
     /// A long reply full of widgets, streamed in small parts, costs little: the reader looks
     /// at the text once per part.
     func testALongReplyWithWidgetsStreamsQuickly() {
+        // Also with front matter above it, and with a table (its `|---|` row) in it.
+        for top in ["", "---\ntitle: Long\n---\n", "| a | b |\n|---|---|\n| 1 | 2 |\n\n"] {
+            let short = streamedWork(top + Self.longReply(10_000))
+            let long = streamedWork(top + Self.longReply(20_000))
+            // Judged by the characters looked at, not the clock, so a slow runner is no failure
+            // and a part that looks at the whole reply again is: each of the thousand parts
+            // looking at everything before it was over 100 characters per character of the reply.
+            XCTAssertLessThan(Double(long.work), 12.0 * Double(long.length), "20,000 characters in 20-character parts looked at \(long.work) characters (above it: \(top.debugDescription))")
+            // Twice the reply costs about twice as much; a whole rescan per part costs four times.
+            XCTAssertLessThan(Double(long.work) / Double(short.work), 2.5, "twice the reply: \(short.work) -> \(long.work) characters looked at (above it: \(top.debugDescription))")
+        }
+    }
+
+    private static func longReply(_ size: Int) -> String {
         var body = ""
         var n = 0
-        while body.count < 20_000 {
+        while body.count < size {
             n += 1
             body += "Step \(n) passed, <b>all</b> fine. Next one.\n<div class=\"w\" data-x=\"a. b\">\n<span>\(n)</span>\n</div>\n"
             if n % 10 == 0 { body += "<style>\n.a { color: red; }\n</style>\n" }
         }
-        // Also with front matter above it, and with a table (its `|---|` row) in it.
-        for raw in [body, "---\ntitle: Long\n---\n" + body, "| a | b |\n|---|---|\n| 1 | 2 |\n\n" + body] {
-            streamsQuickly(raw)
-        }
+        return body
     }
 
-    private func streamsQuickly(_ raw: String, file: StaticString = #filePath, line: UInt = #line) {
-        let grown = Self.chunks(raw, 20).reduce(into: [String]()) { $0.append(($0.last ?? "") + $1) }
+    /// `raw` read as it is written 20 characters at a time: what it looked at, and its length.
+    private func streamedWork(_ raw: String, file: StaticString = #filePath, line: UInt = #line) -> (work: Int, length: Int) {
+        var q = VoiceReadQueue()
+        q.budget = 100_000
         var said: [String] = []
-        // The median of three passes, so one slow moment of a busy runner is not a failure.
-        var samples: [Double] = []
-        for _ in 0..<3 {
-            var q = VoiceReadQueue()
-            q.budget = 100_000
-            let started = Date()
-            var pass: [String] = []
-            for text in grown { pass += q.next(text, final: false).map(\.text) }
-            pass += q.next(raw, final: true).map(\.text)
-            samples.append(Date().timeIntervalSince(started))
-            said = pass
+        var text = ""
+        for part in Self.chunks(raw, 20) {
+            text += part
+            said += q.next(text, final: false).map(\.text)
         }
-        let seconds = PerfGate.median(samples)
-        // Catches the whole-text rescan per part (39 s), not a slow runner (1.95 s on CI's macOS sim).
-        XCTAssertLessThan(seconds, 5.0, "20,000 characters in 20-character parts took \(seconds) s (median of 3)", file: file, line: line)
+        said += q.next(raw, final: true).map(\.text)
         same(norm(Self.join(said)), norm(SpokenText.plain(SpokenText.splitAtRule(raw).head)),
              "the long reply reads every word once", file: file, line: line)
+        return (q.workCharacters, raw.utf8.count)
     }
 
     func testNothingInsideACardLineIsEverHandedOn() {

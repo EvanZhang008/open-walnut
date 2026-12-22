@@ -46,7 +46,14 @@ struct VoiceReadQueue: Equatable {
     private var spokenTrail = ""
     /// What was worked out of the reply so far, kept for its next part.
     private var progress = VoiceReadProgress()
+    /// UTF-8 bytes of spoken lines this queue counted again to find its place (letters, for
+    /// the words it searched when the text was a new copy).
+    private var counted = VoiceReadProgress.Work()
     var budget: Double = SpokenText.budgetSeconds
+
+    /// Characters looked at so far, cleaning and counting: about the reply's length times a
+    /// small number however it was cut into parts (`SpokenTextCasesTests`).
+    var workCharacters: Int { progress.work.characters + counted.characters }
 
     static let languageLetters = 60
     /// Words kept to find the place; at least `tailWordsAtLeast` of them must match.
@@ -86,14 +93,16 @@ struct VoiceReadQueue: Equatable {
         let words = spoken.words
         place(in: words)
         var out: [Piece] = []
-        // Lines said already are not looked at again.
-        let skip = spoken.cachedLines > 0 && spokenCount >= spoken.cachedLetters
-        var seen = skip ? spoken.cachedLetters : 0
+        // Lines said already are not looked at again: the first one looked at is the first
+        // kept line that ends at the place or after it (found by halves), else the first new one.
+        let start = Self.firstLine(spoken.keptLineEnds, endingAtLeast: spokenCount)
+        var seen = start > 0 ? spoken.keptLineEnds[start - 1] : 0
         // The line the place is at the end of: what it says after its last letter may not have
-        // been said yet (the "}." after "red;" of ".a { color: red; }.").
-        var placeLine = skip && spokenCount == spoken.cachedLetters
-            ? spoken.lines.kept.last { $0.contains(where: Self.isWord) } : nil
-        for line in skip ? spoken.lines.new : Array(spoken.lines) {
+        // been said yet (the "}." after "red;" of ".a { color: red; }."). Always at `start` or
+        // after it, as every line before it ends before the place.
+        var placeLine: String?
+        for line in spoken.lines[start...] {
+            counted.characters += line.utf8.count
             let count = line.reduce(0) { $0 + (Self.isWord($1) ? 1 : 0) }
             defer { seen += count }
             if count > 0, seen + count == spokenCount { placeLine = line }
@@ -295,6 +304,7 @@ struct VoiceReadQueue: Equatable {
         if at < words.count, words[at].end == spokenCount, at + 1 >= spokenTail.count,
            words[(at + 1 - spokenTail.count)...at].map(\.word) == spokenTail { return }
         let list = words.map(\.word)
+        counted.characters += words.last?.end ?? 0
         var length = spokenTail.count
         while length >= min(Self.tailWordsAtLeast, spokenTail.count) {
             let tail = Array(spokenTail.suffix(length))
@@ -313,6 +323,16 @@ struct VoiceReadQueue: Equatable {
         } else {
             spokenCount = 0
         }
+    }
+
+    /// The first of `ends` (each line's letters up to its end, growing) at least `count`.
+    private static func firstLine(_ ends: [Int], endingAtLeast count: Int) -> Int {
+        var low = 0, high = ends.count
+        while low < high {
+            let mid = (low + high) / 2
+            if ends[mid] < count { low = mid + 1 } else { high = mid }
+        }
+        return low
     }
 
     /// The first of `words` whose end is at least `count`.

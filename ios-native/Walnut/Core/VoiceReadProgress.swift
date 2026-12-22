@@ -39,7 +39,19 @@ struct VoiceReadProgress: Equatable {
         var head: String { String(source[headRange]) }
         var cachedLines: Int { lines.kept.count }
         var cachedLetters: Int { words.kept.last?.end ?? 0 }
+        /// Letters and digits of `lines.kept` up to the end of each, so a reader finds its
+        /// place among them by halves instead of counting every line again.
+        let keptLineEnds: [Int]
     }
+
+    /// What reading a reply cost, in UTF-8 bytes looked at, so a test can show each part costs
+    /// about its own length whatever the machine (`SpokenTextCasesTests`). Never part of the
+    /// state: two progresses that differ only in it are equal.
+    struct Work: Equatable {
+        var characters = 0
+        static func == (_: Work, _: Work) -> Bool { true }
+    }
+    private(set) var work = Work()
 
     /// The reply up to the last place before which nothing can change.
     private var scanned = ""
@@ -48,6 +60,7 @@ struct VoiceReadProgress: Equatable {
     /// The UTF-8 length of the reply's front matter (`SpokenMarkup.frontMatterEnd`): its lines begin after it.
     private var frontEnd = 0
     private var lines: [String] = []
+    private var lineEnds: [Int] = []
     private var words: [Word] = []
 
     // MARK: - What is final
@@ -64,6 +77,7 @@ struct VoiceReadProgress: Equatable {
         if scanned.isEmpty || !Self.starts(text, with: scanned) { scanned = "" }
         let base = text.utf8.index(text.startIndex, offsetBy: scanned.utf8.count)
         let t = Array(text[base...].unicodeScalars)
+        work.characters += text.utf8.distance(from: base, to: text.endIndex)
         let scan = SpokenMarkup.scan(t)
         var end = scan.partial ?? t.count
         var lineStart = Self.lineStart(t, end)
@@ -102,7 +116,7 @@ struct VoiceReadProgress: Equatable {
     /// the finished reply: `final`, when front matter with nothing to say below it is read).
     mutating func spoken(_ source: String, final: Bool = false) -> Spoken {
         if linesFrom.isEmpty || !Self.starts(source, with: linesFrom) {
-            self = VoiceReadProgress(scanned: scanned)
+            self = VoiceReadProgress(scanned: scanned, work: work)
             frontEnd = SpokenMarkup.frontMatterEnd(source, whole: true)
         }
         var from = source.utf8.index(source.startIndex, offsetBy: max(linesFrom.utf8.count, frontEnd))
@@ -111,11 +125,12 @@ struct VoiceReadProgress: Equatable {
         if source[from...].contains("---") || (final && frontEnd > 0) {
             let split = SpokenText.splitAtRule(source, final: final)
             if split.rule || (final && frontEnd > 0) {
-                self = VoiceReadProgress(scanned: scanned)
+                self = VoiceReadProgress(scanned: scanned, work: work)
+                work.characters += source.utf8.count
                 let lines = SpokenText.plainLines(split.head)
                 return Spoken(lines: Joined(kept: [], new: lines), words: Joined(kept: [], new: Self.words(lines)),
                               source: split.head, headRange: split.head.startIndex..<split.head.endIndex,
-                              rule: split.rule, rest: split.rest)
+                              rule: split.rule, rest: split.rest, keptLineEnds: [])
             }
         }
         // Clean once more of it: up to the place nothing can change, when the cleaning can be
@@ -125,19 +140,29 @@ struct VoiceReadProgress: Equatable {
             let part = source[from..<to]
             if Self.splitsCleanly(part) {
                 let more = SpokenText.plainLines(String(part))
+                work.characters += part.utf8.count
                 words += Self.words(more, after: words.last?.end ?? 0)
+                var end = lineEnds.last ?? 0
+                for line in more {
+                    end += line.reduce(0) { $0 + (VoiceReadQueue.isWord($1) ? 1 : 0) }
+                    lineEnds.append(end)
+                }
                 lines += more
                 linesFrom = scanned
                 from = to
             }
         }
         let tail = SpokenText.plainLines(String(source[from...]))
+        work.characters += source.utf8.distance(from: from, to: source.endIndex)
         let head = source.utf8.index(source.startIndex, offsetBy: frontEnd)
         return Spoken(lines: Joined(kept: lines, new: tail), words: Joined(kept: words, new: Self.words(tail, after: words.last?.end ?? 0)),
-                      source: source, headRange: head..<source.endIndex, rule: false, rest: false)
+                      source: source, headRange: head..<source.endIndex, rule: false, rest: false, keptLineEnds: lineEnds)
     }
 
-    private init(scanned: String) { self.scanned = scanned }
+    private init(scanned: String, work: Work) {
+        self.scanned = scanned
+        self.work = work
+    }
     init() {}
 
     /// The words of `lines` (runs of letters and digits, lower case), each with the count of
