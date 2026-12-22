@@ -10,16 +10,21 @@
  * quick guard for a land's own change and a slow one for the commits of main under it, and the
  * check of the two together, which then took the two lanes one by one, ran it in neither).
  *
+ * The land tool takes a file of the land layer for a quick guard when its source is a scan test
+ * (isScanTest), whatever reason the layer gives for it. So what is held of a member is those two
+ * facts, and not the reason: for a change to a file the member imports or names, an earlier pass
+ * of the layer takes it first, with that pass's reason (tests/scripts/test-layers.test.ts shows
+ * both).
+ *
  * Held here, on the tree as it is:
- *  - each is a test file that is there, named once, in the quick tier, and a scan test: the tool
- *    takes its quick guards from the layer's scan tests;
+ *  - each is a test file that is there, named once, in the quick tier, and a scan test;
  *  - each has a recorded cost (tests/setup/test-durations.json), and the costs add up to at most
  *    LAND_LISTED_SCANS_MAX_MS. Every land that reaches a listed scan pays for its whole run, so
  *    one more on the list is a decision, made where that number is;
  *  - each names what it reads. One that names no path reaches every change, and every land would
  *    pay for it;
- *  - the land layer holds each for a change to each path it names. One the layer leaves out is
- *    a slow guard to the tool again.
+ *  - each is among the land layer's files for a change to each path it names. One the layer
+ *    leaves out is a slow guard to the tool again.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -80,7 +85,8 @@ describe('the scans a land takes whatever they are recorded at', () => {
     const quick = new Set(quickUniverse())
     const durations = readDurations() as Record<string, number>
     // The layer with the tree's own list, costs and files. Nothing imports or names the change
-    // here, and the tier is the one test: what puts it in the layer is the list alone.
+    // here, and the tier is the one test: what puts it in the layer is the list alone. The other
+    // passes of the layer only add files, so one the list alone puts in is in with them too.
     const noImports = { testsWithin: () => new Map<string, number>() }
     const tree: Facts = {
       isFile,

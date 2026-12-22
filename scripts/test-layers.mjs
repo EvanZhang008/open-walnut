@@ -353,8 +353,11 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
     let spent = 0
     for (const f of broad) { if (spent + scanCost(f) > broadScanMs) break; spent += scanCost(f); add(f, 'scan test over the whole tree') }
   }
-  // A listed scan over the land's limit, for a change that reaches it: with the reason land-guards
-  // picks the layer's scan tests by, so it runs with the quick guards and not as a slow one.
+  // A listed scan over the land's limit, for a change that reaches it: among the layer's files, so
+  // it runs with the quick guards and not as a slow one. Being among them is what counts, not the
+  // reason: one an earlier pass took (the change edits it, or a file it imports or names) keeps
+  // that pass's reason, and land-guards takes a file of the land layer for a quick guard when its
+  // source is a scan test (isScanTest), whatever reason stands here.
   if (layer === 'land') for (const f of listedScans) if (scanReach(changed, scanPaths(textOf(f))) !== null) add(f, 'scan test')
   // After the scan tests: a reader that is a scan test keeps that reason (land-guards picks the
   // land layer's scan tests by it). No count cap: they reach the change only through the registry.

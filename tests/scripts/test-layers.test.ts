@@ -199,6 +199,14 @@ describe('scan tests', () => {
     expect(plan.files).toEqual(['tests/a-guard.test.ts', heavy])
     expect(plan.why.get(heavy)).toBe('scan test')
     expect(layers.landLayer(['tests/helpers/heavy-scan.ts'], listed).why.get(heavy)).toBe('scan test')
+    // One an earlier pass took keeps that pass's reason. It is among the layer's files either
+    // way, and that is what the land tool goes by (with isScanTest of the file's own source).
+    const imported = layers.landLayer(['tests/helpers/heavy-scan.ts'], { ...listed, graph: fakeGraph({ 'tests/helpers/heavy-scan.ts': [heavy] }) })
+    expect(imported.files).toContain(heavy)
+    expect(imported.why.get(heavy)).toBe('imports a changed file')
+    const named = layers.landLayer(['tests/helpers/heavy-scan.ts'], { ...listed, namedBy: () => new Set([heavy]) })
+    expect(named.files).toContain(heavy)
+    expect(named.why.get(heavy)).toBe('names a changed file')
     // A change it does not reach pays nothing for it.
     expect(layers.landLayer(['src/core/m.ts'], listed).files).toEqual(['tests/a-guard.test.ts'])
     // The local layer keeps its own limit.

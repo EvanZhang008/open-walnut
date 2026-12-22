@@ -35,12 +35,23 @@
  * does.
  */
 import { describe, expect, it } from 'vitest'
-import { scanLabelReads } from './helpers/label-read-scan'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { WEB_SRC, scanLabelReads } from './helpers/label-read-scan'
 
 /** The tree the scan reads (the helper's WEB_SRC), from the repo root. */
 const TREE = 'web/src'
 /** The scan's own files: a change to either can change what it reports, so a land runs this guard for one too. */
 const SCAN_FILES = ['tests/web/helpers/label-read-scan.ts', 'tests/web/agent-guard-ast.ts']
+/** The repo's root, from this file. */
+const REPO = path.resolve(import.meta.dirname, '../..')
+/** The files a file of the repo imports by a relative path, from the repo root (its import lines; a `.ts` beside it). */
+function relativeImports(file: string): string[] {
+  const text = fs.readFileSync(path.join(REPO, file), 'utf8')
+  return [...text.matchAll(/^import\b[^'"\n]*\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]/gm)]
+    .map((m) => `${path.relative(REPO, path.resolve(REPO, path.dirname(file), m[1])).split(path.sep).join('/')}.ts`)
+}
 
 /** What a unit reads outside a scope (each read by its name, sorted), why it needs no reader, and what draws its words again. `namedBy`: for a held helper, the units that name it. */
 interface Held { reads: string[]; why: string; drawnAgainBy: string; namedBy?: string[] }
@@ -128,6 +139,18 @@ const page = (more: Record<string, string>, held: string[] = []) => scanLabelRea
 const owner = (...lines: string[]) => ({ 'components/Owner.tsx': `${lines.join('\n')}\n` })
 
 describe('every read of the entity-label store on the render path is some reader\'s', () => {
+  it('the tree and the files a land reaches this guard by are the ones the scan reads and is made of', () => {
+    // A land runs this guard for a change under TREE or to one of SCAN_FILES, which are written
+    // here by hand: held to the tree the helper reads, and to every file this one is made of.
+    expect(path.relative(REPO, WEB_SRC).split(path.sep).join('/')).toBe(TREE)
+    const self = path.relative(REPO, fileURLToPath(import.meta.url)).split(path.sep).join('/')
+    const own = relativeImports(self)
+    expect(own.length, 'the scan this file imports').toBeGreaterThan(0)
+    for (const file of [self, ...SCAN_FILES]) {
+      for (const imported of relativeImports(file)) expect(SCAN_FILES, `${file} imports ${imported}: name it in SCAN_FILES, so a change to it runs this guard`).toContain(imported)
+    }
+  })
+
   it('a unit that reads outside labels.read(...) is listed, with what it reads, why and what draws it again', () => {
     console.log(`ENTITY-LABEL-READ-SCOPE ${TREE}, scanned by ${SCAN_FILES.join(' and ')}: ${scan.reads.length} units read the store and pass the read on; ${Object.keys(scan.unscoped).length} units read outside a scope (${scan.sites.length} reads)`)
     expect(scan.unscoped, `a read of the label store under ${TREE} outside labels.read(() => ...) is noted for nobody, so its component is never told: read it through the component's own reader (const labels = useLabelReader()), or say in HELD why it needs none and what draws it again. The reads:\n${scan.sites.join('\n')}`).toEqual(Object.fromEntries(Object.entries(HELD).map(([unit, held]) => [unit, held.reads])))
