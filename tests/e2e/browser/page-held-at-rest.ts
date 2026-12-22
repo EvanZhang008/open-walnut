@@ -55,6 +55,7 @@ import { idle } from './click-draws-page'
 import { heldQueues, watchHeldQueues } from './held-queues'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForWs } from './mock-session-harness'
 import { dragPhrase } from './selection-helpers'
+import { beforeAnySend } from './sent-row-time'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 /** The most the page may hold at rest, by engine: hook queues with an update React has not rendered, and the updates in them. */
@@ -68,13 +69,16 @@ const RIDER_WORDS = 'RIDER_TYPED_STATUS'
 const PANEL = `.session-panel[data-session-id="${MOCK_SESSION_ID}"]`
 const at = (n: number) => new Date(Date.UTC(2026, 10, 25, 1, 0, n)).toISOString()
 
-/** The rows: two replies with hidden lines, one with none, and (last but one) the person's message with Walnut's note in front. */
+/**
+ * The rows: two replies with hidden lines, one with none, and (last but one) the person's message
+ * with Walnut's note in front. The walk sends nothing: every row was there before (sent-row-time.ts).
+ */
 const rowsWith = (rider: string): unknown[] => [
-  { role: 'user', text: 'WALK_ASK how is it going?', timestamp: at(0) },
+  { role: 'user', text: 'WALK_ASK how is it going?', timestamp: beforeAnySend(at(0)) },
   { role: 'assistant', timestamp: at(1), msgId: 'walk-1', text: 'WALK_ANSWER_A the fix is live.', hidden: 'FOR_USER_STATE: answered' },
-  { role: 'user', text: 'WALK_ASK2 anything else?', timestamp: at(2) },
+  { role: 'user', text: 'WALK_ASK2 anything else?', timestamp: beforeAnySend(at(2)) },
   { role: 'assistant', timestamp: at(3), msgId: 'walk-2', text: 'WALK_ANSWER_B all good.\n<walnut-turn status="agent-ack"/>' },
-  { role: 'user', text: rider, timestamp: at(4) },
+  { role: 'user', text: rider, timestamp: beforeAnySend(at(4)) },
   { role: 'assistant', timestamp: at(5), msgId: 'walk-3', text: 'WALK_ANSWER_C a plain passage to select, with nothing hidden under it.' },
 ]
 

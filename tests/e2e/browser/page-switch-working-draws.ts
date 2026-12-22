@@ -301,10 +301,11 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
   const nameOf = (type: any): string => {
     const known = named.get(type)
     if (known !== undefined) return known
-    const fn = typeof type === 'function' ? type : type?.render
-    let name = typeof fn === 'function' ? String(fn.displayName || fn.name || '') : ''
-    if (name.length <= 3 && typeof fn === 'function') {
-      const words = [...new Set((String(fn).match(/"[a-z][a-z0-9]*(?:-[a-z0-9]+)+"/g) ?? []).map((q) => q.slice(1, -1)))].slice(0, 3)
+    // The function the component is: `body`, its source read for its words.
+    const body = typeof type === 'function' ? type : type?.render
+    let name = typeof body === 'function' ? String(body.displayName || body.name || '') : ''
+    if (name.length <= 3 && typeof body === 'function') {
+      const words = [...new Set((String(body).match(/"[a-z][a-z0-9]*(?:-[a-z0-9]+)+"/g) ?? []).map((q) => q.slice(1, -1)))].slice(0, 3)
       name = `${name || '?'}(${words.join(' ')})`
     }
     named.set(type, name)
