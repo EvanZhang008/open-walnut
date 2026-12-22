@@ -12,7 +12,8 @@
  *    the host's body runs once in its next transition; so does a set whose `keep` hands back the
  *    value held (a list equal to the one held);
  *  - a set of another value writes the ref at once and runs the body once;
- *  - useSetOnChange is the same state without the ref.
+ *  - useSetOnChange is the same state without the ref;
+ *  - a start given as a function is worked out once, and is the value held.
  * The control sets a plain React state to the value it holds, as the hook did: the call waits in
  * the queue and the body runs twice in the next transition.
  */
@@ -54,9 +55,9 @@ interface Host {
 const open: Array<() => Promise<void>> = []
 afterEach(async () => { for (const close of open.splice(0)) await close() })
 
-async function mount(kind: 'held' | 'kept' | 'on change' | 'plain', first: Words): Promise<Host> {
+async function mount(kind: 'held' | 'kept' | 'on change' | 'plain' | 'lazy', first: Words | (() => Words)): Promise<Host> {
   let runs = 0
-  let drawn: Words = first
+  let drawn: Words = []
   let set: (next: Words) => void = () => {}
   let ref: { current: Words } | undefined
   let turn = () => {}
@@ -66,7 +67,7 @@ async function mount(kind: 'held' | 'kept' | 'on change' | 'plain', first: Words
       const [value, setValue] = useState<Words>(first)
       return [value, undefined, (next) => setValue(() => next)]
     }
-    if (kind === 'on change') {
+    if (kind === 'on change' || kind === 'lazy') {
       const [value, setValue] = useSetOnChange<Words>(first)
       return [value, undefined, setValue]
     }
@@ -140,6 +141,15 @@ describe('a held state\'s setter does nothing when handed the value it holds', (
     const next: Words = ['kale']
     await host.set(next)
     expect({ drawn: host.drawn(), waiting: host.waiting() }).toEqual({ drawn: next, waiting: 0 })
+  })
+
+  it('a start worked out by a function is the value held from the first set on', async () => {
+    const first: Words = ['bean']
+    let asked = 0
+    const host = await mount('lazy', () => { asked++; return first })
+    expect({ drawn: host.drawn(), asked }).toEqual({ drawn: first, asked: 1 })
+    expect(await quiet(host, first)).toEqual(NOTHING)
+    expect(asked, 'the start is worked out once').toBe(1)
   })
 
   it('the control: on plain state the same sets wait in the queue, and the body runs twice in the next transition', async () => {

@@ -16,10 +16,11 @@ import { useHeldState } from './held-state';
  * (web/src/pages/useHomeKeyboard.ts). Test: tests/web/home-keyboard-current.test.ts.
  *
  * The value held is the one last handed to the setter, whether or not React has rendered it yet.
- * Not for a state that holds a function. The same state as useHeldState (held-state.ts), for a
+ * `initial` is a value or, as for React's own state, a function that works it out once. Not for a
+ * state that holds a function. The same state as useHeldState (held-state.ts), for a
  * caller that has no use for the ref.
  */
-export function useSetOnChange<T>(initial: T): [T, (next: T) => void] {
+export function useSetOnChange<T>(initial: T | (() => T)): [T, (next: T) => void] {
   const [value, , set] = useHeldState<T>(initial);
   return [value, set];
 }

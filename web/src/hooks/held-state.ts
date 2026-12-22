@@ -17,7 +17,8 @@ import { useLeanCallback } from './useLeanCallback';
  * tests/web/held-state-guard.test.ts (the class).
  *
  * `keep(held, next)` picks what is stored (keepEqual keeps the rows equal to the ones held). Never
- * read the ref during render for what the page shows: it can be ahead of the render.
+ * read the ref during render for what the page shows: it can be ahead of the render. `initial` is
+ * a value or, as for React's own state, a function that works it out once.
  *
  * A write of the value held does nothing. React starts no render for a setter called with the
  * value its state holds, but it keeps the call in the hook's queue with the priority it was made
@@ -27,9 +28,10 @@ import { useLeanCallback } from './useLeanCallback';
  * passes over). The hook knows the value last written, so it can tell (2026-12-22, read on a chat
  * panel as it mounts; tests/web/held-state.test.ts).
  */
-export function useHeldState<T>(initial: T, keep?: (held: T, next: T) => T): [T, MutableRefObject<T>, (next: T) => void] {
+export function useHeldState<T>(initial: T | (() => T), keep?: (held: T, next: T) => T): [T, MutableRefObject<T>, (next: T) => void] {
   const [value, setValue] = useState<T>(initial);
-  const ref = useRef<T>(initial);
+  // What the state starts with, a lazy start worked out by React once: a ref reads its argument at mount alone.
+  const ref = useRef<T>(value);
   const set = useLeanCallback((next: T) => {
     const kept = keep ? keep(ref.current, next) : next;
     if (Object.is(kept, ref.current)) return;
