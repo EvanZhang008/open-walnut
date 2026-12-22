@@ -1,12 +1,12 @@
 /**
- * A thread goes with its work, as the user sees it on the Org page (src/core/org/thread-follow.ts,
- * web/src/components/org/OrgThreads.tsx; 2026-11-08, the user, after his thread stayed on the VP that
- * had passed the work on: "should go to walnut vp").
+ * A thread moved by hand, as the user sees it on the Org page (src/core/org/thread-follow.ts
+ * moveThreadTo, web/src/components/org/OrgThreads.tsx). Walnut moves no thread after its work any
+ * more (2026-12-22: a thread is global); thread_move by choice still does.
  *
- *  1. his request on one VP's Threads, answered and handed to a task; the task moves to another VP's
- *     project: the thread leaves the first VP's open list for its closed list, reading "Moved to <the
- *     other VP>", and shows on the other VP's Threads with his words, the answer, the summary and
- *     "Moved here from <the first VP>";
+ *  1. his request on one VP's Threads, answered and handed to a task; he moves it to another VP: the
+ *     thread leaves the first VP's open list for its closed list, reading "Moved to <the other VP>",
+ *     and shows on the other VP's Threads with his words, the answer, the summary and "Moved here
+ *     from <the first VP>";
  *  2. there he follows it up from the card: the message lands under that thread on that VP.
  * The fixture is shared, so this file makes its own projects and removes what it made.
  */
@@ -90,24 +90,24 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-test('moving the task moves his thread to the other VP, and he follows it up there', async ({ page, request }) => {
+test('moving his thread by hand takes it to the other VP, and he follows it up there', async ({ page, request }) => {
   await isolateUiPrefs(page)
   await loadHome(page)
   await openNode(page, FROM)
   await expect(card(page, ids.thread).getByTestId('org-thread-title')).toHaveText(`Bot lessons ${STAMP}`)
   await shot(page, '1-before')
 
-  // The user moves the task under the other VP's project (the board's own write).
-  const moved = await request.patch(`/api/tasks/${ids.work}`, { data: { project: TO } })
+  // The user moves the thread to the other VP (thread_move's route).
+  const moved = await request.post(`/api/v1/tasks/${ids.fromLead}/threads/${ids.thread}/move`, { data: { to: ids.toLead } })
   expect(moved.ok(), await moved.text()).toBe(true)
 
-  // It leaves this VP's open list by itself, into the closed ones, saying where it went.
+  // It leaves this VP's open list, into the closed ones, saying where it went.
   await expect(card(page, ids.thread)).toHaveCount(0, { timeout: 30_000 })
   await page.getByTestId('org-threads-closed').click()
   const left = card(page, ids.thread)
   await expect(left.getByTestId('org-thread-closed')).toHaveText(/^Moved to /)
   await expect(left.getByTestId('org-thread-state')).toHaveText('Closed')
-  await expect(left.getByTestId('org-thread-moved-to')).toContainText('Research the bot')
+  await expect(left.getByTestId('org-thread-moved-to')).toContainText('moved it there')
   await shot(page, '2-left')
 
   // On the other VP: the same thread, whole, saying where it came from.

@@ -71,7 +71,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/reply-part-answers.ts setThreadAnswers': [1, ANSWER],
   'src/core/org/thread-reply-follow.ts updateReplyDeliveries': [2, BOOK],
   'src/core/org/thread-hand-quote-settle.ts takeHandQuoted': [1, BOOK],
-  'src/core/org/thread-hand-quote-settle.ts keepQuoted': [1, BOOK],
   'src/core/org/thread-handoff-run.ts holdHandedAnswers': [1, BOOK],
   'src/core/org/thread-handoff-run.ts patchThread': [3, PLACE],
   'src/core/org/thread-handoff-run.ts noteHandQuoted': [1, BOOK],

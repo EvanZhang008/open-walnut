@@ -41,7 +41,6 @@ const KEEPS: Record<string, string> = {
 const CLEARS: Record<string, string> = {
   rememberRefusedJoin: 'a join the node asked for, kept for later',
   noteHandQuoted: 'a hand-off of the node\'s quoting his words',
-  keepQuoted: 'a hand-off\'s settle',
   holdHandedAnswers: 'a hand-off\'s answers held',
   takeHandQuoted: 'a hand-off\'s settle',
   branchOutFiled: 'his Branch out',

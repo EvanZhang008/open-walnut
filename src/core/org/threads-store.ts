@@ -503,18 +503,6 @@ export async function noteHandQuoted(taskId: string, threadId: string, mark: Han
 }
 
 /**
- * A quoted hand-off's settle kept the thread on this node (OrgThread.quoteKept): the follow rule leaves
- * it. Quiet: nothing he sees changed.
- */
-export async function keepQuoted(taskId: string, threadId: string, kept: QuoteKept): Promise<void> {
-  if (isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({
-    file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && !t.closed && !t.movedTo ? { ...t, quoteKept: kept } : t)) },
-    out: undefined,
-  }));
-}
-
-/**
  * A hand-off decided after his quoted messages' replies were filed (thread-handoff-run.ts holdForHandOff):
  * those replies are its holding words now (thread-handed-on.ts heldAfterHandOff). Answers whether any changed.
  */
@@ -1489,8 +1477,6 @@ export interface MoveThreadInput {
   why?: string;
   /** `work`: the follow rule moved it after its tasks; `hand`: a node or the user handed it on. */
   kind?: ThreadMoveKind;
-  /** A hand move: the nodes its tasks work in now (threads-model ThreadMove.owners). */
-  owners?: string;
 }
 
 /** Moves run one at a time on this server: two movers of one thread never interleave their steps. */
@@ -1513,7 +1499,7 @@ export function moveThread(input: MoveThreadInput): Promise<OrgThread> {
 
 async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   leaderOnly();
-  const { from, to, threadId, by, why, owners } = input;
+  const { from, to, threadId, by, why } = input;
   const kind = input.kind ?? 'work';
   if (from.task === to.task) throw new ThreadError('same_node', 409, `Thread ${threadId} is already on ${to.title}'s Threads.`);
   const cur = (await readThreads(from.task)).threads.find((t) => t.id === threadId);
@@ -1526,7 +1512,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   const at = new Date().toISOString();
   let prior: OrgThread | undefined;
   let moved = await mutateThreads(to.task, (f) => {
-    const r = moveThreadIn(f, cur, from, by, at, why, kind, owners);
+    const r = moveThreadIn(f, cur, from, by, at, why, kind);
     prior = r.prior;
     return { file: r.file, out: r.thread };
   }, { move: { from: from.task }, identityTold: true });

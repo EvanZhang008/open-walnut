@@ -283,10 +283,8 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(link).toContain('awaitingThreads(')
     expect(link).toContain('add_tasks')
     expect(link, 'a guess never moves his card').not.toMatch(/runMove\(|moveThread/)
-    // A lead's thread goes where its listed tasks work: a task outside its own team is not listed on a guess.
-    expect(link).toMatch(/const ownTeam = from\.org_role !== 'lead' \|\| orgNodesAbove\(target, p\)\.has\(from\.id\)/)
-    // One thread waiting, never an Org node (it never completes: thread-ended.ts), the sender's own team: else nothing is listed.
-    expect(link).toMatch(/const why = isNode\(target\) \? 'node' : awaiting\.length > 1 \? 'several' : ownTeam \? '' : 'other_team'/)
+    // One thread waiting, never an Org node (it never completes: thread-ended.ts), in any team (a listing moves nothing): else nothing is listed.
+    expect(link).toMatch(/const why = isNode\(target\) \? 'node' : awaiting\.length > 1 \? 'several' : ''/)
     expect(link.indexOf('if (why) {'), 'the refusal comes before the write').toBeLessThan(link.indexOf('add_tasks'))
     expect(link.match(/add_tasks/g)?.length, 'one write, for one thread').toBe(1)
     expect(callersOf('awaitingThreads').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/thread-handoff.ts'])

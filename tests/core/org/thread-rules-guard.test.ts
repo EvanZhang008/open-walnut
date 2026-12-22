@@ -118,7 +118,7 @@ describe('every place a node reads it carries it', () => {
     for (const rule of [THREADS_KNOWN_RULE, THREADS_SUMMARY_RULE, THREADS_PENDING_RULE, THREADS_OPEN_RULE]) {
       expect(opsWhereRuleIsUnread(rule), rule.slice(0, 60)).toEqual([])
     }
-    // A thread goes with its work: a task with Threads on gets another last line, so thread_move carries it.
+    // How a thread is handed on: a task with Threads on gets another last line, so thread_move carries it.
     expect(opsWhereRuleIsUnread(THREADS_MOVE_RULE, ['thread_move'])).toEqual([])
     // The op still names the mark it sets.
     expect(getOp('thread_update')?.description).toMatch(/known/)

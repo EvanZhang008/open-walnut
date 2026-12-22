@@ -21,12 +21,8 @@
  *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own (dropStaleQuoted): no
  *     check is on record for it, so it moves nothing, and the thread stays listed.
  *
- * A thread the sender decided to keep is kept there (OrgThread.quoteKept): it answered him, asked him,
- * or quoted him to several tasks. The follow rule does not take it to the lead of a task it lists
- * while that work stays where it was; a move (a named hand-off, a move by hand, a later quoted
- * hand-off that settles as one) clears it. A thread that stays for no decision of the sender's (no
- * verdict, or only an expired mark) is not kept: a follow, a named hand-off or his next message work
- * on it as before the feature (2026-12-04, review M1).
+ * A thread that stays (the sender answered him, asked him, quoted him to several tasks, or no verdict
+ * came) stays listed on the sender, as every thread stays where it is (thread-follow.ts).
  *
  * A mark lives at most QUOTE_MARK_MAX_MS: an older one is dropped wherever it is read, with one log
  * row, and its thread stays listed. With the switch off nothing is read: a mark left from when it was
@@ -35,7 +31,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
-import type { QuoteSettle, QuoteStay } from './thread-hand-quote.js';
+import type { QuoteSettle } from './thread-hand-quote.js';
 import { AWAITING_MAX_MS, HAND_QUOTE_WINDOW_MS } from './thread-handoff.js';
 import type { HandOffResult } from './thread-handoff-line.js';
 
@@ -47,9 +43,6 @@ export const QUOTE_SETTLE_AFTER_MS = HAND_QUOTE_WINDOW_MS;
  * more (a trip back to an older release, the switch off and on again).
  */
 export const QUOTE_MARK_MAX_MS = AWAITING_MAX_MS;
-
-/** The stays the sender decided (QuoteSettle): only these keep the thread on it (OrgThread.quoteKept). */
-const KEPT: ReadonlySet<QuoteStay> = new Set(['answered', 'asks', 'several']);
 
 /** The mark is past its longest life at `nowMs` (an unreadable time counts as past). */
 const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.parse(m.at) <= QUOTE_MARK_MAX_MS);
@@ -80,10 +73,6 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     const from = p.byId.get(taskId);
     if (!from) return 0;
     let n = 0;
-    // A thread the sender decided to keep (it answered, asked, or quoted several tasks) stays on this node:
-    // the follow rule does not take it to the lead of a task it lists (OrgThread.quoteKept), until that
-    // work moves on or a hand-off moves it. No verdict and an expired mark decide nothing: no keep.
-    const keep = (t: OrgThread) => store.keepQuoted(taskId, t.id, { owners: follow.ownersKey(t.tasks, p), at: new Date(nowMs).toISOString() }).catch(() => {});
     for (const { thread, marks: all } of taken) {
       const old = all.filter((m) => expired(m, nowMs));
       // One row per thread whose mark aged out: it stays listed, nothing moves by it.
@@ -103,7 +92,6 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
         await handOne({ from, target, writer: `task:${from.id}`, quoted }, thread, out);
         n += out.linked.length;
       }
-      if (!d.move && KEPT.has(d.stay)) await keep(thread);
       // One row per thread settled: ids and the reason only, never his words.
       log.task.info('org threads: quoted hand-off settled', {
         taskId, thread: thread.id, quotedTo: [...new Set(marks.map((m) => m.task))], byQuote: true,

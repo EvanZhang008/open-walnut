@@ -12,7 +12,7 @@ import type { Task } from '../types.js';
 import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties } from './thread-handoff.js';
 import { handedTaskLine, type HandOffResult } from './thread-handoff-line.js';
-import { handOffTo, isNode, orgNodesAbove, type FollowTask, type OrgPlaces } from './thread-follow.js';
+import { handOffTo, isNode, type FollowTask } from './thread-follow.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */
 export const HANDOFF_ROUTES = [
@@ -94,7 +94,7 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     const quoted = !named && (input.asks || input.handsOn) ? await quotedHere(input.text, mine, target.id) : [];
     if (quoted.length) await listByQuote({ from, target, writer, sid: input.callerSid, out, ...(input.atMs !== undefined ? { atMs: input.atMs } : {}) }, quoted);
     // His quoted words said which thread the work is for: nothing is guessed beside them.
-    if (!input.threadId && input.asks && !quoted.length) await linkAwaiting({ from, target, p, mine, writer, out });
+    if (!input.threadId && input.asks && !quoted.length) await linkAwaiting({ from, target, mine, writer, out });
     return out.linked.length || out.unnamed ? out : null;
   } catch (err) {
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });
@@ -297,18 +297,16 @@ async function listByQuote(c: { from: FollowTask; target: FollowTask; writer: Th
  * Work handed on with no thread named: the thread the node is answering him on now (awaitingThreads)
  * lists the task it went to, so his card carries who has it. Only the plain case is listed by
  * itself: one thread waiting (with two, each would list the other's task), a task that is no Org
- * node (a node never completes, so a thread listing one would never end: thread-ended.ts; a thread
- * goes to a node whole), and, for a lead, a task of its own team (a lead's thread goes where its
- * listed tasks work, planThreadFollows: listing one moves nothing then). Anything else is named in
- * the outcome with the call that does it (`unnamed`).
+ * node (a node never completes, so a thread listing one would never end: thread-ended.ts), in any
+ * team (listing one moves nothing: thread-follow.ts). Anything else is named in the outcome with the
+ * call that does it (`unnamed`).
  */
-async function linkAwaiting(input: { from: FollowTask; target: FollowTask; p: OrgPlaces; mine: readonly OrgThread[]; writer: ThreadWriter; out: HandOffResult }): Promise<void> {
-  const { from, target, p, out } = input;
-  const done = new Set([...out.moved, ...out.linked].map((x) => x.id));
+async function linkAwaiting(input: { from: FollowTask; target: FollowTask; mine: readonly OrgThread[]; writer: ThreadWriter; out: HandOffResult }): Promise<void> {
+  const { from, target, out } = input;
+  const done = new Set(out.linked.map((x) => x.id));
   const awaiting = awaitingThreads(input.mine, Date.now()).filter((t) => !done.has(t.id) && !(t.tasks ?? []).includes(target.id));
   if (!awaiting.length) return;
-  const ownTeam = from.org_role !== 'lead' || orgNodesAbove(target, p).has(from.id);
-  const why = isNode(target) ? 'node' : awaiting.length > 1 ? 'several' : ownTeam ? '' : 'other_team';
+  const why = isNode(target) ? 'node' : awaiting.length > 1 ? 'several' : '';
   if (why) {
     const shown = awaiting.slice(0, AWAITING_NAMED_MAX);
     out.unnamed = {

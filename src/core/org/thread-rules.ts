@@ -267,8 +267,8 @@ export function withCardRead(text: string, on: boolean): string {
 /** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint, a decision as action_required too). */
 export const ONE_TAG_TASK_LAST = 'Hand his ask to a task with its thread (thread on task_create, task_send or task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
-export const ONE_TAG_ORG_LAST = 'A thread goes with its work: hand his ask on with it (task_send, org_send, task_start or task_create '
-  + 'naming thread) or move it (thread_move), then stop following it.';
+export const ONE_TAG_ORG_LAST = 'Hand his ask on with its thread (task_send, org_send, task_start or task_create naming thread): '
+  + 'it stays on yours and the task updates it.';
 /**
  * How the reply is read: `false`, a summary line apart (ONE_TAG_CARD); `true`, threads_reply_is_card
  * (ONE_TAG_CARD_REPLY); `'stream'`, threads_card_stream too (ONE_TAG_CARD_STREAM).
@@ -384,13 +384,13 @@ export const proofInPlaceRule = (threads: boolean): string =>
 export const PROOF_IN_PLACE_RULE = proofInPlaceRule(true);
 
 /**
- * A thread goes with its work (2026-11-08, the user, translated: once the task is moved under the other
- * VP, "then you no longer need to monitor it"; core/org/thread-follow.ts). Rides the prompt and the thread ops.
+ * A thread is global (2026-12-22, the user: "this is a global thread ... you do not need to transfer
+ * ownership"; core/org/thread-follow.ts): handing its work on lists the task, never moves it. Rides the
+ * prompt and the thread ops.
  */
 export const THREADS_MOVE_RULE =
-  'A thread goes with its work: when one of his asks belongs to another node, hand it on with the work (task_send, org_send, '
-  + 'task_start or task_create naming thread) or move it (thread_move); Walnut also moves a thread whose tasks are all in another '
-  + 'lead\'s team now. It closes on yours as moved and you stop following it.';
+  'Hand his ask on with its thread (task_send, org_send, task_start or task_create naming thread): it stays on yours, lists that '
+  + 'task, and the task writes its updates there. Walnut moves no thread by itself; thread_move moves one by choice.';
 
 /**
  * Threads under a parent (experiment threads_layers, thread-layers.ts; 2026-12-02, the user: threads

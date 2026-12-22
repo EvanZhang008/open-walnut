@@ -9,9 +9,9 @@
  *      no thread named: the thread that message is on lists the task, and the answer says so
  *      with the call that takes it off; the same send again lists nothing twice;
  *   2. a note that asks for no reply, and a send made once he was answered, link nothing;
- *   3. a task in another lead's team is not listed by itself (the thread would go there with it):
- *      the answer names the thread and the call, and the thread stays;
- *   4. Main's thread lists a task of a team below (its threads never move by themselves), but
+ *   3. a task in another lead's team is listed the same, and the thread stays on the lead (a
+ *      thread is global: listing a task moves nothing, 2026-12-22);
+ *   4. Main's thread lists a task of a team below, and stays with Main, but
  *      never a VP: a node never completes, so the thread would never end; the answer names the
  *      call that hands the thread to that VP;
  *   5. a start with no thread named lists the task too; a start whose create handed a thread on
@@ -160,17 +160,16 @@ describe('a lead hands his ask to its own team and names no thread', () => {
   }, 60_000)
 })
 
-describe('a guess never moves his card', () => {
-  it('a task in another lead\'s team is not listed by itself: the answer names the thread and the call, and the thread stays', async () => {
+describe('a guess lists the task in any team, and never moves his card', () => {
+  it('a task in another lead\'s team is listed like one of its own, and the thread stays on the lead', async () => {
     const theirs = (await addTask({ title: 'Walnut looks at the press', project: 'Walnut' })).task.id
     await startSessionFor(theirs, 'Walnut')
     const filed = await fileHisWords(marina.taskId, 'is the cider press booked for saturday?')
     const sent = await send(marina, theirs)
     expect(sent.status).toBe(202)
-    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: theirs, threads: [{ id: filed.id, title: filed.title }] } })
-    expect(handOffLine(sent.json.thread_handoff)).toContain(`thread_update {"id":"${filed.id}","add_tasks":["${theirs}"]}`)
+    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
     const now = await threadOf(marina.taskId, filed.id)
-    expect(now.tasks ?? []).toEqual([])
+    expect(now.tasks).toEqual([theirs])
     expect(now.closed).toBeUndefined()
     expect(now.movedTo).toBeUndefined()
     await answered(marina.taskId, filed)

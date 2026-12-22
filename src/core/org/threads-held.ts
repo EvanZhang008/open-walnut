@@ -8,7 +8,7 @@
  * Three texts, all pure, all from the same rows:
  *   - the inventory (`threadsHeldText`): counts, then the open threads grouped as waiting on him,
  *     answered, working or waiting, newest first, each `th-... "title"`, another task's (a task
- *     below's, or one handed to it from above: handedToTask) marked with that task, and its one line
+ *     below's, or one handed to it: handedToTask) marked with that task, and its one line
  *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at session start, after a
  *     compaction (the restatement goes through it), every 10 messages, 4 hours after the last list,
  *     and on a change through someone else (the whole list each time);
@@ -33,7 +33,7 @@ export interface ThreadsHeldState {
   node: string;
   /** The node's own open threads. */
   own: HeldRow[];
-  /** The open threads of other tasks on its list: of tasks below (thread-popup.ts poppedThreadsFor), and handed to it from above (handedToTask). */
+  /** The open threads of other tasks on its list: of tasks below (thread-popup.ts poppedThreadsFor), and handed to it (handedToTask). */
   below: HeldRow[];
   /** Its own threads closed in the last 24 hours (a move to another node is no close). */
   closedDay: number;
@@ -336,8 +336,8 @@ type OwnedThread = OrgThread & { owner?: { task_id: string; title: string } };
 /**
  * The threads of other tasks that the node's list shows, with their owners (card-line-below.ts
  * writes a line for one there): those of tasks below as its Threads list them for him (those that
- * wait on him, and the results its own threads carry: the route's read), and those handed to it from
- * above (handedToTask).
+ * wait on him, and the results its own threads carry: the route's read), and those handed to it
+ * (handedToTask).
  */
 export async function belowOf(nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OwnedThread>> {
   const hit = belowCache.get(nodeId);
@@ -361,15 +361,15 @@ export async function belowOf(nodeId: string, now: number = Date.now()): Promise
 const HANDED_DEPTH_MAX = 20;
 
 /**
- * The open threads of the tasks above `taskId` (its parent chain, and the Org nodes it reports to:
- * thread-follow.ts orgNodesAbove) that list it: work handed to it that stays where it lives
- * (thread-handoff-run.ts handOne; 2026-12-22, the user: hand the thread over and the task updates
- * it, no move). On the task's own list, so its lines go there and a new subject is checked against
- * them. Never throws.
+ * The open threads handed to `taskId` that list it, on the tasks that hand work on: its parent chain
+ * and every open Org node (Main and the leads, of any team: a hand-off from another team stays on its
+ * sender too). Work handed to it stays where it lives (thread-handoff-run.ts handOne; 2026-12-22, the
+ * user: hand the thread over and the task updates it, no move). On the task's own list, so its lines
+ * go there and a new subject is checked against them. Never throws.
  */
 export async function handedToTask(taskId: string): Promise<OwnedThread[]> {
   try {
-    const [{ orgTasks }, { orgPlaces, orgNodesAbove }, { readThreads }, { keepsThreads }, { orgDisplayTitle }] = await Promise.all([
+    const [{ orgTasks }, { orgPlaces, isNode }, { readThreads }, { keepsThreads }, { orgDisplayTitle }] = await Promise.all([
       import('./org-store.js'), import('./thread-follow.js'), import('./threads-store.js'), import('./keeps-threads.js'), import('./org-tree.js'),
     ]);
     const p = orgPlaces(await orgTasks());
@@ -377,7 +377,7 @@ export async function handedToTask(taskId: string): Promise<OwnedThread[]> {
     if (!me) return [];
     const above: string[] = [];
     for (let up = me.parent_task_id; up && up !== taskId && !above.includes(up) && above.length < HANDED_DEPTH_MAX; up = p.byId.get(up)?.parent_task_id) above.push(up);
-    for (const id of orgNodesAbove(me, p)) if (id !== taskId && !above.includes(id)) above.push(id);
+    for (const t of p.all) if (isNode(t) && t.phase !== 'COMPLETE' && t.status !== 'done' && t.id !== taskId && !above.includes(t.id)) above.push(t.id);
     const out: OwnedThread[] = [];
     for (const id of above) {
       const holder = p.byId.get(id);
@@ -423,7 +423,7 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
       for (const x of theirs) if (!x.closed && !x.movedTo && !heldAsChat(x)) rows.push(rowOf(x, { id: t.id, title: t.title }));
     }
-    // The threads handed to it from above: one may be where this matter already lives.
+    // The threads handed to it: one may be where this matter already lives.
     for (const x of await handedToTask(taskId)) rows.push(rowOf(x, { id: x.owner!.task_id, title: x.owner!.title }));
     return createdAnswer(thread.id, rows);
   } catch {

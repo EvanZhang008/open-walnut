@@ -10,8 +10,8 @@
  *                "Sweep the orchard shed" (Threads on)
  *   Walnut VP  - "Book the cider press" (another lead's team), "Label the cider bottles" (Threads on)
  *
- * A thread handed as if named to a task of the lead's own team stays on the lead and lists the task;
- * one handed to a task of another lead's team goes to that lead.
+ * A thread handed as if named stays on the lead and lists the task, in its own team or another lead's
+ * (2026-12-22: a thread is global).
  *
  *   1. off: today's guess, and the turn end changes nothing;
  *   2. the production order: his burst opens two threads, the lead quotes both to one task of its team,
@@ -23,8 +23,8 @@
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
  *      turn: it stays; no card line for it: it waits for the turn's answered check and moves only on its verdict, else stays
  *      listed (tests/e2e/thread-hand-quoted-plain.test.ts runs the answered check itself);
- *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: the follow pass
- *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
+ *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: listed, stays, and
+ *      the lead's own answer stands;
  *   5. a restart between the send and the turn end: the follow pass drops the mark and moves
  *      nothing (no answered check judged it); a mark past its longest life is dropped too;
  *   6. task_start quoting him lists the task; a thread waiting on his decision stays.
@@ -325,8 +325,6 @@ describe('what the lead\'s own turn says wins', () => {
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
     expect((await on(a.id)).handQuoted).toBeUndefined()
     expect((await on(a.id)).tasks).toEqual([fence.taskId])
-    // The lead decided nothing there: nothing pins it (review 2026-12-04, M1).
-    expect((await on(a.id)).quoteKept).toBeUndefined()
     await answerAll()
   }, 60_000)
 })
@@ -345,7 +343,7 @@ describe('where the named path sends it at the turn end', () => {
     await answerAll()
   }, 60_000)
 
-  it('a task in another lead\'s team: it goes to that lead', async () => {
+  it('a task in another lead\'s team: it stays on the lead, listing the task (2026-12-22: a thread is global)', async () => {
     const a = await hisWords('Book the cider press for the second Saturday.')
     await send(press.taskId, 'He wrote: "Book the cider press for the second Saturday." Yours.')
     // The follow pass that runs seconds after the send leaves the marked thread to the turn end.
@@ -353,7 +351,10 @@ describe('where the named path sends it at the turn end', () => {
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
     expect((await on(a.id)).handQuoted?.map((m) => m.task)).toEqual([press.taskId])
     turnEnds(vp, `With the press task.\n\n${working(a.id)}`)
-    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
+    await settled(a.id)
+    await runThreadFollowPass()
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect((await on(a.id)).tasks).toEqual([press.taskId])
     await answerAll()
   }, 60_000)
 
@@ -371,9 +372,7 @@ describe('where the named path sends it at the turn end', () => {
     expect(t.state).toBe('answered')
     expect(t.tasks).toEqual([shed.taskId])
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
-    // The settle kept it on the lead that answered him: the follow rule leaves it there (review 2026-12-04, C3),
-    // though its one listed task works in the Orchard VP's team.
-    await vi.waitFor(async () => { expect((await on(a.id, walnut)).quoteKept).toBeDefined() }, { timeout: 30_000, interval: 200 })
+    // It stays on the lead that answered him, though its one listed task works in the Orchard VP's team: nothing moves a thread after its work.
     await runThreadFollowPass()
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     expect((await on(a.id, walnut)).state).toBe('answered')
@@ -403,9 +402,6 @@ describe('a restart between the send and the turn end', () => {
     // The turn end that comes after all settles nothing.
     turnEnds(walnut, 'Done.')
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
-    // No status answer was stored for that turn, so nothing judged it and nothing pins it (review
-    // 2026-12-04, M1).
-    expect((await on(a.id, walnut)).quoteKept).toBeUndefined()
     await answerAll(walnut)
   }, 60_000)
 })

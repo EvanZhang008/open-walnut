@@ -1,37 +1,26 @@
 /**
- * A thread goes with its work (2026-11-08, the user, after his research thread stayed on one VP's
- * Threads while another VP did the work: "why this is ehre ... shoidl be walnut vp"; then, translated:
- * once the task is moved under the other VP, "then you no longer need to monitor it"). One of his Threads
- * (threads-model.ts) belongs to the Org node whose team does its work. When the work leaves a node,
- * the thread leaves with it: his messages, the answers, its state, watch and links move to the other
- * node's Threads, saying where it came from, and the old node keeps a closed copy pointing there
- * (`moved`), so it stops following it. Both nodes are told in one line riding their next message.
+ * Where an Org node's Threads go when they leave it (threads-model.ts). A thread is global: anyone may
+ * look it up and write it, wherever it lives (2026-12-22, the user: "this is a global thread ... you do
+ * not need to transfer ownership"), so Walnut no longer moves one after its work (the 2026-11-08 rule
+ * "a thread goes with its work" is gone). A move takes his messages, the answers, its state, watch and
+ * links to the other node's Threads, saying where it came from, and the old node keeps a closed copy
+ * pointing there (`moved`). Both nodes are told in one line riding their next message.
  *
- * Every way a thread's ask can leave a node, and what moves it:
+ * What moves one, and what does not:
  *
- *   1. its work moves: a thread's tasks are now in another lead's team (a task moved to another
- *      project or under another task, a project put under another VP, a task the node handed to
- *      another team and linked): `planThreadFollows`, a state rule over the tasks and the threads,
- *      run by `startThreadFollow` on every task or threads change (debounced) and every few
- *      minutes, so any path that changes a task (any route, a sync pull, a bulk move) is covered;
- *   2. the node itself goes: a lead whose project another VP took over (org-tree.ts successorOf)
- *      hands every open thread to that VP;
- *   3. the node hands it on: task_send, org_send, task_start or task_create naming `thread` (and a
- *      task_send or task_start with `hands_on` to another team, for the threads that list that
- *      task): `handOffThread` (thread-handoff-run.ts), called by each route in HANDOFF_ROUTES once the send succeeded. A
- *      send or start that asks for work and names no thread lists the task on the one thread his
- *      waiting message is on (`asks`; thread-handoff.ts awaitingThreads), so his card carries the
- *      task either way. Listing it moves nothing then (only a task of the lead's own team is
- *      listed); a later hand-off or a task that changes teams still takes the thread along.
- *      With threads_hand_quoted on, a hand-off whose text quotes his waiting words lists the task
- *      on the threads they are on, guesses nothing beside, and the sender's turn end hands them
- *      on as if named when that turn left them to the task (thread-hand-quote-settle.ts);
- *   4. by hand: thread_move (POST /tasks/:id/threads/:thread/move).
+ *   1. the node itself goes: a lead whose project another VP took over (org-tree.ts successorOf)
+ *      hands every open thread to that VP (`planThreadFollows`, run by `startThreadFollow` on every
+ *      task or threads change, debounced, and every few minutes);
+ *   2. by hand: thread_move (POST /tasks/:id/threads/:thread/move);
+ *   3. never a hand-off: task_send, org_send, task_start or task_create naming `thread` (and
+ *      `hands_on`, or a quoted hand-off at its sender's turn end) list the task on the thread, which
+ *      stays on the sender's Threads (`handOffThread`, thread-handoff-run.ts, called by each route in
+ *      HANDOFF_ROUTES once the send succeeded); a send or start that asks for work and names no
+ *      thread lists the task on the one thread his waiting message is on (thread-handoff.ts
+ *      awaitingThreads); nor a task that changes teams.
  *
- * Main's threads never move by themselves (every team is under Main); Main moves one by handing it
- * on (3) or by thread_move (4). Only to an open lead: a thread never moves to Main by the state rule.
  * tests/core/org/thread-handoff-paths-guard.test.ts fails on a send, start or create route or op that
- * does not hand the thread on.
+ * does not hand the thread on, or a hand-off that moves one.
  */
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
@@ -127,33 +116,6 @@ export function orgNodesAbove(task: FollowTask, p: OrgPlaces): Set<string> {
   return out;
 }
 
-/** Where each of a thread's listed tasks does its work, as one key: `task=node,...` (ThreadMove.owners). */
-export function ownersKey(taskIds: readonly string[] | undefined, p: OrgPlaces): string {
-  return [...new Set(taskIds ?? [])].map((id) => {
-    const t = p.byId.get(id);
-    return `${id}=${t ? ownerNodeOf(t, p)?.id ?? '' : ''}`;
-  }).sort().join(',');
-}
-
-/**
- * A thread handed on: did the work of a task it listed then move to another team since? Tasks
- * listed later do not count (the node holding it chose them; it hands the thread on itself), and a
- * thread handed with no task stays where it was handed.
- */
-function workMovedSince(owners: string, p: OrgPlaces): boolean {
-  return owners.split(',').filter(Boolean).some((pair) => {
-    const [id, was] = pair.split('=');
-    const t = p.byId.get(id);
-    return !!t && (ownerNodeOf(t, p)?.id ?? '') !== was;
-  });
-}
-
-/** Every task `tasks` lists was listed when the keep was made (its owners key names it). Pure. */
-function keepCovers(owners: string, tasks: readonly string[] | undefined): boolean {
-  const covered = new Set(owners.split(',').filter(Boolean).map((pair) => pair.split('=')[0]));
-  return (tasks ?? []).every((id) => covered.has(id));
-}
-
 export interface PlannedMove {
   from: FollowTask;
   to: FollowTask;
@@ -165,46 +127,20 @@ export interface PlannedMove {
 const q = (s: string) => JSON.stringify(s);
 
 /**
- * Pure: the threads whose work is now elsewhere. A lead's open thread moves to lead M when every
- * task it lists does its work in M's team and none in this lead's (a thread with no task, or with a
- * task still here, stays: the node still holds part of it); a lead another VP took over hands every
- * open thread to that VP. Main's threads stay; nothing moves to Main or to a closed lead.
- * `quoteHeld` (threads_hand_quoted on): a thread a quoted hand-off marked (OrgThread.handQuoted)
- * is left to its sender's turn end, which decides it as if named (thread-hand-quote-settle.ts):
- * listed by the send, it would otherwise go to the listed task's lead before the sender's reply
- * is read, and the move would drop the mark. One that settle kept (OrgThread.quoteKept) stays
- * too, until its tasks' work moves on since the keep, or it lists a task the keep did not cover.
+ * Pure: the threads a lead that is gone hands on: a lead another VP took over hands every open
+ * thread to that VP. Nothing else moves a thread by itself (2026-12-22, the user: a thread is
+ * global, anyone may look it up and write it; handing its work on is no transfer of ownership):
+ * a thread whose listed tasks work in another lead's team stays where it is, and is written there
+ * by them (card-line-below.ts). Main's threads stay; nothing moves to Main or to a closed lead.
  */
-export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threads: readonly OrgThread[] }>, p: OrgPlaces, opts: { quoteHeld?: boolean } = {}): PlannedMove[] {
+export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threads: readonly OrgThread[] }>, p: OrgPlaces): PlannedMove[] {
   const moves: PlannedMove[] = [];
   for (const { node, threads } of nodes) {
-    if (node.org_role !== 'lead') continue;
+    if (node.org_role !== 'lead' || openTask(node)) continue;
     const succ = successorOf(p.all.filter((t) => t.org_role === 'lead') as Task[], node as Task);
+    if (!succ || !openTask(succ) || succ.id === node.id) continue;
     for (const t of threads) {
-      if (!isOpen(t)) continue;
-      if (!openTask(node) && succ && openTask(succ) && succ.id !== node.id) {
-        moves.push({ from: node, to: succ, threadId: t.id, title: t.title, why: `${orgDisplayTitle(node as Task)} handed its project over to ${orgDisplayTitle(succ as Task)}` });
-        continue;
-      }
-      if (opts.quoteHeld && t.handQuoted?.length) continue;
-      // Kept by a quoted hand-off's settle (the lead answered him itself, or quoted him to several
-      // tasks): its tasks never pull it to their lead while their work is where it was then. A task
-      // listed after the keep is the lead's new word: followed as before (review 2026-12-04, S2).
-      if (opts.quoteHeld && t.quoteKept && keepCovers(t.quoteKept.owners, t.tasks) && !workMovedSince(t.quoteKept.owners, p)) continue;
-      const listed = (t.tasks ?? []).map((id) => p.byId.get(id)).filter((x): x is FollowTask => !!x);
-      if (!listed.length || listed.some((x) => orgNodesAbove(x, p).has(node.id))) continue;
-      const owners = [...new Map(listed.map((x) => ownerNodeOf(x, p)).filter((o): o is FollowTask => !!o).map((o) => [o.id, o] as const)).values()];
-      const to = owners.length === 1 ? owners[0] : undefined;
-      if (!to || to.id === node.id || to.org_role !== 'lead' || !openTask(to)) continue;
-      // Handed on on purpose (a node's hand-off, or by hand, once or through several nodes): its
-      // tasks never pull it back while their work is where it was then; once that work moves on, it follows.
-      const hand = t.movedFrom?.kind === 'hand' ? t.movedFrom : undefined;
-      if (hand && (hand.owners !== undefined ? !workMovedSince(hand.owners, p) : hand.task === to.id)) continue;
-      const toName = orgDisplayTitle(to as Task);
-      moves.push({
-        from: node, to, threadId: t.id, title: t.title,
-        why: listed.length === 1 && listed[0].id !== to.id ? `its work ${q(listed[0].title)} is in ${toName}'s team` : `its work is with ${toName}`,
-      });
+      if (isOpen(t)) moves.push({ from: node, to: succ, threadId: t.id, title: t.title, why: `${orgDisplayTitle(node as Task)} handed its project over to ${orgDisplayTitle(succ as Task)}` });
     }
   }
   return moves;
@@ -393,7 +329,6 @@ async function followPass(opts: { now?: number }): Promise<number> {
   // crash) is dropped first, moving nothing (no verdict, no move), so the plan below reads what it
   // left; younger marks hold their threads.
   let n = await (await import('./thread-hand-quote-settle.js')).dropStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
-  const quoteHeld = await (await import('./thread-hand-quote.js')).handQuotedOn();
   const p = orgPlaces(await orgTaskView());
   const nodes = await readAllNodes(p);
   // Known threads (thread-known.ts): their tasks are watched too; the node hears once when their
@@ -401,7 +336,7 @@ async function followPass(opts: { now?: number }): Promise<number> {
   const ack = await import('./thread-ack.js');
   const acked = await ack.ackedThreads();
   watched = watchSet([...nodes, ...acked], p);
-  for (const move of planThreadFollows(nodes, p, { quoteHeld })) if (await runMove(move, 'agent', { tellFrom: true }, 'work')) n++;
+  for (const move of planThreadFollows(nodes, p)) if (await runMove(move, 'agent', { tellFrom: true }, 'work')) n++;
   knownDueAt = undefined;
   // Judged against every task, as at his ack (orgTasks leaves test-run tasks out, which would read as done).
   const all = await (await import('../task-manager.js')).taskStoreSnapshot();
@@ -442,7 +377,7 @@ export async function moveThreadTo(input: { from: Task; threadId: string; to: st
   // A node handing its own thread on by hand: a reply of that turn filed under his waiting message is
   // holding words, as a named hand-off's (review 2026-12-04, S3). His own move holds nothing of the node's.
   if (input.by === `task:${from.id}` && held) await (await import('./thread-handoff-run.js')).holdForHandOff({ fromId: from.id, t: held, to: [to.id] });
-  const thread = await moveThread({ from: moveEnd(from), to: moveEnd(to), threadId: input.threadId, by: input.by, why, kind: 'hand', owners: ownersKey(held?.tasks, p) });
+  const thread = await moveThread({ from: moveEnd(from), to: moveEnd(to), threadId: input.threadId, by: input.by, why, kind: 'hand' });
   log.task.info('org thread moved by hand', { threadId: input.threadId, from: from.id, to: to.id, by: input.by });
   await tellNodes({ from, to, threadId: input.threadId, title: thread.title, why }, { tellFrom: input.by === 'human', ...(input.tellTo === false ? { tellTo: false } : {}) });
   return { thread, to: moveEnd(to) };

@@ -169,7 +169,7 @@ The org and the inbox (`docs/reference/org-and-inbox.md`):
 
 - **Main and every lead keep a Brief for the user**: three fixed sections, edited any time with `brief_read`/`brief_write`, refreshed while the user looks. (`docs/reference/org-and-inbox.md`)
 - **Main and every lead keep Threads**: every request of the user is filed per subject; the node keeps each current and shows it to him only when it has something for him. (`docs/reference/org-and-inbox.md`)
-- **A thread goes with its work** (`thread-follow.ts`) to the lead whose team now does it. (`docs/reference/org-and-inbox.md`)
+- **A thread is global and never moves by itself** (`thread-follow.ts`): a hand-off lists the task on it; only a retired lead's threads go to its successor, and thread_move moves one by choice. (`docs/reference/org-and-inbox.md`)
 - **Main and every VP never do the work themselves** (at most 3 look-only commands a turn, then hand on); Walnut reminds them and never refuses a call. (`docs/reference/org-and-inbox.md`)
 - **Main and every VP start by themselves, and one switch turns the whole org off** (`org.enabled: false`). (`docs/reference/org-and-inbox.md`)
 - **A node's duties are switches in one registry** (`src/core/org/duties/`, off until turned on); reflection over the sessions it manages is the first. (`docs/reference/org-and-inbox.md`)

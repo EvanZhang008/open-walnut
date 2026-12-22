@@ -1,13 +1,13 @@
 /**
- * A thread goes with its work (src/core/org/thread-follow.ts, threads-model.ts moveThreadOut/In):
- * the pure rule that picks which of a lead's threads now belong to another lead, for every relation a
- * task's work can leave a node by, and the two steps a move writes. The routes and the real server
+ * Where a thread lives (src/core/org/thread-follow.ts, threads-model.ts moveThreadOut/In): the node a
+ * task works for, the pure rule that moves only a retired lead's threads (a thread is global and
+ * stays where it lives, 2026-12-22), and the two steps a move writes. The routes and the real server
  * are in tests/e2e/thread-follow.test.ts.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, ownersKey, planThreadFollows, type FollowTask } from '../../../src/core/org/thread-follow.js'
+import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, planThreadFollows, type FollowTask } from '../../../src/core/org/thread-follow.js'
 import { handOffLine } from '../../../src/core/org/thread-handoff-line.js'
 import { addMovedMessages, emptyThreads, enteredNeeds, fileMessage, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -51,88 +51,54 @@ describe('the node a task works for', () => {
   })
 })
 
-describe('which threads move (planThreadFollows)', () => {
-  it('a task moved to another lead\'s project takes its thread there', () => {
-    const moves = plan([threadListing(['t1'])], [task('t1', { project: 'Walnut' })])
-    expect(moves).toEqual([expect.objectContaining({ threadId: 'th-aaaaaaaaaaaa', to: expect.objectContaining({ id: walnut.id }) })])
-    expect(moves[0].why).toContain('"Task t1" is in Walnut VP\'s team')
+describe('which threads move (planThreadFollows): only a retired lead\'s, to its successor', () => {
+  // 2026-12-22, the user: a thread is global; handing its work on, or the work changing teams, moves nothing.
+  it('a thread stays whatever its work does: a task moved to another lead\'s project, adopted, handed to another lead and finished, or another lead listed itself', () => {
+    expect(plan([threadListing(['t1'])], [task('t1', { project: 'Walnut' })])).toEqual([])
+    expect(plan([threadListing(['t1'])], [task('t1', { project: 'Marina', parent_task_id: 'w1' }), task('w1', { parent_task_id: walnut.id })])).toEqual([])
+    expect(plan([threadListing(['t1'])], [task('t1', { parent_task_id: walnut.id, phase: 'COMPLETE', project: '' })])).toEqual([])
+    expect(plan([threadListing([walnut.id])], [])).toEqual([])
+    expect(plan([threadListing(['t1'])], [task('t1', { parent_task_id: marina.id, project: 'Walnut' })])).toEqual([])
+    const handed = { ...threadListing(['t1']), movedFrom: { task: walnut.id, title: 'Walnut VP', at: at(3), by: 'human' as const, kind: 'work' as const } }
+    expect(plan([handed], [task('t1', { project: 'Walnut' })])).toEqual([])
   })
 
-  it('a task put under another lead\'s task (adopted) takes it too', () => {
-    expect(plan([threadListing(['t1'])], [task('t1', { project: 'Marina', parent_task_id: 'w1' }), task('w1', { parent_task_id: walnut.id })])).toHaveLength(1)
+  it('the only reason the rule moves a thread is its lead handing its project over, read from the source', () => {
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/core/org/thread-follow.ts'), 'utf8')
+    const body = src.slice(src.indexOf('export function planThreadFollows('), src.indexOf('export function moveEnd('))
+    const pushes = [...body.matchAll(/moves\.push\(\{[\s\S]*?why: ([^\n]*)/g)].map((m) => m[1])
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0]).toContain('handed its project over to')
   })
 
-  it('a task the lead handed to another lead and listed, even finished, takes it (the 2026-11-08 thread)', () => {
-    expect(plan([threadListing(['t1'])], [task('t1', { parent_task_id: walnut.id, phase: 'COMPLETE', project: '' })])).toHaveLength(1)
+  it('a lead whose project another VP took over hands every open thread to that VP; never to a closed one, never a closed thread', () => {
+    const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
+    const closed = { ...threadListing(['y'], 'th-cccccccccccc'), closed: { how: 'acked' as const, at: at(3), by: 'human' as const } }
+    const moves = planThreadFollows([{ node: oldLead, threads: [threadListing([]), threadListing(['x'], 'th-bbbbbbbbbbbb'), closed] }], orgPlaces([main, oldLead, walnut]))
+    expect(moves.map((m) => [m.threadId, m.to.id])).toEqual([['th-aaaaaaaaaaaa', walnut.id], ['th-bbbbbbbbbbbb', walnut.id]])
+    expect(moves[0].why).toContain('handed its project over to Walnut VP')
+    expect(planThreadFollows([{ node: oldLead, threads: [threadListing([])] }], orgPlaces([main, oldLead, { ...walnut, phase: 'COMPLETE' } as FollowTask]))).toEqual([])
+    // An open lead hands nothing on, Main never.
+    expect(planThreadFollows([{ node: main, threads: [threadListing(['t1'])] }, { node: marina, threads: [threadListing(['t1'])] }], orgPlaces([main, marina, walnut, task('t1', { project: 'Walnut' })]))).toEqual([])
   })
 
-  it('a thread listing another lead itself goes to that lead', () => {
-    expect(plan([threadListing([walnut.id])], [])).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
-  })
+  it('a project delegated to another VP no longer grants its former lead ownership through an old parent', () => {
+    const vp = { ...walnut, org_leads: ['Marina'] };
+    const made = task('t1', { parent_task_id: marina.id, project: 'Marina' });
+    expect(ownerNodeOf(made, orgPlaces([main, marina, vp, made]))?.id).toBe(vp.id);
+  });
 
-  it('stays while any of its tasks is still in this team, or it lists none, or its tasks are in no one\'s', () => {
-    expect(plan([threadListing(['t1', 't2'])], [task('t1', { project: 'Walnut' }), task('t2', { project: 'Marina' })])).toEqual([])
-    expect(plan([threadListing([])], [])).toEqual([])
-    expect(plan([threadListing(['gone'])], [])).toEqual([])
-    // Its work is now under Main alone (a project with no lead): nothing moves to Main by itself.
-    expect(plan([threadListing(['t1'])], [task('t1', { project: 'Nowhere' })])).toEqual([])
-    // Split between two other leads: no one node holds it.
-    const third: FollowTask = { ...marina, id: 'lead-third', project: 'Third' }
-    expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1', 't2'])] }], orgPlaces([main, marina, walnut, third, task('t1', { project: 'Walnut' }), task('t2', { project: 'Third' })]))).toEqual([])
-  })
+  it('a duplicate same-project lead does not take work from its actual parent during handover', () => {
+    const newer = { ...marina, id: 'lead-newer', created_at: at(5) };
+    const made = task('t1', { parent_task_id: newer.id, project: 'Marina' });
+    const places = orgPlaces([main, marina, newer, made]);
+    expect(ownerNodeOf(made, places)?.id).toBe(newer.id);
+    expect(orgNodesAbove(made, places)).toEqual(new Set([newer.id, main.id]));
+  });
 
-  it('threads_hand_quoted on: a thread a quoted hand-off marked waits for its sender\'s turn end; with the switch off, or the mark gone, it moves as before', () => {
-    const tasks = [task('t1', { project: 'Walnut' })]
-    const marked: OrgThread = { ...threadListing(['t1']), handQuoted: [{ task: 't1', sid: 'sid-marina', at: at(3), messages: ['tm-1'] }] }
-    const p = orgPlaces([main, marina, walnut, ...tasks])
-    expect(planThreadFollows([{ node: marina, threads: [marked] }], p, { quoteHeld: true })).toEqual([])
-    expect(planThreadFollows([{ node: marina, threads: [marked] }], p)).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
-    expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1'])] }], p, { quoteHeld: true })).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
-  })
-
-  /**
-   * A thread a quoted hand-off's settle kept on the lead that answered him (`quoteKept`, review
-   * 2026-12-04, C3): each reason the rule moves a lead's thread, enumerated from the source, against
-   * a kept thread. A new reason fails until it is listed with what a kept thread does there.
-   */
-  describe('a thread the quoted settle kept: every reason the rule moves a thread', () => {
-    const REASONS: Record<string, string> = {
-      'handed its project over to': 'the lead itself closed and another VP took its project: the kept thread goes too (its holder is gone)',
-      'its work': 'its listed tasks all work in one other lead\'s team: a kept thread stays, until that work moves on since the keep',
-    }
-    it('the reasons are these, read from the source', () => {
-      const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/core/org/thread-follow.ts'), 'utf8')
-      const body = src.slice(src.indexOf('export function planThreadFollows('), src.indexOf('export function moveEnd('))
-      const pushes = [...body.matchAll(/moves\.push\(\{[\s\S]*?why: ([^\n]*)/g)].map((m) => m[1])
-      expect(pushes).toHaveLength(Object.keys(REASONS).length)
-      expect(pushes.map((w) => Object.keys(REASONS).find((k) => w.includes(k)))).toEqual(Object.keys(REASONS))
-    })
-    const p = (t1: FollowTask) => orgPlaces([main, marina, walnut, t1])
-    const atWalnut = task('t1', { project: 'Walnut' })
-    const kept: OrgThread = { ...threadListing(['t1']), quoteKept: { owners: ownersKey(['t1'], p(atWalnut)), at: at(3) } }
-    it('its work in another lead\'s team: it stays; once that work moves on, it follows; with the switch off it moves as before', () => {
-      expect(planThreadFollows([{ node: marina, threads: [kept] }], p(atWalnut), { quoteHeld: true })).toEqual([])
-      const third: FollowTask = { ...walnut, id: 'lead-third', project: 'Third', org_leads: [] }
-      const later = orgPlaces([main, marina, walnut, third, task('t1', { project: 'Third' })])
-      expect(planThreadFollows([{ node: marina, threads: [kept] }], later, { quoteHeld: true })).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: third.id }) })])
-      expect(planThreadFollows([{ node: marina, threads: [kept] }], p(atWalnut))).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
-    })
-    it('its lead handed its project over: it goes with the others', () => {
-      const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
-      expect(planThreadFollows([{ node: oldLead, threads: [kept] }], orgPlaces([main, oldLead, walnut, atWalnut]), { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
-    })
-    // Review 2026-12-04, S2: a keep covers the tasks listed when it was made; one the lead lists later
-    // on purpose is followed as before the feature.
-    it('a task of another team the lead lists later: followed, as with no keep', () => {
-      const t2 = task('t2', { project: 'Walnut' })
-      const places = orgPlaces([main, marina, walnut, atWalnut, t2])
-      expect(planThreadFollows([{ node: marina, threads: [{ ...kept, tasks: ['t2'] }] }], places, { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
-      expect(planThreadFollows([{ node: marina, threads: [{ ...kept, tasks: ['t1', 't2'] }] }], places, { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
-      // The tasks it covered, still as they were: it stays.
-      expect(planThreadFollows([{ node: marina, threads: [kept] }], places, { quoteHeld: true })).toEqual([])
-    })
-    // Review 2026-12-04, nits: a merge keeps a keep either thread had (the older one), and a keep older
-    // than the thread's last move is dropped on read (an older version moved it and kept the field).
+  // Older data: a quoted settle's keep is still carried and dropped by the model's own rules.
+  describe('a keep an older version wrote (quoteKept)', () => {
+    const kept: OrgThread = { ...threadListing(['t1']), quoteKept: { owners: 't1=lead-walnut', at: at(3) } }
     it('a merge carries the keep into the kept thread, the older one when both have one', () => {
       let f = fileMessage(emptyThreads(marina.id), { text: 'Mend the mill fence by the river path.', via: 'chat', at: at(1), newThreadId: 'th-000000000001' }).file
       f = fileMessage(f, { text: 'Paint the mill gate green before the fair.', via: 'chat', at: at(2), newThreadId: 'th-000000000002' }).file
@@ -153,75 +119,6 @@ describe('which threads move (planThreadFollows)', () => {
       const moved = moveThreadIn(emptyThreads(walnut.id), kept, { task: marina.id, title: 'Marina VP' }, 'agent', at(4))
       expect(moved.thread.quoteKept).toBeUndefined()
     })
-  })
-
-  it('never to a closed lead, never a closed thread', () => {
-    const closedWalnut = { ...walnut, phase: 'COMPLETE' } as FollowTask
-    expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1'])] }], orgPlaces([main, marina, closedWalnut, task('t1', { project: 'Walnut' })]))).toEqual([])
-    const closed = { ...threadListing(['t1']), closed: { how: 'acked' as const, at: at(3), by: 'human' as const } }
-    expect(plan([closed], [task('t1', { project: 'Walnut' })])).toEqual([])
-  })
-
-  it('a task the lead made (its parent link names the lead) moved to another lead\'s project takes it there', () => {
-    const made = task('t1', { parent_task_id: marina.id, project: 'Walnut' })
-    expect(ownerNodeOf(made, orgPlaces([main, marina, walnut, made]))?.id).toBe(walnut.id)
-    expect(plan([threadListing(['t1'])], [made])).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
-    // Still in a project the lead answers for, or one no lead does: still the lead's.
-    expect(plan([threadListing(['t1'])], [task('t1', { parent_task_id: marina.id, project: 'Marina' })])).toEqual([])
-    expect(plan([threadListing(['t1'])], [task('t1', { parent_task_id: marina.id, project: 'Nowhere' })])).toEqual([])
-  })
-
-  it('a project delegated to another VP no longer grants its former lead ownership through an old parent', () => {
-    const vp = { ...walnut, org_leads: ['Marina'] };
-    const made = task('t1', { parent_task_id: marina.id, project: 'Marina' });
-    expect(ownerNodeOf(made, orgPlaces([main, marina, vp, made]))?.id).toBe(vp.id);
-  });
-
-  it('a duplicate same-project lead does not take work from its actual parent during handover', () => {
-    const newer = { ...marina, id: 'lead-newer', created_at: at(5) };
-    const made = task('t1', { parent_task_id: newer.id, project: 'Marina' });
-    const places = orgPlaces([main, marina, newer, made]);
-    expect(ownerNodeOf(made, places)?.id).toBe(newer.id);
-    expect(orgNodesAbove(made, places)).toEqual(new Set([newer.id, main.id]));
-  });
-
-  it('a thread handed here on purpose is never pulled back by its old tasks; the rule may still move it on', () => {
-    const handed = { ...threadListing(['t1']), movedFrom: { task: walnut.id, title: 'Walnut VP', at: at(3), by: 'human' as const, kind: 'hand' as const } }
-    // On Marina VP now, its old task still in Walnut's team: stays.
-    expect(plan([handed], [task('t1', { project: 'Walnut' })])).toEqual([])
-    // Moved by the rule before: back is fine (the work moved back).
-    expect(plan([{ ...handed, movedFrom: { ...handed.movedFrom, kind: 'work' as const } }], [task('t1', { project: 'Walnut' })])).toHaveLength(1)
-  })
-
-  it('handed on through several nodes (A to B to C): never pulled back to any of them while the work stays; once it moves, it follows', () => {
-    const third: FollowTask = { ...marina, id: 'lead-third', title: 'Third VP', project: 'Third' }
-    const places = (t1: FollowTask) => orgPlaces([main, marina, walnut, third, t1])
-    // Walnut handed it to Marina, Marina handed it to Third; t1 still does its work in Walnut's team.
-    const atWalnut = task('t1', { project: 'Walnut' })
-    const owners = ownersKey(['t1'], places(atWalnut))
-    expect(owners).toBe(`t1=${walnut.id}`)
-    const onThird = { ...threadListing(['t1']), movedFrom: { task: marina.id, title: 'Marina VP', at: at(4), by: 'human' as const, kind: 'hand' as const, owners } }
-    expect(planThreadFollows([{ node: third, threads: [onThird] }], places(atWalnut))).toEqual([])
-    // A task Third VP lists afterwards in Walnut's team does not pull it either: Third VP chose it.
-    const later = task('t2', { project: 'Walnut' })
-    expect(planThreadFollows([{ node: third, threads: [{ ...onThird, tasks: ['t1', 't2'] }] }], orgPlaces([main, marina, walnut, third, atWalnut, later]))).toEqual([])
-    // The user then moves t1 into Marina's project: the work moved since the hand, so the thread follows it.
-    expect(planThreadFollows([{ node: third, threads: [onThird] }], places(task('t1', { project: 'Marina' })))).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: marina.id }) })])
-  })
-
-  it('Main\'s threads stay: every team is under Main', () => {
-    expect(planThreadFollows([{ node: main, threads: [threadListing(['t1'])] }], orgPlaces([main, marina, walnut, task('t1', { project: 'Walnut' })]))).toEqual([])
-  })
-
-  it('a VP\'s thread about a task in a project it leads beside its own stays', () => {
-    expect(planThreadFollows([{ node: walnut, threads: [threadListing(['p1'])] }], orgPlaces([main, marina, walnut, task('p1', { project: 'Walnut-Idea' })]))).toEqual([])
-  })
-
-  it('a lead whose project another VP took over hands every open thread to that VP', () => {
-    const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
-    const moves = planThreadFollows([{ node: oldLead, threads: [threadListing([]), threadListing(['x'], 'th-bbbbbbbbbbbb')] }], orgPlaces([main, oldLead, walnut]))
-    expect(moves.map((m) => [m.threadId, m.to.id])).toEqual([['th-aaaaaaaaaaaa', walnut.id], ['th-bbbbbbbbbbbb', walnut.id]])
-    expect(moves[0].why).toContain('handed its project over to Walnut VP')
   })
 })
 
@@ -316,9 +213,9 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
     expect(normalizeThreads(JSON.parse(JSON.stringify(out.file)), marina.id).threads.map(oldRead)).toEqual(['closed'])
   })
 
-  it('the op outcome says where it went', () => {
-    expect(handOffLine({ moved: [{ id: 'th-aaaaaaaaaaaa', title: 'Bot lessons', to: { task: walnut.id, title: 'Walnut VP' } }], linked: [] }))
-      .toBe('Thread th-aaaaaaaaaaaa "Bot lessons" moved to Walnut VP\'s Threads with the work; it is closed on yours.')
+  it('the op outcome of a hand-off says the thread lists the task: it never moved', () => {
+    expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaaaaaaaaaa', title: 'Bot lessons' }] }))
+      .toBe('Thread th-aaaaaaaaaaaa "Bot lessons" lists this task now.')
     expect(handOffLine(null)).toBe('')
   })
 })

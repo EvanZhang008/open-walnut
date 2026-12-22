@@ -647,7 +647,7 @@ defineOp({
   title: 'Move a Thread to another node',
   description: 'Moves one of your open Threads (the user\'s requests, one per subject) to another node\'s Threads (another VP, Main, or the node whose team a task is in), '
     + 'with everything on it: his messages, the answers, its state, watch and tasks; it reads "Moved here from" there, and it closes on yours as moved, pointing at it. '
-    + `${THREADS_MOVE_RULE} On a task with Threads on, naming thread in a handoff only lists that task and Walnut never moves its threads: only thread_move does.`,
+    + THREADS_MOVE_RULE,
   input: {
     id: THREAD_ID.describe('The thread (th-...)'),
     to: z.string().min(1).describe('Where it goes: a node\'s task id, a task (one with Threads keeps it, else its team\'s node), a project name or the name the user gave a VP'),

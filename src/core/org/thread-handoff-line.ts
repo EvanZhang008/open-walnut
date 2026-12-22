@@ -64,7 +64,7 @@ export function handOffLine(r: HandOffResult | null | undefined): string {
     const names = u.threads.map((t) => `${t.id} ${q(t.title)}`).join(', ') + (u.more ? ` and ${u.more} more` : '');
     parts.push(`You named no thread, and his messages waiting for your answer are on ${names}: none lists this task. For the one this work is for: ${u.node
       ? `name it in your next message to that node ("thread":"${u.threads[0].id}"), which tells it the thread to write`
-      : `thread_update ${JSON.stringify({ id: u.threads[0].id, add_tasks: [u.task] })} (a thread whose tasks all work in another team goes there with them)`}.`);
+      : `thread_update ${JSON.stringify({ id: u.threads[0].id, add_tasks: [u.task] })}`}.`);
   }
   if (r.refused) parts.push(r.refused);
   return parts.join(' ');

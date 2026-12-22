@@ -73,7 +73,7 @@ describe('the one-matter card-line block stays short', () => {
       }
     }
     expect(THREADS_RULE_VARIANTS.task.one.tag).toContain('Hand his ask to a task with its thread')
-    expect(THREADS_RULE_VARIANTS.org.one.tagOn).toContain('A thread goes with its work')
+    expect(THREADS_RULE_VARIANTS.org.one.tagOn).toContain('Hand his ask on with its thread')
   })
 
   /**
@@ -154,7 +154,8 @@ describe('the one-matter card-line block stays short', () => {
  * as the card read leaves them (withCardRead), since only the reply form says "answer once" while it is off.
  */
 describe('with the reply as the card, the block says so in no more bytes', () => {
-  const TODAY = { task: { tag: 1_988 }, org: { tagOn: 1_919, tagOff: 1_902 } } as const
+  // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
+  const TODAY = { task: { tag: 1_988 }, org: { tagOn: 1_892, tagOff: 1_875 } } as const
   const read = (text: string) => bytes(withCardRead(text, true))
   it('off: today\'s bytes exactly', () => {
     expect(bytes(THREADS_RULE_VARIANTS.task.one.tag)).toBe(TODAY.task.tag)

@@ -1,18 +1,16 @@
 /**
- * A thread goes with its work, on a real server (src/core/org/thread-follow.ts; 2026-11-08, the
- * user, after his thread stayed on the VP that had passed the work on: "should go to walnut vp",
- * then, translated: once the task is moved under the other VP, "then you no longer need to monitor
- * it").
+ * Where a thread lives, on a real server (src/core/org/thread-follow.ts). A thread is global and stays
+ * where it lives (2026-12-22, the user: "this is a global thread ... you do not need to transfer
+ * ownership"; it replaces the 2026-11-08 rule that a thread goes with its work):
  *
- *   1. the user moves the task from Marina VP's project to Walnut's: his thread about it moves to
- *      Walnut VP's Threads by itself (his message, the answer, its state and tasks), closes on Marina
- *      VP's as moved, both VPs are told in a line riding their next message, and his next message
- *      in it files there;
- *   2. Marina VP hands an ask on with task_send naming its thread: the thread goes with it;
+ *   1. the user moves the task from Marina VP's project to Walnut's: his thread about it stays on
+ *      Marina VP's Threads, open, listing the task;
+ *   2. Marina VP hands an ask on with task_send naming its thread, to a Walnut task: it stays on
+ *      Marina VP and lists the task;
  *   3. Marina VP hands a request on (hands_on) to a Walnut task its thread lists: the same;
- *   4. Main's thread stays when its task is in a VP's team; Main's org_send naming it moves it;
+ *   4. Main's thread stays when its task is in a VP's team, and when Main names it to that VP;
  *   5. the user moves a thread by hand (thread_move to a project name); a moved thread cannot be
- *      reopened where it left.
+ *      reopened where it left, and his follow-up from the old card lands where it lives now.
  *
  * What's real: server, bus, task store, threads store, the follow rule and its event loop, the
  * message routes, the request store. Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -34,10 +32,10 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
-import { fileThreadMessage, moveThread, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, moveThread } from '../../src/core/org/threads-store.js'
 import { pendingStatusNote } from '../../src/core/sessions/status-push.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { holdThreadFollowForTest, runThreadFollowPass, settleThreadFollowForTest } from '../../src/core/org/thread-follow.js'
+import { runThreadFollowPass, settleThreadFollowForTest } from '../../src/core/org/thread-follow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -100,63 +98,24 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('moving the task is the whole handoff', () => {
-  it('the thread follows the task to the other VP, whole, and the old VP stops following it', async () => {
+describe('moving the task moves no thread', () => {
+  it('his thread about the task stays on the old VP, open and listing the task, after the user moves the task to the other VP', async () => {
     const research = (await addTask({ title: 'Learn from the open-source bot', project: 'Marina' })).task.id
     const filed = await fileHisWords(marina.taskId, 'what can our org learn from this open-source bot?')
-    const msgId = filed.messages[0].id
-    // Marina VP handed it to a task in its project, and answered him in its chat.
     expect((await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { title: 'Bot lessons', state: 'working', tasks: [research] }, marina.sid)).status).toBe(200)
-    await setThreadAnswers(marina.taskId, new Map([[msgId, { text: 'A research task is on it.', at: new Date().toISOString() }]]))
-
-    // The user moves the task under the other VP.
     expect((await api('PATCH', `/tasks/${research}`, { project: 'Walnut' })).status).toBe(200)
-
-    await vi.waitFor(async () => {
-      expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
-    }, { timeout: 30_000, interval: 500 })
-    // The copy is the move's first step; the source closes and both VPs are told after it, in the
-    // same pass (thread-follow.ts runMove): read the move once that pass has ended.
+    // The pass that task change sets off (5 s debounce), and one more by hand: neither moves it.
+    await new Promise((r) => setTimeout(r, 7_000))
     await settleThreadFollowForTest()
-    const there = (await threadsOf(walnut.taskId)).find((t) => t.id === filed.id)!
-    expect(there).toMatchObject({ title: 'Bot lessons', state: 'working', tasks: [research], movedFrom: { task: marina.taskId, title: expect.stringContaining('Marina') } })
-    expect(there.messages[0]).toMatchObject({ id: msgId, text: 'what can our org learn from this open-source bot?', answer: { text: 'A research task is on it.' } })
-    expect(there.closed).toBeUndefined()
-
-    expect((await threadsOf(marina.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
-    const left = (await threadsOf(marina.taskId, '?closed=1')).find((t) => t.id === filed.id)!
-    expect(left.closed?.how).toBe('dropped')
-    expect(left.movedTo).toMatchObject({ task: walnut.taskId, kind: 'work' })
-    expect(left.movedTo?.why).toContain('Learn from the open-source bot')
-
-    // Both VPs hear it in one line riding their next message.
-    expect(pendingStatusNote(marina.sid)?.text).toMatch(new RegExp(`Thread ${filed.id} .*moved to .*you no longer follow it`))
-    expect(pendingStatusNote(walnut.sid)?.text).toMatch(new RegExp(`Thread ${filed.id} .*moved to your Threads from`))
-
-    // His next message in it is filed there, under the same thread.
-    const follow = await fileHisWords(walnut.taskId, 'any results yet?', filed.id)
-    expect(follow.id).toBe(filed.id)
-    expect(follow.messages.map((m) => m.text)).toEqual(['what can our org learn from this open-source bot?', 'any results yet?'])
-
-    // It stays there: the next pass moves nothing back.
-    expect((await threadsOf(marina.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
+    await runThreadFollowPass()
+    const here = (await threadsOf(marina.taskId, '?open=1')).find((t) => t.id === filed.id)!
+    expect(here).toMatchObject({ title: 'Bot lessons', state: 'working', tasks: [research] })
+    expect(here.movedTo).toBeUndefined()
+    expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
   }, 60_000)
 })
 
 describe('the real shapes', () => {
-  it('a task the VP itself created (its parent link names the VP) moved to the other VP\'s project takes the thread', async () => {
-    const created = await api<{ task: { id: string }; placement: { parent_task_id?: string } }>('POST', '/tasks', { title: 'Study the bot', record_only: true }, marina.sid)
-    expect(created.status).toBe(201)
-    expect(created.json.placement.parent_task_id).toBe(marina.taskId)
-    const work = created.json.task.id
-    const filed = await fileHisWords(marina.taskId, 'study this bot for us')
-    await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { tasks: [work], state: 'working' }, marina.sid)
-    expect((await api('PATCH', `/tasks/${work}`, { project: 'Walnut' })).status).toBe(200)
-    await vi.waitFor(async () => {
-      expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
-    }, { timeout: 30_000, interval: 500 })
-  }, 60_000)
-
   it('his Follow up from the old VP\'s card after the move lands in the thread where it lives now, and the old VP is told it is not its own', async () => {
     const filed = await fileHisWords(marina.taskId, 'a thread to move before he follows up')
     await api('POST', `/tasks/${marina.taskId}/threads/${filed.id}/move`, { to: walnut.taskId })
@@ -188,22 +147,22 @@ describe('a message filed into a thread that moved', () => {
   }, 30_000)
 })
 
-describe('handing an ask on hands the thread on', () => {
-  it('task_send naming the thread: it goes to the receiver\'s VP', async () => {
+describe('handing an ask on lists the task, in any team', () => {
+  it('task_send naming the thread to another VP\'s task: it stays on the sender and lists the task', async () => {
     const target = (await addTask({ title: 'Walnut org follow-up', project: 'Walnut' })).task.id
     await startSessionFor(target, 'Walnut')
     const filed = await fileHisWords(marina.taskId, 'this belongs to walnut, pass it on')
-    const sent = await api<{ thread_handoff?: { moved: Array<{ id: string; to: { task: string } }> } }>('POST', '/messages',
+    const sent = await api<{ thread_handoff?: { moved: unknown[]; linked: Array<{ id: string }> } }>('POST', '/messages',
       { to: target, title: 'His ask', text: 'He asked for this; it is yours.', expect_reply: false, thread: filed.id }, marina.sid)
     expect(sent.status).toBe(202)
-    expect(sent.json.thread_handoff?.moved).toEqual([expect.objectContaining({ id: filed.id, to: expect.objectContaining({ task: walnut.taskId }) })])
-    const there = (await threadsOf(walnut.taskId, '?open=1')).find((t) => t.id === filed.id)!
-    expect(there.tasks).toEqual([target])
-    expect(there.movedFrom?.why).toContain('handed it to "Walnut org follow-up"')
-    expect((await threadsOf(marina.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
+    expect(sent.json.thread_handoff).toMatchObject({ moved: [], linked: [expect.objectContaining({ id: filed.id })] })
+    await new Promise((r) => setTimeout(r, 7_000))
+    await settleThreadFollowForTest()
+    expect((await threadsOf(marina.taskId, '?open=1')).find((t) => t.id === filed.id)?.tasks).toEqual([target])
+    expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
   }, 60_000)
 
-  it('a thread named for a task in the sender\'s own team only lists the task', async () => {
+  it('a thread named for a task in the sender\'s own team lists the task', async () => {
     const own = (await addTask({ title: 'Marina own work', project: 'Marina' })).task.id
     await startSessionFor(own, 'Marina')
     const filed = await fileHisWords(marina.taskId, 'do this in our own team')
@@ -213,48 +172,35 @@ describe('handing an ask on hands the thread on', () => {
     expect((await threadsOf(marina.taskId, '?open=1')).find((t) => t.id === filed.id)?.tasks).toEqual([own])
   }, 60_000)
 
-  it('hands_on to a Walnut task its thread lists: the thread goes with the request', async () => {
+  it('hands_on to a Walnut task its thread lists: the thread stays, listing it', async () => {
     const target = (await addTask({ title: 'Walnut takes the request', project: 'Walnut' })).task.id
     await startSessionFor(target, 'Walnut')
     const filed = await fileHisWords(marina.taskId, 'Main asked about this; walnut owns it')
-    // The task listed below is Walnut's: the follow pass that listing sets off would move the thread
-    // itself, 5 s on, and a hand-off that came later would find nothing to move. Held until it is sent.
-    const release = holdThreadFollowForTest()
-    // A pass already running when the hold came (set off by the filing above) ends first, so none
-    // reads the listing below.
-    await settleThreadFollowForTest()
-    let sent: { status: number; json: { handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } } }
-    let ask: { status: number; json: { requestId: string } }
-    try {
-      await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { tasks: [target], state: 'working' }, marina.sid)
-      // Main asks Marina VP something; Marina VP hands that request on to the Walnut task.
-      ask = await api<{ requestId: string }>('POST', '/messages', { to: marina.taskId, title: 'Q', text: 'Who owns this?', expect_reply: true }, main.sid)
-      expect(ask.json.requestId).toMatch(/^rq-/)
-      sent = await api<{ handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } }>('POST', '/messages',
-        { to: target, title: 'Yours', text: 'Main asks who owns this: you do.', hands_on: ask.json.requestId }, marina.sid)
-    } finally {
-      release()
-    }
+    await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { tasks: [target], state: 'working' }, marina.sid)
+    const ask = await api<{ requestId: string }>('POST', '/messages', { to: marina.taskId, title: 'Q', text: 'Who owns this?', expect_reply: true }, main.sid)
+    expect(ask.json.requestId).toMatch(/^rq-/)
+    const sent = await api<{ handedOn?: string[]; thread_handoff?: { moved: unknown[]; linked: Array<{ id: string }> } }>('POST', '/messages',
+      { to: target, title: 'Yours', text: 'Main asks who owns this: you do.', hands_on: ask.json.requestId }, marina.sid)
     expect(sent.status).toBe(202)
     expect(sent.json.handedOn).toEqual([ask.json.requestId])
-    expect(sent.json.thread_handoff?.moved.map((m) => m.id)).toEqual([filed.id])
-    expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
+    expect(sent.json.thread_handoff).toMatchObject({ moved: [], linked: [expect.objectContaining({ id: filed.id })] })
+    await settleThreadFollowForTest()
+    expect((await threadsOf(marina.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
   }, 60_000)
 })
 
 describe('Main and by hand', () => {
-  it('Main\'s thread stays with Main while a VP does the work; Main naming it in org_send moves it', async () => {
+  it('Main\'s thread stays with Main while a VP does the work, and when Main names it to that VP', async () => {
     const work = (await addTask({ title: 'Walnut piece', project: 'Walnut' })).task.id
     const filed = await fileHisWords(main.taskId, 'get walnut to look at this')
     await api('PATCH', `/tasks/${main.taskId}/threads/${filed.id}`, { tasks: [work], state: 'working' }, main.sid)
-    // A pass runs on that change; Main's thread is not moved by it.
-    await new Promise((r) => setTimeout(r, 7_000))
-    expect((await threadsOf(main.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
-    const sent = await api<{ thread_handoff?: { moved: Array<{ id: string; to: { task: string } }> } }>('POST', '/messages',
+    const sent = await api<{ thread_handoff?: { moved: unknown[]; linked: Array<{ id: string }> } }>('POST', '/messages',
       { to: walnut.taskId, title: 'For you', text: 'Please take this.', expect_reply: false, thread: filed.id }, main.sid)
-    expect(sent.json.thread_handoff?.moved).toEqual([expect.objectContaining({ id: filed.id, to: expect.objectContaining({ task: walnut.taskId }) })])
-    // The VP itself is the target: the thread does not list the VP as its own task.
-    expect((await threadsOf(walnut.taskId, '?open=1')).find((t) => t.id === filed.id)?.tasks).toEqual([work])
+    expect(sent.json.thread_handoff).toMatchObject({ moved: [], linked: [expect.objectContaining({ id: filed.id })] })
+    await new Promise((r) => setTimeout(r, 7_000))
+    // The VP itself is the target: the thread does not list a node.
+    expect((await threadsOf(main.taskId, '?open=1')).find((t) => t.id === filed.id)?.tasks).toEqual([work])
+    expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).not.toContain(filed.id)
   }, 60_000)
 
   it('the user moves a thread by hand to a project\'s VP; it cannot be reopened where it left', async () => {
