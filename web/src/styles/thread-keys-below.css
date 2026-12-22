@@ -99,8 +99,11 @@
 .org-thread.is-keys-below > .ask-card.org-thread-ask > .ask-card-answer { margin: 0; min-height: 38px; }
 /* One field, one look on every card: white, with a line around it. */
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .chat-input-box { background: var(--card-bg); border: 1px solid var(--border); }
-.org-thread.is-keys-below > :is(.ask-card-answer, .org-thread-actions):has(.org-thread-ack-all) { position: sticky; margin: 0; padding: 8px 0 12px 8px; }
-.org-thread.is-keys-below.is-popped .ask-card-answer .org-answer-words { order: 1; }
+.org-thread.is-keys-below.is-keys-below.is-keys-below > :is(.ask-card-answer, .org-thread-actions):has(.org-thread-ack-all) { position: sticky; margin: 0; padding: 8px 0 12px 8px; border-radius: 0; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { order: 1; flex: 1 1 200px; }
+/* Where his words go takes a line under the field; a message's last row stands above that line too. */
+.org-thread.is-keys-below.is-popped { --keys-foot: 84px; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer::before { display: none; }
 .org-thread.is-keys-below .ask-card-answer .org-thread-ack-all { order: 2; }
 /* The key of the card is ink, not the blue of an open choice above it. */
 .org-thread.is-keys-below .ask-card-answer .btn.btn-primary.org-thread-ack-all:not(:disabled) { background: var(--fg); color: var(--bg); font-weight: 600; }
@@ -119,4 +122,9 @@
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta { margin-inline: -14px; padding-inline: 14px 8px; gap: 6px; flex-wrap: wrap; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1 / -1; bottom: 44px; padding-bottom: 4px; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1 / -1; min-height: 44px; padding: 0 0 8px; }
+  .org-thread.is-keys-below.is-keys-below.is-keys-below > :is(.ask-card-answer, .org-thread-actions):has(.org-thread-ack-all) { padding: 0 0 8px; }
+  /* The field says whom it goes to; the line under it comes back to say it went. */
+  .org-thread.is-keys-below.is-popped { --keys-foot: 98px; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to:not([data-sent]) { display: none; }
 }

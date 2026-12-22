@@ -131,7 +131,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
  * session, never the node's he types in. Said under the box before he sends, and "Sent to" after.
  */
 export function GoesTo({ to, sent = false }: { to: { task_id: string; title: string }; sent?: boolean }) {
-  return <span className="org-answer-note org-thread-goes-to" data-testid="org-thread-goes-to" data-task-id={to.task_id}>{sent ? `Sent to ${to.title}` : `Goes to ${to.title}`}</span>;
+  return <span className="org-answer-note org-thread-goes-to" data-testid="org-thread-goes-to" data-task-id={to.task_id} data-sent={sent || undefined}>{sent ? `Sent to ${to.title}` : `Goes to ${to.title}`}</span>;
 }
 
 /**
