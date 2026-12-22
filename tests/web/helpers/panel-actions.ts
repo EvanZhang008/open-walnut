@@ -634,8 +634,6 @@ export function allowancesKept(): string[] {
 export const HELD_AT_REST: Readonly<Record<string, number>> = {
   // The folder registry's three states, set with a function that hands back the record it was given (web/src/hooks/useTasks.ts).
   TasksProvider: 3,
-  // The shortcut overrides, a store read through a state that an effect sets at mount (web/src/keyboard/shortcut-overrides.ts); one for each hint on show.
-  ShortcutHint: 2,
   // The sheet's width range, measured again to the same range (web/src/components/sessions/SheetWidthEdges.tsx).
   SheetWidthEdges: 1,
   // While a confirm dialog is up (web/src/components/common/ConfirmDialog.tsx).

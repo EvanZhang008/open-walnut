@@ -5,7 +5,7 @@
  * `config:changed` subscription, the last read in localStorage so the first key press after a
  * reload already uses it.
  */
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { fetchConfig, fetchFreshConfig, updateConfig } from '@/api/config';
 import { wsClient } from '@/api/ws';
 import { chordLabel, hasCommandModifier, normalizeChord } from './chords';
@@ -19,7 +19,7 @@ let cached: AllOverrides | null = null;
 let inflight: Promise<void> | null = null;
 let wsBound = false;
 let lastSelfChange = 0;
-const listeners = new Set<(v: AllOverrides) => void>();
+const listeners = new Set<() => void>();
 const SELF_CHANGE_COOLDOWN = 3000;
 const LAST_KEY = 'walnut:shortcuts';
 
@@ -47,9 +47,12 @@ function lastRead(): AllOverrides {
 }
 
 function publish(v: AllOverrides) {
+  // The chords the views already have, read again (the first read of the config, most often):
+  // they keep the object they hold and none is told.
+  if (cached !== null && JSON.stringify(cached) === JSON.stringify(v)) return;
   cached = v;
   try { localStorage.setItem(LAST_KEY, JSON.stringify(v)); } catch { /* private mode */ }
-  for (const l of listeners) l(v);
+  for (const tell of listeners) tell();
 }
 
 function load(): Promise<void> {
@@ -98,15 +101,19 @@ export function commandLabel(id: CommandId, env: KeyEnv = detectKeyEnv()): strin
   return ch ? chordLabel(ch, env !== 'other') : null;
 }
 
+const subscribe = (tell: () => void): (() => void) => {
+  listeners.add(tell);
+  bindConfigChanges();
+  return () => { listeners.delete(tell); };
+};
+
+/**
+ * This place's chords, for a view. Read as a store: it was a state that an effect set, at every
+ * mount, to the very object it had started from, a call React keeps in the view's queue until its
+ * next draw (web/src/hooks/useSetOnChange.ts tells the rule; one for every shortcut hint on a page).
+ */
 export function useShortcutOverrides(env: KeyEnv): Overrides {
-  const [value, setValue] = useState<AllOverrides>(() => all());
-  useEffect(() => {
-    listeners.add(setValue);
-    bindConfigChanges();
-    setValue(all());
-    return () => { listeners.delete(setValue); };
-  }, []);
-  return value[env] ?? {};
+  return useSyncExternalStore(subscribe, all)[env] ?? {};
 }
 
 /**
