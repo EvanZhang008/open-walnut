@@ -124,7 +124,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       )}
       {undone && !batch && (
         <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
-          <span data-testid="thread-sweep-undone-words" title={undone}>{undone}</span>
+          <span data-testid="thread-sweep-undone-words">{undone}</span>
           <NoticeClose onClose={() => { setUndone(null); lineLeft(); }} testId="thread-sweep-undone-close" />
         </p>
       )}
@@ -141,7 +141,7 @@ function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */
 function SweepFailure({ why, testId, className = '' }: { why: string; testId: string; className?: string }) {
-  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span title={why}>{why}</span></p>;
+  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span>{why}</span></p>;
 }
 
 /** Up and Down move the focus between the rows of the choice, as in every menu. */
