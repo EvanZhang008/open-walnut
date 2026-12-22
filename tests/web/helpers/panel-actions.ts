@@ -646,8 +646,6 @@ export const HELD_AT_REST: Readonly<Record<string, number>> = {
   QueuedWaitNote: 1,
   // The pill of a prompt that waits, counted again to the same count: set with a function that hands back the state it was given (web/src/components/sessions/PhoneTimelinePills.tsx).
   PromptWaitingPill: 1,
-  // The browser chip's menu closed again for another task, closed as it was (web/src/components/sessions/SessionBrowserChip.tsx).
-  SessionBrowserChip: 1,
 }
 
 /** A name as `takeRan` lists it, without the mark of a run that changed nothing. */

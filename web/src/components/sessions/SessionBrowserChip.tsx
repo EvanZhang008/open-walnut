@@ -17,7 +17,8 @@
  * useOverlayLayer layer (Escape and an outside pointerdown close it). Click only, never hover: the
  * view is large and opening it starts the picture stream.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -69,7 +70,9 @@ export function SessionBrowserChip({ taskId, view, compact = false }: {
   view: ReturnType<typeof useBrowserView>;
   compact?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  // Closed again whenever the task's tabs change with nothing to show: mostly while it is closed
+  // already, a call React would keep in the chip's queue (useSetOnChange.ts).
+  const [open, setOpen] = useSetOnChange(false);
   const chipRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(open, chipRef, cardRef, {
@@ -105,7 +108,7 @@ export function SessionBrowserChip({ taskId, view, compact = false }: {
         aria-haspopup="dialog"
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); }}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open); }}
       >
         <span className="session-browser-chip-dot" aria-hidden="true" />
         {compact ? <span className="session-browser-chip-icon" aria-hidden="true">{BROWSER_ICON}</span> : <span className="session-browser-chip-label">{label}</span>}
