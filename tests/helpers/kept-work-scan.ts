@@ -294,7 +294,7 @@ const DRIVES_SESSION = /\bnew (?:ClaudeCodeSession|SessionRunner)\(/
 const WAITS_KEPT = /\b(?:probeTeardown|settleBackgroundWork|endKeptWork)\(/
 
 /** Each hook body, and each body of a function the file passes to a hook by name. */
-function teardownBlocks(src: string): Array<{ open: number; end: number }> {
+export function teardownBlocks(src: string): Array<{ open: number; end: number }> {
   const out: Array<{ open: number; end: number }> = []
   const add = (open: number) => out.push({ open, end: open + balanced(src, open).length })
   for (const m of src.matchAll(/\b(?:beforeEach|afterEach|beforeAll|afterAll)\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{/g)) add(m.index! + m[0].length - 1)

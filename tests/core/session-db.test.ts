@@ -49,6 +49,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   closeDb();
   _resetSessionTrackerForTesting();
   for (let i = 0; i < 3; i++) {
@@ -56,7 +57,7 @@ afterEach(async () => {
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
       break;
     } catch {
-      await endKeptWork();
+      await new Promise((r) => setTimeout(r, 50));
     }
   }
 });

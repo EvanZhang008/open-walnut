@@ -9,17 +9,22 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TurnEndWait } from '../../src/core/sessions/turn-end-wait'
 import { endKeptWork } from '../helpers/end-kept-work'
-import { callsOf } from '../helpers/source-calls'
+import { stripComments, teardownBlocks } from '../helpers/kept-work-scan'
 
 const TESTS = path.resolve(__dirname, '..')
 const CLOSES = /\bclose\w*Db\w*\(/
-const SLEEPS = /setTimeout\(\w+, [\d_]+\)/
+/** A sleep: a timer that only resolves, by a number or a named time, or a helper that is one. */
+const SLEEPS = /\bsetTimeout\(\w+,\s*[\w$.]+\)|\b(?:sleep|delay|wait)\(\s*[\w$.]*\s*\)/
 
-export const sleepsThenCloses = (source: string, file: string): boolean =>
-  ['afterEach', 'afterAll'].flatMap((hook) => callsOf(source, hook, file)).some((c) => {
-      const slept = c.search(SLEEPS)
-      return slept >= 0 && slept < c.search(CLOSES)
-    })
+/** In a hook's own body or in that of a function the file passes to a hook by name. */
+export function sleepsThenCloses(source: string): boolean {
+  const src = stripComments(source)
+  return teardownBlocks(src).some(({ open, end }) => {
+    const body = src.slice(open, end)
+    const slept = body.search(SLEEPS)
+    return slept >= 0 && slept < body.search(CLOSES)
+  })
+}
 
 describe('a teardown that closes a store', () => {
   it('never sleeps a fixed time before it, in any test file', () => {
@@ -28,17 +33,19 @@ describe('a teardown that closes a store', () => {
       if (!f.endsWith('.test.ts') || f.includes('node_modules')) continue
       const s = fs.readFileSync(path.join(TESTS, f), 'utf8')
       // Parsed only where both words stand: few files have them.
-      if (/\bafter(?:Each|All)\(/.test(s) && CLOSES.test(s) && SLEEPS.test(s) && sleepsThenCloses(s, f)) found.push(f)
+      if (/\bafter(?:Each|All)\(/.test(s) && CLOSES.test(s) && SLEEPS.test(s) && sleepsThenCloses(s)) found.push(f)
     }
     expect(found, 'end the work instead: await endKeptWork() (tests/helpers/end-kept-work.ts); work it does not know becomes kept work (src/lib/kept-work.ts)').toEqual([])
   })
 
   it('the scan finds the shape, and leaves a sleep in a test alone', () => {
     const close = 'closeTaskDb();'
-    expect(sleepsThenCloses(`afterEach(async () => { await new Promise((r) => setTimeout(r, 30)); ${close} })`, 'a.ts')).toBe(true)
+    expect(sleepsThenCloses(`afterEach(async () => { await new Promise((r) => setTimeout(r, 30)); ${close} })`)).toBe(true)
+    expect(sleepsThenCloses(`const tearDown = async () => { await sleep(SETTLE_MS); ${close} }\nafterEach(tearDown)`)).toBe(true)
+    expect(sleepsThenCloses(`afterAll(async () => { await new Promise((r) => setTimeout(r, SETTLE_MS)); ${close} })`)).toBe(true)
     // A pause between tries at removing the folder, after the close, is no wait for work.
-    expect(sleepsThenCloses(`afterEach(async () => { ${close} await new Promise((r) => setTimeout(r, 50)) })`, 'a.ts')).toBe(false)
-    expect(sleepsThenCloses(`afterEach(() => { ${close} })\nit('x', async () => { await new Promise((r) => setTimeout(r, 30)) })`, 'a.ts')).toBe(false)
+    expect(sleepsThenCloses(`afterEach(async () => { ${close} await new Promise((r) => setTimeout(r, 50)) })`)).toBe(false)
+    expect(sleepsThenCloses(`afterEach(() => { ${close} })\nit('x', async () => { await new Promise((r) => setTimeout(r, 30)) })`)).toBe(false)
   })
 })
 

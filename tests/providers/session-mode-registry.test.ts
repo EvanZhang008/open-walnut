@@ -258,7 +258,7 @@ describe('validators and pickers all derive from the registry', () => {
     expect(persistAt).toBeGreaterThan(-1)
     expect(applyAt).toBeGreaterThan(-1)
     expect(persistAt).toBeLessThan(applyAt)          // persist happens first
-    expect(body).not.toMatch(/await applySessionModeControl/) // and CLI is never awaited
+    expect(body).not.toMatch(/await (?:keepStoreWork\()?applySessionModeControl/) // and CLI is never awaited
     expect(body).toMatch(/void keepStoreWork\(applySessionModeControl/)
   })
 
