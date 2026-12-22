@@ -39,10 +39,25 @@
  *    with what reached the page in that switch;
  *  - at least TURNING_MIN of the switches had a second come due inside, else the lab put too few
  *    there to judge by and the test fails;
- *  - back on Home each line's seconds turn again (the clocks woke).
+ *  - back on Home each line's seconds turn again (the clocks woke);
+ *  - the task that mounts Org holds no more than MOUNT_TASK says, and Org's chats run their bodies
+ *    once each on the way to the mount (the next paragraph).
  * No time is compared. A comparison of one run's switches with and without a second inside was
  * tried here and was no guard: never red on the front end as it was, and on a loaded machine it
  * mostly could not judge. Nothing holds this switch's times in either engine.
+ *
+ * The task that mounts Org. React commits the switch in one scheduler task, and what that commit's
+ * layout phase and effects set is rendered and committed again in the same task, before any frame:
+ * the first frame that can show Org comes after the last of them. Read on this page in both
+ * engines (2026-12-22, 21 switches of two runs), from the commit that puts Org's page in the
+ * document to the end of its task: four commits; 411, 305 and 3 components that were there before
+ * render again in the three after the mount; each of Org's three chats draws its body twice more
+ * and its history twice more, and 27 or 28 message rows draw again; and the home page's function
+ * ran once more, for calls of its keyboard hook that set the value held
+ * (web/src/hooks/useSetOnChange.ts). On the way to the mount each of Org's chats ran its body
+ * twice, for a state set while rendering (web/src/components/sessions/useTaskControlSlot.ts).
+ * MOUNT_TASK and BODIES_TO_MOUNT say where that stands now. Each is a ceiling: the change that
+ * lowers a count lowers its ceiling with it, and none is ever raised.
  *
  * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
  * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
@@ -54,13 +69,31 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
-import { HOME_COLUMNS, heardLine, openHeavyHome, rest, type Heard } from './click-draws-page'
+import { HOME_COLUMNS, ROWS_KEY, heardLine, openHeavyHome, rest, type Heard } from './click-draws-page'
 
 const ORG_SHOWN = '[data-testid="org-page"]'
 const HOME_SHOWN = '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel'
 const LINE = '.main-page-session-column .session-panel .session-working-meta'
 /** The page's top components, counted up to the commit that mounts Org. */
 const TOP = ['OrgPage', 'MainPage', 'TasksProvider']
+
+/**
+ * The most the task that mounts Org may hold, from the commit that puts Org's page in the document
+ * to the end of that task (the header says what was read). Ceilings: lowered with the change that
+ * lowers a count, never raised.
+ */
+const MOUNT_TASK = {
+  /** React's commits in the task, the mount's own among them. */
+  commits: 4,
+  /** Components that were there before the switch and render again, in the commits after the mount. */
+  rendered: 411 + 305 + 3,
+  /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
+   *  chat (a name ending in @ counts every instance under it), the home page. */
+  draws: { SessionPanelBody: 6, SessionChatHistory: 7, [ROWS_KEY]: 28, MainPage: 0 } as Record<string, number>,
+}
+/** The chats Org's page shows on this page, and the runs of their bodies from the click to the mount: once each. */
+const ORG_CHATS = 3
+const BODIES_TO_MOUNT = ORG_CHATS
 
 /** The fewest switches that must have had a second come due inside their render. */
 const TURNING_MIN = 4
@@ -87,14 +120,23 @@ interface Switched {
    *  each with how many ms after the click. */
   wrote: Array<{ line: number; ms: number }>
   heard: Heard[]
+  /** The counted draws (MOUNT_TASK.draws' names) from the click to the commit that mounts Org. */
+  toMount: Record<string, number>
+  /**
+   * The task that commit is made in: React's commits in it (the mount's own first; 0 when the
+   * mount was not heard), the components that were there before and rendered in each commit after
+   * the mount (-1 for a commit whose read failed), and the counted draws after the mount.
+   */
+  task: { commits: number; rendered: number[]; draws: Record<string, number> }
 }
 
 /**
  * Before the app: each working chat's stream answered in the page (as heavy-working-home.ts does),
  * all of them in one task once each has asked, so their lines start within one draw of each other;
- * a stream of words for one chat; and each marked click watched to the commit that mounts Org.
+ * a stream of words for one chat; and each marked click watched to the commit that mounts Org and
+ * on to the end of that commit's task.
  */
-function installLab({ streams, top, period }: { streams: Record<string, unknown>; top: string[]; period: number }): void {
+function installLab({ streams, top, after, period }: { streams: Record<string, unknown>; top: string[]; after: string[]; period: number }): void {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const w = window as any
   const Native = window.WebSocket
@@ -158,22 +200,89 @@ function installLab({ streams, top, period }: { streams: Record<string, unknown>
     if (word()) next()
   }
 
-  // A marked click, watched to the commit that puts Org's page in the document.
+  // A marked click, watched to the commit that puts Org's page in the document and on to the end
+  // of the task that commit is made in: the observer's callback runs once that task's own work is
+  // done, after every commit React makes in it and before any other task.
+  let watched: { out: { task: { commits: number; rendered: number[] } }; atMount: Record<string, number> | null } | null = null
   document.addEventListener('click', (e) => {
     if (!e.isTrusted || !w.__switchMarked) return
     w.__switchMarked = false
     const counts = w.__walnutRenderCounts as Record<string, number>
     const before = { ...counts }
-    const out = { at: performance.now(), commitAt: -1, draws: {} as Record<string, number> }
+    const out = {
+      at: performance.now(), commitAt: -1, draws: {} as Record<string, number>, toMount: {} as Record<string, number>,
+      task: { commits: 0, rendered: [] as number[], draws: {} as Record<string, number> },
+    }
     w.__switch = out
+    const mine = { out, atMount: null as Record<string, number> | null }
+    watched = mine
     const watch = new MutationObserver(() => {
       if (!document.querySelector('[data-testid="org-page"]')) return
       watch.disconnect()
+      if (watched === mine) watched = null
       out.commitAt = performance.now()
       for (const k of top) out.draws[k] = (counts[k] ?? 0) - (before[k] ?? 0)
+      const atMount = mine.atMount
+      if (!atMount) return
+      // A name ending in @ is every instance counted under it (the rows of every chat).
+      const of = (c: Record<string, number>, k: string): number => {
+        if (!k.endsWith('@')) return c[k] ?? 0
+        let n = 0
+        for (const key in c) if (key.startsWith(k)) n += c[key] ?? 0
+        return n
+      }
+      for (const k of after) {
+        out.toMount[k] = of(atMount, k) - of(before, k)
+        out.task.draws[k] = of(counts, k) - of(atMount, k)
+      }
     })
     watch.observe(document.documentElement, { subtree: true, childList: true })
   }, true)
+
+  /**
+   * The components that were there before and rendered in the commit `root` holds now: React
+   * leaves a flag on a fiber whose body it ran. A fiber is reached only through a parent whose
+   * child list was made anew for this commit, so each one seen was worked on in it.
+   */
+  const renderedIn = (root: any): number => {
+    let n = 0
+    const stack: any[] = [root.current]
+    for (let i = 0; stack.length && i < 400_000; i++) {
+      const next = stack.pop()
+      const prev = next?.alternate
+      // No fiber before: mounted in this commit.
+      if (!next || !prev) continue
+      if ((next.tag === 0 || next.tag === 11 || next.tag === 15) && (next.flags & 1) !== 0) n++
+      if (next.child !== prev.child) for (let c = next.child; c; c = c.sibling) stack.push(c)
+    }
+    return n
+  }
+  // React's commits, heard as its developer tools hear them (the lab's own reader sets the hook
+  // React looks for, click-draws-page.ts): the first one of a watched switch that finds Org's page
+  // in the document is the mount, where the counted draws so far are kept; each one after it, up
+  // to the observer's callback, is a commit of the same task.
+  const onCommit = (root: any) => {
+    const mine = watched
+    if (!mine) return
+    if (!mine.atMount) {
+      if (!document.querySelector('[data-testid="org-page"]')) return
+      mine.atMount = { ...(w.__walnutRenderCounts as Record<string, number>) }
+      mine.out.task.commits = 1
+      return
+    }
+    mine.out.task.commits++
+    try { mine.out.task.rendered.push(renderedIn(root)) } catch { mine.out.task.rendered.push(-1) }
+  }
+  let hook: any
+  Object.defineProperty(window, '__REACT_DEVTOOLS_GLOBAL_HOOK__', {
+    configurable: true,
+    get: () => hook,
+    set: (v: any) => {
+      const inner = v?.onCommitFiberRoot
+      if (v && typeof inner === 'function') v.onCommitFiberRoot = (id: number, root: any, ...more: any[]) => { onCommit(root); return inner.call(v, id, root, ...more) }
+      hook = v
+    },
+  })
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }
 
@@ -279,7 +388,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
   // 10 to 17 s a switch, WebKit 30 to 42 s; the slowest run read here, WebKit's 9 switches, took 6.3 min.
   test.setTimeout(600_000)
 
-  test('Home > Org with four chats working and one streaming: the task provider and Org\'s page draw once up to Org\'s mount', async ({ page, browserName }) => {
+  test('Home > Org with four chats working and one streaming: the task provider and Org\'s page draw once up to Org\'s mount, and the task that mounts Org holds no more than it may', async ({ page, browserName }) => {
     // Each Home chat mid turn: words and two calls still out, its session running.
     const streams: Record<string, unknown> = {}
     for (const sid of HOME_COLUMNS) {
@@ -296,7 +405,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       const real = await (await route.fetch()).json() as { session: Record<string, unknown> }
       await route.fulfill({ json: { ...real, session: { ...real.session, process_status: 'running' } } })
     })
-    await page.addInitScript(installLab, { streams, top: TOP, period: STREAM_MS })
+    await page.addInitScript(installLab, { streams, top: TOP, after: Object.keys(MOUNT_TASK.draws), period: STREAM_MS })
     await serveProductionBundle(page)
     await openHeavyHome(page)
     await expect(page.locator(LINE), 'each Home chat shows its working line with its clock').toHaveCount(HOME_COLUMNS.length, { timeout: 60_000 })
@@ -344,7 +453,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       const read = await page.evaluate((i) => {
         /* eslint-disable @typescript-eslint/no-explicit-any */
         const w = window as any
-        const z = w.__switch as { at: number; commitAt: number; draws: Record<string, number> }
+        const z = w.__switch as { at: number; commitAt: number; draws: Record<string, number>; toMount: Record<string, number>; task: { commits: number; rendered: number[]; draws: Record<string, number> } }
         const c = w.__clicks[i] as { paint: number; settled: number }
         return {
           ...z, paint: c.paint, settled: c.settled,
@@ -364,7 +473,10 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
 
     const sorted: Record<Sort, number> = { turning: 0, quiet: 0, neither: 0 }
     const redone: string[] = []
-    // The read switches: each printed, counted by what its times say, and held to one draw of the task provider and of Org's page.
+    const unread: string[] = []
+    const over: string[] = []
+    // The read switches: each printed, counted by what its times say, and held to one draw of the
+    // task provider and of Org's page, and to what the task that mounts Org may hold.
     for (let n = 0; n < switches; n++) {
       // The burst begins a third into the render: past its start, and with most of it still to come.
       const { read, steered } = await switchTo(Math.max(45, Math.round(render * 0.35)))
@@ -372,17 +484,35 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       sorted[as]++
       render = (render + (read.commitAt - read.at)) / 2
       const mount = Math.round(read.commitAt - read.at)
-      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, draws: read.draws, wrote: read.wrote, quietMs: steered.gap })}`)
+      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, draws: read.draws, toMount: read.toMount, task: read.task, wrote: read.wrote, quietMs: steered.gap })}`)
       if (read.draws.TasksProvider !== 1 || read.draws.OrgPage !== 1) {
         const wrote = read.wrote.map((x) => `line ${x.line} at ${x.ms} ms`).join(', ') || 'none'
         redone.push(`switch ${n} (${as}): the task provider drew ${read.draws.TasksProvider} times and Org's page ${read.draws.OrgPage} times up to Org's mount at ${mount} ms; lines' seconds written before it: ${wrote}; reached the page: ${heardLine(read.heard, read.at)}`)
+      }
+      // The task that mounts Org. First that it was read at all: the mount heard, every commit
+      // after it walked, and the counters alive (each of Org's chats ran its body to mount).
+      const { task, toMount } = read
+      const bodies = toMount.SessionPanelBody ?? 0
+      if (task.commits < 1 || task.rendered.length !== task.commits - 1 || task.rendered.includes(-1) || bodies < ORG_CHATS) {
+        unread.push(`switch ${n}: ${task.commits} commits heard from the mount on, ${task.rendered.length} of them read (${task.rendered.join(', ')}), ${bodies} runs of the panel bodies up to the mount`)
+      } else {
+        const held: Array<[string, number, number]> = [
+          ['commits in the task that mounts Org', task.commits, MOUNT_TASK.commits],
+          ['components rendered again after the mount, in its task', task.rendered.reduce((a, b) => a + b, 0), MOUNT_TASK.rendered],
+          ...Object.entries(MOUNT_TASK.draws).map(([name, most]): [string, number, number] => [`draws of ${name} after the mount, in its task`, task.draws[name] ?? 0, most]),
+          ['runs of the panel bodies from the click to the mount', bodies, BODIES_TO_MOUNT],
+        ]
+        for (const [what, got, most] of held) if (got > most) over.push(`switch ${n}: ${what}: ${got}, at most ${most}`)
       }
       await backHome()
     }
 
     const heldPushes = await page.evaluate(() => (window as unknown as { __heldPushes: Record<string, number> }).__heldPushes)
-    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({ switches, sorted, redone: redone.length, heldPushes })}`)
+    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({ switches, sorted, redone: redone.length, unread: unread.length, over: over.length, heldPushes })}`)
 
+    // Soft: a red here still lets the checks below say what they found in the same run.
+    expect.soft(unread, 'every switch\'s mount is heard, each later commit of its task is read, and Org\'s chats\' bodies are counted').toEqual([])
+    expect.soft(over, 'the task that mounts Org holds no more than MOUNT_TASK, and Org\'s chats run their bodies once each on the way to the mount').toEqual([])
     expect(sorted.turning, 'switches with a line\'s second due inside their render: the lab put too few there to judge by').toBeGreaterThanOrEqual(TURNING_MIN)
     expect(redone, 'the task provider and Org\'s page draw once each from the click to the commit that mounts Org, whatever second turns meanwhile').toEqual([])
 
