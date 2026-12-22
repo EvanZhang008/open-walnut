@@ -84,10 +84,10 @@
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live] {
   visibility: visible;
 }
-/* A greyed box hides only the keys "Acknowledged" stands over in their row, at that row's height: its own
-   Acknowledge and its menu (at the side rail's narrowest the label needs that whole room:
-   tests/e2e/browser/thread-ack-clear-fit.spec.ts), and the choices of a decision box greyed alone, where
-   its label is drawn. Its time, its words and its field are drawn greyed in place. */
+/* A greyed box hides only the keys "Acknowledged" stands for in their row, at that row's height: its own
+   Acknowledge and its menu (in a list's card they give their room to the label too: "A box's foot",
+   below), and the choices of a decision box greyed alone, where its label is drawn. Its time, its words
+   and its field are drawn greyed in place. */
 [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices) {
   visibility: hidden;
 }
@@ -144,7 +144,8 @@
 /* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
    the page's own colour, its words in the text colour. It is drawn in the row of the controls it
    stands in for, which keeps its room hidden, and placed there by the layout: at the start of a
-   card's row, at the end of a box's foot over its hidden Acknowledge and menu. It moves with the row. A card's
+   card's row, at the end of a box's foot in the place of its Acknowledge and menu ("A box's foot", below).
+   It moves with the row. A card's
    row holding "Acknowledge n replies" (or its kept room) is placed by org-threads.css alone: it sticks
    at the list's edge and is the label's containing block already, so the stay never sets its position. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label),
@@ -281,31 +282,34 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot.is-head { top: 2px; right: 4px; transform: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card.has-close > .thread-ack-stay-label.is-slot.is-head { top: -6px; right: -6px; }
 
-/* A box's foot (stay-label.tsx useBoxStay): the label with its Undo and Clear all is in the foot's flow, at
-   its end, where the Acknowledge and the menu it stands for were; those two take no room meanwhile, and the
-   foot keeps its height (one small key tall, as before). So the label is never drawn over the box's time:
-   the row lays them side by side at every width. What gives way, in order: the label's word, drawn as its
-   check mark alone in a foot under 380 px (the word is still said to a screen reader); then the box's time
-   and sender line, cut with an ellipsis (the in-place peek shows it whole). Never a key, never a second
-   line. 380 px: the widest label ("Acknowledged", Undo, Clear all: 262 px) beside a time and sender of
-   110 px. A label drawn at his press ([data-at-press]) keeps its own place: its inline style wins. */
-:is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label.is-end) > :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline) > .thread-ack-stay-label.is-end {
+/* A box's foot in a list's card (stay-label.tsx useBoxStay): the label with its Undo and Clear all is in
+   the foot's flow, at its end, where the Acknowledge and the menu it stands for were; those two take no
+   room meanwhile, and the foot keeps its height (one small key tall, as before). So the label is never
+   drawn over the box's time: the row lays them side by side at every width, and no key is ever cut or
+   pushed to a second line. In a foot under 380 px the label's word gives way to its check mark (the word
+   is still said to a screen reader). 380 px: the widest label ("Acknowledged", Undo, Clear all: 243 px)
+   beside a time and sender of 125 px. The time line is laid out as on the live box. A label drawn at his
+   press ([data-at-press]) keeps its own place: its inline style wins. Only a list's card (.org-thread):
+   a thread card drawn in the chat has its own seat (chat-thread-card.css). */
+.org-thread :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label.is-end) > .org-thread-entry-ack,
+.org-thread :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label.is-end) > .org-thread-box-menu { display: none; }
+.org-thread :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline) > .thread-ack-stay-label.is-end {
   position: static;
   transform: none;
   flex: none;
   margin-left: auto;
 }
-.org-thread-entry-meta:has(.thread-ack-stay-label.is-end) > .org-thread-box-end { flex: none; }
-.org-thread-entry-meta:has(.thread-ack-stay-label.is-end) > .org-thread-entry-by { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.org-thread-entry-meta, .org-thread-entry-ackline):has(.thread-ack-stay-label.is-end) { container: stay-foot / inline-size; }
+/* Beside why an Acknowledge or its Undo did not go (thread-write-failure.tsx), which keeps the row's free room. */
+.org-thread .org-thread-write-failed ~ .thread-ack-stay-label.is-end { margin-left: 0; }
+.org-thread .org-thread-entry-meta:has(> .thread-ack-stay-label.is-end, > .org-thread-box-end > .thread-ack-stay-label.is-end),
+.org-thread .org-thread-entry-ackline:has(> .thread-ack-stay-label.is-end) { container: stay-foot / inline-size; }
 @container stay-foot (max-width: 379.98px) {
   .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said {
     position: absolute;
     width: 1px;
     height: 1px;
     margin: -1px;
-    overflow: hidden;
+    overflow: clip;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
   }

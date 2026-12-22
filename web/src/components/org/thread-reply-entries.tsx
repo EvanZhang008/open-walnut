@@ -228,7 +228,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
 
 /**
  * An entry's row: acknowledged while the card stays for him (threads_ack_stays, useAckStay.tsx
- * useBoxStay), it stands greyed in place until the list's timer, "Acknowledged" on its Acknowledge.
+ * useBoxStay), it stands greyed in place until the list's timer, "Acknowledged" where its Acknowledge was.
  */
 function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; ackId: string | undefined; children: ReactNode } & LiHTMLAttributes<HTMLLIElement> & Record<`data-${string}`, string | undefined>) {
   const stay = useBoxStay(threadId, ackId);

@@ -166,7 +166,7 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
 /**
  * "Acknowledged" while `on`, drawn in the row of controls it stands in for (a card's, or a box's
  * foot where its Acknowledge is) and placed there by the layout (thread-ack-stay.css: at the row's
- * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
+ * start, or at a box's foot's end in the place of its Acknowledge), so it moves with the row when the list is
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile;
  * what its words link to still opens (quietControls isLive).
  * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away

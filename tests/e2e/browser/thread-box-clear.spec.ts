@@ -14,7 +14,9 @@
  *  3. a card greyed whole by its only box's Acknowledge: Undo and Clear all in that box's foot, none in
  *     its tools row;
  *  4. a foot line six times as long (a sender line nobody has written yet, put there by the test): the
- *     keys keep their place and size, the line is cut, nothing is covered and the foot stays one line;
+ *     keys keep their size and their one line, nothing is covered and nothing leaves the card; the line
+ *     itself wraps as it does on a live box (a card's words are never cut), and how tall the foot gets
+ *     greyed and live is printed;
  *  5. his Clear all on the greyed box: everything greyed in the list is let go at once, the card of the
  *     box stays, and the focus goes to that card's head (ack-stay-focus.ts clearFocusOf).
  * Stills of each in test-results/box-clear. Never production.
@@ -227,14 +229,24 @@ for (const l of LAYOUTS) {
     const vp = page.viewportSize()!
     await page.screenshot({ path: `${SHOTS}/${l.name}-list.png`, clip: { x: Math.max(0, r.x), y: Math.max(0, r.y), width: Math.min(r.width, 1280, vp.width - Math.max(0, r.x)), height: Math.min(r.height, vp.height - Math.max(0, r.y)) } })
 
-    // 4. A foot line six times as long, put there by the test: the keys keep their place, the line is cut.
+    // 4. A foot line six times as long, put there by the test, on the greyed box and on the live one beside it:
+    // the keys keep their size on one line, the line wraps as on the live box, nothing is covered.
     const slot = one.locator(`[data-ack-stay-box] ${SLOT}`)
-    await slot.evaluate((el) => { const by = el.closest('.org-thread-entry-meta')!.querySelector<HTMLElement>('.org-thread-entry-by')!; by.textContent = Array.from({ length: 6 }, () => by.textContent).join(' \u00b7 ') })
+    const lengthen = (el: Element) => { const by = el.closest('.org-thread-entry-meta')!.querySelector<HTMLElement>('.org-thread-entry-by')!; by.textContent = Array.from({ length: 6 }, () => by.textContent).join(' \u00b7 ') }
+    await slot.evaluate(lengthen)
+    const liveAck = one.locator('[data-testid="org-thread-entry"]:not([data-ack-stay-box])').getByTestId('org-thread-entry-ack').first()
+    await liveAck.evaluate(lengthen)
     await framesDrawn(page, 4)
-    const long = await fits(slot, 'a long foot line', live, phone)
-    expect(long.keys.map((k) => [k.name, k.w]), 'a long foot line: the keys keep their size').toEqual(g1.keys.map((k) => [k.name, k.w]))
-    expect(long.timeCut, 'a long foot line: the line is what gives way').toBe(true)
-    measured.long = long
+    const liveLong = await liveAck.evaluate((el) => el.closest('.org-thread-entry-meta')!.getBoundingClientRect().height)
+    const f = await fit(slot)
+    const long = await foot(slot)
+    expect(f.inside, 'a long foot line: the label and its keys inside the card').toBe(true)
+    expect(f.overlaps, 'a long foot line: the label overlaps nothing').toEqual([])
+    expect(f.pushed, 'a long foot line: nothing pushed past the card\'s edge').toEqual([])
+    expect(long.keys.map((k) => [k.name, k.w, k.h]), 'a long foot line: the keys keep their size').toEqual(g1.keys.map((k) => [k.name, k.w, k.h]))
+    expect(new Set(long.keys.map((k) => Math.round(k.x))).size, 'a long foot line: the keys stand side by side').toBe(long.keys.length)
+    expect(long.timeCut, 'a long foot line: the line is not cut').toBe(false)
+    measured.long = { ...long, liveFootHeight: liveLong }
     await shot(one, 'long-foot-line')
 
     // 5. His Clear all on the greyed box: everything greyed goes at once, its card stays, the focus goes to that card's head.

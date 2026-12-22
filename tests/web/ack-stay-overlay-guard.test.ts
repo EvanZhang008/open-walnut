@@ -7,7 +7,11 @@
  *    only colour, ground, outline colour, visibility and pointer properties (its controls hidden with
  *    their room kept), never one that lays out a box (display, a size, a space, a font);
  *  - its label ("Acknowledged", "Followed up", "Moved to ...") is drawn out of the flow
- *    (`position: absolute`) in the room of the controls it stands in for, never as a new row.
+ *    (`position: absolute`) in the room of the controls it stands in for, never as a new row. One
+ *    exception, written under the label's own name so it is not a rule on the greyed box: in a box's
+ *    foot of a list's card the label takes the place of the Acknowledge and menu in the foot's flow
+ *    (thread-ack-stay.css, "A box's foot"), so it can never cover the box's time; the foot's height is
+ *    held there by the browser (tests/e2e/browser/thread-box-clear.spec.ts, at every width).
  * A new rule on a greyed card that sets another property fails here.
  */
 import { describe, expect, it } from 'vitest'
