@@ -15,7 +15,8 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const CHILD = path.join(ROOT, 'tests/helpers/last-turn-allocation-proc.ts')
-const SESSIONS = 5
+// More than the parse cache holds: with five such files it kept them all, and the old read passed.
+const SESSIONS = 12
 const FILE_MB = 24
 
 interface Got { pages: number; readMb: number; turns: number; said: number[] }

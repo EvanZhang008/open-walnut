@@ -156,6 +156,8 @@ if (MODE === 'one') {
   out.words = (got[0] as { words?: { text?: string } } | undefined)?.words?.text?.slice(0, 40);
   out.wrote = got[3];
 }
-Object.assign(out, { grewMb: mbOf(rss() - at), ms: Math.round(performance.now() - t), reads: io.reads - r0, readMb: mbOf(io.bytes - b0), readKb: Math.round((io.bytes - b0) / 1024) });
+// maxRSS is in KB on Linux and in bytes on macOS.
+const peakMb = Math.round(process.resourceUsage().maxRSS / (process.platform === 'darwin' ? MB : 1024));
+Object.assign(out, { peakMb, grewMb: mbOf(rss() - at), ms: Math.round(performance.now() - t), reads: io.reads - r0, readMb: mbOf(io.bytes - b0), readKb: Math.round((io.bytes - b0) / 1024) });
 process.stdout.write(`${JSON.stringify(out)}\n`);
 process.exit(0);
