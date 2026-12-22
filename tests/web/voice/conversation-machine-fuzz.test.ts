@@ -51,6 +51,7 @@ function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
     { type: 'run-stopped' },
     { type: 'replay', spoken: 'Done.' },
     { type: 'barge-in' },
+    { type: 'stop-word' },
     { type: 'speech-done' }, { type: 'speech-done' },
     { type: 'speak-failed', error: 'no voice' },
     { type: 'mic-failed', error: 'no mic' },
@@ -116,6 +117,10 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
     }
   }
 
+  // A stop word that cut an answer leaves nothing of it waiting to be read later.
+  if (event.type === 'stop-word' && (has('stop-speaking') || has('mute-turn')) && state.phase !== 'speaking') {
+    expect(next.pending ?? null, `a stopped answer still waits to be read, ${where()}`).toBeNull()
+  }
   // Words that came back from the take being transcribed go somewhere.
   if (event.type === 'transcribed' && state.phase === 'transcribing' && event.take === state.take) {
     if (event.text.trim()) expect(has('send') || has('keep-words'), `words of a take were dropped, ${where()}`).toBe(true)

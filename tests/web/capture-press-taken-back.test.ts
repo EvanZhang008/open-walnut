@@ -104,6 +104,7 @@ const { useSpeechToText } = await import('../../web/src/hooks/useSpeechToText')
 const { useCameraStream } = await import('../../web/src/components/chat/camera/useCameraStream')
 const { useClipRecorder } = await import('../../web/src/components/chat/camera/useClipRecorder')
 const { useVoiceConversation } = await import('../../web/src/hooks/useVoiceConversation')
+const { VoiceMic } = await import('../../web/src/voice/voice-mic')
 const { NarrationRecorder, openBrowserMic } = await import('../../plugin-store/walnut-drawing/src/narration/recorder')
 /** Longer than the opener waits for anything (its limit is under a second: capture-open.ts GIVE_UP_MS). */
 const LONG_PAST_ANY_LIMIT_MS = 3_000
@@ -112,8 +113,11 @@ const LONG_PAST_ANY_LIMIT_MS = 3_000
 
 class FakeTrack {
   readyState: 'live' | 'ended' = 'live'
+  /** What the browser says it does to this track's sound (nothing, unless a case says so). */
+  settings: Record<string, unknown> = {}
   stop() { this.readyState = 'ended' }
   addEventListener() {}
+  getSettings() { return this.settings }
 }
 class FakeStream {
   readonly track = new FakeTrack()
@@ -361,6 +365,30 @@ async function voiceTap(): Promise<void> {
   expect(holds.live).toBe(0)
 }
 
+/**
+ * The stop word's stream: the conversation's microphone a second time, unprocessed, beside one the
+ * browser cancels. No press of its own: the conversation asks for it once its microphone is open,
+ * and takes it back by moving on (paused, closed) before the frame.
+ */
+async function stopWordStream(): Promise<void> {
+  const opening = VoiceMic.open(new AudioContext(), () => true)
+  await everythingDrawn()
+  const mic = (await opening)!
+  asked[0].stream.track.settings = { echoCancellation: true, deviceId: 'mic-1' }
+  let wanted = true
+  let second: Promise<unknown> = Promise.resolve(null)
+  await proves({
+    press: async () => { wanted = true; second = mic.openUnprocessed(() => wanted) },
+    takeBack: async () => { wanted = false },
+    takenBack: () => { expect(live(), 'only the conversation\'s microphone is on').toBe(1) },
+  })
+  await second
+  expect(live(), 'the microphone and its unprocessed stream').toBe(2)
+  mic.close()
+  expect(live(), 'both go off with the microphone').toBe(0)
+  expect(holds.live).toBe(0)
+}
+
 async function drawingWalkthrough(): Promise<void> {
   const recorder = new NarrationRecorder({
     transcribe: async () => ({ text: '' }),
@@ -389,6 +417,7 @@ const CASES: Array<{ site: string; press: string; run: () => Promise<void> }> = 
   { site: 'web/src/components/chat/camera/useClipRecorder.ts start', press: 'the video\'s sound: Record, and cancelled', run: clipSound },
   { site: 'web/src/voice/voice-mic.ts open < web/src/hooks/useVoiceConversation.ts start', press: 'the voice conversation: Talk, and Keyboard', run: voiceTalk },
   { site: 'web/src/voice/voice-mic.ts open < web/src/hooks/useVoiceConversation.ts reopenMic', press: 'the voice conversation: a tap to talk, and a tap again', run: voiceTap },
+  { site: 'web/src/voice/voice-mic.ts openUnprocessed', press: 'the stop word\'s stream: asked for beside an open microphone, and the conversation moved on', run: stopWordStream },
   { site: 'plugin-store/walnut-drawing/src/narration/recorder.ts openBrowserMic < handed on', press: 'the Drawing walkthrough: Record, and stopped', run: drawingWalkthrough },
 ]
 

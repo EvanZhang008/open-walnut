@@ -239,7 +239,7 @@ describe('voice conversation', () => {
       { type: 'reply', spoken: null }, { type: 'barge-in' }, { type: 'speech-done' }, { type: 'speak-failed', error: 'e' },
       { type: 'tap' }, { type: 'take-quiet' }, { type: 'replay', spoken: 'x' }, { type: 'mic-failed', error: 'e' },
       { type: 'piece', spoken: 'x' }, { type: 'reply', spoken: 'x', streamed: true }, { type: 'reply', spoken: null, streamed: true },
-      { type: 'run-stopped' },
+      { type: 'run-stopped' }, { type: 'stop-word' },
     ]
     const base = openVoice().state
     for (const phase of ['listening', 'transcribing', 'waiting', 'speaking', 'paused'] as const) {
@@ -513,6 +513,79 @@ describe('a tap never drops words, and never sends words nobody meant to send', 
   })
 })
 
+describe('a stop word said alone over the answer cuts it wherever it stands', () => {
+  const speaking = run([{ type: 'piece', spoken: 'First part.' }], sent()).state
+  const whole = run([{ type: 'reply', spoken: 'Hello there.' }]).state
+
+  it('while it is read: the voice stops for good, the rest of the turn is muted, and it listens', () => {
+    const step = reduceVoice(speaking, { type: 'stop-word' })
+    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }, { type: 'start-take', take: speaking.take + 1 }])
+    expect(step.state).toMatchObject({ phase: 'listening', listenFirst: true, heard: false })
+    expect(step.state.hold).toBeFalsy()
+    // An answer whose turn is over has nothing left to mute.
+    expect(reduceVoice(whole, { type: 'stop-word' }).effects.map((e) => e.type)).toEqual(['stop-speaking', 'start-take'])
+  })
+
+  it('while a sound holds it (the take is still deciding): it is cut, the take goes on, and a quiet take does not bring it back', () => {
+    const held = run([{ type: 'barge-in' }], speaking).state
+    expect(held).toMatchObject({ phase: 'listening', hold: true })
+    const step = reduceVoice(held, { type: 'stop-word' })
+    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }])
+    expect(step.state).toMatchObject({ phase: 'listening', take: held.take })
+    expect(step.state.hold).toBeFalsy()
+    // "Stop, stop": the second one finds nothing held and changes nothing.
+    expect(reduceVoice(step.state, { type: 'stop-word' })).toEqual({ state: step.state, effects: [] })
+    expect(reduceVoice(step.state, { type: 'take-quiet' }).effects.map((e) => e.type)).not.toContain('resume-speaking')
+    expect(reduceVoice(step.state, { type: 'transcribed', take: step.state.take, text: '' }).effects.map((e) => e.type)).not.toContain('resume-speaking')
+  })
+
+  // Review of 2026-12-22: the held answer was let go but a piece that came during the hold stayed waiting, and six
+  // quiet seconds later it was read: the answer started again by itself after "stop".
+  it('a piece that came while the answer was held is not read after the stop, by a quiet take or an empty one; Replay still has it', () => {
+    const held = run([{ type: 'barge-in' }, { type: 'piece', spoken: 'Second part.' }], speaking).state
+    expect(held).toMatchObject({ phase: 'listening', hold: true, pending: 'Second part.' })
+    const stopped = reduceVoice(held, { type: 'stop-word' }).state
+    expect(stopped.pending ?? null).toBeNull()
+    expect(stopped.lastSpoken).toBe('First part. Second part.')
+    const voices = ['speak', 'enqueue', 'resume-speaking']
+    const heardSpeech = reduceVoice(stopped, { type: 'speech-start' }).state
+    const after = [
+      reduceVoice(stopped, { type: 'take-quiet' }),
+      reduceVoice(reduceVoice(heardSpeech, { type: 'end-of-speech' }).state, { type: 'transcribed', take: stopped.take, text: '' }),
+    ]
+    for (const step of after) expect(step.effects.map((e) => e.type).filter((t) => voices.includes(t))).toEqual([])
+  })
+
+  it('while the take that holds it is being transcribed: it is cut there too, and an empty take does not bring it back', () => {
+    const held = run([{ type: 'barge-in' }, { type: 'speech-start' }, { type: 'end-of-speech' }], speaking).state
+    expect(held).toMatchObject({ phase: 'transcribing', hold: true })
+    const step = reduceVoice(held, { type: 'stop-word' })
+    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }])
+    expect(step.state).toMatchObject({ phase: 'transcribing', take: held.take })
+    expect(step.state.hold).toBeFalsy()
+    const empty = reduceVoice(step.state, { type: 'transcribed', take: held.take, text: '' })
+    expect(empty.effects.map((e) => e.type)).not.toContain('resume-speaking')
+    expect(empty.state.phase).toBe('listening')
+  })
+
+  it('between two pieces of an answer already partly read: the rest is not read; with nothing read yet, nothing happens', () => {
+    const between = run([{ type: 'speech-done' }], speaking).state
+    expect(between).toMatchObject({ phase: 'waiting', turn: true, streamed: true })
+    expect(reduceVoice(between, { type: 'stop-word' })).toEqual({ state: between, effects: [{ type: 'mute-turn' }] })
+    const working = sent()
+    expect(working.phase).toBe('waiting')
+    expect(reduceVoice(working, { type: 'stop-word' })).toEqual({ state: working, effects: [] })
+  })
+
+  it('with no answer under way it does nothing: listening, transcribing, paused', () => {
+    const listening = openVoice().state
+    const transcribing = run([{ type: 'speech-start' }, { type: 'end-of-speech' }]).state
+    const paused = run([{ type: 'tap' }]).state
+    expect([listening.phase, transcribing.phase, paused.phase]).toEqual(['listening', 'transcribing', 'paused'])
+    for (const state of [listening, transcribing, paused]) expect(reduceVoice(state, { type: 'stop-word' })).toEqual({ state, effects: [] })
+  })
+})
+
 describe('a talk-over holds the answer: words cut it, a take with no words lets it go on', () => {
   /** A streamed answer being read (its turn still running), then a sound over it. */
   const speaking = run([{ type: 'piece', spoken: 'First part.' }], sent()).state
@@ -624,6 +697,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     'run-stopped': [{ type: 'run-stopped' }],
     replay: [{ type: 'replay', spoken: 'x' }],
     'barge-in': [{ type: 'barge-in' }],
+    'stop-word': [{ type: 'stop-word' }],
     'take-quiet': [{ type: 'take-quiet' }],
     'speech-done': [{ type: 'speech-done' }],
     'speak-failed': [{ type: 'speak-failed', error: 'e' }],

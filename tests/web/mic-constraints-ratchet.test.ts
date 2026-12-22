@@ -2,7 +2,9 @@
  * Every mic the web app opens asks for the dictation constraints, and those
  * keep echo cancellation off. One mic plays while it listens, voice mode's: it
  * asks for echo cancellation where the browser does it without the stall
- * (Chromium), and for the dictation constraints in WebKit.
+ * (Chromium), and for the dictation constraints in WebKit. Beside a mic the
+ * browser cancels, voice mode may open the same device a second time with all
+ * of the browser's processing off (the stop word is listened for in it).
  *
  * 2026-11-01, the user on the Mac app: the mic went silent while he talked and
  * came back seconds later. In WebKit, echo cancellation runs the capture
@@ -17,7 +19,7 @@
  * (openCapture, web/src/utils/capture-open.ts; found by capture-open-scan.ts).
  */
 import { describe, it, expect } from 'vitest';
-import { conversationAudioConstraints, DICTATION_AUDIO_CONSTRAINTS } from '../../web/src/utils/mic-constraints.js';
+import { conversationAudioConstraints, DICTATION_AUDIO_CONSTRAINTS, unprocessedAudioConstraints } from '../../web/src/utils/mic-constraints.js';
 import { renderingEngine } from '../../web/src/utils/webkit-engine.js';
 import { cameraVideoConstraints } from '../../web/src/components/chat/camera/camera-model.js';
 import { captureCalls } from './capture-open-scan';
@@ -33,9 +35,18 @@ describe('mic constraints', () => {
     // The chat camera's picture is one other call, and it opens no mic (its sound is asked for as dictation is).
     // Voice mode's mic is the other: what it asks for depends on the browser (the cases below).
     for (const c of calls) {
-      if (c.file === 'web/src/voice/voice-mic.ts') expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^\{\s*audio:\s*conversationAudioConstraints\(\)\s*,?\s*\}$/);
+      // and beside it the same device with no processing at all (the stop word's stream): echo cancellation is off there too.
+      if (c.file === 'web/src/voice/voice-mic.ts') expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^\{\s*audio:\s*(?:conversationAudioConstraints\(\)|unprocessedAudioConstraints\(deviceId\))\s*,?\s*\}$/);
       else expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^(?:\{\s*audio:\s*DICTATION_AUDIO_CONSTRAINTS\s*,?\s*\}|cameraVideoConstraints\(\w+\))$/);
     }
+  });
+
+  it('the stop word\'s stream is the one device the conversation holds, with none of the browser\'s processing', () => {
+    expect(unprocessedAudioConstraints('mic-1')).toEqual({ deviceId: { exact: 'mic-1' }, channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+    // A device the browser gave no id for: still unprocessed, on whichever device it picks.
+    const anyDevice = unprocessedAudioConstraints(undefined);
+    expect(anyDevice).toMatchObject({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+    expect(anyDevice).not.toHaveProperty('deviceId');
   });
 
   const UA = {

@@ -351,7 +351,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language? } → { text, durationMs }
+ * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage? } → { text, durationMs }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -369,7 +369,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
   res.on('close', () => { if (!res.writableFinished) gone.abort() })
   let drafted: (() => void) | undefined
   try {
-    const { audio, format, language } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown }
+    const { audio, format, language, configuredLanguage } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown }
     if (typeof audio !== 'string' || audio === '') {
       sendError(res, 400, 'bad_request', 'audio (base64 string) is required')
       return
@@ -382,12 +382,15 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
       sendError(res, 413, 'too_large', 'Draft audio too large (max 3MB base64)')
       return
     }
-    const lang = typeof language === 'string' && language !== '' ? language : undefined
     const { getConfig } = await import('../../core/config-manager.js')
     const { routeFeature } = await import('../../core/feature-route.js')
     const { isFollower } = await import('../../core/server-role.js')
     const follower = isFollower()
     const config = await getConfig()
+    // The phone names its own language or none. The web asks for the one set for dictation here
+    // (`configuredLanguage`), as its own takes are heard; a language it names still wins.
+    const named = typeof language === 'string' && language !== '' ? language : undefined
+    const lang = named ?? (configuredLanguage === true && config.stt?.language ? config.stt.language : undefined)
     if (!follower && config.stt?.engine === 'openai') {
       sendError(res, 503, 'stt_unavailable', 'Live words need a voice engine on your own machine')
       return

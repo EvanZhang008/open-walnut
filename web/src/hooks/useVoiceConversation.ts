@@ -129,6 +129,8 @@ export function useVoiceConversation(
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
   /** Holds of the answer being read whose take held no words (see NOISE_HOLDS_MAX); a new answer starts at none. */
   const noiseHoldsRef = useRef(0);
+  /** Counts the messages sent (every piece read until the next one is the same answer): the stop word's listener tells two answers apart by it. */
+  const answerSeqRef = useRef(0);
   /** The rule that turns the answer down when the mic hears something (answer-duck.ts); it does nothing with the experiment off. */
   const duckRef = useRef<AnswerDuck | null>(null);
   /** A cut report on its way to the server; null once it is there (or failed). */
@@ -176,6 +178,8 @@ export function useVoiceConversation(
     // A tap to say more while the voice waits for the rest of an answer it read part of: the rest
     // is never read (the turn's pieces are held back from now on), so that is a cut too.
     if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
+    // The same for a stop word said while the voice waits for the rest of an answer it read part of.
+    if (event.type === 'stop-word' && current.phase === 'waiting' && !!current.turn && !!current.streamed) reportCut();
     for (const effect of step.effects) runEffect(effect);
     // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
     // Softer on a mic the browser cancels the output from: at its usual loudness it costs the answer
@@ -186,6 +190,54 @@ export function useVoiceConversation(
     if (!after || (after.phase !== 'listening' && after.phase !== 'transcribing') || after.take !== current.take) live().clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * With the experiment `voice_stop_word`: a short "stop" said over the answer is listened for beside the mic
+   * (stop-word-listener.ts) and cuts the answer (the machine's `stop-word`). It ends when the mic closes. Not asked for
+   * when the answers are read by the device's own voice: that is not in what the page plays, so it cannot be
+   * taken out of the mic.
+   */
+  const listenForStop = (mic: VoiceMic, gen: number) => {
+    const ctx = ctxRef.current;
+    const speaker = speakerRef.current;
+    if (!ctx || !speaker || speaker.currentEngine === 'device' || !mic.echoCancelled || !experimentalOn('voice_stop_word')) return;
+    const current = () => genRef.current === gen && micRef.current === mic;
+    // Loaded only here: with the experiment off, none of the listener (its worker, its audio worklet) is fetched.
+    void (async () => {
+      const unprocessed = await mic.openUnprocessed(current);
+      if (!unprocessed || !current()) return;
+      const { StopWordListener } = await import('../voice/stop-word-listener');
+      const listener = await StopWordListener.open(ctx, unprocessed, speaker.output, {
+        // Under an answer: being read through the page (the device's voice, taken as a fallback, is not subtracted),
+        // held by a sound that stopped the voice, or waiting for its next piece.
+        armed: () => {
+          const s = stateRef.current;
+          if (!current() || !s) return false;
+          if (s.phase === 'speaking') return speakerRef.current?.outputLevel() !== null;
+          return ((s.phase === 'listening' || s.phase === 'transcribing') && !!s.hold) || (s.phase === 'waiting' && !!s.turn && !!s.streamed);
+        },
+        answer: () => answerSeqRef.current,
+        // What the answer itself says around where the voice is: a stop phrase in it is the speaker's, not the person's.
+        // All that was said so far (the pieces before this one too: between two pieces nothing is being read, and
+        // the mic may still hear the last one), and what comes next in the piece being read.
+        answerText: () => {
+          const now = speakerRef.current;
+          const at = now?.reading();
+          return { said: now?.heard() ?? '', coming: at ? at.text.slice(at.at) : '' };
+        },
+        onStop: () => dispatch({ type: 'stop-word' }),
+        // The engine cannot read the clips (none of the user's own): the second stream goes off again.
+        onOff: () => mic.closeUnprocessed(),
+        sessionId: () => sessionRef.current,
+      });
+      // No listener (a browser that cannot run one): the second stream has nothing to feed.
+      if (listener) mic.closesWith(listener);
+      else mic.closeUnprocessed();
+    })().catch((err) => {
+      mic.closeUnprocessed();
+      log.warn('voice', 'the stop word is not listened for', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) });
+    });
+  };
 
   const closeMic = () => {
     micRef.current?.close();
@@ -207,6 +259,7 @@ export function useVoiceConversation(
       // Closed, or paused again while the browser opened it: the mic stays off.
       if (!listening()) { mic.close(); return null; }
       micRef.current = mic;
+      listenForStop(mic, gen);
       return mic;
     }, (err) => {
       if (micOpeningRef.current === opening) micOpeningRef.current = null;
@@ -262,6 +315,8 @@ export function useVoiceConversation(
         void warmUpVoice().catch(() => {});
         setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note));
         answer().sent();
+        // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
+        answerSeqRef.current++;
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
         const cut = cutReportRef.current;
         const sending = cut
@@ -435,6 +490,7 @@ export function useVoiceConversation(
       speakerRef.current = speaker;
       duckRef.current = new AnswerDuck(DUCK_OPTIONS, dips, (depth, holdMs) => speaker.duck(depth, holdMs));
       micRef.current = mic;
+      listenForStop(mic, gen);
       // A new conversation may be in another room or on other devices: what the last one measured of the speaker is not kept.
       activityRef.current.forgetRoom(mic.echoCancelled ? CANCELLED_ROOM_LEAK : null);
       const step = openVoice();

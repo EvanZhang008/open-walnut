@@ -125,6 +125,12 @@ export type VoiceEvent =
   | { type: 'take-quiet' }
   | { type: 'speech-done' }
   | { type: 'speak-failed'; error: string }
+  /**
+   * The person said a word that asks the voice to stop ("stop", alone, too short for a talk-over;
+   * stop-word.ts). The answer is cut wherever it stands: being read, held by a sound, or waiting
+   * for its next piece.
+   */
+  | { type: 'stop-word' }
   /** The mic did not open again (after a pause). */
   | { type: 'mic-failed'; error: string }
   /** The big button. `sound`: the take running now picked up something louder than the room. */
@@ -337,6 +343,19 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       if (state.phase === 'speaking') return event.cut ? interrupt(state) : hold(state);
       // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
       if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true });
+      return same(state);
+
+    case 'stop-word':
+      if (state.phase === 'speaking') return interrupt(state);
+      // The answer is held (a sound stopped the voice, and the take is still deciding, open or being
+      // transcribed): it is not resumed, and what came of it meanwhile is not read either (it stays in
+      // what Replay reads). Letting go of it is the cut (reduceVoice); the take goes on as it was.
+      if ((state.phase === 'listening' || state.phase === 'transcribing') && state.hold) {
+        const lastSpoken = state.pending ? (state.lastSpoken ? joinSpoken(state.lastSpoken, state.pending) : state.pending) : state.lastSpoken;
+        return same({ ...state, hold: false, pending: null, lastSpoken });
+      }
+      // Between two pieces of an answer already partly read: the rest is not read.
+      if (state.phase === 'waiting' && state.turn && state.streamed) return { state, effects: [{ type: 'mute-turn' }] };
       return same(state);
 
     case 'take-quiet':

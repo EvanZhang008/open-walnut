@@ -14,7 +14,7 @@
  */
 
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
-import { conversationAudioConstraints } from '@/utils/mic-constraints';
+import { conversationAudioConstraints, unprocessedAudioConstraints } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { TakeRecorder, type Take } from './take-recorder';
@@ -40,6 +40,10 @@ export class VoiceMic {
   private health: MicHealthState = initialMicHealth();
   private warning: string | null = null;
   private lastHealthAt = 0;
+  private closed = false;
+  /** The same microphone with none of the browser's processing (openUnprocessed); it closes with this mic. */
+  private unprocessed: MediaStream | null = null;
+  private readonly beside: { close(): void }[] = [];
 
   private constructor(
     private readonly stream: MediaStream,
@@ -151,7 +155,45 @@ export class VoiceMic {
     this.takes.discard();
   }
 
+  /**
+   * A second stream of this microphone with none of the browser's processing: the stop word is
+   * listened for in it (stop-word-listener.ts). Only beside a mic the browser cancels the output
+   * from, and asked for after this mic was handed to the conversation, so its first take never
+   * waits for it. It closes with this mic. Null when this mic is not cancelled, was closed
+   * meanwhile, or `wanted()` says no by the time the device would be asked.
+   */
+  async openUnprocessed(wanted: () => boolean): Promise<MediaStream | null> {
+    if (this.closed || this.unprocessed || !this.echoCancelled) return this.unprocessed;
+    const deviceId = this.stream.getAudioTracks()[0]?.getSettings?.().deviceId;
+    const stream = await openCapture({ audio: unprocessedAudioConstraints(deviceId) }, () => !this.closed && wanted());
+    if (!stream) return null;
+    // What was asked for is a preference: a stream the browser still processes (a device that only gives
+    // its own voice processing) is not one the answer can be subtracted from.
+    const got = stream.getAudioTracks()[0]?.getSettings?.() ?? {};
+    if (this.closed || got.echoCancellation === true || got.noiseSuppression === true || got.autoGainControl === true) {
+      for (const track of stream.getTracks()) track.stop();
+      return null;
+    }
+    this.unprocessed = stream;
+    return stream;
+  }
+
+  /** The second stream goes off (nothing listens in it any more); the mic itself stays. */
+  closeUnprocessed(): void {
+    for (const b of this.beside.splice(0)) b.close();
+    for (const t of this.unprocessed?.getTracks() ?? []) t.stop();
+    this.unprocessed = null;
+  }
+
+  /** Something that listens beside this mic (the stop word's listener) ends with it; at once when the mic is closed already. */
+  closesWith(beside: { close(): void }): void {
+    if (this.closed) beside.close();
+    else this.beside.push(beside);
+  }
+
   close(): void {
+    this.closed = true;
+    this.closeUnprocessed();
     this.discardTake();
     this.source.disconnect();
     for (const t of this.stream.getTracks()) t.stop();

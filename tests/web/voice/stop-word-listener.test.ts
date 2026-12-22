@@ -1,0 +1,260 @@
+/**
+ * The stop word's listener (web/src/voice/stop-word-listener.ts): the wiring between the audio
+ * graph, the worker and the speech engine. The rules themselves are in stop-word.test.ts.
+ *
+ * The class this guards: nothing of a listener stays behind (a worker, a processor on the audio
+ * thread, a connection to what the page plays) however it ends: closed, half built, or ended by
+ * itself because the engine does not read its clips.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const engine = {
+  calls: 0,
+  answer: (async () => '') as (signal: AbortSignal) => Promise<string>,
+}
+/** The server's own answer that it will not read the clip (the page's class, as the listener tells a refusal by it). */
+class SttDraftError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+vi.mock('@/api/stt', () => ({
+  SttDraftError,
+  ownEngineTranscribe: (_audio: string, _format: string, signal: AbortSignal) => { engine.calls++; return engine.answer(signal) },
+}))
+vi.mock('@/utils/blob-base64', () => ({ blobToBase64: async () => 'AAAA' }))
+vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
+
+const { StopWordListener } = await import('../../../web/src/voice/stop-word-listener')
+
+class FakeWorker {
+  static made: FakeWorker[] = []
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onerror: ((event: { message: string }) => void) | null = null
+  terminated = false
+  posted: unknown[] = []
+  constructor(readonly url: unknown, readonly options: unknown) { FakeWorker.made.push(this) }
+  postMessage(message: unknown) { this.posted.push(message) }
+  terminate() { this.terminated = true }
+}
+class FakeTapNode {
+  static made: FakeTapNode[] = []
+  static fails = false
+  readonly port = { posted: [] as unknown[], postMessage(message: unknown) { this.posted.push(message) } }
+  constructor(readonly ctx: unknown, readonly name: string, readonly options: unknown) {
+    if (FakeTapNode.fails) throw new Error('no such processor')
+    FakeTapNode.made.push(this)
+  }
+}
+class FakeChannel { port1 = { side: 1 }; port2 = { side: 2 } }
+
+/** An audio context whose worklet module loads, or fails as `loads` says for each try in order. */
+function context(loads: Array<'ok' | 'fails'> = ['ok'], over: Record<string, unknown> = {}) {
+  const added: string[] = []
+  const source = { connected: [] as unknown[][], disconnected: 0, connect(...to: unknown[]) { this.connected.push(to) }, disconnect() { this.disconnected++ } }
+  const ctx = {
+    sampleRate: 48_000,
+    audioWorklet: { addModule: (url: string) => { added.push(url); return loads[added.length - 1] === 'fails' ? Promise.reject(new Error('the module did not load')) : Promise.resolve() } },
+    createMediaStreamSource: () => source,
+    ...over,
+  }
+  return { ctx: ctx as unknown as AudioContext, added, source }
+}
+/** The node everything the page plays goes through. */
+const playedNode = () => {
+  const node = { connected: [] as unknown[][], disconnected: [] as unknown[][], connect(...to: unknown[]) { node.connected.push(to) }, disconnect(...from: unknown[]) { node.disconnected.push(from) } }
+  return node
+}
+const listening = () => {
+  const seen = { stops: 0, offs: 0, text: { said: '', coming: '' } }
+  return { seen, hooks: { armed: () => true, answer: () => 1, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, sessionId: () => 'session-1' } }
+}
+const stream = {} as MediaStream
+const clip = () => ({ data: { clip: new Float32Array(8000), lagMs: 40 } })
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+
+beforeEach(() => {
+  FakeWorker.made = []
+  FakeTapNode.made = []
+  FakeTapNode.fails = false
+  engine.calls = 0
+  engine.answer = async () => ''
+  vi.stubGlobal('Worker', FakeWorker)
+  vi.stubGlobal('AudioWorkletNode', FakeTapNode)
+  vi.stubGlobal('MessageChannel', FakeChannel)
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('the stop word\'s listener', () => {
+  it('taps the unprocessed mic and what the page plays, plays nothing itself, and hands the worker the rate and its end of the line', async () => {
+    const { ctx, added, source } = context()
+    const played = playedNode()
+    const listener = await StopWordListener.open(ctx, stream, played as unknown as AudioNode, listening().hooks)
+    expect(listener).not.toBeNull()
+    expect(added).toHaveLength(1)
+    const [tap] = FakeTapNode.made
+    const [worker] = FakeWorker.made
+    expect([tap!.name, tap!.options]).toEqual(['stop-word-tap', { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' }])
+    expect(source.connected).toEqual([[tap, 0, 0]])
+    expect(played.connected).toEqual([[tap, 0, 1]])
+    expect(tap!.port.posted).toEqual([{ port: { side: 1 } }])
+    expect(worker!.posted).toEqual([{ rate: 48_000, port: { side: 2 } }])
+    expect(worker!.options).toEqual({ type: 'module' })
+    listener!.close()
+  })
+
+  it('a clip the engine reads as a stop phrase stops the answer; any other clip does not', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    engine.answer = async () => 'The session.'
+    worker!.onmessage!(clip())
+    await settle()
+    expect(seen.stops).toBe(0)
+    engine.answer = async () => 'Stop.'
+    worker!.onmessage!(clip())
+    await settle()
+    expect([engine.calls, seen.stops, seen.offs]).toEqual([2, 1, 0])
+    listener!.close()
+  })
+
+  it('a stop phrase the answer itself was saying when the clip came is the speaker\'s, heard by the mic: nothing is stopped', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    engine.answer = async () => 'Wait.'
+    seen.text = { said: 'Run the build and then', coming: ' wait. After that, check the log for errors before you go on.' }
+    worker!.onmessage!(clip())
+    await settle()
+    expect(seen.stops).toBe(0)
+    // The same word a few sentences later is the person's.
+    seen.text = { said: 'Run the build and then wait. After that, check the log for errors before you go', coming: ' on.' }
+    worker!.onmessage!(clip())
+    await settle()
+    expect(seen.stops).toBe(1)
+    listener!.close()
+  })
+
+  it('closed: the worker ends, the processor is told to end, only its own connection to what the page plays is taken off, and a clip still on its way stops nothing', async () => {
+    const { ctx, source } = context()
+    const played = playedNode()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, played as unknown as AudioNode, hooks)
+    const [tap] = FakeTapNode.made
+    const [worker] = FakeWorker.made
+    let say!: (text: string) => void
+    engine.answer = () => new Promise<string>((resolve) => { say = resolve })
+    const arrives = worker!.onmessage!
+    arrives(clip())
+    // The clip is with the engine when the listener closes.
+    await settle()
+    expect(engine.calls).toBe(1)
+    listener!.close()
+    listener!.close()
+    expect(worker!.terminated).toBe(true)
+    expect(source.disconnected).toBe(1)
+    // The voice goes on playing through that node: nothing but the tap is taken off it.
+    expect(played.disconnected).toEqual([[tap]])
+    expect(tap!.port.posted.at(-1)).toEqual({ stop: true })
+    expect(tap!.port.posted.filter((m) => (m as { stop?: boolean }).stop)).toHaveLength(1)
+    say('Stop.')
+    await settle()
+    expect(seen.stops).toBe(0)
+    expect(seen.offs, 'closed by its owner: it did not end itself').toBe(0)
+  })
+
+  it('a worklet module that did not load is tried again by the next conversation; one that loaded is added once', async () => {
+    const { ctx, added } = context(['fails', 'ok'])
+    await expect(StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, listening().hooks)).rejects.toThrow('the module did not load')
+    expect(FakeWorker.made, 'no worker was started for it').toHaveLength(0)
+    const second = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, listening().hooks)
+    const third = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, listening().hooks)
+    expect(added).toHaveLength(2)
+    second!.close()
+    third!.close()
+  })
+
+  it('half built (the node cannot be made): the worker it started is ended and nothing stays connected', async () => {
+    const { ctx, source } = context()
+    const played = playedNode()
+    FakeTapNode.fails = true
+    await expect(StopWordListener.open(ctx, stream, played as unknown as AudioNode, listening().hooks)).rejects.toThrow('no such processor')
+    expect(FakeWorker.made.map((w) => w.terminated)).toEqual([true])
+    expect(source.connected).toEqual([])
+    expect(played.connected).toEqual([])
+  })
+
+  it('an engine that refuses three clips in a row (none of the user\'s own): the listener ends itself at the third and says so once', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    const [tap] = FakeTapNode.made
+    engine.answer = async () => { throw new SttDraftError(503, 'the clip was not read: 503') }
+    const arrives = worker!.onmessage!
+    for (let i = 0; i < 2; i++) { arrives(clip()); await settle() }
+    expect([worker!.terminated, seen.offs]).toEqual([false, 0])
+    arrives(clip())
+    await settle()
+    expect([worker!.terminated, seen.offs, seen.stops]).toEqual([true, 1, 0])
+    expect(tap!.port.posted.at(-1)).toEqual({ stop: true })
+    arrives(clip())
+    await settle()
+    expect([engine.calls, seen.offs]).toEqual([3, 1])
+  })
+
+  it('an engine that does not answer in three seconds is let go and asked again: running out of time never ends the listener', async () => {
+    vi.useFakeTimers()
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    const aborted: boolean[] = []
+    engine.answer = (signal) => new Promise<string>((_, reject) => { signal.addEventListener('abort', () => { aborted.push(true); reject(signal.reason) }) })
+    for (let i = 0; i < 5; i++) {
+      worker!.onmessage!(clip())
+      await vi.advanceTimersByTimeAsync(2_999)
+      expect(aborted).toHaveLength(i)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(aborted).toHaveLength(i + 1)
+    }
+    expect([engine.calls, worker!.terminated, seen.offs]).toEqual([5, false, 0])
+    engine.answer = async () => 'Stop.'
+    worker!.onmessage!(clip())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seen.stops).toBe(1)
+    listener!.close()
+  })
+
+  it('an engine that is not reached (the network dropped for a moment) is asked again: only the server\'s own answer is a refusal', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    engine.answer = async () => { throw new TypeError('Failed to fetch') }
+    for (let i = 0; i < 5; i++) { worker!.onmessage!(clip()); await settle() }
+    expect([engine.calls, worker!.terminated, seen.offs]).toEqual([5, false, 0])
+    listener!.close()
+  })
+
+  it('a worker that fails ends the listener and says so', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    worker!.onerror!({ message: 'the worker script did not load' })
+    expect([worker!.terminated, seen.offs]).toEqual([true, 1])
+  })
+
+  it.each([
+    ['no audio worklet', () => context(['ok'], { audioWorklet: undefined }).ctx, () => {}],
+    ['an audio context slower than 16 kHz', () => context(['ok'], { sampleRate: 8_000 }).ctx, () => {}],
+    ['no worker', () => context().ctx, () => { vi.stubGlobal('Worker', undefined) }],
+    ['no worklet node', () => context().ctx, () => { vi.stubGlobal('AudioWorkletNode', undefined) }],
+  ])('where the browser cannot do it (%s) there is no listener, and nothing was started', async (_what, make, before) => {
+    before()
+    expect(await StopWordListener.open(make(), stream, playedNode() as unknown as AudioNode, listening().hooks)).toBeNull()
+    expect(FakeWorker.made).toHaveLength(0)
+    expect(FakeTapNode.made).toHaveLength(0)
+  })
+})

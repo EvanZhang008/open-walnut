@@ -1,0 +1,153 @@
+/**
+ * Listens for a short word said alone over an answer ("stop"), beside the conversation's mic
+ * (the experiment `voice_stop_word`).
+ *
+ * The talk-over rule cannot hear it (the word is over before the rule's 300 ms of loud sound),
+ * and the browser's echo cancelling takes most of it out of the conversation's mic. So this
+ * takes a second, unprocessed stream of the same microphone (voice-mic.ts opens and closes it)
+ * and what the page plays, subtracts one from the other in a worker (stop-word.worker.ts), and
+ * hands each short sound that is left to the speech engine while the answer goes on. The answer
+ * is cut only when the words written for it are exactly a stop phrase (stop-word.ts): a noise
+ * costs one short transcription and stops nothing.
+ *
+ * The transcription is the user's own engine only (api/stt.ts ownEngineTranscribe: the route
+ * refuses a hosted engine, which would bill for every noise, and keeps nothing). Where no such
+ * engine answers, the listener ends itself after three refusals and says so through `onOff`.
+ *
+ * This file is the wiring only (the audio graph, the worker, the route); the rules are in
+ * stop-word.ts and echo-subtract.ts, where tests run them without a browser.
+ */
+
+import { ownEngineTranscribe, SttDraftError } from '@/api/stt';
+import { blobToBase64 } from '@/utils/blob-base64';
+import { deadlineSignal } from '@/utils/deadline-signal';
+import { log } from '@/utils/log';
+import { SUBTRACT_RATE } from './echo-subtract';
+import { answerNearText, clipToWav, READ_DEADLINE_MS, StopWordReader } from './stop-word';
+import workletUrl from './stop-word.worklet.ts?worker&url';
+
+export interface StopWordListening {
+  /** An answer of the conversation is under way: only then is a clip read. */
+  armed: () => boolean;
+  /** Which answer that is (any value that differs between two answers). */
+  answer: () => unknown;
+  /** The answer's own words now: all that was said of it so far, and what comes next in the piece being read. */
+  answerText: () => { said: string; coming: string };
+  /** The person said a stop phrase over the answer. */
+  onStop: () => void;
+  /** The listener ended itself: the speech engine cannot read its clips. */
+  onOff: () => void;
+  sessionId: () => string;
+}
+
+/** The worklet's module is added once per audio context (a load that failed is tried again). */
+const added = new WeakMap<AudioContext, Promise<void>>();
+
+function addTap(ctx: AudioContext): Promise<void> {
+  let adding = added.get(ctx);
+  if (!adding) {
+    adding = ctx.audioWorklet.addModule(workletUrl);
+    added.set(ctx, adding);
+    adding.catch(() => { if (added.get(ctx) === adding) added.delete(ctx); });
+  }
+  return adding;
+}
+
+export class StopWordListener {
+  private closed = false;
+
+  private constructor(
+    private readonly source: MediaStreamAudioSourceNode,
+    private readonly played: AudioNode,
+    private readonly tap: AudioWorkletNode,
+    private readonly worker: Worker,
+    private readonly reader: StopWordReader,
+    private readonly sessionId: () => string,
+  ) {}
+
+  /**
+   * `unprocessed`: the microphone with none of the browser's processing; `played`: the node
+   * everything the page plays goes through. Null where the browser cannot do it (no audio
+   * worklet or worker, an audio context slower than the 16 kHz the subtraction runs at). The
+   * stream stays its owner's: closing this only stops the listening.
+   */
+  static async open(ctx: AudioContext, unprocessed: MediaStream, played: AudioNode, listening: StopWordListening): Promise<StopWordListener | null> {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined' || typeof Worker === 'undefined' || ctx.sampleRate < SUBTRACT_RATE) return null;
+    await addTap(ctx);
+    const worker = new Worker(new URL('./stop-word.worker.ts', import.meta.url), { type: 'module' });
+    let tap: AudioWorkletNode | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    try {
+      // Both inputs as one channel each; no output: it plays nothing.
+      tap = new AudioWorkletNode(ctx, 'stop-word-tap', { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+      const line = new MessageChannel();
+      tap.port.postMessage({ port: line.port1 }, [line.port1]);
+      worker.postMessage({ rate: ctx.sampleRate, port: line.port2 }, [line.port2]);
+      source = ctx.createMediaStreamSource(unprocessed);
+      source.connect(tap, 0, 0);
+      played.connect(tap, 0, 1);
+    } catch (err) {
+      // Half built: nothing of it stays behind.
+      worker.terminate();
+      tap?.port.postMessage({ stop: true });
+      source?.disconnect();
+      throw err;
+    }
+    let lagMs: number | null = null;
+    let listener: StopWordListener | null = null;
+    const off = (why: string, detail: Record<string, unknown>) => {
+      if (!listener || listener.closed) return;
+      log.warn('voice', why, { sessionId: listening.sessionId(), ...detail });
+      listener.close();
+      listening.onOff();
+    };
+    const reader: StopWordReader = new StopWordReader({
+      armed: listening.armed,
+      answer: listening.answer,
+      answerNear: () => {
+        const { said, coming } = listening.answerText();
+        return answerNearText(said, coming);
+      },
+      read: async (clip) => {
+        const signal = deadlineSignal(READ_DEADLINE_MS);
+        try {
+          return await ownEngineTranscribe(await blobToBase64(clipToWav(clip), 'stop word audio'), 'wav', signal);
+        } catch (err) {
+          // Only the server's own answer is a refusal (no engine of the user's own). Out of time, or a
+          // request that never arrived, is not: a model still loading or a network back a moment later answers the next clip.
+          if (signal.aborted) throw Object.assign(new Error('the clip was not read in time'), { late: true });
+          if (!(err instanceof SttDraftError)) throw Object.assign(new Error(`the speech engine was not reached: ${err instanceof Error ? err.message : String(err)}`), { late: true });
+          throw err;
+        }
+      },
+      onStop: (heard) => {
+        log.info('voice', 'a stop word was heard over the answer', { sessionId: listening.sessionId(), ...heard, lagMs });
+        listening.onStop();
+      },
+      // The engine refused three clips in a row: nothing more is asked of it, so nothing more is listened for.
+      onOff: () => off('the stop word is not listened for any more: the speech engine does not read its clips', { ...reader.counts }),
+    });
+    listener = new StopWordListener(source, played, tap, worker, reader, listening.sessionId);
+    worker.onmessage = (event: MessageEvent<{ clip: Float32Array; lagMs: number | null }>) => {
+      lagMs = event.data.lagMs;
+      reader.onClip(event.data.clip);
+    };
+    worker.onerror = (event) => off('the stop word\'s worker failed', { error: event.message });
+    return listener;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.reader.close();
+    // How much it cost and did, for the log line real use is read by.
+    if (this.reader.counts.clips) log.info('voice', 'stop word listening ended', { sessionId: this.sessionId(), ...this.reader.counts, off: this.reader.off });
+    this.worker.onmessage = null;
+    this.worker.onerror = null;
+    this.worker.terminate();
+    this.source.disconnect();
+    try { this.played.disconnect(this.tap); } catch { /* already apart */ }
+    // The processor ends itself on this; without it, it would run on the audio thread until the context closes.
+    this.tap.port.postMessage({ stop: true });
+  }
+}

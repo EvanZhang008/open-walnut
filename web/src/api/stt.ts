@@ -284,6 +284,24 @@ export async function draftTranscribe(
 }
 
 /**
+ * The words of a short clip that is never the user's message (voice mode's stop word), written
+ * by the user's own engine only: this route refuses a hosted engine, which would bill for a
+ * clip per noise in the room, and keeps nothing. Rejects with SttDraftError.
+ */
+export async function ownEngineTranscribe(audioBase64: string, format: string, signal: AbortSignal): Promise<string> {
+  const res = await sttFetch('/api/v1/stt/draft', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    // Heard in the language set for dictation, as every take of the web is (the route itself takes no language from the settings).
+    body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true }),
+    signal,
+  });
+  if (!res.ok) throw new SttDraftError(res.status, `the clip was not read: ${res.status}`);
+  const data = await res.json() as { text?: string };
+  return data.text ?? '';
+}
+
+/**
  * Ask the server to load the STT engine now, so it happens while the user is
  * still talking rather than in front of the first draft. Fire-and-forget.
  */

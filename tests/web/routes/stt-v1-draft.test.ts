@@ -70,6 +70,24 @@ describe('POST /api/v1/stt/draft', () => {
     expect(ingestAudio).not.toHaveBeenCalled();
   });
 
+  it('hears it in the language set for dictation only when asked to (the web\'s stop word), and a language the body names wins', async () => {
+    await updateConfig({ stt: { engine: 'mlx', language: 'zh' } });
+    transcribeAudio.mockResolvedValue({ text: '\u505c', durationMs: 12 });
+    const heardIn = async (body: Record<string, unknown>) => {
+      transcribeAudio.mockClear();
+      const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', ...body });
+      expect(res.status).toBe(200);
+      return (transcribeAudio.mock.calls[0] as [unknown, Record<string, unknown>])[1].language;
+    };
+    // The phone names its own language or none: the setting of this machine is not put on it.
+    expect(await heardIn({})).toBeUndefined();
+    expect(await heardIn({ configuredLanguage: true })).toBe('zh');
+    expect(await heardIn({ configuredLanguage: true, language: 'en' })).toBe('en');
+    expect(await heardIn({ configuredLanguage: 'yes' })).toBeUndefined();
+    await updateConfig({ stt: { engine: 'mlx', language: '' } });
+    expect(await heardIn({ configuredLanguage: true })).toBeUndefined();
+  });
+
   it('never bills the hosted API for a draft, even with a key the person gave', async () => {
     await updateConfig({ stt: { engine: 'mlx', openai_api_key: 'test-key' } });
     transcribeAudio.mockRejectedValue(new Error('The speech model is still loading'));

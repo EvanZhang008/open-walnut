@@ -1,0 +1,261 @@
+/**
+ * What is left of an unprocessed microphone once the answer the page plays is taken out of it.
+ *
+ * Why the page does this itself, beside the browser's own echo cancelling (which the
+ * conversation's mic keeps, voice-mic.ts): the browser's canceller also takes most of a person
+ * out while the answer sounds. Measured 2026-12-22 on a silent sound card (Chrome 159, macOS): a
+ * lone "Stop." said over an answer came out of the cancelled mic as 1 to 4 loud samples of 50 ms,
+ * and a speech engine read it as "a." and "Stunt."; the same word out of this subtraction it read
+ * as "Stop.". The page knows exactly what it plays, so it can subtract that and nothing else.
+ *
+ * How. The delay between playing a sound and hearing it (the sound devices, a few tens of ms) is
+ * found first, by where the mic follows the played sound best, so the filter only has to span
+ * the room. Then a normalised LMS filter learns how the played sound arrives at the mic and
+ * subtracts its estimate, all the time something is played. No rule stops it learning while a
+ * person talks: its step is small enough that a word moves it little (MU below).
+ * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
+ * stops learning while something louder than the echo sounds, and a learner whose copy
+ * subtracts. Both left more of the answer than the mic held.)
+ *
+ * Pure numbers, 16 kHz mono in and out: it runs in a worker (stop-word.worker.ts), off the
+ * page's thread and off the audio thread (finding the delay takes a few million products), and
+ * in tests on recorded and simulated rooms alike.
+ */
+
+export const SUBTRACT_RATE = 16_000;
+
+export interface EchoSubtractOptions {
+  /** The filter's length in samples: how much of the room it can learn (512 = 32 ms). */
+  taps: number;
+  /** The longest delay between playing a sound and hearing it in the mic that is looked for. */
+  maxLagMs: number;
+}
+
+/** 600 ms of delay covers a wireless speaker; the built-in ones are under 100 ms. */
+export const ECHO_SUBTRACT_OPTIONS: EchoSubtractOptions = { taps: 512, maxLagMs: 600 };
+
+/** Samples of both signals kept to find the delay in. */
+const LAG_WINDOW = SUBTRACT_RATE * 1.5;
+/** The delay is looked for this often until one is found (from the first three quarters of a second on), */
+const LAG_FIRST_EVERY = SUBTRACT_RATE / 4;
+const LAG_FIRST_SAMPLES = SUBTRACT_RATE * 0.75;
+/** and this often afterwards. */
+const LAG_EVERY = SUBTRACT_RATE * 2;
+/** Looks in a row, with sound played, in which the mic followed it nowhere: the mic does not hear the speaker (headphones). */
+const ABSENT_AFTER = 6;
+/** The played sound must be at least this loud (rms over the window) for a delay to be read from it. */
+const LAG_MIN_RMS = 0.005;
+/** How much of the mic must follow the played sound at the delay found (a correlation, 0..1). */
+const LAG_MIN_FOLLOW = 0.1;
+/**
+ * And the place found must stand this far over what the mic follows at every other delay (the
+ * root mean square of the coarse pass, the place's own neighbourhood left out). A mic that hears
+ * none of the answer (headphones) still follows it a little somewhere by chance: over the 2400
+ * delays looked through, the best of such chances is about four times their usual size, and a
+ * filter put there would add the answer to the mic instead of taking it out.
+ */
+const LAG_MIN_OVER_REST = 6;
+/** Samples on each side of the place found that count as its neighbourhood (a room's early reflections, the voice's own pitch). */
+const LAG_NEAR = 160;
+/** Samples the filter starts before the delay found, so a delay found a little late is still inside it. */
+const LAG_GUARD = 32;
+/**
+ * The filter's step (of the normalised LMS): large while it first learns a room, then steady.
+ * The steady step was chosen by trying four on the same 18 takes (2026-12-22: 6 recorded on a
+ * silent sound card, 12 in two simulated rooms with reverberation), counting how many lone
+ * "Stop."s a speech engine then read as one: 0.02 read 5 of 18, 0.1 read 12, 0.2 read 11, 0.35
+ * read 9. A small step has not learned the room by the time the word comes; a large one follows
+ * the answer's sound of the moment and the person's voice with it.
+ */
+const MU_START = 0.2;
+const MU = 0.1;
+/**
+ * Added to the played sound's power (per sample) where the step is divided by it. Without it a
+ * word said in a gap of the answer, where almost nothing is played, moves the filter as far as a
+ * whole loud second does: seen on a simulated room, where a "stop" in a gap left the answer after
+ * it nine tenths as loud as before the subtraction.
+ */
+const STEADY_POWER = 1e-3;
+/** The filter learns fast for this long on a new delay; after it, what is left is worth listening to. */
+const SETTLE_SAMPLES = SUBTRACT_RATE * 1.5;
+/** The played sound's power per sample under which nothing is being played: nothing is learned. */
+const SILENT_POWER = 1e-6;
+
+export class EchoSubtractor {
+  private readonly taps: number;
+  private readonly maxLag: number;
+  private readonly w: Float32Array;
+  /** The played sound, each sample written twice (at i and i + size), so any stretch of it is one run. */
+  private readonly hist: Float32Array;
+  private readonly size: number;
+  private pos = 0;
+  /** The last LAG_WINDOW samples of both, for the delay. */
+  private readonly refRing = new Float32Array(LAG_WINDOW);
+  private readonly micRing = new Float32Array(LAG_WINDOW);
+  /** The same two windows oldest first, filled for each look. */
+  private readonly refFlat = new Float32Array(LAG_WINDOW);
+  private readonly micFlat = new Float32Array(LAG_WINDOW);
+  private ringPos = 0;
+  private ringFilled = 0;
+  private sinceLag = 0;
+  /** Samples the filter looks back before its first tap; null until a delay was found. */
+  private back: number | null = null;
+  /** The mic does not hear what is played (headphones): nothing to subtract, the mic is what is left. */
+  private absent = false;
+  private missed = 0;
+  /** A delay found outside the filter, waiting to be found a second time before the filter moves there. */
+  private candidate: number | null = null;
+  /** Samples run on this delay with something played. */
+  private settled = 0;
+  /** The power of the played sound over the filter's window (a running sum). */
+  private power = 0;
+
+  constructor(options: EchoSubtractOptions = ECHO_SUBTRACT_OPTIONS) {
+    this.taps = options.taps;
+    this.maxLag = Math.round(options.maxLagMs / 1000 * SUBTRACT_RATE);
+    this.w = new Float32Array(this.taps);
+    this.size = this.maxLag + this.taps + LAG_GUARD;
+    this.hist = new Float32Array(this.size * 2);
+  }
+
+  /**
+   * What is left is worth listening to: the delay is known and the room has been learned for a
+   * while, or the mic does not hear the speaker at all.
+   */
+  get ready(): boolean {
+    return this.back === null ? this.absent : this.settled >= SETTLE_SAMPLES;
+  }
+
+  /** The delay in use (ms), for the log; null before one was found. */
+  get lagMs(): number | null {
+    return this.back === null ? null : Math.round((this.back + LAG_GUARD) / SUBTRACT_RATE * 1000);
+  }
+
+  /**
+   * One block: `ref` is what was played, `mic` what the unprocessed mic heard, both 16 kHz and
+   * the same length. Writes what is left into `left` and the echo it took out into `echo`.
+   * With no delay known (not found yet, or the mic does not hear the speaker) nothing is taken
+   * out: `left` is the mic, `echo` is zero.
+   */
+  process(ref: Float32Array, mic: Float32Array, left: Float32Array, echo: Float32Array): void {
+    const { taps, w, hist, size } = this;
+    for (let n = 0; n < mic.length; n++) {
+      const x = ref[n]!;
+      const m = mic[n]!;
+      hist[this.pos] = x;
+      hist[this.pos + size] = x;
+      this.refRing[this.ringPos] = x;
+      this.micRing[this.ringPos] = m;
+      this.ringPos = (this.ringPos + 1) % LAG_WINDOW;
+      if (this.ringFilled < LAG_WINDOW) this.ringFilled++;
+
+      if (this.back === null) {
+        left[n] = m;
+        echo[n] = 0;
+      } else {
+        // The newest sample the filter reads is `back` samples old; its taps go further back from there.
+        const top = this.pos + size - this.back;
+        const xin = hist[top]!;
+        const xout = hist[top - taps]!;
+        this.power += xin * xin - xout * xout;
+        if (this.power < 0) this.power = 0;
+        let y = 0;
+        for (let k = 0, at = top; k < taps; k++, at--) y += w[k]! * hist[at]!;
+        const e = m - y;
+        left[n] = e;
+        echo[n] = y;
+        // Nothing is played: nothing to learn.
+        if (this.power > taps * SILENT_POWER) {
+          const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * STEADY_POWER);
+          for (let k = 0, at = top; k < taps; k++, at--) w[k] = w[k]! + mu * hist[at]!;
+          this.settled++;
+        }
+      }
+      this.pos = (this.pos + 1) % size;
+      const searching = this.back === null && !this.absent;
+      if (++this.sinceLag >= (searching ? LAG_FIRST_EVERY : LAG_EVERY) && this.ringFilled >= (searching ? LAG_FIRST_SAMPLES : LAG_WINDOW)) {
+        this.sinceLag = 0;
+        this.findLag();
+      }
+    }
+  }
+
+  /**
+   * Where the mic follows the played sound best over the last window.
+   *  - Nowhere, look after look, with no delay known: the mic does not hear the speaker.
+   *  - Inside the filter's span: the filter already covers it and stays as it is (a room's second
+   *    path, or the two sound devices' clocks drifting apart by a sample now and then).
+   *  - Elsewhere, or anywhere once the mic was taken not to hear the speaker: the filter starts
+   *    afresh there, once the same place was found twice in a row (one window can match a
+   *    person's voice or the answer's own pitch by chance).
+   */
+  private findLag(): void {
+    const N = this.ringFilled;
+    let refPower = 0;
+    let micPower = 0;
+    for (let i = 0; i < LAG_WINDOW; i++) { refPower += this.refRing[i]! * this.refRing[i]!; micPower += this.micRing[i]! * this.micRing[i]!; }
+    // Nothing played, or a mic that delivers nothing: no look at all.
+    if (Math.sqrt(refPower / N) < LAG_MIN_RMS || micPower / N < 1e-12) return;
+    // Both windows laid out oldest first, once: the passes below read them a few million times.
+    const start = (this.ringPos - N + LAG_WINDOW) % LAG_WINDOW;
+    const ref = this.refFlat;
+    const mic = this.micFlat;
+    for (let i = 0; i < N; i++) {
+      const from = (start + i) % LAG_WINDOW;
+      ref[i] = this.refRing[from]!;
+      mic[i] = this.micRing[from]!;
+    }
+    // The mean product, so a coarse pass (every 4th sample) and a fine one compare.
+    const score = (lag: number, step: number): number => {
+      let v = 0;
+      let terms = 0;
+      for (let i = 0, end = N - lag; i < end; i += step) { v += ref[i]! * mic[i + lag]!; terms++; }
+      return Math.abs(v) / Math.max(1, terms);
+    };
+    const maxLag = Math.min(this.maxLag, N - SUBTRACT_RATE / 4);
+    let best = 0;
+    let bestV = -Infinity;
+    const coarse = new Float32Array(Math.floor(maxLag / 4) + 1);
+    for (let lag = 0; lag <= maxLag; lag += 4) {
+      const v = score(lag, 4);
+      coarse[lag / 4] = v;
+      if (v > bestV) { bestV = v; best = lag; }
+    }
+    // What the mic follows elsewhere, by chance or because the answer repeats itself.
+    let rest = 0;
+    let others = 0;
+    for (let lag = 0; lag <= maxLag; lag += 4) {
+      if (Math.abs(lag - best) <= LAG_NEAR) continue;
+      rest += coarse[lag / 4]! * coarse[lag / 4]!;
+      others++;
+    }
+    rest = Math.sqrt(rest / Math.max(1, others));
+    for (let lag = Math.max(0, best - 4); lag <= Math.min(maxLag, best + 4); lag++) {
+      const v = score(lag, 1);
+      if (v > bestV) { bestV = v; best = lag; }
+    }
+    // The mic must really carry the played sound there (a correlation of noise says nothing), well
+    // over what it follows anywhere else, and not at the very end of what was looked through (the
+    // real place may lie beyond it).
+    const found = bestV >= LAG_MIN_FOLLOW * Math.sqrt(refPower * micPower) / N && bestV >= LAG_MIN_OVER_REST * rest && best < this.maxLag - 4;
+    if (!found) {
+      this.candidate = null;
+      if (this.back === null && ++this.missed >= ABSENT_AFTER) this.absent = true;
+      return;
+    }
+    this.missed = 0;
+    if (this.back !== null && best >= this.back && best <= this.back + this.taps - LAG_GUARD) { this.candidate = null; return; }
+    // A filter that runs, or a mic known to hear none of the answer, changes only for a place found twice in a row.
+    if ((this.back !== null || this.absent) && (this.candidate === null || Math.abs(best - this.candidate) > 8)) { this.candidate = best; return; }
+    this.candidate = null;
+    this.absent = false;
+    this.back = Math.max(0, best - LAG_GUARD);
+    this.w.fill(0);
+    this.settled = 0;
+    // The power of the filter's window as it stands now.
+    let p = 0;
+    const top = this.pos + this.size - 1 - this.back;
+    for (let k = 0; k < this.taps; k++) p += this.hist[top - k]! * this.hist[top - k]!;
+    this.power = p;
+  }
+}

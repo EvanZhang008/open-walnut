@@ -40,3 +40,14 @@ export function conversationAudioConstraints(engine: RenderingEngine | undefined
   if (engine !== 'blink' || !blink) return DICTATION_AUDIO_CONSTRAINTS;
   return { channelCount: { ideal: 1 }, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 }
+
+/**
+ * A second stream of voice mode's microphone with none of the browser's processing, for the
+ * page's own subtraction of the answer (voice/echo-subtract.ts): the browser's echo cancelling
+ * takes most of a person out with the answer, and its gain control would change how loud the
+ * answer arrives from one moment to the next, which a subtraction cannot follow. Asked for only
+ * beside a mic the browser cancels (a Chromium browser, so never WebKit's voice processing).
+ */
+export function unprocessedAudioConstraints(deviceId: string | undefined): MediaTrackConstraints {
+  return { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+}

@@ -61,8 +61,11 @@ let askedFor: unknown[] = []
 let visibility: 'visible' | 'hidden' = 'visible'
 class FakeTrack {
   readyState: 'live' | 'ended' = 'live'
+  /** What the browser says it does to this track's sound, and which device it is. */
+  settings: Record<string, unknown> = {}
   stop() { this.readyState = 'ended' }
   addEventListener() {}
+  getSettings() { return this.settings }
 }
 class FakeStream {
   readonly track = new FakeTrack()
@@ -391,6 +394,106 @@ describe('the voice conversation\'s microphone (VoiceMic.open)', () => {
   })
 })
 
+describe('the same microphone a second time, unprocessed (VoiceMic.openUnprocessed: the stop word\'s stream)', () => {
+  const ctx = { createMediaStreamSource: () => ({ connect: () => {}, disconnect: () => {} }), createAnalyser: () => ({ fftSize: 0, connect: () => {}, disconnect: () => {} }) } as unknown as AudioContext
+  /** The conversation's microphone, open; the next stream the browser gives is another one. */
+  const openMic = async (settings: Record<string, unknown> = { echoCancellation: true, deviceId: 'mic-1' }) => {
+    const { VoiceMic } = await import('../../web/src/voice/voice-mic')
+    const first = answer.stream!
+    first.track.settings = settings
+    const opening = VoiceMic.open(ctx, () => true)
+    drawn(); drawFrame()
+    const mic = (await opening)!
+    const second = new FakeStream()
+    answer = { stream: second }
+    return { mic, first, second }
+  }
+
+  it('beside a mic the browser cancels: the same device, with no processing, after its own frame; it ends with the mic', async () => {
+    const { mic, first, second } = await openMic()
+    const opening = mic.openUnprocessed(() => true)
+    expect(askedFor).toHaveLength(1)
+    drawn(); drawFrame()
+    expect(await opening).toBe(second)
+    expect(askedFor[1]).toEqual({ audio: { deviceId: { exact: 'mic-1' }, channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+    // Asked for once: a second ask while it is open answers the one that is.
+    expect(await mic.openUnprocessed(() => true)).toBe(second)
+    expect(askedFor).toHaveLength(2)
+    let closed = 0
+    mic.closesWith({ close: () => { closed++ } })
+    mic.close()
+    expect([first.track.readyState, second.track.readyState, closed]).toEqual(['ended', 'ended', 1])
+    expect(holds.live).toBe(0)
+  })
+
+  it('a mic the browser does not cancel (WebKit, the dictation constraints) opens no second stream', async () => {
+    const { mic } = await openMic({ echoCancellation: false, deviceId: 'mic-1' })
+    const opening = mic.openUnprocessed(() => true)
+    drawn(); drawFrame()
+    expect(await opening).toBeNull()
+    expect(askedFor, 'the device was asked for once, for the conversation').toHaveLength(1)
+    mic.close()
+  })
+
+  it('a mic closed before the second stream\'s frame: never asked for', async () => {
+    const { mic } = await openMic()
+    const opening = mic.openUnprocessed(() => true)
+    mic.close()
+    drawn(); drawFrame()
+    expect(await opening).toBeNull()
+    expect(askedFor).toHaveLength(1)
+  })
+
+  it('a mic closed while the browser opens the second stream: it is turned off again, none stays live', async () => {
+    const { mic, second } = await openMic()
+    const opening = mic.openUnprocessed(() => true)
+    drawn(); drawFrame()
+    expect(askedFor).toHaveLength(2)
+    mic.close()
+    expect(await opening).toBeNull()
+    expect(second.track.readyState).toBe('ended')
+    expect(holds.live).toBe(0)
+  })
+
+  it.each(['echoCancellation', 'noiseSuppression', 'autoGainControl'])('a second stream the browser still processes (%s) is turned off again: nothing can be subtracted from it', async (kind) => {
+    const { mic, first, second } = await openMic()
+    second.track.settings = { [kind]: true }
+    const opening = mic.openUnprocessed(() => true)
+    drawn(); drawFrame()
+    expect(await opening).toBeNull()
+    expect([first.track.readyState, second.track.readyState]).toEqual(['live', 'ended'])
+    mic.close()
+  })
+
+  it('a refusal of the second stream leaves the conversation\'s microphone as it was', async () => {
+    const { mic, first } = await openMic()
+    answer = { error: new Error('NotAllowedError') }
+    const opening = mic.openUnprocessed(() => true)
+    drawn(); drawFrame()
+    await expect(opening).rejects.toThrow('NotAllowedError')
+    expect(first.track.readyState).toBe('live')
+    expect(holds.live).toBe(1)
+    mic.close()
+    expect(holds.live).toBe(0)
+  })
+
+  it('the second stream goes off alone, with what listens beside it, and the mic stays; what comes to a closed mic is closed at once', async () => {
+    const { mic, first, second } = await openMic()
+    const opening = mic.openUnprocessed(() => true)
+    drawn(); drawFrame()
+    await opening
+    let closed = 0
+    mic.closesWith({ close: () => { closed++ } })
+    mic.closeUnprocessed()
+    expect([first.track.readyState, second.track.readyState, closed]).toEqual(['live', 'ended', 1])
+    expect(holds.live).toBe(1)
+    mic.close()
+    expect(closed).toBe(1)
+    mic.closesWith({ close: () => { closed++ } })
+    expect(closed).toBe(2)
+  })
+})
+
 describe('every capture the page opens goes through openCapture', () => {
   const calls = captureCalls()
   const said = (found: ReturnType<typeof captureCallsIn>) => found.map((c) => `${c.fn} ${c.how} ${c.firstArg} :${c.line}`)
@@ -576,6 +679,18 @@ describe('every capture the page opens goes through openCapture', () => {
     expect(both.map((s) => s.label)).toEqual(['web/src/voice/voice-mic.ts open < web/src/hooks/h.ts reopen', 'web/src/voice/voice-mic.ts open < handed on'])
     expect(siteAskedFrom([{ file: 'web/src/voice/voice-mic.ts', line: 2 }, { file: 'web/src/x.ts', line: 5 }], both)).toBe('web/src/voice/voice-mic.ts open < handed on')
 
+    // Another call in the wrapper's home, outside the wrapper: a place of its own, however the wrapper is used.
+    const beside = captureCallsIn('web/src/voice/voice-mic.ts', [
+      'import { openCapture } from \'@/utils/capture-open\'',
+      'export class VoiceMic {',
+      '  static async open(ctx, wanted) { return openCapture(c, wanted) }',
+      '  async openUnprocessed(wanted) { return openCapture(d, wanted) }',
+      '}',
+    ].join('\n'))
+    const two = pressSites(beside, [], called)
+    expect(two.map((s) => s.label)).toEqual(['web/src/voice/voice-mic.ts open < web/src/hooks/h.ts reopen', 'web/src/voice/voice-mic.ts openUnprocessed'])
+    expect(siteAskedFrom([{ file: 'web/src/voice/voice-mic.ts', line: 4 }, { file: 'web/src/hooks/h.ts', line: 2 }], two)).toBe('web/src/voice/voice-mic.ts openUnprocessed')
+
     // A stack's product frames, nearest first: the runner's and the tests' own are left out.
     const root = path.resolve(__dirname, '../..')
     expect(productFrames([
@@ -592,12 +707,13 @@ describe('every capture the page opens goes through openCapture', () => {
     ])
   })
 
-  it('a wrapper\'s home opens its device in one call, written as listed', () => {
+  it('a wrapper\'s home opens its devices in the calls listed, written as listed', () => {
     const homes = WRAPPERS.map((w) => w.home).filter((home) => home.startsWith('web/'))
     const found: Record<string, string[]> = {}
     for (const c of calls.filter((c) => homes.includes(c.file))) (found[c.file] ??= []).push(`${c.fn} ${c.how} ${c.firstArg}`)
     expect(found, 'a wrapper opens one device for each press of its callers. A second call in its file is a second place that opens a device: open it where it is pressed, or list it here and give it its cases in tests/web/capture-press-taken-back.test.ts').toEqual({
-      'web/src/voice/voice-mic.ts': ['openCapture call { audio: conversationAudioConstraints() }'],
+      // The second is the same microphone unprocessed, beside the first (the stop word): no wrapper's call, a place of its own.
+      'web/src/voice/voice-mic.ts': ['openCapture call { audio: conversationAudioConstraints() }', 'openCapture call { audio: unprocessedAudioConstraints(deviceId) }'],
     })
   })
 

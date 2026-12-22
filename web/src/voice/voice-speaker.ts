@@ -297,6 +297,11 @@ export class VoiceSpeaker {
     return this.level?.lowWithin(this.ctx.currentTime, DIP_TRAIL_S) ?? false;
   }
 
+  /** The node everything this speaker plays through the page goes through (the device's own voice does not). */
+  get output(): AudioNode {
+    return this.out;
+  }
+
   /** The output's loudness now: 0 when silent, null while the device's voice speaks (not measurable). */
   outputLevel(): number | null {
     if (this.deviceSpeaking) return null;

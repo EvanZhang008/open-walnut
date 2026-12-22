@@ -509,7 +509,7 @@ function labelled<T extends { file: string; inside: string; line: number }>(item
 
 /**
  * Every place a press reaches a device from: each plain call of the page's opener, and each plain
- * call of the browser by a plugin. A call in a wrapper's home is reached through the wrapper, so
+ * call of the browser by a plugin. The call inside a wrapper is reached through the wrapper, so
  * it is one place for each call of the wrapper, and one more ("handed on") when the wrapper is
  * also kept or passed on anywhere, however often (those are listed in capture-open.test.ts).
  */
@@ -520,7 +520,8 @@ export function pressSites(page: CaptureCall[] = captureCalls(), plugins: Captur
   ])
   const sites: PressSite[] = []
   for (const call of asks) {
-    const wrapper = WRAPPERS.find((w) => w.home === call.file)
+    // Only the call inside the wrapper itself: another call in its file is a place of its own.
+    const wrapper = WRAPPERS.find((w) => w.home === call.file && (w.member ?? w.owner) === call.inside)
     const through = wrapper ? uses.filter((u) => u.wrapper === wrapper.name) : []
     if (through.length === 0) { sites.push({ label: call.label, call }); continue }
     for (const use of labelled(through.filter((u) => u.how === 'call'))) sites.push({ label: `${call.label} < ${use.label}`, call, use })
