@@ -10,7 +10,8 @@
  * A new greyed surface that draws the label without it fails here. And every card a kind of stay greys
  * whole (tests/e2e/browser/stay-kinds.ts `clear`), drawn with real React, offers exactly one Clear all on
  * it (2026-12-11 review M4: a card greyed by its only box's Acknowledge had none, and a list of such cards
- * offered none anywhere).
+ * offered none anywhere). And a box greyed on a card that stays live offers one in its own label
+ * (2026-12-22: a list whose only greyed thing was one box had no Clear all anywhere), one per greyed box.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -39,7 +40,7 @@ const codeOf = (f: string): string => { let c = CODE.get(f); if (c === undefined
 /** A label that may go without Clear all (its `clear` names null or undefined), by file, tag name and its `clear` as written, with why. */
 const EXEMPT: Record<string, string> = {
   'web/src/components/sessions/chat-thread-card.tsx StayLabel clear={null}': 'a thread card drawn in the chat (threads_chat_cards): it is a part of a reply, greyed in place for as long as the reply shows; the chat is no list with a wait to cut short, so there is nothing for Clear all to let go',
-  'web/src/components/org/stay-label.tsx StayLabel clear={null}': 'a greyed box at the foot of a card that stays (useBoxStay): at the side rail\'s narrowest (300 px) Clear all beside Undo covered the box\'s time and spilled past the box\'s left edge (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed whole in the same list offers it. The same box foot holds the label of a card greyed whole by that box\'s Acknowledge (cardLabelBox: "Acknowledged" where the key he pressed was), so it goes without too: that card offers Clear all in its own tools row (CardStayTools; the last describe below counts it). Also a card its node closed (AckStayLabel, `closer`): beside Reopen, Clear all left the note of who closed it and why a few words wide at 300 px (2026-12-11 picture review); a card he acknowledged in the same list offers it and lets that one go too',
+  'web/src/components/org/stay-label.tsx StayLabel clear={null}': 'a card its node closed (AckStayLabel `closer`): its label is the note of who closed it and why, up to three lines, with Reopen; Clear all beside Reopen cut the note to a few words at the side rail\'s narrowest (2026-12-11 picture review). Every stay of his own press offers it, a greyed box included',
 }
 
 /** The components that draw the stay's label: StayLabel, and each one passing its own `clear` prop on to it. */
@@ -169,6 +170,26 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
       expect(lib.stay.cardGreyed(m, ID), `${kind}: greys the card whole`).toBe(true)
       const host = await drawn(m)
       expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${kind}: one Clear all on the card`).toBe(1)
+    }
+  })
+
+  it('a box greyed on a card that stays live offers Clear all in its own label, one per greyed box', async () => {
+    const BOX2 = 'tm-bean00000a2'
+    const { AckClearContext, AckUndoContext } = lib.hook
+    const { useBoxStay } = lib.label
+    function Box({ id }: { id: string }) { return useBoxStay(ID, id).label as never }
+    for (const boxes of [[BOX], [BOX, BOX2]]) {
+      const m = lib.stay.stayBoxes(lib.stay.NO_STAYS, ROW, boxes, T0)
+      expect(lib.stay.cardGreyed(m, ID), `${boxes.length} box: the card stays live`).toBe(false)
+      for (const b of boxes) expect(lib.stay.boxGreyed(m, ID, b), `${b}: greyed`).toBe(true)
+      const host = document.createElement('div')
+      await act(async () => {
+        createRoot(host).render(createElement(AckClearContext.Provider, { value: { n: 1, run: () => {} } },
+          createElement(lib.store.AckStaysStoreContext.Provider, { value: { get: () => m, subscribe: () => () => {} } },
+            createElement(AckUndoContext.Provider, { value: () => {} },
+              createElement('div', null, createElement(lib.label.AckStayLabel, { m, threadId: ID }), createElement(Box, { id: BOX }), createElement(Box, { id: BOX2 }), createElement(lib.label.CardStayTools, { threadId: ID }))))))
+      })
+      expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${boxes.length} greyed box: a Clear all in each one's label`).toBe(boxes.length)
     }
   })
 })

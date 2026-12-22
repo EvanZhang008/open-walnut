@@ -24,9 +24,13 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
  * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole, but the
  * box whose Acknowledge greyed it (cardLabelBox): the card's label, with the card's Undo, stands there.
+ * Either label offers his Clear all beside its Undo, as every stay's label does, so a list whose only
+ * greyed thing is one box still has the key. It fits the foot at every width because the label is in
+ * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
   const m = useAckStaysFor(threadId);
+  const clear = useStayClear();
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
@@ -34,14 +38,11 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
     const card = !!undo && !!undoOf(m, threadId);
-    return { attrs: {}, label: <StayLabel on scope={CARD_ROWS} place="end" clear={null} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
+    return { attrs: {}, label: <StayLabel on scope={CARD_ROWS} place="end" clear={clear} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
   }
   return {
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
-    // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
-    // past the box (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed
-    // whole offers it, the one greyed by this box's Acknowledge in its tools row (CardStayTools).
-    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={null} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
+    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={clear} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
     on,
   };
 }
@@ -116,8 +117,8 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
   const closer = m.stays.get(threadId)?.closer;
   if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
-  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in
-  // the tools row; held by his typed reply: its label stands in the tools row (CardStayTools), not here.
+  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay); held by his
+  // typed reply: its label stands in the tools row (CardStayTools), not here.
   if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
   // Greyed by his x: its label stands where the x was (FoldStayHead), never in the row.
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
@@ -263,7 +264,8 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
   const rootless = on && !!presses && !slot;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
     const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
-    const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>;
+    // The word in its own element: a box's foot too narrow for word and keys draws the check mark alone (thread-ack-stay.css).
+    const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
     const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
@@ -305,25 +307,21 @@ function ClearKey({ clear }: { clear: StayClear }) {
 /**
  * The stay's part in a greyed card's own tools row (ThreadTools, the Snooze of PoppedThreadCard.tsx):
  * at the row's start, in its flow and one key tall, so the row keeps its height (thread-ack-stay.css
- * `.is-tools`). A card greyed whole by its only box's Acknowledge says "Acknowledged" in that box's foot
- * (useBoxStay), where no Clear all fits; it offers Clear all here, so every card greyed whole offers it
- * (2026-12-11 review M4: a list whose greyed cards all came this way had none). A card held by his typed
- * reply says its word ("Replied") here with its Clear all, not over his words in the held field (stay-said.tsx;
- * 2026-12-11 picture review), and, in a list that keeps the stay's keys in sight, that no Undo takes it back
- * (StayLabel `final`). Null for any other card.
+ * `.is-tools`). A card held by his typed reply says its word ("Replied") here with its Clear all, not
+ * over his words in the held field (stay-said.tsx; 2026-12-11 picture review), and, in a list that keeps
+ * the stay's keys in sight, that no Undo takes it back (StayLabel `final`). Null for any other card: a
+ * card greyed whole by its only box's Acknowledge has its label, with Undo and Clear all, in that box's
+ * foot (useBoxStay).
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
   const clear = useStayClear();
   const undo = useContext(AckUndoContext);
-  if (cardGreyed(m, threadId) && typedOf(m, threadId)) {
-    const can = !!undo && !!undoOf(m, threadId);
-    // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
-    // word (2026-12-12: the old cards' reply stay lost it in that move).
-    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
-  }
-  if (!clear || !cardLabelBox(m, threadId)) return null;
-  return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
+  if (!cardGreyed(m, threadId) || !typedOf(m, threadId)) return null;
+  const can = !!undo && !!undoOf(m, threadId);
+  // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
+  // word (2026-12-12: the old cards' reply stay lost it in that move).
+  return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /**

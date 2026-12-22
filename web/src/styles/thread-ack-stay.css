@@ -269,8 +269,8 @@
    greyed in place, taking no pointer, never hidden with their room left (2026-12-11: a 36 px blank). */
 .org-thread[data-ack-stay]:has(.org-thread-box-end > .thread-ack-stay-label) .ask-card-answer > .org-answer-words,
 .org-thread[data-ack-stay]:has(.org-thread-box-end > .thread-ack-stay-label) .ask-card-answer > .ask-card-tools { visibility: visible; }
-/* The stay's part in a card's own tools row (stay-label.tsx CardStayTools: Clear all on a card greyed whole
-   by its only box's Acknowledge): at the row's start, in the row's flow and one key tall, so the row keeps
+/* The stay's part in a card's own tools row (stay-label.tsx CardStayTools: "Replied" with its keys on a
+   card held by his typed reply): at the row's start, in the row's flow and one key tall, so the row keeps
    its height and nothing in it is covered; its keys are the row's own tool keys (actions/ask-card.css
    .ask-card-tools .btn), one look with Snooze beside them. */
 .ask-card-tools:has(> .thread-ack-stay-label.is-tools) { flex: 1 1 auto; min-width: 0; }
@@ -280,3 +280,33 @@
    its height; drawn after the x, so it stacks over it. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot.is-head { top: 2px; right: 4px; transform: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card.has-close > .thread-ack-stay-label.is-slot.is-head { top: -6px; right: -6px; }
+
+/* A box's foot (stay-label.tsx useBoxStay): the label with its Undo and Clear all is in the foot's flow, at
+   its end, where the Acknowledge and the menu it stands for were; those two take no room meanwhile, and the
+   foot keeps its height (one small key tall, as before). So the label is never drawn over the box's time:
+   the row lays them side by side at every width. What gives way, in order: the label's word, drawn as its
+   check mark alone in a foot under 380 px (the word is still said to a screen reader); then the box's time
+   and sender line, cut with an ellipsis (the in-place peek shows it whole). Never a key, never a second
+   line. 380 px: the widest label ("Acknowledged", Undo, Clear all: 262 px) beside a time and sender of
+   110 px. A label drawn at his press ([data-at-press]) keeps its own place: its inline style wins. */
+:is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label.is-end) > :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline) > .thread-ack-stay-label.is-end {
+  position: static;
+  transform: none;
+  flex: none;
+  margin-left: auto;
+}
+.org-thread-entry-meta:has(.thread-ack-stay-label.is-end) > .org-thread-box-end { flex: none; }
+.org-thread-entry-meta:has(.thread-ack-stay-label.is-end) > .org-thread-entry-by { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.org-thread-entry-meta, .org-thread-entry-ackline):has(.thread-ack-stay-label.is-end) { container: stay-foot / inline-size; }
+@container stay-foot (max-width: 379.98px) {
+  .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
