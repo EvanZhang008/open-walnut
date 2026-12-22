@@ -28,7 +28,7 @@
 .thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; flex: 0 8 auto; min-width: 0; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-top .thread-sweep-open > .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 /* The span underlines itself as the key does: a box that cuts its words does not take the key's line. */
-.thread-sweep-top .thread-sweep-open > .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: inherit; pointer-events: none; }
+.thread-sweep-top .thread-sweep-open > .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: inherit; pointer-events: none; }
 .thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */

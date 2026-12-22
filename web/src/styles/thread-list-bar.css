@@ -104,6 +104,3 @@
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
 }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] .thread-sweep-top,
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
-}
