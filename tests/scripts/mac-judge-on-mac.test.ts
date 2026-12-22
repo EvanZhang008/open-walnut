@@ -16,7 +16,7 @@ import { GATE_CHECK_KEYS, GATE_CLOCK_KEYS, GATE_FACTS_KEYS, GATE_RUNNER_KEYS, de
 import { DIALOG_KEYS, MAC_GATE_IN_ROOT, WATCH_ANSWER_KEYS, WATCH_PROC_KEYS, macWatch, versionOf, watchLines, type WatchMachine } from '../../scripts/leader-switch/mac-watch.js'
 import { DIAL_PIDS, DIAL_PLAIN, DIAL_READS, dialAnswer, dialRefusal } from '../../scripts/leader-switch/agent-dial-policy.js'
 import { OPS, WRITES } from '../../scripts/leader-switch/machine-ops.js'
-import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
+import { judgeMacEvidence, runPortsFlag } from '../../scripts/leader-switch/mac-evidence.js'
 import { snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { gateText, PS_PROD } from '../helpers/mac-fixtures.js'
@@ -82,11 +82,50 @@ describe('the gate\'s facts: judged on the Mac, whitelisted keys only', () => {
     const strings = JSON.stringify(facts).match(/"(?:[^"\\]|\\.)*"/g)!.map((x) => JSON.parse(x) as string)
     for (const x of strings) expect(x, x).toMatch(/^(?:[a-zA-Z0-9-]+|\/Users\/x|\/private\/tmp\/wrb-ab12cd|[0-9a-f]{64})$/)
   })
-  it('a root or home of any other shape is not carried (only a stage\'s /private/tmp/wrb-<run> and a plain absolute home)', () => {
+  it('a root that is not exactly this run\'s (without --run: not the placeholder) is refused and never carried; so is a home of another shape', () => {
+    const rootOf = (root: string, run?: string) => { const f = gateFactsOf(gateText({ root }), run ? { run } : {}); return { root: f.root, verdict: f.verdict, own: f.checks.find((c) => c.name === 'root-is-own') } }
+    const ok = { name: 'root-is-own', ok: true, kind: 'refuse' }
+    const bad = { root: null, verdict: 'refuse', own: { ...ok, ok: false } }
+    expect(rootOf('/private/tmp/wrb-ab12cd', 'ab12cd')).toMatchObject({ root: '/private/tmp/wrb-ab12cd', own: ok })
+    expect(rootOf('/private/tmp/wrb-none')).toMatchObject({ root: '/private/tmp/wrb-none', own: ok })
+    // Another run's root, one that holds a task id, the placeholder of the first gate at S1r, and this run's root read without --run.
+    expect(rootOf('/private/tmp/wrb-ab12ce', 'ab12cd')).toEqual(bad)
+    expect(rootOf(`/private/tmp/wrb-${UUID}`, 'ab12cd')).toEqual(bad)
+    expect(rootOf(`/private/tmp/wrb-${UUID}`, UUID)).toEqual(bad)
+    expect(rootOf('/private/tmp/wrb-none', 'ab12cd')).toEqual(bad)
+    expect(rootOf('/private/tmp/wrb-ab12cd')).toEqual(bad)
     const f = gateFactsOf(gateText({ root: TASK_PATH, home: `/Users/x/${PROMPT}` }))
     expect(f.root).toBeNull()
     expect(f.home).toBe('')
     noPlanted(JSON.stringify(f))
+    // Clouddev refuses such facts too, whoever made them.
+    expect(readGateFacts(JSON.stringify({ ...facts, root: `/private/tmp/wrb-${UUID}` }))).toEqual({ why: expect.stringMatching(/root/) })
+  })
+  it('red: a gate cut before its end marker is refused, wherever the cut is (its missing sections would pass every check on them)', () => {
+    const whole = gateText({ root: '/private/tmp/wrb-ab12cd' })
+    const verdict = (raw: string) => gateFactsOf(raw, { run: 'ab12cd' })
+    expect(verdict(whole).checks.find((c) => c.name === 'gate-complete')).toMatchObject({ ok: true, kind: 'refuse' })
+    expect(verdict(whole).verdict).toBe('go')
+    const lines = whole.trimEnd().split('\n')
+    const from = lines.findIndex((l) => l.startsWith('@@ '))
+    for (let n = from + 1; n < lines.length; n++) {
+      const f = verdict(`${lines.slice(0, n).join('\n')}\n`)
+      expect(f.verdict, `cut after line ${n}: ${lines[n - 1]}`).toBe('refuse')
+      expect(f.checks.find((c) => c.name === 'gate-complete')?.ok, `cut after line ${n}`).toBe(false)
+    }
+    // The script writes the marker last, after every section.
+    expect(fs.readFileSync(path.join(MAC, 'gate.sh'), 'utf8')).toMatch(/\nsec end; echo complete\necho "gate: written to \$OUT" >&3\nexit 0\s*$/)
+  })
+  it('gate-facts.ts prints one code for any error, never its text (a missing file, no gate output, a run id of another shape)', () => {
+    const d = tmp()
+    fs.writeFileSync(path.join(d, 'other.txt'), `${PROMPT}\n`)
+    fs.writeFileSync(path.join(d, 'gate.txt'), GATE)
+    const run = (...a: string[]) => { const r = spawnSync(process.execPath, [path.join(MAC, 'gate-facts.ts'), ...a], { encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr } }
+    expect(run(path.join(d, TITLE))).toEqual({ status: 2, out: 'gate-facts: error ENOENT\n' })
+    expect(run(d)).toEqual({ status: 2, out: 'gate-facts: error EISDIR\n' })
+    expect(run(path.join(d, 'other.txt'))).toEqual({ status: 2, out: 'gate-facts: error gate-unreadable\n' })
+    expect(run(path.join(d, 'gate.txt'), '--run', UUID)).toEqual({ status: 2, out: 'gate-facts: error bad-arguments\n' })
+    expect(run(path.join(d, 'gate.txt'), '--run')).toEqual({ status: 2, out: 'gate-facts: error bad-arguments\n' })
   })
   it('real/mac/gate-facts.ts prints exactly that one JSON line from a file, and refuses a file that is no gate output', () => {
     const d = tmp()
@@ -119,7 +158,10 @@ describe('the gate\'s facts: judged on the Mac, whitelisted keys only', () => {
     expect(r.status).toBe(2)
     expect(r.stdout).toBe('gate: refused: OUT=<an absolute file on this Mac> is required (the gate\'s output never leaves the Mac)\n')
     const text = fs.readFileSync(path.join(MAC, 'gate.sh'), 'utf8')
-    expect(text.indexOf('exec 3>&1 >"$OUT" || exit 2')).toBeGreaterThan(0)
+    // Its errors too go to a file on the Mac, and a file it cannot write is one fixed line.
+    expect(text.indexOf('exec 3>&1 >"$OUT" 2>"$OUT.err"')).toBeGreaterThan(0)
+    const no = spawnSync('sh', [path.join(MAC, 'gate.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: tmp(), ROOT: '/private/tmp/wrb-none', CD: 'cd', OUT: path.join(tmp(), 'missing', 'gate.txt') } })
+    expect({ status: no.status, out: no.stdout + no.stderr }).toEqual({ status: 2, out: 'gate: refused: OUT cannot be written\n' })
     expect(text.indexOf('exec 3>&1 >"$OUT"')).toBeLessThan(text.indexOf('\nsec '))
     expect(text.match(/>&3/g)).toEqual(['>&3'])
     expect(text).toContain('echo "gate: written to $OUT" >&3')
@@ -160,7 +202,7 @@ describe('the agent\'s watch: production and dialogs judged on the Mac, whitelis
     const start = w.watchStart({ gateSha256: sha, task: 'b6fd2d93-10e7' })
     checkKeys(start)
     expect(start.kind).toBe('same')
-    expect(start.procs.find((p) => p.pid === 101)).toEqual({ pid: 101, start: expect.any(Number), version: 'aaa111', listening: true, changed: false })
+    expect(start.procs.find((p) => p.pid === 101)).toEqual({ pid: 101, start: expect.any(Number), version: null, listening: true, changed: false })
     noPlanted(sent(start))
     // A new session of the person's, with its prompt: logged on the Mac, the same production here.
     x.set(`${PROD}\n${WORK}\n${row(410, 1, `/Users/x/.local/share/claude/versions/2.1.0 --append-system-prompt "${PROMPT} 2" --resume ${UUID}`, 'Thu Dec  3 10:00:00 2026')}`)
@@ -200,8 +242,20 @@ describe('the agent\'s watch: production and dialogs judged on the Mac, whitelis
     expect(x.kept['procs-before.txt']).toContain(PROMPT)
     noPlanted(sent(a))
   })
-  it('a version is the plain name of a versions/<v>/ folder, never another part of a path', () => {
-    expect(versionOf('/Users/x/.local/share/open-walnut/daemon/versions/aaa111/daemon')).toBe('aaa111')
+  it('red: a file of the root that cannot be written never costs the verdict (a full disk), for the production and the dialog watch', () => {
+    const x = mac(GATE_W)
+    x.m.keep = () => { throw Object.assign(new Error(`ENOSPC: ${TASK_PATH}`), { code: 'ENOSPC' }) }
+    const w = macWatch(x.m)
+    expect(w.watchStart({ gateSha256: sha }).kind).toBe('same')
+    x.set(`${PROD.replace(/^ {2}110 .*$/m, row(111, 1, '/Applications/Walnut.app/Contents/MacOS/walnut-server --port 3456', 'Thu Dec  3 11:00:00 2026'))}\n${WORK}\n${row(420, 1, '/usr/bin/osascript -e display alert "x"', 'Thu Dec  3 12:00:00 2026')}`)
+    expect(w.watchSample().kind).toBe('abort')
+    expect(w.dialogWatch()).toEqual([{ pid: 420, kind: 'dialog' }])
+  })
+  it('a version is a build id (sha256) or a released number of a versions/<v>/ folder, never a task id, a UUID or another part of a path', () => {
+    const at = (v: string) => versionOf(`/Users/x/.local/share/open-walnut/daemon/versions/${v}/daemon`)
+    expect(at('a1'.repeat(32))).toBe('a1'.repeat(32))
+    expect(versionOf('/Users/x/.local/share/claude/versions/2.1.0/claude')).toBe('2.1.0')
+    for (const v of [UUID, SHORT, UUID.slice(0, 8), 'aaa111', '5d6e7f8a9b0c', '2.1.0-rc', '20261222', TITLE]) expect(at(v), v).toBeNull()
     expect(versionOf(`${TASK_PATH}/bin/walnut`)).toBeNull()
     expect(versionOf(`/x/versions/${PROMPT}/daemon`)).toBeNull()
   })
@@ -213,16 +267,17 @@ describe('a dialed-in agent\'s other answers', () => {
       const classes = [WRITES, DIAL_READS, DIAL_PIDS, DIAL_PLAIN].filter((c) => Object.hasOwn(c, op))
       expect(classes.length, `${op} is in ${classes.length} classes of agent-dial-policy.ts`).toBe(1)
     }
-    expect(dialRefusal('somethingNew', [], '/private/tmp/wrb-ab12cd', () => true)).toMatch(/in no class/)
+    for (const op of ['somethingNew', 'constructor', '__proto__']) expect(dialRefusal(op, [], '/private/tmp/wrb-ab12cd', () => true), op).toMatchObject({ code: 'refused-unclassified' })
   })
   it('a read outside the root, and a pid outside the run, are refused; the run\'s own are answered', () => {
     const R = '/private/tmp/wrb-ab12cd'
-    expect(dialRefusal('text', [`${TASK_PATH}/notes.md`], R, () => true)).toMatch(/reads outside the rehearsal root/)
+    const outside = { code: 'refused-outside-root' }
+    expect(dialRefusal('text', [`${TASK_PATH}/notes.md`], R, () => true)).toMatchObject(outside)
     expect(dialRefusal('text', [`${R}/machine/home/x`], R, () => true)).toBeNull()
-    expect(dialRefusal('processesIn', [[`${R}/machine`, TASK_PATH]], R, () => true)).toMatch(/processesIn argument 0/)
-    expect(dialRefusal('side', [{ home: TASK_PATH, standbyDir: `${R}/s` }, { method: 'runningServer' }], R, () => true)).toMatch(/side home/)
+    expect(dialRefusal('processesIn', [[`${R}/machine`, TASK_PATH]], R, () => true)).toMatchObject({ ...outside, text: expect.stringMatching(/processesIn argument 0/) })
+    expect(dialRefusal('side', [{ home: TASK_PATH, standbyDir: `${R}/s` }, { method: 'runningServer' }], R, () => true)).toMatchObject({ ...outside, text: expect.stringMatching(/side home/) })
     expect(dialRefusal('oldPathsLeft', [{ fromHome: '/home/u/a', toHome: `${R}/machine/home` }], R, () => true)).toBeNull()
-    expect(dialRefusal('envOfPid', [400], R, (p) => p !== 400)).toMatch(/pid 400 is no process of the run/)
+    expect(dialRefusal('envOfPid', [400], R, (p) => p !== 400)).toMatchObject({ code: 'refused-pid', text: expect.stringMatching(/pid 400 is no process of the run/) })
     expect(dialRefusal('procInfo', [500], R, (p) => p === 500)).toBeNull()
   })
   it('listenersUnder answers pid and address only (no command)', () => {
@@ -254,6 +309,39 @@ describe('the Mac evidence judge: the full report stays on the Mac, only status 
     const report = fs.readFileSync(path.join(d, 'judge.txt'), 'utf8')
     expect(report).toContain(PROMPT)
     expect(fs.statSync(path.join(d, 'judge.txt')).mode & 0o777).toBe(0o600)
+  })
+  it('red: --run-ports is required, and anything but ports or none is an error code (never an empty list that passes)', () => {
+    const d = tmp()
+    fs.writeFileSync(path.join(d, 'preflight.txt'), GATE)
+    const run = (dir: string, ...a: string[]) => { const r = spawnSync(process.execPath, [path.join(MAC, 'judge-evidence.ts'), dir, ...a], { encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr } }
+    const bad = { status: 2, out: 'judge-evidence: error bad-arguments\n' }
+    expect(run(d)).toEqual(bad)
+    expect(run(d, '--run-ports')).toEqual(bad)
+    expect(run(d, '--run-ports', 'unreadable')).toEqual(bad)
+    expect(run(path.join(d, TITLE), '--run-ports', 'none')).toEqual(bad)
+    // An error inside the judge: its code comes back, its text stays beside the files.
+    expect(run(d, '--run-ports', 'none', '--known-written', path.join(d, TITLE))).toEqual({ status: 2, out: 'judge-evidence: error ENOENT\n' })
+    expect(fs.readFileSync(path.join(d, 'judge-error.txt'), 'utf8')).toContain(TITLE)
+  })
+  it('red: the judge given no ports at all fails its port check, and the driver never says none for a tunnels.txt it could not read', () => {
+    const ev = { 'preflight.txt': GATE, 'post.txt': GATE, 'cleanup.txt': '[exit 0]\nroot_gone\n', 'written-since.txt': '' }
+    const ports = (o: Parameters<typeof judgeMacEvidence>[1], more: Record<string, string> = {}) => judgeMacEvidence({ ...ev, ...more }, o).find((c) => c.id === 'ports-as-before')!.ok
+    expect(ports({})).toBe(false)
+    expect(ports({ runPorts: [] })).toBe(true)
+    expect(ports({}, { 'tunnels.txt': '' })).toBe(true)
+    const d = tmp()
+    expect(runPortsFlag(path.join(d, 'tunnels.txt'))).toBe('--run-ports unreadable')
+    fs.writeFileSync(path.join(d, 'tunnels.txt'), '')
+    expect(runPortsFlag(path.join(d, 'tunnels.txt'))).toBe('--run-ports none')
+    fs.writeFileSync(path.join(d, 'tunnels.txt'), 't forward 41000: ok\nt reverse 41001: ok\nt forward 41000: ok\n')
+    expect(runPortsFlag(path.join(d, 'tunnels.txt'))).toBe('--run-ports 41000,41001')
+  })
+  it('red: a before or an after gate without its end marker fails the evidence, whichever is cut', () => {
+    const cut = GATE.slice(0, GATE.indexOf('@@ end'))
+    for (const [a, b] of [[cut, GATE], [GATE, cut]]) {
+      const c = judgeMacEvidence({ 'preflight.txt': a!, 'post.txt': b!, 'cleanup.txt': '[exit 0]\nroot_gone\n', 'written-since.txt': '' }, { runPorts: [] })
+      expect(c.filter((x) => !x.ok).map((x) => x.id)).toEqual(['gates-complete'])
+    }
   })
   it('every check has a stable id of plain letters, the same for a check whatever its text', () => {
     const c = judgeMacEvidence({ 'preflight.txt': GATE, 'post.txt': GATE, 'cleanup.txt': '[exit 0]\nroot_gone\n', 'written-since.txt': '' })

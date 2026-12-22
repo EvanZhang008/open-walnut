@@ -122,7 +122,7 @@ describe('the task id reaches the judges', () => {
     fs.writeFileSync(path.join(dir, 'preflight.txt'), gateText({ hold: WINDOW, nowMs: IN }))
     for (const [n, v] of [['post.txt', gateText()], ['cleanup.txt', cleanup], ['written-since.txt', '']] as const) fs.writeFileSync(path.join(dir, n), v)
     // It prints the status and stable id of each check (what leaves the Mac); the whole report is judge.txt beside the files.
-    const run = (...a: string[]) => { const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), ...a], { encoding: 'utf8' }); return { ...r, report: fs.readFileSync(path.join(dir, 'judge.txt'), 'utf8') } }
+    const run = (...a: string[]) => { const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), ...a, '--run-ports', 'none'], { encoding: 'utf8' }); return { ...r, report: fs.readFileSync(path.join(dir, 'judge.txt'), 'utf8') } }
     const a = run(dir, '--task', TASK)
     expect(a.stdout).toMatch(/^PASS {2}gate-said-go$/m)
     expect(a.report).toMatch(/^PASS {2}mac: the gate of this run said go/m)
@@ -138,7 +138,7 @@ describe('the task id reaches the judges', () => {
     // The gate is judged on the Mac with the task (the sheet's gate-facts.ts --task); the agent's watch gets it as its run task.
     expect(world).toMatch(/\.\.\.\(opts\.dial!\.task \? \{ task: opts\.dial!\.task \} : \{\}\)/)
     const sheet = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real/mac/stage.ts'), 'utf8')
-    expect(sheet).toMatch(/gate-facts\.ts \$\{out\} --task \$\{i\.task\} --run \$\{i\.run\}/)
+    expect(sheet).toMatch(/S1r: report\('gate-facts\.ts', `\$\{ev\}\/preflight\.txt --task \$\{i\.task\} --run \$\{i\.run\}`/)
   })
   it('no task id is written in the code (the id comes from the plan)', () => {
     for (const f of ['scripts/leader-switch/mac-judge.ts', 'scripts/leader-switch/real/mac/stage.ts', 'scripts/leader-switch/real/mac/make-mac-stage.ts', 'scripts/leader-switch/real-world.ts', 'scripts/leader-switch/mac-gate-facts.ts', 'scripts/leader-switch/mac-watch.ts']) {

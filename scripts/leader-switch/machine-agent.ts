@@ -13,7 +13,7 @@
  * `--dial 127.0.0.1:<port> --token-file <file>`: a candidate behind a NAT (a Mac) cannot be reached by an ssh command, so
  * the agent dials OUT instead: it connects to its own loopback port (the Mac's ssh master carries it to the driver), says
  * `HELLO <token>`, and that socket is its stdin and stdout (mac-dial.ts). It dials loopback only, and ends when the socket
- * closes.
+ * closes. What it answers is agent-dial-policy.ts's to decide (dialReply): an error is a code, its text stays in run/agent-errors.txt.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -46,6 +46,7 @@ const { runOp, OPS, placesOutside, recordDescendants, ofTheRun } = await import(
 // A dialed-in agent (the Mac, and the fake Mac): every operation in a class of agent-dial-policy.ts, and nothing of the account
 // outside the run in any answer (the Mac's processes are judged here: mac-watch.ts).
 const policy = dial ? await import('./agent-dial-policy.js') : null
+const keepError = policy ? (text: string) => fs.appendFileSync(path.join(root, policy.AGENT_ERRORS), text, { mode: 0o600 }) : null
 // Every process below the run's records, as it runs (machine-ops.ts descendantsOf): most of B's daemon's children end before C0
 // lists the run's processes, and each one the sandbox denies is the run's (Mac run c7a0ba). Every 2 s, never blocking an exit.
 setInterval(() => { try { recordDescendants() } catch (err) { console.error(`machine-agent: the descendant record failed: ${(err as Error).message}`) } }, 2000).unref()
@@ -83,15 +84,14 @@ input.on('data', (d: string) => {
     const line = buf.slice(0, i)
     buf = buf.slice(i + 1)
     if (!line.trim()) continue
+    if (policy) { void policy.dialReply(line, { root, ofRun: ofTheRun, run: (op, args) => runOp(op as Parameters<typeof runOp>[0], args as never), keep: keepError! }).then(send); continue }
     let req: { id: number; op: string; args: unknown[] }
     try { req = JSON.parse(line) } catch { console.error(`machine-agent: unreadable request ${line.slice(0, 200)}`); continue }
     // A writing operation that names a place outside the root (a path of the other machine sent here) is refused.
     const outsideRoot = placesOutside(req.op, req.args ?? [], root)
     if (outsideRoot.length) { send({ id: req.id, ok: false, error: `machine-agent: refused, outside the rehearsal root ${root}: ${outsideRoot.join('; ')}` }); continue }
-    const refused = policy?.dialRefusal(req.op, req.args ?? [], root, ofTheRun) ?? null
-    if (refused) { send({ id: req.id, ok: false, error: `machine-agent: refused (a dialed-in agent): ${refused}` }); continue }
     void runOp(req.op as Parameters<typeof runOp>[0], (req.args ?? []) as never)
-      .then((value) => send({ id: req.id, ok: true, value: (policy ? policy.dialAnswer(req.op, value) : value) ?? null }))
+      .then((value) => send({ id: req.id, ok: true, value: value ?? null }))
       .catch((err: unknown) => send({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) }))
   }
 })

@@ -148,6 +148,10 @@ export interface EvidenceCheck { id: string; name: string; ok: boolean; detail: 
 
 /** The tunnel ports of a run (the driver's tunnels.txt lines `forward <port>:` and `reverse <port>:`), one per line. */
 export const runPortsOf = (tunnels: string): number[] => [...tunnels.matchAll(/(?:forward|reverse) (\d+):/g)].map((m) => Number(m[1]))
+/** The judge's --run-ports for a run's tunnels.txt: its ports, `none` for a file that names none, `unreadable` (which the judge refuses) for no file. */
+export function runPortsFlag(file: string): string {
+  try { return `--run-ports ${[...new Set(runPortsOf(fs.readFileSync(file, 'utf8')))].join(',') || 'none'}` } catch { return '--run-ports unreadable' }
+}
 
 /**
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
@@ -160,6 +164,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   if (missing.length) { add('files-saved', 'mac: the operator saved the four files (preflight, post, cleanup, written-since)', false, `missing: ${missing.join(', ')}`); return out }
   const before = parseGate(f['preflight.txt']!)
   const after = parseGate(f['post.txt']!)
+  // A gate cut short holds no process, listener or launchd line below the cut: every comparison would pass on nothing.
+  const cutGates = [['preflight.txt', before], ['post.txt', after]].filter(([, g]) => !(g as GateFacts).complete).map(([n]) => n as string)
+  if (cutGates.length) { add('gates-complete', 'mac: both gates (preflight, post) ran to their end marker', false, `cut short: ${cutGates.join(', ')}`); return out }
   // One gate's starts true UTC (the Mac's zone printed) and the other's the wall time read as UTC: every long-running process would
   // look gone and back by the offset. Such a pair is refused, never judged.
   if (before.startsUtc !== after.startsUtc) {
@@ -217,9 +224,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const heldA = new Set(after.listeners.map((l) => portOf(l.addr)))
   const never = NEVER_PORTS.filter((p) => heldB.has(p) !== heldA.has(p))
   // The run's tunnel ports: the driver's tunnels.txt, or on the Mac (where that file is not) the list the driver printed (--run-ports).
-  const runPorts = o.runPorts ?? runPortsOf(f['tunnels.txt'] ?? '')
-  const stray = [...new Set(runPorts)].filter((p) => heldA.has(p) && !heldB.has(p))
-  add('ports-as-before', `mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, never.length === 0 && stray.length === 0, never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
+  const runPorts = o.runPorts ?? (f['tunnels.txt'] !== undefined ? runPortsOf(f['tunnels.txt']) : null)
+  const stray = [...new Set(runPorts ?? [])].filter((p) => heldA.has(p) && !heldB.has(p))
+  add('ports-as-before', `mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, runPorts !== null && never.length === 0 && stray.length === 0, runPorts === null ? 'the run\'s ports are not known (no --run-ports, no tunnels.txt)' : never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
 
   const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
   add('no-new-dialog', 'mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')

@@ -5,19 +5,28 @@
  *   ROOT=<root> CD=<alias> OUT=<file on the Mac> <the text of gate.sh>     (host_exec: writes the gate's output to OUT, prints one line)
  *   bun <the Mac's production checkout>/scripts/leader-switch/real/mac/gate-facts.ts <OUT> [--task <the rehearsal's task id>] [--run <run id>]
  *
+ * `--run`: the gate's root must be exactly that run's; without it, only the first gate's placeholder (wrb-none) passes.
  * It runs from the production checkout with the account's bun, before anything of the run is staged, so it imports only from this
- * repository. Exit 0 with the JSON whatever the verdict (the verdict is in it); exit 2 when the file cannot be read.
+ * repository. Exit 0 with the JSON whatever the verdict (the verdict is in it). Any error is one line, `gate-facts: error <code>`
+ * (mac-codes.ts), exit 2: never its text, never a key outside the whitelist.
  */
 import fs from 'node:fs'
-import { gateFactsOf } from '../../mac-gate-facts.js'
+import { CodedError, errorCodeOf } from '../../mac-codes.js'
+import { gateFactsOf, keysOutsideWhitelist, RUN_ID } from '../../mac-gate-facts.js'
 
-const args = process.argv.slice(2)
-const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
-const file = args.find((a, i) => !a.startsWith('--') && !['--task', '--run'].includes(args[i - 1] ?? ''))
-const usage = 'usage: gate-facts.ts <the gate output file on this Mac> [--task <id>] [--run <run id>]'
-if (!file) { console.error(usage); process.exit(2) }
-for (const f of ['--task', '--run']) if (args.includes(f) && (!flag(f) || flag(f)!.startsWith('--'))) { console.error(`${f} names nothing (${usage})`); process.exit(2) }
-let raw = ''
-try { raw = fs.readFileSync(file, 'utf8') } catch (err) { console.error(`gate-facts: ${(err as NodeJS.ErrnoException).code ?? 'unreadable'}: the gate output file could not be read`); process.exit(2) }
-if (!/^@@ \S+\s*$/m.test(raw)) { console.error('gate-facts: the file holds no gate.sh output'); process.exit(2) }
-console.log(JSON.stringify(gateFactsOf(raw, { ...(flag('--task') ? { task: flag('--task')! } : {}), ...(flag('--run') ? { run: flag('--run')! } : {}) })))
+try {
+  const args = process.argv.slice(2)
+  const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
+  const file = args.find((a, i) => !a.startsWith('--') && !['--task', '--run'].includes(args[i - 1] ?? ''))
+  for (const f of ['--task', '--run']) if (args.includes(f) && (!flag(f) || flag(f)!.startsWith('--'))) throw new CodedError('bad-arguments', `${f} names nothing`)
+  if (!file || (flag('--run') !== undefined && !RUN_ID.test(flag('--run')!))) throw new CodedError('bad-arguments', 'usage')
+  const raw = fs.readFileSync(file, 'utf8')
+  if (!/^@@ \S+\s*$/m.test(raw)) throw new CodedError('gate-unreadable', 'the file holds no gate.sh output')
+  const facts = gateFactsOf(raw, { ...(flag('--task') ? { task: flag('--task')! } : {}), ...(flag('--run') ? { run: flag('--run')! } : {}) })
+  // Filtered again at the moment of printing: a key a later change adds stops here, not on clouddev.
+  if (keysOutsideWhitelist(facts).length) throw new CodedError('not-whitelisted', 'a key outside the whitelist')
+  console.log(JSON.stringify(facts))
+} catch (err) {
+  console.log(`gate-facts: error ${errorCodeOf(err)}`)
+  process.exitCode = 2
+}

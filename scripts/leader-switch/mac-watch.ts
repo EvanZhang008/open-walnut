@@ -14,6 +14,7 @@
  * tests/scripts/mac-judge-on-mac.test.ts holds the whitelist (WATCH_ANSWER_KEYS, WATCH_PROC_KEYS, DIALOG_KEYS).
  */
 import { createHash } from 'node:crypto'
+import { CodedError, errorText } from './mac-codes.js'
 import { classifyProcs, LOG_ONLY, parseSnapshot } from './production-watch.js'
 import { dialogShaped, gateJobPids, heldByRunFreeze, newDialogs, parseGate, productionPids, productionVerdict, runnerDeploying, runOfRoot, sessionPids, snapshotFromRows, withoutTurns, type DeployShape, type DialogProc } from './mac-judge.js'
 import type { ProcRow } from './mac-proc.js'
@@ -66,8 +67,33 @@ interface WatchState {
   lastKeys: Set<string> | null
 }
 
-/** A program's version: the `versions/<v>/` folder it runs from (the daemon's), plain letters only; else null. */
-export const versionOf = (program: string): string | null => /\/versions\/([A-Za-z0-9._+-]{1,40})\//.exec(program)?.[1] ?? null
+/** What a version looks like: a daemon build's id (its sha256) or a released number (1.2.3). Never a UUID, a task id or a folder's name. */
+const VERSION_SHAPE = /^(?:[0-9a-f]{64}|\d{1,6}(?:\.\d{1,6}){1,3})$/
+/** A program's version: the `versions/<v>/` folder it runs from (the daemon's), when it looks like one; else null. */
+export const versionOf = (program: string): string | null => { const v = /\/versions\/([^/]+)\//.exec(program)?.[1]; return v && VERSION_SHAPE.test(v) ? v : null }
+
+const extra = (o: unknown, keys: readonly string[]): string[] => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).filter((k) => !keys.includes(k)).map((k) => `key ${k}`) : ['not an object'])
+/**
+ * What a watch answer holds outside its whitelist, its keys and each value's shape ([]: it may be sent). The agent asks it of every
+ * answer at the moment of sending (agent-dial-policy.ts dialAnswer), so a field a later change adds stays on the Mac.
+ */
+export function watchAnswerProblems(name: 'watchStart' | 'watchSample' | 'dialogWatch', a: unknown): string[] {
+  if (name === 'dialogWatch') {
+    if (!Array.isArray(a)) return ['not a list']
+    return a.flatMap((d: DialogAnswer) => { const x = extra(d, DIALOG_KEYS); return x.length ? x : [...(typeof d.pid === 'number' ? [] : ['pid']), ...(['dialog', 'sound'].includes(d.kind) ? [] : ['kind'])] })
+  }
+  const out = extra(a, WATCH_ANSWER_KEYS)
+  if (out.length) return out
+  const w = a as WatchAnswer
+  if (!['same', 'void', 'abort'].includes(w.kind)) out.push('kind')
+  if (!Array.isArray(w.procs)) return [...out, 'procs']
+  return [...out, ...w.procs.flatMap((p) => {
+    const x = extra(p, WATCH_PROC_KEYS)
+    if (x.length) return x
+    return [...(['pid', 'start'] as const).filter((k) => typeof p[k] !== 'number'), ...(p.version === null || (typeof p.version === 'string' && VERSION_SHAPE.test(p.version)) ? [] : ['version']),
+      ...(p.listening === null || typeof p.listening === 'boolean' ? [] : ['listening']), ...(typeof p.changed === 'boolean' ? [] : ['changed'])]
+  })]
+}
 
 /** The production processes of one snapshot (every one a change of which is not logged only), whitelisted. */
 function productionProcs(snap: string, s: Pick<WatchState, 'production' | 'task' | 'lastKeys'>, listening: (pids: number[]) => Set<number> | null): WatchProc[] {
@@ -84,6 +110,8 @@ const kindOfDialog = (d: DialogProc): DialogAnswer['kind'] => (/(^|\/)(say|afpla
 /** The agent's watch, over one machine (the agent passes the Mac's own; the tests a synthetic one). */
 export function macWatch(m: WatchMachine) {
   let s: WatchState | null = null
+  /** The full lines, kept on the Mac when they can be: a file that cannot be written (a full disk) never costs the verdict. */
+  const keep: WatchMachine['keep'] = (name, text, append) => { try { m.keep(name, text, append) } catch (err) { console.error(`mac-watch: ${name} could not be written: ${errorText(err)}`) } }
   const answer = (kind: WatchAnswer['kind'], snap: string): WatchAnswer => {
     const procs = productionProcs(snap, s!, m.listening)
     s!.lastKeys = new Set(procs.map((p) => `${p.pid} ${p.start}`))
@@ -94,9 +122,9 @@ export function macWatch(m: WatchMachine) {
     watchStart: (o: WatchStartArgs = {}): WatchAnswer => {
       const raw = m.gate()
       if (o.gateSha256 !== undefined) {
-        if (raw === null) throw new Error(`watchStart: no gate in the root (${MAC_GATE_IN_ROOT}): S2 copies the GO gate's output there`)
+        if (raw === null) throw new CodedError('gate-missing', `watchStart: no gate in the root (${MAC_GATE_IN_ROOT}): S2 copies the GO gate's output there`)
         const sha = createHash('sha256').update(raw).digest('hex')
-        if (sha !== o.gateSha256) throw new Error(`watchStart: the gate in the root (${MAC_GATE_IN_ROOT}) is not the one clouddev judged (its sha256 differs): copy the GO gate of S1r there`)
+        if (sha !== o.gateSha256) throw new CodedError('gate-mismatch', `watchStart: the gate in the root (${MAC_GATE_IN_ROOT}) is not the one clouddev judged (its sha256 differs): copy the GO gate of S1r there`)
       }
       const gate = o.gateSha256 !== undefined && raw !== null ? parseGate(raw) : null
       const also = o.also ?? []
@@ -108,24 +136,24 @@ export function macWatch(m: WatchMachine) {
         ...(gate ? { production: productionPids(gate) } : {}), ...(o.task ? { task: o.task } : {}),
         dialogBase: [...(gate ? dialogShaped(gate.rows) : []), ...dialogShaped(m.rows())],
       }
-      m.keep('procs-before.txt', before, false)
+      keep('procs-before.txt', before, false)
       return answer('same', before)
     },
     /** One sample now, judged against the before and every sample so far (productionVerdict, as the driver did). */
     watchSample: (): WatchAnswer => {
-      if (!s) throw new Error('watchSample: no watchStart yet')
+      if (!s) throw new CodedError('watch-not-started', 'watchSample: no watchStart yet')
       const now = m.snapshot(s.also)
       s.later.push(now)
       const v = productionVerdict(s.before, s.later, s.deploy, s.ctx, false, s.held ? { before: true, later: s.later.map(() => true) } : {}, s.production, s.task)
-      if (v.lines.length) m.keep('procs-during.txt', `${new Date().toISOString()}\n${v.lines.join('\n')}\n`, true)
-      if (v.kind !== 'same') m.keep('procs-changed.txt', now, false)
+      if (v.lines.length) keep('procs-during.txt', `${new Date().toISOString()}\n${v.lines.join('\n')}\n`, true)
+      if (v.kind !== 'same') keep('procs-changed.txt', now, false)
       return answer(v.kind, now)
     },
     /** The dialog or sound programs that were not there at the start: pid and kind only. */
     dialogWatch: (): DialogAnswer[] => {
-      if (!s) throw new Error('dialogWatch: no watchStart yet')
+      if (!s) throw new CodedError('watch-not-started', 'dialogWatch: no watchStart yet')
       const fresh = newDialogs(s.dialogBase, dialogShaped(m.rows()))
-      if (fresh.length) m.keep('dialogs.txt', `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.what}`).join(' | ')}\n`, true)
+      if (fresh.length) keep('dialogs.txt', `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.what}`).join(' | ')}\n`, true)
       return fresh.map((d) => ({ pid: d.pid, kind: kindOfDialog(d) }))
     },
   }

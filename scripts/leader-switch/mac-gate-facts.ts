@@ -9,7 +9,7 @@
  * with readGateFacts, which refuses a raw gate output (so no one passes one by mistake) and any key outside the whitelist.
  */
 import { createHash } from 'node:crypto'
-import { heldByRunFreeze, judgeMacGate, parseGate, runnerDeploying, runOfRoot, type GateCheck } from './mac-judge.js'
+import { heldByRunFreeze, judgeMacGate, parseGate, runnerDeploying, type GateCheck } from './mac-judge.js'
 import { gateClockRefusal } from './mac-clock.js'
 
 /** The payload's version: a reader refuses any other. */
@@ -49,22 +49,30 @@ export interface GateFactsPayload {
 }
 
 const finite = (n: number): number => (Number.isFinite(n) ? n : -1)
+/** A run id as make-mac-stage.ts makes it (3 random bytes): never a task id, nor a part of one a person would write. */
+export const RUN_ID = /^[0-9a-f]{6}$/
+/** The placeholder root of the first gate, read before any run has an id. */
+export const FIRST_GATE_ROOT = '/private/tmp/wrb-none'
 const portOf = (addr: string): number => Number(addr.slice(addr.lastIndexOf(':') + 1))
-/** A run root the payload may carry: the shape every stage makes, else null (never a free text the gate was handed). */
-const plainRoot = (r: string | null): string | null => (r !== null && /^\/private\/tmp\/wrb-[A-Za-z0-9]+$/.test(r) ? r : null)
 /** A home the payload may carry: an absolute folder of plain letters (macOS's /Users/<name>), else ''. */
 const plainHome = (h: string): string => (/^\/[A-Za-z0-9._/-]{1,200}$/.test(h) && !h.split('/').includes('..') ? h : '')
 
-/** The payload of one gate output (on the Mac). `task`: the plan's task id (its own quiet window); `run`: the run id (its own freeze). */
+/**
+ * The payload of one gate output (on the Mac). `task`: the plan's task id (its own quiet window); `run`: the run id (its own freeze and
+ * root). The root is carried only when it is exactly this run's (/private/tmp/wrb-<run>), or without `run` the first gate's
+ * placeholder; any other is null and the gate is refused (check root-is-own).
+ */
 export function gateFactsOf(raw: string, o: { task?: string; run?: string } = {}): GateFactsPayload {
   const f = parseGate(raw)
-  const run = o.run ?? runOfRoot(f.root)
+  const run = o.run ?? null
+  const rootOk = f.root === (run === null ? FIRST_GATE_ROOT : `/private/tmp/wrb-${run}`) && (run === null || RUN_ID.test(run))
   const v = judgeMacGate(f, { ...(o.task ? { quietBy: o.task } : {}), ...(run ? { run } : {}) })
   const checks = v.checks.map((c) => ({ name: c.name, ok: c.ok, kind: c.kind, ...(c.pids?.length ? { pids: c.pids.filter((p) => Number.isInteger(p)) } : {}), ...(c.n !== undefined && Number.isFinite(c.n) ? { n: c.n } : {}) }))
+  checks.push({ name: 'root-is-own', ok: rootOk, kind: 'refuse' })
   return {
-    v: GATE_FACTS_VERSION, verdict: v.verdict, checks, gateSha256: createHash('sha256').update(raw).digest('hex'),
+    v: GATE_FACTS_VERSION, verdict: rootOk ? v.verdict : 'refuse', checks, gateSha256: createHash('sha256').update(raw).digest('hex'),
     uid: finite(f.uid), home: plainHome(f.home), nowMs: finite(f.nowMs), ncpu: finite(f.ncpu), load1: finite(f.load1), rootExists: f.rootExists,
-    root: plainRoot(f.root), ephemeral: f.ephemeral, listenPorts: [...new Set(f.listeners.map((l) => portOf(l.addr)).filter((p) => Number.isInteger(p) && p > 0))].sort((a, b) => a - b),
+    root: rootOk ? f.root : null, ephemeral: f.ephemeral, listenPorts: [...new Set(f.listeners.map((l) => portOf(l.addr)).filter((p) => Number.isInteger(p) && p > 0))].sort((a, b) => a - b),
     clock: { offsetS: f.tz.offsetS, zoneKnown: f.tz.zone !== null, startsUtc: f.startsUtc, ok: gateClockRefusal(f) === null },
     runner: { read: f.runner !== null && f.runner !== '', deploying: runnerDeploying(f.runner), heldByRunFreeze: heldByRunFreeze(f.runner, run) },
   }
@@ -103,8 +111,8 @@ export function readGateFacts(text: string): { facts: GateFactsPayload } | { why
     !['go', 'wait', 'refuse'].includes(f.verdict) && 'verdict',
     !(Array.isArray(f.checks) && f.checks.every((c) => typeof c?.name === 'string' && /^[a-z0-9-]+$/.test(c.name) && typeof c.ok === 'boolean' && ['refuse', 'wait', 'note'].includes(c.kind) && (c.pids === undefined || (Array.isArray(c.pids) && c.pids.every(Number.isInteger))) && (c.n === undefined || num(c.n)))) && 'checks',
     !(typeof f.gateSha256 === 'string' && /^[0-9a-f]{64}$/.test(f.gateSha256)) && 'gateSha256',
-    !num(f.uid) && 'uid', typeof f.home !== 'string' && 'home', !num(f.nowMs) && 'nowMs', !num(f.ncpu) && 'ncpu', !num(f.load1) && 'load1',
-    typeof f.rootExists !== 'boolean' && 'rootExists', !(f.root === null || typeof f.root === 'string') && 'root',
+    !num(f.uid) && 'uid', !(typeof f.home === 'string' && f.home === plainHome(f.home)) && 'home', !num(f.nowMs) && 'nowMs', !num(f.ncpu) && 'ncpu', !num(f.load1) && 'load1',
+    typeof f.rootExists !== 'boolean' && 'rootExists', !(f.root === null || (typeof f.root === 'string' && (f.root === FIRST_GATE_ROOT || (f.root.startsWith('/private/tmp/wrb-') && RUN_ID.test(f.root.slice('/private/tmp/wrb-'.length)))))) && 'root',
     !(f.ephemeral === null || (Array.isArray(f.ephemeral) && f.ephemeral.length === 2 && f.ephemeral.every(Number.isInteger))) && 'ephemeral',
     !(Array.isArray(f.listenPorts) && f.listenPorts.every(Number.isInteger)) && 'listenPorts',
     !(f.clock && (f.clock.offsetS === null || num(f.clock.offsetS)) && typeof f.clock.zoneKnown === 'boolean' && typeof f.clock.startsUtc === 'boolean' && typeof f.clock.ok === 'boolean') && 'clock',

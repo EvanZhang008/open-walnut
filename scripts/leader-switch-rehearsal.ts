@@ -239,6 +239,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
         const { gateAgeRefusal, gateBeforeS0Refusal } = await import('./leader-switch/s0-record.js')
         const stale = s0 ? null : gateBeforeS0Refusal(evidenceRoot, g.nowMs) ?? gateAgeRefusal(g.nowMs, Date.now())
         if (stale) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${stale}`); process.exit(2) }
+        // The real run's gate was read with this run's own root (gate-facts.ts --run); S0 takes the first gate's too (no run had an id yet).
+        if (!s0 && g.root !== realPlan.root) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: it was not read for this run's root ${realPlan.root} (S1r: gate-facts.ts --run)`); process.exit(2) }
       }
       // S0's verdict, whatever ends the process from here (a finished run, an ABORT): PASS only when it exits 0. Only after every
       // argument was judged: a refused one (an evidence folder in a repository) writes nothing.
@@ -363,7 +365,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     process.exit(exit)
   }
   // The run's tunnel ports (tunnels.txt here), for the Mac's own judge: the only part of this side's evidence it needs (its port check).
-  const macJudgePorts = async () => { const { runPortsOf } = await import('./leader-switch/mac-evidence.js'); const ports = [...new Set(runPortsOf((() => { try { return fs.readFileSync(path.join(evidence, 'tunnels.txt'), 'utf8') } catch { return '' } })()))]; return `--run-ports ${ports.join(',') || 'none'}` }
+  // One that cannot be read is said so, never as none: the judge refuses the word (its port check would pass on nothing).
+  const macJudgePorts = async () => (await import('./leader-switch/mac-evidence.js')).runPortsFlag(path.join(evidence, 'tunnels.txt'))
   const exit0 = (code: number, update: boolean) => (update ? 'a deploy of the Mac\'s production voided this run (exit 4): it is cleaned up and stopped, it proves nothing, and it is NOT run again: report to the lead' : `exit ${code}`)
   const updateLine = (u: import('./leader-switch/real-world.js').UpdateResult) => `VOIDED  production updated, voided (never a pass): daemon ${u.daemonBefore} -> ${u.daemonAfter}; runtime -> ${u.runtimeAfter.join(' ') || 'none'}; ${u.recovered} (production-update.txt)`
   // An error nothing caught ends the run the same way: the other machine is cleaned up before this process goes.
@@ -379,6 +382,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
           onStop: (stop, update) => { stopThere = stop; updateOf = update },
           // The fake Mac's "production" is this computer's other processes (other sessions of a shared dev box): logged, never an ABORT.
           // The real Mac's watch is unchanged (real-world.ts productionVerdict).
+          onWatchLost: (why) => { void abort(why, 3) },
           onProductionChange: (why, kind) => { if (sharedHere) { if (!fakeChangeSeen) console.log(`NOTE  real-fake: ${why.slice(0, 400)} (a process of this shared computer, not of the run: logged in procs-during.txt, not judged)`); fakeChangeSeen = true; return } void abort(why, 3, kind === 'update') } })
         return world
       } catch (err) {

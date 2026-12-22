@@ -48,6 +48,7 @@ import { ephemeralRange } from '../lib/free-port.mjs'
 import { NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { describeChecks, type GateFactsPayload } from './mac-gate-facts.js'
 import { watchLines, type WatchAnswer } from './mac-watch.js'
+import { pollWatch } from './watch-poll.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -137,6 +138,8 @@ export interface RealOptions extends WorldOptions {
   productionUpdate?: UpdateShape
   /** Called when a production process there changed during the run (the run stops): `update` when every change so far has the shape of the production's own update (judged again once it is over: UpdateResult). */
   onProductionChange?: (why: string, kind: 'abort' | 'update') => void
+  /** Called once when a dialed-in machine's production or dialog watch could not be read several times in a row: nothing watches it any more, so the run must stop. */
+  onWatchLost?: (why: string) => void
   /**
    * A Mac that dials in (mac-dial.ts), with `transport` a DialTransport. Without `inner` the operator does everything before
    * the agent dials and after it ends (gate, root, staging, cleanup: design/mac-step-commands.md): the driver reads the
@@ -361,7 +364,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   let unregister = () => {}
   let watcher: NodeJS.Timeout | null = null
   let follower: NodeJS.Timeout | null = null
-  let dialogWatcher: NodeJS.Timeout | null = null
+  const stopWatches: Array<() => void> = []
   let cleanupOut = ''
   const sandboxChecks: Array<{ name: string; ok: boolean; detail: string }> = []
   // After the stop: the production changes that end the run, and the files written there sorted by source.
@@ -389,7 +392,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     stopped = true
     if (watcher) clearInterval(watcher)
     if (follower) clearInterval(follower)
-    if (dialogWatcher) clearInterval(dialogWatcher)
+    for (const s of stopWatches) s()
     // The last sample, bounded: an agent that no longer answers must not hold the cleanup back.
     await Promise.race([sampleListeners().catch(() => {}), new Promise((r) => setTimeout(r, 15_000))])
     evidence('listeners.txt', `${listen.samples} sample(s); seen ${[...listen.seen].sort().join(' ')}\nnot on loopback: ${[...listen.open].join('\n') || 'none'}\n`)
@@ -525,6 +528,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         ? { gateSha256: gate!.gateSha256, deploy: opts.dial!.deploy, ...(opts.dial!.task ? { task: opts.dial!.task } : {}) }
         : { also: opts.notProduction ?? [] })
       evidence('procs-before.txt', watchLines(start))
+      // There from the start, empty: a missing file means its ports are not known, never that there were none (macJudgePorts).
+      fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), '')
     }
 
     // Its clock (clocks.ts: kept as the run's start reading, which every cross-machine comparison is bounded against)
@@ -550,11 +555,18 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     // its production has a known shape (VOID), the session CLIs of the person's own work and other work are logged there, never here;
     // a deploy whose whole tree waits under this run's freeze (the GO gate's runner line) is logged only. Only the verdict and the
     // production processes' whitelisted fields come here; the full lines stay in the root on the Mac (C0 copies them for its judge).
+    // This side's own record of a sample never costs its verdict: a file that cannot be written is logged.
+    const record = (write: () => void) => { try { write() } catch (err) { log(`an evidence file could not be written: ${(err as Error).message}`) } }
+    const lost = (what: string) => (why: string) => {
+      if (stopped) return
+      abortSeen = true
+      opts.onWatchLost?.(`the ${what} watch of ${t.label} could not be read (${why}): nothing watches it any more, so the run stops`)
+    }
     const macSample = (a: WatchAnswer) => {
       if (stopped) return
-      if (a.kind !== 'same' || a.procs.some((p) => p.changed)) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${watchLines(a)}`)
+      if (a.kind !== 'same' || a.procs.some((p) => p.changed)) record(() => fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${watchLines(a)}`))
       if (a.kind === 'same') return
-      evidence('procs-changed.txt', watchLines(a))
+      record(() => evidence('procs-changed.txt', watchLines(a)))
       const kind = a.kind === 'void' ? 'update' : 'abort'
       if (kind === 'update') updateSeen = true
       else abortSeen = true
@@ -563,7 +575,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     }
     watcher = setInterval(() => {
       void sampleListeners()
-      if (dialT) { void io.op('watchSample').then(macSample).catch(() => {}); return }
+      if (dialT) return
       void t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).then((now) => {
         if (now.code !== 0 || stopped) return
         later.push(now.out)
@@ -582,15 +594,16 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     // A Mac (and its fake): a dialog or a program that makes sound that was not there at the start stops the run (cleanup, report:
     // never allow_prompts, never a retry). The agent compares (mac-watch.ts dialogWatch): pid and kind come here, nothing else.
     if (dialT) {
-      dialogWatcher = setInterval(() => {
-        void io.op('dialogWatch').then((fresh) => {
+      stopWatches.push(pollWatch({ everyMs: 60_000, limitMs: 50_000, maxFails: 2, read: () => io.op('watchSample'), on: macSample, lost: lost('production') }))
+      stopWatches.push(pollWatch({
+        everyMs: 10_000, limitMs: 30_000, maxFails: 3, read: () => io.op('dialogWatch'), lost: lost('dialog'),
+        on: (fresh) => {
           if (!fresh.length || stopped) return
-          fs.appendFileSync(path.join(opts.evidence, 'dialogs.txt'), `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.kind}`).join(' | ')}\n`)
+          record(() => fs.appendFileSync(path.join(opts.evidence, 'dialogs.txt'), `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.kind}`).join(' | ')}\n`))
           abortSeen = true
           opts.onProductionChange?.(`a dialog or sound program appeared on ${t.label} (${fresh.map((d) => `pid ${d.pid} ${d.kind}`).join('; ')}): the run stops, nothing is allowed or retried`, 'abort')
-        }).catch(() => {})
-      }, 10_000)
-      dialogWatcher.unref?.()
+        },
+      }))
     }
 
     // The copy link follows B's daemon port as it moves (a server taking the daemon in process): read there every second.

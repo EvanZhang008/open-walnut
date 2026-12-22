@@ -231,7 +231,7 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     it('passes with no denial of a listed process and the self test\'s seen, whatever the other apps\' sandboxes denied', () => { expect(sb(text({})).ok).toBe(true) })
     it('red: one denial of a process of the run, with its lines', () => { expect(sb(`${text({ run: 1 })}\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n`).ok).toBe(false) })
     it('a run-shaped process no pid list holds (the person\'s own sandboxed session, another app\'s sandbox-exec) denied a production path is a NOTE, never a failure', () => {
-      const checks = judgeMacEvidence(files({ 'sandbox-denials.txt': text({ loose: 3 }) }))
+      const checks = judgeMacEvidence(files({ 'sandbox-denials.txt': text({ loose: 3 }) }), { runPorts: [] })
       expect(get(checks, /sandbox denied/)).toMatchObject({ ok: true })
       expect(checks.filter((c) => !c.ok)).toEqual([])
       const note = checks.find((c) => c.note)!
@@ -261,7 +261,7 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const dir = tmp()
       const t = `${text({ loose: 2 })}\n--- unattributed run-shaped denials\nSandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/a\nSandbox: git(2) deny(1) file-read-data /Users/sam/.ssh/b\n`
       for (const [n, v] of Object.entries(files({ 'sandbox-denials.txt': t }))) if (v !== undefined) fs.writeFileSync(path.join(dir, n), v)
-      const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir], { encoding: 'utf8' })
+      const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir, '--run-ports', 'none'], { encoding: 'utf8' })
       // What leaves the Mac is the status and the stable id; the whole line stays in judge.txt there.
       expect(r.stdout).toContain('NOTE  unattributed-denials\n')
       expect(r.stdout).not.toMatch(/^FAIL/m)
@@ -271,7 +271,7 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(fs.statSync(path.join(dir, 'unattributed.txt')).mode & 0o777).toBe(0o600)
       const dir2 = tmp()
       for (const [n, v] of Object.entries(files({ 'sandbox-denials.txt': text({}) }))) if (v !== undefined) fs.writeFileSync(path.join(dir2, n), v)
-      spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir2], { encoding: 'utf8' })
+      spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir2, '--run-ports', 'none'], { encoding: 'utf8' })
       expect(fs.existsSync(path.join(dir2, 'unattributed.txt'))).toBe(false)
     })
     it('red: none of the self test\'s own denials seen: the log reading is blind, so a 0 means nothing', () => {

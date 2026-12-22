@@ -18,6 +18,7 @@
  * `tunnel` operation refuses any other (validateTunnelSpec). Pure functions here are tested on Linux; the ssh calls are
  * checked there against a stand-in ssh program and over a real unix socket, and on the real Mac only by the run.
  */
+import { CodedError } from './mac-codes.js'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -159,7 +160,7 @@ export function validateTunnelSpec(p: DialPlan, op: string, spec: string[]): str
 /** The program and arguments of one validated tunnel change: ssh talking to the master's control socket, no config read. */
 export function tunnelCommand(p: DialPlan, op: TunnelOp, spec: string[]): { file: string; args: string[] } {
   const bad = validateTunnelSpec(p, op, spec)
-  if (bad) throw new Error(`tunnel refused: ${bad}`)
+  if (bad) throw new CodedError('tunnel-refused', `tunnel refused: ${bad}`)
   return { file: process.env.WALNUT_REHEARSAL_TEST === '1' && process.env.WALNUT_REHEARSAL_SSH ? process.env.WALNUT_REHEARSAL_SSH : '/usr/bin/ssh', args: ['-F', '/dev/null', '-S', masterSocket(p), '-O', op, ...spec, p.cd] }
 }
 

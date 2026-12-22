@@ -10,6 +10,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { AGENT_ERRORS } from '../../scripts/leader-switch/mac-codes.js'
 import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
 import { daemonLockPort, DAEMON_LOCK_PORT_BASE, DAEMON_LOCK_PORT_SPAN } from '../../src/providers/daemon-instance-lock.js'
 import { FakeTransport } from '../../scripts/leader-switch/transport.js'
@@ -138,12 +139,12 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     expect(typeof (await io.op('ping'))).toBe('number')
     // The Mac's processes are judged by the agent's watch there: no operation returns its process list, and no shell script runs here.
     expect((await t.sh('@op:snapshot.sh', { args: [w.R] })).code).toBe(2)
-    await expect(io.op('snapshot' as never)).rejects.toThrow(/in no class of agent-dial-policy/)
-    await expect(io.op('dialogs' as never)).rejects.toThrow(/in no class of agent-dial-policy/)
+    await expect(io.op('snapshot' as never)).rejects.toThrow(/^snapshot on mac: refused-unclassified$/)
+    await expect(io.op('dialogs' as never)).rejects.toThrow(/^dialogs on mac: refused-unclassified$/)
     // The real Mac's watch needs the GO gate in the root, with the sha256 of the facts clouddev judged.
-    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/no gate in the root \(run\/gate\.txt\)/)
+    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/^watchStart on mac: gate-missing$/)
     fs.writeFileSync(path.join(w.R, 'run', 'gate.txt'), '@@ uname\nDarwin arm64\n')
-    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/not the one clouddev judged/)
+    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/^watchStart on mac: gate-mismatch$/)
     const start = await io.op('watchStart', { also: [REPO] })
     expect(Object.keys(start).sort()).toEqual(['kind', 'procs'])
     expect(start.kind).toBe('same')
@@ -151,10 +152,18 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     expect(Array.isArray(await io.op('dialogWatch'))).toBe(true)
     expect(Array.isArray(await io.op('addresses'))).toBe(true)
     // A read outside the root, and a pid that is no process of the run, are refused; listeners come back by pid and address only.
-    await expect(io.op('text', '/etc/hostname')).rejects.toThrow(/reads outside the rehearsal root/)
-    await expect(io.op('processesIn', [w.R, os.homedir()])).rejects.toThrow(/reads outside the rehearsal root/)
-    await expect(io.op('procInfo', 1)).rejects.toThrow(/pid 1 is no process of the run/)
-    expect(await io.op('text', path.join(w.R, 'run', 'token'))).toBe(`${w.token}\n`)
+    await expect(io.op('text', '/etc/hostname')).rejects.toThrow(/^text on mac: refused-outside-root$/)
+    await expect(io.op('processesIn', [w.R, os.homedir()])).rejects.toThrow(/^processesIn on mac: refused-outside-root$/)
+    await expect(io.op('procInfo', 1)).rejects.toThrow(/^procInfo on mac: refused-pid$/)
+    // The root's run/ folder stays on the Mac; any other file of the root is read.
+    await expect(io.op('text', path.join(w.R, 'run', 'gate.txt'))).rejects.toThrow(/^text on mac: refused-outside-root$/)
+    fs.writeFileSync(path.join(w.R, 'machine', 'note'), 'a note\n')
+    expect(await io.op('text', path.join(w.R, 'machine', 'note'))).toBe('a note\n')
+    // Each refusal's full text is in the root, for the person at the Mac.
+    const errors = fs.readFileSync(path.join(w.R, AGENT_ERRORS), 'utf8')
+    expect(errors).toContain('/etc/hostname')
+    expect(errors).toContain('in no class of agent-dial-policy.ts')
+    expect(fs.statSync(path.join(w.R, AGENT_ERRORS)).mode & 0o777).toBe(0o600)
     for (const l of await io.op('listenersUnder', w.R)) expect(Object.keys(l).sort()).toEqual(['addr', 'pid'])
     // Any other shell script is not run from here.
     expect(await t.sh('echo hi')).toMatchObject({ code: 2 })
@@ -165,7 +174,7 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     // This computer's end of the forward is a port of its own pick, never B's 41002 (run c509f8).
     expect(here).not.toBe(41002)
     expect(here).toBeGreaterThan(0)
-    await expect(io.op('tunnel', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(w.pl, 3456)}`])).rejects.toThrow(/tunnel refused/)
+    await expect(io.op('tunnel', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(w.pl, 3456)}`])).rejects.toThrow(/^tunnel on mac: tunnel-refused$/)
     await t.unreverse(31001)
     await t.unforward(41002)
     const calls = fs.readFileSync(w.log, 'utf8').trim().split('\n')

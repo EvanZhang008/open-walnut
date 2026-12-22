@@ -495,7 +495,8 @@ describe('the broker\'s command: one function for the sheet\'s S4b and the fake 
   it('red: the sheet\'s S4b line and the fake Mac\'s broker job are the same command', async () => {
     const input = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/s', cd: 'clouddev', home: '/Users/sam', commit: 'c'.repeat(40), control: 21000, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31234, bunVersion: '1.0.0', evidence: '/home/u/ev', freezeRepo: '/Users/sam/src/walnut', task: '0a1b2c3d-1111-2222-3333-444455556666' } as StageInput
     const sheet = renderSheet(input, buildPlan(input), ['code.tgz'])
-    expect(sheet).toContain(`\n    ${psBrokerCommand(input.root)}\n`)
+    // Its output goes to a file on the Mac first; the command itself is the same.
+    expect(sheet).toContain(` 2>&1 ; ${psBrokerCommand(input.root)}\n`)
     // The fake: what its transport is asked to spawn (a stand-in child that says it listens).
     const spawned: string[] = []
     const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: () => true })

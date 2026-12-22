@@ -70,7 +70,12 @@ export interface GateFacts {
    * such a gate (gateClockRefusal, in judgeMacGate).
    */
   startsUtc: boolean
+  /** gate.sh ran to its end: its last lines are the end marker (`@@ end`, `complete`). False for a file that was cut, by whatever cut it. */
+  complete: boolean
 }
+
+/** The end of every whole gate output (gate.sh's last section). */
+const GATE_END = /(?:^|\n)@@ end\ncomplete\s*$/
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
 
@@ -105,6 +110,7 @@ export function parseGate(raw: string): GateFacts {
     ephemeral: parseEphemeralRange(g('ephemeral')),
     tz,
     startsUtc: tz.zone !== null,
+    complete: GATE_END.test(raw),
   }
 }
 
@@ -197,6 +203,8 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
     if (failed) (kind === 'refuse' ? refuse : wait).push(text())
   }
   const note = (name: string, text: string, extra: { pids?: number[] } = {}) => { checks.push({ name, ok: true, kind: 'note', ...extra }); notes.push(text) }
+  // A cut gate has no process, listener or lock below the cut: every check on them would pass on nothing.
+  check('refuse', 'gate-complete', !f.complete || f.rows.length === 0, () => (f.complete ? 'the gate lists no process at all: its ps part did not run' : 'the gate\'s output has no end marker: it was cut, or gate.sh is too old; run the gate again'))
   const clock = o.rejudge ? null : gateClockRefusal(f)
   if (!o.rejudge) check('refuse', 'clock-utc', clock !== null, () => clock!)
   const fmt = (b: number) => `${(b / GIB).toFixed(1)} GiB`

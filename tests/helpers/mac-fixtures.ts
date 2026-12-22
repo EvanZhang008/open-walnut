@@ -30,6 +30,8 @@ export interface GateSpec {
    * zone, mac-clock.ts gateClockRefusal); null leaves the part out (a gate from before it).
    */
   tz?: string | null
+  /** The end marker, gate.sh's last section; false leaves it out (a cut output). */
+  end?: boolean
 }
 
 export const PS_PROD = [
@@ -79,5 +81,6 @@ export function gateText(g: GateSpec = {}): string {
     '@@ pwlease', g.pwlease ?? '',
     '@@ simlock', g.simlock ?? '',
     '@@ fw', 'Firewall is disabled. (State = 0)',
+    ...(g.end === false ? [] : ['@@ end', 'complete']),
   ].join('\n') + '\n'
 }

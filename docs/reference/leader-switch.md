@@ -2497,7 +2497,13 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   staged in the root (`run/gate.txt`) as the agent's "before": its watch (`mac-watch.ts`) judges every sample there and answers
   pid, start, version, listening and changed per production process with the verdict, and pid and kind per new dialog program.
   A dialed-in agent answers every other operation only inside the run (`agent-dial-policy.ts`: reads inside the root, pids of the
-  run, `listenersUnder` without commands). C0 to C2 save their outputs in `/private/tmp/wrb-<run>.since.ev` on the Mac, and
+  run, `listenersUnder` without commands; the root's `run/` folder, which holds the gate and the watch's full lines, is neither read
+  nor moved by any spelling of its path; git and walnut name no file outside the root). An error is one code of `mac-codes.ts`
+  (`MAC_ERROR_CODES`), never its text: the text goes to `run/agent-errors.txt`. A gate without its end marker (`@@ end`) was cut and
+  is refused; `gate-facts.ts --run` refuses a gate whose root is not that run's. The driver aborts when it cannot read the production
+  watch twice or the dialog watch three times in a row (`watch-poll.ts`). No step of the operator's sheet (`real/mac/stage.ts`
+  `macCommands`) prints a file or a program's output: each goes to a file on the Mac, and fixed words come back (`step-report.ts`,
+  `mac-step-report.ts`); `tests/scripts/mac-sheet-output.test.ts` reads each command for that. C0 to C2 save their outputs in `/private/tmp/wrb-<run>.since.ev` on the Mac, and
   `judge-evidence.ts` runs there, printing only each check's status and stable id (the whole report is `judge.txt` there).
   `tests/scripts/mac-judge-on-mac.test.ts` plants user-shaped text and fails when any of it, or a key outside a whitelist, is sent back.
 - **Gate** (`gate.sh`, `mac-judge.ts judgeMacGate`): refuse (not an Apple silicon Mac, a hold file, 22:00 to 08:00 local, under

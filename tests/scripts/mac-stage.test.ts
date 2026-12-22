@@ -9,6 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { buildPlan, driverCommand, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
+import { gateFactsOf } from '../../scripts/leader-switch/mac-gate-facts.js'
+import { gateText } from '../helpers/mac-fixtures.js'
 import { judgeHostExecAnswer, parseGate } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
@@ -91,28 +93,30 @@ describe('pickPort', () => {
 describe('the sheet', () => {
   const sheet = renderSheet(input, buildPlan(input), ['code.tgz', 'dist.tgz', 'nm.tgz', 'run.tgz', 'bun', 'manifest.txt'])
   it('has every step with its values filled in', () => {
-    for (const s of ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
+    for (const s of ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2', 'Z']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
     // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
-    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
+    expect(sheet).toContain(`( cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status ) >/private/tmp/wrb-ab12cd.since.ev/freeze-start.txt 2>&1 ; bun '/Users/sam/src/walnut'/scripts/leader-switch/real/mac/step-report.ts freeze /private/tmp/wrb-ab12cd.since.ev/freeze-start.txt '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' --run ab12cd 2>`)
     // A deploy already stopping or starting production when the freeze came is not held: the runner's last line says so. The three
     // lines that go on are deploy-queue.sh's own dq_log lines, with this run's reason (a stale line of another freeze does not count).
-    expect(sheet).toContain('"runner <pid> done: nothing waits"')
-    expect(sheet).toContain('"deploys are frozen (leader-switch drill ab12cd): the deploy waits until ..."')
-    expect(sheet).toContain('"the deploy\'s build is ready; it waits for a freeze (leader-switch drill ab12cd) to end at ..."')
-    expect(sheet).toMatch(/"the freeze ended: \.\.\." \(an earlier freeze's end/)
+    // (step-report.ts says that line in one word, judged on the Mac: the log's lines name tasks and paths.)
+    expect(sheet).toMatch(/\n {6}nothing-waits /)
+    expect(sheet).toMatch(/\n {6}held-by-run-freeze /)
+    expect(sheet).toMatch(/freeze-ended \(an earlier freeze's end/)
     // S1 is read again after the freeze whatever the runner's line was (a short deploy seen at the first S1 may be over), and must say go;
     // a wait there follows the same 30 minutes as the runner's line, then F2 and no run.
-    expect(sheet).toMatch(/\nS1r with the freeze live and the runner's line one of the three, [\s\S]*?: read S1 again \(always:/)
+    expect(sheet).toMatch(/\nS1r with the freeze live and the runner one of the two words, [\s\S]*?: read S1 again \(always:/)
     // The GO gate's output stays on the Mac (its evidence folder, then the root), and only its facts are saved on clouddev.
-    expect(sheet).toMatch(/OUT=\/private\/tmp\/wrb-ab12cd\.since\.ev\/preflight\.txt, which prints only/)
-    expect(sheet).toMatch(/as \S+\/gate-facts\.json\)/)
-    expect(sheet).toMatch(/Go on only if it says go\. A deploy process that only waits in the queue under this run's freeze \(the gate's runner\s+line is one of the two freeze lines above\) is a note there, not a wait\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
+    expect(sheet).toMatch(/OUT=\/private\/tmp\/wrb-ab12cd\.since\.ev\/preflight\.txt,\s+which prints only/)
+    expect(sheet).toMatch(/as \S+\/gate-facts\.json\.\n/)
+    expect(sheet).toMatch(/Go on only if it says go\. A deploy process that only waits in the queue under this run's freeze \(held-by-run-freeze\s+above\) is a note there, not a wait\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
     // The first S1 (no freeze yet) waits on every queued deploy; it may go to F1 when those are its only waits, never on any other wait.
-    expect(sheet).toMatch(/F1  only after S1 says go, or its only wait reasons are deploy processes \(every wait line starts "a deploy of the Mac's production\s+is under way: pid"; any other wait or a refuse stops here\)/)
+    expect(sheet).toMatch(/F1  only after S1 says go, or its only wait is the check no-deploy-under-way \(/)
+    // That name is a check the gate's facts carry (mac-judge.ts), not a text that stays on the Mac.
+    expect(gateFactsOf(gateText({ root: '/private/tmp/wrb-none' })).checks.map((c) => c.name)).toContain('no-deploy-under-way')
     expect(sheet).toMatch(/the same 30 minutes from the first F1 start apply[^;]*; when it is still not go by then,\s+or says refuse, run F2, do not run this time, and report to\s+the lead/)
     // A deploy that never ends must not drag the run past Evan's window: the wait has a cap, then F2 and no run.
-    expect(sheet).toMatch(/Wait 30 minutes at most: when the\s+line is still none of the three by then, run F2, do not run this time, and report to\s+the lead/)
-    expect(sheet).toMatch(/No line \("runner.log missing", or nothing printed: the file is empty\): stop, run F2/)
+    expect(sheet).toMatch(/Wait 30 minutes at most: when it\s+is still neither by then, run F2, do not run this time, and report to\s+the lead/)
+    expect(sheet).toMatch(/missing or empty \(no runner line\), or a step-report error: stop, run F2/)
     // The sheet's three lines are what scripts/lib/deploy-queue.sh writes: a reworded dq_log there fails here, not on the Mac.
     const dq = fs.readFileSync(path.join(import.meta.dirname, '../../scripts/lib/deploy-queue.sh'), 'utf8')
     expect(dq).toContain('dq_log "runner $$ done: nothing waits"')
@@ -120,7 +124,7 @@ describe('the sheet', () => {
     expect(dq).toContain('dq_log "the deploy\'s build is ready; it waits $1"')
     expect(dq).toContain('dq_hold_set "for a freeze (${frozen#* }) to end at')
     expect(dq).toContain('dq_log "the freeze ended: ')
-    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status`)
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status )`)
     expect(sheet.indexOf('\nF1 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nF1 ')).toBeLessThan(sheet.indexOf('\nS2 '))
     expect(sheet.indexOf('\nF2 ')).toBeGreaterThan(sheet.indexOf('\nC2 '))
@@ -128,9 +132,9 @@ describe('the sheet', () => {
     // The sandbox count is of the run's own processes: the pid list is made before the cleanup removes the root, and C2 reads it (the whole-Mac `grep -c deny` is gone).
     expect(sheet.indexOf('\nC0 ')).toBeGreaterThan(sheet.indexOf('\nR '))
     expect(sheet.indexOf('\nC0 ')).toBeLessThan(sheet.indexOf('\nC1 '))
-    expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids --spare=<pid of the ssh master job> > /private/tmp/wrb-ab12cd.since.ev/run-pids.txt ;')
+    expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids --spare=<pid of the ssh master job> >/private/tmp/wrb-ab12cd.since.ev/run-pids.txt 2>')
     // C0 copies the agent's full lines out of the root for the Mac's own judge (they never leave the Mac).
-    expect(sheet).toMatch(/for f in procs-before\.txt procs-during\.txt procs-changed\.txt dialogs\.txt; do \[ -e \/private\/tmp\/wrb-ab12cd\/run\/\$f \] && cp \/private\/tmp\/wrb-ab12cd\/run\/\$f \/private\/tmp\/wrb-ab12cd\.since\.ev\/\$f; done/)
+    expect(sheet).toContain('for f in procs-before.txt procs-during.txt procs-changed.txt dialogs.txt agent-errors.txt agent.out; do if [ -e /private/tmp/wrb-ab12cd/run/$f ]; then cp /private/tmp/wrb-ab12cd/run/$f /private/tmp/wrb-ab12cd.since.ev/$f || exit 1; fi; done')
     // S2 stages the GO gate in the root, the agent's before.
     expect(sheet).toContain('cp /private/tmp/wrb-ab12cd.since.ev/preflight.txt /private/tmp/wrb-ab12cd/run/gate.txt')
     // C0 leaves out the same ssh master C1 spares (neither it nor the broker is sandboxed; review round 2, item 1).
@@ -165,11 +169,11 @@ describe('the sheet', () => {
     expect(at('F1')).toBeLessThan(at('S1r'))
     expect(at('S1r')).toBeLessThan(at('R'))
     expect(at('R')).toBeLessThan(at('S2'))
-    expect(sheet).toMatch(/\nS1r with the freeze live and the runner's line one of the three, at least a minute after S0 ended \(the two clocks\), and right before R \(nothing else in between/)
+    expect(sheet).toMatch(/\nS1r with the freeze live and the runner one of the two words, at least a minute after S0 ended \(the two clocks\), and right before R \(nothing else in between/)
     expect(sheet).toMatch(/R refuses a gate read before S0's end, or less than a minute after it\)/)
-    expect(sheet).toMatch(/with a gate \(preflight\.txt\) read before S0 ended/)
+    expect(sheet).toMatch(/with a gate \(gate-facts\.json\) read before S0 ended/)
     // F1 still says what to do with no runner line, before its own answer is saved.
-    expect(sheet.slice(at('F1'), at('S1r'))).toMatch(/No line \("runner\.log missing"[\s\S]*Save the answer as \S+\/freeze-start\.txt$/)
+    expect(sheet.slice(at('F1'), at('S1r'))).toMatch(/missing or empty \(no runner line\)[\s\S]*Save the two lines as \S+\/freeze-start\.txt$/)
   })
   it('red: the quiet window\'s commands print their operator-step line by the Mac\'s clock, saved as operator-steps.txt; F1 and F2 print none (nothing reads a freeze line)', () => {
     expect(sheet).not.toContain('operator-step freeze')
@@ -178,7 +182,7 @@ describe('the sheet', () => {
   })
   it('S4b starts the ps broker outside the sandbox before S5, with this run\'s paths, and C1 stops its job (no system program is copied)', () => {
     expect(sheet).toMatch(/^S4b the ps broker, as its own background job OUTSIDE the sandbox \(wait_for file \/private\/tmp\/wrb-ab12cd\/run\/ps\.sock\), cwd \/private\/tmp\/wrb-ab12cd\/run/m)
-    expect(sheet).toContain('\n    cd /private/tmp/wrb-ab12cd/run && exec /usr/bin/env -i HOME=/private/tmp/wrb-ab12cd/machine TMPDIR=/private/tmp/wrb-ab12cd/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 /private/tmp/wrb-ab12cd/bin/bun /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/ps-broker.ts /private/tmp/wrb-ab12cd\n')
+    expect(sheet).toContain('\n    exec >/private/tmp/wrb-ab12cd.since.ev/ps-broker.txt 2>&1 ; cd /private/tmp/wrb-ab12cd/run && exec /usr/bin/env -i HOME=/private/tmp/wrb-ab12cd/machine TMPDIR=/private/tmp/wrb-ab12cd/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 /private/tmp/wrb-ab12cd/bin/bun /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/ps-broker.ts /private/tmp/wrb-ab12cd\n')
     expect(sheet.indexOf('\nS4b ')).toBeGreaterThan(sheet.indexOf('\nS4a '))
     expect(sheet).toContain('its pid file (/private/tmp/wrb-ab12cd/run/ps-broker.pid, which C0 reads)')
     expect(sheet.indexOf('\nS4b ')).toBeLessThan(sheet.indexOf('\nS5 '))
@@ -187,29 +191,30 @@ describe('the sheet', () => {
   })
   it('red: S4a checks the root\'s bun (signature, version; our own bun only re-signed) after S4 stages it and before S4b first starts it', () => {
     expect(sheet).toMatch(/^S4a check the root's bun before its first start/m)
-    expect(sheet).toContain('sh /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/check-bun.sh /private/tmp/wrb-ab12cd\n')
-    expect(sheet).toContain('Anything but its last line "check-bun: ready" stops here')
+    expect(sheet).toContain('sh /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/check-bun.sh /private/tmp/wrb-ab12cd ) >')
+    expect(sheet).toContain('Anything but "check-bun: ready" stops here')
     expect(sheet.indexOf('\nS4a ')).toBeGreaterThan(sheet.indexOf('\nS4 '))
     expect(sheet.indexOf('\nS4a ')).toBeLessThan(sheet.indexOf('\nS4b '))
   })
   it('S5 and S7 give their sandboxed processes files of the root as stdout and stderr, not the job\'s own log (go4 sandbox denials)', () => {
     const line = (s: string) => sheet.split('\n').slice(sheet.split('\n').findIndex((l) => l.startsWith(`${s} `))).find((l) => /prepare\.sh|sandbox-exec/.test(l))!
-    expect(line('S5')).toContain('prepare.sh /private/tmp/wrb-ab12cd </dev/null >/private/tmp/wrb-ab12cd/run/selftest.out 2>&1 ; rc=$? ; cat /private/tmp/wrb-ab12cd/run/selftest.out ; exit $rc')
+    expect(line('S5')).toContain('prepare.sh /private/tmp/wrb-ab12cd </dev/null ) >/private/tmp/wrb-ab12cd/run/selftest.out 2>&1 ; rc=$? ;')
     const s7 = line('S7')
     expect(s7).not.toMatch(/^\s*exec /)
     expect(s7).toContain('--token-file /private/tmp/wrb-ab12cd/run/token </dev/null >/private/tmp/wrb-ab12cd/run/agent.out 2>&1 & a=$! ;')
-    // The operator still sees the agent's output (wait_for "agent: dialed"), and the job ends with the agent.
-    expect(s7).toContain('/usr/bin/tail -n +1 -f /private/tmp/wrb-ab12cd/run/agent.out & t=$! ; wait $a ; rc=$? ; sleep 1 ; kill $t ; exit $rc')
+    // The operator still sees that it dialed (wait_for "agent: dialed"), never its output, and the job ends with the agent.
+    expect(s7).not.toContain('tail')
+    expect(s7).toMatch(/wait \$a ; rc=\$\? ; wait \$w ; echo "agent: ended \$rc" ; exit \$rc$/)
     expect(sheet).toMatch(/S7 {2}the agent, background job, wait_for output "agent: dialed"/)
   })
-  it('the S7 line, as a shell runs it, shows the agent\'s lines on its own output and exits with the agent\'s code', () => {
+  it('the S7 line, as a shell runs it, says the agent dialed on its own output and exits with the agent\'s code', () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 's7-'))
     try {
       fs.mkdirSync(path.join(d, 'run'))
       // A stand-in for sandbox-exec and the agent: prints the dial line on stderr, checks its stdout is the root's file, exits 3.
-      const s7 = line7().replaceAll('/private/tmp/wrb-ab12cd', d).replace(/\/usr\/bin\/sandbox-exec .*? <\/dev\/null/, () => `sh -c '[ "$(readlink /proc/$$/fd/1)" = "${d}/run/agent.out" ] && echo "agent: dialed" >&2 && exit 3; exit 9' </dev/null`).replace('/usr/bin/tail', 'tail')
+      const s7 = line7().replaceAll('/private/tmp/wrb-ab12cd', d).replace(/\/usr\/bin\/sandbox-exec .*? <\/dev\/null/, () => `sh -c '[ "$(readlink /proc/$$/fd/1)" = "${d}/run/agent.out" ] && echo "agent: dialed" >&2 && exit 3; exit 9' </dev/null`)
       const r = spawnSync('bash', ['-c', s7], { encoding: 'utf8', timeout: 20_000 })
-      expect(r.stdout).toContain('agent: dialed')
+      expect(r.stdout).toBe('agent: dialed\nagent: ended 3\n')
       expect(r.status).toBe(3)
     } finally { fs.rmSync(d, { recursive: true, force: true }) }
   })
