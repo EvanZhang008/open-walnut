@@ -151,8 +151,8 @@ export function useVoiceConversation(
       // Leaving an answer: what the mic heard under it, the numbers the barge-in rules are tuned by, and
       // how many recordings began with a sound under it (each a recorder made: a count that climbs is a cost).
       // With the answer's dips on (a mic the browser cancels the output from): how many times it was turned down and for how long in all.
-      // A talk-over that holds the answer says the dips just before it were its beginning: they cost none of the dips' budget.
-      const dips = current.phase === 'speaking' && micRef.current?.echoCancelled ? duckRef.current?.report(performance.now(), event.type === 'barge-in') : undefined;
+      // What the phase left and its event mean for the dips' budget is the rule's own decision (answer-duck.ts `left`).
+      const dips = duckRef.current?.left({ phase: current.phase, event: event.type, cancelled: !!micRef.current?.echoCancelled, nowMs: performance.now() });
       const under = current.phase === 'speaking' ? { echo: activityRef.current.levels(), early: micRef.current?.earlyTakes ?? null, ...(dips ? { duck: dips } : {}) } : {};
       log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under });
       // Before the effects reset it: what was read to its end says what the room leaks, an answer the mic cut may have been
@@ -277,7 +277,11 @@ export function useVoiceConversation(
       case 'resume-speaking': {
         const speaker = speakerRef.current;
         // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.
-        if (speaker?.resume()) activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
+        if (speaker?.resume()) {
+          activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
+          // A noise held it: the dips just before that hold were nobody's beginning, and count against their budget again.
+          duckRef.current?.wentOn();
+        }
         if (effect.more) say('enqueue', effect.more, gen);
         // Nothing was held after all and nothing waited: the answer is over.
         else if (!speaker || speaker.idle) dispatch({ type: 'speech-done' });

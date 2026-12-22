@@ -630,7 +630,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toMatch(/if \(type === 'speak' \|\| speaker\.idle\) \{\s*noiseHoldsRef\.current = 0;\s*activityRef\.current\.reset\(talkOverOptions\(!!micRef\.current\?\.echoCancelled\)\);/)
     // A held answer going on is heard under the way a new one is. Two holds in a row in one answer that held no
     // words (someone typing) and the rest of it gets the stricter levels: a steady noise must not stall the answer.
-    expect(hook).toContain('if (speaker?.resume()) activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled))')
+    expect(hook).toMatch(/if \(speaker\?\.resume\(\)\) \{\s*activityRef\.current\.reset\(talkOverOptions\(\+\+noiseHoldsRef\.current < NOISE_HOLDS_MAX && !!micRef\.current\?\.echoCancelled\)\);/)
     expect(hook).toContain('const NOISE_HOLDS_MAX = 2;')
     expect(hook.match(/noiseHoldsRef\.current/g)?.length).toBe(2)
     expect(hook.match(/talkOverOptions\(/g)?.length).toBe(3)

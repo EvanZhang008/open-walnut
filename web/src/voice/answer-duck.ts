@@ -14,7 +14,10 @@
  * Two parts, both pure. `AnswerDuck` is the rule: fed the loud time the
  * detector counts toward a talk-over (voice-activity.ts `loudTime`), it says
  * when to turn the answer down and for how long, keeps the dips that are no
- * talk-over within a budget, and counts them for the log. `DuckGain` is the level: one gain's envelope, ramps only (no click),
+ * talk-over within a budget, and counts them for the log. Voice mode decides
+ * nothing of it: it passes each sample of its timer (`sample`), each phase it
+ * leaves (`left`) and a held answer going on (`wentOn`), as they are.
+ * `DuckGain` is the level: one gain's envelope, ramps only (no click),
  * scheduled on the audio clock so a busy page never leaves an answer down.
  */
 
@@ -29,6 +32,18 @@ export interface DipSample {
   /** The loud time the detector counts toward a talk-over now (voice-activity.ts `loudTime`); null: none. */
   loudMs: number | null;
   /** When the sample was taken (ms). */
+  nowMs: number;
+}
+
+/** A phase voice mode leaves, as the rule is given it. */
+export interface PhaseLeft {
+  /** The phase it leaves: only `speaking` is an answer being read. */
+  phase: string;
+  /** The event that made it leave (conversation-machine.ts): `barge-in` is a talk-over. */
+  event: string;
+  /** The browser cancels the output from this mic: there a talk-over holds the answer for its take to decide. */
+  cancelled: boolean;
+  /** When (ms). */
   nowMs: number;
 }
 
@@ -53,7 +68,10 @@ export interface DuckOptions {
   strictMs: number;
   /** With this many such dips in the window there is no dip at all until the oldest is out of it. */
   maxDips: number;
-  /** A talk-over says the dips begun this long before it were its own beginning: they are not counted against the budget. */
+  /**
+   * A talk-over says the dips begun this long before it were its own beginning: they are not counted
+   * against the budget, unless its take holds no words and the answer goes on (a noise held it).
+   */
   followMs: number;
 }
 
@@ -110,6 +128,12 @@ export class AnswerDuck {
   private dip: { since: number; fullAt: number } | null = null;
   /** When each dip no talk-over followed began (ms), the oldest first. Kept from answer to answer: the room is the same one. */
   private wasted: number[] = [];
+  /**
+   * The dips just before the talk-over that holds the answer now (when each began, ms): set aside
+   * until the take says what the sound was. Words: they were its beginning, and are dropped. None
+   * (the answer goes on): they were a noise's, and go back to `wasted`.
+   */
+  private aside: number[] = [];
   private dips = 0;
   private ms = 0;
 
@@ -128,6 +152,8 @@ export class AnswerDuck {
    */
   sample(s: DipSample): boolean {
     if (!this.on || s.phase !== 'speaking' || !s.cancelled || s.talkOver) return false;
+    // An answer is read with nobody having said the held one goes on: that one was cut, its dips were a person's beginning.
+    this.aside = [];
     if (this.dip && s.nowMs >= this.dip.fullAt) this.close(this.dip.fullAt);
     // One dip at a time, every one the same length: the next starts once this one is back up.
     if (this.dip || s.loudMs === null || s.loudMs < this.needs(s.nowMs)) return false;
@@ -147,13 +173,39 @@ export class AnswerDuck {
   }
 
   /**
+   * Voice mode left a phase: the dips of the answer it was reading, for the log, and a new count
+   * from here. Null, and nothing changes, when it was not reading an answer through a mic the
+   * browser cancels the output from (and with the experiment off). Through such a mic a talk-over
+   * (`barge-in`) holds the answer, so the dips just before it are set aside (see `report`).
+   */
+  left(step: PhaseLeft): DuckReport | null {
+    if (step.phase !== 'speaking' || !step.cancelled) return null;
+    return this.report(step.nowMs, step.event === 'barge-in');
+  }
+
+  /**
+   * The answer a talk-over held goes on: its take held no words, so a noise held it (a cough,
+   * keys, a television) and the dips before it were no person's beginning. They count against
+   * the budget again, as begun when they began. Without this a noise that holds the answer took
+   * the budget away each time: three dips, a hold, three more.
+   */
+  wentOn(): void {
+    if (!this.aside.length) return;
+    this.wasted = [...this.wasted, ...this.aside].sort((a, b) => a - b);
+    this.aside = [];
+  }
+
+  /**
    * The answer was left (read, held, stopped): its dips for the log (null with the experiment
    * off), and a new count from here. The speaker is at its full level again by itself. `held`: a
-   * talk-over held it, so the dips just before were the beginning of that and cost no budget.
+   * talk-over held it, so the dips just before may be the beginning of that: they are set aside,
+   * out of the budget, until the answer goes on (`wentOn`: counted again) or anything else is
+   * read or left (dropped: the take held words, or the answer ended some other way).
    */
   report(nowMs: number, held = false): DuckReport | null {
     if (!this.on) return null;
     if (this.dip) this.close(Math.min(nowMs, this.dip.fullAt));
+    this.aside = held ? this.wasted.filter((at) => nowMs - at <= this.opts.followMs) : [];
     if (held) this.wasted = this.wasted.filter((at) => nowMs - at > this.opts.followMs);
     const report = { dips: this.dips, ms: Math.round(this.ms) };
     this.dips = 0;

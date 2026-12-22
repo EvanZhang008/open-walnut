@@ -6,6 +6,7 @@
  * the speech route are fakes; nothing makes a sound.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 interface Fetch { text: string; signal?: AbortSignal; resolve: () => void; resolveWith: (audio: unknown) => void; reject: (err: Error) => void }
 const fetches: Fetch[] = []
@@ -309,6 +310,144 @@ describe('the budget: sounds that are no talk-over never keep the answer down', 
     expect(duck.report(2000)).toEqual({ dips: 2, ms: 2 * DIP_MS })
     // The next answer, three seconds later.
     expect(feed(0, 5000)).toBe(false)
+  })
+
+  /**
+   * A sound that never stops being loud under an answer, with a hold after `holdsAt` each: the talk-over, a take
+   * of 1.5 s, and then either the answer goes on (a noise: the take held no words) or it does not (a person:
+   * their words were sent, and what is read next is another answer). When each dip began, over 30 s.
+   */
+  const dipsWithHolds = (holdsAt: number[], noise: boolean) => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    const at: number[] = []
+    let t = 0
+    for (const until of [...holdsAt, 30_000]) {
+      for (; t < until; t += 50) if (feed(t === 0 ? 0 : 50, t)) at.push(t)
+      if (until === 30_000) break
+      duck.left({ phase: 'speaking', event: 'barge-in', cancelled: true, nowMs: t })
+      t += 1500
+      if (noise) duck.wentOn()
+    }
+    return at
+  }
+  const mostInAWindow = (at: number[]) => Math.max(...at.map((s) => at.filter((x) => x >= s && x < s + DUCK_OPTIONS.windowMs).length))
+
+  // The review's second round, N1: a hold took back the dips before it at once, before its take said whether a person talked,
+  // so a steady noise that held the answer twice gave 9 dips in 10 s instead of 3.
+  it('a noise that holds the answer takes no budget back: steady loud samples and two noise holds never give more than the budget\'s dips in any 10 s', () => {
+    // The first hold right after the third dip (they began at 0, 850 and 1700 ms), the second two seconds after the answer went on.
+    const at = dipsWithHolds([1750, 5250], true)
+    expect(at.slice(0, 3)).toEqual([0, 850, 1700])
+    expect(mostInAWindow(at)).toBe(DUCK_OPTIONS.maxDips)
+    // The three dips before the first hold are counted as begun when they began: none until the oldest is 10 s old.
+    expect(at[3]).toBe(10_000)
+    // Wherever the two holds fall.
+    for (const first of [600, 900, 1750, 2600, 4000]) for (const gap of [1600, 2500, 4000]) expect(mostInAWindow(dipsWithHolds([first, first + gap], true))).toBeLessThanOrEqual(DUCK_OPTIONS.maxDips)
+  })
+
+  it('the same two holds by a person whose words were sent take their dips back, as before: the next answer dips at once', () => {
+    const at = dipsWithHolds([1750, 5250], false)
+    expect(at.slice(0, 6)).toEqual([0, 850, 1700, 3250, 4100, 4950])
+    expect(mostInAWindow(at)).toBeGreaterThan(DUCK_OPTIONS.maxDips)
+  })
+
+  it('the dips set aside at a hold are dropped once another answer is read or left: nothing said later brings them back', () => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    // A person: two dips, the talk-over, their words are sent (the held answer never goes on).
+    feed(0, 0)
+    feed(0, 850)
+    duck.left({ phase: 'speaking', event: 'barge-in', cancelled: true, nowMs: 1000 })
+    // The next answer is read: its first loud sample dips, so those two cost nothing.
+    expect(feed(0, 4000)).toBe(true)
+    // Nothing is held now: a `wentOn` with no hold before it counts nothing again.
+    duck.wentOn()
+    expect(feed(0, 5000)).toBe(true)
+  })
+})
+
+// The review's second round, N3: with these decisions made in voice mode's hook, nothing failed when the hook said
+// `held = false` or never passed a sample. They are the rule's now, held here by behaviour; the hook only passes values.
+describe('what voice mode passes the rule: each phase it leaves, a held answer going on, each sample of its timer', () => {
+  const left = (duck: AnswerDuck, nowMs: number, more: { phase?: string; event?: string; cancelled?: boolean } = {}) => duck.left({ phase: 'speaking', event: 'barge-in', cancelled: true, nowMs, ...more })
+  /** Two dips nothing followed, then the answer is left at 1900 ms the given way; answers whether the first loud sample of what is read next dips. */
+  const nextDipsAfter = (more: { phase?: string; event?: string; cancelled?: boolean }) => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    feed(0, 0)
+    feed(0, 850)
+    const report = left(duck, 1900, more)
+    return { report, dips: feed(0, 3000) }
+  }
+
+  it('a talk-over through a mic the browser cancels the output from: the dips are reported, and the ones just before it cost no budget', () => {
+    expect(nextDipsAfter({})).toEqual({ report: { dips: 2, ms: 2 * DIP_MS }, dips: true })
+  })
+
+  it.each(['speech-done', 'tap', 'run-stopped', 'speak-failed', 'replay'])('the answer left by %s: reported, and nothing is taken back', (event) => {
+    expect(nextDipsAfter({ event })).toEqual({ report: { dips: 2, ms: 2 * DIP_MS }, dips: false })
+  })
+
+  it.each([{ phase: 'waiting' }, { phase: 'listening' }, { phase: 'transcribing' }, { cancelled: false }])('leaving %o is no answer read through such a mic: nothing is reported, and nothing changes', (more) => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    feed(0, 0)
+    feed(0, 850)
+    expect(left(duck, 1900, more)).toBeNull()
+    // Still counted, and still in the budget.
+    expect(feed(0, 3000)).toBe(false)
+    expect(duck.report(4000)).toEqual({ dips: 2, ms: 2 * DIP_MS })
+  })
+
+  it('a held answer that goes on counts the dips before its hold again; one that is cut does not', () => {
+    const goesOn = (noise: boolean) => {
+      const { duck, feed } = rule(DUCK_OPTIONS)
+      feed(0, 0)
+      feed(0, 850)
+      left(duck, 1900)
+      if (noise) duck.wentOn()
+      return feed(0, 3000)
+    }
+    expect(goesOn(true)).toBe(false)
+    expect(goesOn(false)).toBe(true)
+  })
+
+  it('with the experiment off: nothing is reported for any phase left, and a held answer going on does nothing', () => {
+    const { duck, asked, feed } = rule(DUCK_OPTIONS, { on: false })
+    feed(0, 0)
+    expect(left(duck, 1500)).toBeNull()
+    duck.wentOn()
+    expect(feed(0, 3000)).toBe(false)
+    expect(asked).toEqual([])
+  })
+
+  // The hook cannot be run in a unit test (the mic, the audio context, the socket), so its side is held the way
+  // this repository holds the hook elsewhere: the lines that pass the values, as they are, and nothing decided beside them.
+  describe('the hook', () => {
+    const hook = readFileSync('web/src/hooks/useVoiceConversation.ts', 'utf8')
+
+    it('passes every phase it leaves with its event and the mic, and decides nothing of what a hold is', () => {
+      expect(hook).toContain('const dips = duckRef.current?.left({ phase: current.phase, event: event.type, cancelled: !!micRef.current?.echoCancelled, nowMs: performance.now() });')
+      expect(hook).toContain("...(dips ? { duck: dips } : {})")
+      // The rule's own `report(nowMs, held)` is never called from the hook: whether the answer was held is not the hook's to say.
+      expect(hook).not.toMatch(/duckRef\.current\??\.report\(/)
+    })
+
+    it('passes every sample taken while an answer is read or the session works, after the talk-over is heard', () => {
+      expect(hook).toContain('duckRef.current?.sample({ phase: s.phase, cancelled: mic.echoCancelled, talkOver, loudMs: activityRef.current.loudTime, nowMs: now });')
+      const timer = hook.slice(hook.indexOf("} else if (s.phase === 'speaking' || s.phase === 'waiting') {"))
+      expect(timer.indexOf('duckRef.current?.sample(')).toBeGreaterThan(timer.indexOf('const talkOver = mic.hearTalkOver('))
+      expect(timer.indexOf('duckRef.current?.sample(')).toBeLessThan(timer.indexOf('}, SAMPLE_MS);'))
+    })
+
+    it('says a held answer goes on only where the speaker went on with one', () => {
+      expect(hook).toMatch(/if \(speaker\?\.resume\(\)\) \{[^}]*duckRef\.current\?\.wentOn\(\);\s*\}/)
+      expect(hook.match(/\.wentOn\(/g)?.length).toBe(1)
+    })
+
+    it('makes one rule a conversation, with the experiment as it is when the conversation opens, and uses it nowhere else', () => {
+      expect(hook).toContain("const dips = experimentalOn('voice_answer_dip');")
+      expect(hook).toContain('duckRef.current = new AnswerDuck(DUCK_OPTIONS, dips, (depth, holdMs) => speaker.duck(depth, holdMs));')
+      // The three calls above, the rule made, and dropped when the conversation closes.
+      expect(hook.match(/duckRef\.current/g)?.length).toBe(5)
+    })
   })
 })
 
