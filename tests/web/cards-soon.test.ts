@@ -203,8 +203,13 @@ describe('cards soon', () => {
     soon.committed()
     soon.start()
     expect(f.size()).toBe(1)
+    let told = 0
+    soon.subscribe(() => { told++ })
+    const waiting = soon.take('c')
+    expect(soon.drawn(waiting)).toBe(false)
     soon.reopen()
     expect(f.size(), 'the frames of the list that left are over').toBe(0)
+    expect(soon.drawn(waiting) && told > 0, 'a card still on the page that waited is drawn, and told').toBe(true)
     const again = ['a', 'b', 'c'].map((k) => soon.take(k))
     expect(again.map((p) => soon.drawn(p))).toEqual([false, false, false])
     soon.committed()

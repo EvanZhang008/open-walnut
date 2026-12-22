@@ -147,6 +147,8 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       // No card waits: the next one that comes opens a window of its own (take), with nothing drawn at once.
       released = taken;
       forCard = true;
+      // A card still on the page that waited (one drawn over the list by its search) is drawn by that: told now, no step is left to tell it.
+      notify();
     },
     drawFrom(place, n) {
       let any = false;

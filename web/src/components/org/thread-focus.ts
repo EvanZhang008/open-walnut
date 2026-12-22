@@ -6,7 +6,7 @@
  * bar, a task's Threads beside its chat, another node). Kept a short while, so a view that mounts
  * after the click still takes it; once a view took it, only a moment more.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
@@ -242,7 +242,10 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   const handled = useRef(0);
   const targetOf = useRef(target);
   targetOf.current = target;
-  useEffect(() => {
+  // Before the paint: the frame that first shows the view shows the asked card as a card, marked,
+  // and its jump begun. Taken after it, a list that came back for the card (cards-soon.tsx reopen)
+  // showed a frame of titles first, and any list the card unmarked and out of view (2026-12-22).
+  useLayoutEffect(() => {
     const ask = askOf(node);
     if (!node || !ask || !list || ask.seq <= handled.current) return;
     // A list read before the thread was there keeps the ask for the next read.
