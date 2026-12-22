@@ -23,13 +23,18 @@
  *     (an isLoopback* call, a 127.0.0.1 / ::1 literal, a /127.../ regex).
  *     Reading it for a log line or a rate-limit key is fine.
  * Exempt: only the middleware that is supposed to see the raw socket.
+ *
+ * Speed: src/ is about 4,500 files and 60 MB, and parsing all of them took this file past its
+ * 15 s on a loaded host. They are read once, in parallel (tests/helpers/source-files.ts), and
+ * only a file whose text names what a finding needs (MAY_DECIDE) is parsed: about 30.
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { loadSources, type SourceSet } from '../helpers/source-files.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -42,6 +47,12 @@ const RAW_SOCKET_MIDDLEWARE = [
 
 const ORIGIN_RULE = new Set(['requestOrigin', 'isOnBehalfOfRemote'])
 const LOOPBACK_LITERALS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost'])
+/**
+ * A finding needs a call named classifyLocalRequest (an alias is made by an import or a
+ * destructuring that names it) or a socket read (`.remoteAddress`, `req.ip`, `request?.ip`):
+ * a file whose text names none of them holds none, and is not parsed.
+ */
+const MAY_DECIDE = /classifyLocalRequest|remoteAddress|\.\s*ip\b/
 
 interface Finding { file: string; line: number; fn: string; why: string }
 
@@ -95,6 +106,7 @@ function isLoopbackTest(n: ts.Node): boolean {
 
 /** Every socket-only "this Mac" decision in one source file. */
 export function findSocketOnlyGuards(file: string, text: string): Finding[] {
+  if (!MAY_DECIDE.test(text)) return []
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   // classifyLocalRequest under any local name (`import { classifyLocalRequest as x }`, a destructured dynamic import).
   const classifyNames = new Set(['classifyLocalRequest'])
@@ -147,23 +159,16 @@ export function findSocketOnlyGuards(file: string, text: string): Finding[] {
   return out.sort((a, b) => a.line - b.line)
 }
 
-function sourceFiles(dir: string): string[] {
-  const out: string[] = []
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) out.push(full)
-  }
-  return out
-}
+let sources: SourceSet
+beforeAll(async () => { sources = await loadSources(repoRoot, ['src']) })
 
 describe('"this Mac only" decisions use the caller-origin rule', () => {
   it('no guard under src/ decides from the socket alone', () => {
     const findings: Finding[] = []
-    for (const full of sourceFiles(path.join(repoRoot, 'src'))) {
-      const rel = path.relative(repoRoot, full).split(path.sep).join('/')
+    for (const rel of sources.files) {
+      if (!rel.endsWith('.ts') || rel.endsWith('.d.ts')) continue
       if (RAW_SOCKET_MIDDLEWARE.includes(rel)) continue
-      findings.push(...findSocketOnlyGuards(rel, fs.readFileSync(full, 'utf-8')))
+      findings.push(...findSocketOnlyGuards(rel, sources.text(rel)))
     }
     const report = findings.map((f) => `  ${f.file}:${f.line} (${f.fn}): ${f.why}`).join('\n')
     expect(findings, [
@@ -261,5 +266,19 @@ describe('the checker itself', () => {
       }`)).toEqual([])
     // A loopback test on a URL, not on a socket.
     expect(flagged(`function usable(origin) { return !isLoopbackHostname(new URL(origin).hostname) }`)).toEqual([])
+  })
+
+  it('the text test that skips the parse lets through every shape a finding can have', () => {
+    // An optional chain, a read split over lines, a namespace call: each still names what MAY_DECIDE looks for.
+    expect(flagged(`const local = (request) => isLoopbackAddress(request?.ip)`)).toEqual(['local: tests the socket address for loopback'])
+    expect(flagged(`
+      function peer(req) {
+        return isLoopbackAddress(req
+          .ip)
+      }`)).toEqual(['peer: tests the socket address for loopback'])
+    expect(flagged(`
+      import * as trust from './local-trust.js'
+      function mine(req) { return trust.classifyLocalRequest(req).trusted }`))
+      .toEqual(['mine: classifyLocalRequest() decides before requestOrigin() / isOnBehalfOfRemote()'])
   })
 })

@@ -1,7 +1,8 @@
 /**
  * The repo's source, read once per test file, for guards that scan it ("every caller of X
- * does Y"). Each file is read in parallel and kept with its comments stripped, so a guard
- * asks any number of questions of it for the price of one read.
+ * does Y"). Each file is read in parallel and kept as it is on disk (`text`), and with its
+ * comments stripped once asked for (`code`), so a guard asks any number of questions of it for
+ * the price of one read.
  *
  * Why not a loop of readFileSync per question: a scan of src/ and web/src/ is about 4,500
  * files, and on a loaded machine each synchronous read waits its turn (2026-11-15, load 110:
@@ -16,6 +17,8 @@ export interface SourceSet {
   readonly files: readonly string[]
   /** A file's text with block and line comments removed. */
   code(rel: string): string
+  /** A file's text as it is on disk, comments kept (for a guard that hands it to a parser). */
+  text(rel: string): string
   /** The files whose comment-free text matches `re`, sorted. */
   filesWith(re: RegExp): string[]
 }
@@ -35,25 +38,34 @@ export function stripComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 }
 
-/** Read `dirs` under `root` once, in parallel. A file asked for outside them is read (once) on demand. */
+/**
+ * Read `dirs` under `root` once, in parallel. A file asked for outside them is read (once) on
+ * demand. A file's comment-free text is made the first time it is asked for, then kept.
+ */
 export async function loadSources(root: string, dirs: readonly string[]): Promise<SourceSet> {
   const files = (await Promise.all(dirs.map((d) => walk(root, d)))).flat().sort()
-  const texts = new Map<string, string>()
+  const raw = new Map<string, string>()
+  const stripped = new Map<string, string>()
   // At most READERS files open at once: a box whose open-file limit is 256 or 1024 never sees EMFILE.
   const READERS = 64
   let next = 0
   await Promise.all(Array.from({ length: Math.min(READERS, files.length) }, async () => {
     while (next < files.length) {
       const rel = files[next++]!
-      texts.set(rel, stripComments(await fs.promises.readFile(path.join(root, rel), 'utf8')))
+      raw.set(rel, await fs.promises.readFile(path.join(root, rel), 'utf8'))
     }
   }))
-  const code = (rel: string): string => {
-    let text = texts.get(rel)
-    if (text === undefined) texts.set(rel, text = stripComments(fs.readFileSync(path.join(root, rel), 'utf8')))
-    return text
+  const text = (rel: string): string => {
+    let t = raw.get(rel)
+    if (t === undefined) raw.set(rel, t = fs.readFileSync(path.join(root, rel), 'utf8'))
+    return t
   }
-  return { files, code, filesWith: (re) => files.filter((f) => re.test(code(f))) }
+  const code = (rel: string): string => {
+    let t = stripped.get(rel)
+    if (t === undefined) stripped.set(rel, t = stripComments(text(rel)))
+    return t
+  }
+  return { files, code, text, filesWith: (re) => files.filter((f) => re.test(code(f))) }
 }
 
 /**
