@@ -29,6 +29,7 @@ import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js
 import { threadRead } from '../../src/ops/org-answer-shapes.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Status5 } from '../../src/core/org/thread-status5.js'
+import { conversationStatusNow } from '../../src/core/org/conversation-status-switch.js'
 
 const SID = '88888888-7777-4888-9999-000000000005'
 let base = ''
@@ -54,6 +55,8 @@ const patch = (id: string, body: Record<string, unknown>, headers: Record<string
 async function switches(on: Record<string, boolean>): Promise<void> {
   expect((await api('PUT', '/api/config', { experimental: on })).status).toBe(200)
   if ('threads_requests' in on) await vi.waitFor(() => { expect(threadsRequestsNow()).toBe(on.threads_requests) }, { timeout: 5000 })
+  // The answer shaper reads the switch as last read (conversation-status-switch.ts): the config sync sets it.
+  if ('threads_conversation_status' in on) await vi.waitFor(() => { expect(conversationStatusNow()).toBe(on.threads_conversation_status) }, { timeout: 5000 })
 }
 /** His message on the lead's Threads, answered by the lead's session: the thread and the reply's id. */
 async function answered(question: string, answer: string): Promise<{ id: string; mid: string; rid: string; t: Served }> {
@@ -106,14 +109,16 @@ describe('the five statuses, served', () => {
 
     const before = Date.now()
     const snoozed = await patch(id, { snooze_replies: [{ id: r.id, for: '10m' }] })
+    const after = Date.now()
     expect(snoozed.status, JSON.stringify(snoozed.json)).toBe(200)
     expect(snoozed.json.thread.status5, 'the ack route answers the thread as the reads do').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged', [r.id!]: 'wait' } })
     t = await getThread(id)
     const stored = t.messages[0]!.replies!.find((x) => x.id === r.id)!
     expect(stored.snoozed).toMatchObject({ by: 'human' })
+    // Ten minutes from the moment the route read it: between the clock read before the call and the one after.
     const until = Date.parse(stored.snoozed!.until)
-    expect(until - before).toBeGreaterThanOrEqual(10 * 60_000 - 1000)
-    expect(until - before).toBeLessThanOrEqual(10 * 60_000 + 60_000)
+    expect(until).toBeGreaterThanOrEqual(before + 10 * 60_000)
+    expect(until).toBeLessThanOrEqual(after + 10 * 60_000)
     expect(t.status5!.messages[r.id!]).toBe('wait')
     expect(threadRead(t).status5).toBe('wip')
 

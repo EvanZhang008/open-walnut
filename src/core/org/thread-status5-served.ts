@@ -6,12 +6,10 @@
  * Additive: a client that does not know it ignores it. Off: no field at all, the answers as before.
  */
 import { log } from '../../logging/index.js';
-import { experimentCache } from '../experimental-cache.js';
+import { conversationStatusNow, conversationStatusOn } from './conversation-status-switch.js';
 import { status5Of, type Status5, type Status5Thread } from './thread-status5.js';
 
-const flag = experimentCache('threads_conversation_status');
-/** The experiment, read from the config now. */
-export const conversationStatusOn = flag.on;
+export { conversationStatusOn } from './conversation-status-switch.js';
 
 /** What one served thread gains. */
 export type Status5Field = { status5?: Status5 };
@@ -28,9 +26,9 @@ export function status5Field(t: object, now: number): Status5Field {
   }
 }
 
-/** The adder for one read: `{ status5 }` of each thread, or null with the switch off. */
-export async function status5Served(now: number = Date.now()): Promise<((t: object) => Status5Field) | null> {
-  return (await conversationStatusOn()) ? (t) => status5Field(t, now) : null;
+/** The adder for one answer: `{ status5 }` of each thread at `now`, or null with the switch off (as last read: conversation-status-switch.ts). */
+export function status5Adder(now: number = Date.now()): ((t: object) => Status5Field) | null {
+  return conversationStatusNow() ? (t) => status5Field(t, now) : null;
 }
 
 

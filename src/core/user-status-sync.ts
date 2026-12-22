@@ -2081,6 +2081,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
   // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
   (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
+  // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
+  (await import('./org/conversation-status-switch.js')).setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'));
   // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
   (await import('./org/reply-said-switch.js')).setReplySaid(experimentalEnabled(flags, 'threads_reply_said'));
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));

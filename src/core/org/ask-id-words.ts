@@ -129,6 +129,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
   'src/core/org/thread-requests.ts#askStands': { how: 'own', why: 'a reply of the card asks what the card asks now' },
+  'src/core/org/thread-status5.ts#askHasChoices': { how: 'own', why: 'a reply of the card takes the card\'s own choices only for the decision the card asks' },
   'src/core/org/thread-requests.ts#derivedOf': { how: 'own', why: 'the card\'s request view names the ask it shows' },
   'src/core/org/thread-reply.ts#replyOnThread': { how: 'own', why: 'his reply names the ask his card showed (its needs or the task ask it holds); stale when the card asks another now' },
   'src/core/org/reflection/inputs.ts#threadsFromRecords': { how: 'own', why: 'the reflection\'s read of a card, never written back' },

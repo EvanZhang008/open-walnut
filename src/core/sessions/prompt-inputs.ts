@@ -27,6 +27,7 @@ import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
+import { setConversationStatus } from '../org/conversation-status-switch.js'
 import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
@@ -69,6 +70,8 @@ async function readSwitches(): Promise<void> {
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
     // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
     setThreadsRequests(experimentalEnabled(flags, 'threads_requests'))
+    // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
+    setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'))
     // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
     setReplySaid(experimentalEnabled(flags, 'threads_reply_said'))
     // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
