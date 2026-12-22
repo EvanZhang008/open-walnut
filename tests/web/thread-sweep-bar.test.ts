@@ -34,7 +34,7 @@ vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () =>
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
 
 const { ThreadSweepBar } = await import('../../web/src/components/org/ThreadSweepBar')
-const { StayListBar } = await import('../../web/src/components/org/ThreadListBar')
+const { ThreadListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { useThreadSweep } = await import('../../web/src/components/org/useThreadSweep')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { SWEEP_KEYS, SWEEP_RUN_KEY, lineLeftTarget, markSweepFrame, saySweepKeys, sweepRunKeyOf, unmarkSweepFrame } = await import('../../web/src/components/org/thread-sweep-frame')
@@ -64,7 +64,7 @@ function List({ groups, node = 'task-garden' }: { groups: Record<ThreadGroup, Or
   const root = useRef<HTMLDivElement>(null)
   const rows = groups ? Object.values(groups).flat() : []
   const sweep = useThreadSweep({ node, root, rows, groups, stays: NO_STAYS, listed: new Set(rows.map((t) => t.id)), triage: NONE, shared: NONE, now: NOW, reveal: () => {} })
-  return createElement('div', { ref: root, 'data-testid': 'list', ...sweep.rootProps }, createElement(StayListBar, { sweep }))
+  return createElement('div', { ref: root, 'data-testid': 'list', ...sweep.rootProps }, createElement(ThreadListBar, { sweep }))
 }
 
 let dom: ReturnType<typeof parseHTML>

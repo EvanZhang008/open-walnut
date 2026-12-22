@@ -154,7 +154,7 @@ import { useLiveShown } from './card-live-hold';
 import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
-import { StayListBar } from './ThreadListBar';
+import { ThreadListBar } from './ThreadListBar';
 import { useCardsTree } from './thread-cards-tree';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
@@ -867,10 +867,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
-      {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's Clear all at its right) is drawn over its dots (thread-list-bar.css). */}
+      {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
-      {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after Clear all. Under the row, the panel of an Organize run. */}
-      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <StayListBar sweep={sweep} cards={!!all?.length} segmented={!!cardsTree.key}>{cardsTree.key}{key}</StayListBar>} />
+      {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
+      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep} segmented={!!cardsTree.key}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && !cardsTree.tree && <LoadingState size="section" title="Loading threads…" />}
       {cardsTree.body}

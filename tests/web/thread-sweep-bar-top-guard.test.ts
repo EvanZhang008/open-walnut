@@ -87,7 +87,7 @@ describe('the bar of a Threads list under a covered top', () => {
     // Same layer as the bar (1): the one written later is drawn on top.
     const list = readFileSync(join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
     const layer = list.indexOf('<FeedLayer ')
-    const bar = list.indexOf('<StayListBar ')
+    const bar = list.indexOf('<ThreadListBar ')
     expect(layer).toBeGreaterThan(0)
     expect(bar).toBeGreaterThan(layer)
     expect(list.indexOf('<FeedLayer ', layer + 1), 'one feed layer').toBe(-1)

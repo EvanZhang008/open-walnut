@@ -1,10 +1,11 @@
 /* The bar row of a Threads list (components/org/ThreadListBar.tsx), on both Threads screens: the first
    row of the list. At its left what the sweep says (experiment threads_sweep, thread-sweep.css), at
-   its right the list's keys ("Clear all (n)", experiment threads_ack_clear). With neither, and no key
-   that may come, there is no row: every rule here hangs on the row. */
+   its right the list's keys (List / Tree, Organize). With neither there is no row: every rule here
+   hangs on the row. */
 
 /* ONE RULE: the row's height depends only on its WIDTH and on which LINES it has, never on the words
-   in a line. No line of the row wraps by what it says: the count's line cuts its note, the keys never
+   in a line. No line of the row wraps by what it says: the count's line cuts its note and then its
+   decisions key, the keys never
    wrap, and where a part of a line goes to a line of its own is decided by the row's width alone, in
    the two container queries below. Held by tests/e2e/browser/thread-list-bar-one-height.spec.ts, which
    draws every wording at every width and fails when a new thing in the row can change its height. */
@@ -14,10 +15,8 @@
    WebKit when an ancestor is hidden and shown again, tests/web/scroller-size-container.test.ts: this
    list keeps its place, measured and held by
    tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts.)
-   One line at least, one key's line tall whatever is in it: a row with
-   nothing in it (its room kept for a key that may come, thread-list-bar-model.ts barRow) is exactly as
-   tall as with the key, so the key's coming and going moves nothing below. The sweep's own box draws
-   nothing (thread-sweep.css): its lines and the keys are lines of this grid, 4 px apart. */
+   One line at least, one key's line tall. The sweep's own box draws nothing (thread-sweep.css): its
+   lines and the keys are lines of this grid, 4 px apart. */
 .thread-list-bar {
   container: thread-list-bar / inline-size;
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); grid-template-rows: minmax(28px, auto); row-gap: 4px; align-items: start;
@@ -25,38 +24,27 @@
   font-size: var(--font-size-md);
 }
 /* The keys: one plain row at the right, never more than one line whatever the width (the keys do not
-   wrap; each is a .btn, whose words do not wrap either). Clear all is the first of them, so it comes,
-   goes and gains a digit at the left of the keys that are always there, which stay where they are.
-   With no count in the row (the sweep off) they stand on the row's one line.
-   The line is never wider than the row (its column gives way down to nothing, and so does the line):
-   in a row narrower than its keys (the narrowest side pane, 248 px inside, the keys 309 at their
-   widest) the keys keep their order and every key its size but Clear all, whose words give way, cut
-   with an ellipsis (its name for a screen reader stays whole: ThreadListBar.tsx). */
+   wrap; each keeps its size and its words). With no count in the row (the sweep off) they stand on
+   the row's one line. The line is never wider than the row (its column gives way down to nothing,
+   and so does the line). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 28px; margin-left: 8px; }
 .thread-list-bar-keys > * { flex: none; }
-.thread-list-bar-keys > .thread-list-clear { flex: 0 1 auto; min-width: 0; }
-/* The span takes no press of its own: what is under the pointer at the key is the key. */
-.thread-list-clear > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* Under a count, a narrow row: the count's line first, the row's whole width; the keys on the line
-   under it, at its right (there before any key is, while Clear all may come: ThreadListBar.tsx); then
-   the sweep's other lines, each the row's whole width. */
+   under it, at its right; then the sweep's other lines, each the row's whole width. */
 .thread-sweep > .thread-sweep-top { grid-row: 1; }
 .thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
 /* THE KEYS' THRESHOLD, written once: from this width of the row the keys stand at the right of the
-   count's line, always; under it they are on their own line, always. It is what that line holds at
-   its widest, measured in Chromium in a phone layout (its List / Tree is the wider one), in px:
-     170  the words in the count's place, "All recent seen · 999 older" (the widest count key, "999 to acknowledge", is 129)
-   +   4  the line's gap, less what the dot before the decisions key takes back (thread-sweep.css)
-   + 115  the decisions key behind its dot, "99 decisions open"
-   +   8  the line's gap before the note (the note is always in the line; it is cut to nothing)
-   +   8  the keys' margin
-   +  98  "Clear all (999)"
-   +   6 + 94   the keys' gap, List / Tree
-   +   6 + 105  the keys' gap, Organize (one width at rest and while it runs: thread-organize.css; 105 is the room it had while running before that)
-   = 614, and 26 to spare for a system font a little wider than the one measured (a font wider than
-   that cuts the note, then the words in the count's place, then Clear all's words, never a key). */
-@container thread-list-bar (min-width: 640px) {
-  .thread-sweep > .thread-sweep-top { grid-column: 1; }
+   count's line, always; under it they are on their own line, always. A row 442 px wide (the Org
+   page's side pane, 434 inside its padding) is one line. It is what that line holds with a count
+   of two digits and one decision, measured in Chromium, in px:
+     KEYS_SUM
+   A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
+   pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
+   whole words), after the note; the count key and the keys keep their size. The same holds for a
+   font wider than the one measured: the row's lines are the same at every font. In the keys' line
+   the count's line is as tall as the keys and centres what it holds. */
+@container thread-list-bar (min-width: 434px) {
+  .thread-sweep > .thread-sweep-top { grid-column: 1; align-self: stretch; }
   .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
 }
 /* THE OLDER LINE'S THRESHOLD, written once (the line itself: thread-sweep.css): from this width of
@@ -102,12 +90,20 @@
    the line above or below it. One rule for every line (each line of the sweep, and the keys' line): a
    new line has it with no word here. With a segmented switch among the keys (the list's List / Tree,
    thread-cards-tree.tsx; ThreadListBar.tsx `segmented`), whose segments are drawn 44 px tall in a
-   track of 48 (choice-controls.css), every such line and the row's one line are 48 (standard.md: a
-   strip taller than its keys centres them, never stretches them). */
+   track of 48 (choice-controls.css), the keys' line and the row's one line are 48 (standard.md: a
+   strip taller than its keys centres them, never stretches them); the count's line beside the keys
+   is as tall as they are (above), and on its own it is 44.
+   The lines are already a finger apart by their own height, so the row keeps little more between
+   them: 2 px between its lines, and the older cards' strip, whose key is a finger tall by itself,
+   keeps 2 px above and below and nothing between its words and its key. No target is smaller for it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > *,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys { min-height: 44px; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 2px; padding-bottom: 2px; row-gap: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
+}
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] .thread-sweep-top,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
 }

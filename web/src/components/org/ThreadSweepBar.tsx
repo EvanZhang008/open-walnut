@@ -134,9 +134,9 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   );
 }
 
-/** "1 decision open": to the next card that waits on his decision and has nothing unseen on it (useThreadSweep.ts nextDecision). */
+/** "1 decision open" (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision and has nothing unseen on it (useThreadSweep.ts nextDecision). */
 function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
-  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}>{sweep.words.open}</button>;
+  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}><span>{sweep.words.open}</span></button>;
 }
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */

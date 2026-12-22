@@ -2132,56 +2132,50 @@ the focus after a line leaves), `tests/web/thread-sweep-bar.test.ts`,
 decisions key and the number keys on a decision with nothing unseen; Enter after an option was
 clicked; the focus after Undo).
 
-### The bar row of a Threads list: the count, and "Clear all" at the top
+### The bar row of a Threads list: the count and the list's keys
 
-2026-12-15, changed 2026-12-16. A Threads list has one bar row as its first row, on both Threads screens
-(`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-model.ts`, `web/src/styles/thread-list-bar.css`).
-At its left, what the sweep says (`threads_sweep`: `ThreadSweepBar.tsx`). At its right, the list's keys:
-"Clear all (n)" (`threads_ack_clear`), there whenever a card or a box of the list is greyed, so he need
-not find a greyed card to press it. It is the list's own Clear all, the one a greyed card's foot offers
-(the same `StayClear`: one count, one `run`). After it in the same keys, the Organize key
-(`threads_organize`, `ThreadOrganize.tsx`): Clear all comes and goes with the greyed cards, so the key
-that is always there keeps the row's right end; with only `threads_organize` on the row holds that key
-alone.
+2026-12-15, changed 2026-12-16 and 2026-12-22. A Threads list has one bar row as its first row, on both
+Threads screens (`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-model.ts`,
+`web/src/styles/thread-list-bar.css`). At its left, what the sweep says (`threads_sweep`:
+`ThreadSweepBar.tsx`). At its right, the list's keys: List / Tree (`threads_cards_tree`) and the
+Organize key (`threads_organize`, `ThreadOrganize.tsx`).
 
-- **The row's three states** (`barRow`). With something in it, it is the list's bar: kept at the top of
-  the list's scroller, on the pane's ground, marked `data-thread-list-bar` (`thread-focus.ts`
-  `listBarOf`, the one lookup of what covers the list's top), with an edge at its bottom while cards are
-  scrolled under it. With nothing in it, in a list where Clear all may come (the switch on, the list
-  holds his presses and has a card: `keyMayCome`), its room is kept: one key's line tall, empty, no
-  ground, no edge, no mark, in its own place in the list. So the key's coming and going moves no card,
-  in a list too short to scroll too (2026-12-16 review: there no scroll could take the row's height up,
-  and the card under his pointer went down by it). Else no row.
-- **The focus after a press on the bar's key** (`focusAfterClear`). The key still drawn (a card whose
-  press is on its way keeps its place, so the key counts it still) keeps the focus. The key gone: the
-  first card that stays and whose head is whole in his view takes it; else the first whose card is in
-  his view at all (the card he reads); else nowhere. The list is never scrolled for the focus.
-  The rule is read a frame after the press and once more when the list stands still (no copy plays a
-  leaving any more: `keepFocusAfterClear`): a card that took the focus and is still in his view keeps
-  it, and the jump waits for the second reading (a jump made while the cards above still fold lands
-  somewhere else). In between, a focus that fell to the page (what took it left) is placed again; a
-  focus he moved himself is left alone.
+**"Clear all" is not in the row** (2026-12-22). From 2026-12-15 the row also held "Clear all (n)", the
+list's own Clear all, with a kept room before it came and a focus rule after a press on it. With it
+the keys did not fit beside the count in a side pane, so every narrow pane had a row of two lines for
+good; the owner took the key out of the row. Clear all stays where it always was: on every greyed
+card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`). The row's room, the
+key's focus rule (`focusAfterClear`, `keepFocusAfterClear`, `letGoBy`, `pressLetGo`) and their tests
+are gone with it.
+
+- **The row's two states** (`barRow`). With something in it (the sweep's count, a key), it is the
+  list's bar: kept at the top of the list's scroller, on the pane's ground, marked
+  `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of what covers the list's
+  top), with an edge at its bottom while cards are scrolled under it. With nothing in it, no row.
 - **One rule for the row's height** (2026-12-21): it depends only on the row's width and on which lines
   it has, never on the words in a line. On real data an Acknowledge took the count from 11 to 10 and
   brought a "1 decision open" key; it wrapped under the count, the row kept at the top grew from 72 to
   95 px, and the card under the pointer went down with it. Earlier fixes each took one case (a kept
   unseen room for Clear all, a measured fit of the keys with a band, the widest label's room); all of
-  them are gone. Now no line wraps by what it says: the count's line keeps the count key and the
-  decisions key at their size, cuts its note with an ellipsis and, in a row too narrow for the rest,
-  the words that stand in the count key's place; the keys are one line, at the row's right, Clear all
-  the first of them (it comes, and gains a digit, at the left of the keys that are always there), and
-  in a row narrower than its keys only Clear all's words are cut, never a key (its name for a screen
-  reader stays whole); Organize keeps one width at rest and while it runs. Where a part goes to a line
+  them are gone. Now no line wraps by what it says: the count's line keeps the count key at its size,
+  cuts its note with an ellipsis and, in a line too narrow for the rest (a count of three digits and
+  decisions of two beside the keys), the decisions key, whose words are cut with an ellipsis (its
+  name for a screen reader stays whole), and the words that stand in the count key's place; the keys
+  are one line, at the row's right, each at its size; Organize keeps one width at rest and while it
+  runs. Where a part goes to a line
   of its own is decided by the row's width alone, in two container queries on the row
   (`thread-list-bar.css`, each threshold written once with the sum it comes from): under a count the
   keys stand at the right of the count's line from the keys' threshold up and on the line under it
-  below that; the older cards' key stands beside its words from its own threshold up and under them
+  below that. The keys' threshold is 434 px of the row inside its padding, so the Org page's side pane
+  (a row 442 px wide) is one line, whatever the font: a wider font cuts the decisions key, it adds no
+  line. The older cards' key stands beside its words from its own threshold up and under them
   below that. The row is a size container inside the list's scroller; WebKit, which was measured
   losing a scroller's place in that shape for Mail when an ancestor is hidden and shown again
   (`tests/web/scroller-size-container.test.ts`), keeps this list's place, measured and held by
-  `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`. The keys' line is there before any
-  key is while Clear all may come, so its coming adds no line. On a phone every line of the row is a
-  finger tall, by one rule for all of them, so the targets of two lines never meet.
+  `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`. On a phone every line of the row is a
+  finger tall, by one rule for all of them, so the targets of two lines never meet; the row keeps
+  2 px between its lines there and the older cards' strip 2 px above and below its words and key
+  (each line is a finger tall by itself, so no target is smaller for it).
   The rule holds for every line of the row, by the line's place and not by its name (a new line has
   it with no rule of its own): each is one line, its words cut with an ellipsis, its keys at their
   size. Which lines the row has is the one thing besides its width that moves its height, and not

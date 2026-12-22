@@ -202,8 +202,7 @@ export function focusHomeAgain(threadId: string, o: FocusOnward = LIST_ONWARD): 
 const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
 
 /**
- * Where the focus goes on in a Threads list (focusOnwardFrom), and what its bar's Clear all reads of it
- * (thread-list-bar-model.ts ClearDoor). Home: the label of what he greyed, where no key or head takes it.
+ * Where the focus goes on in a Threads list (focusOnwardFrom). Home: the label of what he greyed, where no key or head takes it.
  */
 export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]', home: focusOwnLabel };
 

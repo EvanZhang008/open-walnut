@@ -9,7 +9,9 @@
  *    of a width between two whole pixels is on one side of it, never on neither);
  *  - no line of the row wraps: the count's line, the keys, and every line under the count by one
  *    rule on the line's place, whose words are cut on one line and whose keys keep their size;
- *  - the keys' line gives way down to nothing and only Clear all's words are cut;
+ *  - the keys' line is never wider than the row and its keys keep their size; in the count's line
+ *    the decisions key is the one that gives way, its words cut with an ellipsis;
+ *  - the row holds no Clear all and keeps no room for one;
  *  - on a phone every line of the row is a finger tall by one rule, not line by line;
  *  - the sweep's box draws nothing at every width (one value, no state that turns it on and off);
  *  - what the rule replaced stays gone: the measured fit and the unseen room for Clear all.
@@ -50,8 +52,8 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(bodyOf(SWEEP, '.thread-sweep > p > .btn')).toMatch(/flex:\s*none/)
   })
 
-  it('what is cut is cut on one line: the note, the words in the count\'s place, the words of every line under it, Clear all\'s', () => {
-    for (const sel of ['.thread-sweep-note', '.thread-sweep-said', '.thread-sweep > p > span']) {
+  it('what is cut is cut on one line: the note, the words in the count\'s place, the decisions key\'s, the words of every line under it', () => {
+    for (const sel of ['.thread-sweep-note', '.thread-sweep-said', '.thread-sweep > p > span', '.thread-sweep-top .thread-sweep-open > .btn > span']) {
       const body = bodyOf(SWEEP, sel)
       expect(body, sel).toMatch(/white-space:\s*nowrap/)
       expect(body, sel).toMatch(/text-overflow:\s*ellipsis/)
@@ -59,16 +61,33 @@ describe('the bar row of a Threads list: its height depends on its width and its
     }
     // The words behind the check are a block of text: an ellipsis is not drawn for the words of a flex box.
     expect(bodyOf(SWEEP, '.thread-sweep-said')).not.toMatch(/display:/)
-    expect(bodyOf(BAR, '.thread-list-clear > span')).toMatch(/text-overflow:\s*ellipsis/)
   })
 
-  it('the keys\' line is never wider than the row: only Clear all gives way', () => {
+  it('the keys\' line is never wider than the row and its keys keep their size; the decisions key gives way, never the count key', () => {
     expect(bodyOf(BAR, '.thread-list-bar')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, auto\)/)
     const keys = bodyOf(BAR, '.thread-list-bar-keys')
     expect(keys).toMatch(/min-width:\s*0/)
     expect(keys).toMatch(/max-width:\s*100%/)
     expect(bodyOf(BAR, '.thread-list-bar-keys > *')).toMatch(/flex:\s*none/)
-    expect(bodyOf(BAR, '.thread-list-bar-keys > .thread-list-clear')).toMatch(/flex:\s*0 1 auto/)
+    expect(bodyOf(SWEEP, '.thread-sweep-top > .btn')).toMatch(/flex:\s*none/)
+    expect(bodyOf(SWEEP, '.thread-sweep-open')).toMatch(/flex:\s*0 [1-9]\d* auto/)
+    expect(bodyOf(SWEEP, '.thread-sweep-top .thread-sweep-open > .btn')).toMatch(/min-width:\s*0/)
+  })
+
+  it('a row 442 px wide is one line: the keys\' threshold is its width inside, or less', () => {
+    const keys = [...BAR.matchAll(/@container thread-list-bar \(min-width: (\d+)px\) \{([^}]*\}[^}]*)\}/g)].filter((m) => m[2]!.includes('.thread-list-bar-keys')).map((m) => Number(m[1]))
+    expect(keys).toHaveLength(1)
+    // The row's padding is 4 px a side (the same sheet): 442 px outside is 434 inside.
+    expect(bodyOf(BAR, '.thread-list-bar')).toMatch(/padding:\s*4px/)
+    expect(keys[0]!).toBeLessThanOrEqual(442 - 8)
+  })
+
+  it('the row holds no Clear all and keeps no room for one', () => {
+    const code = ['components/org/ThreadListBar.tsx', 'components/org/thread-list-bar-model.ts'].map(read).join('\n')
+    for (const gone of ['thread-list-clear', 'thread-list-bar-room', 'clearKeyWords', 'keyMayCome', 'focusAfterClear', 'keepFocusAfterClear', 'letGoBy', 'pressLetGo', 'ClearDoor', 'StayListBar', 'useStayClear']) {
+      expect(code.includes(gone), `${gone} in the row's modules`).toBe(false)
+      expect((BAR + SWEEP).includes(gone), `${gone} in the row's sheets`).toBe(false)
+    }
   })
 
   it('on a phone every line of the row is a finger tall by one rule', () => {

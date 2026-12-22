@@ -10,22 +10,25 @@
 /* Every line of the sweep is the row's whole width; only the count's line shares its line with the
    row's keys, in a wide row (thread-list-bar.css). A new line is a line of its own with no rule here. */
 .thread-sweep > * { grid-column: 1 / -1; }
-/* The count's line never wraps: the count key (or the words in its place) and the decisions key keep
-   their size on one line; the note takes what is left of it and is cut with an ellipsis (the page's
-   truncation peek shows a cut text whole on hover: utils/truncation-peek.ts). In a row too narrow even
-   for the words that stand in the count key's place and the decisions key (the narrowest side pane,
-   with three digits of older cards), those words give way, never a key. */
+/* The count's line never wraps: the count key keeps its size on one line; the note takes what is
+   left of it and is cut with an ellipsis (the page's truncation peek shows a cut text whole on hover:
+   utils/truncation-peek.ts); in a line too narrow for the rest (a count of three digits and
+   decisions of two beside the keys, or the narrowest side pane) the decisions key gives way next, cut
+   with an ellipsis, and with it the words that stand in the count key's place. Never the count key. */
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: nowrap; column-gap: 8px; min-width: 0; min-height: 28px; }
-.thread-sweep-top > .btn, .thread-sweep-open { flex: none; white-space: nowrap; }
+.thread-sweep-top > .btn { flex: none; white-space: nowrap; }
 .thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; }
-.thread-sweep-top .thread-sweep-open > .btn { white-space: nowrap; }
 /* What stands in the key's place once nothing recent is left, and what says a batch was acknowledged:
    plain words behind a small check, one line, cut with an ellipsis as the note is (a block of text
    with the check in its line: the words of a flex box would be cut mid letter). */
 .thread-sweep-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-said svg { margin-right: 6px; vertical-align: middle; }
-/* The decisions key's place in the row, after the count key or the words; the dot before it reads as the words do. */
-.thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
+/* The decisions key's place in the row, after the count key or the words; the dot before it reads as
+   the words do. It gives way before anything else he presses: its words are a span, cut with an ellipsis. */
+.thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; flex: 0 8 auto; min-width: 0; white-space: nowrap; color: var(--fg-secondary); }
+.thread-sweep-top .thread-sweep-open > .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+/* The span underlines itself as the key does: a box that cuts its words does not take the key's line. */
+.thread-sweep-top .thread-sweep-open > .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: inherit; pointer-events: none; }
 .thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
