@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { keepStoreWork } from '../../lib/kept-work.js'
+import { clause } from '../../utils/format.js'
 import type { SessionRecord } from '../types.js'
 import { describeStopRefusal, STOP_NOT_SENT_NO_OWNERSHIP_CHECK, stopProvenance } from './stop-provenance.js'
+import { STOP_REFUSED_LEAVES, stopRefusalOf } from './stop-refusals.js'
 import { HOST_LOST_STOP_MAX_MS, hostLostFenceText, hostLostStopError, isHostLostStopError, type HostReach } from './host-lost.js'
 import { leaveParked } from '../queue-held-spans.js'
 import { cliHostOf, thisHostKey } from './session-row-owner.js'
@@ -32,9 +34,14 @@ export interface SessionStopDeps {
   pending(host: string): Promise<SessionRecord[]>
   /** Every pending stop, on any host (startup arms their deadlines). */
   pendingAll?(): Promise<SessionRecord[]>
-  park(sid: string): Promise<void>
-  /** A withdrawn stop: put back what its park set aside (rows parked under the stop's reason since `since`). */
-  unpark?(sid: string, since: string, fence: string): Promise<void>
+  /** Sets the waiting rows aside; the ids of those that were in line (not on their way, not held for the turn's end). */
+  park(sid: string): Promise<void | string[]>
+  /**
+   * Put back what a stop's park set aside. Withdrawn: every row parked under the stop's reason since
+   * `since`. Refused (`rows`): only `rows.ids`, and send them; `rows.from` is the fence before the stop,
+   * whose other waiting rows follow to `fence`.
+   */
+  unpark?(sid: string, since: string, fence: string, rows?: { ids: readonly string[]; from: string | null }): Promise<void>
   /** The link a stop of `sid` on `host` goes over (null: none up). */
   connection(host: string, sid?: string): Promise<SessionStopConnection | null>
   /**
@@ -61,6 +68,7 @@ export const STOP_RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000]
 
 /**
  * Every stop ends with a result (listed in tests/core/sessions/lifecycle-waits-ratchet.test.ts).
+ * A host that refuses it (stop-refusals.ts) fails it at that answer: it is never asked again.
  * A host that answered every try without confirming fails it once the tries are used up:
  * `state: 'failed'` with the reason, and the session takes messages again (a stop the host
  * refused would otherwise block it for good). A host that was offline keeps it pending,
@@ -77,6 +85,11 @@ export function stopFailedText(lastError: string | undefined, tries: number): st
 
 export class SessionStopCoordinator {
   private readonly pending = new Map<string, Promise<unknown>>()
+  /**
+   * What each pending stop set aside, by its id: the rows that were in line and the fence they had, so
+   * a refusal puts back exactly those. In memory: after a restart they stay aside for the person.
+   */
+  private readonly asides = new Map<string, { from: string | null; ids: string[] }>()
   /** Pending stops waiting for their next try: the try it is, and its cancel. */
   private readonly retries = new Map<string, { attempt: number; armed: boolean; cancel: () => void }>()
 
@@ -121,6 +134,7 @@ export class SessionStopCoordinator {
       const stopRequest: StopRequest = current.stopRequest?.state === 'pending'
         ? current.stopRequest
         : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending' }
+      if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
       return this.settle(sid, await this.deliver(record, undefined, by))
@@ -131,12 +145,15 @@ export class SessionStopCoordinator {
   private settle(sid: string, request: StopRequest): StopRequest {
     const held = this.retries.get(sid)
     if (request.state !== 'pending') {
+      this.asides.delete(request.id)
       held?.cancel()
       this.retries.delete(sid)
       return request
     }
     // Its host could not be reached: nothing to try until it reconnects (flush), only the deadline.
     if (isHostLostStopError(request.error)) {
+      // Stopped here: a refusal of the host that comes back sends nothing the person's Stop set aside.
+      this.asides.delete(request.id)
       if (held?.armed && held.attempt >= STOP_RETRY_DELAYS_MS.length) return request
       held?.cancel()
       this.armOfflineDeadline(sid, request, STOP_RETRY_DELAYS_MS.length)
@@ -246,6 +263,7 @@ export class SessionStopCoordinator {
       if (current?.hostLost && !current.hostLost.endedAt) return false
       this.retries.get(sid)?.cancel()
       this.retries.delete(sid)
+      this.asides.delete(id)
       const withdrawn: StopRequest = { id, requestedAt: request.requestedAt, state: 'failed', error: `Withdrawn: ${why}` }
       const updated = await this.deps.confirm(sid, withdrawn)
       if (!updated) return false
@@ -320,6 +338,7 @@ export class SessionStopCoordinator {
       // reconnect must still end it, so its stop stays for that host (host-lost.ts).
       if (current?.archived && current.hostLost && !current.hostLost.endedAt) return
       const failed: StopRequest = { id, requestedAt: request.requestedAt, state: 'failed', error: stopFailedText(request.error, tries) }
+      this.asides.delete(id)
       const updated = await this.deps.confirm(sid, failed)
       if (updated) this.deps.changed(updated)
       const { log } = await import('../../logging/index.js')
@@ -330,7 +349,8 @@ export class SessionStopCoordinator {
   private async deliver(record: SessionRecord, connection?: SessionStopConnection, by?: string): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const request = record.stopRequest!
-    await this.deps.park(sid)
+    const parked = await this.deps.park(sid)
+    if (parked?.length) this.asides.get(request.id)?.ids.push(...parked)
     let error: string | undefined
     try {
       const host = cliHostOf(record)
@@ -346,7 +366,7 @@ export class SessionStopCoordinator {
       // for another Walnut refuses it (owner-home-v1, stop-provenance.ts).
       const provenance = conn?.connected ? stopProvenance(conn, sid, 'human') : null
       if (!conn?.connected) error = STOP_HOST_UNAVAILABLE
-      else if (!provenance) error = STOP_NOT_SENT_NO_OWNERSHIP_CHECK
+      else if (!provenance) return await this.refuse(record, request, STOP_NOT_SENT_NO_OWNERSHIP_CHECK)
       else {
         const reply = await conn.send('stop', { sid, reason: 'user', stopRequestId: request.id, ...provenance }, 10_000)
         if (reply.ok === true && reply.stopped === true) {
@@ -361,6 +381,8 @@ export class SessionStopCoordinator {
           if (updated) this.deps.changed(updated)
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
         }
+        const refusal = stopRefusalOf(reply)
+        if (refusal) return await this.refuse(record, request, refusal)
         error = describeStopRefusal(reply)
       }
     } catch (cause) {
@@ -372,6 +394,25 @@ export class SessionStopCoordinator {
     const updated = await this.deps.confirm(sid, pending)
     if (updated) this.deps.changed(updated)
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
+  }
+
+  /**
+   * The host will not stop it: the stop fails with that reason now, so its fence is lifted and the
+   * messages it took out of the line go back and are sent (the session runs on). What was held for
+   * the turn's end stays aside for the person, as after any Stop.
+   */
+  private async refuse(record: SessionRecord, request: StopRequest, why: string): Promise<StopRequest> {
+    const sid = record.claudeSessionId
+    const failed: StopRequest = { id: request.id, requestedAt: request.requestedAt, state: 'failed', refused: true, error: `${clause(why)}. ${STOP_REFUSED_LEAVES}` }
+    const updated = await this.deps.confirm(sid, failed)
+    if (updated) {
+      const aside = this.asides.get(request.id)
+      if (aside) await this.deps.unpark?.(sid, request.requestedAt, request.id, aside)
+      this.deps.changed(updated)
+    }
+    const { log } = await import('../../logging/index.js')
+    log.session.warn('session stop: the host refused it; the session takes messages again', { sessionId: sid, stopRequestId: request.id, why })
+    return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? failed
   }
 
   private async markLost(record: SessionRecord, request: StopRequest, host: string, why: string, by?: string): Promise<StopRequest> {
@@ -447,21 +488,35 @@ export const sessionStops = new SessionStopCoordinator({
     const { getQueue, parkMessages } = await import('../session-message-queue.js')
     const { STOP_PARKED_REASON } = await import('../relay-fates.js')
     const queue = (await getQueue(sid)).filter((message) => message.status !== 'parked')
+    // Never one the CLI is being handed: it may have it, and putting it back would send it twice. It leaves
+    // the queue when the CLI says it took it (removeTaken), or waits for the person's Retry.
+    const ids = queue.filter((message) => message.status === 'pending').map((message) => message.id)
     if (queue.length) await parkMessages(queue, STOP_PARKED_REASON, true)
     // What a person lined up for the turn's end is set aside with the rest.
     await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sid)
+    return ids
   },
-  unpark: async (sid, since, fence) => {
+  unpark: async (sid, since, fence, rows) => {
     const { mutateStore } = await import('../session-queue-store.js')
+    if (rows) await (await import('../session-queue-park.js')).refenceRows(sid, rows.from, fence)
+    const only = rows ? new Set(rows.ids) : null
+    let back = 0
     const { STOP_PARKED_REASON } = await import('../relay-fates.js')
     await mutateStore((s) => {
       for (const row of s.queues[sid] ?? []) {
         if (row.status !== 'parked' || row.parkedReason !== STOP_PARKED_REASON || (row.parkedAt ?? '') < since) continue
+        if (only && !only.has(row.id)) continue
+        back++
         row.status = 'pending'
         row.stopFence = fence
         leaveParked(row)
       }
     }, false, true)
+    // A withdrawn stop (no `rows`) puts back as before and sends nothing itself: the switch it was for goes on.
+    if (!rows || !back) return
+    // Nothing else starts a session that is between turns: its queue is drained now.
+    const [{ bus, EventNames }, record] = await Promise.all([import('../event-bus.js'), import('../session-tracker.js').then((m) => m.getSessionByClaudeId(sid))])
+    bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(record?.taskId ? { taskId: record.taskId } : {}) }, ['session-runner'], { source: 'stop-refused' })
   },
   connection: stopConnectionOf,
   changed: (record) => {

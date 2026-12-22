@@ -29,6 +29,7 @@ import { thisServer } from '../server-self-name.js'
 import { ownRowsTheLeaderDisowns } from '../session-db.js'
 import { judgedHere } from './judge-of.js'
 import { thisHostKey } from './session-row-owner.js'
+import { stopRefusalOf } from './stop-refusals.js'
 
 /** Daemon capability that checks a stop's `home` against the spawn journal. */
 export const OWNER_HOME_CAPABILITY = 'owner-home-v1'
@@ -75,14 +76,7 @@ function judgedByThisHost(sid: string): boolean {
 export const STOP_NOT_SENT_NO_OWNERSHIP_CHECK =
   `Not stopped: ${thisServer()} only stops sessions on a host whose Walnut server can check who started them (owner-home-v1)`
 
-/** A daemon refusal reply, as one sentence for logs and pending-stop errors. */
+/** A host's answer that did not stop the session, as one sentence for logs and a stop's error (stop-refusals.ts). */
 export function describeStopRefusal(reply: Record<string, unknown>): string {
-  if (typeof reply.error === 'string') return reply.error
-  if (reply.reason === 'not_owned') {
-    return reply.detail === 'other_walnut'
-      ? 'Not stopped: the host\'s Walnut server records this session as started by another Walnut'
-      : `Not stopped: the host's Walnut server has no record that this Walnut started this session (${String(reply.detail ?? 'not_owned')})`
-  }
-  if (typeof reply.reason === 'string') return `The host did not stop the session (${reply.reason}${typeof reply.detail === 'string' ? `: ${reply.detail}` : ''})`
-  return 'The host did not confirm the stop'
+  return stopRefusalOf(reply) ?? (typeof reply.error === 'string' ? reply.error : 'The host did not confirm the stop')
 }

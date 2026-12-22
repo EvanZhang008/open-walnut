@@ -64,7 +64,7 @@ export async function terminateOnHost(sessionId: string, opts: { force?: boolean
 
 async function takeAnsweredStop(sessionId: string, result: TerminateResult | null | undefined): Promise<void> {
   const stop = result?.stopRequest
-  if (!stop || result.status === 'pending' || (stop.state !== 'confirmed' && stop.state !== 'failed')) return
+  if (!stop || (stop.state !== 'confirmed' && stop.state !== 'failed')) return
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js')
   const { judgedByHost, writingAsHost } = await import('./session-row-owner.js')
   const row = await getSessionByClaudeId(sessionId)

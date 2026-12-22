@@ -153,13 +153,13 @@ describe('stopProvenance: which ownership fields a stop carries', () => {
 
 describe('describeStopRefusal', () => {
   it('turns a daemon reply into one sentence', () => {
-    expect(describeStopRefusal({ ok: false, error: 'stop: invalid reason' })).toBe('stop: invalid reason')
+    expect(describeStopRefusal({ ok: false, error: 'stop: invalid reason' })).toBe('Not stopped: the host refused it (stop: invalid reason)')
     expect(describeStopRefusal({ ok: true, stopped: false, reason: 'not_owned', detail: 'other_walnut' }))
       .toBe('Not stopped: the host\'s Walnut server records this session as started by another Walnut')
     expect(describeStopRefusal({ ok: true, stopped: false, reason: 'not_owned', detail: 'not_journaled' }))
       .toBe('Not stopped: the host\'s Walnut server has no record that this Walnut started this session (not_journaled)')
-    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'cron_supervised' })).toBe('The host did not stop the session (cron_supervised)')
-    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'protected', detail: 'bg-task' })).toBe('The host did not stop the session (protected: bg-task)')
+    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'cron_supervised' })).toBe('Not stopped: automatic recovery keeps this session running for its scheduled jobs')
+    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'protected', detail: 'bg-task' })).toBe('Not stopped: the session is still at work on the host (bg-task)')
     expect(describeStopRefusal({ ok: true })).toBe('The host did not confirm the stop')
   })
 })
@@ -175,13 +175,13 @@ describe('an ephemeral server and a daemon without owner-home-v1: no path sends 
     expect(conn.calls).toEqual([])
   })
 
-  it('a person\'s stop stays pending with a reason instead of being sent', async () => {
+  it('a person\'s stop fails with a reason instead of being sent, and holds nothing', async () => {
     const conn = fakeConn(OLD_DAEMON)
     const { coordinator, saved } = coordinatorOn(conn)
     const request = await coordinator.request('sid-user')
     expect(conn.calls).toEqual([])
-    expect(request.state).toBe('pending')
-    expect(saved.at(-1)).toMatchObject({ state: 'pending', error: STOP_NOT_SENT_NO_OWNERSHIP_CHECK })
+    expect(request.state).toBe('failed')
+    expect(saved.at(-1)).toMatchObject({ state: 'failed', refused: true, error: expect.stringContaining(STOP_NOT_SENT_NO_OWNERSHIP_CHECK) })
   })
 
   it('a live manager\'s stop, kill and idle stop send nothing', async () => {
@@ -215,7 +215,7 @@ describe('a production server', () => {
     expect(await stopThroughOwner({ claudeSessionId: 'sid-a' }, 'maintenance', 'task_completed', { connection: async () => refusing })).toBe('refused')
     const { coordinator, saved } = coordinatorOn(refusing)
     await coordinator.request('sid-user')
-    expect(saved.at(-1)?.error).toBe('Not stopped: the host\'s Walnut server records this session as started by another Walnut')
+    expect(saved.at(-1)).toMatchObject({ state: 'failed', refused: true, error: expect.stringContaining('Not stopped: the host\'s Walnut server records this session as started by another Walnut') })
     await expect(managerOn(refusing).stop('user')).rejects.toThrow('started by another Walnut')
     for (const call of refusing.calls) {
       expect(call.args.home).toBe(WALNUT_HOME)

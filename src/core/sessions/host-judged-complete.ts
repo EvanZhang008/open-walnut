@@ -37,6 +37,7 @@ import type { SessionRecord, Task } from '../types.js'
 import { judgedByHost, rowOwnedHere, thisHostKey } from './session-row-owner.js'
 import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
 import { armKept, keptWork } from '../../lib/kept-work.js'
+import { refusedStop } from './stop-refusals.js'
 
 export interface HostCompletionAsk {
   /** Leader time of the decision (the turn-end wait's deadline counts from it). */
@@ -391,7 +392,8 @@ export async function stopOwnCompleted(sid: string): Promise<void> {
       return
     }
     const { terminateSession } = await import('./session-lifecycle.js')
-    await terminateSession(sid, { force: true, by: 'task_completed' })
+    const refused = refusedStop(await terminateSession(sid, { force: true, by: 'task_completed' }))
+    if (refused) throw new Error(refused)
     await clearTaskCompleteStop(sid, 'turn_end')
     forgetHostCompletion(sid)
     log.session.info('task complete stop: this host stopped its completed session', { sessionId: sid })

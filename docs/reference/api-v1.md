@@ -4560,7 +4560,10 @@ an id outside `[A-Za-z0-9_-]`.
   session list still shows an older stop (it lags by a few seconds). If the session owns armed
   recurring crons → `409` `{ "error": { "code": "cron_owner", … } }` unless
   `force: true` (killing it would NOT stop the crons — they'd fire into any
-  other session sharing the directory).
+  other session sharing the directory). A stop the session's host refused → `409`
+  `{ "error": { "code": "stop_refused", "message" } }` with the host's reason
+  (additive): the session was not stopped and takes messages as before. A
+  stop the host has not confirmed yet stays `503` `stop_pending`.
 - `POST /api/v1/sessions/:id/restart` → `200 { "status": "restarted",
   "sessionId", "pendingMessages" }` — respawns a fresh `claude -p --resume` so
   the session re-initializes (reloads CLAUDE.md/skills/MCP; **this is how the

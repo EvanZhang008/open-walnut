@@ -398,6 +398,7 @@ sessionLifecycleV1Router.get('/sessions/:id/thread-ai-calls', async (req: Reques
 // 409 { error:{code:'cron_owner'} } when the session owns armed crons and
 // force is not set (see terminateSession for why that kill is a footgun).
 // 503 { error:{code:'stop_pending'} } when the host has not confirmed the stop.
+// 409 { error:{code:'stop_refused'} } when the host refused it: nothing was stopped.
 sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = validSid(req, res)
@@ -410,14 +411,11 @@ sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, re
       return
     }
     const { terminateSession } = await import('../../core/sessions/session-lifecycle.js')
-    const { sendStopPending } = await import('./session-stop-v1.js')
+    const { sendStopNotDone } = await import('./session-stop-v1.js')
     try {
       const { stopperOf } = await import('../../core/sessions/host-lost.js')
       const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req) })
-      if (result.status === 'pending') {
-        await sendStopPending(res, sessionId)
-        return
-      }
+      if (await sendStopNotDone(res, sessionId, result)) return
       res.status(200).json(result)
     } catch (err) {
       await sendLocalError(res, next, err)

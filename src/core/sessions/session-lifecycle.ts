@@ -767,6 +767,10 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
 // ── Terminate ────────────────────────────────────────────────────────────────
 
 export interface TerminateResult {
+  /**
+   * 'pending': not stopped, for now or for good. `stopRequest.refused` tells the two apart (refusedStop,
+   * stop-refusals.ts); a word of its own here would read as stopped to a leader or companion from before it.
+   */
   status: 'terminated' | 'pending'; sessionId: string; tookMs?: number
   /**
    * Its host could not be reached (sessions/host-lost.ts): the session is stopped here, and
@@ -778,7 +782,7 @@ export interface TerminateResult {
    * next phone message by it at once, rather than by the older stop its copy
    * of the session list shows for a few seconds more.
    */
-  stopRequest?: { id: string; requestedAt: string; state: string }
+  stopRequest?: { id: string; requestedAt: string; state: string; error?: string; refused?: true }
 }
 
 /**
@@ -849,7 +853,7 @@ export async function terminateSession(
       }
       return {
         status: confirmed ? 'terminated' : 'pending', sessionId, tookMs: Date.now() - startedAt,
-        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state },
+        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state, ...(request.refused ? { refused: true as const, error: request.error } : {}) },
         ...(lost ? { hostLost: { host: lost.host, at: lost.at } } : {}),
       };
     } finally {

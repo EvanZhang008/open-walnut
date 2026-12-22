@@ -153,6 +153,7 @@ const SEND_SOURCES: Record<string, { way: 'resume' | 'person' | 'waits'; why: st
   "'engine-switch'": { way: 'waits', why: 'a session\'s own continuation on the engine it moved to: it keeps its host (a failed move puts the held rows back, still held)' },
   "'config-changed'": { way: 'waits', why: 'a running session told its settings changed' },
   "'config-copy'": { way: 'waits', why: 'a running session told its settings changed' },
+  "'stop-refused'": { way: 'waits', why: 'queued messages back in line after a stop the host refused' },
   "'agent-ready'": { way: 'waits', why: 'an answer a waiting session asked for' },
   "r.source ?? 'cold-hold'": { way: 'waits', why: 'held rows going out with the source they were sent with' },
   'input.source': { way: 'waits', why: 'Send now: a person\'s click ends a hold, an agent\'s waits' },

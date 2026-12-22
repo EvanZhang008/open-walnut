@@ -431,6 +431,37 @@ test('offline stop remains pending through reload and retries without sending a 
   } finally { hold.release() }
 })
 
+test('a stop the host refused says so, never that it waits for the host, and a new stop can be asked', async ({ page, baseURL }, info) => {
+  const why = "Not stopped: the host's Walnut server records this session as started by another Walnut. The session was not stopped, and it takes messages as before."
+  let state = snapshot()
+  let stops = 0
+  await captureWs(page)
+  await routeCron(page, () => cron({ revision: 1 }), () => 'running')
+  await page.route((url) => url.pathname === `/api/sessions/${SID}/supervision`, (route) => route.fulfill({ json: structuredClone(state) }))
+  await page.route((url) => url.pathname === `/api/sessions/${SID}/terminate`, async (route) => {
+    stops += 1
+    const stopRequest = { id: `stop-${stops}`, requestedAt: new Date().toISOString(), state: 'failed' as const, refused: true as const, error: why }
+    state = { ...state, stopRequest }
+    await route.fulfill({ json: { status: 'pending', sessionId: SID, stopRequest } })
+  })
+  await openHome(page, baseURL!)
+  const column = await openColumn(page)
+  await column.getByRole('button', { name: 'More actions', exact: true }).click()
+  const session = await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'session-kebab-session')
+  await session.getByRole('button', { name: 'Terminate', exact: true }).click()
+  const bar = column.locator('.session-supervision')
+  await expect(bar.locator('strong[role="status"]')).toHaveText('The host refused the stop')
+  await expect(bar).toContainText(why)
+  await expect(bar).not.toContainText('pending host confirmation')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await column.locator('.chat-input-textarea').click()
+  await expect(page.locator('.task-kebab-menu:visible')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/${info.project.name}-refused-stop-css.png`, scale: 'css' })
+  await bar.getByRole('button', { name: 'Stop again' }).click()
+  await expect.poll(() => stops).toBe(2)
+  await expect(bar).toContainText('The host refused the stop')
+})
+
 test('failed changes remain visible and can be retried; unknown startup is not called boot', async ({ page, baseURL }, info) => {
   let state = snapshot()
   state.startup = 'service'

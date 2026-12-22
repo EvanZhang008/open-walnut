@@ -45,6 +45,7 @@ import type { CliHolderAnswer } from './remote-session-manager.js'
 import type { MoveSession, StopResult } from './service-set-move.js'
 import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hosts.js'
 import { sendOff, unknownCommand } from './daemon-leave.js'
+import { refusedStop } from '../core/sessions/stop-refusals.js'
 
 /** The link's part these checks use (service-set-move-link.ts SetLinkConn). */
 export interface MoveCheckLink {
@@ -215,6 +216,8 @@ export async function stopProven(link: MoveCheckLink, id: string, d: MoveCheckDe
   }
   if (res.hostLost) return { ok: false, why: `session ${id}: its host read as lost, so its stop is not proven` }
   const state = res.stopRequest?.state ?? (res.status === 'terminated' ? 'confirmed' : res.status)
+  const refused = refusedStop(res)
+  if (refused) return { ok: false, why: `session ${id}: ${refused}` }
   const unconfirmed = `session ${id}: the shared Walnut server did not confirm its stop (${state})`
   if (state !== 'confirmed' && state !== 'pending') return { ok: false, why: unconfirmed }
   // A stop still pending, or a CLI still held, may be a CLI slow to exit: its CLI gone, within a bound, is the proof.

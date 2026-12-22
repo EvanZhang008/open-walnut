@@ -1627,9 +1627,10 @@ export function setSessionSupervision(sessionId: string, enabled: boolean): Prom
   return apiPut(`/api/sessions/${encodeURIComponent(sessionId)}/supervision`, { enabled });
 }
 
-// The stop intent reaches disk first; return terminated only after the host confirms.
+// The stop intent reaches disk first; return terminated only after the host confirms. 'pending'
+// with stopRequest.refused: the host will not stop it, and stopRequest.error says why.
 export async function terminateSession(sessionId: string, opts?: { force?: boolean }): Promise<
-  { status: 'terminated' | 'pending'; sessionId: string }
+  { status: 'terminated' | 'pending'; sessionId: string; stopRequest?: { refused?: true; error?: string } }
 > {
   return apiPost(`/api/sessions/${sessionId}/terminate`, { force: opts?.force === true });
 }

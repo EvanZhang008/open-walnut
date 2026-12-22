@@ -22,6 +22,7 @@ import { log } from '../../logging/index.js';
 import { thisMachine } from '../own-machine.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
+import { refusedStop } from './stop-refusals.js';
 
 export type OwnerHold = 'turn' | 'background' | 'idle';
 
@@ -113,7 +114,7 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
     const res = await terminateSession(sid, { force: true, ...(opts.by ? { by: opts.by } : {}) });
     if (res?.status === 'terminated') return { confirmed: true, ...(res.hostLost ? { hostLost: true } : {}) };
     stopId = res?.stopRequest?.state === 'pending' ? res.stopRequest.id : undefined;
-    why = 'its host did not confirm the stop yet';
+    why = refusedStop(res) ?? 'its host did not confirm the stop yet';
   } catch (err) {
     why = err instanceof Error ? err.message : String(err);
   }

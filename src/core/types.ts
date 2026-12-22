@@ -4590,7 +4590,7 @@ export interface SessionRecord {
   /** An engine switch started (or resumed) this session with no message: the context it carried,
    *  a hint block, rides the session's next message (sessions/engine-switch-io.ts). */
   switchContext?: { text: string; switchId: string; at: string };
-  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; error?: string };
+  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; error?: string; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
   /** The stop its completed task decided that has not reached its CLI yet (sessions/task-complete-stop.ts):
    *  'turn_end', it completed its own task mid-turn and is stopped when that turn ends (watched again
    *  after a restart, deadline from `at`); 'undelivered', its host's daemon was not connected, so the

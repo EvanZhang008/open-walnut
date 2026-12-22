@@ -81,3 +81,39 @@ describe('a host\'s refusal of a stop reaches the person as that refusal', () =>
     expect(res.body).toEqual({ error: 'cron_owner', message: WORDS, sessionId: SID })
   })
 })
+
+/**
+ * The host took the ask, and its process manager would not stop the session (2026-12-22): the stop
+ * comes back refused. Each route says so, and the leader's row holds nothing back.
+ */
+describe('a stop the host\'s process manager refused', () => {
+  const WHY = 'Not stopped: the host\'s Walnut server records that another server of this Walnut started this session last. The session was not stopped, and it takes messages as before.'
+  const STOP = { id: 'stop-refused-1', requestedAt: '2026-12-22T16:58:14.000Z', state: 'failed', refused: true, error: WHY }
+
+  beforeEach(async () => {
+    // The host's row record of the stop as it was asked, which the channel brought first.
+    await writingAsHost(() => updateSessionRecord(SID, { stopRequest: { id: STOP.id, requestedAt: STOP.requestedAt, state: 'pending' } }))
+    const side = createLeaderSide({
+      log: () => {},
+      request: async () => ({ ok: true, value: { status: 'pending', sessionId: SID, stopRequest: STOP } }),
+    } as never)
+    setRemoteJudgedCaller((host, body) => side.callHost(host, body))
+  })
+
+  it('/api/v1: 409 stop_refused with the reason, never stop_pending', async () => {
+    const res = await request(app()).post(`/api/v1/sessions/${SID}/terminate`).send({})
+    expect(res.status, JSON.stringify(res.body)).toBe(409)
+    expect(res.body.error).toEqual({ code: 'stop_refused', message: WHY })
+  })
+
+  it('the web route carries the refusal, and the next message is not held for the stop', async () => {
+    const res = await request(app()).post(`/api/sessions/${SID}/terminate`).send({})
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body).toMatchObject({ status: 'pending', stopRequest: { refused: true, error: WHY } })
+    const row = await getSessionByClaudeId(SID)
+    expect(row?.stopRequest).toEqual(STOP)
+    expect(row?.process_status).toBe('idle')
+    const { sessionStops } = await import('../../../src/core/sessions/session-stop.js')
+    await expect(sessionStops.fence(SID)).resolves.toBe(STOP.id)
+  })
+})

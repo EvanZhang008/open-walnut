@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import type { Response } from 'express'
 import { hasCapability } from '../../core/capabilities.js'
 import { isCompanion } from '../../core/server-role.js'
+import { refusedStop } from '../../core/sessions/stop-refusals.js'
 import { classifyRelayReply, driveControlRelay, sendRelayReplyError, sendV1Error as sendError } from './v1-control-relay.js'
 
 /**
@@ -46,6 +47,17 @@ export async function sendStopPending(res: Response, sessionId: string): Promise
     + 'The session may still be running. Retry to check.')
 }
 
+/**
+ * Answers a stop the session did not end by (its host refused it, or has not confirmed it) and says
+ * so; false: it ended, the caller answers 200.
+ */
+export async function sendStopNotDone(res: Response, sessionId: string, result: { status?: unknown; stopRequest?: unknown }): Promise<boolean> {
+  const refused = refusedStop(result)
+  if (refused) { sendError(res, 409, 'stop_refused', refused); return true }
+  if (result.status === 'pending') { await sendStopPending(res, sessionId); return true }
+  return false
+}
+
 /** CLOUD: relay the stop to the primary and answer the phone. */
 export async function cloudTerminate(res: Response, sessionId: string, force: boolean): Promise<void> {
   // A session its host judges, the Mac away and its host not linked: refused, never a direct path.
@@ -70,7 +82,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
       return
     }
     await noteStopAnswered(sessionId, stopAskedAt, a.result.stopRequest)
-    if (a.result.status === 'pending') { await sendStopPending(res, sessionId); return }
+    if (await sendStopNotDone(res, sessionId, a.result)) return
     res.status(200).json(a.result)
     return
   }
@@ -110,10 +122,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
     // finished: the next message is fenced by it, not by the older stop
     // the session list still shows (cloud-stop-fence.ts).
     await noteStopAnswered(sessionId, stopAskedAt, result.stopRequest)
-    if (result.status === 'pending') {
-      await sendStopPending(res, sessionId)
-      return
-    }
+    if (await sendStopNotDone(res, sessionId, result)) return
     res.status(200).json(result)
     return
   }

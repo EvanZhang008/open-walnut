@@ -310,7 +310,7 @@ export async function stopSupervisedSession(sid: string, force = false): Promise
   publish(entry, { writing: true, stopping: true, error: null });
   try {
     const result = await terminateSession(sid, { force });
-    publish(entry, { stopPending: result.status === 'pending' });
+    publish(entry, { stopPending: result.status === 'pending' && !result.stopRequest?.refused });
   } catch (error) {
     entry.actionError = error instanceof Error ? error.message : String(error);
     publish(entry, { error: entry.actionError });

@@ -23,6 +23,7 @@
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { TurnEndWait } from './turn-end-wait.js';
+import { refusedStop } from './stop-refusals.js';
 
 export interface TeamStopMember {
   id: string;
@@ -108,7 +109,7 @@ async function stopSession(sessionId: string): Promise<string | null> {
     // module can resolve differently under bun's test runner).
     const { terminateSession } = await lifecycle();
     const r = await terminateSession(sessionId, { force: false });
-    return r.status === 'pending' ? 'its host has not confirmed the stop yet' : null;
+    return refusedStop(r) ?? (r.status === 'pending' ? 'its host has not confirmed the stop yet' : null);
   } catch (err) {
     const code = (err as { extra?: { code?: string } }).extra?.code;
     return code === 'cron_owner' ? 'it owns scheduled jobs (stop it by itself with force)' : err instanceof Error ? err.message : String(err);

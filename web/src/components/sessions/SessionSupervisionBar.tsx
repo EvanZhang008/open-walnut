@@ -113,23 +113,24 @@ export function SessionSupervisionBar({ sid, snapshot, onRetryStop, archived }: 
   const stale = unavailable || value?.available === false;
   const title = stopping ? 'Requesting stop'
     : stopPending ? 'Stop pending host confirmation'
+    : failedStop?.refused ? 'The host refused the stop'
     : failedStop ? 'Stop not confirmed'
     : stale && unreachable ? 'Walnut is not reachable'
     : stale ? 'Recovery status unavailable'
     : supervision ? STATE_LABELS[supervision.state] : 'Automatic recovery';
   const detail = stopping || stopPending
-    ? 'The session may still run until its host confirms the stop. Automatic recovery will also be disabled.'
+    ? `The session may still run until its host confirms the stop. Automatic recovery will also be disabled.${!stopping && value?.stopRequest?.error ? ` Last answer: ${value.stopRequest.error}` : ''}`
     : failedStop ? failedStop.error ?? 'The host never confirmed the stop; the session may still be running.'
     : supervision?.reason ? REASONS[supervision.reason] ?? supervision.reason : '';
   // Its × hides it until what it says changes; once recovery needs nobody (or the read is still
   // loading: kept) a later trouble shows again.
   const closed = useNoticeDismiss(`session-supervision:${sid}`,
-    forced ? `${title}|${detail}|${error ?? ''}` : snapshot.loading ? undefined : null);
+    forced ? `${title}|${detail}|${error ?? ''}${failedStop ? `|${failedStop.id}` : ''}` : snapshot.loading ? undefined : null);
   if (!forced || closed.hidden) return null;
   // A phone shows no card that only says the recovery status cannot be read
   // (N29): it has no action, and for a session that is gone the timeline's
   // one sentence already says so. A stop in flight or an error still shows.
-  if (stale && !stopping && !stopPending && (!error || /not found/i.test(error)) && isPhoneLayout()) return null;
+  if (stale && !stopping && !stopPending && !failedStop && (!error || /not found/i.test(error)) && isPhoneLayout()) return null;
   const change = (next: boolean) => { void changeSessionSupervision(sid, next); };
   return (
     <section className="session-supervision" aria-label="Cron recovery" data-state={stopPending ? 'stop-pending' : failedStop ? 'stop-failed' : supervision?.state ?? 'unknown'}>

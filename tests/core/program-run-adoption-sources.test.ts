@@ -43,7 +43,7 @@ const SIDE: Record<string, Side> = {
   // Walnut by itself: notices, kicks that re-deliver a row whose own send already counted, recovery,
   // compaction, waits and triggers, routines, the router's reopen, a start's first line.
   'walnut-notify': 'not', 'auto-recover': 'not', 'auto-continue': 'not', restart: 'not', retry: 'not', 'web-ui-retry': 'not',
-  'cold-hold': 'not', 'held-notes': 'not', 'delivery-retry': 'not', 'lane-redeliver': 'not', 'folder-moved': 'not', 'engine-switch': 'not', 'queue-transit': 'not', 'queue-spool': 'not', 'agent-ready': 'not',
+  'cold-hold': 'not', 'held-notes': 'not', 'delivery-retry': 'not', 'lane-redeliver': 'not', 'folder-moved': 'not', 'engine-switch': 'not', 'queue-transit': 'not', 'queue-spool': 'not', 'agent-ready': 'not', 'stop-refused': 'not',
   'session-runner': 'not', 'idle-compact': 'not', 'context-compact': 'not', 'context-recovery': 'not', 'safeguard-switch': 'not', 'usage-limit-wait': 'not', 'cloud-fallback': 'not',
   'wait-until': 'not', 'trigger-host-delivery': 'not', 'routine-trigger': 'not', 'routine-watcher': 'not',
   'router-delivery': 'not', 'router-runtime': 'not', 'start-queue': 'not', 'task-description': 'not', 'session-start': 'not',
@@ -56,6 +56,8 @@ const SIDE: Record<string, Side> = {
   'side-thread': 'not', 'quick-start': 'not',
   // Not send sources: a sentBy value, a log label or a fallback name found inside a send call.
   agent: 'not', human: 'not', person: 'not', unknown: 'not', 'web-ui': 'not', 'session.ts:handleSend': 'not', 'session.ts:handleSendSdk': 'not',
+  // The label of a stop's own status event, beside the send that a refused stop makes (session-stop.ts).
+  'session-stop': 'not',
   // The leader's label for the task side of a send its host ran (leader-tasks.ts); the send's own
   // source rides `sendSource`, which is what adoption reads, as for handleSend's label.
   'host-judged:send': 'not',
