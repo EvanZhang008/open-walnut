@@ -349,10 +349,10 @@ test('nothing inside a full-screen sheet is fixed: the Mac app\'s WebKit would s
   // A sheet opened over this one (a file's own full screen hides the session sheet under it, which
   // the file view says on that sheet: hooks/useSheetMark.ts `data-under-sheet`): its edges go too,
   // and come back with it.
-  await panel.evaluate((p) => { const v = document.createElement('div'); v.className = 'file-content-view fv-fullscreen'; v.id = 'pw-over'; p.appendChild(v); p.setAttribute('data-under-sheet', ''); });
+  await panel.evaluate((p) => p.setAttribute('data-under-sheet', ''));
   await expect(right).toBeHidden();
   await expect(left).toBeHidden();
-  await panel.evaluate((p) => { document.getElementById('pw-over')?.remove(); p.removeAttribute('data-under-sheet'); });
+  await panel.evaluate((p) => p.removeAttribute('data-under-sheet'));
   await expect(right).toBeVisible();
   await expect.poll(offBy).toBeLessThanOrEqual(1);
   // Leaving full screen takes the edges away.

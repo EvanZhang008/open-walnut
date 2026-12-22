@@ -142,15 +142,41 @@ async function openThreads(panel: Locator): Promise<Locator> {
   return pop
 }
 
+/**
+ * What the rule that hides a sheet under another finds on `panel` (styles/fullscreen-tab.css): the
+ * mark the pop-up writes on a sheet around it (hooks/useSheetMark.ts), beside what the rule read off
+ * the sheet before, `:has()` of the pop-up's own sheet, asked of the page as it stands. 'agree' when
+ * the mark says what `:has()` says and the panel is hidden exactly then; else what was read.
+ */
+async function sheetUnderReads(panel: Locator): Promise<string> {
+  const r = await panel.evaluate((el) => ({
+    sheet: el.classList.contains('open-walnut-fullscreen'),
+    asHas: el.matches('.open-walnut-fullscreen:has(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen)'),
+    marked: el.matches('.open-walnut-fullscreen[data-under-sheet]'),
+    visibility: getComputedStyle(el).visibility,
+  }))
+  return r.marked === r.asHas && r.visibility === (r.asHas ? 'hidden' : 'visible') ? 'agree' : JSON.stringify(r)
+}
+
 /** Side threads in full screen and back; `close` closes the pop-up too (Escape would also leave a
- *  full-screen panel under it, so over one the caller leaves the panel first). */
-async function threadsFullScreen(page: Page, panel: Locator, where: string, close = true): Promise<void> {
+ *  full-screen panel under it, so over one the caller leaves the panel first). `under`: the panel
+ *  that was full screen when the pop-up went full screen. The tab has one full screen
+ *  (hooks/fullscreen-owner.ts): the pop-up takes it, the panel is a column again under the pop-up's
+ *  sheet, and no sheet stands under another. Should a panel ever stay a sheet there, it is hidden
+ *  by the mark exactly where `:has()` hid it (sheetUnderReads), and drawn again after. */
+async function threadsFullScreen(page: Page, panel: Locator, where: string, close = true, under?: Locator): Promise<void> {
   const pop = await openThreads(panel)
   await pop.locator('.side-question-fullscreen').click()
   await expect(pop).toHaveClass(/open-walnut-fullscreen/)
+  if (under) await expect.poll(() => sheetUnderReads(under), { message: `${where}: the panel under the pop-up's sheet` }).toBe('agree')
   await expectCovers(page, where)
   await pop.locator('.side-question-fullscreen').click()
   await expect(pop).not.toHaveClass(/open-walnut-fullscreen/)
+  if (under) {
+    await expect.poll(() => sheetUnderReads(under), { message: `${where}: the panel after the pop-up left full screen` }).toBe('agree')
+    await expect(under, `${where}: the panel is drawn, and no mark of a sheet over it is left on it`).toHaveCSS('visibility', 'visible')
+    await expect(under).not.toHaveAttribute('data-under-sheet')
+  }
   if (close) await closeThreads(page, panel)
 }
 
@@ -190,8 +216,8 @@ test('Home: a session panel and its Side threads cover the window from either co
       await panel.locator('.session-panel-expand').click()
       await expect(panel).toHaveClass(/open-walnut-fullscreen/)
       await expectCovers(page, `${corner}, session panel of the ${label}`)
-      // Side threads over the full-screen panel: its own sheet, the panel under it hidden.
-      await threadsFullScreen(page, panel, `${corner}, Side threads over the full-screen ${label}`, false)
+      // Side threads over the full-screen panel: its own sheet, which takes the tab's full screen from the panel.
+      await threadsFullScreen(page, panel, `${corner}, Side threads over the full-screen ${label}`, false, panel)
       await leavePanelFullScreen(panel)
     }
   }
@@ -241,6 +267,6 @@ test('Org: the Org chat\'s Side threads, the Org side bar and a task beside the 
   await panel.locator('.session-panel-expand').first().click()
   await expect(panel).toHaveClass(/open-walnut-fullscreen/)
   await expectCovers(page, 'the task beside the Org page')
-  await threadsFullScreen(page, panel, 'Side threads over the full-screen task beside the Org page', false)
+  await threadsFullScreen(page, panel, 'Side threads over the full-screen task beside the Org page', false, panel)
   await leavePanelFullScreen(panel)
 })
