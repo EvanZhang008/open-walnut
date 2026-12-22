@@ -104,13 +104,17 @@
    is as tall as they are (above), and on its own it is 44.
    The lines are already a finger apart by their own height, so the row keeps little more between
    them: 2 px between its lines, and the older cards' strip, whose key is a finger tall by itself,
-   keeps 4 px above its words and nothing between them and its key or under it. No target is smaller for it. */
+   keeps 4 px above its words and nothing under its key; the key's finger-tall box reaches 4 px out
+   of its line above and below (no key is there), so 8 px show between the words and the key's own
+   words and under them (2026-12-22, a look at a phone on his data: 12 read as two things apart), and
+   beside its words, in a wider row, it stays on their middle line. No target is smaller for it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older-ask > .btn { margin-block: -4px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
 }

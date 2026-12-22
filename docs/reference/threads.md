@@ -2174,7 +2174,7 @@ are gone with it.
   (`tests/web/scroller-size-container.test.ts`), keeps this list's place, measured and held by
   `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`. On a phone every line of the row is a
   finger tall, by one rule for all of them, so the targets of two lines never meet; the row keeps
-  2 px between its lines there and the older cards' strip 4 px above its words and nothing under its key
+  2 px between its lines there and the older cards' strip 4 px above its words and nothing under its key, whose finger-tall box reaches 4 px out of its line so 8 px show around its words
   (each line is a finger tall by itself, so no target is smaller for it).
   The rule holds for every line of the row, by the line's place and not by its name (a new line has
   it with no rule of its own): each is one line, its words cut with an ellipsis, its keys at their
