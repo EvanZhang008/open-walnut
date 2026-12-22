@@ -28,6 +28,11 @@ const SAFARI_UNLOAD_MS = 30_000
 /** A background as Safari keeps it: unloaded 30 s after the last event delivered to it. */
 const browser = {
   agentsOn: true,
+  /** up: a poll held 25 s; down: no answer at all; refuses: this browser's token was removed. */
+  walnut: 'up' as 'up' | 'down' | 'refuses',
+  /** A storage.local read that never answers. */
+  localHangs: false,
+  alarm: ev<(a: { name: string }) => void>(),
   alarms: {} as Record<string, number>,
   cleared: [] as string[],
   store: {} as Record<string, unknown>,
@@ -41,7 +46,7 @@ const browser = {
   deliver() { this.events++; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS },
   /** Safari's own clock: it never asks the page. */
   tick() { if (!this.unloadedAt && Date.now() >= this.unloadAt) this.unloadedAt = Date.now() },
-  reset() { this.agentsOn = true; this.alarms = {}; this.cleared = []; this.store = {}; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS; this.unloadedAt = 0; this.events = 0; this.platformCalls = 0; this.polls = [] },
+  reset() { this.agentsOn = true; this.walnut = 'up'; this.localHangs = false; this.alarm.fns.length = 0; this.changed.fns.length = 0; this.alarms = {}; this.cleared = []; this.store = {}; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS; this.unloadedAt = 0; this.events = 0; this.platformCalls = 0; this.polls = [] },
 }
 
 const session = {
@@ -70,7 +75,7 @@ const session = {
   },
   storage: {
     session,
-    local: { get: async () => ({ agentControl: browser.agentsOn }), set: async () => {}, remove: async () => {} },
+    local: { get: () => (browser.localHangs ? new Promise<never>(() => {}) : Promise.resolve({ agentControl: browser.agentsOn })), set: async () => {}, remove: async () => {} },
     onChanged: browser.changed,
   },
   tabs: { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), get: async () => { throw new Error('No tab') }, query: async () => [], sendMessage: async () => null },
@@ -79,13 +84,15 @@ const session = {
   alarms: {
     create: async (name: string, o: { periodInMinutes?: number }) => { browser.alarms[name] = o.periodInMinutes ?? 0 },
     clear: async (name: string) => { browser.cleared.push(name); delete browser.alarms[name]; return true },
-    onAlarm: ev(),
+    onAlarm: browser.alarm,
   },
 }
 // A poll Walnut holds 25 s and answers with no work: a fetch in flight is no event.
 ;(globalThis as any).fetch = async (url: string) => {
   if (!String(url).endsWith('/browser/poll')) return { ok: true, status: 200, json: async () => ({}) }
   browser.polls.push(Date.now())
+  if (browser.walnut === 'down') throw new TypeError('Load failed')
+  if (browser.walnut === 'refuses') return { ok: false, status: 401, json: async () => ({ error: 'This browser was removed.', code: 'token_refused' }) }
   await new Promise((r) => setTimeout(r, 25_000))
   return { ok: true, status: 200, json: async () => ({ commands: [] }) }
 }
@@ -118,7 +125,7 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
 
   it('agents on: five minutes of the real loop, never unloaded, one poll after another; off: it lets go', async () => {
     const start = Date.now()
-    alive.watchBeat((globalThis as any).chrome)
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
     void agent.agentLoop()
     await run(5 * 60_000)
     expect(browser.unloadedAt, `unloaded ${(browser.unloadedAt - start) / 1000} s in`).toBe(0)
@@ -151,12 +158,72 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
     expect(browser.unloadedAt).toBeGreaterThan(0)
   })
 
-  it('two lost beats still keep the page; the early alarm is within Safari\'s 30 s and starts the loop again', () => {
+  it('a background unloaded anyway: the early alarm, and only it, starts the loop again', () => {
+    const loop = vi.fn()
+    alive.watchBeat((globalThis as any).chrome, loop)
+    for (const f of browser.alarm.fns) f({ name: 'walnut-agent' })
+    expect(loop).not.toHaveBeenCalled()
+    for (const f of browser.alarm.fns) f({ name: alive.BACK_ALARM })
+    expect(loop).toHaveBeenCalledTimes(1)
+    // The background hands it its own loop.
+    expect(fs.readFileSync(path.join(SRC, 'agent.ts'), 'utf8')).toContain('watchBeat(ext, agentLoop)')
+  })
+
+  it('Walnut does not answer: the loop asks again at most 30 s apart and the background stays; off still lets go', async () => {
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
+    browser.walnut = 'down'
+    void agent.agentLoop()
+    await run(3 * 60_000)
+    expect(browser.unloadedAt).toBe(0)
+    expect(browser.polls.length).toBeGreaterThanOrEqual(6)
+    const gaps = browser.polls.slice(1).map((t, i) => t - browser.polls[i])
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(31_000)
+    expect(browser.alarms[alive.BACK_ALARM]).toBe(0.5)
+    browser.agentsOn = false
+    await run(31_000)
+    expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
+    await run(SAFARI_UNLOAD_MS + 9000)
+    expect(browser.unloadedAt).toBeGreaterThan(0)
+  })
+
+  it('Walnut refuses this browser (its token was removed): the loop ends and lets the background go', async () => {
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
+    browser.walnut = 'refuses'
+    void agent.agentLoop()
+    await run(5000)
+    expect(browser.polls.length).toBe(1)
+    expect(browser.cleared).toContain(alive.BACK_ALARM)
+    expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
+    await run(SAFARI_UNLOAD_MS + 9000)
+    expect(browser.polls.length).toBe(1)
+    expect(browser.unloadedAt).toBeGreaterThan(0)
+  })
+
+  it('a read that does not answer ends the loop and keeps the early alarm, which starts the next one', async () => {
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
+    void agent.agentLoop()
+    await run(60_000)
+    expect(browser.alarms[alive.BACK_ALARM]).toBe(0.5)
+    browser.localHangs = true
+    // The poll in flight ends, then the read of the switch gives up after 10 s.
+    await run(26_000 + 16_000)
+    const polls = browser.polls.length
+    await run(30_000)
+    expect(browser.polls.length).toBe(polls)
+    expect(browser.alarms[alive.BACK_ALARM]).toBe(0.5)
+    expect(browser.cleared).toEqual([])
+    browser.localHangs = false
+    for (const f of [...browser.alarm.fns]) f({ name: alive.BACK_ALARM })
+    await run(3000)
+    expect(browser.polls.length).toBe(polls + 1)
+    browser.agentsOn = false
+    await run(27_000)
+    expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
+  })
+
+  it('two lost beats still keep the page, and the early alarm is within Safari\'s 30 s', () => {
     expect(alive.BEAT_MS * 3).toBeLessThan(SAFARI_UNLOAD_MS)
     expect(alive.BACK_MINUTES * 60_000).toBeLessThanOrEqual(SAFARI_UNLOAD_MS)
-    const src = fs.readFileSync(path.join(SRC, 'agent.ts'), 'utf8')
-    expect(src).toMatch(/if \(a\.name === BACK_ALARM\) \{ void agentLoop\(\); return \}/)
-    expect(src).toMatch(/watchBeat\(ext\)/)
   })
 
   it('no other keep-alive by an extension call: getPlatformInfo is called only where listed', () => {
