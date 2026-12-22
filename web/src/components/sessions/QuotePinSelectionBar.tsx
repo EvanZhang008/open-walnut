@@ -73,6 +73,9 @@ import {
 import { copyTextRobust } from '@/utils/clipboard';
 import { draftHash, draftKey } from '@/utils/drafts';
 import { useDraft } from '@/hooks/useDraft';
+import { useHeldState } from '@/hooks/held-state';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { AnswerBox } from '@/components/common/AnswerBox';
 import { useSessionCommentsApi } from '@/contexts/SessionCommentsContext';
 import { useSessionThreadsApi } from '@/contexts/SessionThreadsContext';
@@ -256,13 +259,22 @@ function outsideFieldHasFocus(own: Array<HTMLElement | null>): boolean {
 }
 
 export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, askMode = 'inline', onQuoteInChat }: QuotePinSelectionBarProps) {
-  const [state, setState] = useState<PillState | null>(null);
+  // The pill's three states take a set of the value they hold as no set at all (held-state.ts).
+  // The bar hears every selection change and every release of the mouse on the page, and with
+  // nothing selected each one set "no pill, no Comment box" again. The bar does not draw for
+  // such a call, so React kept every one in the bar's two queues, more with each click anywhere
+  // (2026-12-22, Home > Org and back twelve times with three chats on the page: 6 calls in each
+  // of those queues after the first switch, 28 after the twelfth). The press step of
+  // tests/web/session-panel-draws.test.ts holds it.
+  const [state, pill, setState] = useHeldState<PillState | null>(null);
+  /** The pill moved by what it was last set to: handing back the same pill sets nothing. */
+  const movePill = useLeanCallback((next: (was: PillState | null) => PillState | null) => { setState(next(pill.current)); }, [pill, setState]);
   /** The Ask here choice (inline or Tree) is open in place of the buttons. */
-  const [askPick, setAskPick] = useState(false);
+  const [askPick, setAskPick] = useSetOnChange(false);
   const askPickRef = useRef(false);
   askPickRef.current = askPick;
   /** The Comment box is open (the pill shows it instead of its buttons). */
-  const [commentOpen, setCommentOpen] = useState(false);
+  const [commentOpen, setCommentOpen] = useSetOnChange(false);
   // Its words are a draft of this passage: a reload, or an Esc, keeps them, and the
   // same passage commented on again opens with them.
   const commentDraft = useDraft(commentOpen && state
@@ -418,10 +430,10 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
   })();
 
   const reanchor = useCallback((point: HeldPoint) => {
-    setState((prev) => (prev && !sameHeldPoint(prev.anchor, point)
+    movePill((prev) => (prev && !sameHeldPoint(prev.anchor, point)
       ? { ...prev, anchor: point }
       : prev));
-  }, []);
+  }, [movePill]);
   // A passage lost while the Comment box is open (a streamed re-render rewrote it, it
   // scrolled away) only loses its paint: the box and the words typed in it stay, and
   // Add still has the captured text.
@@ -471,11 +483,11 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
     const live = container && selection ? readLiveSelection(container, selection) : null;
     if (!live) return holdLastLive();
     held.hold(live.range, live.backward);
-    setState((prev) => (prev && prev.msgId === live.captured.msgId && sameQuote(prev.quote, live.captured.quote)
+    movePill((prev) => (prev && prev.msgId === live.captured.msgId && sameQuote(prev.quote, live.captured.quote)
       ? prev
       : { ...live.captured, anchor: live.anchor }));
     return true;
-  }, [containerRef, held, holdLastLive]);
+  }, [containerRef, held, holdLastLive, movePill]);
 
   const evaluate = useCallback(() => {
     if (pressedPill.current) return; // pressing the pill is not a selection change
@@ -514,7 +526,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
       setState(null); setCommentOpen(false); return;
     }
     lastLiveRef.current = { range: live.range.cloneRange(), backward: live.backward };
-    setState((prev) => {
+    movePill((prev) => {
       const sameAnchor = !!prev && sameHeldPoint(prev.anchor, live.anchor);
       if (prev && sameAnchor && prev.msgId === live.captured.msgId && sameQuote(prev.quote, live.captured.quote)) return prev;
       return {
@@ -524,7 +536,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
         anchor: sameAnchor ? prev!.anchor : live.anchor,
       };
     });
-  }, [containerRef, dismiss, held, inPill, holdLastLive]);
+  }, [containerRef, dismiss, held, inPill, holdLastLive, movePill]);
 
   useEffect(() => {
     const schedule = () => {

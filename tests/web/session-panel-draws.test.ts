@@ -382,6 +382,11 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
     expect(await walk((['offline', 'online', 'blur', 'focus', 'resize', 'storage', 'pageshow'] as const).map((word) => () => STEPS.windowWord(rig, word)))).toEqual([])
   }, STEP_TEST_MS)
 
+  it('a press and release on the page with nothing selected, three times over: no chat draws, and none is left with a call it never rendered', async () => {
+    await atRest()
+    expect(await walk([() => STEPS.pressNowhere(rig), () => STEPS.pressNowhere(rig), () => STEPS.pressNowhere(rig)])).toEqual([])
+  }, STEP_TEST_MS)
+
   it('a panel\'s task menu left open while the page changes around it', async () => {
     await atRest()
     expect(await walk([

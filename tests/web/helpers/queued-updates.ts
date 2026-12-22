@@ -91,9 +91,15 @@ export function queuedByComponent(queued: Queued[]): Record<string, number> {
   return by
 }
 
-/** How many hook queues hold an update, by component and the hook's place (`Name#<place>`): one for each instance. */
-export function queuesByPlace(queued: Queued[]): Record<string, number> {
-  const by: Record<string, number> = {}
-  for (const q of queued) by[`${q.component}#${q.hook}`] = (by[`${q.component}#${q.hook}`] ?? 0) + 1
+/**
+ * The hook queues that hold an update, by component and the hook's place (`Name#<place>`): how
+ * many queues (one for each instance), and the most updates one of them holds.
+ */
+export function queuesByPlace(queued: Queued[]): Record<string, { queues: number; most: number }> {
+  const by: Record<string, { queues: number; most: number }> = {}
+  for (const q of queued) {
+    const was = by[`${q.component}#${q.hook}`] ?? { queues: 0, most: 0 }
+    by[`${q.component}#${q.hook}`] = { queues: was.queues + 1, most: Math.max(was.most, q.lanes.length) }
+  }
   return by
 }

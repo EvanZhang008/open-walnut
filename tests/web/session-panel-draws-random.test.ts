@@ -160,6 +160,7 @@ function draw(next: () => number): Step | null {
     [2, () => STEPS.closeColumn(rig, world, pick(world.columns))],
     [4, () => (shown ? STEPS.type(rig, world, shown, `${pick(WORDS)} (${++world.seq})`) : null)],
     [2, () => (shown ? STEPS.send(rig, world, shown) : null)],
+    [3, () => STEPS.pressNowhere(rig)],
     [1, () => STEPS.elsewhereStatus(rig)],
     [1, () => STEPS.taskElsewhere(rig, world)],
     [1, () => STEPS.linkedTaskRenamed(rig, world)],

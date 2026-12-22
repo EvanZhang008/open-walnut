@@ -71,10 +71,11 @@ export interface PanelRig {
   take(): Draws
   /**
    * The hook queues of the whole page that hold an update React has not rendered, by component
-   * and hook place (queued-updates.ts): a state set to the value it holds, which costs its
-   * component one more run at its next draw in another lane.
+   * and hook place (queued-updates.ts): how many, and the most updates one of them holds. A state
+   * set to the value it holds, which costs its component one more run at its next draw in
+   * another lane.
    */
-  held(): Record<string, number>
+  held(): Record<string, { queues: number; most: number }>
   /**
    * What Home's coming back on show did before its commit ended (inside the layout effect that
    * moves the shown signal): the requests that started there, by path, since the last call.

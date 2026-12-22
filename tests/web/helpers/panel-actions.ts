@@ -250,6 +250,21 @@ export const STEPS = {
     if (w.page === 'home') return null
     return go(rig, w, 'Org to Home', '/')
   },
+  /**
+   * A press and release of the mouse on the page's own ground with nothing selected, as any click
+   * outside a chat is: every chat's selection bar hears the release and the selection's word, and
+   * has no pill to take down (web/src/components/sessions/QuotePinSelectionBar.tsx).
+   */
+  pressNowhere(rig: PanelRig): Step {
+    return {
+      ...base('pressNowhere', 'a press and release on the page, nothing selected'),
+      run: () => rig.run(() => {
+        for (const type of ['pointerdown', 'pointerup', 'mouseup']) document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 }))
+        document.dispatchEvent(new Event('selectionchange'))
+      }),
+      effect: () => null,
+    }
+  },
   /** The browser's Back: the address before this one. */
   back(rig: PanelRig, w: World): Step | null {
     if (w.at === 0) return null
@@ -628,6 +643,10 @@ export function allowancesKept(): string[] {
  * its next click. 2026-12-22, Home > Org in the browser: 881 queues at rest, 770 of them on message
  * rows (two switches of Settings each, web/src/hooks/ui-flag.ts; none since).
  *
+ * And no queue holds more than one such call: a second one in the same queue is a call made again
+ * and again while its component is not drawn (a chat's selection bar took one at every click on
+ * the page, web/src/components/sessions/QuotePinSelectionBar.tsx).
+ *
  * Ceilings, only ever lowered: the change that takes a call away takes its name away here, or
  * lowers its number, in the same commit. What is left, read on this rig on 2026-12-22:
  */
@@ -638,9 +657,15 @@ export const HELD_AT_REST: Readonly<Record<string, number>> = {
   ConfirmDialog: 1,
   // A composer's controls row measured at its mount to what it holds (web/src/components/chat/ComposerControlsBar.tsx).
   ComposerControlsBarBody: 5,
-  // The clock of a queued message's note, set at its mount to the time it started with (web/src/components/sessions/QueuedRowNotes.tsx).
-  QueuedWaitNote: 1,
 }
+
+/**
+ * Components whose held updates are this rig's doing and are not judged: the rig's date stands
+ * still (session-panel-draws.test.ts holds it two seconds before a minute), so a clock that reads
+ * the time at its mount and at every tick sets the time it holds, where a real clock moves on
+ * (a queued message's note, web/src/components/sessions/QueuedRowNotes.tsx).
+ */
+const HELD_BY_THE_STILL_CLOCK = new Set(['QueuedWaitNote'])
 
 /** A name as `takeRan` lists it, without the mark of a run that changed nothing. */
 const plain = (name: string) => name.replace(RAN_FOR_NOTHING, '')
@@ -662,15 +687,17 @@ export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<strin
   const why = step.effect()
   if (why) out.push(`${name}: ${why}`)
   // The page's hook queues that hold an update, by component, each with the places that do.
-  const held = new Map<string, { queues: number; places: string[] }>()
-  for (const [place, n] of Object.entries(rig.held())) {
+  const held = new Map<string, { queues: number; places: string[]; piled: string[] }>()
+  for (const [place, { queues, most }] of Object.entries(rig.held())) {
     const component = place.slice(0, place.lastIndexOf('#'))
-    const of = held.get(component) ?? { queues: 0, places: [] }
-    held.set(component, { queues: of.queues + n, places: [...of.places, `${place} ${n}`] })
+    if (HELD_BY_THE_STILL_CLOCK.has(component)) continue
+    const of = held.get(component) ?? { queues: 0, places: [], piled: [] }
+    held.set(component, { queues: of.queues + queues, places: [...of.places, `${place} ${queues}`], piled: most > 1 ? [...of.piled, `${place} ${most}`] : of.piled })
   }
-  for (const [component, { queues, places }] of [...held].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [component, { queues, places, piled }] of [...held].sort(([a], [b]) => a.localeCompare(b))) {
     const most = HELD_AT_REST[component] ?? 0
     if (queues > most) out.push(`${name}: ${component} holds an update React has not rendered in ${queues} hook queues, the page at rest (at most ${most}): ${places.sort().join(', ')}`)
+    if (piled.length) out.push(`${name}: ${component} holds more than one update in a hook queue, the page at rest: ${piled.sort().join(', ')}`)
   }
   const ownSids = new Set(step.own.map(sidOf))
   let names = kept.get(step.kind)
