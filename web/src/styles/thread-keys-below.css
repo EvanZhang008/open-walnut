@@ -65,7 +65,8 @@
 
 /* --- one message: who, the words, the answer or the choices, its last row */
 .org-thread.is-keys-below .org-thread-box { gap: 0; padding: 13px 18px 0; border-radius: 14px; box-shadow: var(--card-shadow); }
-.org-thread.is-keys-below .org-thread-box > * + * { margin-top: 6px; }
+.org-thread.is-keys-below .org-thread-box > * { margin-top: 6px; }
+.org-thread.is-keys-below .org-thread-box > .org-thread-box-first { margin-top: 0; }
 .org-thread-box-first, .org-thread-box-last { display: block; height: 0; }
 .org-thread-box-who { font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; color: var(--fg-secondary); }
 .org-thread.is-keys-below .org-thread-box > .org-thread-box-first + * { margin-top: 0; }

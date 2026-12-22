@@ -212,7 +212,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && t.opener?.by === 'human'} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <i ref={lastLine} className="org-thread-box-last" aria-hidden="true" />}
-      <div className="org-thread-entry-meta">
+      <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           <LiveWhen t={t} live={live}>{foot}</LiveWhen>

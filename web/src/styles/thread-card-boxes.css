@@ -93,11 +93,11 @@
    beside the key, never over it, and its hidden Acknowledge and menu give it their room; the time beside them
    takes at most two short lines, the row's own height, so nothing moves as it greys. */
 .org-thread-box-reply-key { flex: none; padding-inline: 8px; color: var(--fg-muted); }
-.org-thread-box .org-thread-entry-meta:has(.org-thread-box-reply-key) { line-height: 14px; }
-.org-thread-box .org-thread-entry-meta:has(.org-thread-box-reply-key) .org-thread-entry-by { max-height: 28px; overflow: hidden; }
+.org-thread-box .org-thread-entry-meta[data-replies] { line-height: 14px; }
+.org-thread-box .org-thread-entry-meta[data-replies] .org-thread-entry-by { max-height: 28px; overflow: hidden; }
 .org-thread[data-ack-stay] .org-thread-box :is(.org-thread-box-reply-key, .org-thread-box-reply .org-thread-follow) { visibility: visible; }
-.org-thread-box-end:has(> .org-thread-box-reply-key):has(> .thread-ack-stay-label) > :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-end:has(> .org-thread-box-reply-key) > .thread-ack-stay-label.is-end { position: static; transform: none; }
+.org-thread-box[data-ack-stay-box] .org-thread-entry-meta[data-replies] :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end { position: static; transform: none; }
 /* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box
    (styles/input-box.css), on the card's ground right after its last box, before its foot. Greyed with the
    card (threads_ack_stays): the same field in the same place, usable, the grey a layer around it (FollowUp

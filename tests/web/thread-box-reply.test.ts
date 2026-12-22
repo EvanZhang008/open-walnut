@@ -55,6 +55,8 @@ let active: Element | null = null
   g.HTMLElement = dom.window.HTMLElement
   g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
   // The server: what it takes in a send, and each write it is asked for.
   g.fetch = async (url: unknown, init?: { method?: string; body?: string }) => {

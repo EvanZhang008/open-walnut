@@ -71,7 +71,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
-      {(reply?.key || (below && status)) && <div className="org-thread-entry-meta">{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}</span></div>}
+      {(reply?.key || (below && status)) && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

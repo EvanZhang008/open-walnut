@@ -106,7 +106,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
       )}
       {/* threads_keys_below: its status in its last row, beside its keys, as every message's. */}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
-      <div className="org-thread-entry-meta">
+      <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
         <span className="org-thread-entry-by" title={newest.at ? fullTime(newest.at) : undefined}>{newest.at ? clock(newest.at, now) : ''}</span>
         <span className="org-thread-box-end">
