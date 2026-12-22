@@ -1343,7 +1343,7 @@ export class RemoteSessionManager implements SessionManager {
     // Every stop names this Walnut (owner-home-v1): the daemon refuses one for a
     // session its spawn journal records for another Walnut. This path drives a
     // live session this server holds, so it counts as 'human' (stop-provenance.ts).
-    const provenance = stopProvenance(this.conn, reason === 'idle' ? 'automatic' : 'human')
+    const provenance = stopProvenance(this.conn, this._sid, reason === 'idle' ? 'automatic' : 'human')
     if (!provenance) {
       log.session.info('RemoteSessionManager.stop: not sent, the daemon cannot check ownership', { host: this.hostKey, sid: this._sid })
       throw new Error(STOP_NOT_SENT_NO_OWNERSHIP_CHECK)
@@ -1380,7 +1380,7 @@ export class RemoteSessionManager implements SessionManager {
       return
     }
 
-    const provenance = stopProvenance(this.conn, reason === 'idle' ? 'automatic' : 'human')
+    const provenance = stopProvenance(this.conn, this._sid, reason === 'idle' ? 'automatic' : 'human')
     if (!provenance) {
       log.session.info('RemoteSessionManager.kill: not sent, the daemon cannot check ownership', { host: this.hostKey, sid: this._sid })
       return
@@ -1403,7 +1403,7 @@ export class RemoteSessionManager implements SessionManager {
   /** Same outcomes as stopThroughOwner: a daemon's answer other than stopped is 'refused' (its reply to onRefusal). */
   async stopForIdle(onRefusal?: (reply: Record<string, unknown>) => void): Promise<import('../core/sessions/owner-stop.js').OwnerStopOutcome> {
     if (!this.conn?.connected || !this._sid) return 'unreachable'
-    const provenance = stopProvenance(this.conn, 'automatic')
+    const provenance = stopProvenance(this.conn, this._sid, 'automatic')
     if (!provenance) return 'refused'
     try {
       const result = await this.conn.send('stop', { sid: this._sid, reason: 'idle', ...provenance }, 10_000)

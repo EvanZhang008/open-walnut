@@ -67,12 +67,15 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
   const RESUME_RECORD_DIR = SERVICE_MODE && DAEMON_STATE_DIR
     ? path.join(DAEMON_STATE_DIR, 'resume-records')
     : daemonEnv.WALNUT_RESUME_RECORD_DIR || (IS_PROD_DAEMON_DIR ? path.join(HOME_DIR, '.open-walnut', 'tmp', 'resume-records') : path.join(DAEMON_DIR, 'resume-records'))
+  // While the boot adopts the registry's CLIs one by one, `sessions` does not name them all yet.
+  let adoptionDone = false
   const hostResume = createHostResume({
     fs, path,
     dir: RESUME_RECORD_DIR,
     now: () => Date.now(),
     log: (level, msg, data) => logMsg(level, msg, data),
     modeCli: MODE_CLI,
+    live: (sid) => !adoptionDone || sessions.get(sid)?.state === 'running',
   })
 
   // ── The CLI's content arguments ride files, never its argv (cli-argv-files-core.ts) ──
@@ -229,12 +232,21 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
    * server spawned last here: one the Mac started and runs is the Mac's to stop, though the daemon
    * takes the replica for its Walnut everywhere else (walnutOfHome). A session the host took over
    * (its resume spawn named the data dir) is the replica's.
+   *
+   * `judged`: the replica says it runs and judges this session (stop-provenance.ts), so no other server
+   * acts on it, whoever asked for its last start: its stop is taken when that start was this Walnut's
+   * too, or when no record names one. 2026-12-22: 14 of 39 live sessions of a host had lost the record
+   * of their last start, read as the Mac's by the journal's first line, and refused every stop and
+   * Restart of the server that runs them.
    */
-  function servedStopRefusal(sid: string, home: string): { reason: string; detail?: string } | null {
+  function servedStopRefusal(sid: string, home: string, judged = false): { reason: string; detail?: string } | null {
     if (!servedWalnutOf(home)) return null
     const last = lastSpawnHomeOf(sid)
+    if (judged && (!last || walnutOfHome(last) === walnutOfHome(home))) return null
     return last && walnutScope.canonical(last) === walnutScope.canonical(home) ? null : { reason: 'not_owned', detail: 'not_this_server' }
   }
 
-  return { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal }
+  return { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal,
+    /** The boot adopted every CLI it will: from here on a record of a session not running may go. */
+    sessionsAdopted: () => { adoptionDone = true } }
 }

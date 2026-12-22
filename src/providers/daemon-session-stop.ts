@@ -38,7 +38,7 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   acpRuntimeOwner: (runtimeId: string) => string | undefined
   /** The runtime's ACP workers (acp-daemon.ts): what it holds for `sid`, and its strict stop. */
   acp: { heldBy: (sid: string) => { pid: number | null } | null; acpStop: (sid: string, opts: { strict: true }) => Promise<void> }
-  servedStopRefusal: (sid: string, home: string) => { reason: string; detail?: string } | null
+  servedStopRefusal: (sid: string, home: string, judged?: boolean) => { reason: string; detail?: string } | null
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   /** A leaderless group's proof and end (daemon-leftover-group.ts). */
@@ -206,7 +206,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     const home = cmd.home
     if (home === undefined) return null
     if (typeof home !== 'string' || !home) return { reason: 'bad_request', detail: 'home must name the asking Walnut' }
-    const served = opts.served === false ? null : servedStopRefusal(sid, home)
+    const served = opts.served === false ? null : servedStopRefusal(sid, home, cmd.judged === true)
     if (served) return served
     const owner = journaledHome(sid)
     if (owner) return owner === walnutOfHome(home) ? null : { reason: 'not_owned', detail: 'other_walnut' }

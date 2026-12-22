@@ -743,7 +743,7 @@ function buildGateHarness(): GateHarness {
     bridgeHearsSession: () => true,
     MODE_CLI: { default: 'default' },
     // No resume record on disk: bridge resume uses the in-memory session's command.
-    hostResume: createHostResume({ fs: nodeFs, path: nodePath, dir: '/fixture/no-resume-records', now: () => Date.now(), log: () => {}, modeCli: { default: 'default' } }),
+    hostResume: createHostResume({ fs: nodeFs, path: nodePath, dir: '/fixture/no-resume-records', now: () => Date.now(), log: () => {}, modeCli: { default: 'default' }, live: () => false }),
     logMsg: () => {},
     TURN_RETRY_CFG: { enabled: true },
     turnRetryMessage: () => 'retry',

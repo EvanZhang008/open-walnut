@@ -19,9 +19,10 @@ import { MODE_CLI } from '../../src/providers/daemon-core.js'
 let dir: string
 let now = 1_000_000
 const logs: Array<{ level: string; msg: string }> = []
+const live = new Set<string>()
 
 function make() {
-  return createHostResume({ fs, path, dir, now: () => now, log: (level, msg) => { logs.push({ level, msg }) }, modeCli: MODE_CLI })
+  return createHostResume({ fs, path, dir, now: () => now, log: (level, msg) => { logs.push({ level, msg }) }, modeCli: MODE_CLI, live: (sid) => live.has(sid) })
 }
 
 beforeEach(() => {
@@ -29,6 +30,7 @@ beforeEach(() => {
   fs.rmSync(dir, { recursive: true })
   now = Date.UTC(2026, 9, 10)
   logs.length = 0
+  live.clear()
 })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
@@ -168,5 +170,25 @@ describe('resume records', () => {
     const left = fs.readdirSync(dir).sort()
     expect(left).toHaveLength(300)
     expect(left[0]).toBe('s0005.json')
+  })
+
+  // 2026-12-22: 14 of a host's 39 live sessions had lost their record to newer ones; after a daemon
+  // restart nothing said who started them last, and every stop and Restart of them was refused.
+  it('a running session keeps its record past the count and past 30 days, until it ends', () => {
+    const hr = make()
+    live.add('s0000')
+    hr.remember('s0000', { args: ['claude'], cwd: '/x', home: '/w/home' })
+    const file = path.join(dir, 's0000.json')
+    const old = (now - 1_000_000) / 1000
+    fs.utimesSync(file, old, old)
+    for (let i = 1; i <= 305; i++) hr.remember(`s${String(i).padStart(4, '0')}`, { args: ['claude'], cwd: '/x' })
+    hr.prune()
+    expect(hr.recall('s0000')).toMatchObject({ home: '/w/home' })
+    expect(fs.readdirSync(dir)).toHaveLength(301)
+    now += 31 * 24 * 60 * 60 * 1000
+    hr.prune()
+    expect(hr.recall('s0000')).toMatchObject({ home: '/w/home' })
+    live.clear()
+    expect(hr.recall('s0000')).toBeNull()
   })
 })

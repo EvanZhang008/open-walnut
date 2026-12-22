@@ -2522,7 +2522,7 @@ const sessionOwner = createDaemonSessionOwner({ daemonEnv, HOME_DIR, DAEMON_DIR,
   journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope,
   // Made further down (the offline host), so asked on use.
   offlineHost: { ownerOf: (sid) => offlineHost.ownerOf(sid) }, setTimeout, logMsg })
-const { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal } = sessionOwner
+const { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal, sessionsAdopted } = sessionOwner
 
 // ── The usage budget of the sessions here (daemon-usage-budget.ts) ──
 // What is defined further down in the body is asked on use.
@@ -7845,6 +7845,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // already handled everything in sessions.json; this picks up .pgid files
   // that were never registered (e.g. half-spawned sessions from E13 window).
   await cleanupOrphanedProcessGroups()
+  sessionsAdopted()
   for (const [sid] of sessions) ensureWatcher(sid)
   void recordAdoptedOwners()
   void acpAdopted.then(() => handedOverSweep.sweep())

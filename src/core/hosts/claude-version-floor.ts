@@ -14,7 +14,9 @@
  * the 2.1.240 and 2.1.258 binaries contain no `claude-opus-5-5` string and
  * 2.1.280 contains it 41 times; older CLIs get the 400 above. For Opus 5.6, 2.1.322
  * contains no `claude-opus-5-6` and its 400 names 2.1.323.
- * A model with no row here is learned from that 400 (claude-cli-outdated.ts).
+ * A model with no row here is learned from that 400 (claude-cli-outdated.ts), after a turn failed
+ * on it: a new Claude model in the catalog needs its row, or its name in the "no floor known" list
+ * of tests/core/claude-version-floor.test.ts.
  */
 
 import { DEFAULT_MODEL } from '../../model/providers/defaults.js'

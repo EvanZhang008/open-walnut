@@ -305,6 +305,11 @@ export function judgeOfStart(host: string | undefined): Judge {
   return hostServiceKeyOf(host) !== null ? 'host' : 'here'
 }
 
+/** Rows this host gave back to its leader: whose they are is read again, never from the memo. */
+export function forgetJudgedHere(sids: readonly string[]): void {
+  for (const sid of sids) ownHere.delete(sid)
+}
+
 export function _resetJudgeOfForTesting(): void {
   known.clear()
   hereRows.clear()

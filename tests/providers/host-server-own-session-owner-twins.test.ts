@@ -28,6 +28,11 @@
  *   replica  a stop asked from D (the host's replica) of a session the Mac started and runs is
  *            refused: the replica stops only what its server spawned last here, by its resume record
  *            or, when that record is gone, by the journal's home
+ *   judged   ...unless it says it judges that session (`judged`, stop-provenance.ts): one server acts on
+ *            a session, so its stop is taken, the record of the last start gone or not; never for a
+ *            session of another Walnut (2026-12-22: 12 live sessions could not be restarted)
+ *   kept     a restart keeps the records of the sessions still running, also when a CLI that died while
+ *            the daemon was down comes first in the registry and over 300 newer records are there
  *   control  a session of another home stays not_found to A's follower
  *   refused  a spec whose data dir is a Walnut's own home is refused at configure
  *   layouts  D as the leader writes it now (<root>/walnuts/<id>/data) and the shared <root>/data from
@@ -52,6 +57,8 @@ const OTHER = 'cccccccc-2c2c-4c2c-8c2c-2c2c2c2c2c2c'
 const MACS = 'dddddddd-3d3d-4d3d-8d3d-3d3d3d3d3d3d'
 const TAKEN = 'eeeeeeee-4e4e-4e4e-8e4e-4e4e4e4e4e4e'
 const AGED = 'ffffffff-5f5f-4f5f-8f5f-5f5f5f5f5f5f'
+const DIED = '77777777-8c8c-4c8c-8c8c-8c8c8c8c8c8c'
+const JUDGED = '88888888-7b7b-4b7b-8b7b-7b7b7b7b7b7b'
 const SWAPPED = '99999999-6a6a-4a6a-8a6a-6a6a6a6a6a6a'
 const HOME_B = '/fixture/acme-home'
 const WALNUT_B = 'wacmehost02'
@@ -235,7 +242,7 @@ for (const [n, layout] of LAYOUTS.entries()) {
         if (typeof st.pid === 'number') pids.add(st.pid)
         return st
       }
-      for (const [sid, home] of [[OWN, data], [OTHER, '/fixture/acme-data'], [MACS, HOME_A], [TAKEN, HOME_A], [AGED, data]] as const) await startAs(sid, home)
+      for (const [sid, home] of [[DIED, data], [OWN, data], [OTHER, '/fixture/acme-data'], [MACS, HOME_A], [TAKEN, HOME_A], [AGED, data], [JUDGED, HOME_A]] as const) await startAs(sid, home)
       // taken: the Mac's session, idle, is stopped and resumed by the host's server from D (a live one is never handed over).
       const first = await cmd(leader, { cmd: 'status', sid: TAKEN })
       expect(await cmd(leader, { cmd: 'stop', sid: TAKEN, reason: 'user', home: HOME_A }), 'the Mac stops its idle session').toMatchObject({ ok: true, stopped: true })
@@ -325,13 +332,23 @@ for (const [n, layout] of LAYOUTS.entries()) {
       expect(refused, JSON.stringify(refused)).toMatchObject({ ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' })
       expect(await cmd(leader, { cmd: 'status', sid: MACS })).toMatchObject({ ok: true, exists: true, alive: true })
 
+      const died = await cmd(leader, { cmd: 'status', sid: DIED })
       // The host's service restarts: a new daemon on the same dirs, the spec file read again at boot.
       leader.close()
       leaderB.close()
       const hellosBefore = cloud.count()
       const hellosBeforeB = cloudB.count()
       // The aged session's resume record is gone (pruned after its 30 days) while the daemon is down.
-      d = await restartDaemon(dir, d, () => fs.rmSync(path.join(dir, 'resume-records', `${AGED}.json`), { force: true }))
+      d = await restartDaemon(dir, d, () => {
+        const records = path.join(dir, 'resume-records')
+        for (const sid of [AGED, JUDGED]) fs.rmSync(path.join(records, `${sid}.json`), { force: true })
+        // kept: the running sessions' records are the oldest of over 300, and the first registry entry died meanwhile.
+        const old = Date.now() / 1000 - 86_400
+        for (const name of fs.readdirSync(records)) if (name.endsWith('.json')) fs.utimesSync(path.join(records, name), old, old)
+        for (let i = 0; i < 305; i++) fs.writeFileSync(path.join(records, `filler-${i}.json`), JSON.stringify({ v: 1, sid: `filler-${i}`, args: ['claude'], cwd, at: Date.now() }))
+        if (typeof died.pid === 'number') process.kill(died.pid, 'SIGKILL')
+      })
+      for (const sid of [OWN, OTHER, MACS, TAKEN, SWAPPED]) expect(fs.existsSync(path.join(dir, 'resume-records', `${sid}.json`)), `the record of ${sid}, still running`).toBe(true)
       judge(await reads(d.port), 'after the restart')
 
       // taken, after the restart: the daemon adopted it with no spawn of its own; the bridge is still refused.
@@ -357,6 +374,14 @@ for (const [n, layout] of LAYOUTS.entries()) {
       const aged = await cmd(back, { cmd: 'stop', sid: AGED, reason: 'user', home: data })
       expect(aged, JSON.stringify(aged)).toMatchObject({ ok: true })
       expect(aged.detail, JSON.stringify(aged)).not.toBe('not_this_server')
+      // judged: the Mac started it and no record says who started it last; the server that judges it stops it.
+      const judged = await cmd(back, { cmd: 'status', sid: JUDGED })
+      expect(await cmd(back, { cmd: 'stop', sid: JUDGED, reason: 'maintenance', initiator: 'human', home: data })).toMatchObject({ stopped: false, reason: 'not_owned', detail: 'not_this_server' })
+      expect(await cmd(back, { cmd: 'stop', sid: JUDGED, reason: 'maintenance', initiator: 'human', home: data, judged: true })).toMatchObject({ ok: true, stopped: true })
+      await waitFor(() => typeof judged.pid !== 'number' || !alive(judged.pid), 20_000, 'the judged session\'s CLI to end')
+      for (const sid of [OTHER, SWAPPED]) {
+        expect(await cmd(back, { cmd: 'stop', sid, reason: 'user', initiator: 'human', home: data, judged: true }), `${sid} is another Walnut's, whatever the replica says`).toMatchObject({ ok: true, stopped: false, reason: 'not_owned' })
+      }
       // MACS stays the Mac's: the replica is still refused.
       expect(await cmd(back, { cmd: 'stop', sid: MACS, reason: 'user', home: data })).toMatchObject({ stopped: false, reason: 'not_owned', detail: 'not_this_server' })
       // dead: once the Mac's CLI is gone, nothing of the Mac's runs, so the replica's stop before its

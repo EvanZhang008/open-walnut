@@ -14,7 +14,20 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
-const state = vi.hoisted(() => ({ ephemeral: false }))
+const state = vi.hoisted(() => ({ ephemeral: false, hostKey: '', judgedHere: [] as string[], takenBack: [] as string[] }))
+
+vi.mock('../../../src/core/sessions/session-row-owner.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  thisHostKey: () => state.hostKey,
+}))
+vi.mock('../../../src/core/session-db.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ownRowsTheLeaderDisowns: () => state.takenBack.map((sid) => ({ row: { claudeSessionId: sid } })),
+}))
+vi.mock('../../../src/core/sessions/judge-of.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  judgedHere: (sid: string) => state.judgedHere.includes(sid),
+}))
 
 vi.mock('../../../src/constants.js', () => ({
   ...createMockConstants('walnut-stop-provenance'),
@@ -92,34 +105,49 @@ beforeEach(() => {
 
 afterEach(() => {
   state.ephemeral = false
+  state.hostKey = ''
+  state.judgedHere = []
+  state.takenBack = []
   expect(killSpy, 'the server must never signal a process').not.toHaveBeenCalled()
   vi.restoreAllMocks()
 })
 
 describe('stopProvenance: which ownership fields a stop carries', () => {
   it('names this Walnut and the initiator to a daemon that checks ownership', () => {
-    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'automatic')).toEqual({ home: WALNUT_HOME, initiator: 'automatic' })
-    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'human', { home: '/elsewhere' })).toEqual({ home: '/elsewhere', initiator: 'human' })
+    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'sid-1', 'automatic')).toEqual({ home: WALNUT_HOME, initiator: 'automatic' })
+    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'sid-1', 'human', { home: '/elsewhere' })).toEqual({ home: '/elsewhere', initiator: 'human' })
   })
 
   it('a production server keeps sending today\'s unlabelled stop to an older daemon', () => {
-    expect(stopProvenance(fakeConn(OLD_DAEMON), 'automatic')).toEqual({})
-    expect(stopProvenance(null, 'human')).toEqual({})
+    expect(stopProvenance(fakeConn(OLD_DAEMON), 'sid-1', 'automatic')).toEqual({})
+    expect(stopProvenance(null, 'sid-1', 'human')).toEqual({})
   })
 
   it('an ephemeral server marks every stop strict', () => {
-    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'human', { ephemeral: true }))
+    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'sid-1', 'human', { ephemeral: true }))
       .toEqual({ home: WALNUT_HOME, initiator: 'human', strict: true })
     state.ephemeral = true
-    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'automatic')).toEqual({ home: WALNUT_HOME, initiator: 'automatic', strict: true })
+    expect(stopProvenance(fakeConn(CHECKING_DAEMON), 'sid-1', 'automatic')).toEqual({ home: WALNUT_HOME, initiator: 'automatic', strict: true })
+  })
+
+  it('a host\'s own server says which sessions it judges; the leader and a test server never do', () => {
+    state.judgedHere = ['sid-1']
+    const conn = fakeConn(CHECKING_DAEMON)
+    expect(stopProvenance(conn, 'sid-1', 'automatic'), 'the leader').toEqual({ home: WALNUT_HOME, initiator: 'automatic' })
+    state.hostKey = 'devbox'
+    expect(stopProvenance(conn, 'sid-1', 'automatic')).toEqual({ home: WALNUT_HOME, initiator: 'automatic', judged: true })
+    expect(stopProvenance(conn, 'sid-2', 'automatic'), 'a session another server judges').toEqual({ home: WALNUT_HOME, initiator: 'automatic' })
+    expect(stopProvenance(conn, 'sid-1', 'human', { ephemeral: true })).toEqual({ home: WALNUT_HOME, initiator: 'human', strict: true })
+    state.takenBack = ['sid-1']
+    expect(stopProvenance(conn, 'sid-1', 'automatic'), 'one its leader took back').toEqual({ home: WALNUT_HOME, initiator: 'automatic' })
   })
 
   it('an ephemeral server sends nothing to a daemon that cannot check ownership', () => {
     state.ephemeral = true
-    expect(stopProvenance(fakeConn(OLD_DAEMON), 'human')).toBeNull()
-    expect(stopProvenance(fakeConn([]), 'automatic')).toBeNull()
-    expect(stopProvenance(null, 'human')).toBeNull()
-    expect(stopProvenance({}, 'human')).toBeNull()
+    expect(stopProvenance(fakeConn(OLD_DAEMON), 'sid-1', 'human')).toBeNull()
+    expect(stopProvenance(fakeConn([]), 'sid-1', 'automatic')).toBeNull()
+    expect(stopProvenance(null, 'sid-1', 'human')).toBeNull()
+    expect(stopProvenance({}, 'sid-1', 'human')).toBeNull()
   })
 })
 

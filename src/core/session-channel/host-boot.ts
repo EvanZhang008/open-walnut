@@ -233,13 +233,14 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const dropIdle = (sid: string): void => sessionRunner.resumeView().dropDeadWrapper(sid)
   // Does a session of `sid` live in this host's runner (a stranded row is held, a resume is refused)?
   const runnerHolds = (sid: string): boolean => !!(runner.findSessionByClaudeId?.(sid) || runner.findAcpSession?.(sid))
+  const { forgetJudgedHere } = await import('../sessions/judge-of.js')
   const stranded = startStrandedSweep({
     held: (row, disownAt) => heldOnThisHost(row, {
       runnerHolds, runtimeAlive: (sid) => runtimeHoldsCli(sid),
       wholeRoundSince: (at) => (copyRoundHeardAt('sessions') ?? 0) > at,
     }, disownAt),
     // Given back: the runner's objects of them that hold nothing go too (a later resume builds anew).
-    onHandedBack: (sids) => { emitter.disown(sids); for (const sid of sids) dropIdle(sid) },
+    onHandedBack: (sids) => { forgetJudgedHere(sids); emitter.disown(sids); for (const sid of sids) dropIdle(sid) },
     log: say,
   })
   setLeaderDisownNotice(() => stranded.poke())

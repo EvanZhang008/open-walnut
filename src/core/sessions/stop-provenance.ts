@@ -17,10 +17,18 @@
  * person's stop, terminate or restart, and for the server driving a live session
  * it holds (a respawn to deliver a message). It only matters for a session with
  * no journal line at all, which only a human may stop.
+ *
+ * `judged` says the asking server is a host's own and runs and judges this session (judge-of.ts
+ * judgedHere: exactly one server acts on a session). The host then takes its stop also when the
+ * session's last start there was asked by another server of the same Walnut, or by none it knows any
+ * more (servedStopRefusal in daemon-session-owner.ts).
  */
 
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { thisServer } from '../server-self-name.js'
+import { ownRowsTheLeaderDisowns } from '../session-db.js'
+import { judgedHere } from './judge-of.js'
+import { thisHostKey } from './session-row-owner.js'
 
 /** Daemon capability that checks a stop's `home` against the spawn journal. */
 export const OWNER_HOME_CAPABILITY = 'owner-home-v1'
@@ -46,13 +54,21 @@ export interface StopProvenanceOptions {
  */
 export function stopProvenance(
   conn: ProvenanceConnection | null | undefined,
+  sid: string,
   initiator: StopInitiator,
   opts: StopProvenanceOptions = {},
 ): Record<string, unknown> | null {
   const ephemeral = opts.ephemeral ?? IS_EPHEMERAL
   const checks = typeof conn?.hasCapability === 'function' && conn.hasCapability(OWNER_HOME_CAPABILITY)
   if (!checks) return ephemeral ? null : {}
-  return { home: opts.home ?? WALNUT_HOME, initiator, ...(ephemeral ? { strict: true } : {}) }
+  const judged = !ephemeral && judgedByThisHost(sid)
+  return { home: opts.home ?? WALNUT_HOME, initiator, ...(ephemeral ? { strict: true } : {}), ...(judged ? { judged: true } : {}) }
+}
+
+/** Is this a host's own server, and `sid` a session it judges that its leader has not taken back? */
+function judgedByThisHost(sid: string): boolean {
+  if (!thisHostKey() || !judgedHere(sid)) return false
+  try { return !ownRowsTheLeaderDisowns().some((c) => c.row.claudeSessionId === sid) } catch { return false }
 }
 
 /** The sentence a caller reports when stopProvenance said "do not send". */

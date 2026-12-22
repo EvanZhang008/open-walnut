@@ -313,7 +313,10 @@ strict start and trigger resume. What does not:
   would hand it back to the Walnut that started it);
 - a stop asked from the data dir (the host's replica) reaches only a session that server spawned last
   here (`servedStopRefusal`, the same latest-spawn home): one the Mac started and runs stays the Mac's
-  to stop. The replica is that
+  to stop. A stop that says the replica judges the session (`judged`, `stop-provenance.ts`: exactly one
+  server acts on a session) is taken when the last start was the same Walnut's or no record names one
+  (2026-12-22: 14 of a host's 39 live sessions had lost that record and could not be restarted). A
+  running session's resume record is never dropped. The replica is that
   Walnut everywhere else at the daemon, so the server's own guard (`replica-process-guard.ts`) is the
   fence for the rest.
 Tests: `tests/providers/host-server-own-session-owner-twins.test.ts`, `tests/e2e/host-judge-service-restart-e2e.test.ts`.

@@ -47,8 +47,8 @@ turn a message that really posted into a failure. Sessions reach a server only t
   killed the user's live CLIs). Ending a CLI always goes to the owning daemon's `stop`:
   `stopThroughOwner` / `sweepOrphansThroughOwner` / `stopAcpThroughOwner` in
   `sessions/owner-stop.ts`. Every `stop` with reason user, maintenance or idle spreads
-  `stopProvenance(conn, initiator)` (`sessions/stop-provenance.ts`: `home`, `initiator`, and
-  `strict` from an ephemeral server) so the daemon can refuse another Walnut's session. The orphan
+  `stopProvenance(conn, sid, initiator)` (`sessions/stop-provenance.ts`: `home`, `initiator`,
+  `strict` from an ephemeral server, `judged` from a host's server for a session it judges) so the daemon can refuse another Walnut's session. The orphan
   `stop` sends `home` alone, with `expectPid`: the daemon checks it against its own registry,
   `.pgid` file and journal (`orphanStopRefusal`). `acpStop` carries only the runtime id, and an
   ephemeral server sends it to its local daemon only. Never add a

@@ -198,7 +198,7 @@ export async function stopThroughOwner(
     log.session.info('owner stop: host daemon not connected, nothing signalled', { sessionId, host, why })
     return 'unreachable'
   }
-  const provenance = stopProvenance(conn, initiator)
+  const provenance = stopProvenance(conn, sessionId, initiator)
   if (!provenance) {
     log.session.info('owner stop: not sent, the daemon cannot check ownership', { sessionId, host, why })
     return 'refused'

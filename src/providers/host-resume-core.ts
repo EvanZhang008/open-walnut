@@ -12,7 +12,8 @@
  *     permission mode, written at every spawn and again when the session ends or
  *     its mode changes. The in-memory record has the same and wins while the
  *     daemon that spawned it runs; this file covers a daemon restart or a reboot.
- *     Kept 30 days, at most 300 (the oldest go first).
+ *     Kept 30 days, at most 300 (the oldest go first); a running session's is kept whatever its
+ *     age and count, since it is the one record of who started it last once the daemon restarts.
  *   - **resumeArgs**: that argv turned into a resume of the same conversation,
  *     the way the server builds one: `--resume <sid>`, no `--session-id` and no
  *     `--fork-session` (the CLI refuses `--session-id` with `--resume` unless it
@@ -44,6 +45,8 @@ export interface HostResumeDeps {
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
   /** Walnut mode id → `claude --permission-mode` value (MODE_CLI). */
   modeCli: Readonly<Record<string, string>>
+  /** Does `sid` run here now? Its record is never dropped, nor read as too old. */
+  live: (sid: string) => boolean
 }
 
 export interface HostResume {
@@ -51,7 +54,7 @@ export interface HostResume {
   remember(sid: string, rec: { args: string[]; cwd: string; mode?: string; home?: string; task?: string }): void
   /** A session's resume record, or null when there is none or it does not read back whole. */
   recall(sid: string): ResumeRecord | null
-  /** Drop records past their age and over the count. Returns how many went. */
+  /** Drop records past their age and over the count, never a running session's. Returns how many went. */
   prune(): number
   /** The argv that resumes `sid` in `mode`, built from the last spawn's argv. */
   resumeArgs(args: readonly string[], sid: string, mode?: string): string[]
@@ -123,7 +126,7 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     try {
       const rec = JSON.parse(raw) as Partial<ResumeRecord>
       if (rec?.v !== 1 || rec.sid !== sid || !stringArray(rec.args) || typeof rec.cwd !== 'string' || !rec.cwd) return null
-      if (typeof rec.at !== 'number' || deps.now() - rec.at > TTL_MS) return null
+      if (typeof rec.at !== 'number' || (deps.now() - rec.at > TTL_MS && !deps.live(sid))) return null
       return rec as ResumeRecord
     } catch {
       return null
@@ -137,7 +140,7 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     const kept: Array<{ name: string; at: number }> = []
     let removed = 0
     for (const name of names) {
-      if (!name.endsWith('.json')) continue
+      if (!name.endsWith('.json') || deps.live(name.slice(0, -'.json'.length))) continue
       let at = 0
       try { at = fs.statSync(path.join(dir, name)).mtimeMs } catch { continue }
       if (now - at > TTL_MS) {

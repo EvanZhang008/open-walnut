@@ -344,7 +344,7 @@ export class SessionStopCoordinator {
       }
       // A person's stop names this Walnut, so a daemon that records the session
       // for another Walnut refuses it (owner-home-v1, stop-provenance.ts).
-      const provenance = conn?.connected ? stopProvenance(conn, 'human') : null
+      const provenance = conn?.connected ? stopProvenance(conn, sid, 'human') : null
       if (!conn?.connected) error = STOP_HOST_UNAVAILABLE
       else if (!provenance) error = STOP_NOT_SENT_NO_OWNERSHIP_CHECK
       else {
