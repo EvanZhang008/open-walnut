@@ -31,38 +31,6 @@ test.afterAll(async ({ request }) => { await cleanLook(request, look) })
 
 /** A place deeper than two views of the short window, in the List and in the Tree alike. */
 const DEEP = 1238
-/** The list's box at a few of the next 70 frames: its scroll, its range and the room kept at its bottom. */
-const boxTrace = (page: Page) => page.evaluate((rail) => new Promise<Array<{ frame: number; top: number; max: number; room: string }>>((done) => {
-  const box = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
-  const out: Array<{ frame: number; top: number; max: number; room: string }> = []
-  let n = 0
-  const tick = () => {
-    if ([0, 1, 2, 5, 10, 30, 70].includes(n)) out.push({ frame: n, top: Math.round(box.scrollTop), max: box.scrollHeight - box.clientHeight, room: getComputedStyle(box).paddingBottom })
-    if (n++ >= 70) done(out); else requestAnimationFrame(tick)
-  }
-  tick()
-}), RAIL)
-/** Every write of the box's scroll from now on is kept: what was asked, what the box took, its range then, and who wrote. */
-const watchBoxWrites = (page: Page) => page.evaluate((rail) => {
-  const box = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
-  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
-  const writes: unknown[] = []
-  ;(window as unknown as { __boxWrites: unknown[] }).__boxWrites = writes
-  Object.defineProperty(box, 'scrollTop', {
-    configurable: true,
-    get() { return own.get!.call(this) as number },
-    set(v: number) {
-      const max = (this as HTMLElement).scrollHeight - (this as HTMLElement).clientHeight
-      own.set!.call(this, v)
-      writes.push({ asked: Math.round(v), took: Math.round(own.get!.call(this) as number), max, by: (new Error().stack ?? '').split('\n').slice(2, 5).map((l) => l.trim().slice(0, 100)) })
-    },
-  })
-}, RAIL)
-/** The writes kept since watchBoxWrites, and the box's own scroll back as it was. */
-const boxWrites = (page: Page) => page.evaluate((rail) => {
-  delete (document.querySelector(`${rail} .org-rail-body`) as unknown as { scrollTop?: number }).scrollTop
-  return (window as unknown as { __boxWrites: unknown[] }).__boxWrites
-}, RAIL)
 /** A row of the Tree whole in the view, well below the bar row: its thread id. */
 const rowInView = (page: Page) => page.evaluate((rail) => {
   const bar = document.querySelector(`${rail} [data-thread-list-bar]`)!.getBoundingClientRect().bottom
@@ -72,7 +40,13 @@ const rowInView = (page: Page) => page.evaluate((rail) => {
 }, RAIL)
 /** A window short enough that the list and the Tree both scroll. */
 const SHORT = { width: 1280, height: 560 }
-const top = (page: Page) => scroller(page).evaluate((el) => el.scrollTop)
+/**
+ * How far the list is scrolled, as he sees it: its own top above the box's top. Not the box's scroll
+ * position, which counts the room the box's keeper keeps above the list.
+ */
+const top = (page: Page) => page.evaluate((rail) => Math.round((document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect().top - document.querySelector(`${rail} [data-testid="org-threads"]`)!.getBoundingClientRect().top) * 10) / 10, RAIL)
+/** Two views of the list's box (px). */
+const twoViews = (page: Page) => scroller(page).evaluate((el) => 2 * el.clientHeight)
 const paintOfFill = (page: Page, name: string) => page.evaluate((name) => {
   const probe = document.createElement('span')
   probe.style.backgroundColor = `var(${name})`
@@ -99,7 +73,7 @@ for (const theme of ['light', 'dark'] as const) {
     // The Tree opens over a list scrolled down: its first row is whole below the bar.
     await setScroll(page, DEEP)
     const listLeft = await top(page)
-    expect(listLeft, 'the List is deeper than two views').toBeGreaterThan(DEEP - 2)
+    expect.soft(listLeft, 'the List is deeper than two views').toBeGreaterThan(await twoViews(page))
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
     await framesDrawn(page, 8)
@@ -132,20 +106,21 @@ for (const theme of ['light', 'dark'] as const) {
     note(`B2 keys the Tab key left under the bar (${theme})`, { keys: n, under })
     expect.soft(under, 'keys the Tab key landed on under the bar row').toEqual([])
 
-    // Each view keeps its own place: the List he left at 300 is there again, and the Tree where he leaves it now.
+    // Each view keeps its own place, however deep: the List he left is there again, and the Tree where he leaves it now.
+    // The keyboard's focus is on a key of the bar row here (the Tab walk ended there): the wheel still takes the Tree deep.
+    const focusOn = await page.evaluate(() => ({ bar: !!document.activeElement?.closest('[data-thread-list-bar]'), keyboard: !!document.activeElement?.matches(':focus-visible') }))
     await setScroll(page, DEEP)
     const treeEnd = await top(page)
-    expect(treeEnd, 'the Tree is deeper than two views').toBeGreaterThan(DEEP - 2)
+    expect.soft(treeEnd, 'the Tree is deeper than two views').toBeGreaterThan(await twoViews(page))
     await listKey(page).click()
     await expect(page.locator(`${RAIL} [data-testid="org-thread-groups"]`)).toBeVisible()
     await expect.poll(() => top(page), { timeout: 5_000, message: 'the List is where he left it' }).toBeGreaterThan(listLeft - 1.5)
     const listBack = await top(page)
-    await watchBoxWrites(page)
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
-    // The box over the next 70 frames, and every write of its scroll: a place that is taken and then lost shows here.
-    note(`B1 the box after the switch back to the Tree (${theme})`, { frames: await boxTrace(page), writes: await boxWrites(page) })
-    note(`B1 a round trip by the switch (${theme})`, { listLeft, listBack, treeEnd, treeBack: await top(page) })
+    await expect.poll(() => top(page), { timeout: 5_000, message: 'the Tree is where he left it' }).toBeGreaterThan(treeEnd - 1.5)
+    note(`B1 a round trip by the switch (${theme})`, { listLeft, listBack, treeEnd, treeBack: await top(page), focusOn })
+    expect.soft(focusOn, 'the keyboard\'s focus was on a key of the bar row while he scrolled').toEqual({ bar: true, keyboard: true })
     expect.soft(Math.abs(listBack - listLeft), 'the List stands where he left it (px off)').toBeLessThanOrEqual(1)
     expect.soft(Math.abs((await top(page)) - treeEnd), 'the Tree stands where he left it (px off)').toBeLessThanOrEqual(1)
 
@@ -155,7 +130,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(left, 'the Tree scrolls in this window').toBeGreaterThan(100)
     const id = await rowInView(page)
     expect(id, 'a row is whole in the view').not.toBe('')
-    const picked = rowOf(page, id).getByTestId('org-request-tree-open')
+    const picked = rowOf(page, id).getByTestId('org-request-tree-open').first()
     const was = (await picked.boundingBox())!
     await picked.click()
     await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
@@ -238,7 +213,7 @@ test('a row that moved while he was away is where it was when he comes back to t
     return { id: row.getAttribute('data-thread-id')!, moved: next.getBoundingClientRect().top - row.getBoundingClientRect().top }
   }, id)
   expect(gone.moved, 'the row that goes takes its height and its gap').toBeGreaterThan(20)
-  const picked = rowOf(page, id).getByTestId('org-request-tree-open')
+  const picked = rowOf(page, id).getByTestId('org-request-tree-open').first()
   const was = (await picked.boundingBox())!
   await picked.click()
   await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })

@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
+import { LIST_BAR } from '../../web/src/components/org/thread-focus'
 import { stepHold } from '../../web/src/components/org/hold-order'
 import { anchoredScrollTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
@@ -67,10 +68,12 @@ function fakeDom(cards: Array<{ id: string; top: number; bottom: number; box?: b
   const head = { id: 'group-head', tagName: 'BUTTON', matches: (q: string) => q === ':focus-visible', closest: () => null }
   // A card's button Chromium focused on a click.
   const clicked = { id: 'clicked-in-a', tagName: 'BUTTON', matches: () => false, closest: (s: string) => (s === THREAD_CARD_ROWS ? els[0] : null) }
+  // A key of the bar row kept at the list's top (the List / Tree switch) the keyboard moved to.
+  const barKey = { id: 'bar-key', tagName: 'BUTTON', matches: (q: string) => q === ':focus-visible', closest: (s: string) => (s === '[data-thread-list-bar]' ? { id: 'bar' } : null) }
   const body = { id: 'body' }
-  const root = { contains: (x: unknown) => x === inner || x === head || x === clicked || els.includes(x as El) || x === root, querySelectorAll: () => els, children: els } as unknown as HTMLElement
+  const root = { contains: (x: unknown) => x === inner || x === head || x === clicked || x === barKey || els.includes(x as El) || x === root, querySelectorAll: () => els, children: els } as unknown as HTMLElement
   const doc = (active: unknown, at: (y: number) => unknown) => ({ activeElement: active, body, elementFromPoint: (_x: number, y: number) => at(y) }) as unknown as Document
-  return { els, inner, head, clicked, body, root, doc }
+  return { els, inner, head, clicked, barKey, body, root, doc }
 }
 
 describe('the card he reads', () => {
@@ -89,6 +92,16 @@ describe('the card he reads', () => {
   })
   it('a focused element that is no card (a fold\'s head) is held itself', () => {
     expect(readCard(d.root, null, d.doc(d.head, under))).toBe(d.head)
+  })
+  // 2026-12-22: the Tab key had reached the List / Tree switch, in the bar row kept at the list's top.
+  // That row stands still while the rows scroll: held as the row he reads, each wheel step was read
+  // as the rows moving and scrolled again, to the list's end and back. It is never the row he reads.
+  it('a keyboard focus on a key of the bar row kept at the list\'s top is no row he reads', () => {
+    expect(readCard(d.root, null, d.doc(d.barKey, under))).toBeNull()
+    expect((readCard(d.root, { x: 5, y: 250 }, d.doc(d.barKey, under)) as unknown as { id: string }).id).toBe('c')
+    expect(somethingUnder(d.root, null, d.doc(d.barKey, under))).toBe(false)
+    // The attribute the fake answers to is the one the bar row is drawn with.
+    expect(LIST_BAR).toBe('data-thread-list-bar')
   })
   // 2026-11-25, a review: below every card (a folded group's head under Done) the list itself was
   // held, whose top never moves, and a new card above pushed everything he saw by its height.

@@ -37,6 +37,7 @@ import { useKeptOrder } from './kept-order';
 import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { LIST_BAR } from './thread-focus';
 
 /** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
 const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
@@ -95,7 +96,20 @@ export function focusReads(el: Element | null): boolean {
 }
 
 /**
- * The card he reads while he is at the list: the one holding his focus (focusReads), else the one
+ * The focus he reads the list by: one that says he is at it (focusReads), inside the list, and never
+ * on a key of the bar row kept at the list's top. That row stands still while the rows scroll under
+ * it: held as the row he reads, every scroll of his was read as the rows moving and was scrolled
+ * again by the same amount, to the list's end and back (2026-12-22: after the Tab key reached the
+ * List / Tree switch, the wheel could not bring the list to a place deeper than one view).
+ */
+export function readFocus(root: HTMLElement, doc: Pick<Document, 'activeElement' | 'body'> = document): Element | null {
+  const active = doc.activeElement;
+  if (!active || active === doc.body || !root.contains(active) || !focusReads(active)) return null;
+  return active.closest(`[${LIST_BAR}]`) ? null : active;
+}
+
+/**
+ * The card he reads while he is at the list: the one holding his focus (readFocus), else the one
  * under the pointer, else (the pointer between cards: a group's head, a line) the first card below
  * it, else (below every card: a folded group's head under Done) the last card above it, so what is
  * under the pointer stays still (2026-11-25, a review: the list itself was held there, whose top
@@ -106,8 +120,8 @@ export function focusReads(el: Element | null): boolean {
  */
 export function readCard(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): Element | null {
   if (!root) return null;
-  const active = doc.activeElement;
-  if (active && active !== doc.body && root.contains(active) && focusReads(active)) return active.closest(THREAD_CARD_ROWS) ?? active;
+  const focus = readFocus(root, doc);
+  if (focus) return focus.closest(THREAD_CARD_ROWS) ?? focus;
   if (!pointer) return null;
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   const card = hit && root.contains(hit) ? hit.closest(THREAD_CARD_ROWS) : null;
@@ -136,8 +150,7 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
  */
 export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document, last: Element | null = null): boolean {
   if (!root) return false;
-  const active = doc.activeElement;
-  if (active && active !== doc.body && root.contains(active) && focusReads(active)) return true;
+  if (readFocus(root, doc)) return true;
   if (!pointer) return false;
   if (last && last !== root && last.isConnected && root.contains(last) && last.getClientRects().length > 0) return true;
   // What he pointed at left the page: a row that came under the still pointer since is the layout's

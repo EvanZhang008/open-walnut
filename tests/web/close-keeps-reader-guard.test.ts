@@ -39,7 +39,7 @@ const WRITES: Record<string, string> = {
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':
     'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
   'thread-cards-tree.tsx: if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }':
-    'List and Tree share one box and each keeps its place: the view he comes back to by the switch takes the place saved when he left it (thread-cards-tree-model.ts restoredTop), the box\'s keeper told; never while a close holds a placed copy in the box, and never for a view he came to for a card',
+    'List and Tree share one box and each keeps its place: the view he comes back to by the switch takes the place saved when he left it, as the list\'s distance from the box\'s top (thread-cards-tree-model.ts restoredTop), the box\'s keeper told; never while a close holds a placed copy in the box, and never for a view he came to for a card',
   'OrgChannelList.tsx: if (top) el.scrollTop = top;':
     'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',
   'OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);':

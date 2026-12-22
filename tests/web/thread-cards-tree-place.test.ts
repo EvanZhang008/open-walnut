@@ -36,31 +36,45 @@ const rows = cardsTreeRows(all, true)
 
 describe('each view keeps its own place', () => {
   it('a view with no place saved starts at its top', () => {
-    expect(restoredTop(undefined, null, 480)).toBe(0)
-    expect(restoredTop(undefined, 120, 480)).toBe(0)
+    expect(restoredTop(undefined, { top: 480, root: -480, row: null })).toBe(0)
+    expect(restoredTop(undefined, { top: 480, root: -480, row: 120 })).toBe(0)
   })
 
-  it('a view left by the switch comes back at the scroll position it had', () => {
-    expect(restoredTop({ top: 900 }, null, 0)).toBe(900)
-    expect(restoredTop({ top: -4 }, null, 0)).toBe(0)
+  it('a view left by the switch comes back with the list\'s top where it stood', () => {
+    // Left 900 px down; entered at the box's top.
+    expect(restoredTop({ root: -900 }, { top: 0, root: 0, row: null })).toBe(900)
+    // Entered somewhere else (the other view's scroll): the same place.
+    expect(restoredTop({ root: -900 }, { top: 300, root: -300, row: null })).toBe(900)
+    expect(restoredTop({ root: 12 }, { top: 0, root: 0, row: null })).toBe(0)
+  })
+
+  it('the place is what he saw, whatever room the box\'s keeper kept above the list', () => {
+    // He left at scroll 1238 with 973 px of room above the list: the list's top stood 265 px above the box's.
+    const place = { root: 973 - 1238 }
+    // Back, the room gone: scroll 265 is that place, not 1238.
+    expect(restoredTop(place, { top: 0, root: 0, row: null })).toBe(265)
+    // Back with other room above the list (113 px): 378.
+    expect(restoredTop(place, { top: 0, root: 113, row: null })).toBe(378)
   })
 
   it('a Tree left by a row comes back with that row where it was, wherever the row stands now', () => {
-    const place = { top: 240, row: { id: 'th-aaaaaa000001', offset: 150 } }
+    const place = { root: -240, row: { id: 'th-aaaaaa000001', offset: 150 } }
     // Nothing moved: the row is 150 px from the top at scroll 240.
-    expect(restoredTop(place, 150, 240)).toBe(240)
+    expect(restoredTop(place, { top: 240, root: -240, row: 150 })).toBe(240)
     // The Tree opened at its top, the row now 390 px down the box: scroll 240 puts it back at 150.
-    expect(restoredTop(place, 390, 0)).toBe(240)
+    expect(restoredTop(place, { top: 0, root: 0, row: 390 })).toBe(240)
     // A reply moved three rows above it (108 px) while he was away: the row is back at 150, not the old scroll position.
-    expect(restoredTop(place, 498, 0)).toBe(348)
+    expect(restoredTop(place, { top: 0, root: 0, row: 498 })).toBe(348)
+    // A row above it closed (54 px): 186.
+    expect(restoredTop(place, { top: 0, root: 0, row: 336 })).toBe(186)
     // It moved to the Tree's first row: the top.
-    expect(restoredTop(place, 40, 0)).toBe(0)
-    // The row is gone (closed into a fold): the scroll position saved.
-    expect(restoredTop(place, null, 0)).toBe(240)
+    expect(restoredTop(place, { top: 0, root: 0, row: 40 })).toBe(0)
+    // The row is gone (closed into a fold): the list's top where it stood.
+    expect(restoredTop(place, { top: 0, root: 0, row: null })).toBe(240)
   })
 
   it('the places are one node\'s: another node\'s list starts fresh', () => {
-    const kept: ViewPlaces = { node: 'task-lead', list: { top: 1500 }, tree: { top: 240 } }
+    const kept: ViewPlaces = { node: 'task-lead', list: { root: -1500 }, tree: { root: -240 } }
     expect(placesOf(kept, 'task-lead')).toBe(kept)
     expect(placesOf(kept, 'task-other')).toEqual({ node: 'task-other' })
     expect(placesOf(null, 'task-lead')).toEqual({ node: 'task-lead' })

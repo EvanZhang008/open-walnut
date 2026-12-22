@@ -264,7 +264,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     if (box) {
       // A place the box never reached is the place he leaves: the short scroll written meanwhile never replaces it.
       const kept = waiting.current?.view === shown ? waiting.current.place : null;
-      const at: ViewPlace = { ...(kept ?? { top: box.scrollTop }), ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - box.getBoundingClientRect().top } } : {}) };
+      const edge = box.getBoundingClientRect().top;
+      const at: ViewPlace = { ...(kept ?? { root: (root.current?.getBoundingClientRect().top ?? edge) - edge }), ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - edge } } : {}) };
       places.current = { ...placesOf(places.current, node), [shown]: at };
     }
     waiting.current?.stop();
@@ -291,10 +292,12 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       const line = place?.row ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${CSS.escape(place.row.id)}"] > .org-request-tree-line`) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
-    // The box's keeper is told first (it lets go of the room it kept, which changes the box's range), then the place is read and taken.
+    // The box's keeper is told first: it lets go of the room it kept above and under the list, which
+    // moves the list in the box and changes the box's range. Then the place is read and taken.
     const take = (): boolean => {
       tellKeeperOf(box);
-      const to = restoredTop(place, rowNow(), box.scrollTop);
+      const edge = box.getBoundingClientRect().top;
+      const to = restoredTop(place, { top: box.scrollTop, root: (root.current?.getBoundingClientRect().top ?? edge) - edge, row: rowNow() });
       if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }
       return box.scrollTop >= to - 1;
     };
@@ -310,8 +313,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       if (waiting.current?.stop === stop) waiting.current = null;
     }
     if (typeof ResizeObserver !== 'undefined' && root.current) {
+      // The box's range grows when the list grows or the box itself gets shorter: both are watched.
       ro = new ResizeObserver(() => { if (!box.isConnected || take()) stop(); });
       ro.observe(root.current);
+      ro.observe(box);
     }
     for (const t of HIS_SCROLL) window.addEventListener(t, onHis, { capture: true, passive: true });
     waiting.current = { view: shown, place, stop };
