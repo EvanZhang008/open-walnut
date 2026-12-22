@@ -71,6 +71,10 @@ let reads = 0
 let width = 60
 /** When set, each control (and its key) is this wide whatever the row's width. */
 let controlWidth: number | null = null
+/** Box reads of a composer control or anything inside one (its natural width, its detail). */
+let controlReads = 0
+/** The page's web fonts (document.fonts): a load done is heard as 'loadingdone'. */
+let fonts: EventTarget & { status: string }
 let frames: Array<() => void> = []
 let observers: Array<{ cb: ResizeObserverCallback; els: Element[] }> = []
 
@@ -126,6 +130,7 @@ beforeAll(() => {
   const proto = (w.Element as { prototype: Record<string, unknown> }).prototype
   proto.getBoundingClientRect = function (this: Element) {
     reads++
+    if (this.closest?.('.composer-control')) controlReads++
     const w = controlWidth !== null && this.closest?.('.composer-control') ? controlWidth : width
     return { x: 0, y: 0, top: 0, left: 0, bottom: 20, right: w, width: w, height: 20 }
   }
@@ -139,6 +144,8 @@ beforeAll(() => {
     IS_REACT_ACT_ENVIRONMENT: true,
   })
   doc = document as unknown as Document
+  fonts = Object.assign(doc.createElement('span'), { status: 'loaded' }) as unknown as EventTarget & { status: string }
+  Object.defineProperty(doc, 'fonts', { configurable: true, value: fonts })
 })
 
 afterAll(() => {
@@ -223,21 +230,51 @@ describe('a composer row drawn again, in the page', () => {
     await unmount()
   })
 
-  it('keeps copies: a later measure of the same row leaves what was kept as it was', async () => {
+  it('a later measure of a row drawn as its last read left it reads its room, not its controls again', async () => {
     __resetKeptFits()
     width = 60
     await mount()
-    const first = keptFit<Shape>(key)!
-    const before = maps(first)
+    const before = maps(keptFit<Shape>(key)!)
+    controlReads = 0
     width = 90
     deliver()
     await runFrames()
     expect(keptFit<Shape>(key)!.width, 'measured again at the new width').toBe(90)
-    expect(maps(keptFit<Shape>(key)!), 'at the new widths').not.toEqual(before)
-    expect(maps(first), 'the fit kept before holds its own maps').toEqual(before)
+    expect(controlReads, 'the natural widths\' key held: no control read again').toBe(0)
+    expect(maps(keptFit<Shape>(key)!), 'the widths that read found').toEqual(before)
     await unmount()
     width = 60
   })
+
+  // Each part of the natural widths' key (ComposerControlsBar.tsx naturalWidthKey), changed alone.
+  const keyChanges: Array<[string, () => Promise<void>]> = [
+    ['a control\'s words', async () => { await act(async () => { root!.render(draw('Ask')) }) }],
+    ['a class above the row', async () => { at.className = 'restyled'; deliver(); await runFrames() }],
+    ['a data attribute of the page', async () => { doc.documentElement.setAttribute('data-wn-input', 'touch'); deliver(); await runFrames() }],
+    ['the page\'s language', async () => { doc.documentElement.setAttribute('lang', 'de'); deliver(); await runFrames() }],
+    ['the pixel ratio', async () => { (window as unknown as { devicePixelRatio: number }).devicePixelRatio = 2; deliver(); await runFrames() }],
+    ['a web font loaded', async () => { fonts.dispatchEvent(new window.Event('loadingdone')); deliver(); await runFrames() }],
+  ]
+  for (const [what, change] of keyChanges) {
+    it(`keeps copies: ${what} changed, the next measure reads the controls again, and the fit kept before holds its own maps`, async () => {
+      __resetKeptFits()
+      width = 60
+      await mount()
+      const first = keptFit<Shape>(key)!
+      const before = maps(first)
+      controlReads = 0
+      width = 90
+      await change()
+      expect(controlReads, `${what}: the controls read again`).toBeGreaterThan(0)
+      expect(maps(keptFit<Shape>(key)!), `${what}: at the new widths`).not.toEqual(before)
+      expect(maps(first), 'the fit kept before holds its own maps').toEqual(before)
+      await unmount()
+      width = 60
+      doc.documentElement.removeAttribute('data-wn-input')
+      doc.documentElement.removeAttribute('lang')
+      ;(window as unknown as { devicePixelRatio: number }).devicePixelRatio = 1
+    })
+  }
 
   it('drawn for another session at the same width is kept under that one too', async () => {
     __resetKeptFits()

@@ -109,27 +109,40 @@ function rowItems(row: Element | null | undefined, selector: string): HTMLElemen
  *  and React stopped the loop first (2026-11-23, btw-open-thread-row.spec.ts). */
 const MAX_MEASURES_PER_BURST = 24;
 
-/** A control's width as its own content asks (never as its row squeezes it) and, in a condensed
+/** Each control's width as its own content asks (never as its row squeezes it) and, in a condensed
  *  row, what its detail (`data-condensed-detail`) adds: its width with the detail less its width
  *  without, both read here, the squeeze lifted inline for this one read. The detail's own box
  *  missed the key's flex gap before it (2026-11-23, eeb053ac81) and the 44 px floor of a phone's
  *  key, which the short form fills and the full one does not: the short form then read 4 px
  *  narrower with its detail on the row than off it, and the row showed and hid it every frame
  *  (2026-11-24, 390 px, the model pill beside btw and Notes). */
-function readWhole(el: HTMLElement, condensed: boolean): { w: number; detailW: number } {
-  const before = el.style.cssText;
-  el.style.setProperty('flex-shrink', '0', 'important');
-  el.style.setProperty('min-width', 'max-content', 'important');
-  const detail = condensed ? el.querySelector<HTMLElement>('[data-condensed-detail]') : null;
-  const detailBefore = detail?.style.cssText ?? '';
+function readAllWhole(controls: Array<{ el: HTMLElement; unmeasured: boolean }>, condensed: boolean): Array<{ w: number; detailW: number }> {
+  // All the row's controls at once: two layouts in all (with the details, then without), not two per
+  // control. A control's natural width does not depend on its neighbours', nor its detail's on
+  // theirs, so each reads as it did alone. One layout per control was, in a panel's change of size
+  // on a heavy page in WebKit, the longest part of the frame.
+  const held = controls.map(({ el, unmeasured }) => {
+    const before = el.style.cssText;
+    if (unmeasured) el.dataset.hidden = 'false';
+    el.style.setProperty('flex-shrink', '0', 'important');
+    el.style.setProperty('min-width', 'max-content', 'important');
+    const detail = condensed ? el.querySelector<HTMLElement>('[data-condensed-detail]') : null;
+    return { el, unmeasured, before, detail, detailBefore: detail?.style.cssText ?? '' };
+  });
   try {
-    const w = el.getBoundingClientRect().width;
-    if (!detail || detail.getBoundingClientRect().width <= 0) return { w, detailW: 0 };
-    detail.style.setProperty('display', 'none', 'important');
-    return { w, detailW: Math.max(0, w - el.getBoundingClientRect().width) };
+    const whole = held.map((h) => h.el.getBoundingClientRect().width);
+    const withDetail = held.map((h) => !!h.detail && h.detail.getBoundingClientRect().width > 0);
+    held.forEach((h, i) => { if (withDetail[i]) h.detail!.style.setProperty('display', 'none', 'important'); });
+    return held.map((h, i) => ({
+      w: whole[i]!,
+      detailW: withDetail[i] ? Math.max(0, whole[i]! - h.el.getBoundingClientRect().width) : 0,
+    }));
   } finally {
-    if (detail) detail.style.cssText = detailBefore;
-    el.style.cssText = before;
+    for (const h of held) {
+      if (h.detail) h.detail.style.cssText = h.detailBefore;
+      h.el.style.cssText = h.before;
+      if (h.unmeasured) h.el.dataset.hidden = 'true';
+    }
   }
 }
 
@@ -145,6 +158,41 @@ function barAsDrawn(bar: HTMLElement | null): string | null {
     if (el !== bar) key += `\u0000${el.className}\u0001${el.textContent ?? ''}`;
   }
   return key;
+}
+
+/** Web fonts finished loading since the page opened: a loaded font draws the same words wider or narrower. */
+let fontsDone = 0;
+let fontsHeard = false;
+function fontsKey(): string {
+  const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+  if (!fonts) return '';
+  if (!fontsHeard) {
+    fontsHeard = true;
+    fonts.addEventListener?.('loadingdone', () => { fontsDone++; });
+  }
+  return `${fonts.status}:${fontsDone}`;
+}
+
+/**
+ * What the controls' natural widths (readAllWhole) depend on, in words: no layout read. The same key,
+ * the same widths: a measure with it reads only the row's room. In it: the bar's own attributes (its
+ * condensed form, its fold) and everything drawn inside it (the controls, their words, forms, states,
+ * inline styles), the row's other items (barAsDrawn), the class and data attributes of every element
+ * above it (a page's, a panel's or a layout's rule restyling the pills: full screen, the phone layout,
+ * the input's modality, the theme), the page's language, the pixel ratio (a zoom), and the web fonts
+ * loaded so far. Not in it, as nothing that changes them changes alone: the style sheets (the page's
+ * own, loaded once), the root's font size variables (set once in globals.css, no media query), and
+ * the viewport's media queries (the controls' style sheet has none; the phone layout's rules come
+ * with its class, which is in the key, and its measure forgets every width: layoutRef).
+ */
+function naturalWidthKey(bar: HTMLElement): string {
+  let key = `${Array.from(bar.attributes).map((a) => `${a.name}=${a.value}`).join(' ')}\u0002${barAsDrawn(bar)}`;
+  for (let el = bar.parentElement; el; el = el.parentElement) {
+    const data = Array.from(el.attributes).filter((a) => a.name === 'class' || a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).join(' ');
+    key += `\u0003${data}`;
+  }
+  const html = typeof document !== 'undefined' ? document.documentElement : null;
+  return `${key}\u0004${html?.getAttribute('lang') ?? ''}\u0004${typeof window !== 'undefined' ? window.devicePixelRatio : 1}\u0004${fontsKey()}`;
 }
 
 /**
@@ -243,6 +291,8 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
   const directWidths = useRef(new Map<string, number>(wasShape?.directWidths));
   /** The layout the widths above were measured in. */
   const layoutRef = useRef(phone);
+  /** The natural widths' key (naturalWidthKey) the controls' last read had; null: read them. */
+  const readKey = useRef<string | null>(null);
   const [folded, setFolded] = useState(wasShape?.folded ?? false);
   const [overflow, setOverflow] = useState<string[]>(wasShape?.overflow ?? []);
   const overflowRef = useRef(overflow);
@@ -290,6 +340,7 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     if (layoutRef.current !== phone) {
       layoutRef.current = phone;
       for (const m of [widths, shortWidths, detailWidths, directWidths]) m.current.clear();
+      readKey.current = null;
     }
     const spacer = rowItems(bar.parentElement, '.chat-input-controls-spacer')[0];
     // The composer's recall line ("2 of 15 back") gives its room up
@@ -326,15 +377,25 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     // the squeeze stayed (2026-11-24: at 390 px the model key showed only the tail of its percentage
     // beside btw and Notes). Inline and `important`, so no layout's own rule can squeeze the read.
     const inlineIds = new Set(inline.map((c) => c.id));
-    for (const el of bar.querySelectorAll<HTMLElement>(OWN_CONTROL)) {
-      const id = el.dataset.controlId!;
+    // A bar whose natural widths' key (naturalWidthKey) is the one its last read had keeps that
+    // read's widths: only its room changed (a panel's change of size), and is read alone. Each read
+    // of the controls lays the page out (twice: with their details, then without), on a heavy page
+    // in WebKit the longest part of a panel's change of size.
+    const widthKey = naturalWidthKey(bar);
+    const asRead = widthKey === readKey.current
+      && inline.every((c) => (condensed ? shortWidths.current.has(c.id) : widths.current.has(c.id)));
+    const own = asRead ? [] : Array.from(bar.querySelectorAll<HTMLElement>(OWN_CONTROL)).map((el) => ({
+      el,
       // A control put into "..." before its short form was ever drawn would be judged on a guess
       // while it stays there (ASSUMED_SHORT_MODEL_WIDTH kept the model off a row with room for it,
       // 2026-11-23): draw it for this one read, hidden again before the browser paints.
-      const unmeasured = condensed && inlineIds.has(id) && el.dataset.hidden === 'true' && !shortWidths.current.has(id);
-      if (unmeasured) el.dataset.hidden = 'false';
-      const { w, detailW } = readWhole(el, condensed);
-      if (unmeasured) el.dataset.hidden = 'true';
+      unmeasured: condensed && inlineIds.has(el.dataset.controlId!) && el.dataset.hidden === 'true' && !shortWidths.current.has(el.dataset.controlId!),
+    }));
+    const read = readAllWhole(own, condensed);
+    if (!asRead) readKey.current = widthKey;
+    for (let i = 0; i < own.length; i++) {
+      const id = own[i]!.el.dataset.controlId!;
+      const { w, detailW } = read[i]!;
       if (w <= 0) continue;
       if (!condensed) { widths.current.set(id, w); continue; }
       // A condensed row shows each control's short form, with or without its
