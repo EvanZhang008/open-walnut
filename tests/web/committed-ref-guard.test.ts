@@ -47,7 +47,7 @@ export function transitionStateNames(src: string): string[] {
     for (const s of m[1].matchAll(/\b(set[A-Z]\w*)\s*\(/g)) setters.add(s[1]);
   }
   const names: string[] = [];
-  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*(set\w+)\s*\]\s*=\s*useState\b/g)) {
+  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*(?:\w+\s*,\s*)?(set\w+)\s*\]\s*=\s*(?:useState|useSetOnChange|useHeldState)\b/g)) {
     if (setters.has(m[2])) names.push(m[1]);
   }
   return names;
@@ -74,6 +74,9 @@ describe('a transition value is never mirrored into a ref during render', () => 
     expect(renderTimeMirrors('    tasksRef.current = tasks;\n  x.current = props.tasksCount;', TASK_LIST_NAMES)).toEqual([]);
     expect(transitionStateNames('const [activeSection, setActiveSection] = useState(1);\nstartTransition(() => setActiveSection(s));'))
       .toEqual(['activeSection']);
+    // A state kept through useSetOnChange or useHeldState is set in a transition the same way.
+    expect(transitionStateNames('const [tab, setTab] = useSetOnChange(1);\nconst [rows, rowsRef, setRows] = useHeldState([]);\nconst [idle, setIdle] = useSetOnChange(true);\nstartTransition(() => { setTab(s); setRows(next); });'))
+      .toEqual(['tab', 'rows']);
   });
 
   it('no file in web/src mirrors one at render time', () => {

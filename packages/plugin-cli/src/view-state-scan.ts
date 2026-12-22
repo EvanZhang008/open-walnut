@@ -28,7 +28,10 @@ export const PASSING_KIND = /^(?:\w*(?:Menu|menu|Picker|picker|Popup|popup|Popov
 /** A start that comes from nowhere: a literal, a constant, an empty collection (or a function returning one). */
 export const LITERAL = /^(?:\(\)\s*=>\s*)?(?:'[^']*'|"[^"]*"|-?\d+|true|false|null|undefined|\[\]|\{\}|new (?:Set|Map)(?:<[^>]*>)?\(\)|[A-Z][A-Z0-9_]+)?$/
 
-const DECL = /const\s*\[\s*(\w+)\s*,\s*(\w+)\s*,?\s*\]\s*=\s*(?:React\.)?useState\b\s*/g
+// Walnut's own two state hooks are React's state behind a setter that passes over the value held
+// (web/src/hooks/useSetOnChange.ts; web/src/hooks/held-state.ts, which hands a ref out between the
+// value and the setter): a choice kept in one is kept in component state all the same.
+const DECL = /const\s*\[\s*(\w+)\s*,\s*(?:\w+\s*,\s*)?(\w+)\s*,?\s*\]\s*=\s*(?:React\.)?(?:useState|useSetOnChange|useHeldState)\b\s*/g
 const VIEW_DECL = /const\s*\[\s*(\w+)\s*,\s*(\w+)\s*[,\]][^\]=]*\]?\s*=\s*(?:[\w.]+\.)?useView\b/g
 
 export interface StateDecl { name: string; setter: string; start: string; line: number }
@@ -45,7 +48,7 @@ function argsAt(src: string, open: number): string {
   return src.slice(open + 1, j)
 }
 
-/** Every `const [name, setName] = useState<T>(start)` in a source: its name, setter, start and line, generics and line breaks skipped. */
+/** Every `const [name, setName] = useState<T>(start)` in a source (and the same through useSetOnChange or useHeldState): its name, setter, start and line, generics and line breaks skipped. */
 export function useStates(src: string): StateDecl[] {
   const out: StateDecl[] = []
   for (const m of src.matchAll(DECL)) {

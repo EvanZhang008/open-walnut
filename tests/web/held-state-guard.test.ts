@@ -36,10 +36,10 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** A file's own state names: `const [x, setX] = (React.)useState`, `const [x, xRef, setX] = useHeldState`. */
+/** A file's own state names: `const [x, setX] = (React.)useState` or `useSetOnChange`, `const [x, xRef, setX] = useHeldState`. */
 export function stateNames(src: string): Set<string> {
   const names = new Set<string>();
-  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*set\w+\s*\]\s*=\s*(?:React\.)?useState\b/g)) names.add(m[1]);
+  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*set\w+\s*\]\s*=\s*(?:React\.)?(?:useState|useSetOnChange)\b/g)) names.add(m[1]);
   for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*\w+\s*,\s*set\w+\s*\]\s*=\s*useHeldState\b/g)) names.add(m[1]);
   return names;
 }
@@ -91,6 +91,7 @@ describe('history reads build on held state, never on a mirror written after the
     const declare = '  const [rows, setRows] = useState([]);\n';
     expect(stateMirrors(`${declare}  rowsRef.current = rows;\n`)).toEqual(['2: rowsRef.current = rows;']);
     expect(stateMirrors('  const [rows, setRows] = React.useState([]);\n  rowsRef.current = rows;\n')).toHaveLength(1);
+    expect(stateMirrors('  const [rows, setRows] = useSetOnChange([]);\n  rowsRef.current = rows;\n')).toHaveLength(1);
     expect(stateMirrors('  const [rows, rowsRef, setRows] = useHeldState([]);\n  rowsRef.current = rows;\n')).toHaveLength(1);
     expect(stateMirrors(`${declare}  useEffect(() => { rowsRef.current = rows; }, [rows]);\n`)).toHaveLength(1);
     expect(stateMirrors(`${declare}  useEffect(() => { rowsRef.current = rows; });\n`)).toHaveLength(1);

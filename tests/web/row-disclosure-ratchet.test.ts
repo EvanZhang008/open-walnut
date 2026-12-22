@@ -94,7 +94,7 @@ describe('row disclosures survive a rebuild', () => {
     for (const f of files) {
       // Comments name tags and states too; only code counts.
       const src = readFileSync(join(WEB, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-      for (const m of src.matchAll(/const \[(\w+),\s*set\w*\]\s*=\s*useState\b/g)) {
+      for (const m of src.matchAll(/const \[(\w+),\s*(?:\w+,\s*)?set\w*\]\s*=\s*(?:useState|useSetOnChange|useHeldState)\b/g)) {
         if (!/open|expand|collaps|show|fold/i.test(m[1])) continue
         const key = `${f}:${m[1]}`
         if (NOT_ROW_STATE[key]) { seenAllowed.add(key); continue }

@@ -391,6 +391,9 @@ describe('every page keeps its view choices (utils/view-memory.ts)', () => {
     expect(caught("const [\n  tab,\n  setTab,\n] = useState<Tab>(\n  'needs',\n);")).toEqual(['tab']);
     expect(caught("const [view, setView] = useState('list' as View);")).toEqual(['view']);
     expect(caught("const [mode, setMode] = useState<(x: number) => void>(null);")).toEqual(['mode']);
+    // Through Walnut's own state hooks it is component state all the same (useSetOnChange, useHeldState).
+    expect(caught("const [tab, setTab] = useSetOnChange<Tab>('needs');\nconst [view, viewRef, setView] = useHeldState('list');\nconst [tab2Open, setTab2Open,] = useSetOnChange(false);")).toEqual(['tab', 'view', 'tab2Open']);
+    expect(useStates("const [view, viewRef, setView] = useHeldState('list');")[0]).toMatchObject({ name: 'view', setter: 'setView', start: "'list'" });
     // Read from somewhere: not in the class. A typed search: not in the class.
     expect(caught("const [filter, setFilter] = useState(readFilter);\nconst [tab, setTab] = useState(() => readTab(id));\nconst [query, setQuery] = useState('');")).toEqual([]);
     // What is open or picked to see (2026-11-02: the session panel's split view and its file).
