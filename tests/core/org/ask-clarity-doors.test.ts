@@ -119,7 +119,8 @@ describe('the explicit doors refuse the same cards (one check for all)', () => {
 })
 
 describe('the fast model reads the ask as a newcomer (turn-end ask)', () => {
-  const report = (ask: string, ask_more = '') => ({ state: 'needs' as const, at: '2026-11-21T09:00:00.000Z', ask, ask_more })
+  // With its one button: a choice asked with none is refused before the read (ask-choice.ts).
+  const report = (ask: string, ask_more = '') => ({ state: 'needs' as const, at: '2026-11-21T09:00:00.000Z', ask, ask_more, ask_options: [{ label: 'I pressed Touch ID and clicked Done' }] })
   // The worker card of 2026-11-21 the words alone let through (as test data, escaped): "In the
   // Browser view click Take over, confirm with Touch ID, then click Done, ok?"
   const GOOGLE = '\u5728 Browser \u89c6\u56fe\u70b9 Take over\uff0c\u6309 Touch ID \u5b8c\u6210 Google \u9a8c\u8bc1\uff0c\u518d\u70b9 Done\uff0c\u597d\u5417\uff1f'

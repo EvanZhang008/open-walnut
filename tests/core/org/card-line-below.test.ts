@@ -112,7 +112,7 @@ describe('a line for a thread another node holds', () => {
   it('the rules every writer meets hold there: a card waiting on his decision or closed is not written, an unread answer keeps its state, a TL;DR that says the title is left off', async () => {
     // The TL;DR check is threads_explicit_open's (thread-tldr-check.ts).
     setAgentFiles(true); setChatFirst(true); setExplicitOpen(true)
-    const asked = await childThread({ state: 'needs', ask: 'Which pump should be ordered?', reply: 'Two pumps fit; pick one.', user_kind: 'user_own', user_kind_why: 'He asked to pick the pump himself.' })
+    const asked = await childThread({ state: 'needs', ask: 'Which pump should be ordered?', reply: 'Two pumps fit; pick one.', options: [{ label: 'Order the quiet pump' }, { label: 'Order the cheap pump' }], user_kind: 'user_own', user_kind_why: 'He asked to pick the pump himself.' })
     const done = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ key: string }> = []
     await linesForBelow({ id: LEAD }, 'sid-lead', [

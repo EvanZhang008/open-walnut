@@ -81,6 +81,18 @@ is not in needs but asks him in its body.
   words shown to him at a later step, carries none, and they are checked at that step (2026-12-18, a leave card); a
   press that approves the send or lets it go out needs them now, whatever it promises. Nothing on the server yet holds
   a task to that later step: it rests on the rule that an outward step waits for his yes.
+- **A choice comes with its buttons and says what a tap starts** (`org/ask-choice.ts`, at every door that reads a
+  card standalone through `ask-clarity.ts`: threads, letters, `task_report_set`, the turn-end lines; an
+  AskUserQuestion prompt stands in the chat under its work and is not asked what follows; 2026-12-21, the CEO's
+  reflection over five VPs: cards asking him to choose had no buttons, or did not say what follows a pick, and
+  still reached him). A card whose title or ask (or a body whose first sentence asks) wants a pick or a yes or no,
+  or whose words offer an A and a B, is refused with no options (a thread door answers `409 needs_options`); a fact
+  he answers in words (`ask_kind` text, `user_kind` user_info) and a request for his hand ("can you scan ...") are
+  not. A card with options is refused when neither a line on it saying what comes ("once you pick, I ...", the
+  Chinese equivalents), nor each choice's own line, nor each label as an action ("Delete the 3 clusters", not
+  "Option B", a date or "The blue one") says what follows. Measured on the 85 cards waiting on him on 2026-12-22:
+  one refused (a yes or no with no buttons); two closed cards of the 12-21 reflection, both refused. Test:
+  `tests/core/org/ask-choice.test.ts` (it also fails a new caller of the door check that does not read standalone).
 - Every refusal says the step still needs his yes when it is his after all (`NOT_HIS_YES`): a misread never tells an
   agent to send, spend or delete on its own.
 - The kind, words and gap reads share the card's one refusal row (`LET_THROUGH_AFTER`, 2 in all, then it goes as
