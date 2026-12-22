@@ -196,6 +196,8 @@ test('the bar row moves nothing when only Clear all\'s number changes: no key, (
   await openLead(page, PROJECT, A[A.length - 1]!)
   const key = topKey(page)
   await expect(key).toHaveCount(0)
+  // The sweep's count comes once the list is read: the row is read with it in place.
+  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-key"]`)).toBeVisible({ timeout: 30_000 })
   const before = await rowPlaces(page, RAIL)
   expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['count', 'list', 'tree', 'key 0']))
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
