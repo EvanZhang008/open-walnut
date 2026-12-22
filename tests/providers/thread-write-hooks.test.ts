@@ -75,6 +75,13 @@ describe('no hook refuses a thread write for its words', () => {
 
   it('the same words on a report op that is no thread write are still refused (the session is one a check bites in)', () => {
     expect(refusals(primed(), 'mcp__walnut__task_send', { to: 'mk7w2abc', text: CLAIMS }).length).toBeGreaterThan(0)
+    expect(refusals(primed(), 'Bash', { command: `walnut tools call task_send '${JSON.stringify({ to: 'mk7w2abc', text: CLAIMS })}'`, description: 'd' }).length).toBeGreaterThan(0)
+  })
+
+  it('a thread write chained with a report op in one command is not read with it', () => {
+    const send = `walnut tools call task_send '${JSON.stringify({ to: 'mk7w2abc', text: 'Thread opened.' })}'`
+    const thread = `walnut tools call thread_create '${JSON.stringify(callOf('thread_create'))}'`
+    for (const command of [`${thread} && ${send}`, `${send} && ${thread}`]) expect(refusals(primed(), 'Bash', { command, description: 'd' }), command).toEqual([])
   })
 
   it.each(THREAD_OPS)('%s by MCP goes as sent', (op) => {

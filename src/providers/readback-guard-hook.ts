@@ -1057,7 +1057,8 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # A tool call after a turn end and before any new message: that turn goes on.
     if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
-    if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
+    # (A thread write's call, to the next walnut call, is left out: chained with a report op, it goes as sent.)
+    if (tn == "Bash") { r = dec(rawval(ti, "command")); ti = ""; while (match(r, THREADCLI)) { ti = ti substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH); r = match(r, ANYCLI) ? substr(r, RSTART) : "" }; ti = ti r; if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
@@ -1217,6 +1218,8 @@ ${OLD_REPORT_VARS}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
+  ANYCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call "
+  THREADCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +thread_[a-z_]*"
   HISWORDS = ${str(`"(${HIS_WORDS_KEYS.join('|')})"[ \t]*:[ \t]*"([^"\\\\]|\\\\.)*"`)}
 }
 `
