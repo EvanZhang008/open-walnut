@@ -37,7 +37,14 @@
    count's line, always; under it they are on their own line, always. A row 442 px wide (the Org
    page's side pane, 434 inside its padding) is one line. It is what that line holds with a count
    of two digits and one decision, measured in Chromium, in px:
-     KEYS_SUM
+     120  the count key, "99 to acknowledge"
+   +   8  the line's gap
+   +  98  the decisions key, "9 decisions open"
+   +   8  the line's gap before the note (the note is always in the line; it is cut to nothing)
+   +   8  the keys' margin
+   +  81  List / Tree (94 in a phone layout, where the sum is 436 and the decisions key gives way)
+   +   6 + 95  the keys' gap, Organize at the one width it keeps (thread-organize.css)
+   = 423, and 11 to spare up to the side pane's 434.
    A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
    pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
    whole words), after the note; the count key and the keys keep their size. The same holds for a
@@ -95,12 +102,12 @@
    is as tall as they are (above), and on its own it is 44.
    The lines are already a finger apart by their own height, so the row keeps little more between
    them: 2 px between its lines, and the older cards' strip, whose key is a finger tall by itself,
-   keeps 2 px above and below and nothing between its words and its key. No target is smaller for it. */
+   keeps 4 px above its words and nothing between them and its key or under it. No target is smaller for it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > *,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 2px; padding-bottom: 2px; row-gap: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
 }
