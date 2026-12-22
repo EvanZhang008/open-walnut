@@ -1,0 +1,402 @@
+/**
+ * A thread card with the keys of each message at its bottom (experiment threads_keys_below; the design he
+ * picked on 2026-12-22; web/src/components/org/keys-below.ts, styles/thread-keys-below.css), on a node's
+ * Threads-only view at 1280 and 390 px, the switches as production has them plus this one. Real server,
+ * his real clicks, invented garden threads. A node's own card holds every status a message can have (an
+ * answer he acknowledged, a short and a long one he has not read, a snoozed one, his ask with no answer
+ * yet, an open decision with three choices), and a card of a task below waits on his decision:
+ *
+ *  1. Every message ends with one row of its status and keys; the choices are above that row, and no key
+ *     is anywhere else in it. In the middle of the long answer that row and the card's name are both in
+ *     sight, neither over the other. The card ends with its field, then "Acknowledge n replies" at its
+ *     right (under it at 390).
+ *  2. "Acknowledge n replies" counts only the answers he had on screen to their end; its press greys
+ *     those in place, and the decision stays open.
+ *  3. Reply on every status opens one field there; his words outlive an Acknowledge of another message;
+ *     sent, they are filed under that message and stand on the card, the decision still open.
+ *  4. The card of a task below: the same rows, field and Reply.
+ *  5. The switch off: today's card.
+ *
+ * Stills of each step: test-results/keys-below/<step>-<width>.png.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Garden keys below ${STAMP}`
+const STILLS = process.env.KEYS_BELOW_STILLS ?? 'test-results/keys-below'
+const SWITCH = 'threads_keys_below'
+/** The page's switches as production has them. */
+const PAGE_ON = [...PROD, 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once']
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
+const WIDTHS = [1280, 390] as const
+type Width = (typeof WIDTHS)[number]
+const STATUS = { old: 'acknowledged', short: 'read', snoozed: 'wait', long: 'read', mine: 'wip' } as const
+type Part = keyof typeof STATUS
+const PARTS = Object.keys(STATUS) as Part[]
+const CHOICES = ['Saturday morning', 'Sunday morning', 'After the rain']
+
+/** Each width has threads of its own: a walk changes what it reads. Hex only, as the store makes ids. */
+const TAG: Record<Width, string> = { 1280: 'a', 390: 'b' }
+const threadId = (w: Width, n: number) => `th-0000000d${TAG[w]}0${n}0`
+const WALK = 1, REPLY = 2, BELOW = 3
+const msg = (w: Width, card: number, part: Part) => `tm-0000000d${TAG[w]}${card}0${PARTS.indexOf(part) + 1}`
+
+const made: string[] = []
+const lead = { task: '', below: '', sid: '' }
+let releaseServer: RestoreServerFlags | undefined
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+/** An answer longer than the list at either width. */
+const LONG = Array.from({ length: 34 }, (_, i) => `Row ${i + 1}: dig a hand deep, set the bulbs pointed end up, cover them, and water the row once.`).join('\n\n')
+
+/** One message of his, with the node's answer stored as the store writes it (its reply beside it). */
+function message(id: string, req: number, minAgo: number, text: string, answer: string | null, more: Record<string, unknown> = {}, reply: Record<string, unknown> = {}) {
+  const when = at(minAgo - 1)
+  return {
+    id, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true,
+    ...(answer ? { answer: { text: answer, at: when, part: true }, replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer', ...reply }] } : {}), ...more,
+  }
+}
+const decision = (askId: string, ask: string) => ({
+  state: 'needs', needsAt: at(5), askId, ask, reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: at(5),
+  options: CHOICES.map((label, i) => ({ id: `day-${i + 1}`, label, ...(i === 0 ? { recommended: true } : {}) })),
+})
+const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, latest: 'The bulbs are in the shed, one day to pick', createdAt: at(90), updatedAt: at(5) })
+const old = (id: string) => message(id, 1, 80, 'How deep do the bulbs go?', 'Three times their own height.', { readAt: at(70) }, { acted: { how: 'ack', at: at(70) } })
+const nodeCard = (w: Width, card: number, title: string) => ({
+  ...base(threadId(w, card), title), ...decision(`ask-0000000d${TAG[w]}${card}`, 'Which day do we plant the tulips?'),
+  messages: [
+    old(msg(w, card, 'old')),
+    message(msg(w, card, 'short'), 2, 60, 'Which bed gets the red ones?', 'The south bed, along the path.'),
+    message(msg(w, card, 'snoozed'), 3, 50, 'When do we feed them?', 'In early spring, as the leaves come up.', {}, { snoozed: { until: new Date(now + 6 * 3_600_000).toISOString(), at: at(20) } }),
+    message(msg(w, card, 'long'), 4, 40, 'How do we plant each row?', LONG),
+    message(msg(w, card, 'mine'), 5, 15, 'And who brings the watering can?', null),
+  ],
+})
+const belowCard = (w: Width) => ({
+  ...base(threadId(w, BELOW), `Pear trees ${w}`), ...decision(`ask-0000000d${TAG[w]}${BELOW}`, 'Which day do we prune the pears?'), by: `task:${lead.below}`,
+  messages: [
+    old(msg(w, BELOW, 'old')),
+    message(msg(w, BELOW, 'short'), 2, 60, 'Which shears do we take?', 'The long ones from the shed.'),
+    message(msg(w, BELOW, 'snoozed'), 3, 50, 'Who holds the ladder?', 'Ask the neighbour, he offered.'),
+  ],
+})
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  // A project has a lead only once it holds work (org-store.ts resolve): one task in it first.
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Tulip beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
+  made.push(lead.below)
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`)]))
+  writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
+  await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
+  // The lead's own session, on the stand-in CLI: where his replies go.
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) await removeTask(request, id)
+})
+
+type Stored = { id: string; state: string; options?: unknown[]; messages: Array<{ id: string; text: string; re?: string; readAt?: string; answers?: unknown }> }
+async function stored(request: APIRequestContext, task: string, id: string): Promise<Stored> {
+  return (((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Stored[] }).threads).find((x) => x.id === id)!
+}
+/** The decision is as open as it was, in the store and on the card. */
+async function decisionOpen(request: APIRequestContext, card: Locator, task: string, id: string): Promise<void> {
+  const t = await stored(request, task, id)
+  expect(t.state, 'the decision is still open').toBe('needs')
+  expect(t.options, 'with its choices').toHaveLength(CHOICES.length)
+  for (const label of CHOICES) await expect(card.getByTestId('org-answer-option').filter({ hasText: label })).toBeEnabled()
+}
+
+/** The Threads-only page at `width`, and card `id` drawn open on it: its group and its own row opened if folded. */
+async function openCard(page: Page, width: Width, id: string, on = true): Promise<Locator> {
+  await page.setViewportSize({ width, height: 900 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, on ? [...PAGE_ON, SWITCH] : PAGE_ON, on ? [] : [SWITCH])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+  const card = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  for (let i = 0; i < 6 && !(await card.count()); i++) {
+    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+  }
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  const show = card.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  // The card's top at the list's top: none of its long answer's end is in sight yet.
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  return card
+}
+const boxOf = (card: Locator, entry: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${entry}"]`)
+const decisionBox = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+const footOf = (box: Locator) => box.locator(':scope > .org-thread-entry-meta')
+const replyKey = (box: Locator) => box.getByTestId('org-thread-box-reply')
+const replyField = (box: Locator) => box.getByTestId('org-thread-box-reply-field').locator('textarea')
+const ackKey = (box: Locator) => box.getByTestId('org-thread-entry-ack')
+const batch = (card: Locator) => card.getByTestId('org-thread-ack-all')
+/** How many answers the batch key reads now (none yet: no key). */
+const counts = async (card: Locator) => ((await batch(card).count()) ? Number(await batch(card).getAttribute('data-n')) : 0)
+/** The card's one field at its end: the node's own card's, or a task below's. */
+const cardField = (card: Locator) => card.locator('.org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
+const nameOf = (card: Locator) => card.getByTestId('org-thread-title').first()
+
+async function showEarlier(card: Locator): Promise<void> {
+  const more = card.getByTestId('org-thread-history')
+  await expect(more, 'what he acknowledged is behind Load earlier').toBeVisible()
+  if ((await more.getAttribute('aria-expanded')) === 'false') await more.click()
+}
+/** The list scrolled to a message: its middle, its start, or its end clear of the card's own last row (which its row stands on while more of it is below). */
+const bring = (box: Locator, to: 'start' | 'center' | 'end' = 'center') => box.evaluate((el, b) => {
+  if (b !== 'end') { el.scrollIntoView({ block: b }); return }
+  let s = el.parentElement
+  while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement
+  if (s) s.scrollTop += el.getBoundingClientRect().bottom - (s.getBoundingClientRect().top + s.clientHeight * 0.7)
+}, to)
+
+/** What he sees of the page, cut to the card's column, at most 1280 px wide. */
+async function still(page: Page, card: Locator, name: string, width: Width): Promise<void> {
+  fs.mkdirSync(STILLS, { recursive: true })
+  const b = (await card.boundingBox())!
+  const view = page.viewportSize()!
+  const x = Math.max(0, b.x - 8), y = Math.max(0, b.y - 8)
+  await page.screenshot({ path: `${STILLS}/${name}-${width}.png`, clip: { x, y, width: Math.min(1280, view.width - x, b.width + 16), height: Math.max(1, Math.min(view.height, b.y + b.height + 8) - y) }, animations: 'disabled' })
+}
+
+/**
+ * What is wrong with one message as it is drawn: its row of status and keys is not its last part, a key is
+ * outside that row (its choices aside), a choice is not above it, or two parts of the row lie on each other.
+ */
+const messageFaults = (box: Locator) => box.evaluate((el) => {
+  const out: string[] = []
+  const seen = (x: Element) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility === 'visible' }
+  const words = (x: Element) => (x.textContent ?? '').trim().slice(0, 30)
+  const foot = el.querySelector(':scope > .org-thread-entry-meta')
+  if (!foot) return ['no last row']
+  const f = foot.getBoundingClientRect(), b = el.getBoundingClientRect()
+  if (Array.from(el.children).filter(seen).pop() !== foot) out.push('its row is not its last part')
+  if (Math.abs(b.bottom - f.bottom) > 2) out.push(`its row ends ${Math.round(b.bottom - f.bottom)} px above its bottom`)
+  if (!foot.querySelector('[data-testid="org-conversation-status"]')) out.push('no status in its row')
+  if (el.querySelectorAll('[data-testid="org-conversation-status"]').length !== 1) out.push('its status is not said once')
+  for (const k of Array.from(el.querySelectorAll('button.btn, [data-testid="org-thread-box-more"], [data-testid="org-answer-option"]')).filter(seen)) {
+    const choice = k.closest('.org-thread-box-choices')
+    if (choice && k.getBoundingClientRect().bottom > f.top + 1) out.push(`choice "${words(k)}" is not above its row`)
+    if (!choice && !foot.contains(k)) out.push(`key "${words(k)}" is outside its row`)
+  }
+  const parts = Array.from(foot.querySelectorAll(':scope > :not(.org-thread-box-end), .org-thread-box-end > *')).filter(seen)
+  for (const p of parts) { const r = p.getBoundingClientRect(); if (r.left < b.left - 1 || r.right > b.right + 1) out.push(`"${words(p)}" is outside its message`) }
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+    const p = parts[i]!.getBoundingClientRect(), q = parts[j]!.getBoundingClientRect()
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) out.push(`"${words(parts[i]!)}" lies on "${words(parts[j]!)}"`)
+  }
+  return out
+})
+
+/** The card ends with its field, then "Acknowledge n replies": at its right, or under it at 390. */
+async function endsWithFieldThenBatch(card: Locator, width: Width): Promise<void> {
+  await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await expect(cardField(card)).toHaveCount(1)
+  await expect(batch(card), 'its answers were on screen by now').toBeVisible()
+  const field = (await cardField(card).boundingBox())!, key = (await batch(card).boundingBox())!, last = (await decisionBox(card).boundingBox())!
+  expect(field.y, 'the field is under the last message').toBeGreaterThanOrEqual(last.y + last.height - 1)
+  if (width === 390) expect(key.y, 'the key is under the field').toBeGreaterThanOrEqual(field.y + field.height - 1)
+  else {
+    expect(key.x, 'the key is at the field\'s right').toBeGreaterThanOrEqual(field.x + field.width - 1)
+    expect(Math.min(key.y + key.height, field.y + field.height + 20) - Math.max(key.y, field.y - 20), 'on its line').toBeGreaterThan(0)
+  }
+}
+
+/** One status: its Reply opens one focused field under the row, and Escape closes it with the focus back on the key. */
+async function opensThere(page: Page, box: Locator, what: string): Promise<void> {
+  await bring(box, 'end')
+  await expect(replyKey(box), what).toBeVisible()
+  await replyKey(box).click()
+  await expect(replyField(box), what).toBeFocused()
+  await expect(box.locator('textarea'), `${what}: one field`).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(replyField(box), what).toHaveCount(0)
+  await expect(replyKey(box), what).toBeFocused()
+}
+/** Types `words` in the box's Reply and sends them: stored under that message, on the card, the decision open. */
+async function repliesUnder(page: Page, request: APIRequestContext, card: Locator, task: string, id: string, re: string, words: string): Promise<void> {
+  await replyField(boxOf(card, re)).focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await stored(request, task, id)).messages.find((m) => m.text === words)?.re, { timeout: 30_000 }).toBe(re)
+  expect((await stored(request, task, id)).messages.find((m) => m.text === words)!.answers, 'never the decision\'s answer').toBeUndefined()
+  await expect(card.getByText(words).first()).toBeVisible()
+  await decisionOpen(request, card, task, id)
+}
+
+test('the switch off: today\'s card, its status at the top and its count of every unread answer', async ({ page }) => {
+  for (const width of WIDTHS) {
+    const card = await openCard(page, width, threadId(width, WALK), false)
+    await expect(card).not.toHaveClass(/is-keys-below/)
+    const box = boxOf(card, msg(width, WALK, 'short'))
+    await expect(box.getByTestId('org-thread-entry-head').getByTestId('org-conversation-status')).toBeVisible()
+    await expect(footOf(box).getByTestId('org-conversation-status')).toHaveCount(0)
+    const below = await openCard(page, width, threadId(width, BELOW), false)
+    await expect(decisionBox(below).getByTestId('org-thread-popped-input'), 'its decision has its own field').toBeVisible()
+    await still(page, below, 'off-below', width)
+  }
+})
+
+for (const width of WIDTHS) {
+  test(`${width}: each message ends with its status and keys, in sight through a long answer, and the card with its field and its count`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    const id = threadId(width, WALK)
+    const card = await openCard(page, width, id)
+    await expect(card).toHaveClass(/is-keys-below/)
+    await still(page, card, '1-top', width)
+    await showEarlier(card)
+    for (const part of PARTS) {
+      const box = boxOf(card, msg(width, WALK, part))
+      await bring(box, 'end')
+      await expect(footOf(box).getByTestId('org-conversation-status'), part).toHaveAttribute('data-status', STATUS[part])
+      expect(await messageFaults(box), part).toEqual([])
+    }
+    const decide = decisionBox(card)
+    await bring(decide, 'end')
+    await expect(footOf(decide).getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'decide')
+    await expect(decide.getByTestId('org-answer-option')).toHaveCount(CHOICES.length)
+    expect(await messageFaults(decide), 'decision').toEqual([])
+    await still(page, card, '2-decision', width)
+
+    // The middle of the long answer: its row and the card's name both in sight, each on top where it is.
+    const long = boxOf(card, msg(width, WALK, 'long'))
+    await bring(long)
+    const seen = await long.evaluate((el) => {
+      const card = el.closest('[data-testid="org-thread"]')!
+      const foot = el.querySelector(':scope > .org-thread-entry-meta')!, name = card.querySelector('[data-testid="org-thread-title"]')!
+      const f = foot.getBoundingClientRect(), n = name.getBoundingClientRect(), b = el.getBoundingClientRect()
+      const onTop = (x: Element, px: number, py: number) => { const hit = document.elementFromPoint(px, py); return !!hit && (x.contains(hit) || hit.contains(x)) }
+      return {
+        longer: b.top < n.top && b.bottom > f.bottom + 40, apart: n.bottom <= f.top,
+        inView: n.top >= 0 && n.bottom <= window.innerHeight && f.top >= 0 && f.bottom <= window.innerHeight,
+        nameOnTop: onTop(name, n.left + 12, n.top + n.height / 2), footOnTop: onTop(foot, f.left + 24, f.top + f.height / 2),
+      }
+    })
+    expect(seen).toEqual({ longer: true, apart: true, inView: true, nameOnTop: true, footOnTop: true })
+    await expect(ackKey(long), 'pressable from the middle of it').toBeVisible()
+    await expect(nameOf(card)).toBeInViewport()
+    await still(page, card, '3-middle-of-the-long-answer', width)
+    await endsWithFieldThenBatch(card, width)
+    await still(page, card, '4-end', width)
+    expect(errors).toEqual([])
+  })
+
+  test(`${width}: "Acknowledge n replies" counts what he had on screen to its end, greys those, and leaves the decision open`, async ({ page, request }) => {
+    const id = threadId(width, WALK)
+    const card = await openCard(page, width, id)
+    const all = await card.getByTestId('org-thread-entry-ack').count()
+    expect(all, 'a short and a long answer to read').toBeGreaterThanOrEqual(2)
+    for (const part of ['short', 'snoozed'] as const) await bring(boxOf(card, msg(width, WALK, part)))
+    const long = boxOf(card, msg(width, WALK, 'long'))
+    await bring(long, 'start')
+    await expect.poll(() => counts(card), 'the short ones').toBe(all - 1)
+    await bring(long)
+    await expect.poll(() => counts(card), 'the middle of the long one is not its end').toBe(all - 1)
+    await bring(long, 'end')
+    await expect.poll(() => counts(card), 'read to its end').toBe(all)
+    await expect(batch(card)).toHaveText(`Acknowledge ${all} replies`)
+    await batch(card).click()
+    for (const part of ['short', 'long'] as const) await expect(boxOf(card, msg(width, WALK, part)), `${part} greys in place`).toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect(decisionBox(card)).not.toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect.poll(async () => (await stored(request, lead.task, id)).messages.filter((m) => [msg(width, WALK, 'short'), msg(width, WALK, 'long')].includes(m.id) && m.readAt).length, { timeout: 30_000 }).toBe(2)
+    await decisionOpen(request, card, lead.task, id)
+    await bring(boxOf(card, msg(width, WALK, 'short')))
+    expect(await messageFaults(boxOf(card, msg(width, WALK, 'short'))), 'the greyed message').toEqual([])
+    await still(page, card, '5-acknowledged', width)
+  })
+
+  test(`${width}: Reply on every status opens there, keeps his words through another Acknowledge, and is filed under that message`, async ({ page, request }) => {
+    const id = threadId(width, REPLY)
+    const card = await openCard(page, width, id)
+    await showEarlier(card)
+    for (const part of PARTS) await opensThere(page, boxOf(card, msg(width, REPLY, part)), part)
+    // The decision's words have the card's one field already: its Reply goes there, and opens no second.
+    await bring(decisionBox(card), 'end')
+    await replyKey(decisionBox(card)).click()
+    await expect(cardField(card)).toBeFocused()
+    await expect(decisionBox(card).locator('textarea')).toHaveCount(0)
+
+    const snoozed = msg(width, REPLY, 'snoozed'), acknowledged = msg(width, REPLY, 'old')
+    const words = 'Bone meal, or the compost we have?'
+    await bring(boxOf(card, snoozed), 'end')
+    await replyKey(boxOf(card, snoozed)).click()
+    await replyField(boxOf(card, snoozed)).pressSequentially(words)
+    const short = boxOf(card, msg(width, REPLY, 'short'))
+    await ackKey(short).click()
+    await expect(short).toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect(replyKey(short), 'the greyed message still has its Reply').toBeVisible()
+    await expect(replyField(boxOf(card, snoozed)), 'his words outlive it').toHaveValue(words)
+    await still(page, card, '6-reply-open', width)
+    await repliesUnder(page, request, card, lead.task, id, snoozed, words)
+    // And one he acknowledged long ago.
+    const again = 'From the tip or from the base?'
+    await bring(boxOf(card, acknowledged), 'end')
+    await replyKey(boxOf(card, acknowledged)).click()
+    await replyField(boxOf(card, acknowledged)).pressSequentially(again)
+    await repliesUnder(page, request, card, lead.task, id, acknowledged, again)
+    await still(page, card, '7-replied', width)
+  })
+
+  test(`${width}: a card of a task below waiting on his decision: the same rows, field and Reply`, async ({ page, request }) => {
+    const id = threadId(width, BELOW)
+    const card = await openCard(page, width, id)
+    await expect(card).toHaveClass(/is-popped/)
+    await expect(card).toHaveClass(/is-keys-below/)
+    await showEarlier(card)
+    for (const part of ['old', 'short', 'snoozed'] as const) {
+      const box = boxOf(card, msg(width, BELOW, part))
+      await bring(box, 'end')
+      expect(await messageFaults(box), part).toEqual([])
+    }
+    await bring(decisionBox(card), 'end')
+    await expect(decisionBox(card).getByTestId('org-answer-option')).toHaveCount(CHOICES.length)
+    expect(await messageFaults(decisionBox(card)), 'decision').toEqual([])
+    await expect(decisionBox(card).locator('textarea'), 'its field is the card\'s').toHaveCount(0)
+    await still(page, card, '8-below-decision', width)
+    await endsWithFieldThenBatch(card, width)
+    await still(page, card, '9-below-end', width)
+    await replyKey(decisionBox(card)).click()
+    await expect(cardField(card)).toBeFocused()
+    await expect(decisionBox(card).locator('textarea')).toHaveCount(0)
+
+    const re = msg(width, BELOW, 'old'), words = 'Then we leave the small one this year.'
+    await opensThere(page, boxOf(card, msg(width, BELOW, 'short')), 'read')
+    await bring(boxOf(card, re), 'end')
+    await replyKey(boxOf(card, re)).click()
+    await replyField(boxOf(card, re)).pressSequentially(words)
+    await repliesUnder(page, request, card, lead.below, id, re, words)
+    await still(page, card, '10-below-replied', width)
+  })
+}
