@@ -55,17 +55,11 @@ export function SessionWorkingIndicator({ sessionId, working }: {
 
   if (backgroundOnly) {
     const agentsLine = (
-      <button
-        type="button"
-        className="session-working-indicator session-background-working"
-        onClick={() => openBackgroundPanel(sessionId, agents[0].taskId)}
+      <BackgroundLine
+        words={agents.length === 1 ? '1 subagent is working…' : `${agents.length} subagents are working…`}
         title="Open running background agents"
-      >
-        <span className="session-working-label">
-          {agents.length === 1 ? '1 subagent is working…' : `${agents.length} subagents are working…`}
-        </span>
-        <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
-      </button>
+        onOpen={() => openBackgroundPanel(sessionId, agents[0].taskId)}
+      />
     );
     return workersRow ? <>{agentsLine}{workersRow}</> : agentsLine;
   }
@@ -92,16 +86,7 @@ export function SessionWorkingIndicator({ sessionId, working }: {
   }
   if (!label) return workersRow;
   const backgroundRow = (
-    <button
-      type="button"
-      className="session-working-indicator session-background-working session-background-after"
-      data-testid="session-background-note"
-      onClick={() => openBackgroundPanel(sessionId)}
-      title="Open background tasks"
-    >
-      <span className="session-working-label">{label} still running in the background</span>
-      <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
-    </button>
+    <BackgroundLine after words={`${label} still running in the background`} title="Open background tasks" onOpen={() => openBackgroundPanel(sessionId)} />
   );
   return workersRow ? <>{workersRow}{backgroundRow}</> : backgroundRow;
 }
@@ -110,6 +95,22 @@ export function SessionWorkingIndicator({ sessionId, working }: {
 function useWorkersWorking(sessionId: string): WorkingWorker[] {
   const key = useTaskListSelect(({ tasks }) => JSON.stringify(workersWorkingOf(tasks, sessionId)), [sessionId]) ?? '[]';
   return useMemo(() => JSON.parse(key) as WorkingWorker[], [key]);
+}
+
+/** A line of its own that opens the Background tasks panel: subagents at work, or (`after`) what the ended turn left running. */
+function BackgroundLine({ words, title, after, onOpen }: { words: string; title: string; after?: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`session-working-indicator session-background-working${after ? ' session-background-after' : ''}`}
+      data-testid={after ? 'session-background-note' : undefined}
+      title={title}
+      onClick={onOpen}
+    >
+      <span className="session-working-label">{words}</span>
+      <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
+    </button>
+  );
 }
 
 function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers: WorkingWorker[] }) {
@@ -142,15 +143,15 @@ function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers:
                 type="button"
                 className="leader-sub-row"
                 data-testid="session-worker-open"
-                title={`Open ${w.title}`}
+                title={`Open ${w.name}`}
                 // The chat above grows while he presses: the press keeps its row (press-keeps-target.ts).
                 onPointerDown={(e) => keepPress(e.currentTarget, e)}
                 onClick={() => openTask(w.id)}
               >
-                <span className="leader-sub-title wn-title">{w.title}</span>
+                <span className="leader-sub-title wn-title">{w.name}</span>
                 <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
               </button>
-              {actions && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
+              {actions && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.name)} label={`Release ${w.name} from this task's team`} onRelease={() => release(w)} />}
             </li>
           ))}
         </ul>

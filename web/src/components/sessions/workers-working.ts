@@ -11,10 +11,12 @@
  * line. Then: "defualt collapes bro.": folded at every count. Pure, so the list's select can run it each change.
  */
 import type { Task } from '@open-walnut/core';
+import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { taskUserState } from '@/utils/session-status';
 import { subtasksOf } from '@/components/tasks/subtask-index';
 
-export interface WorkingWorker { id: string; title: string }
+/** `name`: the title as every task row shows it (orgDisplayTitle). */
+export interface WorkingWorker { id: string; name: string }
 
 /** One walk of a list for every chat that asks: each chat on the page asked on every task write,
  *  two walks of the whole list each (2026-12-10, 8,856 tasks on the user's machine). A list is
@@ -40,7 +42,7 @@ export function workersWorkingOf(tasks: readonly Task[], sessionId: string): Wor
   if (!own) return [];
   return subtasksOf(tasks, own.id)
     .filter((t) => taskUserState(t) === 'working')
-    .map((t) => ({ id: t.id, title: t.title }));
+    .map((t) => ({ id: t.id, name: orgDisplayTitle(t) }));
 }
 
 /** The line's words: how many, and what they are (2026-11-25, the user, of the folded line: "Sub

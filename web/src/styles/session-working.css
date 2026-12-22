@@ -109,6 +109,6 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .session-workers-list { margin-top: 14px; }
   .app-shell-navigation .session-workers-list > .leader-sub-item { gap: 10px; padding-right: 10px; }
-  .app-shell-navigation .session-workers-list .leader-sub-row { min-height: 44px; padding-block: 13px; }
+  .app-shell-navigation .session-workers-list .leader-sub-row { min-height: 44px; padding-block: 12px; }
   .app-shell-navigation .session-workers-list .team-unlink { margin-top: 10px; }
 }

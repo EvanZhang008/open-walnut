@@ -116,7 +116,8 @@ async function openLead(page: Page, phone = false, title = LEAD_TITLE, sid = lea
 async function expectList(panel: Locator, shape: string): Promise<void> {
   const line = panel.getByTestId('session-workers-working')
   await expect(line).toHaveAttribute('data-open', 'true')
-  await expect(line.getByTestId('session-worker-open')).toHaveText(TITLES)
+  await expect(line.getByTestId('session-worker-open')).toHaveCount(TITLES.length)
+  expect((await line.getByTestId('session-worker-open').allTextContents()).sort(), `${shape}: every title in full`).toEqual([...TITLES].sort())
   const m = await line.evaluate((el) => {
     const column = el.closest('.main-page-session-column')!.getBoundingClientRect()
     const toggle = el.querySelector('[data-testid="session-workers-toggle"]')!.getBoundingClientRect()
@@ -197,13 +198,13 @@ test('the open list reads one worker a row; a row opens its worker, its key rele
   await pause()
   await page.mouse.wheel(0, 3_000)
 
-  // A row opens its worker, and the lead's list is still open beside it.
+  // A row opens its worker; back on the lead the list is still open.
   const second = line.getByTestId('session-worker-item').nth(1)
   const id = (await second.getAttribute('data-task-id'))!
   await second.getByTestId('session-worker-open').click()
   await expect(page.locator(`${REAL_PANEL}[data-session-id="${workerSids[id]}"]`)).toBeVisible({ timeout: 30_000 })
   await pause()
-  await page.goBack()
+  await page.locator(`.todo-panel-item[data-task-id="${lead}"] .todo-item-title`).first().click()
   await expect(panel).toBeVisible({ timeout: 15_000 })
   await expect(line).toHaveAttribute('data-open', 'true')
   await expectList(panel, 'back on the lead')

@@ -23,7 +23,10 @@ describe('workersWorkingOf', () => {
   ]
 
   it('names the workers at work, and only those', () => {
-    expect(workersWorkingOf(tasks, 'sid-lead')).toEqual([{ id: 'b', title: 'Task b' }, { id: 'c', title: 'Task c' }])
+    expect(workersWorkingOf(tasks, 'sid-lead')).toEqual([{ id: 'b', name: 'Task b' }, { id: 'c', name: 'Task c' }])
+    // By the name every task row shows: a lead reads as its VP.
+    const vp = row('b', { parent_task_id: 'lead', title: 'Docs lead', org_role: 'lead', user_status: { state: 'working' } as never })
+    expect(workersWorkingOf([parent, vp], 'sid-lead')).toEqual([{ id: 'b', name: 'Docs VP' }])
   })
 
   it('shows nothing under an earlier session of the task', () => {
