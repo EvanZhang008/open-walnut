@@ -68,7 +68,8 @@ describe('the status question lists the task\'s threads', () => {
     }
     expect(block).not.toContain('Orchard subject 7')
     expect(block).toContain('FOR_USER_THREAD: <ref> | <working | waiting | answered | done>')
-    expect(block).toContain('FOR_USER_THREAD_NEW:')
+    // No new subject is asked of the status answer: thread_create alone opens a thread (threads_explicit_open, everyone's since 2026-12-19).
+    expect(block).not.toContain('FOR_USER_THREAD_NEW:')
     expect(block).toContain('stays on FOR_USER_ASK')
     // Small: the instruction and the list, no more.
     expect(Buffer.byteLength(block)).toBeLessThan(1200)
@@ -94,10 +95,10 @@ describe('the status question lists the task\'s threads', () => {
     expect(ids2.filter((id) => !ids1.includes(id)).length).toBeGreaterThanOrEqual(6)
   })
 
-  it('a task with no open thread is offered only the new-thread line', async () => {
+  it('a task with no open thread is asked no thread line (thread_create alone opens one)', async () => {
     const { block, refs } = await threadQuestionFor({ id: 'orchard-task-none', threads_on: true })
     expect(refs.size).toBe(0)
-    expect(block).toContain('FOR_USER_THREAD_NEW:')
+    expect(block).not.toContain('FOR_USER_THREAD_NEW:')
     expect(block).not.toContain('FOR_USER_THREAD: <ref>')
   })
 

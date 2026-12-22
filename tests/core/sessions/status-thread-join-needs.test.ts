@@ -24,16 +24,19 @@ const T0 = Date.now() - 30 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const node = { id: TASK, threads_on: true } as never
 
-/** The gate, compost a minute later (joined by timing), then the node hands the gate to him as a decision. */
+/**
+ * The gate, compost a minute later joined to it by timing, then the node hands the gate to him as a
+ * decision. The timing join was removed on 2026-12-19 (only the agent files his messages), so the
+ * join is the mark an older Walnut wrote, which stored threads still carry.
+ */
 function decisionWithJoin(): { f: ThreadsFile; id: string } {
-  let r = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
-  const id = r.thread.id
-  r = fileMessage(r.file, { text: 'also order compost for the raised beds', via: 'chat', at: at(1), joinRecent: SAME_CONVERSATION_MS })
-  expect(r.thread.id).toBe(id)
-  expect(r.message.joined).toBe('recent')
-  const t = { ...r.file.threads[0], title: 'Garden gate: repair or replace?', titled: true, state: 'needs' as const, needsAt: at(5),
+  const gate = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
+  const id = gate.thread.id
+  const compost = fileMessage(gate.file, { text: 'also order compost for the raised beds', via: 'chat', at: at(1), joinRecent: SAME_CONVERSATION_MS })
+  const joined = { ...compost.message, joined: 'recent' as const }
+  const t = { ...gate.thread, messages: [...gate.thread.messages, joined], title: 'Garden gate: repair or replace?', titled: true, state: 'needs' as const, needsAt: at(5),
     reply: 'Repairing the hinge costs 40, a new gate 180; I recommend the repair.', replyAt: at(5), updatedAt: at(5) }
-  return { f: { ...r.file, threads: [t] }, id }
+  return { f: { ...gate.file, threads: [t] }, id }
 }
 
 async function seed(f: ThreadsFile): Promise<void> {

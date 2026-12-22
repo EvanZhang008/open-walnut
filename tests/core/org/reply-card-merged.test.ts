@@ -24,10 +24,11 @@ const answered: CardTag = { thread: WINTER, state: 'answered', title: 'Winter co
 const mergeLine: CardTag = { thread: WINTER, merge: HEAP }
 
 describe('after the turn\'s merges, only the line that carries the answer moves to the target', () => {
-  it('a plain state line moves, without its title, under, apart or seen; its state, latest, part and place go with it', () => {
+  // The target's TL;DR is its own (threads_explicit_open, everyone's since 2026-12-19): a moved line's latest stays behind.
+  it('a plain state line moves, without its title, under, apart, seen or latest; its state, part and place go with it', () => {
     const out = linesAfterMerges(after, [answered, mergeLine], merged)
     expect(out.dropped).toEqual([])
-    expect(out.cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: words, continues: [2] }, mergeLine])
+    expect(out.cards).toEqual([{ thread: HEAP, state: 'answered', part: words, continues: [2] }, mergeLine])
   })
 
   it('a close line and a decision line of the merged thread keep their own id: a close never closes the target', () => {
@@ -106,8 +107,8 @@ describe('a worded line that stays behind gives its words to the target (2026-12
   it('the moved state line and the merge line with other words: one line, both joined in the order written', () => {
     const more = 'Cover it with straw too.'
     const late: CardTag = { ...mergeLine, part: more }
-    expect(linesAfterMerges(after, [answered, late], merged).cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: `${words}\n\n${more}`, continues: [2] }, late])
-    expect(linesAfterMerges(after, [late, answered], merged).cards).toEqual([late, { thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: `${more}\n\n${words}`, continues: [2] }])
+    expect(linesAfterMerges(after, [answered, late], merged).cards).toEqual([{ thread: HEAP, state: 'answered', part: `${words}\n\n${more}`, continues: [2] }, late])
+    expect(linesAfterMerges(after, [late, answered], merged).cards).toEqual([late, { thread: HEAP, state: 'answered', part: `${more}\n\n${words}`, continues: [2] }])
   })
 
   it('lines one under another share the words above them: words the kept line holds already are not added again', () => {
@@ -121,7 +122,7 @@ describe('a worded line that stays behind gives its words to the target (2026-12
   })
 
   it('the moved state line with words comes first: the merge line adds nothing', () => {
-    expect(linesAfterMerges(after, [answered, { ...mergeLine, part: words }], merged).cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: words, continues: [2] }, { ...mergeLine, part: words }])
+    expect(linesAfterMerges(after, [answered, { ...mergeLine, part: words }], merged).cards).toEqual([{ thread: HEAP, state: 'answered', part: words, continues: [2] }, { ...mergeLine, part: words }])
   })
 
   it('a merge line with no words, or a refused one with no line of the target: nothing added', () => {

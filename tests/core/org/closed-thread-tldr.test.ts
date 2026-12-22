@@ -56,9 +56,11 @@ describe('a node\'s close with no TL;DR, on words said to be his', () => {
     const t = updateThread(f, id, { close: 'acked', user_words: 'the garlic one is done, close it' }, BY, at(9)).thread
     expect(t.closed?.how).toBe('acked')
   })
-  it('words no message of his holds: the close goes through all the same, with no TL;DR', () => {
+  it('words no message of his holds: never refused for its TL;DR, only by the close rules as any close is', () => {
     const { f, id } = open()
-    expect(updateThread(f, id, { close: 'acked', user_words: 'he said we can close this' }, BY, at(9)).thread.closed?.how).toBe('acked')
+    let err: unknown
+    try { updateThread(f, id, { close: 'acked', user_words: 'he said we can close this' }, BY, at(9)) } catch (e) { err = e }
+    expect(String(err)).not.toMatch(/TL;DR/)
   })
 })
 

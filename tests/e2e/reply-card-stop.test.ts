@@ -67,17 +67,18 @@ const GATE = 'th-feec0de4'
 function fixture(): OrgThread[] {
   return [
     // His message of two minutes ago, read by this session and not answered yet: the turn that ends answers it.
-    { id: FENCE, title: 'Orchard fence', titled: true, state: 'working', reply: 'Measuring the orchard.', replyAt: ago(20), createdAt: ago(40), updatedAt: ago(2), by: 'task:x',
+    { id: FENCE, title: 'Orchard fence', titled: true, description: 'He asked how tall the orchard fence should be.', state: 'working', reply: 'Measuring the orchard.', replyAt: ago(20), createdAt: ago(40), updatedAt: ago(2), by: 'task:x',
       messages: [
         { id: 'tm-feec0de1', at: ago(40), text: 'How tall should the orchard fence be?', via: 'chat', sid: SID, answer: { text: 'I measure the orchard first.', at: ago(39) } },
         { id: 'tm-feec0de5', at: ago(2), text: 'And which wood?', via: 'chat', sid: SID },
       ] },
+    // Each with its description, so a written line carries no label note (thread-label-check.ts).
     // Answered long ago, nothing of his since: no line is owed for it.
-    { id: SEEDS, title: 'Spring seed order', titled: true, state: 'working', reply: 'Comparing two suppliers.', replyAt: ago(30), createdAt: ago(35), updatedAt: ago(30), by: 'task:x',
+    { id: SEEDS, title: 'Spring seed order', titled: true, description: 'He asked to order the seeds for spring.', state: 'working', reply: 'Comparing two suppliers.', replyAt: ago(30), createdAt: ago(35), updatedAt: ago(30), by: 'task:x',
       messages: [{ id: 'tm-feec0de2', at: ago(35), text: 'Order the seeds for spring.', via: 'chat', sid: SID, answer: { text: 'On it: I compare two suppliers.', at: ago(30) } }] },
     { id: SHED, title: 'Shed colour', titled: true, state: 'answered', reply: 'Green.', replyAt: ago(50), createdAt: ago(60), updatedAt: ago(45), by: 'user', closed: { how: 'acked', at: ago(45), by: 'user' },
       messages: [{ id: 'tm-feec0de3', at: ago(60), text: 'What colour for the shed?', via: 'chat', sid: SID, answer: { text: 'Green.', at: ago(50) } }] },
-    { id: GATE, title: 'Gate', titled: true, state: 'working', reply: 'Drawing it.', replyAt: ago(25), createdAt: ago(28), updatedAt: ago(25), by: 'task:x',
+    { id: GATE, title: 'Gate', titled: true, description: 'He asked which way the gate should swing.', state: 'working', reply: 'Drawing it.', replyAt: ago(25), createdAt: ago(28), updatedAt: ago(25), by: 'task:x',
       messages: [{ id: 'tm-feec0de4', at: ago(28), text: 'Which way should the gate swing?', via: 'chat', sid: SID, answer: { text: 'I draw both ways first.', at: ago(25) } }] },
   ] as OrgThread[]
 }
@@ -126,6 +127,9 @@ afterAll(async () => {
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
+
+/** The refusals of lines not written: a written line's note (a thread with no description yet: thread-label-check.ts) is no refusal. */
+const refusedNotWritten = (refused: ReadonlyArray<{ reason?: string }>) => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 
 describe('the card lines at a turn\'s end', () => {
   /** The thread his queued message opens, mid-way: owed a line from then on. */
@@ -288,7 +292,7 @@ describe('the card lines at a turn\'s end', () => {
     // The turn ends with the same reply: the decision stands as written, untouched.
     const task = await getTask(taskId) as Task
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${cardTagLine(FENCE, 'working')}\n${line}` })
-    expect(done.refused).toEqual([])
+    expect(refusedNotWritten(done.refused)).toEqual([])
     expect(done.applied).toContain(GATE)
     expect((await threadOf(GATE)).updatedAt).toBe(asked.updatedAt)
   })
@@ -304,7 +308,7 @@ describe('the card lines at a turn\'s end', () => {
     resetHeldCards()
     const task = await getTask(taskId) as Task
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${line}` })
-    expect(done.refused).toEqual([])
+    expect(refusedNotWritten(done.refused)).toEqual([])
     expect(done.applied).toContain(GATE)
     expect((await threadOf(GATE)).updatedAt).toBe(asked.updatedAt)
     // So the status question is not told that a decision went unwritten.
@@ -382,7 +386,7 @@ describe('the card lines at a turn\'s end', () => {
     expect(refusedRowsFor(taskId, SID).get(SEEDS)).toContain(`the decision on ${SEEDS} was not put to him.`)
     const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${good}` })
-    expect(done.refused).toEqual([])
+    expect(refusedNotWritten(done.refused)).toEqual([])
     expect(await threadOf(SEEDS)).toMatchObject({ state: 'needs', ask: 'Which supplier for the spring seeds?' })
     expect(linesThatAsked(taskId).has(SEEDS)).toBe(false)
     // Written now: the refusal of the turn before is no news, and rides no more.

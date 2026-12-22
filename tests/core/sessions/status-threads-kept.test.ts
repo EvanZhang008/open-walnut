@@ -91,8 +91,8 @@ describe('the question and its answer', () => {
     expect(block).toContain('thread_update into needs')
     const plain = threadQuestionBlock([open[2]], undefined, { org: true }).block
     expect(plain).not.toMatch(/FOR_USER_THREAD_TITLE|FOR_USER_THREAD_SEEN/)
-    // A task keeps its new-subject line and its FOR_USER_ASK rule; an Org node with no open thread is asked nothing.
-    expect(threadQuestionBlock(open).block).toContain('FOR_USER_THREAD_NEW')
+    // A task is asked no new subject either (thread_create alone opens one, since 2026-12-19); an Org node with no open thread is asked nothing.
+    expect(threadQuestionBlock(open).block).not.toContain('FOR_USER_THREAD_NEW')
     expect(threadQuestionBlock([], undefined, { org: true }).block).toBe('')
   })
   it('reads a title only for an untitled thread and a reaction only where he wrote since, and ends no other field early', () => {
