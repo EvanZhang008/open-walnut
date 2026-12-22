@@ -621,7 +621,7 @@ export function DraftSessionPanel({
   const claudeModes = engineEntry(engineCatalog, onFallback?.engine ?? launchEngine).capabilities.modeControl === 'claude-modes';
   const showModePill = !!onModeChange && !isFork && claudeModes;
   const enabledModes = useEnabledModes();
-  const defaultClaudeMode = useClaudeLaunchMode(draft.host, draft.cwd, claudeModes);
+  const { mode: defaultClaudeMode, autoLimit } = useClaudeLaunchMode(draft.host, draft.cwd, claudeModes, (onFallback ?? shownMeta).model);
   // No one picked a mode: Claude Code starts in its own default (claude-launch-mode.ts), another
   // engine in Walnut's. Absent while that default is read, null when it could not be (never a guess).
   const draftMode: SessionMode | null | undefined = choice && choice.from.mode !== 'global' ? choice.mode
@@ -881,7 +881,7 @@ export function DraftSessionPanel({
   }, [startWith, text]);
 
   const modePill = showModePill && (
-    <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode}
+    <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode} autoLimit={autoLimit}
       source={sourceRows?.find((r) => r.key === 'mode')} />
   );
   // Why the last Start did not start (a refusal, the host gate) and the fallback engine: both layouts.
@@ -964,7 +964,7 @@ export function DraftSessionPanel({
         <>
           {composerBar}
           <div className="session-mode-bar draft-actions-bar is-plain-chat-pickers">
-            {showModePill && <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode} />}
+            {showModePill && <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode} autoLimit={autoLimit} />}
             <DraftModelPill
               meta={draft.meta}
               onMetaChange={(updater) => onMetaChange(draft.id, updater)}

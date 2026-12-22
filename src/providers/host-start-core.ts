@@ -86,6 +86,8 @@ export interface SpawnTemplate {
   defaultMode: string
   /** null: an unnamed start leaves mode selection to the engine. Old templates omit it. */
   implicitModeCli?: string | null
+  /** From this moment an unnamed start takes no Auto here: this host's Claude Code is too old for its check. */
+  autoUntil?: number
   /** Model id (and its CLI value) to the CLI value, and whether that model takes --effort. */
   models: Record<string, { cli: string; effort: boolean }>
   /** No model (Auto): whether --effort is passed. */
@@ -383,7 +385,8 @@ export function createHostStart(deps: HostStartDeps): HostStart {
     if (use !== 'routine' && (typeof cwd !== 'string' || !cwd.startsWith('/') || cwd.length > 1024 || cwd.split('/').indexOf('..') !== -1)) throw new Error('spawn template: cwd must be an absolute path')
     return {
       v: 1, home, argv, modes, defaultMode: raw.defaultMode,
-      ...(raw.implicitModeCli === null || (typeof raw.implicitModeCli === 'string' && MODE_RE.test(raw.implicitModeCli)) ? { implicitModeCli: raw.implicitModeCli } : {}), models, autoEffort: raw.autoEffort === true, effortRules, efforts,
+      ...(raw.implicitModeCli === null || (typeof raw.implicitModeCli === 'string' && MODE_RE.test(raw.implicitModeCli)) ? { implicitModeCli: raw.implicitModeCli } : {}),
+      ...(typeof raw.autoUntil === 'number' ? { autoUntil: raw.autoUntil } : {}), models, autoEffort: raw.autoEffort === true, effortRules, efforts,
       // A routine session gets no agent's tool lists, as a routine run on the Mac gets none.
       agents: use === 'routine' ? {} : agents,
       persona: raw.persona, cwd: cwd as string, builtAt: typeof raw.builtAt === 'number' ? raw.builtAt : deps.now(),
@@ -549,7 +552,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
 
   // An offline start rechecks the host's files, so a Settings change since
   // template publication is honored. Unknown/unreadable policy uses no flag.
-  function implicitModeCli(t: SpawnTemplate, cwd: string): string | null | undefined {
+  function implicitModeCli(t: SpawnTemplate, cwd: string, model: Fields['model']): string | null | undefined {
     // A host that does not allow Bypass for asks (no 'bypass' in its modes) must
     // never let an unnamed start fall to an engine setting of Bypass.
     const noBypass = !Object.prototype.hasOwnProperty.call(t.modes, 'bypass')
@@ -566,16 +569,26 @@ export function createHostStart(deps: HostStartDeps): HostStart {
       path.join(config, 'remote-settings.json')]) {
       if (fs.existsSync(p)) return engineDecides
     }
+    let saved: unknown = env.ANTHROPIC_MODEL // what a start that names no model runs on, else the settings' own
     for (const p of [path.join(cwd, '.claude/settings.local.json'), path.join(cwd, '.claude/settings.json'), path.join(config, 'settings.json')]) {
       try {
         if (!fs.existsSync(p)) continue
         if (fs.statSync(p).size > 256 * 1024) return engineDecides
         const obj = JSON.parse(fs.readFileSync(p, 'utf8'))
+        saved ||= obj?.model
         const named = obj?.permissions?.defaultMode
         if (named !== undefined) return noBypass && named === 'bypassPermissions' ? engineDecides : null
       } catch { return engineDecides }
     }
-    return t.implicitModeCli === 'auto' ? 'auto' : null
+    if (t.implicitModeCli !== 'auto') return null
+    // From 2027-02-16 18:00 UTC Auto's check runs on Claude models only (core/sessions/auto-mode-check.ts,
+    // which this body cannot import; tests/providers/host-start-core.test.ts holds them to one answer),
+    // and never on an old Claude Code (autoUntil). An unnamed start there asks, by name: before 2.1.302
+    // Claude Code given no mode can start in Auto by itself.
+    const runs = model?.cli ?? (typeof saved === 'string' ? saved : '')
+    const otherModel = !/claude|anthropic|opus|sonnet|haiku|fable/i.test(runs) && /gpt|openai|codex|gemini|(^|[^a-z])o[1-9]/i.test(runs)
+    const ended = deps.now() >= Date.UTC(2027, 1, 16, 18) && otherModel || t.autoUntil !== undefined && deps.now() >= t.autoUntil
+    return ended ? t.modes.default ?? 'default' : 'auto'
   }
 
   /** The template's argv with its slots filled from checked values only (asks and routine runs alike). */
@@ -590,7 +603,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
       switch (a.slot) {
         case 'sid': args.push('--session-id', f.sid); break
         case 'mode': {
-          const cli = f.modeNamed !== false || t.implicitModeCli === undefined ? t.modes[f.mode] : implicitModeCli(t, f.cwd ?? t.cwd)
+          const cli = f.modeNamed !== false || t.implicitModeCli === undefined ? t.modes[f.mode] : implicitModeCli(t, f.cwd ?? t.cwd, f.model)
           if (cli) args.push('--permission-mode', cli)
           break
         }

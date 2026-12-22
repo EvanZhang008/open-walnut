@@ -277,8 +277,10 @@ enginesRouter.get('/:id/launch-mode', async (req: Request, res: Response) => {
   if (caps?.modeControl !== 'claude-modes') { res.json({ mode: 'default', source: 'engine' }); return }
   const target = await resolveSettingsTarget(req.query)
   if ('error' in target) { res.status(400).json({ error: target.error }); return }
-  const { resolveClaudeLaunchMode } = await import('../../providers/claude-launch-mode.js')
-  res.json(await resolveClaudeLaunchMode(target.host, target.ctx.cwd))
+  const { knownAutoLimit, resolveClaudeLaunchMode } = await import('../../providers/claude-launch-mode.js')
+  const model = typeof req.query.model === 'string' ? req.query.model : undefined
+  const choice = await resolveClaudeLaunchMode(target.host, target.ctx.cwd, model)
+  res.json({ ...choice, autoLimit: choice.autoLimit ?? await knownAutoLimit(target.host, model) })
 })
 
 enginesRouter.get('/:id/settings', async (req: Request, res: Response) => {

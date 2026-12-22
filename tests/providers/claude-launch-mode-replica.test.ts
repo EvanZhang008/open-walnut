@@ -28,7 +28,14 @@ vi.mock('../../src/core/daemon-file-reader.js', () => ({
   },
 }))
 
-import { resolveClaudeLaunchMode } from '../../src/providers/claude-launch-mode.js'
+// This machine's version probe that never comes back; what it found earlier stays known.
+vi.mock('../../src/core/hosts/local-readiness.js', async (orig) => ({
+  ...(await orig<object>()),
+  refreshLocalClaude: () => new Promise(() => {}),
+  getLocalClaude: () => ({ claude: { version: '2.1.330' } }),
+}))
+
+import { knownAutoLimit, resolveClaudeLaunchMode } from '../../src/providers/claude-launch-mode.js'
 
 let dir = ''
 const configBefore = process.env.CLAUDE_CONFIG_DIR
@@ -53,6 +60,13 @@ describe('resolveClaudeLaunchMode on a host replica', () => {
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'plan' } }))
     expect(await resolveClaudeLaunchMode(host, '/srv/fixture/repo')).toEqual({ mode: 'plan', source: 'settings' })
     expect(role.daemonReads).toBe(0)
+  })
+
+  it('an Auto the settings name never waits on the version probe; its limit comes from what is known', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'auto' } }))
+    expect(await resolveClaudeLaunchMode('devbox', '/srv/fixture/repo', undefined)).toEqual({ mode: 'auto', source: 'settings' })
+    expect(await knownAutoLimit('devbox', undefined)).toMatchObject({ reason: 'cli_too_old', version: '2.1.330' })
+    expect(await knownAutoLimit('devbox', 'gpt-6.2-sol')).toMatchObject({ reason: 'other_model' })
   })
 
   it('another host is still read through its link', async () => {

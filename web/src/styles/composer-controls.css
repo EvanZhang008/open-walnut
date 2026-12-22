@@ -158,6 +158,16 @@
   padding: 5px;
 }
 
+/* Why a mode does not run here: wraps inside the width the modes give the menu, never widens it. */
+.permission-mode-menu .permission-mode-note {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 0 12px 6px;
+  font-size: var(--font-size-xs);
+  color: var(--fg-secondary);
+}
+
 /* What the mode does, in a few muted words at the right of its name. */
 .permission-mode-menu .permission-mode-hint {
   margin-left: auto;

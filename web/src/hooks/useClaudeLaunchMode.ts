@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiGet } from '@/api/client';
-import { VALID_SESSION_MODE_IDS, type SessionMode } from '@open-walnut/core';
+import { VALID_SESSION_MODE_IDS, isClaudeModelName, type SessionMode } from '@open-walnut/core';
+import type { AutoLimitView } from '@/utils/auto-limit-words';
 
 /**
  * The mode a Claude Code start that names none runs in on this host and folder (its own
@@ -13,10 +14,15 @@ import { VALID_SESSION_MODE_IDS, type SessionMode } from '@open-walnut/core';
  * on the answer). The last answer per host and folder is kept, in memory and in localStorage,
  * so a refetch never blanks it and a new draft in a folder read before shows its mode at once;
  * the new answer corrects it. Another folder's answer is never used: a project's own Claude Code
- * settings can name another mode.
+ * settings can name another mode. `model`: the start's, for Auto does not run on another maker's;
+ * `autoLimit` says why Auto does not run here, whatever mode starts; a failed re-read keeps the last one.
  */
-export function useClaudeLaunchMode(host: string | null | undefined, cwd: string | undefined, enabled: boolean): SessionMode | null | undefined {
-  const key = launchModeKey(host, cwd);
+export function useClaudeLaunchMode(
+  host: string | null | undefined, cwd: string | undefined, enabled: boolean, model?: string,
+): { mode: SessionMode | null | undefined; autoLimit?: AutoLimitView } {
+  // Only a name that is not Claude's changes the answer, so a pick among Claude's models reads nothing again.
+  const other = model && model !== 'default' && !isClaudeModelName(model) ? model : undefined;
+  const key = launchModeKey(host, cwd) + (other ? `\n${other}` : '');
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     const reload = () => setNonce(n => n + 1);
@@ -30,23 +36,28 @@ export function useClaudeLaunchMode(host: string | null | undefined, cwd: string
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    apiGet<{ mode: SessionMode }>('/api/engines/claude/launch-mode', {
-      host: host || '__local__', ...(cwd ? { cwd } : {}),
+    apiGet<{ mode: SessionMode; autoLimit?: AutoLimitView }>('/api/engines/claude/launch-mode', {
+      host: host || '__local__', ...(cwd ? { cwd } : {}), ...(other ? { model: other } : {}),
     }, { signal: controller.signal, timeoutMs: 7000 }).then(result => {
       if (controller.signal.aborted) return;
       if (!isSessionMode(result.mode)) { setLastRead({ key, mode: null }); return; }
       rememberLaunchMode(key, result.mode);
+      if (result.autoLimit) limits.set(key, { ...result.autoLimit, ...(host && host !== '__local__' ? { host } : {}) });
+      else limits.delete(key);
       setLastRead({ key, mode: result.mode });
     }, () => { if (!controller.signal.aborted) setLastRead({ key, mode: null }); });
     return () => controller.abort();
-  }, [key, host, cwd, enabled, nonce]);
-  return loadKnown().get(key) ?? (lastRead?.key === key && lastRead.mode === null ? null : undefined);
+  }, [key, host, cwd, other, enabled, nonce]);
+  const read = lastRead?.key === key ? lastRead : null;
+  return { mode: loadKnown().get(key) ?? (read?.mode === null ? null : undefined), autoLimit: limits.get(key) };
 }
 
 const STORE_KEY = 'walnut:claude-launch-modes';
 /** Folders kept: enough for every folder a person starts tasks in, small enough to rewrite whole. */
 const MAX_KEPT = 64;
 let known: Map<string, SessionMode> | null = null;
+/** Auto's limit per key, from this page's own reads. */
+const limits = new Map<string, AutoLimitView>();
 
 function launchModeKey(host: string | null | undefined, cwd: string | undefined): string {
   return `${host || '__local__'}\n${cwd ?? ''}`;

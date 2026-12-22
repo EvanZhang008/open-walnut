@@ -210,7 +210,7 @@ describe('native launch reads the implicit mode before the daemon starts it', ()
       const at = args.indexOf('--permission-mode')
       if ('cli' in choice) expect(args[at + 1]).toBe(choice.cli)
       else expect(at).toBe(-1)
-      expect(spy).toHaveBeenCalledWith('marina', dir)
+      expect(spy).toHaveBeenCalledWith('marina', dir, undefined)
     } finally { session.detach(); spy.mockRestore() }
   })
 })

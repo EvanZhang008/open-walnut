@@ -13,13 +13,15 @@ import { MenuCaret } from '@/components/controls';
  * "make it drop down menu can select"). Shift+Tab in the box still steps
  * through the enabled cycle; the pill no longer prints that hint.
  */
-export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission mode', className = '', label, ...attrs }: {
+export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission mode', note, className = '', label, ...attrs }: {
   /** Absent: not known yet (a draft whose engine settings are still being read); no row is picked. */
   mode: SessionMode | undefined;
   onPick: (mode: SessionMode) => void;
   title: string;
   /** The menu's first line. */
   heading?: string;
+  /** A line under the heading: why a mode does not run here. */
+  note?: string;
   /** Extra classes on the pill (the draft's `draft-mode-pill`). */
   className?: string;
   /** What the pill shows; the mode's label by default. */
@@ -95,6 +97,7 @@ export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission 
         style={{ ...menuPlacementStyle(placement), bottom: 'auto', ...(placement ? { left: 'auto' } : {}), zIndex: 'var(--z-menu)' }}
       >
         <div className="model-picker-col-title wn-menu-heading">{heading}</div>
+        {note && <div className="permission-mode-note" role="note">{note}</div>}
         {SESSION_MODES.map((option) => {
           const active = option.id === mode;
           return (

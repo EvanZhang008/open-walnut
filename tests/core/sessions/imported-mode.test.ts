@@ -80,7 +80,7 @@ describe('an imported session resumes under the engine settings, not its placeho
     const imported = { mode: 'default' as const, modeFromImport: true, host: 'devbox', cwd: '/tmp/marina' };
     // A settings layer names a mode: the resume names none, the CLI reads that one.
     expect(await resumeModeFor(imported)).toEqual({ unnamed: true });
-    expect(launch.asked[0]).toEqual(['devbox', '/tmp/marina']);
+    expect(launch.asked[0]).toEqual(['devbox', '/tmp/marina', undefined]);
     // No layer names one: Walnut would fall back to Auto, which nobody chose here: the engine's own default.
     launch.choice = { mode: 'auto', source: 'fallback', cli: 'auto' };
     expect(await resumeModeFor(imported)).toEqual({ mode: 'default', unnamed: false });

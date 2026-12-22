@@ -17,6 +17,7 @@
 
 import type { ClaudeLaunchMode } from './claude-launch-mode.js'
 import type { AgentTools, EffortRules, SpawnSlot, SpawnTemplate } from './host-start-core.js'
+import { AUTO_SERVER_ONLY_AT } from '../core/sessions/auto-mode-check.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
 import { buildSessionSettings } from './claude-session-settings.js'
 import { HOOK_FILES_CAPABILITY, compactHookArgs } from './hook-files.js'
@@ -45,6 +46,8 @@ export interface SpawnTemplateInputs {
   /** Effective Claude setting on this host/folder, resolved before publishing. */
   defaultMode?: SessionMode
   implicitModeCli?: string | null
+  /** When an unnamed start stops taking Auto on this host (its Claude Code is too old for the check). */
+  autoUntil?: number
   /** Read for WALNUT_CLAUDE_DEBUG and WALNUT_COMPACT_OPEN_ITEMS, as send() reads them. */
   env?: NodeJS.ProcessEnv
   /** Each agent's tool lists from its lane profile (hostAgentTools); absent: none. */
@@ -125,7 +128,8 @@ export function buildHostSpawnTemplate(i: SpawnTemplateInputs): SpawnTemplate {
   const models: SpawnTemplate['models'] = {}
   for (const m of SESSION_MODELS) models[m.id] = { cli: m.cliModel, effort: modelSupportsEffort(m.cliModel) }
   return {
-    v: 1, home: i.home, argv, ...(i.implicitModeCli !== undefined ? { implicitModeCli: i.implicitModeCli } : {}), ...hostAskModes(i.bypassAllowed === true, i.defaultMode), models,
+    v: 1, home: i.home, argv, ...(i.implicitModeCli !== undefined ? { implicitModeCli: i.implicitModeCli } : {}),
+    ...(i.autoUntil !== undefined ? { autoUntil: i.autoUntil } : {}), ...hostAskModes(i.bypassAllowed === true, i.defaultMode), models,
     autoEffort: modelSupportsEffort(undefined), effortRules: hostEffortRules(), efforts: [...SESSION_EFFORT_IDS],
     agents: i.agents ?? {},
     // As send() passes it: the string flag (the daemon caps it at 120 KB).
@@ -169,6 +173,13 @@ function launchChoice(hostKey: string, cwd: string, choice: ClaudeLaunchMode): C
   const key = JSON.stringify([hostKey, cwd])
   if (!choice.degraded) { lastRealLaunchChoice.set(key, choice); return choice }
   return lastRealLaunchChoice.get(key) ?? choice
+}
+
+/** What a template says of an unnamed start. Walnut's fallback stays 'auto' with the moment it ends,
+ *  so the host, which rereads its own settings at each start, also decides it by its own clock. */
+export function implicitMode(choice: ClaudeLaunchMode): { implicitModeCli: string | null; autoUntil?: number } {
+  if (choice.source !== 'fallback') return { implicitModeCli: choice.cli ?? null }
+  return { implicitModeCli: 'auto', ...(choice.autoLimit?.version ? { autoUntil: AUTO_SERVER_ONLY_AT } : {}) }
 }
 
 /** Tests only: forget the real reads. */
@@ -222,10 +233,10 @@ export async function pushRoutineSpawnTemplate(
   if (!takesHookFiles(host)) return null
   const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
   const config = await getConfig()
-  const choice = launchChoice(o.hostKey, '', await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey))
+  const choice = launchChoice(o.hostKey, '', await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, undefined, undefined))
   const defaultMode = choice.mode
   const template = buildRoutineSpawnTemplate({
-    defaultMode, implicitModeCli: choice.cli ?? null, home: o.home, hostKey: o.hostKey,
+    defaultMode, ...implicitMode(choice), home: o.home, hostKey: o.hostKey,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
   })
   // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
@@ -255,10 +266,10 @@ export async function pushHostSpawnTemplate(
   if (!takesHookFiles(host)) return false
   const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
   const config = await getConfig()
-  const choice = launchChoice(o.hostKey, o.cwd, await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, o.cwd))
+  const choice = launchChoice(o.hostKey, o.cwd, await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, o.cwd, undefined))
   const defaultMode = choice.mode
   const template = buildHostSpawnTemplate({
-    defaultMode, implicitModeCli: choice.mode === 'bypass' && o.bypassAllowed !== true ? 'default' : choice.cli ?? null,
+    defaultMode, ...(choice.mode === 'bypass' && o.bypassAllowed !== true ? { implicitModeCli: 'default' } : implicitMode(choice)),
     home: o.home, hostKey: o.hostKey, cwd: o.cwd, bypassAllowed: o.bypassAllowed,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
     agents: await hostAgentTools(),

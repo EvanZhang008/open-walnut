@@ -3,7 +3,7 @@
 import { readEngineSettings, type EngineSettingsView } from '../core/agents/engine-settings-service.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import { sessionModeFromCli, type SessionMode } from '../core/types.js'
-import { claudeVersionAtLeast } from '../core/hosts/claude-version-floor.js'
+import { autoLimitOf, autoStartsOn, type AutoLimit } from '../core/sessions/auto-mode-check.js'
 import { isHostReplica, serviceRuntime } from '../core/server-role.js'
 import { thisHostKey } from '../core/sessions/session-row-owner.js'
 import { localFileReads } from '../core/local-file-reads.js'
@@ -16,6 +16,9 @@ export interface ClaudeLaunchMode {
   source: 'settings' | 'fallback' | 'engine'
   /** Only the fallback needs a flag. Settings and managed policy stay engine-owned. */
   cli?: string
+  /** Auto is the mode here, and its check cannot run (`active`) or stops running on 2027-02-16
+   * (auto-mode-check.ts). Once active, Walnut's fallback asks instead; a setting's Auto stays. */
+  autoLimit?: AutoLimit
   /**
    * The settings could not be read (a failed or slow read through the host's daemon): this
    * is the safe default, not what the host says. A spawn template built from it differs
@@ -26,17 +29,24 @@ export interface ClaudeLaunchMode {
   degraded?: true
 }
 
-export function selectClaudeLaunchMode(view: EngineSettingsView | null, version?: string): ClaudeLaunchMode {
-  const item = view?.groups.flatMap(g => g.items).find(i => i.key === 'permissions.defaultMode')
+export function selectClaudeLaunchMode(view: EngineSettingsView | null, version?: string, o: { model?: string; now?: number } = {}): ClaudeLaunchMode {
+  const items = view?.groups.flatMap(g => g.items) ?? []
+  const item = items.find(i => i.key === 'permissions.defaultMode')
+  // A start that names no model runs on the settings' own.
+  const saved = items.find(i => i.key === 'model')
+  const model = o.model || (saved && saved.source !== 'default' && typeof saved.value === 'string' ? saved.value : undefined)
+  const autoLimit = autoLimitOf({ version, model, now: o.now })
   if (!item || item.invalid) return { mode: 'default', source: 'engine' }
   if (item.source !== 'default') {
     const mode = typeof item.value === 'string' ? sessionModeFromCli(item.value) : null
-    return { mode: mode ?? 'default', source: 'settings' }
+    return { mode: mode ?? 'default', source: 'settings', ...(mode === 'auto' && autoLimit ? { autoLimit } : {}) }
   }
-  // 2.1.199 is the oldest build whose Auto spawn and live switch we verified.
   // Unknown/older engines retain their own default, without an unsupported flag.
-  if (claudeVersionAtLeast(version, '2.1.199') !== true) return { mode: 'default', source: 'engine' }
-  return { mode: 'auto', source: 'fallback', cli: 'auto' }
+  if (!autoStartsOn(version)) return { mode: 'default', source: 'engine' }
+  // Without its check Auto refuses every action that needs one: ask instead. Named, because a
+  // Claude Code before 2.1.302 given no mode can start in Auto by itself.
+  if (autoLimit?.active) return { mode: 'default', source: 'fallback', cli: 'default', autoLimit }
+  return { mode: 'auto', source: 'fallback', cli: 'auto', ...(autoLimit ? { autoLimit } : {}) }
 }
 
 /** Managed files and the engine's cached remote policy outrank the fallback.
@@ -66,8 +76,10 @@ function isThisMachine(host: string | null | undefined): boolean {
  * The launch mode on `host` (none: this machine). On a host replica this machine's settings are
  * read from its own disk (core/local-file-reads.ts): '__local__' is refused there, and its follower
  * link answers the engine's config dir as not found, which would read as no setting at all.
+ * `model`: what the start names, undefined for Claude Code's own default. Required, so a caller that
+ * knows its model cannot forget it: Auto would start where it is not checked.
  */
-export async function resolveClaudeLaunchMode(target?: string | null, cwd?: string): Promise<ClaudeLaunchMode> {
+export async function resolveClaudeLaunchMode(target: string | null | undefined, cwd: string | undefined, model: string | undefined): Promise<ClaudeLaunchMode> {
   const here = isThisMachine(target)
   const host = here ? '__local__' : target!
   const replicaLocal = here && isHostReplica()
@@ -83,7 +95,7 @@ export async function resolveClaudeLaunchMode(target?: string | null, cwd?: stri
       writeAtomic: async () => { throw new Error('Launch mode is read-only') },
       ...(host === '__local__' ? { env } : {}),
     }, { cwd })
-    const saved = selectClaudeLaunchMode(view)
+    const saved = selectClaudeLaunchMode(view, undefined, { model })
     if (saved.source === 'settings' || view.groups.flatMap(g => g.items).some(i => i.key === 'permissions.defaultMode' && i.invalid)) return saved
     const policyDirs = await Promise.all(['/etc/claude-code/managed-settings.d', '/Library/Application Support/ClaudeCode/managed-settings.d'].map(p => reader.stat(p).catch(() => ({ size: 0 }))))
     if (policyDirs.some(Boolean)) return { mode: 'default', source: 'engine' }
@@ -94,7 +106,7 @@ export async function resolveClaudeLaunchMode(target?: string | null, cwd?: stri
     // An engine version not known yet (a host whose readiness has not come in since this
     // server started) gives the safe default, not the host's answer.
     if (!version) why = 'the engine version on this host is not known yet'
-    return version ? selectClaudeLaunchMode(view, version) : { ...selectClaudeLaunchMode(view, undefined), degraded: true }
+    return version ? selectClaudeLaunchMode(view, version, { model }) : { ...selectClaudeLaunchMode(view, undefined), degraded: true }
   }
   try {
     const choice = await Promise.race([
@@ -111,9 +123,18 @@ export async function resolveClaudeLaunchMode(target?: string | null, cwd?: stri
   } finally { timer?.clear() }
 }
 
+/** Auto's limit on `host` for someone about to pick it there, whatever mode starts by default. From
+ *  what is known already: a menu never waits on a version probe. */
+export async function knownAutoLimit(target: string | null | undefined, model: string | undefined): Promise<AutoLimit | undefined> {
+  const version = isThisMachine(target)
+    ? (await import('../core/hosts/local-readiness.js')).getLocalClaude()?.claude.version
+    : (await import('../core/hosts/host-readiness.js')).getHostReadiness(target!)?.claude.version
+  return autoLimitOf({ version, model }) ?? undefined
+}
+
 /** This SDK does not advertise Auto, so only its implicit default falls back. */
 export async function resolveSdkClaudeLaunchMode(host?: string | null, cwd?: string): Promise<SessionMode | undefined> {
-  const chosen = await resolveClaudeLaunchMode(host, cwd)
+  const chosen = await resolveClaudeLaunchMode(host, cwd, undefined)
   // Missing Auto support changes only our fallback, never an engine setting.
   return chosen.source === 'fallback' ? 'default' : undefined
 }

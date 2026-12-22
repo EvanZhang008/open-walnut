@@ -183,7 +183,7 @@ export interface OfflineRunDeps {
   notesBlocker(host: string, notes: readonly string[]): Promise<string | null>;
   /** Its account's home as its daemon reported it; null when unknown. */
   remoteHome(host: string): Promise<string | null>;
-  launchMode(host: string, cwd: string): Promise<string>;
+  launchMode(host: string, cwd: string, model: string | undefined): Promise<string>;
   /** The generic session context for the run's own task (session-context.ts buildSessionContext). */
   sessionContext(task: { id: string; title: string; project: string }, cwd: string, host: string): Promise<string>;
   /**
@@ -417,7 +417,7 @@ export async function offlineRoutineStartOf(job: CronJob, host: string, deps: Of
     const spec = validateClockStartSpec({
       home: deps.home, host, title, project: RUN_PROJECT, cwd,
       message: (await import('../sessions/send-frame.js')).frameAsWalnut(promptOf(job), 'routine', `routine:${job.id}:${job.name}`),
-      mode: await deps.launchMode(host, cwd), modeNamed: false,
+      mode: await deps.launchMode(host, cwd, ready.model), modeNamed: false,
       ...(ready.model ? { model: ready.model } : {}), ...(ready.effort ? { effort: ready.effort } : {}), context,
     });
     return spec.ok ? spec.spec : no(spec.error);
@@ -494,9 +494,9 @@ function realDeps(): OfflineRunDeps {
       return out ? `the note ${out} is left out of the host's copy` : null;
     },
     remoteHome: async (host) => (await env()).remoteHome(host),
-    async launchMode(host, cwd) {
+    async launchMode(host, cwd, model) {
       const { resolveClaudeLaunchMode } = await import('../../providers/claude-launch-mode.js');
-      return (await resolveClaudeLaunchMode(host, cwd)).mode;
+      return (await resolveClaudeLaunchMode(host, cwd, model)).mode;
     },
     async ownerTranscript(ownerId) {
       // The session its routines are delivered into (session-target.ts), else its newest one.

@@ -7,6 +7,7 @@
  * unchecked: the argv is the Mac's template, and each slot takes one validated value
  * (or none). These run the real core on a temp dir (no daemon, no CLI).
  */
+import { AUTO_SERVER_ONLY_AT, autoLimitOf } from '../../src/core/sessions/auto-mode-check.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -153,6 +154,38 @@ describe('engine default stays implicit on host starts', () => {
     if (!changed.ok) throw new Error(changed.message)
     expect(changed.plan.args).not.toContain('--permission-mode')
     expect(changed.plan.mode).toBe('default')
+  })
+  it('from 2027-02-16 an unnamed start on another maker\'s model takes no Auto; the same rule as auto-mode-check.ts', () => {
+    const home = path.join(dir, 'user-auto-end')
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+    let at = AUTO_SERVER_ONLY_AT - 1
+    const hs = createHostStart({ fs, path, dir, env: { HOME: home }, keyOf: () => 'k', now: () => at, log: () => {}, busy: () => 0 })
+    hs.setTemplate(HOME, { ...template({ bypassAllowed: true }), implicitModeCli: 'auto' })
+    const flag = (model?: string) => {
+      const p = hs.plan(HOME, fields(model ? { model } : {}), 'marina')
+      if (!p.ok) throw new Error(p.message)
+      return p.plan.args.includes('--permission-mode') ? p.plan.args[p.plan.args.indexOf('--permission-mode') + 1] : undefined
+    }
+    const models = ['gpt-6.2-sol', 'o3-mini', 'gemini-4-pro', 'global.anthropic.claude-sonnet-5-6', 'team-coding-model']
+    for (const m of models) expect(flag(m), m).toBe('auto')
+    at = AUTO_SERVER_ONLY_AT
+    for (const m of models) expect(flag(m), m).toBe(autoLimitOf({ model: m, now: at }) ? 'default' : 'auto')
+    expect(flag('gpt-6.2-sol')).toBe('default')
+    // A start that names no model runs on the settings' own.
+    fs.writeFileSync(path.join(home, '.claude/settings.json'), '{"model":"gpt-6.2-sol"}')
+    expect(flag()).toBe('default')
+    expect(flag('global.anthropic.claude-sonnet-5-6')).toBe('auto')
+    fs.rmSync(path.join(home, '.claude/settings.json'))
+    expect(flag()).toBe('auto')
+    // An old Claude Code here: the template says when, and the host's own settings still win.
+    const claude = 'global.anthropic.claude-sonnet-5-6'
+    hs.setTemplate(HOME, { ...template({ bypassAllowed: true }), implicitModeCli: 'auto', autoUntil: AUTO_SERVER_ONLY_AT })
+    expect(flag(claude)).toBe('default')
+    at = AUTO_SERVER_ONLY_AT - 1
+    expect(flag(claude)).toBe('auto')
+    at = AUTO_SERVER_ONLY_AT
+    fs.writeFileSync(path.join(home, '.claude/settings.json'), '{"permissions":{"defaultMode":"plan"}}')
+    expect(flag(claude)).toBeUndefined()
   })
   it('omits a mode flag for settings/policy/unknown and keeps explicit session choices', () => {
     const hs = make()

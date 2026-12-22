@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Config } from '@open-walnut/core';
 import { fetchEngineSettings, patchEngineSettings, engineSettingsWriteOutcome, type EngineSettingView } from '@/api/engine-settings';
+import { useClaudeLaunchMode } from '@/hooks/useClaudeLaunchMode';
+import { autoLimitOutcome, autoLimitWords } from '@/utils/auto-limit-words';
 import { SettingsRow } from '../SettingsSection';
 
 /** Saves Claude Code's own setting, not a second Walnut default. */
@@ -9,6 +11,11 @@ export function ClaudeDefaultModeRow({ config }: { config: Config }) {
   const [item, setItem] = useState<EngineSettingView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const { autoLimit } = useClaudeLaunchMode(host, undefined, true);
+  // Said only where Auto is the default: the machine's setting, or Walnut's pick when it has none.
+  const autoIsSet = item?.source !== 'default' && item?.value === 'auto';
+  const warning = autoLimit && item && (autoIsSet || item.source === 'default')
+    ? `${autoLimitWords(autoLimit)} ${autoLimitOutcome(autoLimit, autoIsSet)}` : undefined;
   const hostRef = useRef(host);
   hostRef.current = host;
   useEffect(() => {
@@ -44,7 +51,8 @@ export function ClaudeDefaultModeRow({ config }: { config: Config }) {
   // fields sit beside the label when both fit, under it when not, and the help is one short line
   // (the audit's second look: stacked under three lines of help, it pushed the engine list off).
   return <SettingsRow label="Claude Code default mode" htmlFor="claude-default-mode" error={error} className="settings-row-wraps"
-    help="New sessions use Claude Code's mode on that machine, or Auto if none."
+    state={warning ? 'warning' : undefined}
+    help={warning ?? "New sessions use Claude Code's mode on that machine, or Auto if none."}
     more="Projects and sessions can have a mode of their own, which wins over this one."
     control={<span className="settings-captioned-fields">
       <label className="settings-field-caption" htmlFor="claude-default-mode-host">Machine</label>

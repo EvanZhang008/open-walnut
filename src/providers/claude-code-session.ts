@@ -206,6 +206,7 @@ import { reportLiveActivity } from '../core/sessions/live-activity-registry.js'
 import { noteRateLimitEvent } from '../core/sessions/subscription-limits.js'
 import { parseRateLimitInfo } from '../core/sessions/subscription-limits-model.js'
 import { blockedLimitOf, claudeUsageLimitFacts } from '../core/sessions/usage-limit-model.js'
+import { autoLimitOf } from '../core/sessions/auto-mode-check.js'
 import { safeguardStopOfCliLine, safeguardStopOfResult, type SafeguardStopFacts } from '../core/sessions/safeguard-stop.js'
 import { matchesUsageLimitText, parseUsageLimitReset } from './usage-limit-text.js'
 import { processActionsRefused, refuseProcessAction } from '../core/sessions/replica-process-guard.js'
@@ -560,6 +561,10 @@ interface StreamMessageEvent {
 
 /** The name the Auto notice gives a refused call whose tool it cannot tell. */
 const AUTO_DENIAL_PLACEHOLDER = 'a tool call'
+/** Claude Code's words for a call auto mode refused because its check gave no answer, on every version. */
+const AUTO_UNCHECKED_TEXT = /^[^\n]{1,300}, so auto mode cannot determine the safety of /
+/** The API's refusal of a request in auto mode without its server check. */
+const AUTO_REQUEST_REFUSED = /^API Error: 400 Auto mode needs a newer version of Claude Code/
 
 /** Final result event — last line */
 interface StreamResultEvent {
@@ -1123,7 +1128,7 @@ export async function resumeModeFor(
   // The host a spawn would start on: a row naming this machine's own host row reads here (this-machine-row.ts).
   const { getConfig } = await sessionPort().config.loadConfigManager()
   const host = startHostOf(await getConfig(), execHostOf(record))
-  const choice = await resolveClaudeLaunchMode(host, record.cwd ?? undefined).catch(() => null)
+  const choice = await resolveClaudeLaunchMode(host, record.cwd ?? undefined, undefined).catch(() => null)
   if (!choice || choice.degraded || choice.source === 'fallback') return { mode: 'default', unnamed: false }
   return { unnamed: true }
 }
@@ -3501,19 +3506,40 @@ export class ClaudeCodeSession {
   /** Claude Code said auto mode's check does not run in this session: later refusals read so too,
    *  until a turn ends with none. */
   private _autoNoCheckInSession = false
+  /** This process said its requests never reach auto mode's server check (its one notice about it). */
+  private _autoCheckNotReached = false
+  /** The Claude Code this session runs, from its init line. */
+  private _claudeVersion: string | undefined
+
+  /** Why a call went unchecked, by its cause when this session's Claude Code or model is it: Claude
+   *  Code itself says only that no verdict came, which reads as an outage. */
+  private autoUncheckedReason(reason: string): string {
+    const notReached = this._autoCheckNotReached || this._autoNoCheckInSession || reason === 'no_check_in_session'
+    const limit = autoLimitOf({ version: this._claudeVersion, model: this._cliModel ?? this._model })
+    // An old Claude Code is the cause only from the day on; another maker's model has no server check today either.
+    if (limit && (limit.active || (limit.reason === 'other_model' && notReached))) return limit.reason
+    return notReached && reason === 'no_verdict' ? 'no_check_in_session' : reason
+  }
+
+  private autoUnchecked(tools: string[], reason: string): NonNullable<AutoPermissionDenial['unchecked']> {
+    return { tools, reason, ...(reason === 'cli_too_old' && this._claudeVersion ? { version: this._claudeVersion } : {}) }
+  }
 
   private saveAutoDenial(tools: string[] | null, uncheckedReason?: string): void {
     const sid = this.claudeSessionId
     if (!sid || this._mode !== 'auto' || this._isHistoryLine()) return
     const turn = this._turnSeq
     let autoPermissionDenial: AutoPermissionDenial | null = null
-    if (tools?.length) {
+    if (tools && !tools.length && uncheckedReason) {
+      // The API refused the whole request, before any call.
+      autoPermissionDenial = { tools: [], at: new Date().toISOString(), unchecked: this.autoUnchecked([], this.autoUncheckedReason(uncheckedReason)) }
+    } else if (tools?.length) {
       if (uncheckedReason === 'no_check_in_session') this._autoNoCheckInSession = true
       const reason = uncheckedReason ?? (this._autoNoCheckInSession ? 'no_check_in_session' : undefined)
       const seen = this._autoDenialSeen?.turn === turn ? this._autoDenialSeen : { turn, tools: new Set<string>(), unchecked: new Map<string, string>(), said: '' }
       for (const tool of tools) {
         seen.tools.add(tool)
-        if (reason) seen.unchecked.set(tool, reason)
+        if (reason) seen.unchecked.set(tool, this.autoUncheckedReason(reason))
       }
       this._autoDenialSeen = seen
       // A named tool says more than the placeholder the tool-result text gives.
@@ -3522,7 +3548,7 @@ export class ClaudeCodeSession {
       const uncheckedTools = shown.filter(tool => seen.unchecked.has(tool))
       const reasons = uncheckedTools.map(tool => seen.unchecked.get(tool)!)
       const unchecked = uncheckedTools.length
-        ? { tools: uncheckedTools, reason: reasons.includes('no_check_in_session') ? 'no_check_in_session' : reasons[0] }
+        ? this.autoUnchecked(uncheckedTools, reasons.find(r => r !== 'no_verdict') ?? reasons[0]!)
         : undefined
       const said = JSON.stringify([shown, unchecked ?? null])
       if (said === seen.said) return
@@ -4067,7 +4093,7 @@ export class ClaudeCodeSession {
       }
       if (!modeNamed && !slim) {
         const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
-        const choice = await resolveClaudeLaunchMode(host, resolvedCwd)
+        const choice = await resolveClaudeLaunchMode(host, resolvedCwd, this._cliModel)
         this._mode = choice.mode
         this._activity = choice.mode === 'plan' ? 'planning' : 'implementing'
         if (choice.cli) args.push('--permission-mode', choice.cli)
@@ -8718,8 +8744,12 @@ export class ClaudeCodeSession {
         // safety check, which judged the call or could not run for it. Any other reason (a rule, a
         // hook, another mode) is not Auto's, so it earns no notice.
         if (sys.subtype === 'permission_denied' && sys.decision_reason_type === 'classifier') {
-          this.saveAutoDenial([typeof sys.tool_name === 'string' && sys.tool_name ? sys.tool_name : AUTO_DENIAL_PLACEHOLDER])
+          this.saveAutoDenial([typeof sys.tool_name === 'string' && sys.tool_name ? sys.tool_name : AUTO_DENIAL_PLACEHOLDER],
+            typeof sys.message === 'string' && AUTO_UNCHECKED_TEXT.test(sys.message) ? 'no_verdict' : undefined)
         }
+        // Its one notice that auto mode's server check does not see this session (a gateway or a
+        // model it does not cover): a later refusal is that, not an outage.
+        if (sys.subtype === 'informational' && typeof sys.content === 'string' && sys.content.includes('/auto-mode-classifier-billing')) this._autoCheckNotReached = true
         if (sys.subtype === 'walnut_fold_carry') {
           const ids = Array.isArray(sys.cron_ids) ? sys.cron_ids.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
           const ends = sys.cron_until && typeof sys.cron_until === 'object' ? sys.cron_until as Record<string, unknown> : {}
@@ -8743,6 +8773,8 @@ export class ClaudeCodeSession {
           // end made before it (a resume over yesterday's stop).
           const sameProcessTurn = this._initReadGeneration === this._transportGeneration
           this._initReadGeneration = this._transportGeneration
+          // Said once per process, not per turn (an init opens each turn).
+          if (!sameProcessTurn) this._autoCheckNotReached = false
           // A new init means Claude Code started a new API turn. Reset the dedup
           // guard so the subsequent result event can emit normally. This handles
           // auto-continuation (compaction, multi-turn agent loops) where Claude Code
@@ -8996,6 +9028,7 @@ export class ClaudeCodeSession {
         // first mid-turn line of a session went out under the old rule (its rows left at the
         // write) and was lost if the process died before running it.
         if (sys.subtype === 'init') this.noteInitCapabilities(sys.capabilities, this._isHistoryLine())
+        if (sys.subtype === 'init' && typeof sys.claude_code_version === 'string') this._claudeVersion = sys.claude_code_version
 
         // ── CLI-advertised slash commands (init only) ──
         // Every init (spawn, --resume, auto-continuation, reattach replay) carries
@@ -10231,6 +10264,8 @@ export class ClaudeCodeSession {
             // Do not infer it from an ordinary tool failure or a person's Deny.
             if ((block as { is_error?: boolean }).is_error === true && /^(This action was blocked by|Permission for this action was denied by) the dangerous action safety classifier\./.test(resultContent)) {
               this.saveAutoDenial([AUTO_DENIAL_PLACEHOLDER])
+            } else if ((block as { is_error?: boolean }).is_error === true && AUTO_UNCHECKED_TEXT.test(resultContent)) {
+              this.saveAutoDenial([AUTO_DENIAL_PLACEHOLDER], 'no_verdict')
             }
             log.session.debug('JSONL event: tool-result', {
               // DUP-DEBUG: same ccsId scheme as tool-use — see emit above.
@@ -10265,6 +10300,8 @@ export class ClaudeCodeSession {
         for (const reason of new Set(unchecked.map(d => d.auto_mode_unchecked!))) {
           this.saveAutoDenial(unchecked.filter(d => d.auto_mode_unchecked === reason).map(d => d.tool_name || AUTO_DENIAL_PLACEHOLDER), reason)
         }
+        // The API's refusal of the whole request: a Claude Code too old for Auto, or its check removed on the way.
+        if (result.is_error === true && typeof result.result === 'string' && AUTO_REQUEST_REFUSED.test(result.result)) this.saveAutoDenial([], 'no_check_in_session')
 
         // Harvest the CLI's raw context window (context% denominator) BEFORE any
         // early-exit guard: replayed/followup results carry a correct modelUsage

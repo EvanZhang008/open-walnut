@@ -72,11 +72,11 @@ export async function freshClaudeStart(o: {
   const engine = await freshClaudeEngine(o.config, o.host, o.defaults);
   if (!engine) return null;
   const context = await freshStartContext(o.task, o.cwd, o.host);
-  const named = o.defaults?.mode;
-  const mode = named ?? (await (await import('../../providers/claude-launch-mode.js')).resolveClaudeLaunchMode(o.host, o.cwd)).mode;
   // The same rule as every spawn on this Mac (claude-launch-defaults.ts).
   const { model, effort } = (await import('./claude-launch-defaults.js')).pickClaudeSpawnDefaults({
     config: o.config, projectEffort: o.defaults?.effort, model: engine.model,
   });
+  const named = o.defaults?.mode;
+  const mode = named ?? (await (await import('../../providers/claude-launch-mode.js')).resolveClaudeLaunchMode(o.host, o.cwd, model)).mode;
   return { mode, modeNamed: named !== undefined, ...(model ? { model } : {}), ...(effort ? { effort } : {}), context };
 }

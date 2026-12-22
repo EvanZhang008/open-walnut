@@ -56,7 +56,7 @@ export function ProjectLaunchDefaults({ project, row }: { project: string; row: 
   // The mode a start that names none runs in: Claude Code's own default on the project's host and
   // folder (its settings, else Auto), another engine's Walnut's.
   const startsClaude = (engine ?? globalEngine) === 'claude' || missing;
-  const claudeMode = useClaudeLaunchMode(row?.defaultHost, row?.defaultCwd, startsClaude);
+  const { mode: claudeMode } = useClaudeLaunchMode(row?.defaultHost, row?.defaultCwd, startsClaude, missing ? undefined : model ?? undefined);
   const globalMode = startsClaude ? claudeMode : DEFAULT_SESSION_MODE;
   const globalModeLabel = globalMode ? (SESSION_MODE_LABELS as Record<string, string>)[globalMode] ?? globalMode
     : globalMode === null ? "Claude Code's own" : 'Loading…'; // empty-state-ok: option label

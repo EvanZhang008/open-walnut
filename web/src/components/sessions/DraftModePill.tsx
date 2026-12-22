@@ -1,5 +1,6 @@
 import { SESSION_MODES, SESSION_MODE_LABELS, type SessionMode } from '@open-walnut/core';
 import type { LaunchSourceRow } from '@/utils/launch-source';
+import { autoLimitWords, type AutoLimitView } from '@/utils/auto-limit-words';
 import { PermissionModeMenu } from './PermissionModeMenu';
 
 /** Mode names that also name a model or an effort, so the draft's pill adds "mode" (no prefix). */
@@ -14,7 +15,7 @@ const MODE_NAMES_THAT_NEED_A_NOUN: ReadonlySet<SessionMode> = new Set<SessionMod
  * could not see, let alone choose, whether it would run with full trust or in
  * Plan mode until the session was already up (2026-10-01).
  */
-export function DraftModePill({ mode, onPick, nextMode, source }: {
+export function DraftModePill({ mode, onPick, nextMode, source, autoLimit }: {
   /** Absent: Claude Code's settings for this folder are still being read; null: they could not
    *  be. The pill says so and never names a mode they may not hold (2026-12-10: "Default mode" on
    *  a Mac set to Bypass). */
@@ -24,6 +25,8 @@ export function DraftModePill({ mode, onPick, nextMode, source }: {
   /** Where the mode comes from (its project's default, the global one): said in the title, and a
    *  project's default also on the pill. */
   source?: LaunchSourceRow;
+  /** Auto does not run here (or stops on 2027-02-16): the menu says so over its modes. */
+  autoLimit?: AutoLimitView;
 }) {
   const labels = SESSION_MODE_LABELS as Record<string, string>;
   if (!mode) {
@@ -43,6 +46,7 @@ export function DraftModePill({ mode, onPick, nextMode, source }: {
       />
     );
   }
+  const note = autoLimit ? autoLimitWords(autoLimit) : undefined;
   const label = labels[mode] ?? mode;
   const description = SESSION_MODES.find((m) => m.id === mode)?.description;
   // Default and Auto are also words for a model or an effort: beside the model pill they say they
@@ -53,11 +57,12 @@ export function DraftModePill({ mode, onPick, nextMode, source }: {
       onPick={onPick}
       className="draft-mode-pill"
       heading="This task starts in"
+      note={note}
       data-mode={mode}
       data-source={source?.source}
       {...(MODE_NAMES_THAT_NEED_A_NOUN.has(mode) ? { label: `${label} mode` } : {})}
       aria-label={`Permission mode: ${label}`}
-      title={`Starts in ${label} mode${description ? ` (${description.toLowerCase()})` : ''}${source ? `: ${source.words.charAt(0).toLowerCase()}${source.words.slice(1)}` : ''}. Click to choose a mode; Shift+Tab steps to ${labels[nextMode] ?? nextMode}`}
+      title={`Starts in ${label} mode${description ? ` (${description.toLowerCase()})` : ''}${source ? `: ${source.words.charAt(0).toLowerCase()}${source.words.slice(1)}` : ''}. Click to choose a mode; Shift+Tab steps to ${labels[nextMode] ?? nextMode}${note && mode === 'auto' ? `. ${note}` : ''}`}
     />
   );
 }

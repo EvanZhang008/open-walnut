@@ -80,6 +80,20 @@ describe('the spawn templates are asked about before they are sent', () => {
     expect(old.sent).toEqual([])
   })
 
+  it('Auto that ends with an old Claude Code goes to the host with that moment, in both templates', async () => {
+    launch.choice = { mode: 'default', source: 'fallback', cli: 'default', autoLimit: { reason: 'cli_too_old', version: '2.1.330', active: true } }
+    try {
+      const d = daemon(BASE_CAPS, () => ({ ok: true }))
+      await pushHostSpawnTemplate(d.host, { ...o, cwd: '/fixture/marina-auto' })
+      await pushRoutineSpawnTemplate(d.host, o)
+      expect(d.sent).toHaveLength(2)
+      for (const p of d.sent) expect(p.template).toMatchObject({ implicitModeCli: 'auto', autoUntil: Date.UTC(2027, 1, 16, 18) })
+    } finally {
+      launch.choice = { mode: 'default', cli: 'default' }
+      _resetLaunchChoicesForTesting()
+    }
+  })
+
   it('a degraded launch-mode read builds from the last real read: no flip, nothing sent; another change still goes', async () => {
     _resetLaunchChoicesForTesting()
     const real = daemon([...BASE_CAPS, 'push-probe-v1'], (p) => (p.probe ? { ok: true, held: false } : { ok: true }))

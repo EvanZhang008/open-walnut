@@ -217,3 +217,58 @@ test('a draft names no mode before Claude Code settings are read, and keeps it w
     await request.patch('/api/engines/claude/settings', { data: originalMode === undefined ? { unset: ['permissions.defaultMode'] } : { set: { 'permissions.defaultMode': originalMode } } })
   }
 })
+
+// From February 16, 2027 Claude Code's Auto check runs only on the server. The day itself cannot be
+// set on the fixture's server, so its answers are given here; who gives them is unit tested
+// (tests/core/sessions/auto-mode-check.test.ts).
+test('Auto that cannot run here says why in the draft and in Settings', async ({ page }) => {
+  test.setTimeout(90000)
+  let limit: Record<string, unknown> = { reason: 'cli_too_old', version: '2.1.330', active: false }
+  let mode = 'auto'
+  const models: Array<string | null> = []
+  await page.route('**/api/engines/claude/launch-mode**', route => {
+    models.push(new URL(route.request().url()).searchParams.get('model'))
+    return route.fulfill({ json: { mode, source: mode === 'auto' ? 'fallback' : 'engine', autoLimit: limit } })
+  })
+  await openSessionsSection(page)
+  const row = page.locator('.settings-row', { has: page.getByTestId('claude-default-mode') })
+  await expect(row).toContainText('From February 16, 2027, Auto mode needs Claude Code 2.1.345 or later. This machine has 2.1.330. New sessions will ask first until it is updated.')
+
+  mode = 'default'; limit = { ...limit, active: true }
+  await page.locator('.sidebar-nav a[href="/"]').first().click()
+  const pill = (await openDraftOnCwd(page, '/tmp')).locator('.draft-mode-pill').first()
+  await expect(pill).toHaveAttribute('data-mode', 'default')
+  await pill.click()
+  const menu = page.locator('.permission-mode-menu')
+  await expect(menu.getByRole('note')).toHaveText('Auto mode needs Claude Code 2.1.345 or later. This machine has 2.1.330.')
+  // The line wraps inside the menu instead of widening it.
+  expect(await menu.getByRole('note').evaluate(el => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    return new Set([...words.getClientRects()].map(r => Math.round(r.top))).size
+  })).toBeGreaterThan(1)
+  await menu.locator('[data-mode="plan"]').click()
+  await expect(pill).toHaveAttribute('data-mode', 'plan')
+  // No model was picked, so none is named.
+  expect(models.every(m => m === null)).toBe(true)
+})
+
+test('an Auto refusal after that day names the old Claude Code and offers asking instead', async ({ page }) => {
+  const sid = 'pw-mode-test-session'
+  await page.route(`**/api/sessions/${sid}`, async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const record = await response.json()
+    await route.fulfill({ response, json: { ...record, session: { ...record.session, engine: 'claude', provider: 'cli', mode: 'auto', autoPermissionDenial: { tools: [], at: new Date().toISOString(), unchecked: { tools: [], reason: 'cli_too_old', version: '2.1.330' } } } } })
+  })
+  await page.route('**/api/sessions/status?**', async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    if (body.statuses?.[sid]) { body.statuses[sid].mode = 'auto'; body.statuses[sid].engine = 'claude'; body.statuses[sid].provider = 'cli'; }
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto(`/sessions?id=${sid}`)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).last()
+  await expect(panel.getByTestId('auto-permission-denial')).toContainText('Claude Code could not run this session in Auto mode. Its safety check needs Claude Code 2.1.345 or later, and this session runs 2.1.330.')
+  await expect(panel.getByRole('button', { name: 'Switch to asking' })).toBeVisible()
+})

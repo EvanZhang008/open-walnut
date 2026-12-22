@@ -4124,11 +4124,12 @@ export interface TemporaryModel {
  *  safety check could not run for them (Claude Code 2.1.339+), so they were not judged unsafe, with
  *  Claude Code's reason: 'no_check_in_session' (the check does not run in this session, e.g. behind
  *  a gateway that does not pass it through), 'no_verdict' (no verdict, as in an outage); new
- *  reasons may come. */
+ *  reasons may come. Walnut names two causes itself (auto-mode-check.ts): 'cli_too_old' (with that
+ *  Claude Code's `version`) and 'other_model'. No tools: the whole request was refused. */
 export interface AutoPermissionDenial {
   tools: string[];
   at: string;
-  unchecked?: { tools: string[]; reason: string };
+  unchecked?: { tools: string[]; reason: string; version?: string };
 }
 
 export interface SessionRecord {
