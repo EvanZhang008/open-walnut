@@ -151,6 +151,7 @@ const LOCAL_ENTRIES: readonly HomeEntry[] = [
   mach('local.ssh-cert-expiry-alert', 'local/ssh-cert-expiry-alert.json', 'file', 'SSH certificate expiry alert episode'),
   mach('local.local-network-alert', 'local/local-network-alert.json', 'file', 'Local network permission alert'),
   mach('local.battery-alert', 'local/battery-alert.json', 'file', 'Low battery alert episode'),
+  lead('local.session-requests-settled', 'local/session-requests-settled.json', 'file', 'Reply requests between sessions answered over an hour ago, read together with session-requests.json'),
   mach('local.session-request-clock', 'local/session-request-clock.json', 'file', 'This machine\'s clock for reply request deadlines'),
   mach('local.stt-media-hold', 'local/stt-media-hold.json', 'file', 'Media paused for voice input'),
   mach('local.update', 'local/update-install.log', 'file', 'Self-update install state and log', { match: /^local\/update-[^/]+(\/|$)/ }),

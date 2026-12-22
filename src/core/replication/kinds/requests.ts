@@ -1,7 +1,7 @@
 /**
  * The `requests` copy kind (docs/plan/walnut-replica-servers-impl.md, section 4
  * and WP4): the Mac's session-requests.json (pending and recently settled reply
- * requests between sessions) on each host replica, in the same file there, and
+ * requests between sessions) on each host replica, in the same files there, and
  * on the companion in its copy store (readRequestCopy).
  *
  * A request's status only moves forward on apply (section 7): once the copy
@@ -26,6 +26,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
 import type { SessionRequest, SessionRequestStatus } from '../../session-requests.js'
+import { requestRowsFile } from '../../session-request-files.js'
 import { prunedByLeader, requestsWindowOf, windowOf } from '../../session-request-retention.js'
 import { answersLate } from '../../session-request-status.js'
 import { sha12 } from '../kind.js'
@@ -89,11 +90,11 @@ export const REQUESTS_KIND: CopyKind<SessionRequest> = {
 
 const STATE_FILE = () => path.join(WALNUT_HOME, 'cache', 'replica', 'requests.json')
 /**
- * The same file the Mac keeps (session-requests.ts REQUESTS_FILE) on a host
- * replica; on the companion its own copy store (gate.ts copyPath), never the
- * box's own requests.
+ * The same files the Mac keeps (session-request-files.ts) on a host replica;
+ * on the companion its own copy store (gate.ts copyPath), never the box's own
+ * requests.
  */
-const STORE_FILE = () => copyPath(path.join(WALNUT_HOME, 'session-requests.json'))
+const store = requestRowsFile(copyPath, 0o600)
 let state: RowSetState | null = null
 let serial = serialChain()
 
@@ -114,9 +115,19 @@ async function save(): Promise<void> {
 
 async function readStore(): Promise<SessionRequest[]> {
   try {
-    const raw = JSON.parse(await fsp.readFile(STORE_FILE(), 'utf8')) as { requests?: unknown }
-    return Array.isArray(raw?.requests) ? raw.requests.filter(isRow) : []
+    return (await store.read({ readErrors: 'throw' })).filter(isRow)
   } catch { return [] }
+}
+
+/** The copy's rows through `fn`. A copy that no longer parses starts over, as it always did: the leader sends it again. */
+async function updateStore(fn: (rows: SessionRequest[]) => SessionRequest[]): Promise<void> {
+  await fsp.mkdir(copyPath(path.join(WALNUT_HOME, 'local')), { recursive: true, mode: 0o700 })
+  const write = () => store.update((rows) => fn(rows.filter(isRow)))
+  try { await write() } catch (err) {
+    if (!(err instanceof Error) || !err.message.startsWith('Failed to parse')) throw err
+    await store.remove()
+    await write()
+  }
 }
 
 function isRow(v: unknown): v is SessionRequest {
@@ -143,14 +154,16 @@ export function requestsFollower(): RowSetFollower {
     key: (r) => r.id,
     localKeys: async () => (await readStore()).map((r) => r.id),
     apply: async ({ rows, removeIds }) => {
-      const byId = new Map((await readStore()).map((r) => [r.id, r]))
-      for (const id of removeIds ?? []) byId.delete(id)
-      for (const r of rows ?? []) {
-        const kept = forwardRequest(byId.get(r.id), r)
-        if (kept !== r) log.session.info('requests copy: kept a settled request the leader has not settled yet', { requestId: r.id, local: kept.status, leader: r.status })
-        byId.set(r.id, kept)
-      }
-      await writeCopyFile(STORE_FILE(), { requests: [...byId.values()] })
+      await updateStore((held) => {
+        const byId = new Map(held.map((r) => [r.id, r]))
+        for (const id of removeIds ?? []) byId.delete(id)
+        for (const r of rows ?? []) {
+          const kept = forwardRequest(byId.get(r.id), r)
+          if (kept !== r) log.session.info('requests copy: kept a settled request the leader has not settled yet', { requestId: r.id, local: kept.status, leader: r.status })
+          byId.set(r.id, kept)
+        }
+        return [...byId.values()]
+      })
       return { skipped: [] }
     },
     held: async () => (await import('../../../replica/journal-overlay.js')).journalHeld('requests'),
@@ -167,7 +180,7 @@ export function requestsFollower(): RowSetFollower {
     changed: () => {},
     purge: async () => {
       const removed = (await readStore()).length
-      await fsp.rm(STORE_FILE(), { force: true })
+      await store.remove()
       await markCopyOff('requests')
       state = null
       return { removed }

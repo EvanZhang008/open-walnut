@@ -103,6 +103,7 @@ function request(overrides: Partial<SessionRequest> = {}): SessionRequest {
 
 beforeEach(() => {
   fs.rmSync(REQUESTS_FILE, { force: true });
+  fs.rmSync(path.join(path.dirname(REQUESTS_FILE), 'local', 'session-requests-settled.json'), { force: true });
 });
 
 describe('createSessionRequest / getSessionRequest', () => {

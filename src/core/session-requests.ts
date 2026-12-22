@@ -13,15 +13,15 @@
  * Design lineage (see docs/plan): Claude Code's task-notification (`notified`
  * atomic mark, status settles BEFORE notification embellishment), one reference
  * client's "failure is also a completion event", another's phase gating. Storage follows
- * the notifications.json pattern: one bounded JSON file under WALNUT_HOME.
+ * the notifications.json pattern: a bounded JSON file under WALNUT_HOME, its long settled rows
+ * kept in a second one (session-request-files.ts).
  */
 
 import { credentialFreeText } from './credential-text.js';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
-import { readJsonFile, updateJsonFile, writeJsonFile } from '../utils/fs.js';
-import { keptStampOf, readJsonFileKept } from '../utils/json-kept.js';
+import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { buildWalnutMessage, sessionHandle } from './peers/walnut-message-tag.js';
 import { createEnvelopeKit, type EnvelopeHandedOn } from './peers/envelope-kit.js';
 import { isHeldElsewhereReason } from './sessions/undelivered-requests.js';
@@ -31,13 +31,15 @@ import { answersLate, type LateAnswerFrom } from './session-request-status.js';
 export { REPLY_TO_STATUS, answersLate, type LateAnswerFrom } from './session-request-status.js';
 // The cap and the retention prune keeps live beside how a copy reads them.
 import { MAX_REQUESTS, SETTLED_RETENTION_MS } from './session-request-retention.js';
+import { REQUESTS_FILE, requestRowsFile } from './session-request-files.js';
 import { DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND, clampReplyTimeoutSecs, type ReplyKind } from './sessions/send-rules.js';
 import { unstoredRequests } from './unstored-rows.js';
 
 /** What a request keeps of its words beyond the preview (SessionRequest.askText). */
 export const REQUEST_ASK_TEXT_MAX = 600;
 
-const REQUESTS_FILE = path.join(WALNUT_HOME, 'session-requests.json');
+export { REQUESTS_FILE };
+const requestRows = requestRowsFile();
 
 // The wording lives in peers/envelope-kit.ts: a host daemon answering while the
 // server is away builds the same previews and envelopes, byte for byte.
@@ -379,37 +381,35 @@ export function handedOnOf(r: SessionRequest, rows: readonly SessionRequest[]): 
 
 interface RequestStore { requests: SessionRequest[] }
 
-const EMPTY: RequestStore = { requests: [] };
-
 /**
- * The file as stored, shared by every reader and frozen (utils/json-kept.ts): read about 1,000
- * times in 10 minutes on the live server (2026-11-21) while it changed a dozen times. Writes go
+ * The rows as stored, shared by every reader and frozen (utils/json-kept.ts): read about 1,000
+ * times in 10 minutes on the live server (2026-11-21) while they changed a dozen times. Writes go
  * through updateRequests, which reads its own copy under the lock.
  */
 async function readRequestStore(options: { readErrors?: 'throw' } = {}): Promise<RequestStore> {
-  return await readJsonFileKept<RequestStore>(REQUESTS_FILE, EMPTY, options) as RequestStore;
+  return { requests: await requestRows.read(options) as SessionRequest[] };
 }
 
 /**
- * The stored file's stamp (inode, size, mtime, ctime), one stat and no read: it changes with every
+ * The stored files' stamp (inode, size, mtime, ctime), stats and no read: it changes with every
  * write, from any process. Null when it cannot tell (written a moment ago, unreadable): read the rows.
  */
 export async function sessionRequestsStamp(): Promise<string | null> {
-  return keptStampOf(REQUESTS_FILE);
+  return requestRows.stamp();
 }
 
 // --- Writes, for the leader's requests copy (replication/kinds/requests.ts) ---
 const writeListeners = new Set<() => void>();
 
-/** Called after every write of the requests file by this process. Returns the stop. */
+/** Called after every write of the requests by this process. Returns the stop. */
 export function onSessionRequestsWritten(cb: () => void): () => void {
   writeListeners.add(cb);
   return () => { writeListeners.delete(cb); };
 }
 
-/** Every write of the file goes through here. */
-async function updateRequests(fn: (store: RequestStore) => RequestStore | Promise<RequestStore> | undefined | Promise<undefined>): Promise<void> {
-  await updateJsonFile<RequestStore>(REQUESTS_FILE, EMPTY, fn);
+/** Every write of the requests goes through here: `fn` returns the rows to keep, or undefined for no change. */
+async function updateRequests(fn: (store: RequestStore) => RequestStore | undefined): Promise<void> {
+  await requestRows.update((requests) => fn({ requests })?.requests);
   for (const cb of writeListeners) {
     try { cb(); } catch { /* one listener never stops the others */ }
   }
@@ -751,7 +751,7 @@ export async function markRequestsReached(messageIds: readonly string[], now = D
   const ids = new Set(messageIds.filter(Boolean));
   if (ids.size === 0) return [];
   // A read first: almost no delivered message carries a request, and this runs on every delivery.
-  const rows = (await readRequestStore().catch(() => EMPTY)).requests ?? [];
+  const rows = (await readRequestStore().catch(() => null))?.requests ?? [];
   if (!rows.some((r) => r.status === 'pending' && !!r.messageId && ids.has(r.messageId))) return [];
   const stamped: string[] = [];
   await updateRequests((store) => {
@@ -1356,5 +1356,3 @@ export function buildForkHandoffNotice(
     ].join('\n'),
   });
 }
-
-export { REQUESTS_FILE };

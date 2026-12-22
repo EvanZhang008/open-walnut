@@ -57,7 +57,7 @@ export const DATA_HOME_DIRS: readonly string[] = [
   'private-tasks', 'kept-asks', 'session-message-queue.json.spool', 'offline-conflicts', 'topic-mail',
 ]
 /** Two-part paths of a home whose first part alone is a common word (tasks/, org/, memory/). */
-export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/USER.md', 'org/threads']
+export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/USER.md', 'org/threads', 'local/session-requests-settled.json']
 
 /**
  * A folder that is a Walnut home or a copy of one, by its name: `.open-walnut` and its siblings

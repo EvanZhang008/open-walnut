@@ -285,6 +285,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/ssh-cert-expiry-alert.json` | machine | no | SSH certificate expiry alert episode |
 | `~/.open-walnut/local/local-network-alert.json` | machine | no | Local network permission alert |
 | `~/.open-walnut/local/battery-alert.json` | machine | no | Low battery alert episode |
+| `~/.open-walnut/local/session-requests-settled.json` | leader-data | no | Reply requests between sessions answered over an hour ago, read together with session-requests.json |
 | `~/.open-walnut/local/session-request-clock.json` | machine | no | This machine's clock for reply request deadlines |
 | `~/.open-walnut/local/stt-media-hold.json` | machine | no | Media paused for voice input |
 | `~/.open-walnut/local/update-install.log` (and names matching `^local\/update-[^/]+(\/\|$)`) | machine | no | Self-update install state and log |
