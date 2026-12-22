@@ -19,9 +19,20 @@ function files(dir: string): string[] {
 // An opening JSX tag: attributes, with arrow functions and one level of braces inside.
 const TAG = /<(?:button|a|div|li)\b(?:[^<>]|=>|\{[^{}]*\})*?>/gs
 
+/**
+ * A family key with role=menuitem that is NOT a row of its menu: an inline link key (btn-link
+ * btn-link-inline) standing beside a row, reached by the menu's arrow keys. A row's fill under a link
+ * reads as a second row, so it keeps the link's look and is found by its focus ring, which its sheet
+ * must draw. `class: where its ring is, and why it is no row`.
+ */
+const LINK_STOPS: Record<string, { sheet: string; why: string }> = {
+  'org-organize-prompt-key': { sheet: 'styles/thread-organize.css', why: 'View prompt at the end of an Organize row opens a dialog: a link beside the row\'s action, not a row' },
+}
+
 describe('menu rows drawn by the button family', () => {
   it('are quiet full-width keys, so the shared focus fill reaches them', () => {
     const bad: string[] = []
+    const links = new Set<string>()
     let seen = 0
     for (const file of files(ROOT)) {
       const src = readFileSync(file, 'utf8')
@@ -31,6 +42,9 @@ describe('menu rows drawn by the button family', () => {
         const cls = /className=(?:"([^"]*)"|\{`([^`]*)`\}|'([^']*)')/.exec(tag)
         const names = (cls?.[1] ?? cls?.[2] ?? cls?.[3] ?? '').split(/\s+/)
         if (!names.includes('btn')) continue
+        // A link key that is a stop of a menu and no row of it: registered below with its reason and its ring.
+        const stop = names.find((n) => n in LINK_STOPS)
+        if (stop && names.includes('btn-link') && names.includes('btn-link-inline')) { links.add(stop); continue }
         seen += 1
         if (!names.includes('btn-block') || !names.includes('btn-ghost')) {
           bad.push(`${file.slice(ROOT.length + 1)}:${src.slice(0, m.index).split('\n').length}`)
@@ -39,6 +53,15 @@ describe('menu rows drawn by the button family', () => {
     }
     expect(seen, 'the scan still finds the Ask choice rows').toBeGreaterThan(0)
     expect(bad).toEqual([])
+    expect([...links].sort(), 'a registered link stop no longer in the source').toEqual(Object.keys(LINK_STOPS).sort())
+  })
+
+  it('a link key that is a stop of a menu shows the focus ring where the keyboard is', () => {
+    for (const [name, stop] of Object.entries(LINK_STOPS)) {
+      const css = readFileSync(join(ROOT, stop.sheet), 'utf8')
+      const ring = new RegExp(`\\.${name}:focus-visible[^{]*\\{[^}]*outline:\\s*2px solid var\\(--accent\\)`)
+      expect(css, `${name}: ${stop.why}`).toMatch(ring)
+    }
   })
 
   it('keep the shared keyboard fill in buttons.css', () => {

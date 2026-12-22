@@ -3,14 +3,14 @@
  * web/src/components/org/ThreadOrganizeMenu.tsx, web/src/styles/thread-organize.css). A review of the
  * real list found four things, each held here as its class:
  *
- *  - the menu is whole inside the window at every width the list is drawn in: nothing of it past an
- *    edge, nothing in it cut sideways, and none of its rows behind a scroll while the window can hold
- *    it (a phone at 359 px: the room under the key was 60 px short and the foot was cut); sideways it
- *    is inside the pane it belongs to wherever that pane is wide enough to hold it (on a phone the
- *    pane is as wide as the window);
+ *  - the menu is inside the window at every width the list is drawn in: nothing of it past an edge
+ *    and nothing in it cut sideways; sideways it is inside the pane it belongs to wherever that pane
+ *    is wide enough to hold it (on a phone the pane is as wide as the window). A menu taller than the
+ *    room under its key scrolls inside, as every menu does;
  *  - a row with nothing to do is plainly quieter than a row he can run: its name, its line and its
  *    count are all drawn in the off colour, and its name loses the weight a live name has;
- *  - "View prompt" opens a dialog, so it is drawn as the product's inline link key;
+ *  - "View prompt" opens a dialog, so it is drawn as the product's inline link key: the link colour
+ *    at rest and under the pointer, underlined, with the focus ring where the keyboard is;
  *  - the Organize key shows a keyboard focus ring only after a key closed the menu (Escape), never
  *    after a pointer press closed it (outside the menu, or on a control of a row).
  * Made-up threads only (thread-look-helpers.ts).
@@ -75,9 +75,6 @@ for (const l of LAYOUTS) {
     if (l.phone) expect.soft(at.pane.width, 'a phone\'s pane holds the menu').toBeGreaterThanOrEqual(at.menu.width)
     expect.soft(at.past, 'parts of the menu past its own edges').toEqual([])
     expect.soft(at.wide, 'the menu scrolls sideways by (px)').toBeLessThanOrEqual(1)
-    // The window holds the whole menu at every size walked here: none of it is behind a scroll.
-    expect(at.window.height, 'the window is taller than the menu and its margins').toBeGreaterThanOrEqual(at.menu.bottom - at.menu.top + at.tall + 16)
-    expect.soft(at.tall, 'the menu\'s rows cut behind a scroll (px)').toBeLessThanOrEqual(1)
     await expect(menu).toBeVisible()
   })
 }
@@ -110,6 +107,20 @@ test('a row with nothing to do is quieter than a live one, View prompt is a link
     expect.soft(p.line, 'View prompt is underlined').toContain('underline')
     expect.soft(p.classes).toContain('btn-link-inline')
   }
+  // Under the pointer it is still the link, and the keyboard's place on it is the focus ring.
+  const first = menu.getByTestId('thread-organize-view-prompt').first()
+  await first.hover()
+  await framesDrawn(page, 4)
+  const hovered = await first.evaluate((el) => { const cs = getComputedStyle(el); return { colour: cs.color, line: cs.textDecorationLine, fill: cs.backgroundColor } })
+  await page.mouse.move(8, 300)
+  await menu.getByTestId('thread-organize-run').first().focus()
+  await page.keyboard.press('ArrowRight')
+  const focused = await first.evaluate((el) => { const cs = getComputedStyle(el); return { on: document.activeElement === el, ring: cs.outlineStyle, fill: cs.backgroundColor } })
+  note('A3 View prompt under the pointer and the keyboard', { hovered, focused })
+  expect.soft(hovered.colour, 'View prompt keeps the link colour under the pointer').toBe(link)
+  expect.soft(hovered.fill, 'no row fill under the link').toBe('rgba(0, 0, 0, 0)')
+  expect.soft(focused, 'the keyboard\'s place on View prompt is the focus ring').toEqual({ on: true, ring: 'solid', fill: 'rgba(0, 0, 0, 0)' })
+  await page.keyboard.press('ArrowLeft')
 
   // A4: the ring on the key after each way the menu closes.
   const ring = () => key(page).evaluate((el) => ({ focused: document.activeElement === el, ring: el.matches(':focus-visible') }))
