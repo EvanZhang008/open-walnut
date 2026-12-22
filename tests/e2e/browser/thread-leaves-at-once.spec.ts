@@ -33,7 +33,7 @@ import { pinPageFlags } from './page-flags'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes, type TaskTime } from './cpu-reference'
 import { serveProductionBundle } from './production-bundle'
 import { withAfterPick } from '../../helpers/choice-card'
-import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
+import { anchorSend, clickAt, endWithoutConclusion, installEventStart, startNote, unconcluded, upperFromAnchor, type EventStartFrom, type EventStartPage } from './event-start'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -46,7 +46,9 @@ const made: string[] = []
 const ids = { task: '', sid: '' }
 const times: Record<string, Record<string, number>> = {}
 /** The actions timed in this test: the wall time to the frame without the card, and the CPU of the longest task in it (-1: no trace in this engine). */
-const judged: Array<{ what: string; frame: number; cpu: number; from: EventStartFrom }> = []
+const judged: Array<{ what: string; frame: number; cpu: number; from: EventStartFrom; frameUpper?: number }> = []
+/** The page's clock just before the last action was sent (event-start.ts anchorSend): an upper bound's start where the action's own time is on another clock. */
+let sentAt = Number.NaN
 let stopTrace: (() => Promise<TaskTime[]>) | null = null
 const isChromium = (page: Page) => page.context().browser()?.browserType().name() === 'chromium'
 
@@ -120,6 +122,7 @@ const cardOf = (page: Page, id: string) => page.locator(CARD(id))
 async function armLeave(page: Page, id: string): Promise<void> {
   // The CPU of each task from here to the frame, from Chrome's trace (Chromium only).
   stopTrace = isChromium(page) ? await traceTaskTimes(page, 10) : null
+  sentAt = Number.NaN
   await installEventStart(page)
   // The page idle first (the pointer just moved onto the control): the clock times his action, not the hover's work.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -191,7 +194,7 @@ async function armLeave(page: Page, id: string): Promise<void> {
  * How long the card stayed after the action (ms to the first frame without it), and whether it came
  * back. `what`: this action is judged at the end of its test (judgeFrames).
  */
-async function leaveTime(page: Page, what?: string): Promise<{ input: number; frame: number; gone: number; longest: number; write: number; back: boolean; cpu: number }> {
+async function leaveTime(page: Page, what?: string): Promise<{ input: number; frame: number; gone: number; longest: number; write: number; back: boolean; cpu: number; from: EventStartFrom; frameUpper: number }> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __leave: { frame: number } }).__leave.frame), { timeout: 20_000 }).toBeGreaterThan(0)
   // Long tasks are reported a moment after they end: give them that moment, then read the ones between the action and the frame.
   await page.evaluate(() => new Promise<void>((resolve) => {
@@ -204,8 +207,10 @@ async function leaveTime(page: Page, what?: string): Promise<{ input: number; fr
   stopTrace = null
   const cpu = tasks ? Math.max(0, ...tasks.map((t) => t.cpu)) : -1
   const frame = Math.round(r.frame - r.t0)
-  if (what) judged.push({ what, frame, cpu, from: r.from })
-  return { input: Math.round(r.handler - r.t0), frame, gone: Math.round(r.gone - r.t0), longest: Math.round(r.longest), write: r.write ? Math.round(r.write - r.t0) : -1, back: r.back > 0, cpu }
+  // From the listener `frame` is a lower bound; the upper one is from the read before the send.
+  const frameUpper = r.from === 'listener' ? Math.round(upperFromAnchor(r.frame, sentAt)) : frame
+  if (what) judged.push({ what, frame, cpu, from: r.from, ...(r.from === 'listener' ? { frameUpper } : {}) })
+  return { from: r.from, frameUpper, input: Math.round(r.handler - r.t0), frame, gone: Math.round(r.gone - r.t0), longest: Math.round(r.longest), write: r.write ? Math.round(r.write - r.t0) : -1, back: r.back > 0, cpu }
 }
 
 /**
@@ -216,18 +221,22 @@ async function leaveTime(page: Page, what?: string): Promise<{ input: number; fr
  * WebKit has no CPU clock or trace: its reference is drawn on the wall clock, and its frames are
  * judged on a quiet machine only.
  */
-async function judgeFrames(page: Page): Promise<void> {
+async function judgeFrames(page: Page): Promise<string[]> {
   const steps = judged.splice(0)
   const clock = isChromium(page) ? await chromiumCpuClock(page) : async () => page.evaluate(() => performance.now())
   const reference = await referenceDrawMs(page, clock)
   const budget = longTaskBudget(FRAME_BUDGET_MS, reference)
   const quiet = machineQuiet()
+  const reasons: string[] = []
   const why = `frames ${JSON.stringify(steps)} (budget ${budget} ms, reference ${reference} ms, quiet ${quiet})${startNote(steps.map((s) => s.from))}`
   console.log('leave frames', why)
   for (const s of steps) {
     if (s.cpu >= 0) expect(s.cpu, `${s.what}: the longest task the action started, its CPU; ${why}`).toBeLessThanOrEqual(budget)
     if (quiet) expect(s.frame, `${s.what}: gone within one frame budget; ${why}`).toBeLessThanOrEqual(budget)
+    // From the listener it passes on the upper bound only (event-start.ts); NaN (no send read) never does.
+    if (quiet) unconcluded(reasons, `${s.what}: gone within one frame budget`, s.frame <= budget, (s.frameUpper ?? s.frame) <= budget, why)
   }
+  return reasons
 }
 const cameBack = (page: Page) => page.evaluate(() => (window as unknown as { __leave: { back: number } }).__leave.back > 0)
 
@@ -252,21 +261,23 @@ async function followUp(page: Page, id: string, words: string): Promise<void> {
   await box.scrollIntoViewIfNeeded()
   await box.fill(words)
   await armLeave(page, id)
-  await box.press('Enter')
+  await box.focus()
+  sentAt = await anchorSend(page)
+  await page.keyboard.press('Enter')
 }
 async function decide(page: Page, id: string): Promise<void> {
   const button = cardOf(page, id).getByTestId('org-thread-options').getByTestId('org-answer-option').first()
   await button.scrollIntoViewIfNeeded()
   await button.hover()
   await armLeave(page, id)
-  await button.click()
+  sentAt = await clickAt(page, button)
 }
 async function acknowledge(page: Page, id: string): Promise<void> {
   const button = cardOf(page, id).getByTestId('org-thread-ack')
   await button.scrollIntoViewIfNeeded()
   await button.hover()
   await armLeave(page, id)
-  await button.click()
+  sentAt = await clickAt(page, button)
 }
 async function snooze(page: Page, id: string): Promise<void> {
   const button = cardOf(page, id).getByTestId('org-thread-snooze')
@@ -277,7 +288,7 @@ async function snooze(page: Page, id: string): Promise<void> {
   const pick = menu.getByRole('button', { name: '2h', exact: true })
   await pick.hover()
   await armLeave(page, id)
-  await pick.click()
+  sentAt = await clickAt(page, pick)
 }
 
 /** Every own action on its own card, timed: Follow up, a typed reply on a decision, a decision button, Acknowledge, Snooze. */
@@ -308,6 +319,7 @@ async function timeEach(page: Page, request: APIRequestContext, label: string, v
     out[`${key}LongTask`] = t.longest
     out[`${key}Write`] = t.write
     out[`${key}Input`] = t.input
+    if (t.from === 'listener') out[`${key}Upper`] = t.frameUpper
     // The server catches up (its answer, the event, a read the page makes after it): the card stays away.
     await expect.poll(async () => {
       const t = await threadOf(request, set[key])
@@ -355,16 +367,25 @@ test('flag off: today\'s times, each own action timed with the server 1.5 s late
   const { writes } = await openPane(page, [])
   times.off = await timeEach(page, request, 'Off', video)
   console.log('leave times, flag off', JSON.stringify(times.off))
-  // Acknowledge and Snooze left without waiting for the server; a Follow up waited for it.
-  expect(times.off.ack).toBeLessThan(DELAY_MS)
-  expect(times.off.snooze).toBeLessThan(DELAY_MS)
-  expect(times.off.follow).toBeGreaterThan(DELAY_MS)
+  // Acknowledge and Snooze left without waiting for the server; a Follow up waited for it. Each is
+  // asserted at the end of its bounds that passes it (from the listener: the lower bound for "less
+  // than", the upper for "more than"), and concluded only if the other end holds too (event-start.ts).
+  const off = times.off
+  const upperOf = (key: string) => off[`${key}Upper`] ?? off[key]!
+  const reasons: string[] = []
+  expect(off.ack).toBeLessThan(DELAY_MS)
+  unconcluded(reasons, 'Acknowledge left before the server answered', off.ack! < DELAY_MS, upperOf('ack') < DELAY_MS, JSON.stringify(off))
+  expect(off.snooze).toBeLessThan(DELAY_MS)
+  unconcluded(reasons, 'Snooze left before the server answered', off.snooze! < DELAY_MS, upperOf('snooze') < DELAY_MS, JSON.stringify(off))
+  expect(upperOf('follow')).toBeGreaterThan(DELAY_MS)
+  unconcluded(reasons, 'a Follow up waited for the server', upperOf('follow') > DELAY_MS, off.follow! > DELAY_MS, JSON.stringify(off))
   // The same with the server answering at once: what is left is the event, the read and the render.
   writes.delay = 0
   times.offFast = await timeEach(page, request, 'Off fast', video)
   console.log('leave times, flag off, no delay', JSON.stringify(times.offFast))
   await video.stop('thread-leaves-off')
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 test('flag on: every own action takes its card away in the frame of the action, and it stays away', async ({ page, request }) => {
@@ -377,9 +398,10 @@ test('flag on: every own action takes its card away in the frame of the action, 
   for (const key of ['follow', 'reply', 'decide', 'ack', 'snooze']) {
     expect(times.on[`${key}Back`], `${key}: no flash back while the server caught up`).toBe(0)
   }
-  await judgeFrames(page)
+  const reasons = await judgeFrames(page)
   await video.stop('thread-leaves-on')
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 test('flag on: a write that fails brings the card back with his words and the error', async ({ page, request }) => {
@@ -413,8 +435,9 @@ test('flag on: a write that fails brings the card back with his words and the er
   await video.caption('It comes back, and the card says it did not save')
   await video.hold(1500)
   writes.failPatch = false
-  await judgeFrames(page)
+  const reasons = await judgeFrames(page)
   await video.stop('thread-leaves-failed')
+  endWithoutConclusion(test, reasons)
 })
 
 test('flag on: an answer after his Follow up brings the card back; a background change holds the card under the pointer', async ({ page, request }) => {
@@ -443,8 +466,9 @@ test('flag on: an answer after his Follow up brings the card back; a background 
   expect(await order()).toEqual(held)
   await video.caption('A change he did not make: the card under the pointer keeps its place')
   await video.hold(1500)
-  await judgeFrames(page)
+  const reasons = await judgeFrames(page)
   await video.stop('thread-leaves-hold')
+  endWithoutConclusion(test, reasons)
 })
 
 /** The last message's end against the visible part of every box that clips it, and of the window. */

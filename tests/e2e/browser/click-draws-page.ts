@@ -83,8 +83,8 @@ export interface ClickRecord {
   settled: number
   /** Where the click's time was read (event-start.ts): from 'listener' the two are lower bounds. */
   from: EventStartFrom
-  /** The first frame on the wall clock (performance.timeOrigin + now()), for a spec that sends the click itself. */
-  paintWall: number
+  /** The first frame on the page's clock, for an upper bound in a spec that sends the click itself (event-start.ts upperFromAnchor). */
+  paintAt: number
   before: Record<string, number>
 }
 
@@ -99,12 +99,12 @@ export async function instrument(page: Page): Promise<void> {
     document.addEventListener('click', (e) => {
       if (!e.isTrusted) return
       const { t0, from } = w.__walnutEventStart(e)
-      const out: ClickRecord = { at: performance.now(), paint: -1, settled: -1, from, paintWall: -1, before: { ...w.__walnutRenderCounts } }
+      const out: ClickRecord = { at: performance.now(), paint: -1, settled: -1, from, paintAt: -1, before: { ...w.__walnutRenderCounts } }
       w.__clicks.push(out)
       requestAnimationFrame(() => task(() => {
         const painted = performance.now()
         out.paint = Math.round(painted - t0)
-        out.paintWall = performance.timeOrigin + painted
+        out.paintAt = painted
         let prev = painted
         let busy = painted
         const frame = () => {

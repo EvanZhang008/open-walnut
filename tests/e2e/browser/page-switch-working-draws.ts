@@ -93,7 +93,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { HOME_COLUMNS, ROWS_KEY, heardLine, openHeavyHome, rest, type ClickRecord, type Heard } from './click-draws-page'
-import type { EventStartFrom } from './event-start'
+import { anchorSend, COARSE_MS, upperFromAnchor, type EventStartFrom } from './event-start'
 
 const ORG_SHOWN = '[data-testid="org-page"]'
 const HOME_SHOWN = '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel'
@@ -149,8 +149,8 @@ interface Switched {
   settled: number
   /** Where the click's time was read (event-start.ts): from 'listener', paint and settled are lower bounds. */
   from: EventStartFrom
-  /** The click's first frame on the wall clock (performance.timeOrigin + now()). */
-  paintWall: number
+  /** The click's first frame on the page's clock. */
+  paintAt: number
   /** The lines whose seconds were written after the click and before that commit (not in it: the
    *  streaming chat's line is drawn with the switch for its tokens, and reads its second anew),
    *  each with how many ms after the click. */
@@ -525,7 +525,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
 
     /** One switch to Org, clicked `lead` ms before the lines' seconds turn, read once the page rests. */
     const stream = { sid: HOME_COLUMNS[1]!, msgId: 'switch-working-live' }
-    const switchTo = async (lead: number): Promise<{ read: Switched; steered: Steered; sentWall: number }> => {
+    const switchTo = async (lead: number): Promise<{ read: Switched; steered: Steered; sentAt: number }> => {
       await rest(page)
       expect(await watchLines(page), 'the working lines on Home').toBe(HOME_COLUMNS.length)
       const box = await org.boundingBox()
@@ -543,10 +543,9 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       }, stream)
       const steered = await steer(page, mark.since, lead, HOME_COLUMNS.length)
       if (steered.error) throw new Error(steered.error)
-      // The test's own wall clock as it sends the click: with the page's first frame on the same
-      // clock, an upper bound of the click's time (it counts the tool's dispatch), printed beside a
-      // lower bound read from the listener.
-      const sentWall = Date.now()
+      // The page's clock read just before the click is sent: to its first frame on the same clock,
+      // an upper bound of the click's time (event-start.ts), printed beside the listener's lower one.
+      const sentAt = await anchorSend(page)
       await page.mouse.click(x, y)
       await atOrg()
       await page.waitForFunction((i) => (((window as unknown as { __clicks: Array<{ settled: number }> }).__clicks[i]?.settled) ?? -1) >= 0, mark.clicks, { timeout: 30_000 })
@@ -558,14 +557,14 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
         const z = w.__switch as { at: number; commitAt: number; draws: Record<string, number>; toMount: Record<string, number>; task: { commits: number; rendered: number[]; draws: Record<string, number> } }
         const c = w.__clicks[i] as ClickRecord
         return {
-          ...z, paint: c.paint, settled: c.settled, from: c.from, paintWall: c.paintWall,
+          ...z, paint: c.paint, settled: c.settled, from: c.from, paintAt: c.paintAt,
           wrote: (w.__lineWrote as Array<{ line: number; at: number }>).filter((x) => x.at > z.at && x.at < z.commitAt - 3).map((x) => ({ line: x.line, ms: Math.round(x.at - z.at) })),
           heard: (w.__heard as Array<{ at: number; what: string }>).filter((h) => h.at >= z.at && h.at <= z.commitAt),
           held: (w.__held as () => Switched['held'])(),
         }
         /* eslint-enable @typescript-eslint/no-explicit-any */
       }, mark.clicks)
-      return { read, steered, sentWall }
+      return { read, steered, sentAt }
     }
 
     // One switch for the lab alone: how long this machine's render is, to aim a second inside it.
@@ -585,14 +584,14 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
     // task provider and of Org's page, and to what the task that mounts Org may hold.
     for (let n = 0; n < switches; n++) {
       // The burst begins a third into the render: past its start, and with most of it still to come.
-      const { read, steered, sentWall } = await switchTo(Math.max(45, Math.round(render * 0.35)))
+      const { read, steered, sentAt } = await switchTo(Math.max(45, Math.round(render * 0.35)))
       const as = sortOf(read, steered.base)
       sorted[as]++
       render = (render + (read.commitAt - read.at)) / 2
       const mount = Math.round(read.commitAt - read.at)
       console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, from: read.from, draws: read.draws, toMount: read.toMount, task: read.task, wrote: read.wrote, quietMs: steered.gap, held: read.held })}`)
       // Not judged: with the click's time from the listener, the one other reading of its first frame.
-      if (read.from === 'listener') console.log(`SWITCH-WORKING ${browserName} ${n} click to first frame: at least ${read.paint} ms (from the listener) and at most ${Math.round(read.paintWall - sentWall)} ms (upper bound, includes the tool's dispatch: the test's Date.now() before page.mouse.click to the frame on performance.timeOrigin + now())`)
+      if (read.from === 'listener') console.log(`SWITCH-WORKING ${browserName} ${n} click to first frame: lower bound ${read.paint} ms (from the listener, without the wait before the handler), upper bound ${Math.round(upperFromAnchor(read.paintAt, sentAt))} ms (from the page's performance.now() read just before page.mouse.click, so it counts that read's way back to the test and the tool's dispatch; both ends on the page's clock, within ${COARSE_MS} ms of its rounding)`)
       if (read.draws.TasksProvider !== 1 || read.draws.OrgPage !== 1) {
         const wrote = read.wrote.map((x) => `line ${x.line} at ${x.ms} ms`).join(', ') || 'none'
         redone.push(`switch ${n} (${as}): the task provider drew ${read.draws.TasksProvider} times and Org's page ${read.draws.OrgPage} times up to Org's mount at ${mount} ms; lines' seconds written before it: ${wrote}; reached the page: ${heardLine(read.heard, read.at)}`)

@@ -44,7 +44,7 @@ import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from '
 import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
-import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
+import { clickAt, endWithoutConclusion, installEventStart, startNote, unconcluded, upperFromAnchor, type EventStartFrom, type EventStartPage } from './event-start'
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -139,7 +139,8 @@ async function instrument(page: Page): Promise<void> {
       if (!ticking) { ticking = true; setTimeout(tick, 0) }
       const filled = new Function(`return (${filledSrc})`)() as () => boolean
       w.__switched = new Promise((resolve) => {
-        const out = { shown: -1, filled: -1, longest: -1 }
+        // shownAt, filledAt: the frames on the page's clock, for an upper bound from the send (timed).
+        const out = { shown: -1, filled: -1, longest: -1, shownAt: -1, filledAt: -1 }
         const t0 = () => pressedAt || armed
         const end = (at: number) => {
           ticking = false
@@ -153,10 +154,10 @@ async function instrument(page: Page): Promise<void> {
           if (performance.now() - armed > 20_000) { end(performance.now()); return }
           // On screen, and not itself a loading state (a page-wide LoadingState is not the page).
           const root = document.querySelector(sel)
-          if (out.shown < 0 && root && root.getClientRects().length > 0 && root.getAttribute('aria-busy') !== 'true') void drawn(inFrame).then((t) => { if (out.shown < 0) out.shown = Math.round(t - t0()) })
+          if (out.shown < 0 && root && root.getClientRects().length > 0 && root.getAttribute('aria-busy') !== 'true') void drawn(inFrame).then((t) => { if (out.shown < 0) { out.shown = Math.round(t - t0()); out.shownAt = t } })
           let ok = false
           try { ok = out.shown >= 0 && filled() } catch { ok = false }
-          if (ok) { void drawn(inFrame).then((t) => { out.filled = Math.round(t - t0()); setTimeout(() => end(performance.now()), 500) }); return }
+          if (ok) { void drawn(inFrame).then((t) => { out.filled = Math.round(t - t0()); out.filledAt = t; setTimeout(() => end(performance.now()), 500) }); return }
           requestAnimationFrame(() => look(true))
         }
         look(false)
@@ -165,17 +166,24 @@ async function instrument(page: Page): Promise<void> {
   })
 }
 
-/** `from`: where the press's time was read (event-start.ts), or 'armed' (no press seen: from the watch's arming). */
-interface Switch { shown: number; filled: number; longest: number; from: EventStartFrom | 'armed' }
+/**
+ * `from`: where the press's time was read (event-start.ts), or 'armed' (no press seen: from the
+ * watch's arming, itself before the click). From the listener, `shown` and `filled` are lower
+ * bounds, and `shownUpper`, `filledUpper` the upper ones, from the anchor read before the click.
+ */
+interface Switch { shown: number; filled: number; longest: number; from: EventStartFrom | 'armed'; shownUpper?: number; filledUpper?: number }
 
-async function timed(page: Page, sel: string, filled: string, act: () => Promise<void>): Promise<Switch> {
+/** A switch timed from its click (`act` sends it, and returns the anchor read just before: clickAt). */
+async function timed(page: Page, sel: string, filled: string, act: () => Promise<number>): Promise<Switch> {
   await page.evaluate(([s, f]) => (window as unknown as { __switchWatch: (s: string, f: string) => void }).__switchWatch(s!, f!), [sel, filled] as const)
-  await act()
-  const r = await page.evaluate(() => (window as unknown as { __switched: Promise<Switch> }).__switched)
+  const anchor = await act()
+  const { shownAt, filledAt, ...r } = await page.evaluate(() => (window as unknown as { __switched: Promise<Switch & { shownAt: number; filledAt: number }> }).__switched)
   expect(r.shown, `${sel} showed`).toBeGreaterThan(0)
   expect(r.filled, `${sel} filled`).toBeGreaterThan(0)
-  return r
+  return r.from === 'listener' ? { ...r, shownUpper: Math.round(upperFromAnchor(shownAt, anchor)), filledUpper: Math.round(upperFromAnchor(filledAt, anchor)) } : r
 }
+/** A switch's reading at the end of its bounds where a rule passes hardest: its upper bound from the listener, else the one reading. */
+const hard = (r: Switch, key: 'shown' | 'filled'): number => (r.from === 'listener' ? (key === 'shown' ? r.shownUpper : r.filledUpper) ?? Number.POSITIVE_INFINITY : r[key])
 
 /** Until the main thread has been free of blocks over 50 ms for 600 ms (cap 10 s). */
 async function idle(page: Page): Promise<void> {
@@ -297,10 +305,10 @@ test('every page of the rail shows within the page-switch budget of its click, a
       const reference = await isolatedReferenceWallMs(page)
       const budget = longTaskBudget(CLIENT_BUDGETS.pageSwitch, reference, fastCore)
       await idle(page)
-      add(`home>${p.name}`, await timed(page, p.shown, p.filled, () => page.locator(p.click).first().click()), reference, budget)
+      add(`home>${p.name}`, await timed(page, p.shown, p.filled, () => clickAt(page, page.locator(p.click).first())), reference, budget)
       await idle(page)
       if (p.name === 'org' && !orgCensus) orgCensus = await census(page)
-      add(`${p.name}>home`, await timed(page, HOME_SHOWN, HOME_FILLED, () => home.click()), reference, budget)
+      add(`${p.name}>home`, await timed(page, HOME_SHOWN, HOME_FILLED, () => clickAt(page, home)), reference, budget)
     }
     await idle(page)
   }
@@ -315,13 +323,20 @@ test('every page of the rail shows within the page-switch budget of its click, a
   // fails too). One switch alone is not the verdict on a shared dev host, where the load moves a
   // switch by two to three times between rounds (2026-12-11: settings>home 771, 1,342 and 2,553 ms
   // in one run); before the fix every round of nearly every step was over it.
+  //
+  // Each rule is asserted on the readings (from the listener: lower bounds, a real red when over);
+  // from the listener it passes only if it holds on the upper bounds too (event-start.ts).
   if (!judged) return
+  const reasons: string[] = []
   for (const [k, v] of Object.entries(seen)) {
     if (NOT_JUDGED.has(k)) continue
     const within = v.filter((r) => r.shown <= r.budget).length
     expect(within * 2, `${k}, click to the page drawn, ms against each round's budget: ${JSON.stringify(v)}${startNote(v.map((r) => r.from))}; ${facts}`).toBeGreaterThan(v.length)
+    unconcluded(reasons, `${k}, click to the page drawn`, within * 2 > v.length, v.filter((r) => hard(r, 'shown') <= r.budget).length * 2 > v.length, JSON.stringify(v))
     const filledWithin = v.filter((r) => r.filled <= 4 * r.budget).length
     expect(filledWithin * 2, `${k}, click to the page filled, ms against four times each round's budget: ${JSON.stringify(v)}${startNote(v.map((r) => r.from))}`).toBeGreaterThan(v.length)
+    unconcluded(reasons, `${k}, click to the page filled`, filledWithin * 2 > v.length, v.filter((r) => hard(r, 'filled') <= 4 * r.budget).length * 2 > v.length, JSON.stringify(v))
   }
+  endWithoutConclusion(test, reasons)
 })
 })

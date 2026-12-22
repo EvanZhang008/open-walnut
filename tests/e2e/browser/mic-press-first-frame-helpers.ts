@@ -27,7 +27,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'
 import { machineQuiet } from './cpu-reference'
-import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
+import { endWithoutConclusion, installEventStart, startNote, unconcluded, type EventStartFrom, type EventStartPage } from './event-start'
 import { stubEngine, openComposer, type Dictation, type EngineLane } from './stt-failure-helpers'
 import { useSyntheticMic, type SyntheticMicOptions } from './fake-mic'
 import { useStandInRecorder } from './webkit-recorder'
@@ -305,6 +305,11 @@ export function registerMicPressScenarios(): void {
       for (const press of presses) expectLookDrawnFirst(press)
       test.skip(!quiet, `no conclusion: this machine has no core to spare, so the wall clock counts the wait for one (${read})`)
       expect(Math.max(...firstFrames), read).toBeLessThanOrEqual(CLIENT_BUDGETS.click)
+      // A click timed from the listener is a lower bound, and this spec reads no upper one (its
+      // press is locator.click): it may fail the budget above, never pass it (event-start.ts).
+      const reasons: string[] = []
+      unconcluded(reasons, `the click to its first frame within ${CLIENT_BUDGETS.click} ms`, Math.max(...firstFrames) <= CLIENT_BUDGETS.click, presses.every((press) => press.clickTimeFrom === 'event'), read)
+      endWithoutConclusion(test, reasons)
     })
   }
 }
