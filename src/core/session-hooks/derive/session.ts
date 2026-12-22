@@ -28,6 +28,7 @@ import { isOwnEnd } from '../../sessions/turn-end-announcers.js';
 import { log } from '../../../logging/index.js';
 import { eventAt, markActive, markMessage, markTake, markWritten, windowOf, type TurnMarks } from './turn-marks.js';
 import type { TurnWindow } from '../turn-window.js';
+import { sessionErrorTellsPerson } from '../../sessions/session-error-told.js';
 
 // ── Per-session derived state ──
 
@@ -513,7 +514,7 @@ export function deriveSessionHookPoints(
       // The batch is back in 'pending'; the UI was told via SESSION_BATCH_FAILED.
       if (data.errorKind === 'delivery_failed') break;
       // The exit of a process a person's Stop ended: a turn the user stops fires no turn-end hook.
-      if (data.endedByPerson === true) break;
+      if (!sessionErrorTellsPerson(data)) break;
       results.push({
         hookPoint: 'onTurnError',
         extraPayload: {

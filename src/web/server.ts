@@ -225,6 +225,7 @@ import { hooksRouter } from './routes/hooks.js'
 import { addNotification as addFeedNotification, upsertNotification as upsertFeedNotification, resolvePermissionNotification, recoverNotifications, expireOwnCardsOfUnloadedPlugins, dismissedConditionKeys } from '../core/notifications/store.js'
 import { createRecoveryTransitionTracker } from '../core/notifications/recovery-transition.js'
 import { createSessionErrorCards } from '../core/notifications/session-error-cards.js'
+import { sessionErrorTellsPerson } from '../core/sessions/session-error-told.js'
 import { humanizeErrorNotification } from '../core/notifications/humanize.js'
 import type { NeedsYou } from '../core/notifications/audience.js'
 import { withOriginNote } from '../core/notifications/origin.js'
@@ -7349,12 +7350,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Route session errors to Notifications. Session panels retain their own
     // contextual error/retry state; the general chat must remain conversational.
     if (event.name === 'session:error') {
-      const { error, taskId, sessionId, errorKind, parked, retryAt, endedByPerson } = eventData<'session:error'>(event)
+      const { error, taskId, sessionId, errorKind, parked, retryAt } = eventData<'session:error'>(event)
       const isDeliveryFailure = errorKind === 'delivery_failed'
       // The exit of the process a person's Stop ended (judged where the exit's writes keep their end:
       // providers/claude-code-session.ts personEndOutlives): their Stop, not a fault. No card and no
       // phase move, as for their Stop itself; the runner ended the turn with this event.
-      if (endedByPerson) {
+      if (!sessionErrorTellsPerson(event.data)) {
         log.web.info('session error of a process a person stopped: no notice, no phase move', { sessionId, taskId })
         bus.emit(EventNames.SESSION_ENDED, { sessionId, taskId }, ['web-ui'], { source: 'session-error' })
         return

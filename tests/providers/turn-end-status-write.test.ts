@@ -1029,17 +1029,29 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
     last_status_change: row?.last_status_change, status_history: row?.status_history,
   })
 
-  const named: Array<[string, number]> = FIXED_SEEDS.map((seed, k) => [`fixed order ${k + 1}`, seed])
-  if (process.env.WALNUT_TEST_SEED) named.push(['the order of WALNUT_TEST_SEED', Number(process.env.WALNUT_TEST_SEED)])
-  /** The fixed orders' stale repairs that settled a prompt the row held (a known death). */
-  const settledByRepair: number[] = []
+  // Each case: a seed to draw from, or a written order (one that must reach the stale repair's settle,
+  // so gone and settle are run whatever the seeds draw).
+  const cases: Array<[string, number | Ev[]]> = FIXED_SEEDS.map((seed, k) => [`fixed order ${k + 1}`, seed])
+  if (process.env.WALNUT_TEST_SEED) cases.push(['the order of WALNUT_TEST_SEED', Number(process.env.WALNUT_TEST_SEED)])
+  cases.push(['a written order: a prompt, a silent death, the stale repair settles the prompt (gone and settle)', ['prompt', 'die', 'repair']])
 
-  for (const [name, seed] of named) {
+  for (const [name, order] of cases) {
     it(name, async () => {
       const { createHostStaleRepair } = await import('../../src/core/session-channel/host-stale-repair.js')
-      const rnd = draw(seed)
+      const seed = typeof order === 'number' ? order : null
+      const rnd = draw(seed ?? 0)
+      const script = typeof order === 'number' ? null : [...order]
+      const pick = (): Ev => {
+        if (!script) return EVENTS[Math.floor(rnd() * EVENTS.length)]!
+        const ev = script.shift()
+        if (!ev) throw new Error(`the written order ${order} could not run as written: ${done.join(' ')}`)
+        return ev
+      }
+      const steps = script ? script.length : STEPS
+      /** The stale repairs of this case that settled a prompt the row held (a known death). */
+      let settledByRepair = 0
       const done: string[] = []
-      const why = (what: string) => `seed ${seed} (WALNUT_TEST_SEED=${seed}), events ${done.join(' ')}: ${what}`
+      const why = (what: string) => `${seed === null ? `written order ${order}` : `seed ${seed} (WALNUT_TEST_SEED=${seed})`}, events ${done.join(' ')}: ${what}`
       hold()
       await turnRuns()
       transport(true)
@@ -1060,8 +1072,8 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
         settle: (sid, requestId) => tracker.settleStoppedPrompt(sid, requestId),
         quietMs: 0,
       })
-      for (let step = 0; step < STEPS; step++) {
-        const ev = EVENTS[Math.floor(rnd() * EVENTS.length)]!
+      for (let step = 0; step < steps; step++) {
+        const ev = pick()
         // An event that cannot happen now (an exit of no process, a resume of a live one) draws again.
         if ((ev === 'exit' || ev === 'die') && !alive) { step--; continue }
         if (ev === 'resume' && alive) { step--; continue }
@@ -1114,7 +1126,7 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
             // Its death is known (gone): the prompt the row held is settled with the stop.
             if (before?.pendingPermission) {
               expect(row?.pendingPermission, why('the stale repair of a known death settles the prompt')).toBeUndefined()
-              settledByRepair.push(seed)
+              settledByRepair++
             }
           } else {
             expect(endOf(row), why('the stale repair leaves a live or ended row alone')).toEqual(endOf(before))
@@ -1144,10 +1156,7 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
           expect(after?.pendingPermission?.requestId, why('a live row keeps the prompt its CLI asked')).toBe(held)
         }
       }
+      if (script) expect(settledByRepair, why('the written order reaches the settle')).toBe(1)
     })
   }
-
-  it('the fixed orders reach a prompt that the stale repair settles (gone and settle are drawn)', () => {
-    expect(settledByRepair.filter((seed) => FIXED_SEEDS.includes(seed)).length).toBeGreaterThan(0)
-  })
 })

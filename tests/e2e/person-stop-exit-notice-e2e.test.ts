@@ -1,28 +1,33 @@
 /**
- * The exit of a CLI a person's Stop ended tells no one it failed: no "Session Error" card, no push,
- * and the task stays where it was (not moved to Needs you); the runner still ends the turn with it
- * and hands the queue on (src/providers/claude-code-session.ts sayExitTurnEnd, judged by
- * personEndOutlives, the same judgment the exit's writes keep the person's end by).
+ * The exit of a CLI a person's Stop ended tells no one it failed: no "Session Error" card, and the
+ * task stays where it was (not moved to Needs you); the runner still ends the turn with it and hands
+ * the queue on (src/providers/claude-code-session.ts sayExitTurnEnd, judged by personEndOutlives, the
+ * same judgment the exit's writes keep the person's end by).
  *
- * Before: a Stop the host did not confirm at once (pending, so the teardown mark is undone) and was
- * confirmed on a resend made the CLI's exit a plain session:error: the server raised a card
- * (web/server.ts) and moved the task to NEED_ACTION, whichever came first, the exit or the confirm
- * (the daemon reports the exit of the CLI it stopped before it answers the stop:
- * daemon-session-stop.ts).
+ * The case: a Stop the host did not confirm at once (pending, so the teardown mark is undone), then
+ * the CLI's exit reported as a death the daemon did not count as that stop, before or after the
+ * Stop is confirmed on a resend. With the current daemon that is a CLI that died with its host while
+ * the Stop waited for its next try, a daemon that refused before it signalled, an older daemon, or an
+ * exit with no code. The exit of a CLI the daemon's own stop ended comes as code 0 (daemon-core.ts
+ * reapSession) and takes the quiet exit path, never this one. The mock daemon's exit here carries
+ * no code (read as 1), and stands for a death the daemon did not count as the stop. Before: that
+ * exit was a plain session:error, so the server raised a card (web/server.ts) and moved the task to
+ * NEED_ACTION.
  *
- * Pushes: the fake APNs channel is counted in every case, and none goes out in any, before the fix
- * too: no producer on a running server sends session:error to the push sender (core/push-notification.ts
- * header, tests/core/push-producer-ratchet.test.ts). Its own skip of a person's end is pinned where
- * it is fed directly (tests/core/push-notification-lane.test.ts).
+ * Pushes are not checked here: no producer on a running server sends session:error to the push
+ * sender (core/push-notification.ts header, tests/core/push-producer-ratchet.test.ts), so a count of
+ * none is the same before and after the change and tells nothing. The push sender's own skip of a
+ * person's end is pinned where it is fed directly (tests/core/push-notification-lane.test.ts). The
+ * fake APNs channel only keeps a real push from going out.
  *
  * Real: the server and its session:error handlers, the push sender, the tracker and task store, the
  * singleton runner, terminateSession and the stop coordinator, a ClaudeCodeSession attached over a
  * real RemoteSessionManager and DaemonConnection to a mock daemon, the daemon's exit event.
  * Stood in: the mock daemon (a first stop answered with an error, a later stop of a session it holds
- * no process for answered stopped), APNs (the fake channel counts what would go to the phone), the
+ * no process for answered stopped, an exit with no code), APNs (a fake channel), the
  * pooled connection lookup (the attached session's own link), processNext (recorded).
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -36,7 +41,7 @@ vi.mock('../../src/providers/session-manager.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/providers/session-manager.js')>()),
   ensureLocalDaemon: async () => {},
 }))
-/** The fake channel: what the push sender hands to APNs, nothing sent. */
+/** A fake APNs channel: nothing is sent. */
 const sendApns = vi.hoisted(() => vi.fn(async (targets: unknown[]) => ({ attempted: true, sent: targets.length, failed: 0, deadTokens: [] as string[] })))
 vi.mock('../../src/core/push/apns.js', () => ({
   sendApns,
@@ -109,7 +114,6 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
-  sendApns.mockClear()
   said = []
   ended = []
   bus.subscribe('person-stop-exit-said', (e) => {
@@ -138,7 +142,7 @@ interface Case {
   taskId: string
   a: Attached
   conn: daemonConnections.DaemonConnection
-  /** The next stop of this session the host carries out reports the CLI's exit before it answers (daemon-session-stop.ts). */
+  /** On the next stop of this session the CLI's exit comes before the answer, a death the host did not count as that stop. */
   exitFirst: boolean
 }
 
@@ -190,36 +194,32 @@ async function stopLeftPending(c: Case): Promise<void> {
   expect(c.a._expectedTeardown).toBe(false)
 }
 
-/** The resend's stop: the host ends the CLI and reports its exit first, then answers stopped. */
+/** The resend's stop: the CLI's exit comes first (a death the host did not count as this stop), then the stop is answered stopped. */
 function exitBeforeStopAnswer(c: Case): void { c.exitFirst = true }
 
 /**
- * What the user is told of `c` once its `turnEnds` turn ends are said and handled: the error cards, the pushes,
+ * What the user is told of `c` once its `turnEnds` turn ends are said and handled: the error cards
  * and whether the task moved to Needs you. Each session:error is handed on by the runner
  * (processNext) and handled by the server, whose handler ends every path it takes here with
- * session:ended (web/server.ts).
+ * session:ended (web/server.ts) once its card and phase move are written.
  */
-async function told(c: Case, turnEnds: number): Promise<{ cards: number; pushes: number; needsYou: boolean }> {
+async function told(c: Case, turnEnds: number): Promise<{ cards: number; needsYou: boolean }> {
   await vi.waitFor(() => {
     expect(saidFor(c)).toHaveLength(turnEnds)
     expect(handedOn.mock.calls.filter(([sid]) => sid === c.sid)).toHaveLength(turnEnds)
     expect(ended.filter((sid) => sid === c.sid)).toHaveLength(turnEnds)
   }, { timeout: loadScaled(5_000), interval: 10 })
   await settled(c.a)
-  // A push would follow off the bus: a real window in which one could come.
-  await vi.waitFor(async () => {
-    const before = sendApns.mock.calls.length
-    await new Promise((r) => setTimeout(r, 300))
-    expect(sendApns.mock.calls.length).toBe(before)
-  }, { timeout: loadScaled(5_000), interval: 10 })
-  await endKeptWork()
   // The session's error card (server.ts publishSessionErrorNotification: an operation error naming
   // the session; its title is the humanized one), counted with its folded repeats.
   const cards = (await listNotifications()).feed
     .filter((n) => n.kind === 'operation-error' && n.sessionId === c.sid)
     .reduce((sum, n) => sum + ((n as { count?: number }).count ?? 1), 0)
-  return { cards, pushes: sendApns.mock.calls.length, needsYou: (await getTask(c.taskId)).phase === 'NEED_ACTION' }
+  return { cards, needsYou: (await getTask(c.taskId)).phase === 'NEED_ACTION' }
 }
+
+/** The stop coordinator's armed tries, by session. */
+const retriesOf = () => (sessionStops as unknown as { retries: Map<string, unknown> }).retries
 
 const saidFor = (c: Case) => said.filter((e) => (e.data as { sessionId?: string }).sessionId === c.sid).map((e) => e.data as Record<string, unknown>)
 
@@ -230,7 +230,7 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
     exitBeforeStopAnswer(c)
     await sessionStops.flush('__local__')
 
-    expect(await told(c, 1)).toEqual({ cards: 0, pushes: 0, needsYou: false })
+    expect(await told(c, 1)).toEqual({ cards: 0, needsYou: false })
     expect(saidFor(c)).toEqual([expect.objectContaining({ endedByPerson: true })])
     const row = await tracker.getSessionByClaudeId(c.sid)
     expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user', stopRequest: { state: 'confirmed' } })
@@ -249,7 +249,7 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
     // The daemon's exit message carries no code: read as 1, a failure with no teardown mark.
     daemon.emitEvent('exit', { sid: c.sid })
 
-    expect(await told(c, 1)).toEqual({ cards: 0, pushes: 0, needsYou: false })
+    expect(await told(c, 1)).toEqual({ cards: 0, needsYou: false })
     expect(saidFor(c)).toEqual([expect.objectContaining({ error: 'Session process exited with code 1', endedByPerson: true })])
     const row = await tracker.getSessionByClaudeId(c.sid)
     expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
@@ -262,13 +262,13 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
   it('the exit, then a Stop, then its confirm: the CLI died before the Stop, so one card and Needs you', async () => {
     const c = await cliRuns()
     daemon.emitEvent('exit', { sid: c.sid })
-    expect(await told(c, 1)).toEqual({ cards: 1, pushes: 0, needsYou: true })
+    expect(await told(c, 1)).toEqual({ cards: 1, needsYou: true })
     expect(saidFor(c)).toEqual([expect.not.objectContaining({ endedByPerson: expect.anything() })])
 
     // The Stop after it: the host holds no process and answers stopped; nothing more is told.
     expect(await terminateSession(c.sid)).toMatchObject({ stopRequest: { state: 'confirmed' } })
     await settled(c.a)
-    expect(await told(c, 1)).toEqual({ cards: 1, pushes: 0, needsYou: true })
+    expect(await told(c, 1)).toEqual({ cards: 1, needsYou: true })
     expect(saidFor(c)).toHaveLength(1)
   })
 
@@ -293,7 +293,7 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
 
     // It exits before its init line, saying why: a startup failure.
     daemon.emitEvent('exit', { sid: c.sid, code: 1, stderr: 'Error: the settings file could not be read' })
-    expect(await told(c, 1)).toEqual({ cards: 1, pushes: 0, needsYou: true })
+    expect(await told(c, 1)).toEqual({ cards: 1, needsYou: true })
     expect(saidFor(c)).toEqual([expect.not.objectContaining({ endedByPerson: expect.anything() })])
     expect(String(saidFor(c)[0]!.error)).toContain('could not start')
   })
@@ -301,7 +301,7 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
   it('an ordinary crash with no Stop: one card and Needs you, as before', async () => {
     const c = await cliRuns()
     daemon.emitEvent('exit', { sid: c.sid, code: 1 })
-    expect(await told(c, 1)).toEqual({ cards: 1, pushes: 0, needsYou: true })
+    expect(await told(c, 1)).toEqual({ cards: 1, needsYou: true })
     expect(saidFor(c)).toEqual([expect.not.objectContaining({ endedByPerson: expect.anything() })])
     expect((await tracker.getSessionByClaudeId(c.sid))?.process_status).toBe('error')
   })
@@ -309,22 +309,22 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
 
 /**
  * Random orders of a person's Stop (answered at once, after which terminate lets go of the session
- * object, or left pending and answered on a resend), the CLI's exit (on its own, or reported by the resend's stop before its
- * answer) and a resume (a new process). Each case draws from a seed: a fixed set, and one more from
+ * object, or left pending and answered on a resend), the CLI's exit (on its own, or with the resend's stop before its
+ * answer; never one the daemon counted as the stop) and a resume (a new process). Each case draws from a seed: a fixed set, and one more from
  * WALNUT_TEST_SEED when it is set (its name does not change with it; the seed is in every message, to
- * replay it). Observed after every event, against the model: the error cards, the pushes, whether the
+ * replay it). Observed after every event, against the model: the error cards, whether the
  * task moved to Needs you, and the turn ends said (each one handed on), with whether each said a
  * person's end. The model: an exit is told unless the person's end is of that process (their Stop
  * answered before it, or by the try that ended it); the exit of a process whose Stop was answered at
  * once reaches no object (it says nothing). A told exit raises the session's one card (a repeat within the absorber's
  * minute folds into nothing: server.ts publishErrorNotification) and moves the task to Needs you.
- * Nothing goes to the phone in any order (see the header).
+ * A Stop still pending when the order ends is withdrawn by the case itself, so no retry of it is left.
  */
 describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a resume', () => {
   type Ev = 'stop' | 'confirm' | 'exit' | 'resume'
   const EVENTS: Ev[] = ['stop', 'confirm', 'exit', 'resume']
   /**
-   * Fixed seeds drawn so every order of interest comes up: the exit reported by the resend's stop
+   * Fixed seeds drawn so every order of interest comes up: an exit that comes with the resend's stop,
    * before its answer (6, 24, 53), the answer and then the exit (8, 40), an exit while the Stop waits
    * for its next try (5, 9), a Stop answered at once (1), and exits and resumes with no Stop (1, 6, 24).
    */
@@ -350,6 +350,13 @@ describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a r
       const done: string[] = []
       const why = (what: string) => `seed ${seed} (WALNUT_TEST_SEED=${seed}), events ${done.join(' ')}: ${what}`
       const c = await cliRuns()
+      // A Stop the order left pending: withdrawn here, so neither it nor its next try (a real timer,
+      // STOP_RETRY_DELAYS_MS) outlives the case.
+      onTestFinished(async () => {
+        const left = (await tracker.getSessionByClaudeId(c.sid))?.stopRequest
+        if (left?.state === 'pending') expect(await sessionStops.withdraw(c.sid, left.id, 'the test case ended'), why('the left Stop is withdrawn')).toBe(true)
+        expect(retriesOf().has(c.sid), why('no try of a Stop is left armed')).toBe(false)
+      })
       let alive = true
       /** The person's end is of the running process (their Stop was answered while it ran). */
       let personEndOfThis = false
@@ -421,7 +428,7 @@ describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a r
           marked = false
         }
         const seen = await told(c, turnEnds.length)
-        expect(seen, why('cards, pushes and Needs you')).toEqual({ cards: toldExits > 0 ? 1 : 0, pushes: 0, needsYou: toldExits > 0 })
+        expect(seen, why('cards and Needs you')).toEqual({ cards: toldExits > 0 ? 1 : 0, needsYou: toldExits > 0 })
         expect(saidFor(c).map((d) => d.endedByPerson === true), why('each turn end says whether a person ended it')).toEqual(turnEnds)
       }
     })

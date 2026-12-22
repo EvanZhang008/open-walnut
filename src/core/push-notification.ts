@@ -34,6 +34,7 @@ import { holdPushForQuiet, initQuietHold } from './push/quiet-hold.js'
 import { deliverPush } from './push/deliver.js'
 import { isQuietTurn } from './sessions/quiet-turn.js'
 import { stripInternalLines } from '../lib/internal-lines.js'
+import { sessionErrorTellsPerson } from './sessions/session-error-told.js'
 
 /**
  * Send a push notification if no WebSocket clients are connected.
@@ -153,7 +154,7 @@ export function initPushNotifications(): void {
           // The parked message says it, with Retry (Claude Code not installed yet): a setup step at this computer.
           if (data.saidOnMessage) break
           // The exit of a process a person's Stop ended: their own Stop, nothing to tell them.
-          if (data.endedByPerson) break
+          if (!sessionErrorTellsPerson(data)) break
           const error = data.error
           const lane = await laneIdsFor(data.sessionId)
           if (lane === 'silent') break

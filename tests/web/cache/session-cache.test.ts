@@ -616,7 +616,7 @@ describe('WS: session:error', () => {
 
   it('the session panel\'s own stream (useSessionStream) adds its error row on the same rule', () => {
     const hook = fs.readFileSync(path.resolve(import.meta.dirname, '../../../web/src/hooks/useSessionStream.ts'), 'utf8');
-    expect(hook).toContain('if (error && !isFolderGoneReason(error) && !saidOnMessage && !endedByPerson) {');
+    expect(hook).toContain('if (error && !isFolderGoneReason(error) && !saidOnMessage && sessionErrorTellsPerson(data)) {');
   });
 
   it('truncates long error messages to 500 chars', () => {

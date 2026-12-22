@@ -92,8 +92,8 @@ export class SessionStopCoordinator {
 
   /**
    * Resolves once the stop work of `sid` on its way now (a try and its confirm) is done; never
-   * rejects. A process exit that comes while a stop is pending is judged after it (the daemon
-   * reports the exit of the CLI it stopped before it answers: claude-code-session.ts sayExitTurnEnd).
+   * rejects. A process exit that comes while a stop is pending is judged after it, since that try's
+   * confirm may write the person's end (claude-code-session.ts sayExitTurnEnd).
    */
   async settled(sid: string): Promise<void> {
     await this.pending.get(sid)?.catch(() => {})

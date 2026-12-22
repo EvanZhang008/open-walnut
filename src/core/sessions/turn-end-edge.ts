@@ -20,6 +20,7 @@
  */
 import { TURN_RETRY_TRAITS } from './turn-run.js'
 import { stampedTakenBy } from './turn-run-host.js'
+import { sessionErrorTellsPerson } from './session-error-told.js'
 
 export type TurnEndEdge = 'session:result' | 'session:error'
 
@@ -32,7 +33,6 @@ interface TurnEndData {
   detachedBgActive?: unknown
   wakeupPending?: unknown
   errorKind?: unknown
-  endedByPerson?: unknown
   hostTakenBy?: unknown
 }
 
@@ -58,6 +58,6 @@ export function turnEndEdgeOf(name: string, data: unknown): TurnEndEdge | null {
     if (turnEndWorkContinues(d)) return null
     return d.isError === true ? 'session:error' : 'session:result'
   }
-  if (name === 'session:error') return d.errorKind === 'delivery_failed' || d.endedByPerson === true ? null : 'session:error'
+  if (name === 'session:error') return d.errorKind === 'delivery_failed' || !sessionErrorTellsPerson(d) ? null : 'session:error'
   return null
 }

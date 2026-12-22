@@ -16,6 +16,7 @@
  * A reply sent back after the phone drew its words is taken back with a frame of its own (takeBack).
  */
 import { emitSse } from './sse-channels.js'
+import { sessionErrorTellsPerson } from '../core/sessions/session-error-told.js'
 import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
 import { liveHoldScript } from '../core/reply-language-gate-setting.js'
 import { translatedStep, translateSteps } from '../core/sessions/step-translate.js'
@@ -184,6 +185,12 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:error': {
       release(key, sid, true)
+      // The exit of a process a person's Stop ended: their Stop, not a failure. The phone still needs
+      // the turn to end, so it gets the turn's end, never an error banner.
+      if (!sessionErrorTellsPerson(d)) {
+        emitSse(key, 'turn-end', {})
+        return
+      }
       emitSse(key, 'error', { message: typeof d.error === 'string' ? d.error : 'session error' })
       return
     }

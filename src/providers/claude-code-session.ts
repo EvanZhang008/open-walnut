@@ -8316,10 +8316,14 @@ export class ClaudeCodeSession {
    * error card, push, phase move or error row follows it.
    * Judged on the row as it stands, read at once: a confirm or a lost host's stop writes a person's
    * end only over a stop still pending, so a row with none pending is judged now, as the exit's own
-   * writes judge it. With one pending, its try may be the one that ended this process: the daemon
-   * ends the CLI and reports the exit before it answers the stop, so the exit comes first. Said once
-   * the try on its way settled, judged on the row then. No try on its way (one waiting for its next
-   * try): judged then all the same, a real exit unless the row says otherwise.
+   * writes judge it. With one pending, the exit can come while its try is on its way and that try's
+   * confirm writes the person's end after it. Said once the try on its way settled, judged on the
+   * row then. No try on its way (one waiting for its next try): judged then all the same, a real
+   * exit unless the row says otherwise.
+   * Which exits come here: one the daemon did not count as a stop (the CLI died with its host while
+   * the Stop waited, a daemon that refused before it signalled, an older daemon, an exit with no
+   * code). The exit of a CLI the daemon's own stop ended comes as code 0 (daemon-core.ts reapSession)
+   * and takes the quiet exit path, never this one.
    */
   private sayExitTurnEnd(errMsg: string, startRecovering: boolean, exiting: ExitingProcess): void {
     const sid = this.claudeSessionId
