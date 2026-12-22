@@ -19,7 +19,7 @@
  * card (his own change of the view: Threads opened, another chat).
  */
 import { attachLeaveMotion, type Handoff, type LeaveMotion } from './leave-motion';
-import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS, cardsIn, viewChangedAt } from './leave-motion-parts';
+import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, cardsIn, hisViewChange } from './leave-motion-parts';
 
 /** What is taller than this share of the window is no surface. */
 const MAX_SHARE = 0.6;
@@ -66,7 +66,7 @@ function settle(): void {
   const batch = handed;
   handed = [];
   // His own change of the view, or a hidden page (no frame would play it): no close.
-  const view = document.hidden || performance.now() - viewChangedAt() < VIEW_CHANGE_MS;
+  const view = document.hidden || hisViewChange();
   const closes = new Map<HTMLElement, { link: Link; h: Handoff }>();
   for (const h of batch) {
     if (view || h.root.isConnected) continue;

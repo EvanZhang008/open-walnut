@@ -48,8 +48,12 @@
  * Not a close: a card removed with others (several at once: a filter, another node shown), a list
  * holding more than one card removed whole (a fold), or a removal right after a click outside every
  * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
- * or a hidden page: nothing plays here. Another thing shown in the root (another node, the Tree in
- * place of the cards) ends the run itself, and every copy it kept goes with it (useLeaveMotion's key).
+ * or a hidden page: nothing plays here. And nothing of a change of the view is held in the page
+ * (viewChange: what React removed still holds a live card, or follows that click): a copy inside it,
+ * fading or staying, goes with it at once, so a group he folds, a view he leaves or a filter takes its
+ * room with it. Only what React removes around a copy and nothing else (its group, empty once its
+ * last card left) is put back with it. Another node shown in the root ends the run itself, and every
+ * copy it kept goes with it (useLeaveMotion's key).
  */
 import { closePlan } from './close-motion';
 import { backInPlace, stayInPlace, wentFor, type Went } from './leave-motion-stay';
@@ -57,8 +61,8 @@ import type { Handoff, LeaveMotion, LeaveOptions } from './leave-motion-types';
 import { bottomUp, isRelease, ownEntry, ownLineAfter, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
-import { CARD_ROWS, COVERS_ATTR, COVER_LIST_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, followersOf, leftByHimAt, markLeaving, nearView, pointerBelow, recordsOf, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, type Removed } from './leave-motion-parts';
+import { CARD_ROWS, COVERS_ATTR, COVER_LIST_ATTR, LEAVING_ATTR, MAX_AT_ONCE, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
+  HELD_AGAIN_MS, HELD_MS, followersOf, leftByHimAt, markLeaving, nearView, pointerBelow, recordsOf, whenVisibilityChanges, reinsert, showAgain, hisViewChange, viewChange, watchInput, type Removed } from './leave-motion-parts';
 import { forgetDrift, healStay, holdShrunkLines, lineFrom, stayBox } from './leave-scroll';
 import { holdCarrier, letCarrierGo } from './leave-carry';
 import { keepPlaceAgainstGrowth } from './leave-grow';
@@ -196,13 +200,16 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       if (r.node.isConnected) continue;
       // An answer on its way out goes with what React removed around it (its card): one close, the card's.
       for (const g of [...ghosts]) if (g.entry && r.node.contains(g.el)) { if (heldFrom(g) !== null) since.set(r.node, g.at); finish(g, true); }
-      const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
-      if (inside.length && adopt(r, inside, root)) back.push(...inside);
+      const inside = [...ghosts].filter((g) => g.state !== 'done' && r.node !== g.el && r.node.contains(g.el));
+      // A change of the view (viewChange) is held nowhere in the page: every copy in it goes with it, at once.
+      if (viewChange(r)) { for (const g of inside) { g.why = 'went with a change of the view'; cancel(g); } continue; }
+      const held = inside.filter((g) => g.state !== 'out');
+      if (held.length && adopt(r, held, root)) back.push(...held);
     }
     const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1 || (release && x.cards.length > 1));
     const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r, root) })).filter((x) => x.entry);
     const count = closes.length + entries.length;
-    if (!count || (!release && (count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS))) {
+    if (!count || (!release && (count > MAX_AT_ONCE || hisViewChange()))) {
       reportSkipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');
       back.push(...keepTaken(ghosts, removed, root));
       holdBeside(others);

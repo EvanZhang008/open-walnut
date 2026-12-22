@@ -7,8 +7,8 @@
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 import { focusReads } from './useThreadsHold';
 import { LIST_BAR } from './thread-focus';
-import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT } from './leave-motion-names';
-import { hovered, pointerNow, windowHis } from './leave-input';
+import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, VIEW_CHANGE_MS } from './leave-motion-names';
+import { hovered, pointerNow, viewChangedAt, windowHis } from './leave-input';
 // The names and his input, each in its own file now; still given from here for every reader of the parts.
 export { CARD_ROWS, drawnAs, ENTRY_ROWS, entryDrawnAs, COVERS_ATTR, COVER_LIST_ATTR, COVER_LIST_PROPS, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS } from './leave-motion-names';
 export { noteOwnLeave, heldNoLeave, ownLeaveCount, noteOwnEntryAcks, ANSWERED_MS, entryAcksAnswered, answersLeftByHimAt, LINE_LOOKS, entryLeftByHimAt, watchInput, whenVisibilityChanges, pointerNow, hovered, windowHis, viewChangedAt, leftByHimAt } from './leave-input';
@@ -155,6 +155,17 @@ export function reinsert(r: Removed, root: HTMLElement): boolean {
 export function cardsIn(node: HTMLElement): HTMLElement[] {
   return node.matches(CARD_ROWS) ? [node] : Array.from(node.querySelectorAll<HTMLElement>(CARD_ROWS));
 }
+
+/** A removal now follows his click outside every card: his own change of the view (a fold, a filter, another view). */
+export const hisViewChange = (): boolean => performance.now() - viewChangedAt() < VIEW_CHANGE_MS;
+
+/**
+ * What React removed around a copy is a change of the view, never the shell of a card on its way out:
+ * it still holds a live card (a copy reads as none: markLeaving), so cards went with it that play no
+ * close (a group folded, the list of another view, a filter), or it follows his click outside every
+ * card. The one test for every such removal: nothing of it is put back, the copies in it go with it.
+ */
+export const viewChange = (r: Removed): boolean => cardsIn(r.node).length > 0 || hisViewChange();
 
 /** The gap a flex or grid list keeps between its rows. */
 export function gapOf(el: Element | null): number {
