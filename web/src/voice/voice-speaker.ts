@@ -64,6 +64,9 @@ import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
 import { PcmFeed } from './pcm-feed';
 import { DuckGain } from './answer-duck';
 
+/** How long after a dip the output's level is still no measure of the room (see `dipped()`). */
+const DIP_TRAIL_S = 0.5;
+
 export type SpeakOutcome = 'done' | 'stopped';
 
 /**
@@ -228,14 +231,22 @@ export class VoiceSpeaker {
 
   /**
    * The answer down to `depth` of its level for `holdMs`, then back up by itself (ramps, on the
-   * audio clock). Asked again while it is down, it stays down that much longer. Answers false,
-   * and does nothing, when no sound of the answer goes through the gain: without `duck`, in a
-   * gap between pieces, and under the device's own voice.
+   * audio clock). Answers false, and does nothing, when no sound of the answer goes through the
+   * gain: without `duck`, in a gap between pieces, and under the device's own voice.
    */
   duck(depth: number, holdMs: number): boolean {
     if (!this.level || this.deviceSpeaking || !this.sources.size) return false;
     this.level.down(depth, holdMs / 1000, this.ctx.currentTime);
     return true;
+  }
+
+  /**
+   * The answer is turned down now, or was in the last half second: what the output's level reads
+   * then says nothing of what the room leaks (the detector's measure of the output trails a dip
+   * by about that long, voice-activity.ts). Always false without `duck`.
+   */
+  dipped(): boolean {
+    return this.level?.lowWithin(this.ctx.currentTime, DIP_TRAIL_S) ?? false;
   }
 
   /** The output's loudness now: 0 when silent, null while the device's voice speaks (not measurable). */

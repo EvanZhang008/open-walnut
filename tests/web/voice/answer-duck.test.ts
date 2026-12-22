@@ -5,8 +5,6 @@
  * playing goes through. With the experiment off no gain is in the path at all. Web Audio and
  * the speech route are fakes; nothing makes a sound.
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface Fetch { text: string; signal?: AbortSignal; resolve: () => void; resolveWith: (audio: unknown) => void; reject: (err: Error) => void }
@@ -22,8 +20,8 @@ vi.mock('../../../web/src/api/voice', () => ({
   spokenReply: async () => null,
 }))
 
-import { AnswerDuck, DUCK_DOWN_S, DUCK_OPTIONS, DUCK_UP_S, DuckGain, type DuckOptions } from '../../../web/src/voice/answer-duck'
-import { CANCELLED_BARGE_IN_OPTIONS, ECHO_LEARN_MS, VoiceActivity } from '../../../web/src/voice/voice-activity'
+import { AnswerDuck, DUCK_DOWN_S, DUCK_LEAD_S, DUCK_OPTIONS, DUCK_UP_S, DuckGain, dipMs, type DipSample, type DuckOptions } from '../../../web/src/voice/answer-duck'
+import { BARGE_IN_OPTIONS, CANCELLED_BARGE_IN_OPTIONS, ECHO_LEARN_MS, VoiceActivity } from '../../../web/src/voice/voice-activity'
 import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental'
@@ -58,26 +56,30 @@ function largestStep(p: SimParam, from: number, to: number): number {
   return worst
 }
 
-const FIXED: DuckOptions = { startMs: 40, depth: 0.35, holdMs: 600, extend: false, maxMs: 3000 }
-const EXTENDED: DuckOptions = { ...FIXED, extend: true }
-const WHOLE_MS = (DUCK_DOWN_S + DUCK_UP_S) * 1000
+/** No budget: every dip is free (the rule as it was before the budget), set off by the second loud sample in a row. */
+const NO_BUDGET = { windowMs: 10_000, freeDips: Infinity, strictMs: 40, maxDips: Infinity, followMs: 2000 }
+const FIXED: DuckOptions = { startMs: 40, depth: 0.35, holdMs: 600, ...NO_BUDGET }
+const DIP_MS = dipMs(600)
+const LEAD_MS = DUCK_LEAD_S * 1000
+
+/** A rule, what it asked of the speaker, and one sample of an answer being read through a mic the browser cancels the output from. */
+const rule = (opts: DuckOptions, { does = true, on = true }: { does?: boolean; on?: boolean } = {}) => {
+  const asked: { depth: number; holdMs: number }[] = []
+  const duck = new AnswerDuck(opts, on, (depth, holdMs) => { asked.push({ depth, holdMs }); return does })
+  const feed = (loudMs: number | null, nowMs: number, more: Partial<DipSample> = {}) => duck.sample({ phase: 'speaking', cancelled: true, talkOver: false, loudMs, nowMs, ...more })
+  return { duck, asked, feed }
+}
 
 describe('the rule that sets a dip off', () => {
-  const rule = (opts: DuckOptions, does = true) => {
-    const asked: { depth: number; holdMs: number }[] = []
-    const duck = new AnswerDuck(opts, (depth, holdMs) => { asked.push({ depth, holdMs }); return does })
-    return { duck, asked }
-  }
-
   /** A detector under an answer through a mic the browser cancels the output from, and a rule fed by it, a sample every 50 ms. */
   const underAnswer = (opts: DuckOptions) => {
     const activity = new VoiceActivity(CANCELLED_BARGE_IN_OPTIONS)
     activity.reset(CANCELLED_BARGE_IN_OPTIONS)
-    const { duck, asked } = rule(opts)
+    const { asked, feed } = rule(opts)
     let now = 0
     const sample = (mic: number) => {
       activity.push(mic, now, 0.07)
-      duck.push(activity.loudTime, now, true)
+      feed(activity.loudTime, now)
       now += 50
     }
     return { activity, asked, sample, now: () => now }
@@ -117,93 +119,235 @@ describe('the rule that sets a dip off', () => {
     expect(DUCK_OPTIONS.depth).toBeGreaterThan(0)
     expect(DUCK_OPTIONS.depth).toBeLessThan(1)
     expect(DUCK_OPTIONS.holdMs).toBeGreaterThanOrEqual(200)
-    expect(DUCK_OPTIONS.holdMs + WHOLE_MS).toBeLessThan(1000)
+    expect(dipMs(DUCK_OPTIONS.holdMs)).toBeLessThan(1000)
     expect(DUCK_OPTIONS.startMs).toBeGreaterThanOrEqual(0)
     expect(DUCK_OPTIONS.startMs).toBeLessThan(CANCELLED_BARGE_IN_OPTIONS.startMs)
+    // Once the free dips are spent it takes more than one loud sample, and still less than the talk-over itself.
+    expect(DUCK_OPTIONS.strictMs).toBeGreaterThan(DUCK_OPTIONS.startMs)
+    expect(DUCK_OPTIONS.strictMs).toBeLessThan(CANCELLED_BARGE_IN_OPTIONS.startMs)
+    // The budget's bound: the dips of one window, each at its whole length, are a quarter of the window at most.
+    expect(DUCK_OPTIONS.maxDips * dipMs(DUCK_OPTIONS.holdMs)).toBeLessThanOrEqual(DUCK_OPTIONS.windowMs / 4)
   })
 
-  it('nothing on a mic that hears the speaker', () => {
-    const { duck, asked } = rule(FIXED)
-    for (let now = 0; now < 2000; now += 50) duck.push(200, now, false)
+  it('a dip is not asked for again while it lasts, and the next one starts once it is back up', () => {
+    const { duck, asked, feed } = rule(FIXED)
+    // Loud all the way through the first dip (down, held, back up): asked once.
+    for (let now = 0; now < DIP_MS; now += 50) feed(100, now)
+    expect(asked).toHaveLength(1)
+    // Back at the full level, and still loud: the second one (it begins the ramp's few milliseconds of lead after its sample).
+    feed(100, 850)
+    expect(asked).toHaveLength(2)
+    expect(duck.report(900)).toEqual({ dips: 2, ms: DIP_MS + 50 - LEAD_MS })
+  })
+
+  it('a dip the speaker did not do (nothing of the answer sounds) is not counted, and costs no budget', () => {
+    const { duck, asked, feed } = rule(DUCK_OPTIONS, { does: false })
+    for (let now = 0; now < 1000; now += 50) expect(feed(0, now)).toBe(false)
+    expect(asked).toHaveLength(20)
+    expect(duck.report(1000)).toEqual({ dips: 0, ms: 0 })
+  })
+
+  it('the report counts the dips and the time below the full level, a dip cut short by the answer ending up to there, and starts over', () => {
+    const { duck, feed } = rule(FIXED)
+    feed(100, 1000)
+    for (let now = 1050; now < 5000; now += 50) feed(null, now)
+    feed(100, 5000)
+    // The answer is left 200 ms into the second dip.
+    expect(duck.report(5200)).toEqual({ dips: 2, ms: DIP_MS + 200 - LEAD_MS })
+    expect(duck.report(6000)).toEqual({ dips: 0, ms: 0 })
+    // A new answer: a dip starts at once, the one cut short is not "still going".
+    feed(100, 6000)
+    expect(duck.report(6100)).toEqual({ dips: 1, ms: 100 - LEAD_MS })
+  })
+})
+
+describe('which samples the rule takes: the whole decision voice mode\'s timer leaves to it', () => {
+  /** Loud for two seconds, every sample one that would set a dip off, under the given conditions. */
+  const dipsWith = (more: Partial<DipSample>, on = true) => {
+    const { duck, asked, feed } = rule(DUCK_OPTIONS, { on })
+    const set: boolean[] = []
+    for (let now = 0; now < 2000; now += 50) set.push(feed(now % 100 === 0 ? 0 : 50, now, more))
+    return { duck, asked, set }
+  }
+
+  it('with the experiment on, an answer being read and a mic the browser cancels the output from: it dips', () => {
+    const { asked, set, duck } = dipsWith({})
+    expect(asked.length).toBeGreaterThan(0)
+    expect(set[0]).toBe(true)
+    expect(duck.report(2000)!.dips).toBe(asked.length)
+  })
+
+  it('with the experiment off nothing is ever asked of the speaker, whatever the samples, and nothing is reported', () => {
+    for (const more of [{}, { phase: 'waiting' }, { cancelled: false }, { talkOver: true }]) {
+      const { asked, set, duck } = dipsWith(more, false)
+      expect(asked).toEqual([])
+      expect(set.every((x) => !x)).toBe(true)
+      expect(duck.report(2000)).toBeNull()
+    }
+  })
+
+  it.each(['waiting', 'listening', 'transcribing', 'paused'])('never in the phase %s: only an answer being read dips (the waiting cue is no answer)', (phase) => {
+    const { asked, duck } = dipsWith({ phase })
     expect(asked).toEqual([])
     expect(duck.report(2000)).toEqual({ dips: 0, ms: 0 })
   })
 
-  it('a fixed dip is not asked for again while it lasts, and the next one starts once it is back up', () => {
-    const { duck, asked } = rule(FIXED)
-    // Loud all the way through the first dip (down, held, back up: 830 ms): asked once.
-    for (let now = 0; now < 600 + WHOLE_MS; now += 50) duck.push(100, now, true)
-    expect(asked).toHaveLength(1)
-    // Back at the full level, and still loud: the second one.
-    duck.push(100, 850, true)
-    expect(asked).toHaveLength(2)
-    expect(duck.report(900)).toEqual({ dips: 2, ms: 600 + WHOLE_MS + 50 })
+  it('never on a mic that hears the speaker', () => {
+    const { asked, duck } = dipsWith({ cancelled: false })
+    expect(asked).toEqual([])
+    expect(duck.report(2000)).toEqual({ dips: 0, ms: 0 })
   })
 
-  it('an extended dip is held down by every sample that would set one off, and ends a hold after the last', () => {
-    const { duck, asked } = rule(EXTENDED)
-    for (let now = 0; now <= 400; now += 50) duck.push(100, now, true)
-    expect(asked).toHaveLength(9)
-    expect(asked.every((a) => a.holdMs === 600 && a.depth === 0.35)).toBe(true)
-    // Quiet from here: nothing more is asked, and it counts as one dip that lasted until the last ask's way back up.
-    for (let now = 450; now <= 3000; now += 50) duck.push(null, now, true)
-    expect(asked).toHaveLength(9)
-    expect(duck.report(3000)).toEqual({ dips: 1, ms: 400 + 600 + WHOLE_MS })
+  it('never at the sample that is the talk-over: the answer is held there, nothing is left to turn down', () => {
+    const { asked } = dipsWith({ talkOver: true })
+    expect(asked).toEqual([])
   })
 
-  it('an extended dip ends at its longest, and no new one starts until the mic was quiet once', () => {
-    const opts = { ...EXTENDED, maxMs: 1000 }
-    const { duck, asked } = rule(opts)
-    for (let now = 0; now <= 4000; now += 50) duck.push(100, now, true)
-    // Never held past the longest: the last ask's hold ends there.
-    const total = asked.length
-    expect(asked.at(-1)!.holdMs).toBeLessThanOrEqual(50)
-    expect(total).toBeLessThanOrEqual(1000 / 50 + 1)
-    // Quiet once (the loud count ran out), then loud again: a new dip.
-    duck.push(null, 4050, true)
-    duck.push(100, 4100, true)
-    expect(asked).toHaveLength(total + 1)
-    expect(duck.report(4150).dips).toBe(2)
+  it('a quiet mic never dips', () => {
+    const { asked, feed } = rule(DUCK_OPTIONS)
+    for (let now = 0; now < 5000; now += 50) feed(null, now)
+    expect(asked).toEqual([])
+  })
+})
+
+describe('the budget: sounds that are no talk-over never keep the answer down', () => {
+  /** The share of `ms` an answer was down, fed `loudAt(t)` every 50 ms with nobody ever talking over it. */
+  const downShare = (opts: DuckOptions, ms: number, loudAt: (t: number) => number | null) => {
+    const { duck, asked, feed } = rule(opts)
+    for (let t = 0; t < ms; t += 50) feed(loudAt(t), t)
+    const report = duck.report(ms)!
+    return { share: report.ms / ms, dips: report.dips, asked }
+  }
+  /** A key press: one loud sample alone (the first of a count, never a second in a row). */
+  const keyEvery = (everyMs: number) => (t: number) => (t % everyMs === 0 ? 0 : null)
+
+  it('one loud sample a second for a minute (typing, a television): the answer is down a quarter of the time at most', () => {
+    const { share, dips } = downShare(DUCK_OPTIONS, 60_000, keyEvery(1000))
+    expect(share).toBeLessThanOrEqual(0.25)
+    // A key press is one loud sample: once the free dips of a window are spent it sets nothing off.
+    expect(dips).toBeLessThanOrEqual(Math.ceil(60_000 / DUCK_OPTIONS.windowMs) * DUCK_OPTIONS.freeDips)
+    // Without the budget the same minute is mostly quiet: this is what it is there to stop.
+    const before = downShare({ ...DUCK_OPTIONS, ...NO_BUDGET }, 60_000, keyEvery(1000))
+    expect(before.share).toBeGreaterThan(0.8)
+    expect(before.dips).toBe(60)
   })
 
-  it('a dip the speaker did not do (nothing of the answer sounds) is not counted', () => {
-    const { duck, asked } = rule(FIXED, false)
-    duck.push(100, 0, true)
-    duck.push(100, 50, true)
-    expect(asked).toHaveLength(2)
-    expect(duck.report(100)).toEqual({ dips: 0, ms: 0 })
+  it.each([250, 300, 500, 700, 1000])('a key press every %i ms for a minute: down a quarter of the time at most', (every) => {
+    expect(downShare(DUCK_OPTIONS, 60_000, keyEvery(every)).share).toBeLessThanOrEqual(0.25)
   })
 
-  it('the report counts the dips and the time below the full level, a dip cut short by the answer ending up to there, and starts over', () => {
-    const { duck } = rule(FIXED)
-    duck.push(100, 1000, true)
-    for (let now = 1050; now < 5000; now += 50) duck.push(null, now, true)
-    duck.push(100, 5000, true)
-    // The answer is left 200 ms into the second dip.
-    expect(duck.report(5200)).toEqual({ dips: 2, ms: 600 + WHOLE_MS + 200 })
-    expect(duck.report(6000)).toEqual({ dips: 0, ms: 0 })
-    // A new answer: a dip starts at once, the one cut short is not "still going".
-    duck.push(100, 6000, true)
-    expect(duck.report(6100)).toEqual({ dips: 1, ms: 100 })
+  it('a sound that never stops being loud (every sample a second one in a row) is bounded too: a quarter of any minute at most', () => {
+    const { share, dips } = downShare(DUCK_OPTIONS, 60_000, (t) => (t === 0 ? 0 : 50))
+    expect(share).toBeLessThanOrEqual(0.25)
+    expect(dips).toBeLessThanOrEqual(6 * DUCK_OPTIONS.maxDips)
+    // And no stretch of ten seconds holds more dips than the budget's most.
+    const { feed, asked } = rule(DUCK_OPTIONS)
+    const at: number[] = []
+    for (let t = 0; t < 60_000; t += 50) if (feed(t === 0 ? 0 : 50, t)) at.push(t)
+    expect(at).toHaveLength(asked.length)
+    for (const t of at) expect(at.filter((x) => x >= t && x < t + DUCK_OPTIONS.windowMs).length).toBeLessThanOrEqual(DUCK_OPTIONS.maxDips)
+  })
+
+  it('the free dips spent, one loud sample alone sets nothing off and the second in a row still does', () => {
+    const { asked, feed } = rule(DUCK_OPTIONS)
+    // Two key presses a second apart: two dips, and nothing followed either.
+    expect(feed(0, 0)).toBe(true)
+    expect(feed(0, 1000)).toBe(true)
+    // A third key press: nothing.
+    expect(feed(0, 2000)).toBe(false)
+    // Somebody starts to talk: the second loud sample in a row turns the answer down.
+    expect(feed(0, 3000)).toBe(false)
+    expect(feed(50, 3050)).toBe(true)
+    expect(asked).toHaveLength(3)
+    // That was the last of the window: nothing more, however loud, until the oldest dip is ten seconds old.
+    for (let t = 4000; t < 10_000; t += 50) expect(feed(100, t)).toBe(false)
+    // The first dip is out of the window: two are left in it, so the second sample in a row is asked for again.
+    expect(feed(0, 10_000)).toBe(false)
+    expect(feed(50, 10_050)).toBe(true)
+  })
+
+  it('the window passed with no dip in it, the first loud sample sets one off again', () => {
+    const { feed } = rule(DUCK_OPTIONS)
+    feed(0, 0)
+    feed(0, 1000)
+    expect(feed(0, 5000)).toBe(false)
+    expect(feed(0, 11_000)).toBe(true)
+  })
+
+  it('a dip a talk-over followed is not a wasted one: the answer was held, and the budget is as it was', () => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    // Again and again: somebody starts, the answer dips, the talk-over holds it. Never a stricter rule.
+    for (let i = 0; i < 6; i++) {
+      const t = i * 3000
+      expect(feed(0, t)).toBe(true)
+      expect(duck.report(t + 600, true)).toEqual({ dips: 1, ms: 600 - LEAD_MS })
+    }
+    // Held by the sound a dip began for, even when that dip was over by then (the talk-over comes up to 2 s after it).
+    expect(feed(0, 20_000)).toBe(true)
+    duck.report(20_000 + 1500, true)
+    expect(feed(0, 22_000)).toBe(true)
+    duck.report(23_000, true)
+    expect(feed(0, 24_000)).toBe(true)
+  })
+
+  it('a talk-over takes back only the dips just before it: key presses long before it stay counted', () => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    feed(0, 0)
+    feed(0, 1000)
+    // The person talks over the answer four seconds later: their own dip (the second sample in a row) is taken back.
+    expect(feed(50, 5000)).toBe(true)
+    duck.report(5600, true)
+    // The answer goes on (or the next one is read): the two key presses are still in the window.
+    expect(feed(0, 7000)).toBe(false)
+    expect(feed(50, 7050)).toBe(true)
+  })
+
+  it('an answer read to its end, or stopped, takes nothing back: the room is the same for the next answer', () => {
+    const { duck, feed } = rule(DUCK_OPTIONS)
+    feed(0, 0)
+    feed(0, 1000)
+    expect(duck.report(2000)).toEqual({ dips: 2, ms: 2 * DIP_MS })
+    // The next answer, three seconds later.
+    expect(feed(0, 5000)).toBe(false)
   })
 })
 
 describe('the level: down, held, back up, by ramps only', () => {
+  const L = DUCK_LEAD_S
+
   it('goes down in the ramp time, holds, and is back at the full level by itself', () => {
     const p = new SimParam()
     const level = new DuckGain(p)
     expect(level.valueAt(5)).toBe(1)
     level.down(0.35, 0.6, 10)
     expect(p.at(10)).toBeCloseTo(1)
-    expect(p.at(10 + DUCK_DOWN_S)).toBeCloseTo(0.35)
-    expect(p.at(10 + DUCK_DOWN_S + 0.3)).toBeCloseTo(0.35)
-    expect(p.at(10 + DUCK_DOWN_S + 0.6 + DUCK_UP_S / 2)).toBeCloseTo(0.675)
-    expect(p.at(10 + DUCK_DOWN_S + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
+    expect(p.at(10 + L)).toBeCloseTo(1)
+    expect(p.at(10 + L + DUCK_DOWN_S)).toBeCloseTo(0.35)
+    expect(p.at(10 + L + DUCK_DOWN_S + 0.3)).toBeCloseTo(0.35)
+    expect(p.at(10 + L + DUCK_DOWN_S + 0.6 + DUCK_UP_S / 2)).toBeCloseTo(0.675)
+    expect(p.at(10 + L + DUCK_DOWN_S + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
     expect(p.at(20)).toBe(1)
     // What the level says of itself is what the param plays.
     for (const t of [10, 10.01, 10.03, 10.2, 10.63, 10.7, 10.83, 11]) expect(level.valueAt(t)).toBeCloseTo(p.at(t))
     // Never a step: the steepest change is the ramp down's.
     expect(largestStep(p, 9.9, 11.2)).toBeLessThanOrEqual((1 - 0.35) / DUCK_DOWN_S * 0.001 + 1e-9)
+  })
+
+  it('nothing is scheduled at or before the clock as the page read it: the ramp begins a few milliseconds ahead', () => {
+    const p = new SimParam()
+    const level = new DuckGain(p)
+    level.down(0.2, 0.6, 3)
+    expect(p.events.length).toBeGreaterThan(0)
+    expect(Math.min(...p.events.map((e) => e.time))).toBeCloseTo(3 + DUCK_LEAD_S)
+    expect(DUCK_LEAD_S).toBeGreaterThanOrEqual(0.003)
+    expect(DUCK_LEAD_S).toBeLessThanOrEqual(0.02)
+    // A render thread a few milliseconds ahead of that reading still plays the full level, then the whole ramp.
+    expect(p.at(3 + DUCK_LEAD_S - 0.001)).toBe(1)
+    expect(p.at(3 + DUCK_LEAD_S + DUCK_DOWN_S)).toBeCloseTo(0.2)
+    // Again part way down and part way back up: still nothing in the past.
+    level.down(0.2, 0.6, 3.01)
+    level.down(0.2, 0.6, 3.75)
+    expect(p.events.filter((e) => e.time < 3 + DUCK_LEAD_S)).toEqual([])
   })
 
   it('asked again while down it stays down longer, with no new ramp; asked on the way back up it turns from where it is', () => {
@@ -218,15 +362,15 @@ describe('the level: down, held, back up, by ramps only', () => {
     playTo(0.4)
     level.down(0.35, 0.6, 0.4)
     // Held from the second ask: still down where the first one would have been half way up.
-    expect(p.at(0.03 + 0.6 + 0.1)).toBeCloseTo(0.35)
-    expect(p.at(0.4 + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
-    // On the way back up (half way: 0.675), asked again: down from there, not from the top and not by a step.
-    const mid = 1.0 + DUCK_UP_S / 2
+    expect(p.at(L + 0.03 + 0.6 + 0.1)).toBeCloseTo(0.35)
+    expect(p.at(0.4 + L + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
+    // On the way back up (half way: 0.675), asked again: down from where it is when the new ramp begins, not from the top and not by a step.
+    const mid = 1.0 + L + DUCK_UP_S / 2
     playTo(mid)
     expect(played.at(-1)).toBeCloseTo(0.675, 1)
     level.down(0.35, 0.6, mid)
     expect(p.at(mid)).toBeCloseTo(0.675)
-    expect(p.at(mid + DUCK_DOWN_S)).toBeCloseTo(0.35)
+    expect(p.at(mid + L + DUCK_DOWN_S)).toBeCloseTo(0.35)
     playTo(3)
     expect(played.at(-1)).toBe(1)
     let worst = 0
@@ -244,6 +388,63 @@ describe('the level: down, held, back up, by ramps only', () => {
     expect(p.at(2.3)).toBe(1)
     expect(p.at(5)).toBe(1)
     expect(level.valueAt(2.4)).toBe(1)
+  })
+
+  it('says it is low from the dip\'s start until a while after it is back up, and never otherwise', () => {
+    const p = new SimParam()
+    const level = new DuckGain(p)
+    expect(level.lowWithin(1, 0.5)).toBe(false)
+    level.down(0.2, 0.6, 2)
+    const upEnd = 2 + L + DUCK_DOWN_S + 0.6 + DUCK_UP_S
+    expect(level.lowWithin(2, 0.5)).toBe(true)
+    expect(level.lowWithin(2.4, 0.5)).toBe(true)
+    expect(level.lowWithin(upEnd + 0.49, 0.5)).toBe(true)
+    expect(level.lowWithin(upEnd + 0.51, 0.5)).toBe(false)
+    // Put back to full with nothing sounding: not low.
+    level.down(0.2, 0.6, 10)
+    level.full(10.2)
+    expect(level.lowWithin(10.3, 0.5)).toBe(false)
+  })
+})
+
+describe('what the room leaks is learned the same with dips and without (voice-activity.ts)', () => {
+  /**
+   * An answer of 30 s through a room that leaks `LEAK` of what is played, read to its end; `dipEvery`:
+   * the answer is turned down to a fifth that often (ms), as the speaker's gain does it. `told`: the
+   * detector is told which samples are dipped ones, as voice mode tells it. Answers the room's leak learned.
+   */
+  const LEAK = 0.3
+  const learned = (dipEvery: number | null, told: boolean): number => {
+    const p = new SimParam()
+    const level = new DuckGain(p)
+    // A mic that hears the speaker: there the room's leak is what every answer is judged by.
+    const activity = new VoiceActivity(BARGE_IN_OPTIONS)
+    for (let t = 0; t < 2000; t += 50) activity.push(0.001, t)
+    activity.reset(BARGE_IN_OPTIONS)
+    let seed = 7
+    for (let t = 0; t < 30_000; t += 50) {
+      const s = t / 1000
+      if (dipEvery !== null && t >= 1000 && (t - 1000) % dipEvery === 0) level.down(0.2, 0.6, s)
+      // A steady output that moves a little from sample to sample (made-up numbers, the same every run), at the gain's level; the mic hears the leak of it.
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      const out = (0.05 + 0.005 * (seed / 2147483648)) * p.at(s)
+      activity.push(out * LEAK, 2000 + t, out, told && level.lowWithin(s, 0.5))
+    }
+    activity.answerOver('read')
+    return activity.levels().roomLeak!
+  }
+
+  it('an answer with a dip every two seconds, or with as many as the budget allows, teaches the same leak as one with none', () => {
+    const plain = learned(null, true)
+    expect(plain).toBeGreaterThan(0.2)
+    expect(plain).toBeLessThan(0.4)
+    expect(learned(2000, true)).toBeCloseTo(plain, 2)
+    // As many dips as the budget ever allows (three in ten seconds).
+    expect(learned(Math.ceil(DUCK_OPTIONS.windowMs / DUCK_OPTIONS.maxDips / 50) * 50, true)).toBeCloseTo(plain, 2)
+  })
+
+  it('and would teach a lower one if the dipped samples were counted (the output\'s peak kept by the detector trails the dip), as one dip after another showed', () => {
+    expect(learned(900, false)).toBeLessThan(learned(null, true) * 0.9)
   })
 })
 
@@ -345,8 +546,14 @@ describe('the speaker with the answer\'s dips on', () => {
     await playOne()
     ctx.currentTime = 2
     expect(speaker.duck(0.35, 600)).toBe(true)
-    expect(p.at(2 + DUCK_DOWN_S + 0.1)).toBeCloseTo(0.35)
-    expect(p.at(2 + DUCK_DOWN_S + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
+    expect(p.at(2 + DUCK_LEAD_S + DUCK_DOWN_S + 0.1)).toBeCloseTo(0.35)
+    expect(p.at(2 + DUCK_LEAD_S + DUCK_DOWN_S + 0.6 + DUCK_UP_S)).toBeCloseTo(1)
+    // While it is down, and for half a second after, the speaker says so (the detector learns nothing of the room then).
+    expect(speaker.dipped()).toBe(true)
+    ctx.currentTime = 2 + DUCK_LEAD_S + DUCK_DOWN_S + 0.6 + DUCK_UP_S + 0.4
+    expect(speaker.dipped()).toBe(true)
+    ctx.currentTime += 0.2
+    expect(speaker.dipped()).toBe(false)
     // The output is still measured (after the gain, so at the level played), and the read position is the speaker's own.
     expect(speaker.outputLevel()).toBeGreaterThan(0)
     expect(speaker.reading()?.text).toBe('One.')
@@ -423,6 +630,7 @@ describe('with the experiment off', () => {
   it('asked to turn down, it does nothing and says so', async () => {
     await playOne()
     expect(speaker.duck(0.2, 600)).toBe(false)
+    expect(speaker.dipped()).toBe(false)
     expect(ctx.gains).toHaveLength(0)
     expect(speaker.hold()).toBe(true)
     expect(speaker.resume()).toBe(true)
@@ -439,20 +647,5 @@ describe('the switch', () => {
     expect(experimentalEnabled({}, 'voice_answer_dip')).toBe(false)
     expect(experimentalEnabled({ every_experiment: true }, 'voice_answer_dip')).toBe(false)
     expect(experimentalEnabled({ voice_answer_dip: true }, 'voice_answer_dip')).toBe(true)
-  })
-
-  it('voice mode builds the gain and the rule only under it, and feeds the rule only while an answer is read', () => {
-    const hook = fs.readFileSync(path.resolve(import.meta.dirname, '../../../web/src/hooks/useVoiceConversation.ts'), 'utf8')
-    // Read once, where the speaker is made.
-    expect(hook.match(/experimentalOn\('voice_answer_dip'\)/g)).toHaveLength(1)
-    expect(hook).toMatch(/\.\.\.\(dips \? \{ duck: true \} : \{\}\)/)
-    expect(hook).toMatch(/duckRef\.current = dips \? new AnswerDuck\(/)
-    // Every `new AnswerDuck` and every `duck: true` in the hook is one of those two.
-    expect(hook.match(/new AnswerDuck\(/g)).toHaveLength(1)
-    expect(hook.match(/duck: true/g)).toHaveLength(1)
-    // Fed in the `speaking` phase only (the waiting cue is no answer), with whether the browser cancels the output from this mic.
-    expect(hook).toMatch(/s\.phase === 'speaking'\) duckRef\.current\?\.push\(activityRef\.current\.loudTime, now, mic\.echoCancelled\)/)
-    // No page variable or other side door names a setting.
-    expect(hook).not.toMatch(/globalThis|window\./)
   })
 })

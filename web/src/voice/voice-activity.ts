@@ -256,15 +256,19 @@ export class VoiceActivity {
    * One sample: its RMS and the time it was taken (ms). `echo` is the output's RMS
    * at the same moment while an answer is read: a number when it can be measured,
    * null when it plays but cannot be (the device's voice), undefined while listening.
+   * `dipped`: the answer is turned down for a moment, or was within the last half second
+   * (answer-duck.ts). The sample is judged like any other and is not counted toward what the
+   * room leaks: the output's recent peak kept here trails a dip by about that long, so the mic
+   * reads too small against it, and an answer with many dips taught a leak lower than the room's.
    */
-  push(rms: number, nowMs: number, echo?: number | null): ActivityEvent {
-    const event = this.judge(rms, nowMs, echo);
+  push(rms: number, nowMs: number, echo?: number | null, dipped = false): ActivityEvent {
+    const event = this.judge(rms, nowMs, echo, dipped);
     // Speech going on in the take right after an answer that was cut on a jump in the leak: it was their voice.
     if (event === 'speech-start' && echo === undefined && this.cutAt !== null && nowMs - this.cutAt <= CUT_TALK_MS) this.cutOnJump = false;
     return event;
   }
 
-  private judge(rms: number, nowMs: number, echo?: number | null): ActivityEvent {
+  private judge(rms: number, nowMs: number, echo: number | null | undefined, dipped: boolean): ActivityEvent {
     let threshold = this.threshold();
     if (echo === null) threshold = Math.max(threshold, this.opts.blindMinRms ?? 0);
     else if (echo !== undefined) {
@@ -296,7 +300,7 @@ export class VoiceActivity {
     const loud = rms > threshold;
     // The half second returned above, so this is the answer's body. Only while the output is
     // measured: the device's voice taking over mid answer leaves the last level standing.
-    if (typeof echo === 'number' && !this.opts.cue && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
+    if (typeof echo === 'number' && !dipped && !this.opts.cue && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
       this.body.push(this.overRoom(rms) / this.echoEnv);
     }
     // The floor drops fast to the quiet between words and climbs slowly under a steady

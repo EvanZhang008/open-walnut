@@ -123,10 +123,11 @@ export class VoiceMic {
    * `activity`: true when it reports one. Through a mic the browser cancels the output from, the
    * recording of the take that opens then began with the count of loud time, so the first words
    * are in it (take-recorder.ts); any other mic records nothing early. Never under the device's
-   * own voice either (`echo` null): no browser takes that out of the mic.
+   * own voice either (`echo` null): no browser takes that out of the mic. `dipped`: the answer is
+   * turned down or just was (voice-speaker.ts `dipped()`), so the sample teaches nothing of the room.
    */
-  hearTalkOver(activity: VoiceActivity, rms: number, now: number, echo: number | null): boolean {
-    const heard = activity.push(rms, now, echo) === 'speech-start';
+  hearTalkOver(activity: VoiceActivity, rms: number, now: number, echo: number | null, dipped = false): boolean {
+    const heard = activity.push(rms, now, echo, dipped) === 'speech-start';
     this.takes.follow(echo !== null && activity.rising);
     return heard;
   }

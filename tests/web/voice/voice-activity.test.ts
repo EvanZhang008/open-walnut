@@ -641,7 +641,9 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   // What the mic then does with the sample (the recording that begins with the sound) is held by take-recorder.test.ts,
   // on the mic itself; here only that the hook hears a talk-over through it and nowhere else.
   it('a talk-over is heard through the mic, which begins the take\'s recording with its sound', () => {
-    expect(hook).toContain("if (mic.hearTalkOver(activityRef.current, rms, now, echo)) dispatch({ type: 'barge-in'")
+    expect(hook).toContain('const talkOver = mic.hearTalkOver(activityRef.current, rms, now, echo, speakerRef.current?.dipped() ?? false);')
+    expect(hook).toContain("if (talkOver) dispatch({ type: 'barge-in'")
+    expect(hook.match(/hearTalkOver\(/g)?.length).toBe(1)
     expect(hook.match(/activityRef\.current\.push\(/g)?.length).toBe(1)
   })
 
