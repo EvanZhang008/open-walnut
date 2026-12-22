@@ -61,6 +61,8 @@ const PART2 = process.env.DECISION_BOXES === '1'
 const PRODUCTION = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const FLAGS: Record<string, boolean> = { ...Object.fromEntries(PRODUCTION.map((f) => [f, true])), threads_sqlite: false, threads_decision_boxes: PART2 }
 const START = 'snapshot-clean-turn:Started.'
+/** The head's word while his choice is waited on: every experiment is on here, threads_conversation_status with it (thread-status5.ts STATUS5_WORDS). */
+const DECIDE_WORD = 'Need you to decide'
 
 const X_TITLE = `Should the compost go on the vegetable beds this week, or wait ${STAMP}?`
 const X_ASK = `Spread the compost on the vegetable beds this week, or wait ${STAMP}?`
@@ -551,7 +553,7 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
     await expect(decision).toHaveAttribute('data-ack-stay-box', '')
     await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
     await expect(card).not.toHaveAttribute('data-ack-stay', '')
-    await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
+    await expect(card.getByTestId('org-thread-state').first()).toHaveText(DECIDE_WORD)
   } else {
     // Nothing else on it waits for him: the card greys whole in its place, saying "Replied", and its
     // group's head counts it handled: a reply is no Acknowledge, and the head says "acknowledged" only
@@ -670,7 +672,7 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   const back = cardIn(await open(page, cards.y.sid), cards.y.id)
   await expect(back.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   await oneDecisionBox(back, 2)
-  await expect(back.getByTestId('org-thread-state')).toHaveText(/Needs you/)
+  await expect(back.getByTestId('org-thread-state')).toHaveText(DECIDE_WORD)
   await expect(back).not.toHaveAttribute('data-ack-stay', '')
   const exchange = boxesOf(back).filter({ has: page.getByTestId('org-thread-bubble').filter({ hasText: asked }) })
   await expect(exchange).toHaveCount(1)
@@ -737,7 +739,7 @@ test('a letter decision and a Board choice: one decision box each, its buttons a
     for (const [name, asker, id, testId] of [['letter', l, letterThread, 'org-thread-letter'], ['choice', c, choiceThread, 'org-thread-choice']] as const) {
       const card = cardIn(await open(page, asker.sid, 1440, { ...FLAGS, ...more }), id)
       await expect(card.getByTestId(testId).getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
-      await expect(card.getByTestId('org-thread-state')).toHaveText(/Needs you/)
+      await expect(card.getByTestId('org-thread-state')).toHaveText(DECIDE_WORD)
       await expect(card.getByPlaceholder('Reply\u2026')).toHaveCount(0)
       if (!PART2) {
         // Its buttons and its own field in the one decision box; Snooze, Watch and the menu in the card's foot.
