@@ -13,7 +13,7 @@
  *   switches                    threadsPopUpNow and the ones the predicates below read: switch-epoch.ts
  *   the clock                   only through `clock` (view-clock.ts): `facts`
  *   the node's task row         `node` (taskByIdIn on the list, or none)
- *   the tasks around the node   `around` (treeAround with allOpen: its rows, whole, in order)
+ *   the tasks around the node   `around` (treeAroundTasks with allOpen: its rows, whole, in order)
  *   other nodes' threads        `own`: the list read for each task a result may be linked to
  *   his word to those tasks     `personAt`: SessionRecord humanInputAt / chatInputAt of `quiet`
  * No other task row and no other store is read. A read that failed (a session read, another node's
@@ -139,7 +139,7 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     // The store's own rows, read only: a copy of every task per threads read was garbage the size of the board.
     const all = tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
     inputs.all = all;
-    const { treeAround, taskByIdIn } = await import('../same-ask-tree.js');
+    const { treeAroundTasks, taskByIdIn } = await import('../same-ask-tree.js');
     const node = taskByIdIn(all, taskId);
     inputs.node = node ?? null;
     if (!node) return done(plain(threads));
@@ -148,7 +148,8 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     if (!needs) return done({ threads: withHeldAsk(node, threads, clock), carried: [] });
     // Completed tasks can still hold an answered decision: membership counts every task open
     // (allOpen); the rows are the real ones, so a completion never revives the thread's old ask.
-    const around = treeAround(taskId, all, { allOpen: true }).map((row) => row.task);
+    // The rows alone, one frozen list per task list and node (task-tree-index.ts treeAroundTasks).
+    const around = treeAroundTasks(taskId, all, { allOpen: true });
     inputs.around = around;
     // His own word to a task that stopped asking is the evidence it was settled there: one read of
     // the session records for those tasks only.

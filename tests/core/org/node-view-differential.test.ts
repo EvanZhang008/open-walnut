@@ -37,7 +37,7 @@ const readPaths = vi.hoisted(() => ({ on: 0, paused: 0, seen: new Set<string>() 
 vi.mock('../../../src/core/same-ask-tree.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/same-ask-tree.js')>()
   const paused = <A extends unknown[], R>(f: (...a: A) => R) => (...a: A): R => { readPaths.paused++; try { return f(...a) } finally { readPaths.paused-- } }
-  return { ...real, treeAround: paused(real.treeAround), taskByIdIn: paused(real.taskByIdIn) }
+  return { ...real, treeAround: paused(real.treeAround), treeAroundTasks: paused(real.treeAroundTasks), taskByIdIn: paused(real.taskByIdIn) }
 })
 vi.mock('../../../src/utils/process.js', () => ({ isProcessAlive: () => false, isProcessAliveAsync: async () => false }))
 

@@ -65,6 +65,7 @@ import { feedStableNow } from './org/thread-feed-switch.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
 import { marksOnly } from '../lib/threads-change.js';
 import { withReadScope } from './read-scope.js';
+import { isFrozenList } from '../lib/frozen-list.js';
 
 const SUBSCRIBER = 'user-status-sync';
 const OWN_SOURCE = 'user-status';
@@ -1087,7 +1088,8 @@ function recheckAt(taskId: string, atMs: number): void {
  *  snapshot (task-manager.ts taskStoreSnapshot) when `snapshot` says so: the facts that depend on
  *  its rows alone are then worked out once per snapshot, for every pass (board-status-facts.ts). */
 export function completeStatusFacts(facts: StatusFacts, everything: readonly Task[], opts: { snapshot?: boolean; overlay?: PassOverlay } = {}): void {
-  const snapshot = !!opts.snapshot && Object.isFrozen(everything);
+  // Asked once per list (lib/frozen-list.ts): Bun's Object.isFrozen walks every row of a frozen array.
+  const snapshot = !!opts.snapshot && isFrozenList(everything);
   const overlay = snapshot ? opts.overlay ?? NO_COPIES : NO_COPIES;
   const board = boardFactsOf(everything, orgEnabledCached(), snapshot);
   const seen = seenInPass(overlay);

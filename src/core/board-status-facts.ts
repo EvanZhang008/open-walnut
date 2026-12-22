@@ -14,6 +14,7 @@
 import type { Task } from './types.js';
 import { matterIndex, type MatterIndex } from './ask-matter.js';
 import { relativeAsksTeammates } from './same-ask-tree.js';
+import { isFrozenList } from '../lib/frozen-list.js';
 
 export interface BoardFacts {
   /** Task id -> title. */
@@ -100,7 +101,7 @@ export function _boardFactsBuiltForTesting(): number { return built; }
  * never edited), and per org switch, which the facts read. Never edit what it returns.
  */
 export function boardFactsOf(everything: readonly Task[], orgOn: boolean, snapshot: boolean): BoardFacts {
-  if (!snapshot || !Object.isFrozen(everything)) { built += 1; return buildBoardFacts(everything, orgOn); }
+  if (!snapshot || !isFrozenList(everything)) { built += 1; return buildBoardFacts(everything, orgOn); }
   let byOrg = kept.get(everything);
   if (!byOrg) kept.set(everything, byOrg = new Map());
   let facts = byOrg.get(orgOn);

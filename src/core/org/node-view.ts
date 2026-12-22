@@ -315,16 +315,16 @@ async function aroundRowsHold(hit: Kept, around: readonly Task[], list: { id: nu
     if (swaps) takeRows(hit, swaps);
     return true;
   }
-  const { treeAround } = await import('../same-ask-tree.js');
+  const { treeAroundTasks } = await import('../same-ask-tree.js');
   const startedAt = performance.now();
-  const now = treeAround(taskId, all, { allOpen: true });
+  const now = treeAroundTasks(taskId, all, { allOpen: true });
   stats.aroundTree++;
   stats.aroundTreeMs += performance.now() - startedAt;
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
   let swaps: Array<[number, Task]> | null = null;
   for (let i = 0; i < now.length; i++) {
-    const row = now[i]!.task;
+    const row = now[i]!;
     if (row === around[i]) continue;
     if (row.id !== around[i]!.id || !sameReads(hit, i, row)) return false;
     (swaps ??= []).push([i, row]);

@@ -16,6 +16,7 @@ import type { Task } from './types.js';
 import type { TreeAsk } from './same-ask.js';
 import { briefTeam } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
+import { isFrozenList } from '../lib/frozen-list.js';
 
 /** How far a leader chain is walked (subtask-limits.ts caps sessions at 3 levels below a top-level task). */
 const MAX_HOPS = 12;
@@ -119,6 +120,13 @@ interface TreeShape {
    * of a new list reads only the rows that changed, never every field of the board.
    */
   checked?: readonly Task[];
+  /**
+   * `checked` is frozen, and so is each of its rows and their org_leads: nothing in it can change,
+   * so it holds the shape for good and is not read again (shapeHolds). The store's list is such a
+   * list; a check of all its rows at each node's first tree read on a new shape was among the
+   * live server's longest loop holds (2026-12-22, the stall profiles).
+   */
+  checkedSealed?: boolean;
   pos: Map<string, number>;
   childrenOf?: Map<string, number[]>;
   teammates: Map<boolean, Teammates>;
@@ -131,8 +139,19 @@ interface TreeIndex {
   shape: TreeShape;
   byId?: Map<string, Task>;
   childrenOf?: Map<string, Task[]>;
-  /** treeAround's answers for this list (frozen rows of this list). */
-  around: Map<string, ReadonlyArray<Readonly<{ task: Task; relation: Relation }>>>;
+  /** The answers around each node read on this list, by task id and allOpen (aroundRead). */
+  around: Map<string, AroundRead>;
+}
+
+/**
+ * One node's answer on one list, taken at its first read by either reader: the shape's positions,
+ * the list's rows at them then (treeAroundTasks), and treeAround's { task, relation } of those rows,
+ * made only when treeAround asks.
+ */
+interface AroundRead {
+  at: ReadonlyArray<{ at: number; relation: Relation }>;
+  tasks: readonly Task[];
+  rows?: ReadonlyArray<Readonly<{ task: Task; relation: Relation }>>;
 }
 
 /**
@@ -181,13 +200,18 @@ export function treeShapeBuilds(): number { return shapeBuilds; }
 /** How many rows the shape checks and builds read so far (the bench and the read-work guard). */
 export function treeShapeRowsRead(): number { return shapeRowsRead; }
 
+/** A row nothing can change a tree field of: frozen, with its one array field frozen too. */
+const rowSealed = (t: Task): boolean => Object.isFrozen(t) && (!t.org_leads || Object.isFrozen(t.org_leads));
+
 function shapeOf(rows: readonly Task[]): TreeShape {
   shapeBuilds++;
   shapeRowsRead += rows.length;
   const sig: unknown[][] = Array.from({ length: SIG_WIDTH }, () => new Array(rows.length));
   const pos = new Map<string, number>();
+  let sealed = isFrozenList(rows);
   for (let i = 0; i < rows.length; i++) {
     const t = rows[i]!;
+    if (sealed && !rowSealed(t)) sealed = false;
     for (let f = 0; f < SIG_WIDTH; f++) {
       const v = sigValue(t, f);
       // A copy: a row that is not the store's frozen one may be edited in place, its array with it.
@@ -195,17 +219,23 @@ function shapeOf(rows: readonly Task[]): TreeShape {
     }
     pos.set(t.id, i);
   }
-  return { id: shapeBuilds, sig, pos, teammates: new Map(), around: new Map(), checked: rows };
+  return { id: shapeBuilds, sig, pos, teammates: new Map(), around: new Map(), checked: rows, checkedSealed: sealed };
 }
 
 /** The rows have the shape's ids in its order, and every tree field as it was. Reads only, no garbage. */
 function shapeHolds(shape: TreeShape, rows: readonly Task[]): boolean {
   if (shape.sig[0]!.length !== rows.length) return false;
+  // The sealed list it was last found to hold: it is still that list (see `checkedSealed`).
+  if (shape.checked === rows && shape.checkedSealed) return true;
   const before = shape.checked && shape.checked.length === rows.length ? shape.checked : null;
+  let sealed = isFrozenList(rows);
   for (let i = 0; i < rows.length; i++) {
     const t = rows[i]!;
+    const same = before !== null && before[i] === t;
+    const frozen = (sealed || same) && rowSealed(t);
+    if (!frozen) sealed = false;
     // The same frozen row it was checked as: its fields are those (see `checked`).
-    if (before && before[i] === t && Object.isFrozen(t) && (!t.org_leads || Object.isFrozen(t.org_leads))) continue;
+    if (same && frozen) continue;
     shapeRowsRead++;
     for (let f = 0; f < SIG_WIDTH; f++) {
       const now: unknown = sigValue(t, f);
@@ -216,6 +246,7 @@ function shapeHolds(shape: TreeShape, rows: readonly Task[]): boolean {
     }
   }
   shape.checked = rows;
+  shape.checkedSealed = sealed;
   return true;
 }
 
@@ -373,18 +404,37 @@ export function treeAround(taskId: string, everything: readonly Task[], opts: Tr
   // Pure in the list, the task and allOpen: one pass over the board asks the same trees again for
   // every node it reads (2026-11-24: nodeView and treeAround were 10 to 20% of the server's CPU in
   // the memory bursts after a restart, the whole org walked for Main on every call).
+  const read = aroundRead(taskId, everything, opts);
+  read.rows ??= Object.freeze(read.tasks.map((task, i) => Object.freeze({ task, relation: read.at[i]!.relation })));
+  return read.rows.slice();
+}
+
+/**
+ * treeAround's tasks alone, in its order: one frozen list per task list, node and allOpen, shared
+ * by every reader of them. For the readers that keep only the rows (node-view-compute.ts
+ * computeNodeView, node-view.ts aroundRowsHold): treeAround makes and freezes one { task, relation }
+ * per task around, and a lead's or Main's rows around are its whole team, made again on every new
+ * task list (2026-12-22, the live server's stall profiles: among its longest loop holds).
+ * Never edit what it returns.
+ */
+export function treeAroundTasks(taskId: string, everything: readonly Task[], opts: TreeOptions = {}): readonly Task[] {
+  return aroundRead(taskId, everything, opts).tasks;
+}
+
+/** The node's answer on this list (AroundRead): the shape's positions, worked out at the shape's first read of it. */
+function aroundRead(taskId: string, everything: readonly Task[], opts: TreeOptions): AroundRead {
   const index = treeIndexOf(everything);
   const key = `${taskId}\u0000${opts.allOpen ? 1 : 0}`;
-  let rows = index.around.get(key);
-  if (!rows) {
+  let read = index.around.get(key);
+  if (!read) {
     let at = index.shape.around.get(key);
     if (!at) {
       const shape = writableShape(index, everything);
       shape.around.set(key, at = treeAroundAt(taskId, everything, shape, opts));
     }
-    index.around.set(key, rows = Object.freeze(at.map((r) => Object.freeze({ task: everything[r.at]!, relation: r.relation }))));
+    index.around.set(key, read = { at, tasks: Object.freeze(at.map((r) => everything[r.at]!)) });
   }
-  return rows.slice();
+  return read;
 }
 
 /** `shape` must hold `everything` now (writableShape): what it builds lazily is written into it. */

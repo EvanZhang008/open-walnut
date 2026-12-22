@@ -24,7 +24,7 @@ import {
 } from './same-ask.js';
 
 // The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
-export { TREE_SHAPE_FIELDS, groupByParent, taskByIdIn, tasksByIdOf, tasksByParentOf, teamKeysOf, teammatesIndex, treeAround, type TreeOptions } from './task-tree-index.js';
+export { TREE_SHAPE_FIELDS, groupByParent, taskByIdIn, tasksByIdOf, tasksByParentOf, teamKeysOf, teammatesIndex, treeAround, treeAroundTasks, type TreeOptions } from './task-tree-index.js';
 
 /** At most this many asks ride the status question. */
 const QUESTION_ASKS_MAX = 8;

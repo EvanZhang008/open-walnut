@@ -227,6 +227,7 @@ const TREE_CODE: Array<{ file: string; names?: string[] }> = [
 /** Outside functions the tree code calls that read no task field, each with why. */
 const SAFE_CALLS: Record<string, string> = {
   isInboxProject: 'reads a project name string, already a listed field',
+  isFrozenList: 'whether the list itself is frozen (src/lib/frozen-list.ts): reads no row',
   Set: 'a constructor', Map: 'a constructor', WeakMap: 'a constructor', Array: 'a constructor',
 }
 /** Task field names the tree code reads off something that is not a task, each with why. */
@@ -283,6 +284,7 @@ describe('source ratchet: the tree reads only TREE_SHAPE_FIELDS', () => {
     parse('src/core/task-tree-index.ts').forEachChild((n) => {
       if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) imports.push((n.moduleSpecifier as ts.StringLiteral).text)
     })
-    expect(imports.sort()).toEqual(['./router/same-area.js', './user-status.js'])
+    // ../lib/frozen-list.js: whether the list is frozen, no row read (SAFE_CALLS isFrozenList).
+    expect(imports.sort()).toEqual(['../lib/frozen-list.js', './router/same-area.js', './user-status.js'])
   })
 })

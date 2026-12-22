@@ -11,7 +11,7 @@
  *      and the own-thread index read. A related write recomputes only the views it can change.
  *
  * What's real: server, task store (about 9,000 tasks), threads store, status sync. Mocked: the
- * constants; askPointerView and treeAround are wrapped to count calls, unchanged otherwise.
+ * constants; askPointerView, treeAround and treeAroundTasks are wrapped to count calls, unchanged otherwise.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -27,7 +27,12 @@ vi.mock('../../src/core/org/thread-task-ask.js', async (importOriginal) => {
 })
 vi.mock('../../src/core/task-tree-index.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/task-tree-index.js')>()
-  return { ...real, treeAround: (...a: Parameters<typeof real.treeAround>) => { counts.walks++; return real.treeAround(...a) } }
+  return {
+    ...real,
+    treeAround: (...a: Parameters<typeof real.treeAround>) => { counts.walks++; return real.treeAround(...a) },
+    // The node view's own tree read (rows only): a walk all the same.
+    treeAroundTasks: (...a: Parameters<typeof real.treeAroundTasks>) => { counts.walks++; return real.treeAroundTasks(...a) },
+  }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
