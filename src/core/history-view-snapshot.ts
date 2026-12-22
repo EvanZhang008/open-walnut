@@ -38,6 +38,8 @@
  * 1 to 2 MB file written again for each answer of the history route, an empty delta too). The view
  * file then keeps the `savedAt`, `contentAt` and ready key of its last rewrite, and the `.meta`
  * holds the current ones: a view read from disk takes them from its `.meta` (readHistoryView).
+ * The same rows with other bookkeeping around them (history-view-tail.ts) are such a save too: the
+ * `.meta` then carries that as `tail`.
  *
  * A session's view file is written at most once every VIEW_WRITE_GAP_MS (below): while it waits,
  * the newest view is in memory, where every open of this process reads it first.
@@ -50,6 +52,7 @@ import { textDigest } from '../utils/fs.js';
 import { createSpacedWrites } from '../utils/spaced-writes.js';
 import { noteDiskWrite, noteDiskWriteSkipped } from './observability/disk-writes.js';
 import { HISTORY_CACHE_SCHEMA } from './history-disk-cache.js';
+import { parseViewTail, viewTailOver, withViewTail, type HistoryViewTail } from './history-view-tail.js';
 import type { SessionHistoryMessage } from './session-history.js';
 
 export interface HistoryViewSnapshot {
@@ -82,6 +85,8 @@ export interface HistoryViewMeta {
    * that was read: one read between a new view's rename and its `.meta` is never mixed with the other's.
    */
   view?: string;
+  /** What the kept view differs in from that file with no row changed (history-view-tail.ts); absent: nothing. */
+  tail?: HistoryViewTail;
 }
 
 /** Taken before a read whose result may be saved: a rewind meanwhile, or a newer save, drops it. */
@@ -152,7 +157,15 @@ const viewWrites = createSpacedWrites<string>({
  * and not by the shared write helper (utils/fs.ts lastWritten): this write has a rewind check
  * between its temp file and its rename, and a `.meta` that moves when the view does not.
  */
-const written = new Map<string, { digest: string; file: string }>();
+interface WrittenView {
+  digest: string;
+  file: string;
+  /** The last row's id: another one is a new row, and the file is not read to compare. */
+  newest?: string;
+  /** What the view of that digest differs in from the file with no row changed (its `.meta` says it). */
+  tail?: HistoryViewTail;
+}
+const written = new Map<string, WrittenView>();
 const WRITTEN_MAX = 4_000;
 let lastPruneAt = 0;
 let tmpSeq = 0;
@@ -163,37 +176,46 @@ async function viewFileId(file: string): Promise<string | null> {
   return st ? `${st.ino}:${st.size}` : null;
 }
 
+/** Remember what a session's file holds. */
+function noteWritten(sessionId: string, entry: WrittenView): WrittenView {
+  written.set(sessionId, entry);
+  if (written.size > WRITTEN_MAX) written.delete(written.keys().next().value as string);
+  return entry;
+}
+
 /**
- * What a view file written before this process started holds, when it is these rows: the rows
- * come first in the file and what the `.meta` also carries last (flush), so a file that starts
- * with the rows' text holds them. Remembered as if this process had written it; null otherwise.
+ * What the session's view file holds, when it is these rows: the rows come first in the file and
+ * what the `.meta` also carries last (flush), so a file that starts with the rows' text holds them;
+ * and a file with the same rows and other bookkeeping around them holds them too, with a `tail`
+ * (history-view-tail.ts). Remembered as if this process had written it; null otherwise.
  *
  * Why (2026-12-10): `written` is empty after a restart, so the first route answer of every session
  * wrote its view again as the file already had it: 518 views and 320 MB in the ten minutes after
  * one start of the live server, which restarts dozens of times a day. A read of the file instead.
  */
-async function heldByFile(sessionId: string, file: string, body: string, digest: string): Promise<{ digest: string; file: string } | null> {
+async function heldByFile(sessionId: string, file: string, view: ViewRows, body: string, digest: string): Promise<WrittenView | null> {
   let handle: fsp.FileHandle | null = null;
   try {
     handle = await fsp.open(file, 'r');
     const st = await handle.stat();
     const rows = body.slice(0, -1);
-    // The rows, a comma, and at least the stamp of the save after them.
-    if (st.size <= rows.length) return null;
     const text = await handle.readFile('utf-8');
     // The rows, then straight what the `.meta` also carries: a file with one more row field after
     // the same beginning holds other rows.
-    if (!text.startsWith(`${rows},`) || !/^"(?:readyKey|origin|contentAt|savedAt)":/.test(text.slice(rows.length + 1, rows.length + 16))) return null;
-    const kept = { digest, file: `${st.ino}:${st.size}` };
-    written.set(sessionId, kept);
-    if (written.size > WRITTEN_MAX) written.delete(written.keys().next().value as string);
-    return kept;
+    const whole = text.startsWith(`${rows},`) && /^"(?:readyKey|origin|contentAt|savedAt)":/.test(text.slice(rows.length + 1, rows.length + 16));
+    const tail = whole ? undefined : viewTailOver(text, view);
+    if (tail === null) return null;
+    return noteWritten(sessionId, { digest, file: `${st.ino}:${st.size}`, newest: newestId(view), ...(tail ? { tail } : {}) });
   } catch {
     return null;
   } finally {
     await handle?.close().catch(() => {});
   }
 }
+
+/** A view without what its `.meta` also carries, as its file holds it. */
+type ViewRows = Omit<HistoryViewSnapshot, 'savedAt' | 'contentAt' | 'readyKey' | 'origin'> & { schema: number };
+const newestId = (view: Pick<ViewRows, 'messages'>): string | undefined => view.messages[view.messages.length - 1]?.msgId;
 
 /** The session's rewind generation (bumped by every delete). */
 export function historyViewGeneration(sessionId: string): number {
@@ -264,6 +286,7 @@ async function readMetaFile(sessionId: string): Promise<HistoryViewMeta | null> 
       ...(typeof parsed.readyKey === 'string' ? { readyKey: parsed.readyKey } : {}),
       ...(typeof parsed.contentAt === 'number' && Number.isFinite(parsed.contentAt) ? { contentAt: parsed.contentAt } : {}),
       ...(typeof parsed.view === 'string' ? { view: parsed.view } : {}),
+      ...(parsed.tail ? { tail: parseViewTail(parsed.tail) } : {}),
     };
   } catch {
     return null;
@@ -316,7 +339,8 @@ async function writeView(sessionId: string, view: HistoryViewSnapshot | undefine
   try {
     // The rows first, what the `.meta` also carries last: the digest is of the rows alone.
     const { savedAt, contentAt, readyKey, origin, ...rows } = view;
-    const body = JSON.stringify({ schema: HISTORY_CACHE_SCHEMA, ...rows });
+    const inFile: ViewRows = { schema: HISTORY_CACHE_SCHEMA, ...rows };
+    const body = JSON.stringify(inFile);
     const payload = `${body.slice(0, -1)},${JSON.stringify({ ...(readyKey ? { readyKey } : {}), ...(origin ? { origin } : {}), ...(contentAt !== undefined ? { contentAt } : {}), savedAt }).slice(1)}`;
     if (payload.length > VIEW_MAX_BYTES) {
       memory.delete(sessionId);
@@ -324,15 +348,17 @@ async function writeView(sessionId: string, view: HistoryViewSnapshot | undefine
       return;
     }
     const digest = textDigest(body);
-    // The first save of a view in this process: what the file holds is read from the file.
-    const kept = written.get(sessionId) ?? await heldByFile(sessionId, file, body, digest);
+    // Not the rows this process last wrote (or its first save of the view): what the file holds is
+    // read from the file, unless a new last row says already that it holds other rows.
+    let kept: WrittenView | null = written.get(sessionId) ?? null;
+    if (!kept || (kept.digest !== digest && kept.newest === newestId(inFile))) kept = await heldByFile(sessionId, file, inFile, body, digest);
     if (kept && kept.digest === digest && kept.file === await viewFileId(file)) {
       // The file holds these rows: only its `.meta` moves, and its mtime (a prune ranks by it).
       const at = new Date();
       await fsp.utimes(file, at, at).catch(() => {});
       // A rewind meanwhile removed the view and its `.meta`: no `.meta` comes back without its view.
       if (generation !== historyViewGeneration(sessionId)) return;
-      await writeMeta(sessionId, { ...metaOf(view), view: kept.file });
+      await writeMeta(sessionId, { ...metaOf(view), view: kept.file, ...(kept.tail ? { tail: kept.tail } : {}) });
       noteDiskWriteSkipped(Buffer.byteLength(payload));
     } else {
       written.delete(sessionId);
@@ -344,10 +370,7 @@ async function writeView(sessionId: string, view: HistoryViewSnapshot | undefine
       if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(tmp).catch(() => {}); return; }
       await fsp.rename(tmp, file);
       noteDiskWrite(file, Buffer.byteLength(payload));
-      if (id) {
-        written.set(sessionId, { digest, file: id });
-        if (written.size > WRITTEN_MAX) written.delete(written.keys().next().value as string);
-      }
+      if (id) noteWritten(sessionId, { digest, file: id, newest: newestId(inFile) });
       // The meta follows its view: a route view clears a ready key the daemon gave an older one.
       await writeMeta(sessionId, { ...metaOf(view), ...(id ? { view: id } : {}) });
     }
@@ -361,12 +384,12 @@ async function writeView(sessionId: string, view: HistoryViewSnapshot | undefine
 /**
  * A view read from disk with what its `.meta` says now: a save of the same rows moved only the
  * `.meta` (flush), so the file's own `savedAt`, `contentAt` and ready key are those of its last
- * rewrite. A view with no `.meta`, with one older than itself, or with one that names another
+ * rewrite, and what a `tail` carries is as the last save had it. A view with no `.meta`, with one older than itself, or with one that names another
  * file than the one read (`file`: its inode and size) is taken as it is.
  */
 function withMeta(view: HistoryViewSnapshot, meta: HistoryViewMeta | null, file: string): HistoryViewSnapshot {
   if (!meta || meta.view !== file || !(meta.savedAt >= view.savedAt)) return view;
-  const { readyKey: _readyKey, origin: _origin, contentAt: _contentAt, ...rest } = view;
+  const { readyKey: _readyKey, origin: _origin, contentAt: _contentAt, ...rest } = meta.tail ? withViewTail(view, meta.tail) : view;
   return {
     ...rest,
     ...(meta.readyKey ? { readyKey: meta.readyKey, origin: 'ready' as const } : {}),

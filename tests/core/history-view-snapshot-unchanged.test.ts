@@ -74,15 +74,21 @@ describe('a view whose rows the file already holds', () => {
     expect((onDisk('s1').messages as unknown[]).length).toBe(3);
   });
 
-  it('after a restart a file whose rows only begin like the new ones is written', async () => {
+  it('after a restart a file whose text only begins like the new view is never taken for it', async () => {
     await save('s1', ['a', 'b'], 1_000);
     const first = inode('s1');
     _resetHistoryViewsForTesting();
-    // The same rows with another total: the file's text differs past the messages.
+    // The same rows with another total: the `.meta` says it (history-view-tail.ts).
     saveHistoryView('s1', { messages: ['a', 'b'].map(row), total: 9 }, { generation: 0, at: 2_000 });
     await flushHistoryViews();
+    expect(inode('s1')).toBe(first);
+    _resetHistoryViewsForTesting();
+    expect((await readHistoryView('s1'))?.total).toBe(9);
+    // The same rows as a window of the conversation: the file's text differs past the messages.
+    saveHistoryView('s1', { messages: ['a', 'b'].map(row), total: 9, windowed: true }, { generation: 0, at: 3_000 });
+    await flushHistoryViews();
     expect(inode('s1')).not.toBe(first);
-    expect(onDisk('s1').total).toBe(9);
+    expect(onDisk('s1')).toMatchObject({ total: 9, windowed: true });
   });
 
   it('new rows are written', async () => {
