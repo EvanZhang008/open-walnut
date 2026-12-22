@@ -82,6 +82,11 @@ const ownDirOf = (file: string): string | null => {
   return OWNED_DIR.test(path.basename(dir)) ? dir : null
 }
 
+/** The directory a bundle lies in, beside others: its packages are found from there, whichever bundle asks. */
+export function bundlesDirOf(file: string): string {
+  return path.dirname(ownDirOf(file) ?? path.resolve(file))
+}
+
 /** At exit, synchronously (nothing async runs then): the files of every bundle this process kept. */
 export function removeKeptBundlesNow(): void {
   for (const files of kept.values()) {

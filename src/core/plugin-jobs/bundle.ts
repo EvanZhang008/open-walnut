@@ -20,8 +20,8 @@ export type JobBundle = { sha256: string; data: Buffer; file: string } | { error
 
 export interface JobBundlerDeps {
   cacheDir: string
-  /** Bundle `entry` of the plugin in `dir`, in memory (integration-loader.ts bundlePluginJobText). */
-  bundle(dir: string, entry: string): Promise<{ code: string } | { error: string }>
+  /** Bundle `entry` of the plugin in `dir`, in memory (integration-loader.ts bundlePluginJobText); `sources`: what it was made from. */
+  bundle(dir: string, entry: string): Promise<{ code: string; sources?: string } | { error: string }>
   now(): number
 }
 
@@ -70,15 +70,50 @@ export function createJobBundler(deps: JobBundlerDeps) {
     try {
       const r = await deps.bundle(src.dir, src.entry)
       if ('error' in r) return { error: r.error }
+      const kept = r.sources ? await madeFrom(src.id, r.sources) : null
+      if (kept) {
+        await keepOrWrite(kept.file, kept.data)
+        void prune(kept.file)
+        return kept
+      }
       const data = Buffer.from(r.code)
       const sha256 = sha256Of(data)
       const file = path.join(deps.cacheDir, `${sha256}.mjs`)
       await keepOrWrite(file, data)
+      if (r.sources) await noteSources(src.id, { sources: r.sources, sha256 })
       void prune(file)
       return { sha256, data, file }
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  const sourcesFile = (id: string): string => path.join(deps.cacheDir, `${id.replace(/[^\w.-]/g, '_')}.sources.json`)
+
+  /**
+   * The plugin's last bundle, when it was made from the same source: one source has more than one
+   * text (lib/bundle-sources.ts), and another text is another file here and on every host, and a
+   * job started again, for no change (2026-12-22: 8 of 19 bundles kept were one source's two texts).
+   */
+  async function madeFrom(id: string, sources: string): Promise<{ sha256: string; data: Buffer; file: string } | null> {
+    try {
+      const last = JSON.parse(await fs.readFile(sourcesFile(id), 'utf8')) as { sources?: unknown; sha256?: unknown }
+      if (last.sources !== sources || typeof last.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(last.sha256)) return null
+      const file = path.join(deps.cacheDir, `${last.sha256}.mjs`)
+      const data = await fs.readFile(file)
+      return sha256Of(data) === last.sha256 ? { sha256: last.sha256, data, file } : null
+    } catch { return null }
+  }
+
+  async function noteSources(id: string, note: { sources: string; sha256: string }): Promise<void> {
+    const file = sourcesFile(id)
+    const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
+    const text = JSON.stringify(note)
+    try {
+      await fs.writeFile(tmp, text)
+      noteDiskWrite(file, text.length)
+      await fs.rename(tmp, file)
+    } catch { await fs.unlink(tmp).catch(() => undefined) /* the next start bundles as if it had none */ }
   }
 
   /**

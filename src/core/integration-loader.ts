@@ -27,7 +27,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { preparePluginModule, type PluginModuleFunctions } from './plugins/plugin-module.js';
 import { PluginRestartRequiredError } from './plugins/restart-pending.js';
 import { BUILTIN_HOST_MODULES } from '../integrations/host-modules.js';
-import type { BundleLabel } from '../lib/bundle-names.js';
 import { bundleEsm, bundleEsmText } from '../lib/transpile.js';
 import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js';
 import { parseManifestJobs } from './plugin-jobs/manifest.js';
@@ -51,7 +50,7 @@ import { ensureExtIndexes } from './task-db.js';
 import { setExtIndexes } from './ext-index-registry.js';
 import type { IntegrationRegistry } from './integration-registry.js';
 import { PluginBootSentinel, pluginSafeModeEnabled } from './plugins/boot-sentinel.js';
-import { resolvePluginSourceTree, type PluginSourceTree } from './plugins/plugin-source-tree.js';
+import { pluginBundleLabels, resolvePluginSourceTree } from './plugins/plugin-source-tree.js';
 import { newBundleEntry, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
 import { openBundleStore } from './plugins/plugin-bundle-store.js';
 import { bundleWarmUp } from './plugins/plugin-bundle-gate.js';
@@ -892,7 +891,7 @@ async function bundleExternalPlugin(
         outfile,
         banner: PLUGIN_BUNDLE_BANNER,
         resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
-        labels: bundleLabels(tree),
+        labels: pluginBundleLabels(tree, pluginDir),
         split: true,
         transform: warmUp.transform,
         write: store.write,
@@ -911,27 +910,6 @@ async function bundleExternalPlugin(
 }
 
 const PLUGIN_BUNDLE_BANNER = 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);';
-
-/**
- * The folders a bundle's `// <path>` lines name by what they are, not where they are: Walnut's
- * source and its packages lie in the deploy's own folder, another one at each deploy, and the
- * bundle's bytes must follow the source alone (lib/bundle-names.ts).
- */
-function bundleLabels(tree: PluginSourceTree): BundleLabel[] {
-  const sourceRoot = tree.srcIntegrationsDir ? path.resolve(tree.srcIntegrationsDir, '..', '..') : null;
-  const packages = path.join(tree.nodeModulesRoot, 'node_modules');
-  // A deploy's node_modules is a folder of links, one per package, into a shared copy of the install.
-  const sharedCopy = readTextOr(path.join(tree.nodeModulesRoot, '.walnut-plugin-deps'), '').trim();
-  return [
-    ...(sourceRoot ? [{ dir: sourceRoot, label: 'walnut' }] : []),
-    { dir: packages, label: 'node_modules' },
-    ...(path.isAbsolute(sharedCopy) ? [{ dir: path.join(sharedCopy, 'node_modules'), label: 'node_modules' }] : []),
-  ];
-}
-
-function readTextOr(file: string, fallback: string): string {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return fallback; }
-}
 
 /** Rebase the plugin's own parent-relative imports (`../../core/x.js`) onto walnut's src/ tree. */
 function pluginParentResolver(pluginDir: string, rebaseDir: string): (specifier: string, importer: string) => string | undefined {
@@ -980,19 +958,18 @@ export async function bundlePluginForJobs(pluginDir: string, entryFile: string, 
  * bundlePluginForJobs's file as text, written nowhere: the job bundler names it by its bytes
  * and writes it only when its cache holds no file of them yet (plugin-jobs/bundle.ts).
  */
-export async function bundlePluginJobText(pluginDir: string, entryFile: string): Promise<{ code: string } | { error: string }> {
+export async function bundlePluginJobText(pluginDir: string, entryFile: string): Promise<{ code: string; sources?: string } | { error: string }> {
   try {
     const tree = resolvePluginSourceTree(RUNNING_PACKAGE_ROOT);
-    const code = await bundleEsmText({
+    return await bundleEsmText({
       entry: entryFile,
       banner: PLUGIN_BUNDLE_BANNER,
       resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
       selfContained: true,
       // The packages the server load gets from Walnut at run time (express, say).
       fallbackPackageRoot: tree.nodeModulesRoot,
-      labels: bundleLabels(tree),
+      labels: pluginBundleLabels(tree, pluginDir),
     });
-    return { code };
   } catch (err) {
     return { error: bundleErrorText(err, pluginDir) };
   }

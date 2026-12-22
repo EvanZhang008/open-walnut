@@ -30,9 +30,9 @@ describe('a start bundles a plugin\'s jobs: the bytes it had already are not wri
   afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }) })
 
   /** One server start's bundler (a new process: nothing kept in memory), bundling `code`. */
-  const start = (code: () => string) => createJobBundler({
+  const start = (code: () => string, sources?: string) => createJobBundler({
     cacheDir: path.join(dir, 'cache', 'plugin-jobs'),
-    bundle: async () => ({ code: code() }),
+    bundle: async () => ({ code: code(), ...(sources ? { sources } : {}) }),
     now: () => Date.now(),
   })
   const src = { id: 'demo-jobs', dir: path.join(dir, 'plugin'), entry: path.join(dir, 'plugin', 'index.ts') }
@@ -74,6 +74,23 @@ describe('a start bundles a plugin\'s jobs: the bytes it had already are not wri
     await start(() => next).bundle(src)
     expect(fs.readFileSync(file, 'utf8')).toBe(next)
     expect(fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  // One source has more than one text (lib/bundle-sources.ts): five builds of a real job bundle gave three.
+  it('another text of the same source keeps the first text\'s file; without that file, or with other source, the text is written', async () => {
+    const first = await start(() => CODE, 'source-1').bundle(src)
+    const cache = path.join(dir, 'cache', 'plugin-jobs')
+    const other = `${CODE}init_util();\n`
+    const write = vi.spyOn(fsp, 'writeFile')
+    expect(await start(() => other, 'source-1').bundle(src)).toEqual(first)
+    expect(writes(write)).toEqual([])
+    expect(await start(() => other, 'source-2').bundle(src)).toMatchObject({ sha256: sha(other) })
+    // The kept file is torn: it is not taken for the bundle.
+    fs.writeFileSync(path.join(cache, `${sha(other)}.mjs`), 'torn')
+    expect(await start(() => CODE, 'source-2').bundle(src)).toMatchObject({ sha256: sha(CODE) })
+    fs.rmSync(path.join(cache, `${sha(CODE)}.mjs`))
+    expect(await start(() => other, 'source-2').bundle(src)).toMatchObject({ sha256: sha(other) })
+    expect(fs.readFileSync(path.join(cache, `${sha(other)}.mjs`), 'utf8')).toBe(other)
   })
 
   it('a bundle that fails writes nothing', async () => {
@@ -125,8 +142,8 @@ describe('cloneOrCopyFile', () => {
  */
 const WRITERS: Record<string, { writes: number; why: string }> = {
   'src/core/plugin-jobs/bundle.ts': {
-    writes: 2,
-    why: 'a job bundle, bundled in memory, is written under its sha256 only when no file there holds those bytes (keepOrWrite; the first block above); placeBundle clones the cache file into the process manager\'s bundle dir, and writes the data only where that clone is not the bundle',
+    writes: 3,
+    why: 'a job bundle, bundled in memory, is written under its sha256 only when no file there holds those bytes, and not at all when the plugin\'s last one was made from the same source (keepOrWrite and madeFrom; the first block above); a small file says what the last one was made from; placeBundle clones the cache file into the process manager\'s bundle dir, and writes the data only where that clone is not the bundle',
   },
   'src/lib/transpile.ts': {
     writes: 2,

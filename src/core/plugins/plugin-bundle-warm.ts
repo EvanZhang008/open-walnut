@@ -20,8 +20,8 @@
  * bundle's are read from the node_modules beside it.
  *
  * One package at a time in the whole process, each after a turn of the loop, and once:
- * two bundles in one directory resolve a package to the same module. "Once" is kept here
- * (`attempts`, by directory and package) and by the runtime's module cache, not by the
+ * two bundles in one directory (each in a folder of its own there) resolve a package to the
+ * same module. "Once" is kept here (`attempts`, by that directory and package) and by the runtime's module cache, not by the
  * gate file: the gate only says which packages come before which file. A chunk's
  * `import("./<stem>-warm.mjs")` gets the module this process attached its warm-up to (one
  * file, so one module, also when the entry was imported under a query); a gate nothing
@@ -88,6 +88,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { sleepLedgerMonoNow } from '../../lib/sleep-ledger.js'
 import { createSubsystemLogger } from '../../logging/index.js'
 import { APP_IDLE_MS, appRequestQuietMs, backgroundTurn, type ReleaseTurn } from '../background-turns.js'
+import { bundlesDirOf } from './plugin-bundle-files.js'
 import { GATE_SUFFIX, packagesBehind, type BundleGraph, type GateModule } from './plugin-bundle-gate.js'
 
 const log = createSubsystemLogger('plugin-loader')
@@ -433,7 +434,7 @@ export async function warmBundlePackages(gate: string, options: WarmOptions = {}
       return { packages: 0, failed: 0, skipped: 0 }
     }
     open = {
-      stem, plugin: options.plugin ?? '', dir: path.dirname(path.resolve(gate)), graph, packages: module.packages,
+      stem, plugin: options.plugin ?? '', dir: bundlesDirOf(gate), graph, packages: module.packages,
       keyAt: new Map(graph.keys.map((key, at) => [key, at])), cleared: new Uint8Array(graph.keys.length), everything: graph.unread > 0,
       yieldTurn: options.yieldTurn ?? nextTurn, now: options.now ?? sleepLedgerMonoNow, budgetMs: options.budgetMs ?? WARM_BUDGET_MS,
       pause: options.pause ?? pauseOfNewBundles, stopped: false, appBusy: 0,

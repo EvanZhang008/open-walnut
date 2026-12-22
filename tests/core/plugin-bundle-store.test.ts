@@ -16,9 +16,12 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { chunkNamer, pathLabeler } from '../../src/lib/bundle-names.js'
+import { bundleSources, placesWritten } from '../../src/lib/bundle-sources.js'
 import { bundleEsm, bundleEsmText } from '../../src/lib/transpile.js'
+import { createJobBundler } from '../../src/core/plugin-jobs/bundle.js'
 import { bundleWarmUp, type GateModule } from '../../src/core/plugins/plugin-bundle-gate.js'
 import { newBundleEntry, resetBundleFilesForTesting } from '../../src/core/plugins/plugin-bundle-files.js'
+import { pluginBundleLabels } from '../../src/core/plugins/plugin-source-tree.js'
 import { BUNDLE_STORE_STALE_MS, openBundleStore } from '../../src/core/plugins/plugin-bundle-store.js'
 import { _resetDiskWritesForTesting, diskWritesSkipped, diskWritesTotals } from '../../src/core/observability/disk-writes.js'
 
@@ -36,7 +39,7 @@ afterEach(async () => {
   await fsp.rm(dir, { recursive: true, force: true })
 })
 
-/** Walnut's source as one deploy stages it, in that deploy's own folder. */
+/** Walnut's source as one deploy stages it, in that deploy's own folder, its packages links into a shared copy of the install. */
 async function stage(n: number, changes: Record<string, string> = {}): Promise<string> {
   const root = path.join(dir, `open-walnut-stage.17979${n}.${n}`, 'plugin-source')
   const files: Record<string, string> = {
@@ -46,10 +49,15 @@ async function stage(n: number, changes: Record<string, string> = {}): Promise<s
     'src/core/report.ts': 'import { stamp } from "./stamp.js"\nimport { table } from "./table.js"\nexport const report = async () => ["report", stamp(), table(), (await import("./table.js")).wide(), (await import("./other.js")).default]\n',
     'src/core/table.ts': 'export const table = () => "table"\nexport const wide = () => "wide"\n',
     'src/core/other.ts': 'export default "other"\n',
-    'node_modules/dep/package.json': JSON.stringify({ name: 'dep', main: 'index.js' }),
-    'node_modules/dep/index.js': 'module.exports = "dep"\n',
     ...changes,
   }
+  const pool = path.join(dir, `deps.${n}`)
+  await fsp.mkdir(path.join(pool, 'node_modules', 'dep'), { recursive: true })
+  await fsp.writeFile(path.join(pool, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', main: 'index.js' }))
+  await fsp.writeFile(path.join(pool, 'node_modules', 'dep', 'index.js'), 'module.exports = "dep"\n')
+  await fsp.mkdir(path.join(root, 'node_modules'), { recursive: true })
+  await fsp.symlink(path.join(pool, 'node_modules', 'dep'), path.join(root, 'node_modules', 'dep'))
+  await fsp.writeFile(path.join(root, '.walnut-plugin-deps'), `${pool}\n`)
   for (const [name, text] of Object.entries(files)) {
     await fsp.mkdir(path.dirname(path.join(root, name)), { recursive: true })
     await fsp.writeFile(path.join(root, name), text)
@@ -69,7 +77,7 @@ async function plugin(): Promise<string> {
 const request = (at: string, root: string) => ({
   entry: path.join(at, 'index.ts'),
   banner: BANNER,
-  labels: [{ dir: root, label: 'walnut' }],
+  labels: pluginBundleLabels({ srcIntegrationsDir: path.join(root, 'src', 'integrations'), nodeModulesRoot: root }, at),
   resolveParent: (specifier: string, importer: string) => (importer.startsWith(`${at}/`) ? path.join(root, 'src', specifier.replace(/^(?:\.\.\/)+/, '').replace(/\.js$/, '.ts')) : undefined),
 })
 
@@ -111,19 +119,37 @@ describe('two deploys of one source', () => {
     expect(inodes(second.files)).toEqual(inodes(first.files))
     expect(path.dirname(second.entry)).not.toBe(path.dirname(first.entry))
     await fsp.rm(path.dirname(one), { recursive: true })
+    await fsp.rm(path.join(dir, 'deps.1'), { recursive: true })
     expect(run(second.entry)).toEqual(RESULT)
     // The gate reads every import of the bundle's own files (none counted as unknown): its warm-up is on.
     expect((await import(second.gate) as GateModule).graph.unread).toBe(0)
   })
 
-  it('give the same job bundle, and it runs', async () => {
+  it('give one job bundle: the second start keeps the first one\'s file, and it runs', async () => {
     const at = await plugin()
-    const [one, two] = [await stage(1), await stage(2)]
-    const text = await jobText(at, one)
-    expect(await jobText(at, two)).toBe(text)
-    expect(text).not.toContain('open-walnut-stage')
-    await fsp.writeFile(path.join(dir, 'job.mjs'), text)
-    expect(run(path.join(dir, 'job.mjs'))).toEqual(RESULT)
+    /** One start's job bundler (a new process: nothing kept in memory) on this deploy. */
+    const start = (root: string) => createJobBundler({ cacheDir: path.join(dir, 'jobs'), bundle: () => jobText(at, root), now: () => Date.now() })
+      .bundle({ id: 'demo', dir: at, entry: path.join(at, 'index.ts') }) as Promise<{ sha256: string; data: Buffer; file: string }>
+    const first = await start(await stage(1))
+    const before = written()
+    const spy = vi.spyOn(fsp, 'writeFile')
+    const two = await stage(2)
+    spy.mockClear()
+    const second = await start(two)
+    expect(spy.mock.calls.map((c) => String(c[0]))).toEqual([])
+    expect(written()).toBe(before)
+    expect(second.file).toBe(first.file)
+    const text = second.data.toString()
+    // Every module's line says what it is: Walnut's, a package's, the plugin's own.
+    expect(text.split('\n').filter((l) => /^\/\/ .*\.[jt]s$/.test(l)).sort()).toEqual([
+      '// node_modules/dep/index.js', '// plugin/demo/index.ts', '// plugin/demo/own.ts',
+      ...['other', 'report', 'stamp', 'table', 'tasks'].map((m) => `// walnut/src/core/${m}.ts`),
+    ])
+    expect(run(second.file)).toEqual(RESULT)
+    // A change of the source is another bundle.
+    const third = await start(await stage(3, { 'src/core/table.ts': 'export const table = () => "table two"\nexport const wide = () => "wide"\n' }))
+    expect(third.sha256).not.toBe(first.sha256)
+    expect(third.data.toString()).toContain('table two')
   })
 
   it('a changed module writes its own chunk, not the chunks that import it', async () => {
@@ -186,13 +212,17 @@ describe('the store', () => {
 
 describe('what a bundle calls its sources', () => {
   it('names a path in a labelled folder by its label, one line for one line, and touches nothing but Bun\'s own lines', () => {
-    const label = pathLabeler([{ dir: '/tmp/none/stage.1/src-root', label: 'walnut' }, { dir: '/tmp/none/stage.1/src-root/node_modules', label: 'node_modules' }])
+    const labels = [{ dir: '/srv/stage.1/root', label: 'walnut' }, { dir: '/srv/stage.1/root/node_modules', label: 'node_modules' }]
     const code = [
-      '// ../../tmp/none/stage.1/src-root/src/a.ts', 'const p = "/tmp/none/stage.1/src-root/src/a.ts"',
-      '// /tmp/none/stage.1/src-root/node_modules/x/i.js', 'const s = `// ../../tmp/none/stage.1/src-root/b.ts`',
-      '// ../../tmp/none/stage.1/src-root2/a.ts', '// ../../other/tmp/none/stage.1/src-root/a.ts',
+      '// ../../srv/stage.1/root/src/a.ts', 'const p = "/srv/stage.1/root/src/a.ts"',
+      '// /srv/stage.1/root/node_modules/x/i.js', 'const s = `// ../../srv/stage.1/root/b.ts`',
+      '// ../../srv/stage.1/root2/a.ts', '// ../../other/srv/stage.1/root/a.ts',
     ]
-    expect(label(code.join('\n')).split('\n')).toEqual(['// walnut/src/a.ts', code[1], '// node_modules/x/i.js', ...code.slice(3)])
+    expect(pathLabeler(labels, '/home/me')(code.join('\n')).split('\n')).toEqual(['// walnut/src/a.ts', code[1], '// node_modules/x/i.js', ...code.slice(3)])
+    // From a folder beside it the path is shorter, and from inside it there is none to name.
+    expect(pathLabeler(labels, '/srv/app')('// ../stage.1/root/src/a.ts\n')).toBe('// walnut/src/a.ts\n')
+    expect(pathLabeler(labels, '/srv/stage.1/root')('// src/a.ts\n// ../x/a.ts\n')).toBe('// src/a.ts\n// ../x/a.ts\n')
+    expect(pathLabeler(labels, '/srv/stage.1/root/src/core')('// ../a.ts\n// ../../b.ts\n')).toBe('// ../a.ts\n// ../../b.ts\n')
   })
 
   it('the names of chunks follow what they are, whatever order the bundler gives them in', () => {
@@ -208,6 +238,40 @@ describe('what a bundle calls its sources', () => {
     for (const key of named.values()) expect(key).toMatch(/^[0-9a-f]{12}(?:x2)?$/)
     const reversed = keys([...chunks].reverse())
     for (const [hash, key] of named) expect(reversed.get(hash)).toBe(key)
+  })
+})
+
+describe('what a bundle was made from (bundleSources)', () => {
+  const file = async (name: string, text: string) => { await fsp.mkdir(path.dirname(path.join(dir, name)), { recursive: true }); await fsp.writeFile(path.join(dir, name), text) }
+  const digest = (since: number, to = 'x/b.js') => bundleSources({ inputs: { 'x/a.js': { imports: [{ path: to, kind: 'import-statement', original: './b' }] }, 'x/b.js': {} } }, { since, seed: 's', name: (f) => f, cwd: dir })
+  const LATER = Date.now() + 60 * 60_000
+
+  it('changes with a file\'s content, with what an import resolves to and with the settings over a file, and with nothing else', async () => {
+    await file('x/a.js', 'a')
+    await file('x/b.js', 'b')
+    await file('x/package.json', '{"sideEffects":true}')
+    const first = await digest(LATER)
+    expect(first).toMatch(/^[0-9a-f]{64}$/)
+    await file('x/README.md', 'not a source')
+    expect(await digest(LATER)).toBe(first)
+    expect(await digest(LATER, 'x/c.js')).not.toBe(first)
+    await file('x/package.json', '{"sideEffects":false}')
+    const settings = await digest(LATER)
+    expect(settings).not.toBe(first)
+    await file('x/b.js', 'b2')
+    expect(await digest(LATER)).not.toBe(settings)
+  })
+
+  it('is not known for a file that changed after the build began, or that is gone', async () => {
+    await file('x/a.js', 'a')
+    await file('x/b.js', 'b')
+    expect(await digest(Date.now())).toBeUndefined()
+    await fsp.rm(path.join(dir, 'x/b.js'))
+    expect(await digest(LATER)).toBeUndefined()
+  })
+
+  it('takes in a folder Bun wrote into the code, which a package may read its own files from', () => {
+    expect(placesWritten('var a = 1;\n  var __dirname = "/srv/deps/x";\nvar __filename = "/srv/deps/x/i.js";\nvar __name = "f";\n')).toEqual(['  var __dirname = "/srv/deps/x";', 'var __filename = "/srv/deps/x/i.js";'])
   })
 })
 

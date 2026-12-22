@@ -97,6 +97,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.web-static', 'cache/web-static', 'dir', 'Web app assets of earlier builds'),
   rebuild('cache.cloud-infra', 'cache/cloud-infra', 'dir', 'Cloud setup working copy'),
   rebuild('cache.plugin-bundles', 'cache/plugin-bundles', 'dir', 'Plugin bundles'),
+  rebuild('cache.plugin-bundle-files', 'cache/plugin-bundle-files', 'dir', 'Each plugin\'s last server bundle, so a start writes only the files that changed'),
   rebuild('cache.plugin-generations', 'cache/plugin-generations', 'dir', 'Plugin module snapshots'),
   rebuild('cache.plugin-jobs', 'cache/plugin-jobs', 'dir', 'Plugin job bundles'),
   rebuild('cache.plugin-web-modules', 'cache/plugin-web-modules', 'dir', 'Plugin web modules'),

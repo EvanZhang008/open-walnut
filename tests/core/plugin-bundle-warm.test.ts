@@ -55,6 +55,7 @@ import {
   warmBundlePackages,
   warmBundleRest,
 } from '../../src/core/plugins/plugin-bundle-warm.js'
+import { newBundleEntry } from '../../src/core/plugins/plugin-bundle-files.js'
 import { bundleWarmUp, type BundleGraph } from '../../src/core/plugins/plugin-bundle-gate.js'
 import { APP_IDLE_MS, __resetBackgroundTurnsForTest, disableWakeTurns, noteAppRequest, wakeWindowOpen } from '../../src/core/background-turns.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../src/lib/leader-clocks.js'
@@ -235,6 +236,27 @@ describe('warmBundlePackages', () => {
     // The next chunk waits only for what nothing evaluated yet.
     expect((await mod.other()).d).toBe('pkg-d')
     expect(made.evaluated.map(([name]) => name).slice(5)).toEqual(['pkg-d', 'other'])
+  })
+
+  // 2026-12-22 review: each bundle got a folder of its own, and "once" was kept by that folder: a
+  // reload waited out the budget of a package whose top level never settles all over again.
+  it('a package two bundles of one directory use is evaluated once, each bundle in a folder of its own', async () => {
+    const parent = await fsp.mkdtemp(path.join(dir, 'bundles-'))
+    let evaluated = 0
+    const bundleOf = async (plugin: string): Promise<string> => {
+      const entry = newBundleEntry(parent, plugin)
+      await fsp.mkdir(path.dirname(entry))
+      const warmUp = bundleWarmUp(entry)
+      await fsp.writeFile(entry, warmUp.transform('import x from "pkg-shared-once";\nexport { x };\n', entry))
+      const gate = (await warmUp.finish())!
+      const module = await import(gate) as { packages: Array<() => Promise<unknown>> }
+      module.packages[0] = async () => { evaluated++ }
+      return gate
+    }
+    await warmBundlePackages(await bundleOf('first'))
+    await warmBundlePackages(await bundleOf('first'))
+    await warmBundlePackages(await bundleOf('second'))
+    expect(evaluated).toBe(1)
   })
 
   it('evaluates one package at a time when two chunks, and two bundles, load at once', async () => {

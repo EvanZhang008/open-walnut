@@ -16,6 +16,7 @@
  */
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
+import path from 'node:path'
 
 export interface BundleLabel {
   /** A folder whose path is not the same from build to build. */
@@ -24,35 +25,40 @@ export interface BundleLabel {
   label: string
 }
 
-/** Rewrites the `// <path>` lines Bun writes that lie in one of `labels` (the longest folder first). */
-export function pathLabeler(labels: readonly BundleLabel[]): (code: string) => string {
-  const needles = new Map<string, string>()
+/**
+ * Rewrites the `// <path>` lines Bun writes for files in one of `labels` (the longest folder first).
+ * Bun names a file by its path from the working directory, by its real path or, for one a resolver
+ * answered, by that. A folder the working directory lies in has no path of its own there (`src/a.ts`):
+ * its lines stay.
+ */
+export function pathLabeler(labels: readonly BundleLabel[], cwd = process.cwd()): (code: string) => string {
+  const real = (p: string): string => { try { return realpathSync(p) } catch { return p } }
+  const prefixes = new Map<string, string>()
   for (const { dir, label } of labels) {
-    // Bun names a file by its real path, or by the path a resolver answered.
-    let real = dir
-    try { real = realpathSync(dir) } catch { /* not there: named as given */ }
-    for (const d of [dir, real]) needles.set(`${d.replace(/^\/+|\/+$/g, '')}/`, `${label}/`)
+    for (const d of new Set([path.resolve(dir), real(dir)])) {
+      prefixes.set(`${COMMENT}${d}/`, `${COMMENT}${label}/`)
+      for (const from of new Set([cwd, real(cwd)])) {
+        const rel = path.relative(from, d)
+        if (rel && !/^\.\.(?:\/\.\.)*$/.test(rel)) prefixes.set(`${COMMENT}${rel}/`, `${COMMENT}${label}/`)
+      }
+    }
   }
-  const ordered = [...needles].filter(([n]) => n !== '/').sort((a, b) => b[0].length - a[0].length)
-  return (code) => ordered.reduce((text, [needle, label]) => relabel(text, needle, label), code)
+  const ordered = [...prefixes].sort((a, b) => b[0].length - a[0].length)
+  return (code) => ordered.reduce((text, [prefix, label]) => relabel(text, prefix, label), code)
 }
 
 const COMMENT = '// '
 
-function relabel(code: string, needle: string, label: string): string {
+/** `code` with `prefix` at the start of a line written `label`: anywhere else it is code or a string. */
+function relabel(code: string, prefix: string, label: string): string {
   const out: string[] = []
   let from = 0
-  for (let at = code.indexOf(needle); at >= 0; at = code.indexOf(needle, at + needle.length)) {
-    // `// ../../../var/x/` or `// /var/x/`, at the start of its line: anything else is code or a string.
-    let start = at
-    if (code[start - 1] === '/' && code[start - 2] !== '.') start--
-    else while (code.startsWith('../', start - 3)) start -= 3
-    const line = start - COMMENT.length
-    if (line < from || !code.startsWith(COMMENT, line) || (line > 0 && code.charCodeAt(line - 1) !== 10)) continue
-    out.push(code.slice(from, start), label)
-    from = at + needle.length
+  for (let at = code.indexOf(prefix); at >= 0; at = code.indexOf(prefix, at + prefix.length)) {
+    if (at > 0 && code.charCodeAt(at - 1) !== 10) continue
+    out.push(code.slice(from, at), label)
+    from = at + prefix.length
   }
-  return from === 0 ? code : out.join('') + code.slice(from)
+  return out.length === 0 ? code : out.join('') + code.slice(from)
 }
 
 /** The line Bun writes before a module, as pathLabeler left it. */

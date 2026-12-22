@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_INSTALL_DIR } from '../../constants.js'
+import type { BundleLabel } from '../../lib/bundle-names.js'
 
 export interface PluginSourceTree {
   /** `<root>/src/integrations` of a source checkout, or null when none is reachable. */
@@ -75,6 +76,23 @@ function committedPluginSource(packageRoot: string): string | null {
     dir = parent;
   }
   return null;
+}
+
+/**
+ * The folders a plugin bundle's `// <path>` lines name by what they are, not where they are:
+ * Walnut's source and its packages lie in the deploy's own folder, another one at each deploy, and
+ * the bundler names a file by its path from the working directory. The bundle's bytes must follow
+ * the source alone (lib/bundle-names.ts).
+ */
+export function pluginBundleLabels(tree: PluginSourceTree, pluginDir: string): BundleLabel[] {
+  // A deploy's node_modules is a folder of links, one per package, into a shared copy of the install (scripts/dev-prod.sh).
+  let shared = ''
+  try { shared = fs.readFileSync(path.join(tree.nodeModulesRoot, '.walnut-plugin-deps'), 'utf8').trim() } catch { /* its packages are its own */ }
+  return [
+    { dir: pluginDir, label: `plugin/${path.basename(pluginDir)}` },
+    ...(tree.srcIntegrationsDir ? [{ dir: path.resolve(tree.srcIntegrationsDir, '..', '..'), label: 'walnut' }] : []),
+    ...[tree.nodeModulesRoot, ...(path.isAbsolute(shared) ? [shared] : [])].map((root) => ({ dir: path.join(root, 'node_modules'), label: 'node_modules' })),
+  ]
 }
 
 function hasNodeModules(root: string): boolean {

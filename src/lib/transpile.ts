@@ -17,6 +17,7 @@ import fs from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 import path from 'node:path'
 import { chunkNamer, pathLabeler, renameChunks, type BundleLabel } from './bundle-names.js'
+import { bundleSources, placesWritten, type BundleMetafile } from './bundle-sources.js'
 import { ON_BUN, bunGlobal } from './runtime.js'
 
 export interface BundleRequest {
@@ -73,6 +74,7 @@ interface BunBuildOutput {
   success: boolean
   logs: BunBuildLog[]
   outputs: Array<{ path: string; kind?: string; text(): Promise<string> }>
+  metafile?: BundleMetafile
 }
 
 interface BunBuildPluginBuilder {
@@ -89,6 +91,7 @@ interface BunBuildConfig {
   packages: 'external' | 'bundle'
   banner: string
   throw: false
+  metafile?: boolean
   plugins: Array<{ name: string; setup(builder: BunBuildPluginBuilder): void }>
   splitting?: boolean
   outdir?: string
@@ -100,7 +103,7 @@ interface BunBuildConfig {
  * files written, entry first. Throws on a runtime without Bun.build (Node).
  */
 export async function bundleEsm(req: BundleRequest): Promise<string[]> {
-  const outputs = await buildOutputs(req)
+  const { outputs } = await buildOutputs(req)
   if (req.split) return writeSplit(req, outputs)
   await fs.mkdir(path.dirname(req.outfile), { recursive: true })
   await fs.writeFile(req.outfile, pathLabeler(req.labels ?? [])(await outputs[0]!.text()))
@@ -110,21 +113,42 @@ export async function bundleEsm(req: BundleRequest): Promise<string[]> {
 /**
  * Bundle `entry` into one ES module and answer its text, writing nothing: the caller names
  * the file by its bytes and writes it only when no file holds them yet (a plugin job,
- * src/core/plugin-jobs/bundle.ts). Throws as bundleEsm throws.
+ * src/core/plugin-jobs/bundle.ts). `sources` says what it was made from: two texts with one
+ * `sources` are one source (bundle-sources.ts); undefined when that cannot be told. Throws as
+ * bundleEsm throws.
  */
-export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split' | 'transform' | 'write'>): Promise<string> {
-  const outputs = await buildOutputs({ ...req, outfile: 'bundle.mjs' })
-  return pathLabeler(req.labels ?? [])(await outputs[0]!.text())
+export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split' | 'transform' | 'write'>): Promise<{ code: string; sources?: string }> {
+  const since = Date.now()
+  const { outputs, metafile } = await buildOutputs({ ...req, outfile: 'bundle.mjs' }, true)
+  const text = await outputs[0]!.text()
+  // A slice of whole lines at a time, with a turn of the loop between: the text can be 30 MB.
+  const label = pathLabeler(req.labels ?? [])
+  const parts: string[] = []
+  const places: string[] = []
+  for (let at = 0; at < text.length;) {
+    const end = text.indexOf('\n', at + LABEL_SLICE) + 1 || text.length
+    const part = label(text.slice(at, end))
+    parts.push(part)
+    places.push(...placesWritten(part))
+    at = end
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  const seed = JSON.stringify([process.versions.bun, req.banner, req.selfContained === true, places])
+  const sources = metafile && await bundleSources(metafile, { since, seed, name: (file) => label(`// ${file}`) })
+  return { code: parts.join(''), ...(sources ? { sources } : {}) }
 }
 
-/** The bundler's outputs for `req`, in memory; throws, in esbuild's shape, when the build fails. */
-async function buildOutputs(req: BundleRequest): Promise<BunBuildOutput['outputs']> {
+/** How much of a job bundle is labelled in one turn of the loop (characters). */
+const LABEL_SLICE = 2 * 1024 * 1024
+
+/** The bundler's outputs for `req`, in memory (and what it read, with `meta`); throws, in esbuild's shape, when the build fails. */
+async function buildOutputs(req: BundleRequest, meta = false): Promise<Pick<BunBuildOutput, 'outputs' | 'metafile'>> {
   if (!ON_BUN) throw new Error(`bundling a plugin needs bun's bundler, and this process runs on Node ${process.version}`)
   const stem = path.basename(req.outfile).replace(/\.m?js$/, '')
   const result = await bunGlobal<{ build(config: BunBuildConfig): Promise<BunBuildOutput> }>().build({
-    // Split: every output is named after outfile and written beside it, so every chunk's
-    // import.meta.url names the directory one file did (src/constants.ts and others find
-    // Walnut's files from there), and two bundles of one plugin never share a file.
+    // Split: every output is named after outfile and written beside it (the caller gives each
+    // bundle a folder of its own), so every chunk's import.meta.url names the entry's folder:
+    // src/constants.ts and others find Walnut's files by walking up from there.
     ...(req.split ? { splitting: true, naming: { entry: path.basename(req.outfile), chunk: `${stem}-[hash].mjs`, asset: `${stem}-[name]-[hash].[ext]` } } : {}),
     entrypoints: [req.entry],
     target: req.selfContained ? 'node' : 'bun',
@@ -132,6 +156,7 @@ async function buildOutputs(req: BundleRequest): Promise<BunBuildOutput['outputs
     packages: req.selfContained ? 'bundle' : 'external',
     banner: req.banner,
     throw: false,
+    ...(meta ? { metafile: true } : {}),
     plugins: [{
       name: 'rebase-open-walnut-imports',
       setup(b) {
@@ -152,7 +177,7 @@ async function buildOutputs(req: BundleRequest): Promise<BunBuildOutput['outputs
     if (lines.length === 0) lines.push(`ERROR: the bundle has ${result.outputs.length} outputs, not ${req.split ? 'one or more' : '1'}`)
     throw new Error(`Build failed with ${lines.length} error${lines.length === 1 ? '' : 's'}:\n${lines.join('\n')}`)
   }
-  return result.outputs
+  return result
 }
 
 /** Code outputs read and written per batch, with a turn of the loop between batches. */
