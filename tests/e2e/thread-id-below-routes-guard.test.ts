@@ -8,7 +8,7 @@
  *
  *   Orchard VP (Y open, was [X]; X's merge record) ─ "Order the seed trays" (X live)
  *
- * Every route with `:thread`, and every route taking a thread id in its body (Compact), is listed
+ * Every route with `:thread`, and every route taking a thread id in its body (Compact, the items door), is listed
  * here, and every other router file that takes a thread id is named with why it is not one (the guard
  * fails on a new one with no case): a write is made on the task below or refused naming it, the answer
  * names the thread written, and Y is never changed or closed. An id a merge put under Y with no live
@@ -40,6 +40,8 @@ import { prepareThreadCapture } from '../../src/core/org/thread-capture.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { orgThreadsV1Router } from '../../src/web/routes/org-threads-v1.js'
 import { orgThreadsCompactV1Router } from '../../src/web/routes/org-threads-compact-v1.js'
+import { threadItemsV1Router } from '../../src/web/routes/thread-items-v1.js'
+import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -319,6 +321,39 @@ const CASES: Record<string, () => Promise<void>> = {
       })
     })
   },
+  'POST /org/thread-items': async () => {
+    await requestsOn(async () => {
+      // Artifacts name no message, so no id check stops them: X lives below, refused naming that task, by the write and by its check alike.
+      const artifacts = [{ kind: 'link', ref: 'https://example.org/trays', title: 'Tray count sheet' }]
+      const f = await fixture()
+      await belowUntouched(f.x, () => yUntouched(f, async () => {
+        for (const more of [{ check: true }, {}]) {
+          const r = await api<Refused>('POST', '/org/thread-items', { node: ids.vp, thread: f.x, artifacts, ...more })
+          expect(r.status, JSON.stringify(r.json)).toBe(409)
+          expect(r.json.error.code).toBe('thread_elsewhere')
+          expect(r.json.error.message).toContain(ids.trays)
+        }
+      }))
+      // The node it names: written on X there, Y untouched.
+      await yUntouched(f, async () => {
+        const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node: ids.trays, thread: f.x, artifacts })
+        expect(r.status, JSON.stringify(r.json)).toBe(200)
+        expect(r.json.thread.id).toBe(f.x)
+      })
+      expect((await threadOn(ids.trays, f.x))?.artifacts).toEqual(artifacts)
+      // Open here and below: `node` says whose record it is, the VP's own here.
+      const two = await twoOpen()
+      await belowUntouched(two.x, async () => {
+        expect((await api('POST', '/org/thread-items', { node: ids.vp, thread: two.x, artifacts })).status).toBe(200)
+      })
+      expect((await threadOn(ids.vp, two.x))?.artifacts).toEqual(artifacts)
+      // No live thread below by the merged id: it names the thread it went into, as before.
+      const gone = await fixture(false)
+      const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node: ids.vp, thread: gone.x, artifacts })
+      expect(r.status, JSON.stringify(r.json)).toBe(200)
+      expect(r.json.thread.id).toBe(gone.y)
+    })
+  },
 }
 
 beforeAll(async () => {
@@ -350,19 +385,30 @@ async function compactOn(call: () => Promise<void>): Promise<void> {
   try { await call() } finally { await set(false) }
 }
 
+/** Numbered requests (threads_requests), which the items door needs, on for the call only. */
+async function requestsOn(call: () => Promise<void>): Promise<void> {
+  const set = async (on: boolean) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: on } }) })
+    expect(r.status).toBe(200)
+    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(on), { timeout: 5000 })
+  }
+  await set(true)
+  try { await call() } finally { await set(false) }
+}
+
 type Layer = { route?: { path: string; methods: Record<string, boolean> } }
 const routesOf = (stack: unknown, keep: (p: string) => boolean): string[] => (stack as Layer[]).flatMap((l) => (l.route && keep(l.route.path)
   ? Object.keys(l.route.methods).filter((m) => l.route!.methods[m]).map((m) => `${m.toUpperCase()} ${l.route!.path}`) : []))
 
-/** Every route of the threads router and of the Compact router, as `METHOD path`: a new one, with a thread id in its path or its body, is no case yet. */
+/** Every route of the threads router, the Compact router and the items door, as `METHOD path`: a new one, with a thread id in its path or its body, is no case yet. */
 function threadRoutes(): string[] {
-  return [...routesOf(orgThreadsV1Router.stack, () => true), ...routesOf(orgThreadsCompactV1Router.stack, () => true)].sort()
+  return [...routesOf(orgThreadsV1Router.stack, () => true), ...routesOf(orgThreadsCompactV1Router.stack, () => true), ...routesOf(threadItemsV1Router.stack, () => true)].sort()
 }
 
 /** The route whose body names the thread (a reply on a card): its own case below. */
 const BODY_CASE = 'POST /tasks/:id/threads'
 
-/** Routes of those two routers that write no thread a caller names, each with why. */
+/** Routes of those routers that write no thread a caller names, each with why. */
 const NO_CARD_WRITE: Record<string, string> = {
   'GET /thread-states': 'the state of each node asked for, over its own file: no thread named',
   'GET /threads-kept': 'which nodes keep Threads: no thread named',
@@ -379,7 +425,6 @@ const NOT_A_CARD_WRITE: Record<string, string> = {
   'org-organize-v1.ts': 'the Organize pass names threads of the node\'s own file (its own suggestions), never a card drawn from a task below',
   'thread-holder-v1.ts': 'finds where an id lives on any node (read only), for no node\'s list',
   'thread-parents-v1.ts': 'names a parent over the node\'s own threads, written on its own file only',
-  'thread-items-v1.ts': 'sets one thread\'s message fields and artifacts on the node its body names, on that node\'s own file; a thread moved or merged elsewhere is 409 thread_elsewhere, naming where',
   'session-send-v1.ts': 'a Follow up\'s thread: filed by thread-capture.ts, with the owner its announce named (follow-ups PUT)',
   'session-chat.ts': 'a Follow up\'s thread: filed by thread-capture.ts, with the owner its announce named (follow-ups PUT)',
   'sessions.ts': 'its `:threadId` is a session\'s side thread (a chat of its own), not a Threads thread',
@@ -387,11 +432,11 @@ const NOT_A_CARD_WRITE: Record<string, string> = {
 
 describe('an id the VP\'s list draws from a task below is written there, or refused', () => {
   it('every route taking a thread id has a case here, and every other router file that takes one says why it is none', async () => {
-    expect(threadRoutes(), 'a new route of the threads or Compact router: give it a case here, or say in NO_CARD_WRITE why it writes no thread a caller names').toEqual([...Object.keys(CASES), BODY_CASE, ...Object.keys(NO_CARD_WRITE)].sort())
+    expect(threadRoutes(), 'a new route of the threads, Compact or items router: give it a case here, or say in NO_CARD_WRITE why it writes no thread a caller names').toEqual([...Object.keys(CASES), BODY_CASE, ...Object.keys(NO_CARD_WRITE)].sort())
     const dir = path.resolve(import.meta.dirname, '../../src/web/routes')
     const takers: string[] = []
     for (const name of await fs.readdir(dir)) {
-      if (!name.endsWith('.ts') || name === 'org-threads-v1.ts' || name === 'org-threads-compact-v1.ts') continue
+      if (!name.endsWith('.ts') || name === 'org-threads-v1.ts' || name === 'org-threads-compact-v1.ts' || name === 'thread-items-v1.ts') continue
       const src = await fs.readFile(path.join(dir, name), 'utf8')
       // A `:thread…` path param (`:threadId` too), the shared id rule or a hand-made `^th-` test, a Follow up's thread.
       if (/['"`][^'"`\n]*\/:thread\w*/.test(src) || /\bTHREAD_ID_RE\b|\bfollowUpThreadOf\b|\^th-/.test(src)) takers.push(name)

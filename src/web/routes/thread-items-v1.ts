@@ -11,16 +11,17 @@
  *     check: true checks it all and writes nothing (thread_update asks it before its own write).
  *
  * 409 requests_off while threads_requests is off (nothing is written); 409 thread_elsewhere when the
- * thread moved to another node or was merged into another (naming where); 404 when the thread or a
- * named message is not on that node. The check runs under the node's lock, inside the write
- * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
- * what was set (stampsHeld).
+ * thread lives on another node (a task below whose card this node's list draws, or one it moved to)
+ * or was merged into another (naming where); 404 when the thread or a named message is not on that
+ * node. The check runs under the node's lock, inside the write (thread-message-fields.ts
+ * itemsRefusal), and the answer is 200 only when the stored thread holds what was set (stampsHeld).
  */
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
-import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, ThreadError, parseSnoozeUntil, threadIdNow, type OrgThread } from '../../core/org/threads-model.js'
+import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, ThreadError, parseSnoozeUntil, type OrgThread } from '../../core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
+import { ownThreadOnly, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
 import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
 import { body, RouteError } from './board-v1.js'
@@ -149,7 +150,9 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const task = await nodeOf(req, b.node)
   await itemsWritable()
   if (typeof b.thread !== 'string' || !THREAD_ID_RE.test(b.thread)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
-  const id = threadIdNow(await readThreads(task.id), b.thread)
+  // The id read as the `:thread` routes read it: a card drawn from a task below is that task's, never the thread here a merge put its id under.
+  const id = await threadIdNowOrBelow(task.id, b.thread)
+  await ownThreadOnly(task.id, id, 'set the fields of')
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
   if (b.check === true) { refuseItems((await readThreads(task.id)).threads, stamps); res.json({ ok: true }); return }
