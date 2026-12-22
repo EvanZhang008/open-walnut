@@ -14,10 +14,9 @@ import Database from '../../src/lib/sqlite.js';
 import { log } from '../../src/logging/index.js';
 import { enterCallLabel, installBlockingCallTiming, leaveCallLabel, _resetBlockingCallsForTesting } from '../../src/core/blocking-calls.js';
 import {
-  endedBeforeSamplerStart, LONG_CALL_AFTER_MS, LONG_CALL_GAP_MS, LONG_CALL_MAX, LONG_CALL_POLL_MS, LONG_CALL_SAMPLE_INTERVAL_MS,
-  LONG_CALL_SAMPLE_SECONDS, LONG_CALL_STACKS_AFTER_STOP, longCallProbeSkips, longSampleVerdict, parseSampleMainThread,
-  sampleMainThreadStacks, sampleReportStart, slowCallSamplerOnline, slowCallSamplerSkips, startSlowCallSampler, statementWord,
-  topOutsideSqlite, _stopSlowCallSamplerForTesting,
+  LONG_CALL_AFTER_MS, LONG_CALL_SAMPLE_INTERVAL_MS, LONG_CALL_SAMPLE_SECONDS, LONG_CALL_STACKS_AFTER_STOP, longCallProbeSkips, slowCallSamplerOnline,
+  slowCallSamplerSkips,
+  startSlowCallSampler, _stopSlowCallSamplerForTesting,
 } from '../../src/core/slow-call-sampler.js';
 
 const FIXTURE = path.join(__dirname, '../fixtures/stall-sample/sample-sqlite-wait.txt');
@@ -72,26 +71,7 @@ function slowRead(db: ReturnType<typeof Database>, ms: number): void {
   }
 }
 
-describe('parseSampleMainThread', () => {
-  it('names the main thread leaf frames, heaviest first, with the SQLite frame above each', () => {
-    const top = parseSampleMainThread(fs.readFileSync(FIXTURE, 'utf8'));
-    expect(top[0]).toEqual({ frame: 'pread (libsystem_kernel.dylib)', n: 790, sqlite: 'sqlite3BtreeInsert' });
-    // The waits under a SQLite frame come first, then the loop's own idle wait.
-    expect(top.map((t) => t.frame)).toEqual(['pread (libsystem_kernel.dylib)', 'fcntl (libsystem_kernel.dylib)', 'kevent64 (libsystem_kernel.dylib)']);
-    // Another thread's frames are not the main thread's.
-    expect(top.some((t) => t.frame.startsWith('__psynch_cvwait'))).toBe(false);
-  });
-
-  it('returns nothing for a report without a main thread', () => {
-    expect(parseSampleMainThread('Call graph:\n    3 Thread_1: worker\n')).toEqual([]);
-  });
-});
-
 describe('startSlowCallSampler', () => {
-  it('does not start off macOS', () => {
-    expect(startSlowCallSampler({ platform: 'linux' })).toBe(false);
-  });
-
   it('samples the process while one SQLite call holds the loop, and logs the main thread frames with the call', async () => {
     const dir = tempDir();
     const fake = fakeSampler(dir);
@@ -259,6 +239,14 @@ interface FakeConfig {
   attachMs?: number;
   /** After its run, before it writes (symbolication); SIGINT then changes nothing. */
   symbMs?: number;
+  /**
+   * A step that lasts until the SIGINT has come (at most STEP_CAP_MS): the attach (its first stack comes only
+   * after it), the run (it ends only when stopped), or the symbolication (it writes only once the signal has come,
+   * which changes nothing else). A test whose call must end inside that step then waits on no window.
+   */
+  attachUntilStop?: boolean;
+  runUntilStop?: boolean;
+  symbUntilStop?: boolean;
   /** The report holds this many stacks whatever the time. */
   stacks?: number;
   /** Idle frames (kevent64) instead of SQLite ones. */
@@ -271,6 +259,8 @@ interface FakeConfig {
   shortMs?: number;
   shortStartDelayMs?: number;
 }
+/** How long a step that waits for the SIGINT waits at most (a stand-in never outlives its test by much). */
+const STEP_CAP_MS = 20_000;
 interface FakeRun { kind: 'long' | 'short'; args: string[]; startedAt?: number; stoppedAt?: number; stacks?: number; how: string }
 
 /**
@@ -292,6 +282,7 @@ const args = process.argv.slice(3);
 const out = args[args.indexOf('-file') + 1];
 const kind = /^\\d+$/.test(args[2] ?? '') ? 'long' : 'short';
 const report = ${report.toString()};
+const cap = ${STEP_CAP_MS};
 const ev = (e) => fs.appendFileSync(${JSON.stringify(eventsFile)}, e + ' ' + kind + '\\n');
 const before = fs.existsSync(${JSON.stringify(runsFile)}) ? fs.readFileSync(${JSON.stringify(runsFile)}, 'utf8').trim().split('\\n').filter(Boolean).length : 0;
 const run = { kind, args };
@@ -308,8 +299,8 @@ else if (kind === 'short') {
     ev('began');
     if (cfg.instant) { write(40, !!cfg.idle); done('instant', 0); }
     const interval = Number(args[2]);
-    const first = run.startedAt + (cfg.attachMs ?? 0);
-    const runEnd = first + Number(args[1]) * 1000;
+    const first = run.startedAt + (cfg.attachUntilStop ? cap : cfg.attachMs ?? 0);
+    const runEnd = first + (cfg.runUntilStop ? cap : Number(args[1]) * 1000);
     let firstSeen = false;
     const tick = setInterval(() => {
       const at = Date.now();
@@ -323,11 +314,14 @@ else if (kind === 'short') {
       if (at >= runEnd) {
         clearInterval(tick);
         ev('run-over');
-        setTimeout(() => {
+        const symbEnd = Date.now() + (cfg.symbUntilStop ? cap : cfg.symbMs ?? 0);
+        const symb = setInterval(() => {
+          if (Date.now() < symbEnd && !(cfg.symbUntilStop && fs.existsSync(stop))) return;
+          clearInterval(symb);
           if (fs.existsSync(stop)) run.stoppedAt = Date.now();
           write(cfg.stacks ?? Math.floor((runEnd - first) / interval) + 1, !!cfg.idle);
           done('ran out', 0);
-        }, cfg.symbMs ?? 0);
+        }, 2);
       }
     }, 2);
   }, cfg.startDelayMs ?? 0);
@@ -413,96 +407,6 @@ function expectLongLineShape(line: LongLine): void {
   if ('signal' in line) expect(line.signal).toMatch(/^SIG[A-Z]+$/);
 }
 
-describe('longSampleVerdict', () => {
-  const base = { stacks: 40, report: true, intervalMs: 5 };
-
-  it('judges the 2026-12-18 sample, launched at 172 ms of a 163 ms call, as begun after the call ended', () => {
-    // The watcher saw the call running at the launch (a stale stamp); the ledger's length says it had ended.
-    const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 172, sampleStartAt: null, lastRunningAt: 172, endedAt: 177, exitAt: 1_250 }, 163);
-    expect(v).toMatchObject({ heldMsAtSamplerStart: 172, samplerStartFrom: 'launch', callRunning: 'ended before sampler start', callMsAfterSamplerStart: 0, keepTop: false });
-  });
-
-  it('judges a call the watcher last saw running before the sampler started as ended before it', () => {
-    const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_400, lastRunningAt: 1_390, endedAt: 1_395, exitAt: 2_400 });
-    expect(v).toMatchObject({ heldMsAtSamplerStart: 1_400, samplerStartFrom: 'report', callRunning: 'ended before sampler start', callMsAfterSamplerStart: 0, keepTop: false });
-  });
-
-  it('judges a call that ended in the attach, the report holding no stack, as ended before the first stack', () => {
-    const v = longSampleVerdict({ ...base, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_050, lastRunningAt: 1_150, endedAt: 1_155, exitAt: 2_000 }, 1_152);
-    expect(v).toMatchObject({ callRunning: 'ended before first stack', callMsAfterSamplerStart: 0, keepTop: false });
-    // A main thread line with no stack is no stack either.
-    expect(longSampleVerdict({ ...base, stacks: 0, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_050, lastRunningAt: 1_150, endedAt: 1_155, exitAt: 2_000 }, 1_152))
-      .toMatchObject({ callRunning: 'ended before first stack', keepTop: false });
-  });
-
-  it('says a sampler whose report was never read took no sample, with no sampler times', () => {
-    expect(longSampleVerdict({ ...base, report: false, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: null, lastRunningAt: 1_015, endedAt: null, exitAt: 1_015 }, 2_000))
-      .toEqual({ callRunning: 'no sample', keepTop: false });
-    expect(longSampleVerdict({ ...base, report: false, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: null, lastRunningAt: 1_100, endedAt: 1_105, exitAt: 1_200 }, 1_102))
-      .toEqual({ callRunning: 'no sample', keepTop: false });
-  });
-
-  it('says how long the call ran in a sample it was stopped at, how long the stop took and how many stacks it could have given', () => {
-    const v = longSampleVerdict({ ...base, stacks: 400, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_060, lastRunningAt: 3_400, endedAt: 3_405, exitAt: 3_420 }, 3_402);
-    expect(v).toEqual({
-      heldMsAtSamplerStart: 1_060, samplerStartFrom: 'report', callRunning: 'until stopped', callMsAfterSamplerStart: 2_340, samplerMs: 2_360, stopMs: 15,
-      callStacksAtMost: 480, keepTop: true,
-    });
-  });
-
-  it('drops the frames of a stopped sample that holds more stacks than the call could have run for', () => {
-    const t = { ...base, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_060, lastRunningAt: 1_500, endedAt: 1_505, exitAt: 1_900 };
-    // (1,505 - 1,010) / 5 + 1 = 100 stacks at most, then LONG_CALL_STACKS_AFTER_STOP after the end.
-    expect(longSampleVerdict({ ...t, stacks: 100 + LONG_CALL_STACKS_AFTER_STOP }, 1_502)).toMatchObject({ callStacksAtMost: 100, keepTop: true });
-    const v = longSampleVerdict({ ...t, stacks: 101 + LONG_CALL_STACKS_AFTER_STOP }, 1_502);
-    expect(v).toMatchObject({ callRunning: 'until stopped', topDropped: 'more stacks than the call ran for', keepTop: false });
-  });
-
-  it('drops the frames of a stopped sample so short that all its stacks may be from after the stop', () => {
-    const t = { ...base, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_060, lastRunningAt: 1_300, endedAt: 1_305, exitAt: 1_700 };
-    // A SIGINT landing right at the first stack may leave one or more stacks of what came after the call.
-    expect(longSampleVerdict({ ...t, stacks: LONG_CALL_STACKS_AFTER_STOP }, 1_302))
-      .toMatchObject({ callRunning: 'until stopped', topDropped: 'too few stacks to tell from those after the stop', keepTop: false });
-    expect(longSampleVerdict({ ...t, stacks: LONG_CALL_STACKS_AFTER_STOP + 1 }, 1_302)).toMatchObject({ keepTop: true });
-  });
-
-  it('says a call still running when the sampler exited ran throughout it', () => {
-    // The sampler's run is counted from its first stack, so only its exit says the call outlived it.
-    const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 1_020, sampleStartAt: 1_070, lastRunningAt: 11_500, endedAt: null, exitAt: 11_500 }, 12_400);
-    expect(v).toEqual({ heldMsAtSamplerStart: 1_070, samplerStartFrom: 'report', callRunning: 'throughout', callMsAfterSamplerStart: 10_430, samplerMs: 10_430, keepTop: true });
-  });
-
-  it('tells a 120 ms sample whose frames are none of them under SQLite', () => {
-    expect(topOutsideSqlite([{ frame: 'kevent64 (libsystem_kernel.dylib)', n: 40 }])).toBe(true);
-    expect(topOutsideSqlite([{ frame: 'pread (libsystem_kernel.dylib)', n: 30, sqlite: 'sqlite3_step' }, { frame: 'kevent64 (libsystem_kernel.dylib)', n: 10 }])).toBe(false);
-    expect(topOutsideSqlite([])).toBe(false);
-  });
-
-  it('tells a 120 ms sample whose call ended before its sampler started', () => {
-    // The 2026-12-18 line: heldMsAtSample 172, callMs 163.
-    expect(endedBeforeSamplerStart(163, 172, 0, null)).toBe(true);
-    // Launched while the call ran, but the sampler stamped its start after the call's end.
-    expect(endedBeforeSamplerStart(150, 125, 1_000, 1_170)).toBe(true);
-    expect(endedBeforeSamplerStart(400, 125, 1_000, 1_170)).toBe(false);
-    expect(endedBeforeSamplerStart(undefined, 172, 0, null)).toBe(false);
-  });
-
-  it('reads the sampler start and the main thread stack count from a report', () => {
-    const text = 'Process: x\nDate/Time:       2026-12-15 07:02:57.409 -0800\nLaunch Time:     2026-12-15 06:32:00.622 -0800\n\nCall graph:\n    759 Thread_525802365   DispatchQueue_1: com.apple.main-thread  (serial)\n';
-    expect(sampleReportStart(text)).toBe(Date.UTC(2026, 11, 15, 15, 2, 57, 409));
-    expect(sampleMainThreadStacks(text)).toBe(759);
-    expect(sampleReportStart('Call graph:\n')).toBeNull();
-    expect(sampleMainThreadStacks('Date/Time:       2026-12-15 07:02:57.409 -0800\n\nCall graph:\n')).toBeNull();
-    expect(sampleMainThreadStacks(fs.readFileSync(FIXTURE, 'utf8'))).toBe(812);
-  });
-
-  it('names a statement by its first word only', () => {
-    expect(statementWord('COMMIT')).toBe('COMMIT');
-    expect(statementWord("INSERT INTO t (a) VALUES ('secret')")).toBe('INSERT');
-    expect(statementWord('transaction')).toBe('transaction');
-  });
-});
-
 describe('the long-call probe', () => {
   it('settles the online promise of a watcher stopped before it armed', async () => {
     const dir = tempDir();
@@ -514,16 +418,6 @@ describe('the long-call probe', () => {
     // Stopped at once: its 'ready' comes after the stop and is not this watcher's any more.
     await _stopSlowCallSamplerForTesting();
     await vi.waitFor(() => expect(settled).toBe(true), { timeout: 2_000 });
-  });
-
-  it('starts at 1 s, at most once a minute and 6 times a boot, for 10 s at most at 5 ms a stack, looking every 5 ms', () => {
-    expect(LONG_CALL_AFTER_MS).toBe(1_000);
-    expect(LONG_CALL_GAP_MS).toBe(60_000);
-    expect(LONG_CALL_MAX).toBe(6);
-    expect(LONG_CALL_SAMPLE_SECONDS).toBe(10);
-    expect(LONG_CALL_SAMPLE_INTERVAL_MS).toBe(5);
-    expect(LONG_CALL_POLL_MS).toBe(5);
-    expect(LONG_CALL_STACKS_AFTER_STOP).toBe(10);
   });
 
   it('samples a call from its threshold until it returns, and logs names, ms and counts only', async () => {
@@ -577,19 +471,23 @@ describe('the long-call probe', () => {
   it('says a call that returned in the sampler\'s attach ended before the first stack, with no frames', async () => {
     const dir = tempDir();
     // The Mac's `sample` stopped in its attach writes a report that holds no stack, exit 0.
-    const fake = fakeSampler2(dir, 'attach', { attachMs: 700 });
+    const fake = fakeSampler2(dir, 'attach', { attachUntilStop: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // 400 ms past the sampler's start, inside its 700 ms attach: the watcher sees the call still running after that start.
+    // The attach lasts until the stop, so the call ends inside it however late the stop comes. The 400 ms past the
+    // sampler's start is the one window left, and only a lower bound: the watcher's 5 ms poll must see the call still
+    // running after that start (no step of the stand-in can say the watcher has looked).
     holdUntil(db, count(fake.events, 'began long'), 400);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);
     expect(fake.runs()[0].how).toBe('stopped in attach');
-    expect(line).toMatchObject({ callRunning: 'ended before first stack', callMsAfterSamplerStart: 0, samplerStartFrom: 'report' });
+    expect(line).toMatchObject({ callRunning: 'ended before first stack', samplerStartFrom: 'report' });
+    // It ran on after the sampler's start, into the attach.
+    expect(line.callMsAfterSamplerStart).toBeGreaterThan(0);
     expect(line).not.toHaveProperty('top');
     expect(line).not.toHaveProperty('mainStacks');
     db.close();
@@ -635,15 +533,16 @@ describe('the long-call probe', () => {
 
   it('signals a call that returns after launch + the run but before the run is over: it was stopped, its frames are its own', async () => {
     const dir = tempDir();
-    // `sample` counts its run from its first stack: with a 500 ms attach a 1 s run is over at about launch + 1.5 s.
-    const fake = fakeSampler2(dir, 'b1', { attachMs: 500 });
+    // `sample` counts its run from its first stack, after its attach: here the first stack comes 1.1 s after Date/Time,
+    // past launch + the 1 s run the watcher asked for, and the run lasts until the stop, so no window bounds the call.
+    const fake = fakeSampler2(dir, 'b1', { attachMs: 1_100, runUntilStop: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0, longSeconds: 1 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // 800 ms after the first stack: past launch + 1 s (the first stack is 500 ms or more after the launch), inside the run.
-    holdUntil(db, count(fake.events, 'first-stack long'), 800);
+    // 100 ms after the first stack: 1.2 s or more after the launch, inside the run.
+    holdUntil(db, count(fake.events, 'first-stack long'), 100);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);
@@ -655,14 +554,15 @@ describe('the long-call probe', () => {
 
   it('signals a call that returns while the sampler symbolicates, and keeps its frames: every stack was the call\'s', async () => {
     const dir = tempDir();
-    const fake = fakeSampler2(dir, 'symb', { attachMs: 100, symbMs: 500 });
+    // Its symbolication lasts until the signal has come, so the call ends inside it however late the signal is.
+    const fake = fakeSampler2(dir, 'symb', { attachMs: 100, symbUntilStop: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0, longSeconds: 1 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // The call ends 200 ms into the 500 ms of symbolication: the signal then changes nothing (read on the Mac).
-    holdUntil(db, count(fake.events, 'run-over long'), 200);
+    // The call ends 100 ms into the symbolication: the signal then changes nothing (read on the Mac).
+    holdUntil(db, count(fake.events, 'run-over long'), 100);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);

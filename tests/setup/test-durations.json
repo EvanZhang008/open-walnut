@@ -7,6 +7,7 @@
   "files": {
    "tests/core/companion-is-a-replica-ratchet.test.ts": "added by hand in 207873a6c8 (2026-11-11); how it was measured is not recorded",
    "tests/core/send-io-counts-ratchet.test.ts": "2026-12-20, the higher of two runs alone (15765 and 16889), 1-min load 49 to 62",
+   "tests/core/slow-call-sampler-verdict.test.ts": "2026-12-22, the higher of two runs alone (6042 and 4099; its tests 116 and 58 ms, the rest the import of the module), 1-min load 71 to 86",
    "tests/setup/land-guards-first-guard.test.ts": "2026-12-20, the higher of two runs alone (1324 and 1438), 1-min load 49 to 62",
    "tests/setup/speed-budget-specs-guard.test.ts": "2026-12-20, the higher of two runs alone (1223 and 929), 1-min load 49 to 62",
    "tests/web/css-has-invalidation-ratchet.test.ts": "2026-12-20, the higher of two runs alone (2755 and 1186), 1-min load 49 to 62; before the ratchet found each rule's line in one pass it was 5239 alone and 13880 in the whole run",
@@ -947,6 +948,7 @@
   "tests/core/skill-loader.test.ts": 488,
   "tests/core/skill-store-readonly-package.test.ts": 595,
   "tests/core/skill-sync.test.ts": 440,
+  "tests/core/slow-call-sampler-verdict.test.ts": 6042,
   "tests/core/snooze-status.test.ts": 470,
   "tests/core/source-task-claims.test.ts": 829,
   "tests/core/spawn-prefix.test.ts": 376,

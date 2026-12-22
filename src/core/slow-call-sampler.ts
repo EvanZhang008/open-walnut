@@ -269,7 +269,8 @@ export function longSampleVerdict(t: LongSampleTimes, callMs?: number): LongSamp
     heldMsAtSamplerStart: Math.round(held),
     samplerStartFrom: fromReport ? 'report' : 'launch',
     callRunning,
-    callMsAfterSamplerStart: ended ? 0 : Math.max(0, Math.round(runningUntil - samplerStart)),
+    // A call that returned in the attach ran from the sampler's start until it was last seen running.
+    callMsAfterSamplerStart: callRunning === 'ended before sampler start' ? 0 : Math.max(0, Math.round(runningUntil - samplerStart)),
     samplerMs: Math.max(0, Math.round(t.exitAt - samplerStart)),
     ...(callRunning === 'until stopped' ? { stopMs: Math.max(0, Math.round(t.exitAt - t.endedAt!)), callStacksAtMost } : {}),
     ...(topDropped ? { topDropped } : {}),
