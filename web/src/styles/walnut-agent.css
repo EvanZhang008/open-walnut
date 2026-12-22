@@ -339,53 +339,9 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* Search: filters the list below as you type (the Claude sidebar's search box).
-   Own chrome rather than the global input rule so it reads as part of the
-   drawer, not a form. */
-.ask-walnut-drawer-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 10px 8px;
-  padding: 0 10px;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: var(--field-radius);
-  background: var(--bg);
-  color: var(--fg-muted);
-}
-.ask-walnut-drawer-search:focus-within {
-  border-color: var(--input-focus-edge, var(--border-strong));
-}
-/* The icon set's magnifier, never a text glyph (a glyph sits on a different
-   baseline in each engine and font). */
-.ask-walnut-drawer-search-ic {
-  flex: none;
-  display: inline-flex;
-}
-.ask-walnut-drawer-search-ic svg { width: 13px; height: 13px; }
-/* The WRAPPER is the frame; the input inside must draw none of its own. The
-   global `input` / `input:focus` rules (globals.css) give every input padding,
-   a border and a 3px focus ring — the ring in particular outranks a bare class
-   selector, so it painted a second, inner frame on focus. Both states are
-   flattened here with matching specificity. */
-.ask-walnut-drawer-search-input,
-.ask-walnut-drawer-search-input:focus {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  outline: none;
-  box-shadow: none;
-  background: none;
-  font-family: inherit;
-  font-size: var(--font-size-md);
-  color: var(--fg);
-  -webkit-appearance: none;
-  appearance: none;
-}
-.ask-walnut-drawer-search-input::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* Search: filters the list below as you type. The box is the search field's own (SearchField);
+   the drawer gives it only its place. */
+.ask-walnut-drawer-search { flex: none; margin: 0 10px 8px; }
 /* The list owns whatever height is left and scrolls inside. */
 .ask-walnut-drawer-list {
   flex: 1;
@@ -516,7 +472,7 @@
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-new { background: var(--walnut-accent); }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-new:hover { background: var(--walnut-accent-strong); }
 .ask-walnut-drawer-new.is-head { width: auto; padding: 5px 12px; font-size: var(--font-size-md); flex: none; margin-left: auto; white-space: nowrap; }
-.ask-walnut-drawer.is-panel .ask-walnut-drawer-search { height: 34px; margin: 0 10px 10px; }
+.ask-walnut-drawer.is-panel .ask-walnut-drawer-search { margin: 0 10px 10px; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-list { padding: 0; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-item { align-items: flex-start; gap: 8px; padding: 8px 12px 8px 10px; border-radius: 0; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-item.is-selected { color: var(--fg); font-weight: 400; }

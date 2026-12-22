@@ -686,7 +686,6 @@
   ],
   "styles/walnut-agent.css": [
     ".ask-walnut-drawer-link-ic svg",
-    ".ask-walnut-drawer-search-ic svg",
     ".draft-intent-ic svg",
     ".draft-walnut-suggests .session-action-chip-ic svg"
   ],

@@ -33,11 +33,11 @@ import {
   holdOrder, matchesAskQuery, matchesShownAsk, nextHeldOrder, nextShownTitles, type HeldOrder, type ShownTitles, askProjectDisplay,
 } from '@open-walnut/ask-list';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
-import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_CLOSE, ICON_LOCATE, ICON_ORG_CHART } from '@/components/common/Icons';
+import { ICON_PLUS, ICON_SLIDERS, ICON_CLOSE, ICON_LOCATE, ICON_ORG_CHART } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { GENERAL_AGENT_ID, type AskAgent } from './ask-walnut-slot-model';
 import { DrawerItem, heldRowView, TaskDot } from './AskWalnutDrawerItem';
-import { MicInput } from '@/components/common/BoxMic';
+import { SearchField } from '@/components/common/SearchField';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import '@/styles/header-fit.css';
@@ -345,21 +345,18 @@ export function AskWalnutDrawer({
           </div>
         )}
 
-        <div className="ask-walnut-drawer-search">
-          <span className="ask-walnut-drawer-search-ic" aria-hidden="true">{ICON_SEARCH}</span>
-          <MicInput fieldClassName="mic-field-grow mic-field-compact" data-no-draft="search"
-            ref={searchRef}
-            type="search"
-            className="ask-walnut-drawer-search-input"
-            data-testid="ask-walnut-search"
-            placeholder="Search quick questions"
-            aria-label={`Search quick questions${forAgent}`}
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            setText={setQuery}
-          />
-        </div>
+        <SearchField fieldClassName="ask-walnut-drawer-search" data-no-draft="search"
+          ref={searchRef}
+          type="search"
+          data-testid="ask-walnut-search"
+          placeholder="Search quick questions"
+          aria-label={`Search quick questions${forAgent}`}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          setText={setQuery}
+          onClear={() => setQuery('')}
+        />
 
         <div className="ask-walnut-drawer-list" role="group" aria-label="Your quick questions" data-testid="ask-walnut-drawer-list">
           {main && mainMatches && (

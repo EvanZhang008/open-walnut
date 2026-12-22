@@ -219,10 +219,6 @@
     padding: 0 12px;
     font-size: 14px;
   }
-  .app-shell-navigation .ask-walnut-drawer-search { min-height: 44px; }
-  .app-shell-navigation .ask-walnut-drawer-search-input {
-    font-size: var(--input-phone-text);
-  }
   .app-shell-navigation .ask-walnut-drawer-item {
     min-height: 48px;
     font-size: 16px;

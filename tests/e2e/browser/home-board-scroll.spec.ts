@@ -190,3 +190,53 @@ test('dense board scrolls horizontally from cards and keeps one clipping boundar
     await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(0);
   }
 });
+
+// 2026-12-22, the UI audit: the board's search was a box with the mic and no magnifier or clear
+// key. It is the product's one search field now, and in a narrow head it keeps room for its words
+// (at 390 px a field squeezed beside the mode switch had 1 px left for them).
+test('the board search is the search field, with room for its words in a narrow window', async ({ page }) => {
+  test.setTimeout(120_000);
+  await isolateUiPrefs(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Open task board', exact: true }).click();
+  const field = page.getByTestId('home-board').locator('.home-board-search');
+  await expect(field).toHaveClass(/\bwn-field\b/);
+  await expect(field.locator('.wn-field-icon')).toBeVisible();
+  const input = field.getByRole('textbox', { name: 'Search board tasks', exact: true });
+  await input.fill('zz no such task');
+  await field.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  // Escape from the clear key: the board empties the search (it hears the key before the field
+  // does) and the key leaves with the words. The box holds the focus then, never the page behind
+  // the board (from there a Tab would leave the board's own round).
+  await input.fill('zz');
+  await field.getByRole('button', { name: 'Clear search', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.getByTestId('home-board')).toBeVisible();
+  for (const width of [390, 701, 1193]) {
+    await page.setViewportSize({ width, height: 650 });
+    await input.fill('zz');
+    await expect(field.getByRole('button', { name: 'Clear search', exact: true })).toBeVisible();
+    await expect.poll(async () => Math.round((await input.boundingBox())?.width ?? 0), { message: `room for the words at ${width} px` }).toBeGreaterThanOrEqual(60);
+    await input.fill('');
+  }
+  // A phone-wide head, at each width the mode switch and the search share a row or not: the close
+  // key stands beside the title, never on a row of its own, and the search starts under the title.
+  for (const width of [250, 320, 390, 420, 700]) {
+    await page.setViewportSize({ width, height: 650 });
+    await expect.poll(() => page.getByTestId('home-board').evaluate((el) => {
+      const box = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+      const [head, title, count, close, mode, search] = ['.home-board-head', '.pane-title', '.home-board-count', '.home-board-close', '.home-board-mode', '.home-board-search'].map(box);
+      return {
+        closeBesideTitle: close.top < title.bottom && close.bottom > title.top, closeFromRight: Math.round(head.right - close.right),
+        closeClearOfCount: count.right <= close.left || count.top >= close.bottom, closeAboveMode: close.bottom <= mode.top,
+        searchUnderTitle: search.top >= title.bottom, modeUnderTitle: mode.top >= title.bottom,
+        // Inside the head's 12 px padding, both sides.
+        searchInside: search.left >= head.left + 11.5 && search.right <= head.right - 11.5,
+      };
+    }), { message: `the head at ${width} px` }).toEqual({ closeBesideTitle: true, closeFromRight: 12, closeClearOfCount: true, closeAboveMode: true, searchUnderTitle: true, modeUnderTitle: true, searchInside: true });
+  }
+});

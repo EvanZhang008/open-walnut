@@ -19,7 +19,7 @@ import type { TpSort } from './tasks-page-sort'
 import type { TaskViewProps } from '@/plugins/types'
 import '@/styles/tasks-page.css'
 import { Chip } from '@/components/controls'
-import { MicInput } from '@/components/common/BoxMic'
+import { SearchField } from '@/components/common/SearchField'
 
 // The plugin contract's onOpenTask is not taken: a row opens on Home (TasksPageTable, useOpenTask).
 interface TaskViewSurfaceProps extends Omit<TaskViewProps, 'storageKey' | 'onOpenTask'> {
@@ -153,12 +153,13 @@ export function TaskViewSurface({
               Group
             </Chip>
           )}
-          <MicInput fieldClassName="plugin-task-search" data-no-draft="search"
+          <SearchField small fieldClassName="plugin-task-search" data-no-draft="search"
             type="search"
             aria-label="Filter Plugin tasks"
             placeholder="Filter tasks…"
             value={localSearch}
             setText={setLocalSearch}
+            onClear={() => setLocalSearch('')}
           />
         </div>
       )}

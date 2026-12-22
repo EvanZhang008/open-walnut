@@ -71,10 +71,30 @@ function fieldGlyph(box: Box, glyph: ReactNode) {
   return <span className="wn-field-icon" aria-hidden="true" onPointerDown={focusBox}>{glyph}</span>;
 }
 
+/** The clear key leaves when the words do. When it holds the focus then (its owner emptied the
+ *  search on Escape, in whatever phase it heard the key), the box takes the focus: it never falls
+ *  to the page, out of a board's or a drawer's Tab trap. React runs a ref's cleanup while the key
+ *  is still in the document, so the key can still say that it has the focus; the box is read from
+ *  the document, as its own ref is between two draws then. The focus moves once the draw is
+ *  done, and only if it fell to the page: React hears no focus while it commits (the mic's field
+ *  must hear this one), and an owner that put the focus somewhere itself keeps it there. One
+ *  function for every field: a ref that changed with a draw would run its cleanup on every draw. */
+function boxTakesFocusFromKey(key: HTMLButtonElement | null) {
+  if (!key) return undefined;
+  return () => {
+    if (document.activeElement !== key) return;
+    const box = key.closest('.wn-field')?.querySelector('input');
+    queueMicrotask(() => {
+      if (!document.activeElement || document.activeElement === document.body) box?.focus({ preventScroll: true });
+    });
+  };
+}
+
 /** The clear key: it runs `onClear`, then puts the caret back in the box. */
 function fieldClearKey({ box, onClear, label, className, testId }: { box: Box; onClear: () => void; label: string; className?: string; testId?: string }) {
   return (
     <button
+      ref={boxTakesFocusFromKey}
       type="button"
       className={className ? `wn-field-key ${className}` : 'wn-field-key'}
       aria-label={label}

@@ -811,10 +811,24 @@ test('the drawer\'s search filters the asks by title', async ({ page }) => {
   await expect(drawerRows(page)).toHaveCount(0)
   await expect(page.locator('[data-testid="ask-walnut-search-empty"]')).toBeVisible()
 
-  // Escape clears the query first, then closes.
+  // The search is the product's one search field: its own clear key brings the list back and
+  // keeps the caret in the box.
+  const searchField = drawer(page).locator('.ask-walnut-drawer-search')
+  await expect(searchField).toHaveClass(/\bwn-field\b/)
+  await expect(searchField.locator('.wn-field-icon')).toBeVisible()
+  await searchField.getByRole('button', { name: 'Clear search', exact: true }).click()
+  await expect(drawerRows(page)).toHaveCount(2)
+  await expect(drawerSearch(page)).toBeFocused()
+  await drawerSearch(page).fill('no such ask zzz')
+  await expect(drawerRows(page)).toHaveCount(0)
+
+  // Escape clears the query first, then closes. From the field's clear key too: the key leaves
+  // with the words, and the box holds the focus (never the page behind the drawer).
+  await searchField.getByRole('button', { name: 'Clear search', exact: true }).focus()
   await page.keyboard.press('Escape')
   await expect(drawer(page)).toHaveCount(1)
   await expect(drawerRows(page)).toHaveCount(2)
+  await expect(drawerSearch(page)).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(drawer(page)).toHaveCount(0)
 

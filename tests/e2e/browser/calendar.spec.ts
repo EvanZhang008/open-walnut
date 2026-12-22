@@ -100,6 +100,20 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('Calendar view', () => {
+  // 2026-12-22, the UI audit: the task list's filter was a box with the mic and no magnifier or clear key.
+  test('the task list filter is the search field', async ({ page }) => {
+    await openCalendar(page)
+    const field = page.getByTestId('cal-rail').locator('.cal-rail-search')
+    await expect(field).toHaveClass(/\bwn-field\b/)
+    await expect(field).toHaveClass(/\bis-sm\b/)
+    await expect(field.locator('.wn-field-icon')).toBeVisible()
+    const input = field.getByRole('textbox', { name: 'Filter unscheduled tasks', exact: true })
+    await input.fill('zz no such task')
+    await field.getByRole('button', { name: 'Clear search', exact: true }).click()
+    await expect(input).toHaveValue('')
+    await expect(input).toBeFocused()
+  })
+
   test('sidebar navigation opens week view with URL state', async ({ page }) => {
     await openCalendar(page)
     await expect(page).toHaveURL(/\/calendar/)

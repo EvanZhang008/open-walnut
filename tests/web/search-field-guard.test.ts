@@ -10,9 +10,13 @@
  * Read from source: every <input> that says it is a search (`type="search"`, the draft system's
  * `data-no-draft="search"`, or a placeholder or label that starts with Search, Find or Filter).
  * A file may hold only as many as it is named for below, each with what the box is instead; a
- * name with fewer boxes left fails too. Not read here: a <MicInput> that filters the list of a
- * menu or a picker (a filter with the mic, another kind), and SearchField.tsx's own boxes, which
- * take their type from the caller.
+ * name with fewer boxes left fails too. SearchField.tsx's own boxes are not read: they take their
+ * type from the caller.
+ *
+ * A <MicInput> that says it is a search is read the same way (2026-12-22: the Home board, the
+ * calendar rail, the Ask Walnut drawer and a plugin's task view each drew a box with the mic and
+ * no magnifier or clear key, the drawer in a frame of its own). The ones left are named below by
+ * their kind: a palette's top row, a form's finder, a menu's filter.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -31,6 +35,31 @@ const NOT_THE_FIELD: Record<string, [number, string]> = {
   'components/sessions/ModelPicker.tsx': [1, "a picker's filter, held at the top of the column it filters"],
   'components/sessions/SessionWebView.tsx': [1, 'no search: the address box of the web view, under the draft reason of a search'],
   'components/settings/sections/ReposSection.tsx': [1, 'an unused component: the pane left Settings'],
+};
+
+const PALETTE = "a palette's top row: the words stand bare over the list, with the row's own magnifier";
+const FINDER = "a form's finder: a field of the form that finds what the form names";
+const MENU = "a menu's filter: it narrows the rows of the menu it stands in";
+/** <MicInput> boxes that find something and are not drawn by SearchField: how many a file holds, and their kind. */
+const MIC_NOT_THE_FIELD: Record<string, [number, string]> = {
+  'components/inbox/ItemTaskSelector.tsx': [1, FINDER],
+  'components/notes/slash-commands/TaskSearchPanel.tsx': [1, PALETTE],
+  'components/org/OrgRouterSettings.tsx': [1, FINDER],
+  'components/org/OrgRouterSetup.tsx': [1, FINDER],
+  'components/org/RouterFolderPicker.tsx': [1, FINDER],
+  'components/quickbar/QuickBarPicker.tsx': [1, PALETTE],
+  'components/routines/RoutineTaskField.tsx': [1, FINDER],
+  'components/sessions/SessionSearchPanel.tsx': [1, PALETTE],
+  'components/settings/sections/TriageRoutingRules.tsx': [1, FINDER],
+  'components/tasks/AdoptWorkerFlyout.tsx': [1, MENU],
+  'components/tasks/CursorFlyout.tsx': [1, MENU],
+  'components/tasks/ReleaseWorkerFlyout.tsx': [1, MENU],
+  'components/tasks/TaskDetailEdits.tsx': [1, FINDER],
+  'components/tasks/TaskKebabMenu.tsx': [1, MENU],
+  'components/tasks/TasksPageTable.tsx': [1, MENU],
+  'components/tasks/ViewDropdown.tsx': [1, PALETTE],
+  'components/topics/MemberPicker.tsx': [1, FINDER],
+  'focus-spaces/SpaceForm.tsx': [2, FINDER],
 };
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
@@ -54,12 +83,12 @@ function attrStrings(el: Opening, name: string): string[] {
 
 const SAYS_SEARCH = /^\s*(Search|Find|Filter)\b/;
 
-/** The <input> elements of a file that say they are a search, as `line: what says so`. */
-export function searchInputsOf(file: string, source: string): string[] {
+/** The elements of one tag (<input> by default) in a file that say they are a search, as `line: what says so`. */
+export function searchInputsOf(file: string, source: string, tag = 'input'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const out: string[] = [];
   const visit = (n: ts.Node) => {
-    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === 'input') {
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === tag) {
       const said = attrStrings(n, 'type').includes('search') ? 'type="search"'
         : attrStrings(n, 'data-no-draft').includes('search') ? 'data-no-draft="search"'
           : (['placeholder', 'aria-label'] as const).flatMap((name) => attrStrings(n, name)).find((v) => SAYS_SEARCH.test(v));
@@ -73,11 +102,15 @@ export function searchInputsOf(file: string, source: string): string[] {
 
 const FIELD_HOME = 'components/common/SearchField.tsx';
 const found = new Map<string, string[]>();
+const foundMic = new Map<string, string[]>();
 for (const full of walk(WEB_SRC, ['.tsx'])) {
   const rel = path.relative(WEB_SRC, full);
   if (/\.test\./.test(rel) || rel === FIELD_HOME) continue;
-  const inputs = searchInputsOf(rel, fs.readFileSync(full, 'utf8'));
+  const source = fs.readFileSync(full, 'utf8');
+  const inputs = searchInputsOf(rel, source);
   if (inputs.length) found.set(rel, inputs);
+  const mics = searchInputsOf(rel, source, 'MicInput');
+  if (mics.length) foundMic.set(rel, mics);
 }
 
 describe('a bare <input> is not a search', () => {
@@ -89,6 +122,7 @@ describe('a bare <input> is not a search', () => {
     expect(searchInputsOf('a.tsx', "const a = <input type={'search'} />")).toEqual(['1: type="search"']);
     expect(searchInputsOf('a.tsx', "const a = <input placeholder={store ? 'Name' : 'Search the store'} />")).toEqual(['1: Search the store']);
     expect(searchInputsOf('a.tsx', 'const a = <><input placeholder="Name" /><SearchField placeholder="Search notes" /></>')).toEqual([]);
+    expect(searchInputsOf('a.tsx', 'const a = <><MicInput placeholder="Filter…" value={q} setText={setQ} /><MicInput placeholder="Name" /></>', 'MicInput')).toEqual(['1: Filter…']);
   });
 
   it('no file draws a search box of its own, and a named file no more than it is named for', () => {
@@ -100,5 +134,16 @@ describe('a bare <input> is not a search', () => {
 
   it.each(Object.entries(NOT_THE_FIELD))('%s still holds the boxes it is named for', (file, [count]) => {
     expect((found.get(file) ?? []).length, `${file}: lower its count in NOT_THE_FIELD, or take its name out`).toBe(count);
+  });
+
+  it('no file draws a search with the mic outside SearchField, and a named file no more than it is named for', () => {
+    const own = [...foundMic.entries()]
+      .filter(([file, inputs]) => inputs.length > (MIC_NOT_THE_FIELD[file]?.[0] ?? 0))
+      .map(([file, inputs]) => `${file}:${inputs.join(', ')}`);
+    expect(own, 'draw it with SearchField (SearchField.tsx): the box, the magnifier, the clear key and the mic').toEqual([]);
+  });
+
+  it.each(Object.entries(MIC_NOT_THE_FIELD))('%s still holds the mic boxes it is named for', (file, [count]) => {
+    expect((foundMic.get(file) ?? []).length, `${file}: lower its count in MIC_NOT_THE_FIELD, or take its name out`).toBe(count);
   });
 });

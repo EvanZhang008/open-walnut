@@ -535,6 +535,14 @@ test('installs a first-class Plugin App and exercises its real capabilities', as
   await app.getByTestId('plugin-demo-tab-views').click()
   await app.getByTestId('plugin-demo-view-task').click()
   await expect(app.getByTestId('plugin-demo-active-view').getByTestId('plugin-task-view')).toBeVisible({ timeout: 30_000 })
+  // The view's filter is the product's one search field, small as the Tasks page's own.
+  const taskFilter = app.getByTestId('plugin-task-view').locator('.plugin-task-search')
+  await expect(taskFilter).toHaveClass(/\bwn-field\b/)
+  await expect(taskFilter).toHaveClass(/\bis-sm\b/)
+  await expect(taskFilter.locator('.wn-field-icon')).toBeVisible()
+  await taskFilter.getByLabel('Filter Plugin tasks').fill('zz no such task')
+  await taskFilter.getByRole('button', { name: 'Clear search', exact: true }).click()
+  await expect(taskFilter.getByLabel('Filter Plugin tasks')).toHaveValue('')
   await app.getByTestId('plugin-demo-view-calendar').click()
   await expect(app.getByTestId('plugin-demo-active-view')).toBeVisible()
 

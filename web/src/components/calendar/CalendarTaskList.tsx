@@ -15,7 +15,7 @@ import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { PriorityBadge } from '@/components/common/PriorityBadge';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { projectDisplayName, projectGroupKey } from '@/utils/project-display';
-import { MicInput } from '@/components/common/BoxMic';
+import { SearchField } from '@/components/common/SearchField';
 import { EmptyState } from '@/components/common/EmptyState';
 
 const DONE_PHASES = new Set(['COMPLETE', 'CANCELLED']);
@@ -158,12 +158,13 @@ export const CalendarTaskList = memo(function CalendarTaskList({ tasks }: Props)
     <div className="cal-rail" data-testid="cal-rail">
       <div className="cal-rail-header">
         <span className="cal-rail-title">Unscheduled</span>
-        <MicInput fieldClassName="mic-field-compact"
+        <SearchField small fieldClassName="cal-rail-search"
           data-no-draft="search"
-          className="cal-rail-search is-sm"
           placeholder="Filter…"
+          aria-label="Filter unscheduled tasks"
           value={filter}
           setText={setFilter}
+          onClear={() => setFilter('')}
         />
       </div>
       <div className="cal-rail-scroll">

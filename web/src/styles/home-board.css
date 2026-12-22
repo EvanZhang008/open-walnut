@@ -2,9 +2,8 @@
 .home-board-head { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--border); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .home-board-count { color: var(--fg-muted); font-size: var(--font-size-sm); }
 .home-board-controls { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.home-board-controls > .home-board-search { width: 150px; }
-/* :where keeps this at the old weight, so the mic field's own input rule (full width, room for the mic) still wins. */
-.home-board-controls input:where(:not(.wn-seg-input)) { width: 150px; font-size: var(--font-size-md); }
+/* The search field (SearchField): as wide as the Tasks page's, and it gives way first in a narrow head. */
+.home-board-controls > .home-board-search { flex: 0 1 190px; min-width: 110px; }
 .home-board-close { place-items: center; }
 .home-board-hint { display: flex; align-items: center; flex: 0 0 48px; box-sizing: border-box; padding: 8px 18px; color: var(--fg-muted); font-size: var(--font-size-sm); line-height: 1.5; border-bottom: 1px solid var(--border); }
 .home-board-columns { display: flex; align-items: stretch; flex: 1; min-height: 0; gap: 12px; overflow-x: auto; padding: 14px; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--bg-secondary); }
@@ -50,10 +49,14 @@
 .home-board-error button { flex-shrink: 0; }
 .home-board-sheet button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 700px) {
-  .home-board-head { flex-wrap: wrap; padding: 12px; }
+  .home-board-head { position: relative; flex-wrap: wrap; padding: 12px; }
+  /* A narrow head: the close key stands at the head's top right corner, beside the title (the
+     count leaves it room), so it never wraps to a row of its own. */
+  .home-board-count { margin-right: 36px; }
+  .home-board-close { position: absolute; top: 9px; right: 12px; }
   .home-board-controls { flex-wrap: wrap; gap: 7px; width: 100%; margin-left: 0; }
-  .home-board-controls input:where(:not(.wn-seg-input)) { flex: 1; min-width: 70px; width: auto; }
-  .home-board-controls > .home-board-search { flex: 1; min-width: 70px; width: auto; }
-  .home-board-close { margin-left: auto; }
+  /* The search keeps room for its words: where it does not fit beside the mode switch it takes
+     the next row, whole. */
+  .home-board-controls > .home-board-search { flex: 1 1 180px; min-width: 0; }
   .home-board-hint { flex-basis: 76px; padding: 9px 12px; }
 }

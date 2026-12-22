@@ -204,7 +204,7 @@ const SELF_GATED: Record<string, Role> = {
   },
   'components/board/kanban/KanbanFilters.tsx|MicInput data-testid="kanban-search"': FILTER,
   'components/board/kanban/KanbanLaneHead.tsx|MicInput data-testid="kanban-lane-rename-input"': LEAVE,
-  'components/calendar/CalendarTaskList.tsx|MicInput placeholder="Filter…"': FILTER,
+  'components/calendar/CalendarTaskList.tsx|MicInput aria-label="Filter unscheduled tasks"': FILTER,
   'components/chat/AskWalnutDrawer.tsx|MicInput data-testid="ask-walnut-search"': FILTER,
   // The new task draft's Where and Project menus: the words narrow the rows (a typed path checks
   // that folder); Enter picks the highlighted row, nothing sends the words.

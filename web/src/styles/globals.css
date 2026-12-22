@@ -23898,11 +23898,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   color: var(--fg-muted);
 }
 
-.cal-rail-search {
-  width: 100%;
-  padding: 0 8px;
-  font-size: var(--font-size-md);
-}
+.cal-rail-search { width: 100%; }
 
 .cal-rail-scroll {
   flex: 1;
@@ -26019,11 +26015,8 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 }
 
 .plugin-task-view-toolbar strong { margin-right: auto; }
-.plugin-task-view-toolbar > .plugin-task-search { min-width: 120px; max-width: 240px; }
-.plugin-task-view-toolbar input {
-  min-width: 120px;
-  max-width: 240px;
-}
+/* The search field (SearchField), sized as the Tasks page's own (tasks-page.css). */
+.plugin-task-view-toolbar > .plugin-task-search { width: 190px; min-width: 110px; }
 
 .plugin-task-view .tp-table-scroll { flex: 1; min-height: 0; }
 
