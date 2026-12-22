@@ -18,12 +18,21 @@ import { useLeanCallback } from './useLeanCallback';
  *
  * `keep(held, next)` picks what is stored (keepEqual keeps the rows equal to the ones held). Never
  * read the ref during render for what the page shows: it can be ahead of the render.
+ *
+ * A write of the value held does nothing. React starts no render for a setter called with the
+ * value its state holds, but it keeps the call in the hook's queue with the priority it was made
+ * at; the component's next render at another priority passes over the call, and React then runs
+ * the component once more for that call alone (react-dom: dispatchSetStateInternal queues an equal
+ * update all the same, and updateReducerImpl marks the fiber with the lane of every update it
+ * passes over). The hook knows the value last written, so it can tell (2026-12-22, read on a chat
+ * panel as it mounts; tests/web/held-state.test.ts).
  */
 export function useHeldState<T>(initial: T, keep?: (held: T, next: T) => T): [T, MutableRefObject<T>, (next: T) => void] {
   const [value, setValue] = useState<T>(initial);
   const ref = useRef<T>(initial);
   const set = useLeanCallback((next: T) => {
     const kept = keep ? keep(ref.current, next) : next;
+    if (Object.is(kept, ref.current)) return;
     ref.current = kept;
     setValue(() => kept);
   }, []);

@@ -1,5 +1,4 @@
-import { useRef, useState } from 'react';
-import { useLeanCallback } from './useLeanCallback';
+import { useHeldState } from './held-state';
 
 /**
  * State whose setter does nothing when handed the value it holds.
@@ -17,15 +16,10 @@ import { useLeanCallback } from './useLeanCallback';
  * (web/src/pages/useHomeKeyboard.ts). Test: tests/web/home-keyboard-current.test.ts.
  *
  * The value held is the one last handed to the setter, whether or not React has rendered it yet.
- * Not for a state that holds a function.
+ * Not for a state that holds a function. The same state as useHeldState (held-state.ts), for a
+ * caller that has no use for the ref.
  */
 export function useSetOnChange<T>(initial: T): [T, (next: T) => void] {
-  const [value, setValue] = useState<T>(initial);
-  const held = useRef<T>(initial);
-  const set = useLeanCallback((next: T) => {
-    if (Object.is(held.current, next)) return;
-    held.current = next;
-    setValue(() => next);
-  }, []);
+  const [value, , set] = useHeldState<T>(initial);
   return [value, set];
 }
