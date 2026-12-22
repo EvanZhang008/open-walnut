@@ -27,7 +27,7 @@ import { initProfileKeeper, type KeeperApi } from './profile-keeper'
 import { injectOpenTabs, reachPage, toPage } from './page-reach'
 import { CODE_PAGE_MS, PENDING_MS, activeTab, fail, forget, insecureFor, isWalnutPage, liveState, matchesFor, originOf, pendingAlive, siteOf, state, stores, summaries, tiersOf, view, walletItems, type Reply } from './bg-vault'
 import { domainOf, frameOnSite } from './login-pick'
-import { afterLoginFill, credsOf, fillFrames, fillWalletFrame, openUnlock, signInFrame } from './bg-fill'
+import { afterLoginFill, credsOf, fillFrames, fillWalletFrame, openUnlock, signInFrame, whyNotFilled } from './bg-fill'
 import { handleMenu } from './bg-menu'
 import { GENERATED_MS, barNonceFor, handleSave, showSaveBar } from './bg-save'
 import { clearLater, initClipboard } from './bg-clipboard'
@@ -347,11 +347,11 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
       if (item.type === 'card' || item.type === 'identity') {
         const filled = await fillWalletFrame(tab.id, 0, walletValues(item) as Record<string, string>, item.type, tab.url)
         if (filled) void api.used(item.id)
-        return filled ? { ok: true } : { ok: false, error: item.type === 'card' ? 'No card form found on this page.' : 'No address form found on this page.' }
+        return filled ? { ok: true } : { ok: false, error: await whyNotFilled(tab.id, item.type === 'card' ? 'No card form found on this page.' : 'No address form found on this page.') }
       }
       if (!matchItem(item.urls, tab.url)) return { ok: false, code: 'other_site', error: `"${item.title}" is saved for another site; Walnut fills a login only on its own site.` }
       const filled = await fillFrames(tab.id, undefined, credsOf(item), 'login', tab.url, item.urls)
-      if (!filled) return { ok: false, error: 'No login form found on this page.' }
+      if (!filled) return { ok: false, error: await whyNotFilled(tab.id, 'No login form found on this page.') }
       return { ok: true, ...(await afterLoginFill(tab.id, undefined, item, tab.url)) }
     }
     // generate() holds the sizes to its own limits.

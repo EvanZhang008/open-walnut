@@ -42,6 +42,9 @@ export async function fillFrames(tabId: number, frameId: number | undefined, cre
   if (!Object.keys((await frames.get(tabId)) ?? {}).length) {
     // Its frames register as the script starts and finds the login fields: wait for them a little.
     if ((await reachPage(tabId, false)).ok) {
+      // A script that was there all along told this once, before the background's memory was cleared
+      // or in a message that was lost: every frame says it again.
+      void Promise.resolve(ext.tabs.sendMessage(tabId, { type: 'report-login' })).catch(() => undefined)
       for (let i = 0; i < 10 && !Object.keys((await frames.get(tabId)) ?? {}).length; i++) await sleep(200)
     }
   }
@@ -54,6 +57,16 @@ export async function fillFrames(tabId: number, frameId: number | undefined, cre
     if (r?.filled) return true
   }
   return false
+}
+
+/**
+ * Why a fill the person asked for in the popup filled nothing. In Safari an update of the extension
+ * (each update of the Mac app) cuts it off from every page already open (page-reach.ts): only a new
+ * load of the page mends that, and the page may hold what the person typed, so they are asked.
+ */
+export async function whyNotFilled(tabId: number, noForm: string): Promise<string> {
+  const r = await reachPage(tabId, false, { quick: true, deadlineMs: 3000 })
+  return !r.ok && r.why === 'no_script' ? 'Walnut cannot reach this page. Reload the page, then fill again.' : noForm
 }
 
 /** Where a tab's sign-in is: the top page (no frame named), unless it has no login form and a frame on its site has one. */

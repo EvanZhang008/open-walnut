@@ -109,8 +109,8 @@ export interface Kept {
   reloading?: number
   values: Partial<Record<KeptKey, unknown>>
   tabs: Record<string, { windowId?: number; origin?: string }>
-  /** The agent window's web pages, in the order of its tabs: their sites only, and the mark each page holds (`relocated`). */
-  window?: { origins: string[]; mark?: string }
+  /** The agent window's web pages, in the order of its tabs: their sites only, the mark each page holds (`relocated`), and their tabs (`rememberMarked`). */
+  window?: { origins: string[]; mark?: string; tabs?: number[] }
 }
 
 type Map_ = Record<string, unknown>
@@ -180,7 +180,7 @@ async function agentWindowPages(api: KeepApi, values: Kept['values'], current: (
   if (!current()) return undefined
   const all = took.every((m) => m === mark)
   state.marked = new Set(all ? found.ids : [])
-  return all ? { origins: found.origins, mark } : undefined
+  return all ? { origins: found.origins, mark, tabs: found.ids } : undefined
 }
 
 /**
@@ -189,6 +189,8 @@ async function agentWindowPages(api: KeepApi, values: Kept['values'], current: (
  * beside it) loses the mark now, not at the next write a moment later; a write under way is past.
  */
 async function unmarkLeft(api: KeepApi): Promise<void> {
+  // (The change may be what woke the background: which pages hold the mark is read first, `rememberMarked`.)
+  await state.ready
   if (!state.marked.size) return
   const found = await agentsPages(api, await api.storage.session.get([...KEPT_KEYS]) as Kept['values'])
   const still = new Set(found?.ids ?? [])
@@ -412,8 +414,22 @@ function waitForWhy(): Promise<boolean> {
   })
 }
 
+/**
+ * A wake of the background (Safari unloads it 30 s after its last event) forgot which pages hold
+ * the mark of the mirror on disk: read from that mirror, so a page the person takes before the next
+ * write loses its mark too, however long changes keep that write from ending.
+ */
+async function rememberMarked(api: KeepApi): Promise<void> {
+  const kept = (await api.storage.local.get(KEPT))[KEPT] as Kept | undefined
+  if (typeof kept?.values?.agentWindow === 'number') state.window = kept.values.agentWindow
+  state.marked = new Set(kept?.window?.tabs ?? [])
+}
+
 async function decide(api: KeepApi): Promise<void> {
-  if ((await api.storage.session.get(ALIVE))[ALIVE] !== undefined) return
+  if ((await api.storage.session.get(ALIVE))[ALIVE] !== undefined) {
+    if (state.renumbers) await rememberMarked(api)
+    return
+  }
   await api.storage.session.set({ [ALIVE]: Date.now() })
   const kept = (await api.storage.local.get(KEPT))[KEPT] as Kept | undefined
   if (!kept?.values) return
@@ -467,7 +483,10 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
     // and opened one of their own, a page went to another site, tabs were put in another order):
     // the mirror's sites are the ones there now, not the ones of a minute ago.
     const inAgentWindow = (windowId: number | undefined) => {
-      if (windowId !== undefined && windowId === state.window) changed(api)
+      if (windowId === undefined) return
+      if (windowId === state.window) changed(api)
+      // (The event that woke the background comes before the mirror's window is read.)
+      else if (!state.mirroring) void state.ready.then(() => { if (windowId === state.window) changed(api) })
     }
     api.tabs.onCreated?.addListener((tab) => inAgentWindow(tab?.windowId))
     api.tabs.onRemoved?.addListener((_id, info) => inAgentWindow(info?.windowId))

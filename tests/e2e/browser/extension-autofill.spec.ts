@@ -510,6 +510,38 @@ test('a card fills a payment form and an identity an address form, from the menu
   await w.page.close()
 })
 
+// 2026-12-22, the user's Safari: the popup's Fill filled nothing on a tab with a login form,
+// and worked after a reload of it. The page tells of its form once; that word can be lost.
+for (const lost of ['the background forgot the tab', 'the page never got its first answer'] as const) {
+  test(`the popup fills a page opened before, with no reload, when ${lost}`, async () => {
+    if (lost === 'the page never got its first answer') {
+      // Every question to the background fails while this is set.
+      await sw().evaluate(() => {
+        const g = globalThis as any
+        g.realGet = chrome.storage.session.get.bind(chrome.storage.session)
+        g.refused = 0
+        chrome.storage.session.get = (async () => { g.refused++; throw new Error('lost') }) as never
+      })
+    }
+    const w = await pageInWindow(site('www.autofill.test', '/pw-only'))
+    if (lost === 'the page never got its first answer') {
+      await w.page.waitForLoadState('load')
+      await expect.poll(() => sw().evaluate(() => (globalThis as any).refused as number)).toBeGreaterThan(0)
+      await w.page.waitForTimeout(300)
+      await sw().evaluate(() => { chrome.storage.session.get = (globalThis as any).realGet })
+    }
+    else await expect.poll(() => sw().evaluate((t: number) => chrome.storage.session.get('frames').then((r) => !!(r.frames as Record<string, unknown> | undefined)?.[t]), w.tab), { timeout: 10_000 }).toBe(true)
+    await sw().evaluate(() => chrome.storage.session.remove('frames'))
+    const p = await popup(w.win)
+    const row = p.getByTestId('popup-item').first()
+    await row.hover()
+    await row.getByTestId('popup-fill').click()
+    await expect(w.page.locator('#pass')).not.toHaveValue('', { timeout: 15_000 })
+    if (!p.isClosed()) await p.close()
+    await w.page.close()
+  })
+}
+
 test('auto-lock: after the chosen time with no use, the extension locks itself, and the badges go', async () => {
   const p = await popup()
   await p.getByTestId('popup-settings').click()

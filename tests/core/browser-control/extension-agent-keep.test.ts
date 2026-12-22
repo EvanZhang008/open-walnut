@@ -511,7 +511,7 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     await keep.startKeep(api, true)
     await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
     const first = (b.local[keep.KEPT] as { window?: { mark?: string } }).window
-    expect(first).toEqual({ origins: ['https://github.com'], mark: expect.any(String) })
+    expect(first).toEqual({ origins: ['https://github.com'], mark: expect.any(String), tabs: [31] })
     expect(b.tabs.get(31)!.mark).toBe(first!.mark)
     // No kept key changes: only the browser's own tab events say it.
     b.tabs.delete(31)
@@ -639,6 +639,36 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     expect((b.local[keep.KEPT] as { window?: { mark: string } }).window?.mark).toBe(mark)
     await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + keep.MARK_MS)
     expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+  })
+
+  // The same class right after Safari unloaded the background and an event woke it: the memory of the
+  // marked pages is gone, and changes that keep coming may keep the next write from ever ending.
+  it.each<[string, () => Promise<void> | void]>([
+    ['an agent took it for the person (taken)', () => fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', taken: true, history: [] } } })],
+    ['the person drives it', () => fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', driving: 5, history: [] } } })],
+    ['the person took it back with Stop', () => fake.storage.session.set({ agentTabs: {}, agentMade: {} })],
+    ['the person dragged it out', () => { b.tabs.get(31)!.windowId = 1; for (const f of listeners.attached) f(31) }],
+    ['the person opened a tab of theirs beside it', () => { b.tabs.set(38, { id: 38, windowId: 3, url: 'https://news.example.com/' }); for (const f of listeners.tabCreated) f({ id: 38, windowId: 3 }) }],
+  ])('a woken background still clears the page\'s mark at once, while no mirror write ever ends, when %s', async (_name, change) => {
+    for (const when of ['the change woke it', 'it was awake again'] as const) {
+      reload()
+      b.local = {}; b.tabs = new Map(); b.windows = new Map()
+      working()
+      await keep.startKeep(api, true)
+      await keep.keepForReload(api)
+      const mark = (b.local[keep.KEPT] as { window: { mark: string } }).window.mark
+      expect(b.tabs.get(31)!.mark).toBe(mark)
+      // The background is unloaded and started again: storage.session stays.
+      keep._resetKeepForTesting()
+      for (const k of Object.keys(listeners) as Array<keyof typeof listeners>) listeners[k].length = 0
+      vi.useFakeTimers()
+      const ready = keep.startKeep(api, true)
+      if (when === 'it was awake again') await ready
+      await change()
+      await vi.advanceTimersByTimeAsync(20)
+      expect(b.tabs.get(31)!.mark, when).not.toBe(mark)
+      vi.useRealTimers()
+    }
   })
 
   it('a change that leaves every page the agents\' puts no script into them before the next write', async () => {
@@ -806,13 +836,13 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     expect(b.session.agentWindow).toBeUndefined()
   })
 
-  it('only the sites of the window\'s pages go to disk for this, in the order of its tabs; nothing in a browser that keeps its ids', async () => {
+  it('only the sites and tab ids of the window\'s pages go to disk for this, in the order of its tabs; nothing in a browser that keeps its ids', async () => {
     working()
     secondAgentPage()
     await keep.startKeep(api, true)
     await keep.keepForReload(api)
     const kept = b.local[keep.KEPT] as { window?: { origins: string[]; mark: string } }
-    expect(kept.window).toEqual({ origins: ['https://github.com', 'https://shop.example.net'], mark: expect.any(String) })
+    expect(kept.window).toEqual({ origins: ['https://github.com', 'https://shop.example.net'], mark: expect.any(String), tabs: [31, 32] })
     // Each mirror puts a new mark into every page it writes down.
     expect([b.tabs.get(31)!.mark, b.tabs.get(32)!.mark]).toEqual([kept.window!.mark, kept.window!.mark])
     await keep.keepForReload(api)

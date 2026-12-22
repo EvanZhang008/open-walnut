@@ -43,6 +43,8 @@ import { walnutAddress } from './walnut-address'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { frameOnSite } from './login-pick'
 import { initPageBrowserKey } from './page-browser-key'
+import { pageStarter } from './page-start'
+import { within } from './within'
 
 /**
  * This copy still talks to a running extension. One left behind by an update or a reload keeps
@@ -521,7 +523,15 @@ const markWatch = new MutationObserver(() => {
 
 // The agent's cursor: placed, and taken away, by the background (page-cursor.ts).
 listenCursor()
+/** What the person asked for in this page: a script still off (its first question went unanswered, page-start.ts) asks again before it says no. */
+const STARTS_FIRST = new Set(['fill', 'fill-wallet', 'open-menu-here'])
+const START_WAIT_MS = 3000
 ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!cs.off || !STARTS_FIRST.has(msg?.type)) return onAsked(msg, sendResponse)
+  void within(start(), START_WAIT_MS, undefined).then(() => onAsked(msg, sendResponse))
+  return true
+})
+function onAsked(msg: any, sendResponse: (r?: unknown) => void): true | void {
   switch (msg?.type) {
     case 'fill':
       if (!fillsHere(msg.origin)) { sendResponse({ filled: false }); return }
@@ -536,6 +546,11 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (r.note) toast(r.note, 6000)
         sendResponse({ filled: r.filled }); return
       }
+    case 'report-login':
+      // The background knows of no login form here (its memory of the tab was cleared, or this page's word to it was lost).
+      if (cs.off) void start()
+      else { reported = null; rescan() }
+      sendResponse({ ok: true }); return
     case 'fill-new-password':
       if (fillsHere(msg.origin)) asFill(() => fillNewPassword(String(msg.password ?? '')))
       sendResponse({ ok: true }); return
@@ -604,7 +619,7 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: !!field }); return
     }
   }
-})
+}
 
 // ── connecting: the Walnut page asks the extension to take its code ──
 
@@ -628,25 +643,24 @@ if (SELF === 'top') {
 
 // ── start ──
 
-function start(): void {
-  if (isWalnutApp()) return
-  void ask<{ off?: boolean; barNonce?: string; agent?: { who?: string; driving?: boolean; watch?: boolean }; personHas?: boolean; offerCode?: boolean; pageFill?: boolean; frameFill?: boolean }>({ type: 'page-init', top: SELF === 'top' }).then((r) => {
-    if (!r.ok || r.off) return
-    cs.off = false
-    // A frame of another origin: fills here only when the background says it is on the top page's site.
-    if (SELF === 'other') cs.mayFill = MAY_ASK_FILL && r.frameFill === true && ancestorsOnSite()
-    cs.pageFill = r.pageFill !== false
-    offerCode = r.offerCode === true
-    if (r.agent) showAgentMark(true, r.agent.who, r.agent.driving ? 'driving' : undefined)
-    if (r.agent?.watch || r.personHas) watchPersonInput(true)
-    reported = null
-    rescan()
-    if (r.barNonce) showBar(r.barNonce)
-    maybeOfferCode()
-    // The person clicked into a field while this was still starting: act on that focus now.
-    if (document.activeElement instanceof HTMLInputElement) void onFocus({ target: document.activeElement })
-  })
-}
+interface PageInit { off?: boolean; barNonce?: string; agent?: { who?: string; driving?: boolean; watch?: boolean }; personHas?: boolean; offerCode?: boolean; pageFill?: boolean; frameFill?: boolean }
+const askInit = pageStarter(() => ask<PageInit>({ type: 'page-init', top: SELF === 'top' }), (r) => r.ok, (r) => {
+  if (r.off) return
+  cs.off = false
+  // A frame of another origin: fills here only when the background says it is on the top page's site.
+  if (SELF === 'other') cs.mayFill = MAY_ASK_FILL && r.frameFill === true && ancestorsOnSite()
+  cs.pageFill = r.pageFill !== false
+  offerCode = r.offerCode === true
+  if (r.agent) showAgentMark(true, r.agent.who, r.agent.driving ? 'driving' : undefined)
+  if (r.agent?.watch || r.personHas) watchPersonInput(true)
+  reported = null
+  rescan()
+  if (r.barNonce) showBar(r.barNonce)
+  maybeOfferCode()
+  // The person clicked into a field while this was still starting: act on that focus now.
+  if (document.activeElement instanceof HTMLInputElement) void onFocus({ target: document.activeElement })
+}, live)
+const start = async (): Promise<void> => { if (!isWalnutApp()) await askInit() }
 // A selection the person makes on the page, and its end: an open side panel follows it at once
 // (top frame only; what was selected is read by the panel when it asks, never sent here). A
 // selection cleared on the page is told too, so its quote leaves the panel's composer and never
@@ -686,10 +700,10 @@ pageAgent.notePasswords()
 addEventListener('focusin', (e) => pageAgent.notePassword(e.target), true)
 // What an agent leaving the page would lose is known from the page's start (page-unsaved.ts).
 watchUnsaved()
-start()
+void start()
 initPageBrowserKey(isWalnutApp, live)
 // Back from the back/forward cache: no script runs again, so this page registers its frame anew.
-addEventListener('pageshow', (e) => { if (e.persisted) start() })
+addEventListener('pageshow', (e) => { if (e.persisted) void start() })
 let pending = 0
 new MutationObserver(() => {
   if (pending || cs.off) return
