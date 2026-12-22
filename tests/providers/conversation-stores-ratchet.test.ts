@@ -70,7 +70,7 @@ const NO_CONVERSATIONS: Record<string, string> = {
   'local.led-asks': 'approvals', 'local.push-test': 'a test push request and its result: times and counts',
   'local.feature-nodes': 'a connection journal', 'local.held-session-marks': 'engine marks',
   'local.check-answer-repeats': 'counters', 'local.spawn-journal': 'session starts', 'local.cli-owners': 'process owners',
-  'local.acp-runtimes': 'worker owners', 'local.session-request-clock': 'a clock', 'local.demo-session-ownership': 'demo owners',
+  'local.acp-runtimes': 'worker owners', 'local.sweep-batches': 'read marks of acknowledged cards: ids, times and the marks a press changed, no message text', 'local.session-request-clock': 'a clock', 'local.demo-session-ownership': 'demo owners',
   'sync.plugin-sync-streaks': 'outage times', 'tmp.file-history': 'snapshots of files the user opened', 'tmp.spawned-sessions': 'session starts',
   'browser-replays.index': 'browser steps', 'vault-in-home.sessions': 'vault unlocks', 'state.vault.sessions': 'vault unlocks',
   'state.tasks': "task folders, the agents' own", 'state.console': 'a console address', 'state.clone-identity': 'clone marks',
