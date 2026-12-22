@@ -33,6 +33,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { DOT, asked, bar, belowBar, card, cardBase, countLine, cardBefore, decisionsKey, greyed, holdSweepMoment, key, keysSay, numbered, openSessionPanel, rail, railShot, readToEnd, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
+import { KEYS_BESIDE, ONE_LINE } from './thread-clear-all-top-helpers'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { READ_FIRST } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
@@ -309,11 +310,18 @@ test('at 1280 light and 390 dark: the decisions key and a decision under the swe
     await expect(open1).toHaveText('1 decision open')
     const fits = async (l: Locator, what: string) => { const b = (await l.boundingBox())!; expect(b.x, `${what}: left edge`).toBeGreaterThanOrEqual(0); expect(b.x + b.width, `${what}: right edge`).toBeLessThanOrEqual(v.width) }
     await fits(open1, 'the decisions key')
-    // Beside the count key, on its line.
+    // Beside the count key, on its line; in a row of the middle widths (a phone at 390: the keys stand
+    // beside the count there, thread-list-bar.css) on a line of its own under the count key.
     const k = (await key(p).boundingBox())!
     const o = (await open1.boundingBox())!
-    expect(o.x, 'the decisions key stands after the count key').toBeGreaterThanOrEqual(k.x + k.width)
-    expect(Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)), 'on the count key\'s line').toBeLessThan(6)
+    const inner = await open1.evaluate((el) => { const row = el.closest('[data-testid="thread-list-bar"]')!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
+    if (inner >= KEYS_BESIDE && inner < ONE_LINE) {
+      expect(o.y, `a row ${inner} px wide: the decisions key is a line of its own under the count key`).toBeGreaterThanOrEqual(k.y + k.height)
+      expect(o.x, 'at the line\'s left').toBeLessThan(k.x + k.width)
+    } else {
+      expect(o.x, 'the decisions key stands after the count key').toBeGreaterThanOrEqual(k.x + k.width)
+      expect(Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)), 'on the count key\'s line').toBeLessThan(6)
+    }
     await railShot(p, OUT, `${v.theme}-${v.width}-decisions-key`)
     await expect(options(p, A.need)).toHaveCount(2, { timeout: 90_000 })
     await open1.click()
