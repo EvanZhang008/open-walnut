@@ -225,6 +225,9 @@ test('a row that moved while he was away is where it was when he comes back to t
   }, { timeout: 30_000 })
   await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${gone.id}`, { close: 'acked' })
   await reread
+  // The closed card's close is over before he leaves the List: a close still in motion keeps its
+  // group drawn until it ends (leave-motion.ts adopt), which is another walk than this one.
+  await expect(page.locator(`${RAIL} [data-leaving]`), 'the close is over').toHaveCount(0, { timeout: 15_000 })
   await framesDrawn(page, 12)
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()

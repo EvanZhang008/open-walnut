@@ -183,7 +183,9 @@ export function recordAsked<T extends { id: string }>(list: readonly T[], thread
  * the input that ends the list keeper's hold ends this too), until SETTLE_MS passed with no card of
  * `root` left a title (cards-soon.tsx), or FILLING_MAX_MS at most. So it never writes a scroll long
  * after, under what he reads then. `align` is handed the watch of his input (its `restart`, for the
- * writer's first jump). Returns the stop; `ended` runs once, however it ends.
+ * writer's first jump). Returns the stop; `ended` runs once, however it ends. What `align` writes is
+ * a scroll (and a card's scroll margin), never the size of a box an observer watches: it runs inside
+ * the observer's delivery.
  */
 export function whileSettling(root: HTMLElement, align: (his: { restart: () => void }) => void, ended?: () => void, also: readonly Element[] = []): () => void {
   let over = false;
