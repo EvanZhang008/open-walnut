@@ -58,6 +58,10 @@ export interface VoiceActivityOptions {
    * as quiet and every answer after it cut itself.
    */
   cue?: boolean;
+  /** While the output sounds, and until its echo is over, speech lasts at least this long (over `startMs`). */
+  startOverOutputMs?: number;
+  /** While the output sounds, the mic is taken to hear at least this much of it, whatever was measured. */
+  leastLeak?: number;
 }
 
 export const LISTEN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.012, floorFactor: 3, startMs: 150, endSilenceMs: 1200 };
@@ -91,13 +95,30 @@ export const CANCELLED_BARGE_IN_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OP
 export const HELD_TAKE_OPTIONS: VoiceActivityOptions = { ...LISTEN_OPTIONS, minSpeechRms: CANCELLED_BARGE_IN_OPTIONS.measuredMinRms!, quietCost: CANCELLED_BARGE_IN_OPTIONS.quietCost! };
 /** Talking while the session works: heard the way talking over an answer is, with the waiting cue as the only output. */
 export const WAITING_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, cue: true };
-export const CANCELLED_WAITING_OPTIONS: VoiceActivityOptions = { ...CANCELLED_BARGE_IN_OPTIONS, cue: true };
+/**
+ * Chromium's cancelling takes the cue's steady tones out of the mic for the half second in which the
+ * leak is measured, or for a whole swell, and then lets them through whole: up to twice the output's level at
+ * that moment, as the mic trails a falling note (2026-12-22, a silent sound card). With the leak measured
+ * alone, a slow swell cut its own wait in 18 of 25. So the cue is taken to come through like that. It sounds
+ * for a second or so now and then, and a voice near the mic is louder than it.
+ * After a long rest it came through louder still, for the 0.3 s it takes a swell that gives way
+ * (waiting-cue.ts `hush`) to leave the mic: so speech over a swell is asked to last longer than that; in the rests a
+ * short word is heard as before. Nothing is being read then, and the take holds the sound from where it began.
+ */
+export const CANCELLED_WAITING_OPTIONS: VoiceActivityOptions = { ...CANCELLED_BARGE_IN_OPTIONS, cue: true, leastLeak: 1.6, startOverOutputMs: 400 };
 /** The levels for talking over an answer (`cue`: over the waiting cue), by whether the browser cancels the output from the mic. */
 export function talkOverOptions(cancelled: boolean, cue = false): VoiceActivityOptions {
   if (cancelled) return cue ? CANCELLED_WAITING_OPTIONS : CANCELLED_BARGE_IN_OPTIONS;
   return cue ? WAITING_OPTIONS : BARGE_IN_OPTIONS;
 }
 
+/** How much of the output's recent peak is kept from one sample to the next. */
+const ECHO_KEEP = 0.85;
+/**
+ * The same for the waiting cue: its echo is still in the mic a fifth of a second after it stops, and falls
+ * slower than the cue does while the browser's gain control turns the mic up (2026-12-22, a silent sound card).
+ */
+const CUE_KEEP = 0.95;
 /** Output this quiet is no sound (a pause between pieces). */
 const ECHO_MIN_RMS = 0.003;
 /** How long, of output that sounds, the leak is measured before anything counts as barge-in. */
@@ -283,7 +304,7 @@ export class VoiceActivity {
     let threshold = this.threshold();
     if (echo === null) threshold = Math.max(threshold, this.opts.blindMinRms ?? 0);
     else if (echo !== undefined) {
-      this.echoEnv = Math.max(echo, this.echoEnv * 0.85);
+      this.echoEnv = Math.max(echo, this.echoEnv * (this.opts.cue ? CUE_KEEP : ECHO_KEEP));
       if (this.echoEnv > ECHO_MIN_RMS) {
         if (this.echoSince === null) {
           this.echoSince = nowMs;
@@ -299,7 +320,7 @@ export class VoiceActivity {
         // The voice and the leak add as power, so the level for speech rises by the leak expected
         // instead of jumping to a multiple of it: a normal voice over a soft speaker still counts.
         const base = this.threshold(this.opts.measuredMinRms);
-        const leak = this.echoEnv * this.leak * ECHO_MARGIN;
+        const leak = this.echoEnv * Math.max(this.leak, this.opts.leastLeak ?? 0) * ECHO_MARGIN;
         threshold = Math.min(Math.max(base, MAX_ECHO_THRESHOLD, leak), Math.hypot(base, leak));
       }
     }
@@ -332,7 +353,8 @@ export class VoiceActivity {
           this.loudMs = 0;
           this.loudFrom = nowMs;
         } else this.loudMs += dt;
-        if (this.loudMs >= this.opts.startMs) {
+        const lasts = typeof echo === 'number' && this.echoEnv > ECHO_MIN_RMS ? Math.max(this.opts.startMs, this.opts.startOverOutputMs ?? 0) : this.opts.startMs;
+        if (this.loudMs >= lasts) {
           this.speaking = true;
           this.quietSince = null;
           return 'speech-start';

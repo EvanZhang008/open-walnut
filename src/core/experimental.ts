@@ -220,6 +220,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'voice_wait_one_note',
+    category: 'voice',
+    name: 'One soft note while voice mode waits',
+    description: 'Each time voice mode starts waiting for the session, it plays one soft low note about two seconds in and then stays silent. Needs Voice conversation on. "Every experiment on" does not turn this on: it changes what every wait sounds like, so it keeps its own switch. Off: two low notes swell softly together now and then, with longer and longer silence between, five times in the first minute and then no more.',
+    summary: 'Voice mode plays one soft note each time it starts waiting, then stays silent.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'drawing_narration',
     category: 'screens',
     name: 'Record a walkthrough of a drawing',

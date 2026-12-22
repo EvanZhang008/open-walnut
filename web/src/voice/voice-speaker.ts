@@ -380,6 +380,11 @@ export class VoiceSpeaker {
     else this.cue.stop();
   }
 
+  /** The mic hears something over the waiting cue: the swell sounding gives way, and the cue goes on with the next one (waiting-cue.ts). */
+  hushCue(): void {
+    this.cue.hush();
+  }
+
   /** Say `reply` now, instead of anything being said; resolves when it is done or `stop()` was called. */
   say(reply: SpokenReply): Promise<SpeakOutcome> {
     this.stop();

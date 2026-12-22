@@ -663,14 +663,16 @@ describe('the speaker with the answer\'s dips on', () => {
     await settle()
     expect(ctx.sources).toHaveLength(2)
     expect(ctx.into('source1')).toEqual([answerGain.name])
-    // The cue: its notes go straight to the output, never through the answer's gain.
+    // The cue: its notes go to the output by its own gain, never through the answer's gain.
     speaker.stop()
     vi.useFakeTimers()
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(10_000)
+    vi.advanceTimersByTime(5_000)
     const cueGains = ctx.gains.slice(1)
     expect(cueGains.length).toBeGreaterThan(0)
-    for (const g of cueGains) expect(ctx.into(g.name)).toEqual(['analyser'])
+    // One swell so far. The first gain is the swell's own; each note's gain goes into it.
+    expect(ctx.into(cueGains[0]!.name)).toEqual(['analyser'])
+    for (const g of cueGains.slice(1)) expect(ctx.into(g.name)).toEqual([cueGains[0]!.name])
     expect(ctx.edges.some((e) => e[0] !== 'source0' && e[0] !== 'source1' && e[1] === answerGain.name)).toBe(false)
   })
 

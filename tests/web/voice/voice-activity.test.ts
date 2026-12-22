@@ -621,7 +621,9 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("if (step.state.phase === 'waiting') activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled, true))")
     expect(hook).not.toContain("if (current.phase === 'waiting') activityRef.current.answerOver")
     expect(WAITING_OPTIONS).toEqual({ ...BARGE_IN_OPTIONS, cue: true })
-    expect(CANCELLED_WAITING_OPTIONS).toEqual({ ...CANCELLED_BARGE_IN_OPTIONS, cue: true })
+    expect(CANCELLED_WAITING_OPTIONS).toEqual({ ...CANCELLED_BARGE_IN_OPTIONS, cue: true, leastLeak: 1.6, startOverOutputMs: 400 })
+    // The swell gives way to what may be someone, before it has lasted long enough to be speech.
+    expect(hook).toContain("if (s.phase === 'waiting' && activityRef.current.rising) speakerRef.current?.hushCue();")
     expect(hook).toContain("} else if (s.phase === 'speaking' || s.phase === 'waiting') {")
   })
 

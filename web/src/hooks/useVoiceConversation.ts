@@ -521,6 +521,8 @@ export function useVoiceConversation(
         // The mic hears it, so the take that opens then holds the sound from where it began (voice-mic.ts).
         // (While the answer is turned down, and just after, the sample teaches nothing of what the room leaks.)
         const talkOver = mic.hearTalkOver(activityRef.current, rms, now, echo, speakerRef.current?.dipped() ?? false);
+        // The waiting cue gives way to what may be someone: an echo of its own then ends before it counts as speech.
+        if (s.phase === 'waiting' && activityRef.current.rising) speakerRef.current?.hushCue();
         if (talkOver) dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) });
         // The beginning of something under an answer, through a mic the browser cancels the output from: the
         // answer turns down for a moment, so a person is let through and the talk-over above holds it. Whether

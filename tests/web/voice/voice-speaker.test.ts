@@ -17,6 +17,10 @@ interface Fetch {
 }
 const fetches: Fetch[] = []
 
+/** The experiment `voice_wait_one_note`, as the page would read it. */
+const oneNote = vi.hoisted(() => ({ on: false }))
+vi.mock('@/hooks/useExperimental', () => ({ experimentalOn: (id: string) => id === 'voice_wait_one_note' && oneNote.on }))
+
 vi.mock('../../../web/src/api/voice', () => ({
   speakPiece: (piece: { text: string; previousText?: string; nextText?: string }, signal?: AbortSignal) => new Promise<unknown>((resolve, reject) => {
     fetches.push({ ...piece, signal, resolve: () => resolve({ audio: new ArrayBuffer(8), readBy: null }), reject, resolveWith: (audio) => resolve({ audio, readBy: null }), resolveReadBy: (readBy) => resolve({ audio: new ArrayBuffer(8), readBy }) })
@@ -28,7 +32,7 @@ vi.mock('../../../web/src/api/voice', () => ({
 }))
 
 import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
-import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue'
+import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 import { SpeakError } from '../../../web/src/api/voice'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 import { clauseStart } from '../../../web/src/voice/read-position'
@@ -146,48 +150,62 @@ describe('voice speaker queue', () => {
     expect(await said).toBe('done')
   })
 
-  it('the waiting cue chimes only while idle, stops at speech, and goes quiet after a minute', async () => {
+  it('the waiting cue swells only while idle, stops at speech, and goes quiet after its last swell', async () => {
     vi.useFakeTimers()
+    const swell = SWELL.notes.length
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(800)
-    expect(ctx.oscillators).toBe(2)
+    vi.advanceTimersByTime(SWELL.firstMs + 100)
+    expect(ctx.oscillators).toBe(swell)
     expect(speaker.outputLevel()).not.toBeNull()
     // Speech turns it off at once.
     void speaker.enqueue(reply('Words.'))
-    vi.advanceTimersByTime(5_000)
-    expect(ctx.oscillators).toBe(2)
+    vi.advanceTimersByTime(30_000)
+    expect(ctx.oscillators).toBe(swell)
     speaker.stop()
-    // A long wait: no chime after about a minute.
+    // A long wait: every swell of the list, then nothing more.
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(70_000)
-    const atCap = ctx.oscillators
-    vi.advanceTimersByTime(20_000)
-    expect(ctx.oscillators).toBe(atCap)
+    vi.advanceTimersByTime(10 * 60_000)
+    const atEnd = ctx.oscillators
+    expect(atEnd).toBe(swell * (2 + SWELL.restsMs.length))
     // Asking again in the same wait does not restart it; a new wait does.
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(5_000)
-    expect(ctx.oscillators).toBe(atCap)
+    vi.advanceTimersByTime(60_000)
+    expect(ctx.oscillators).toBe(atEnd)
     speaker.waitingCue(false)
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(800)
-    expect(ctx.oscillators).toBe(atCap + 2)
+    vi.advanceTimersByTime(SWELL.firstMs + 100)
+    expect(ctx.oscillators).toBe(atEnd + swell)
+  })
+
+  it('with the experiment on, a wait has one soft note and silence after it; the switch is read at each wait', () => {
+    vi.useFakeTimers()
+    oneNote.on = true
+    speaker.waitingCue(true)
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(ctx.oscillators).toBe(1)
+    oneNote.on = false
+    speaker.waitingCue(false)
+    speaker.waitingCue(true)
+    vi.advanceTimersByTime(SWELL.firstMs + 100)
+    expect(ctx.oscillators).toBe(1 + SWELL.notes.length)
   })
 
   // 2026-12-21, measured on a silent sound card: the cue at its usual loudness cost the answer after it its talk-over
   // on a mic the browser cancels the output from (its canceller lost what it had learned on the two pure tones).
-  it('the cue is under half as loud on a mic the browser cancels the output from, and the chimes to come follow the mic within one wait', () => {
+  it('the cue is under half as loud on a mic the browser cancels the output from, and the swells to come follow the mic within one wait', () => {
     vi.useFakeTimers()
+    const at = (peak: number) => SWELL.notes.map((n) => peak * n.level)
     speaker.waitingCue(true)
-    vi.advanceTimersByTime(800)
-    expect(ctx.peaks).toEqual([CUE_PEAK, CUE_PEAK])
+    vi.advanceTimersByTime(SWELL.firstMs + 100)
+    expect(ctx.peaks).toEqual(at(CUE_PEAK))
     speaker.waitingCue(false)
     speaker.waitingCue(true, true)
-    vi.advanceTimersByTime(800)
-    expect(ctx.peaks.slice(2)).toEqual([CANCELLED_CUE_PEAK, CANCELLED_CUE_PEAK])
-    // Asked again in the same wait for the other mic: no new first chime, and the next one is as loud as that mic's.
+    vi.advanceTimersByTime(SWELL.firstMs + 100)
+    expect(ctx.peaks.slice(SWELL.notes.length)).toEqual(at(CANCELLED_CUE_PEAK))
+    // Asked again in the same wait for the other mic: no new first swell, and the next one is as loud as that mic's.
     speaker.waitingCue(true, false)
-    vi.advanceTimersByTime(1_800)
-    expect(ctx.peaks.slice(4)).toEqual([CUE_PEAK, CUE_PEAK])
+    vi.advanceTimersByTime(SWELL.restsMs[0]!)
+    expect(ctx.peaks.slice(2 * SWELL.notes.length)).toEqual(at(CUE_PEAK))
     expect(CANCELLED_CUE_PEAK).toBeGreaterThan(0)
     expect(CANCELLED_CUE_PEAK).toBeLessThan(CUE_PEAK / 2)
   })
@@ -198,6 +216,12 @@ describe('voice speaker queue', () => {
     speaker.waitingCue(true)
     vi.advanceTimersByTime(10_000)
     expect(ctx.oscillators).toBe(0)
+    // Running again: the swell it could not play comes now, not after the next rest, and the list is whole.
+    ctx.state = 'running'
+    vi.advanceTimersByTime(2_000)
+    expect(ctx.oscillators).toBe(SWELL.notes.length)
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(ctx.oscillators).toBe(SWELL.notes.length * (1 + SWELL.restsMs.length))
   })
 })
 

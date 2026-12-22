@@ -479,7 +479,7 @@ export function registerVoiceConversationScenarios(): void {
     await page.waitForTimeout(500)
     expect(await phase(page)).toBe('waiting')
     expect(captured.speaks).toEqual(['Got it, I will check the build now.'])
-    // The cue chimes while it waits. On a mic the browser cancels the output from (Chromium) it is the softer one: at its
+    // The cue swells while it waits (the first two seconds in). On a mic the browser cancels the output from (Chromium) it is the softer one: at its
     // usual loudness the browser's canceller lost what it had learned, and a voice over the answer after it was heard late.
     const webkit = testInfo.project.name === 'webkit'
     await expect.poll(() => rampPeaks(page), { timeout: 10_000 }).toContain(webkit ? CUE_PEAK : CANCELLED_CUE_PEAK)
