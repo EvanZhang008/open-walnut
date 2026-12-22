@@ -12,6 +12,7 @@ import {
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
 import { effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'
+import { describeCall } from '../../../src/core/org/thread-label-check.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
 import type { SessionHintState } from '../../../src/core/types.js'
 
@@ -44,8 +45,7 @@ describe('the inventory text', () => {
     expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by tasks below, each marked with its task: your card line writes one there, as any task may; a decision by thread_update); '
       + '1 closed in the last 24 hours. Check a new subject against them.'
       + ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.'
-      + ' 4 of yours have no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.'
-      + ` 4 of yours ${NO_DESCRIPTION}: write each, what it is about and what he asked, thread_update {"id":"<id>","description":"..."}.`)
+      + ' 4 of yours have no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.')
     expect(text.split('\n').slice(1)).toEqual([
       'Waiting on him (his Needs you):',
       `- ${thread(1).id} "Garden row 1"${MARKS}`,
@@ -55,6 +55,8 @@ describe('the inventory text', () => {
       'Working or waiting:',
       `- ${thread(3).id} "Garden row 3"${MARKS}`,
       `- ${thread(4).id} "Garden row 4"${MARKS}`,
+      // The label ask after the list (thread-label-check.ts): each of the four is marked.
+      `4 of yours to fix now (each marked [fix: ...]): 4 with no description: ${describeCall()}.`,
     ])
     // No description, no summary: the node fetches those itself.
     expect(text.split('\n').slice(1).join('\n')).not.toContain('reply')
@@ -72,7 +74,8 @@ describe('the inventory text', () => {
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(THREADS_HELD_MAX_BYTES)
     const lines = text.split('\n').filter((l) => l.startsWith('- '))
     expect(lines.length).toBeLessThanOrEqual(HELD_LINES_MAX)
-    expect(text).toMatch(new RegExp(`and ${60 - lines.length} more: thread_list\\.$`))
+    // The count, then the label ask's line (thread-label-check.ts).
+    expect(text).toMatch(new RegExp(`and ${60 - lines.length} more: thread_list\\.\\n${60} of yours to fix now`))
     // Titles are cut to 60 characters.
     expect(lines.every((l) => l.length < 3 + 15 + 66 + MARKS.length)).toBe(true)
     // The largest text (the measured cap) and a typical one, for the hint's byte budget.

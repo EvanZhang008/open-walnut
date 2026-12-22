@@ -88,13 +88,15 @@ describe('every open thread has a description, asked for and never refused', () 
     poles = viaOp.thread.id
 
     // His chat's door: opened with no description, told the same.
-    const chat = await create({ from: 'chat', title: 'Bean seeds', tldr: 'Soak them overnight first.' })
+    // Open threads are held here already, so each chat open gives why it is apart (thread_create lists them first otherwise).
+    const apart = { separate_reason: 'Bean sowing, none of the pole threads.' }
+    const chat = await create({ from: 'chat', title: 'Bean seeds', tldr: 'Soak them overnight first.', ...apart })
     expect(chat.status, JSON.stringify(chat.json)).toBe(201)
     expect(chat.json.to_fix).toBe(`${chat.json.thread.id}: no description yet: ${describeCall(chat.json.thread.id)}.`)
-    const chatOp = await op('thread_create', { from: 'chat', title: 'Bean depth', tldr: 'Sow them two fingers deep.', description: 'He asked how deep to sow the bean seeds.' })
+    const chatOp = await op('thread_create', { from: 'chat', title: 'Bean depth', tldr: 'Sow them two fingers deep.', description: 'He asked how deep to sow the bean seeds.', ...apart })
     expect(chatOp.to_fix).toBeUndefined()
     // A receipt that carries to_fix is never told nothing is needed: its next names the call (ops/outcome.ts withOutcome).
-    const chatBare = await op('thread_create', { from: 'chat', title: 'Bean water', tldr: 'Water them at the roots, mornings.' })
+    const chatBare = await op('thread_create', { from: 'chat', title: 'Bean water', tldr: 'Water them at the roots, mornings.', ...apart })
     expect(chatBare.to_fix).toBe(`${chatBare.thread.id}: no description yet: ${describeCall(chatBare.thread.id)}.`)
     expect(String(chatBare.next).startsWith(chatBare.to_fix)).toBe(true)
     expect(String(chatBare.next)).not.toContain('No further action is required.')
