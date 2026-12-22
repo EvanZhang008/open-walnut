@@ -89,7 +89,14 @@ import type { SessionRecord } from '../../src/core/types.js'
 import { endedByPerson } from '../../src/core/sessions/ended-since.js'
 import { STATUS_PROBE_TIMEOUT_MS } from '../../src/providers/daemon-status-reply.js'
 
-const SID = '7b000000-0000-4000-8000-0000000000e1'
+/**
+ * The session of the case that runs: a new id for every case. A row an earlier case's work leaves in
+ * the store after that case ended (2026-12-22: the row of the case before, owned by its task, was in
+ * the store when the next case linked its own session, so linkSessionSlot refused it) is never this
+ * case's session, so no case reads or links another case's row.
+ */
+let SID = ''
+let sidNo = 0
 /** The CLI's pid: a process known to have exited (a child this file ran to its end). Whether the CLI
  *  lives is the transport's word (hasPipe); a probe of this pid on this machine answers gone, so a case
  *  that reaches the probe by mistake writes stopped instead of passing by a pid that happens to live. */
@@ -146,6 +153,7 @@ beforeEach(async () => {
   runner.init([])
   // Init's own startup recovery writes the queue: settled before the case runs.
   await runner.startupRecoveryDone
+  SID = `7b000000-0000-4000-8000-${(++sidNo).toString(16).padStart(12, '0')}`
   taskId = (await addTask({ title: 'Mend the orchard fence', project: 'proj' })).task.id
   session = new ClaudeCodeSession(taskId, 'proj', 'unused-cli')
   live = session as unknown as Live
