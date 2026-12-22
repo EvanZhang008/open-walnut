@@ -64,6 +64,8 @@ const SPEED_BUDGET_SPECS = [
   'org-home-redraw-budget.spec.ts', // a status write on Org and Home draws only what changed
   'org-send-redraw-budget.spec.ts', // a send from an Org node's chat draws each big part a few times
   'org-threads-read-storm.spec.ts', // a busy team does not flood the page with reads
+  'page-held-at-rest.spec.ts', // a walk of a chat page leaves few state updates in its hook queues at rest
+  'page-held-at-rest.webkit.spec.ts', // the same count in WebKit
   'page-memory-soak.spec.ts', // three hours of pushes keep the page's fetches, heap and DOM under budget
   'page-switch-budget.spec.ts', // every rail page shows within the page switch budget
   'page-switch-working-draws.spec.ts', // a second turning while a page switch renders draws the page no second time
