@@ -146,7 +146,9 @@ export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?:
   // load, asked of the caller only now (the person may have taken the tab since), once a while.
   if (mayLoad && !held && left() > RELOAD_NEEDS_MS && Date.now() - (loadedAgain.get(tabId) ?? 0) > RELOAD_AGAIN_MS && await Promise.resolve().then(opts.reload!).catch(() => false)) {
     loadedAgain.set(tabId, Date.now())
-    const url = tab.url ?? ''
+    // Where the tab is now: it may have gone on since this began, and must not be sent back.
+    const url = (await ext.tabs.get(tabId).catch(() => null))?.url ?? ''
+    if (!/^https?:\/\//i.test(url)) return fail('no_script')
     // To its own address rather than a reload: a page that came from a sent form would send the
     // form again, or ask the person whether to. (An address with a fragment only scrolls: a reload.)
     void Promise.resolve().then((): Promise<unknown> => (url.includes('#') ? ext.tabs.reload(tabId) : ext.tabs.update(tabId, { url }))).catch(() => undefined)

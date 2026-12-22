@@ -840,25 +840,33 @@ unloaded anyway is loaded again within 30 s by an alarm the loop sets while it p
 when it ends; with agents off the background is unloaded as before.
 
 Three more things Safari does differently, each read in a real Safari 27.3 on 2026-12-22 and each
-asked in one place. A window's `focused` flag names Safari's main window whether or not Safari is
-the front app, and the agent window, made unfocused behind the others, carries it from then on:
+asked in one place. A window's `focused` flag does not follow the person there: the agent window,
+made unfocused behind the others, carries it from its creation until the person next uses a Safari
+window, and no window carries it while another app is in front:
 "is the person in this window" is `personIn` (`person-in.ts`), which in Safari asks the window's
 front page whether it has the focus (the flag counts only where no page can be asked), so an
 agent's tab is put in front of the agent window and a picture shows the tab it was asked for. No
 tab is put in front over one the person took over, and `take` refuses the front tab of any window
-of the person's there, since Safari does not say which one they look at. `permissions.contains`
+of the person's there, since Safari does not say which one they look at. The window last used
+(`lastFocusedWindow`, which the popup and the fill shortcut read) is the person's own once they
+act in it, with an agent window open too, and stays theirs when Safari is no longer in front. `permissions.contains`
 says no to the name `<all_urls>` while Safari has the access: `allSites` (`site-access.ts`) asks
 the pattern for every web page as well. An update of the extension (its Mac app was replaced) gives
 every window and tab a new id and closes the extension's own page: the old agent window is found
 again by the sites of its tabs in their order (`agent-keep.ts` `relocated`), is the agent window
 again, and its tabs are closed by the tidy once nothing holds them; holdings do not come back
 there. The sites are written down only while every page in that window is one agents made or hold
-(a page the person took back, a blank tab: nothing is written, the window is theirs to close), and
-only a mirror written in the last five minutes counts (Safari writes it again every minute), so an
-extension that was off for a while never takes a window of the person's for the agents'. After
+(a page the person took back or is driving, a blank tab: nothing is written, the window is theirs
+to close), and only a mirror written in the last five minutes counts (Safari writes it again every
+minute), so an extension that was off for a while never takes a window of the person's for the
+agents'. The same sites in a row prove nothing by themselves (a window of the person's on the site
+an agent just left): each mirror puts a new mark into every page it writes down, in the
+extension's own world of the page, which Safari keeps through the update, and the window found
+must hold that mark in every page. After
 such an update no message reaches a page that was loaded before it, whatever is put into the page
-(a new load mends it): `reachPage` (`page-reach.ts`) loads an agents' own page again, once, when
-the script it put in ran and still nothing answers, and never a page of the person's; and `take`
+(a new load mends it): in Safari `reachPage` (`page-reach.ts`) loads an agents' own page again,
+once, at the address it has then, when the script it put in ran and still nothing answers, and
+never a page of the person's; and `take`
 of a page agents left in the agent window holds it again as the agents' own. Code:
 `src/core/browser-control/` (hub, sites, the CLI), `src/web/routes/browser-v1.ts`,
 `src/ops/browser.ts`, `packages/browser-extension/src/agent.ts` (commands and tabs),

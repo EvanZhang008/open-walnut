@@ -19,7 +19,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Tab = { id: number; windowId: number; url: string; groupId?: number; active?: boolean; index?: number }
+type Tab = { id: number; windowId: number; url: string; groupId?: number; active?: boolean; index?: number; mark?: string; noScript?: boolean }
 type Listener = (...a: any[]) => void
 const listeners = { installed: [] as Listener[], startup: [] as Listener[], changed: [] as Listener[], attached: [] as Listener[], tabCreated: [] as Listener[], tabRemoved: [] as Listener[], tabMoved: [] as Listener[], tabUpdated: [] as Listener[] }
 const b = {
@@ -31,6 +31,7 @@ const b = {
   createdWindows: 0,
   removed: [] as number[],
   nextId: 500,
+  scriptLate: [] as number[],
 }
 const PAGE = 'chrome-extension://walnut/agent-window.html'
 const area = (name: 'session' | 'local') => ({
@@ -78,6 +79,19 @@ const fake = {
     onAttached: ev(listeners.attached), onCreated: ev(listeners.tabCreated), onRemoved: ev(listeners.tabRemoved), onMoved: ev(listeners.tabMoved), onUpdated: ev(listeners.tabUpdated),
   },
   tabGroups: { get: async (id: number) => { const g = b.groups.get(id); if (!g) throw new Error('No group'); return { ...g } } },
+  // The mark a page holds where only the extension's scripts read it (agent-keep.ts): it stays with the page through an update.
+  scripting: {
+    executeScript: async (o: { target: { tabId: number }; args: [string] }) => {
+      const t = b.tabs.get(o.target.tabId)
+      if (!t || t.noScript) throw new Error('Cannot access contents of the page')
+      if (o.args[0]) t.mark = o.args[0]
+      const result = t.mark ?? ''
+      // (The page ran it at once; its answer may come back late.)
+      const late = b.scriptLate.shift()
+      if (late) await new Promise((r) => setTimeout(r, late))
+      return [{ result }]
+    },
+  },
 }
 ;(globalThis as any).chrome = fake
 
@@ -123,7 +137,7 @@ function reload(): void {
 }
 
 beforeEach(() => {
-  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500
+  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500; b.scriptLate = []
   reload()
 })
 afterEach(() => { vi.useRealTimers(); keep._resetKeepForTesting() })
@@ -442,6 +456,10 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     ['a tab an agent took from the person sits in it', () => { b.tabs.set(33, { id: 33, windowId: 3, url: 'https://docs.example.com/' }); (b.session.agentTabs as Record<string, unknown>)[33] = { owner: 'task:a', taken: true, history: [] } }],
     ['a blank tab sits in it', () => { b.tabs.set(34, { id: 34, windowId: 3, url: '' }) }],
     ['a tab agents made that the person then handed over sits in it', () => { b.tabs.set(35, { id: 35, windowId: 3, url: 'https://pay.example.com/' }); (b.session.agentMade as Record<string, number>)[35] = 0; (b.session.agentTabs as Record<string, unknown>)[35] = { owner: 'task:a', handed: 'example.com', history: [] } }],
+    // (They may be in another app for a code: the tidy would take the page for one nobody is on.)
+    ['a tab of the agents\' that the person is driving now sits in it', () => { (b.session.agentTabs as Record<string, Record<string, unknown>>)[31].driving = 1 }],
+    ['a tab an agent holds that was opened from a tab of the person\'s sits in it', () => { b.tabs.set(37, { id: 37, windowId: 3, url: 'https://shop.example.net/popup' }); (b.session.agentMade as Record<string, number>)[37] = 0; (b.session.agentTabs as Record<string, unknown>)[37] = { owner: 'task:a', fromPerson: true, history: [] } }],
+    ['a page there runs no script, so it cannot be marked', () => { b.tabs.get(31)!.noScript = true }],
   ])('the window is not written down, so never found again, while %s', async (_name, before) => {
     await updated(before)
     expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
@@ -462,6 +480,12 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     ['the mirror is from a clock ahead of this one', () => { (b.local[keep.KEPT] as { at: number }).at += 60_000 }],
     // An id that still names something is a reload that kept the ids: the usual way, by ids alone.
     ['a tab still has one of the old ids', () => { b.tabs.set(31, { id: 31, windowId: 1001, url: 'https://github.com/login' }) }],
+    // The same sites in a row are no proof: only the pages the mirror marked are the agents'.
+    ['the agent window is gone, and a window of the person\'s has the same site in it', () => { b.windows.delete(1003); b.tabs.delete(1031); b.windows.set(2005, { id: 2005, type: 'normal', focused: true }); b.tabs.set(2006, { id: 2006, windowId: 2005, url: 'https://github.com/their-own' }) }],
+    ['its page was loaded again since (the mark went with the old page)', () => { delete b.tabs.get(1031)!.mark }],
+    ['its page holds the mark of an earlier mirror (the person took it back since)', () => { b.tabs.get(1031)!.mark = 'an-earlier-mark' }],
+    ['its page runs no script now', () => { b.tabs.get(1031)!.noScript = true }],
+    ['the mirror is from a version that put no mark into the pages', () => { delete (b.local[keep.KEPT] as { window: { mark?: string } }).window.mark }],
   ])('a doubt puts nothing back: %s', async (_name, change) => {
     await updated()
     change()
@@ -475,7 +499,9 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     vi.useFakeTimers()
     await keep.startKeep(api, true)
     await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
-    expect((b.local[keep.KEPT] as { window?: unknown }).window).toEqual({ origins: ['https://github.com'] })
+    const first = (b.local[keep.KEPT] as { window?: { mark?: string } }).window
+    expect(first).toEqual({ origins: ['https://github.com'], mark: expect.any(String) })
+    expect(b.tabs.get(31)!.mark).toBe(first!.mark)
     // No kept key changes: only the browser's own tab events say it.
     b.tabs.delete(31)
     for (const f of listeners.tabRemoved) f(31, { windowId: 3 })
@@ -491,7 +517,12 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     expect((b.local[keep.KEPT] as { at: number }).at).toBe(at)
     for (const f of listeners.tabUpdated) f(36, { url: 'https://github.com/x' }, { id: 36, windowId: 3 })
     await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
-    expect((b.local[keep.KEPT] as { at: number }).at).toBeGreaterThan(at)
+    const at2 = (b.local[keep.KEPT] as { at: number }).at
+    expect(at2).toBeGreaterThan(at)
+    // A page that finished loading is a new page: the mark is put into it again.
+    for (const f of listeners.tabUpdated) f(36, { status: 'complete' }, { id: 36, windowId: 3 })
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+    expect((b.local[keep.KEPT] as { at: number }).at).toBeGreaterThan(at2)
     vi.useRealTimers()
     // Chrome keeps its ids: it listens for none of these.
     reload()
@@ -500,10 +531,19 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     for (const k of ['tabCreated', 'tabRemoved', 'tabMoved', 'tabUpdated'] as const) expect(listeners[k], k).toHaveLength(0)
   })
 
+  it('two writes of the mirror at once: the pages hold the mark of the mirror written last', async () => {
+    working()
+    await keep.startKeep(api, true)
+    // The first write's answer from the page comes back after the others wrote.
+    b.scriptLate = [40]
+    await Promise.all([keep.keepForReload(api), keep.keepForReload(api), keep.keepForReload(api)])
+    expect(b.tabs.get(31)!.mark).toBe((b.local[keep.KEPT] as { window: { mark: string } }).window.mark)
+  })
+
   it('the same sites in another order are not that window', async () => {
     // (Tab order is `index`, not the order the browser lists them in.)
     await updated(() => { secondAgentPage(); b.tabs.get(31)!.index = 2; b.tabs.get(32)!.index = 1; b.tabs.get(30)!.index = 0 })
-    expect((b.local[keep.KEPT] as { window?: { origins: string[] } }).window).toEqual({ origins: ['https://shop.example.net', 'https://github.com'] })
+    expect((b.local[keep.KEPT] as { window?: { origins: string[] } }).window?.origins).toEqual(['https://shop.example.net', 'https://github.com'])
     b.tabs.get(1031)!.index = 0; b.tabs.get(1032)!.index = 1
     await startAfterUpdate()
     expect(b.session.agentWindow).toBeUndefined()
@@ -587,8 +627,12 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     secondAgentPage()
     await keep.startKeep(api, true)
     await keep.keepForReload(api)
-    const kept = b.local[keep.KEPT] as { window?: { origins: string[] } }
-    expect(kept.window).toEqual({ origins: ['https://github.com', 'https://shop.example.net'] })
+    const kept = b.local[keep.KEPT] as { window?: { origins: string[]; mark: string } }
+    expect(kept.window).toEqual({ origins: ['https://github.com', 'https://shop.example.net'], mark: expect.any(String) })
+    // Each mirror puts a new mark into every page it writes down.
+    expect([b.tabs.get(31)!.mark, b.tabs.get(32)!.mark]).toEqual([kept.window!.mark, kept.window!.mark])
+    await keep.keepForReload(api)
+    expect((b.local[keep.KEPT] as { window: { mark: string } }).window.mark).not.toBe(kept.window!.mark)
     expect(JSON.stringify(b.local)).not.toContain('SECRET')
     keep._resetKeepForTesting()
     await keep.startKeep(api, false)

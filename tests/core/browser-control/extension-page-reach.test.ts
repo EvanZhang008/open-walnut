@@ -72,6 +72,17 @@ describe('a page that runs what is put into it while every message comes back em
     expect(page.loads).toEqual(['reload'])
   })
 
+  it('a tab that went on to another page meanwhile is loaded where it is now, never sent back', async () => {
+    const r = await settle(reach.reachPage(tab, true, { reload: () => { page.url = 'https://shop.example.test/checkout'; return true } }))
+    expect(r).toMatchObject({ ok: true })
+    expect(page.loads).toEqual(['to https://shop.example.test/checkout'])
+  })
+
+  it('a tab that left the web meanwhile is not loaded at all', async () => {
+    expect(await settle(reach.reachPage(tab, true, { reload: () => { page.url = 'about:blank'; return true } }))).toEqual({ ok: false, why: 'no_script' })
+    expect(page.loads).toEqual([])
+  })
+
   it('a page of the person\'s is never loaded again: the step says it could not reach the page', async () => {
     expect(await settle(reach.reachPage(tab, true))).toEqual({ ok: false, why: 'no_script' })
     expect(await settle(reach.reachPage(tab + 100, true, { reload: () => false }))).toEqual({ ok: false, why: 'no_script' })
@@ -140,8 +151,8 @@ describe('only an agents\' own page is loaded again', () => {
     expect(found.sort()).toEqual(Object.keys(allowed).sort())
   })
 
-  it('the agent side is the only caller that allows it (who may: extension-safari-take.test.ts)', () => {
-    expect(code('agent-shared.ts')).toMatch(/reachPage\(tabId, wake, wake \? \{ reload: \(\) => agentsPage\(tabId\) \} : \{\}\)/)
+  it('the agent side is the only caller that allows it, and only in Safari, where an update cuts pages off (who may: extension-safari-take.test.ts)', () => {
+    expect(code('agent-shared.ts')).toMatch(/reachPage\(tabId, wake, wake && isSafari \? \{ reload: \(\) => agentsPage\(tabId\) \} : \{\}\)/)
     const others = fs.readdirSync(SRC).filter((f) => f.endsWith('.ts') && !['agent-shared.ts', 'page-reach.ts'].includes(f) && /reachPage\([^)]*\breload\b/.test(code(f)))
     expect(others).toEqual([])
   })

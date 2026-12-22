@@ -31,16 +31,24 @@
  *     holds those only while every page in the agent window is one agents made or hold. It is the agent
  *     window again and its tabs are tabs made for agents, which the tidy closes once nothing
  *     holds them. Holdings are not put back there: a tab's place in a row is no proof of whose
- *     page it is. No such window, or more than one: nothing is put back, as before. And only on
+ *     page it is. No such window, or more than one: nothing is put back, as before.
+ *     The same sites in a row are no proof either (a window of the person's with one tab on the
+ *     site an agent was on two seconds before the update, while the agent window had moved on:
+ *     its page would have been closed as a leftover). So each mirror puts a new mark into every
+ *     page it writes down, where only the extension's own scripts can read it (their isolated
+ *     world, which Safari keeps through an update), and the window found must hold that mark in
+ *     every page: a page that never was the agents', or was loaded since, has none. And only on
  *     a mirror written in the last RELOCATE_FRESH_MS (it is written again every SEEN_MS there):
  *     an extension that was off for a while did not see which windows were closed and opened,
  *     and a window of the person's with the same sites in it is never taken for the agents'.
- *     A change of the agent window's tabs (one made, closed, moved, on another address) writes
- *     the mirror again at once there, so what is left is a change in the last MIRROR_MS before
- *     the update. An old agent window that was not found (two alike) stays the person's to close.
+ *     A change of the agent window's tabs (one made, closed, moved, on another address, loaded)
+ *     writes the mirror again at once there, so what is left is a page of the agents' that the
+ *     person took back in the last MIRROR_MS before the update (it still holds the mark). An old
+ *     agent window that was not found (two alike, a page loaded since) stays the person's to close.
  *   - Nothing here focuses a window or changes a tab: it reads ids and writes storage.
  */
 import { ext, isSafari } from './ext'
+import { within } from './within'
 import { AGENT_PAGE } from './agent-window-own'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { KEPT_KEYS, type KeptKey } from './session-keys'
@@ -58,6 +66,8 @@ export const MIRROR_MAX_MS = 2000
 /** Where an update gives new ids: the mirror is written again this often, and found again by its pages only this fresh. */
 export const SEEN_MS = 60_000
 export const RELOCATE_FRESH_MS = 5 * 60_000
+/** A page takes or tells its mark in this long, or it counts as having none. */
+export const MARK_MS = 1000
 
 type T = { id?: number; windowId?: number; url?: string; pendingUrl?: string; index?: number }
 type Area = { get(k: string | string[]): Promise<Record<string, unknown>>; set(o: Record<string, unknown>): Promise<void>; remove?(k: string | string[]): Promise<void> }
@@ -71,8 +81,9 @@ export interface KeepApi {
     onCreated?: { addListener(f: (tab: T) => void): void }
     onRemoved?: { addListener(f: (tabId: number, info: { windowId?: number }) => void): void }
     onMoved?: { addListener(f: (tabId: number, info: { windowId?: number }) => void): void }
-    onUpdated?: { addListener(f: (tabId: number, change: { url?: string }, tab: T) => void): void }
+    onUpdated?: { addListener(f: (tabId: number, change: { url?: string; status?: string }, tab: T) => void): void }
   }
+  scripting?: { executeScript(o: { target: { tabId: number; frameIds: number[] }; func: (m: string) => string; args: [string] }): Promise<{ result?: unknown }[]> }
   windows: { get(id: number): Promise<{ id?: number; type?: string }>; getAll?(o: { populate: boolean }): Promise<{ id?: number; type?: string; tabs?: T[] }[]> }
   tabGroups?: { get(id: number): Promise<{ id: number; windowId: number }> }
   runtime: {
@@ -92,8 +103,8 @@ export interface Kept {
   reloading?: number
   values: Partial<Record<KeptKey, unknown>>
   tabs: Record<string, { windowId?: number; origin?: string }>
-  /** The agent window's web pages, in the order of its tabs: their sites only (`relocated`). */
-  window?: { origins: string[] }
+  /** The agent window's web pages, in the order of its tabs: their sites only, and the mark each page holds (`relocated`). */
+  window?: { origins: string[]; mark?: string }
 }
 
 type Map_ = Record<string, unknown>
@@ -121,37 +132,60 @@ async function snapshot(api: KeepApi): Promise<Kept> {
   for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const { history: _h, ...rest } = asMap(rec); holdings[k] = rest }
   // Only where an update gives new ids (`relocated`): no other browser reads it.
   state.window = typeof values.agentWindow === 'number' ? values.agentWindow : undefined
-  const origins = state.renumbers ? await agentWindowOrigins(api, values) : undefined
-  return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs, ...(origins ? { window: { origins } } : {}) }
+  const window = state.renumbers ? await agentWindowPages(api, values) : undefined
+  return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs, ...(window ? { window } : {}) }
 }
 
 const isWeb = (u: string) => /^https?:\/\//i.test(u)
 const inOrder = (tabs: T[]) => [...tabs].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
 
 /**
- * The sites of the agent window's pages, in the order of its tabs, and only while every tab there
- * (the extension's own page aside) is a web page agents made or hold. One tab that is the person's
- * (given back with Stop, dragged in, handed over, taken) or a blank one, and nothing is written:
- * that window is then never found again by its pages, so no page of the person's becomes an
- * agents' leftover that the tidy closes.
+ * The page's mark (module header), after writing `set` when given: '' for none, or a page no
+ * script runs in. In the extension's own world of the page, which the page cannot read.
  */
-async function agentWindowOrigins(api: KeepApi, values: Kept['values']): Promise<string[] | undefined> {
+async function pageMark(api: KeepApi, tabId: number, set = ''): Promise<string> {
+  if (!api.scripting) return ''
+  const r = await within(Promise.resolve().then(() => api.scripting!.executeScript({
+    target: { tabId, frameIds: [0] },
+    func: (m: string) => { const g = globalThis as { __walnutAgentsPage?: string }; if (m) g.__walnutAgentsPage = m; return g.__walnutAgentsPage ?? '' },
+    args: [set],
+  })).catch(() => undefined), MARK_MS, undefined)
+  const v = r?.[0]?.result
+  return typeof v === 'string' ? v : ''
+}
+
+/**
+ * The sites of the agent window's pages, in the order of its tabs, with the mark this mirror put
+ * into each, and only while every tab there (the extension's own page aside) is a web page agents
+ * made or hold. One tab that is the person's (given back with Stop, dragged in, handed over, taken,
+ * or one of the agents' the person is driving now) or a blank one, or a page that did not take the
+ * mark, and nothing is written: that window is then never found again by its pages, so no page of
+ * the person's becomes an agents' leftover that the tidy closes.
+ */
+async function agentWindowPages(api: KeepApi, values: Kept['values']): Promise<Kept['window']> {
   const windowId = values.agentWindow
   if (typeof windowId !== 'number') return undefined
   const tabs = await Promise.resolve().then(() => api.tabs.query?.({ windowId })).catch(() => undefined)
   if (!tabs) return undefined
-  // (As agent-window-own.ts tells them: a tab the person handed over or an agent took is the person's.)
+  // (As agent-shared.ts `nearPerson` tells them: a tab the person handed over, one an agent took, one
+  // opened from such a tab, and one the person is driving now are the person's.)
   const agents = new Set(Object.keys(asMap(values.agentMade)).map(Number))
-  for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const r = asMap(rec); if (r.handed || r.taken) agents.delete(Number(k)); else agents.add(Number(k)) }
+  for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const r = asMap(rec); if (r.handed || r.taken || r.fromPerson || typeof r.driving === 'number') agents.delete(Number(k)); else agents.add(Number(k)) }
   const own = api.runtime.getURL('')
-  const out: string[] = []
+  const origins: string[] = []
+  const ids: number[] = []
   for (const t of inOrder(tabs.filter((x) => x.windowId === windowId))) {
     const u = urlOf(t)
     if (own && u.startsWith(own)) continue
     if (!isWeb(u) || t.id === undefined || !agents.has(t.id)) return undefined
-    out.push(originOf(u))
+    origins.push(originOf(u))
+    ids.push(t.id)
   }
-  return out.length ? out : undefined
+  if (!origins.length) return undefined
+  // A new mark each time: a page that left the agents' since (the person took it) keeps an old one.
+  const mark = crypto.randomUUID()
+  const took = await Promise.all(ids.map((id) => pageMark(api, id, mark)))
+  return took.every((m) => m === mark) ? { origins, mark } : undefined
 }
 
 /**
@@ -163,7 +197,8 @@ async function agentWindowOrigins(api: KeepApi, values: Kept['values']): Promise
 export async function relocated(api: KeepApi, kept: Kept): Promise<Kept> {
   const old = kept.values.agentWindow
   const want = kept.window?.origins
-  if (typeof old !== 'number' || !want?.length || !api.windows.getAll) return kept
+  const mark = kept.window?.mark
+  if (typeof old !== 'number' || !want?.length || !mark || !api.windows.getAll) return kept
   // The extension watched the windows until now: only then is the mirror's window still the agents'.
   const age = Date.now() - kept.at
   if (!(age >= 0 && age < RELOCATE_FRESH_MS)) return kept
@@ -179,10 +214,13 @@ export async function relocated(api: KeepApi, kept: Kept): Promise<Kept> {
   })
   if (same.length !== 1) return kept
   const w = same[0]
+  const pages = (w.tabs ?? []).filter((t) => isWeb(urlOf(t)))
+  // Every page there holds the mirror's mark: the pages the agents had, and not loaded again since.
+  if (pages.some((t) => t.id === undefined) || !(await Promise.all(pages.map((t) => pageMark(api, t.id!)))).every((m) => m === mark)) return kept
   const made: Map_ = {}
   const tabs: Kept['tabs'] = {}
-  for (const t of w.tabs ?? []) {
-    if (t.id === undefined || !isWeb(urlOf(t))) continue
+  for (const t of pages) {
+    if (t.id === undefined) continue
     made[String(t.id)] = Date.now()
     tabs[String(t.id)] = { windowId: w.id, origin: originOf(urlOf(t)) }
   }
@@ -272,6 +310,8 @@ const state = {
   renumbers: false,
   /** The agent window as the last mirror had it (a change of its tabs writes the mirror again). */
   window: undefined as number | undefined,
+  /** The mirror's writes, one after the other: each puts its own mark into the pages (`agentWindowPages`). */
+  writing: Promise.resolve() as Promise<void>,
   /** What a restore wrote, while a browser start may still say those ids were the run before's. */
   restored: undefined as Record<string, unknown> | undefined,
   firstChangeAt: 0,
@@ -282,8 +322,10 @@ const state = {
 /** Resolves once the kept state is back (or known to be gone): every reader of the agent's state awaits it. */
 export const keptReady = (): Promise<void> => state.ready
 
-async function writeMirror(api: KeepApi, extra: Partial<Kept> = {}): Promise<void> {
-  await api.storage.local.set({ [KEPT]: { ...(await snapshot(api)), ...extra } })
+function writeMirror(api: KeepApi, extra: Partial<Kept> = {}): Promise<void> {
+  const write = state.writing.then(async () => { await api.storage.local.set({ [KEPT]: { ...(await snapshot(api)), ...extra } }) })
+  state.writing = write.catch(() => undefined)
+  return write
 }
 
 function mirrorSoon(api: KeepApi): void {
@@ -360,7 +402,8 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
     api.tabs.onCreated?.addListener((tab) => inAgentWindow(tab?.windowId))
     api.tabs.onRemoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
     api.tabs.onMoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
-    api.tabs.onUpdated?.addListener((_id, change, tab) => { if (change?.url !== undefined) inAgentWindow(tab?.windowId) })
+    // (A page that finished loading: the mark put into the page before it went with that page.)
+    api.tabs.onUpdated?.addListener((_id, change, tab) => { if (change?.url !== undefined || change?.status === 'complete') inAgentWindow(tab?.windowId) })
   }
   state.ready = decide(api).catch(() => undefined).then(() => {
     state.mirroring = true
@@ -382,5 +425,5 @@ export async function keepForReload(api: KeepApi = ext as unknown as KeepApi): P
 export function _resetKeepForTesting(): void {
   clearTimeout(state.timer)
   clearInterval(state.every)
-  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, every: undefined, installed: false, started: false, renumbers: false, window: undefined, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
+  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, every: undefined, writing: Promise.resolve(), installed: false, started: false, renumbers: false, window: undefined, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
 }

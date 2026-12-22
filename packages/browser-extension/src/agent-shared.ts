@@ -5,7 +5,7 @@
  */
 import { groupAgentTab, groupChainSettled, noteGroupUse, noteTaskStep, type GroupApi } from './agent-groups'
 import { groupPersonTab, restorePersonTab } from './agent-groups-person'
-import { ext, type Tab } from './ext'
+import { ext, isSafari, type Tab } from './ext'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { tabStore } from './tab-store'
 import { noteWait } from './step-time'
@@ -332,7 +332,8 @@ async function agentsPage(tabId: number): Promise<boolean> {
 
 /** The page's script answers, put in first when the tab had none (page-reach.ts). */
 export async function reached(tabId: number, wake = true): Promise<{ walnut: boolean; href: string; doc?: string; hidden?: boolean }> {
-  const r = await reachPage(tabId, wake, wake ? { reload: () => agentsPage(tabId) } : {})
+  // Only where an update cuts pages off (Safari): nowhere else was a new load seen to mend anything.
+  const r = await reachPage(tabId, wake, wake && isSafari ? { reload: () => agentsPage(tabId) } : {})
   if (!r.ok) throw new AgentError(UNREACHED[r.why], r.why === 'gone' ? 'not_your_tab' : 'page_not_ready')
   return r
 }
