@@ -1,15 +1,17 @@
 /**
- * The one serializer of `status5` (src/web/routes/thread-status5-answer.ts; review r1 of stage 2,
- * finding 7: the answers of a POST message, a split, a move and the items door carried none, and the
- * web replaced its copy with them, so the head flipped to the old rule until the next read; two sites
- * judged it twice). Every answer carrying a thread or a list of them gets it once per thread; nothing
- * else is touched; and no route judges it on its own: the threads routes mount the serializer on their
- * paths, before any route. Invented garden data.
+ * The one serializer of `status5` (withStatus5Answer, src/core/org/thread-status5-served.ts; review r1
+ * of stage 2, finding 7: the answers of a POST message, a split, a move and the items door carried
+ * none, and the web replaced its copy with them, so the head flipped to the old rule until the next
+ * read; two sites judged it twice). Every answer carrying a thread or a list of them gets it once per
+ * thread; nothing else is touched; and it is applied in the one place every threads answer is shaped
+ * (org-threads-v1.ts shapeAnswer, inside route(), which every handler of the threads routes and the
+ * items door runs through: tests/core/org/card-full-told.test.ts), set before the handler runs; no
+ * other route judges it. Invented garden data.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { withStatus5Answer } from '../../../src/web/routes/thread-status5-answer.js'
+import { withStatus5Answer } from '../../../src/core/org/thread-status5-served.js'
 
 const ROUTES = join(__dirname, '..', '..', '..', 'src', 'web', 'routes')
 const t = (id: string) => ({ id, title: 'Beds', state: 'working', messages: [] })
@@ -28,17 +30,17 @@ describe('the one serializer', () => {
     expect(seen).toEqual(['th-a', 'th-b', 'th-c'])
   })
 
-  it('is mounted on the threads routes\' paths before any of their routes, and no route judges status5 itself', () => {
+  it('is applied where route() shapes every answer, before the handler runs, and no other route judges status5', () => {
     const threads = readFileSync(join(ROUTES, 'org-threads-v1.ts'), 'utf8')
-    const mount = threads.indexOf("orgThreadsV1Router.use('/tasks/:id/threads', status5Answers)")
-    expect(mount).toBeGreaterThan(0)
-    expect(mount).toBeLessThan(threads.search(/orgThreadsV1Router\.(get|post|patch|put|delete)\(/))
-    const items = readFileSync(join(ROUTES, 'thread-items-v1.ts'), 'utf8')
-    const itemsMount = items.indexOf("threadItemsV1Router.use('/org/thread-items', status5Answers)")
-    expect(itemsMount).toBeGreaterThan(0)
-    expect(itemsMount).toBeLessThan(items.indexOf("threadItemsV1Router.post('/org/thread-items'"))
-    const judges = readdirSync(ROUTES).filter((f) => f.endsWith('.ts') && f !== 'thread-status5-answer.ts')
-      .filter((f) => /status5Field|status5Served|status5Of|withStatus5\b/.test(readFileSync(join(ROUTES, f), 'utf8')))
+    const shape = threads.slice(threads.indexOf('async function shapeAnswer('), threads.indexOf('export function route('))
+    expect(shape).toMatch(/const add = await status5Served\(\)/)
+    expect(shape).toMatch(/sent\(withStatus5Answer\(body, add\)\)/)
+    const route = threads.slice(threads.indexOf('export function route('), threads.indexOf('function drawnBody('))
+    expect(route).toMatch(/const run = \(\) => shapeAnswer\(req, res\)\.then\(handle\)/)
+    expect(readFileSync(join(ROUTES, 'thread-items-v1.ts'), 'utf8')).toMatch(/import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'/)
+    const judges = readdirSync(ROUTES).filter((f) => f.endsWith('.ts') && f !== 'org-threads-v1.ts')
+      .filter((f) => /status5Field|status5Served|status5Of|withStatus5/.test(readFileSync(join(ROUTES, f), 'utf8')))
     expect(judges).toEqual([])
+    expect(threads.match(/withStatus5Answer\(/g)?.length, 'applied once').toBe(1)
   })
 })

@@ -2,7 +2,7 @@
  * `status5` on every thread the threads routes serve (experiment threads_conversation_status;
  * thread-status5.ts holds the rule): `{ thread, messages }`, the thread's status and each message's by
  * its id, judged once on the server so the web, the phone and an agent's thread_get read one answer.
- * Put on each answer by the one serializer (web/routes/thread-status5-answer.ts).
+ * Put on each answer where the threads routes shape every answer (org-threads-v1.ts shapeAnswer, inside route()).
  * Additive: a client that does not know it ignores it. Off: no field at all, the answers as before.
  */
 import { log } from '../../logging/index.js';
@@ -33,3 +33,15 @@ export async function status5Served(now: number = Date.now()): Promise<((t: obje
   return (await conversationStatusOn()) ? (t) => status5Field(t, now) : null;
 }
 
+
+type ThreadShape = { id: string; messages: unknown[] };
+const isThread = (v: unknown): v is ThreadShape => !!v && typeof v === 'object' && typeof (v as ThreadShape).id === 'string' && Array.isArray((v as ThreadShape).messages);
+
+/** `body` with `status5` on its thread and on each thread of its list, once each; `body` itself when it carries none. Pure but for `add`. */
+export function withStatus5Answer(body: unknown, add: (t: object) => Status5Field): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const b = body as Record<string, unknown>;
+  const one = isThread(b.thread) ? { thread: { ...b.thread, ...add(b.thread) } } : null;
+  const many = Array.isArray(b.threads) && b.threads.some(isThread) ? { threads: b.threads.map((t) => (isThread(t) ? { ...t, ...add(t) } : t)) } : null;
+  return one || many ? { ...b, ...one, ...many } : body;
+}

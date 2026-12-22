@@ -24,7 +24,6 @@ import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
 import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
 import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
 import { body, RouteError } from './board-v1.js'
-import { status5Answers } from './thread-status5-answer.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 
 export const threadItemsV1Router = Router()
@@ -143,9 +142,6 @@ export async function writeItemStamps(taskId: string, stamps: ItemStamps): Promi
 export function heldOrRefused(thread: OrgThread | undefined, stamps: ItemStamps): void {
   if (!stampsHeld(thread, stamps)) throw new RouteError(409, 'not_stored', `The fields named for thread ${stamps.thread} were not stored (the thread changed under the write): read it again with thread_get and send them once more.`)
 }
-
-// threads_conversation_status: its answer carries the thread's status5, as every threads answer does (thread-status5-answer.ts).
-threadItemsV1Router.use('/org/thread-items', status5Answers)
 
 threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')

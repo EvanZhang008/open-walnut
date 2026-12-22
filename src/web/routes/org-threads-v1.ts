@@ -83,8 +83,7 @@ import { drawnSummary, type Described } from '../../core/org/thread-reply-view.j
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
-import { conversationStatusOn } from '../../core/org/thread-status5-served.js'
-import { status5Answers } from './thread-status5-answer.js'
+import { conversationStatusOn, status5Served, withStatus5Answer } from '../../core/org/thread-status5-served.js'
 import { lineSinceOf } from '../../core/org/line-threads.js'
 import { readEntries } from '../../core/org/thread-entry-read.js'
 import type { ThreadEntered } from '../../core/org/thread-entered.js'
@@ -115,8 +114,6 @@ import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 
 export const orgThreadsV1Router = Router()
-// threads_conversation_status: every answer of these routes carries each thread's status5 (thread-status5-answer.ts, the one serializer).
-orgThreadsV1Router.use('/tasks/:id/threads', status5Answers)
 
 /**
  * What every answer of these routes carries. Never a card's `fullTold` (card-full-told.ts): it is
@@ -128,8 +125,11 @@ orgThreadsV1Router.use('/tasks/:id/threads', status5Answers)
  * summary), and a call the CLI marks as no person's (a script, an agent's job: review round 1 of
  * 2026-12-06, F2).
  */
-function shapeAnswer(req: Request, res: Response): void {
-  const json = res.json.bind(res)
+async function shapeAnswer(req: Request, res: Response): Promise<void> {
+  // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
+  const add = await status5Served().catch(() => null)
+  const sent = res.json.bind(res)
+  const json = add ? (body: unknown) => sent(withStatus5Answer(body, add)) : sent
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
@@ -144,8 +144,9 @@ function shapeAnswer(req: Request, res: Response): void {
  */
 export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
-    shapeAnswer(req, res)
-    const run = req.method === 'GET' ? () => withReadScope(() => fn(req, res)) : () => fn(req, res)
+    // The answer's shape (shapeAnswer) is set before the handler runs: every answer of it goes through it.
+    const handle = req.method === 'GET' ? () => withReadScope(() => fn(req, res)) : () => fn(req, res)
+    const run = () => shapeAnswer(req, res).then(handle)
     withCallerAnswerBy(req.headers, run).catch((err: unknown) => {
       // A 409 or 422 here is a Threads rule's answer, saying what to write instead (rule-refusal.ts).
       if (err instanceof RouteError || err instanceof ThreadError) markRuleRefusal(res, err.status, err.code)

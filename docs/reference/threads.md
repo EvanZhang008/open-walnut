@@ -315,7 +315,7 @@ yet. "Every experiment on" turns it on.
   (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
   messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`:
   decide with choices, read for a task's held ask in words) on every answer of the threads routes that
-  carries a thread, by one serializer (`src/web/routes/thread-status5-answer.ts`, at res.json), shown by
+  carries a thread, by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf), each box keeps its conversation's word, and the list reads again at the soonest
   reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). His Acknowledge reads a question in words
