@@ -61,12 +61,13 @@
 import { createHash } from 'node:crypto'
 import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
+import { READBACK_REPORT_OPS, TASK_MESSAGE_OPS, OWN_READ_MESSAGE, OWN_READ_BLOCK, OWN_OUTPUT_FAILED, QUOTE_LEAD, QUOTE_LEAD_OWN, OWN_FINDING } from '../lib/readback-report-ops.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../lib/hidden-from-chat.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   NUMBER_SOURCE_ID, NUMBER_SOURCE_READER, NUMBER_SOURCE_READER_SAYS, NUMBER_SOURCE_PLACE, NUMBER_SOURCE_ALL, NUMBER_SOURCE_OPENS, NUMBER_SOURCE_ASK,
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, ID_ROLE_BEFORE, ID_ROLE_AFTER, ID_GOES_ON, ID_LIST_OPENS, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
 import { NO_ANSWER_AWK, NO_ANSWER_VARS } from './readback-no-answer-awk.js'
@@ -98,11 +99,12 @@ export const HELD_NOTE = `${HELD_HEAD}: they read only the reply you write next.
 export const QUIET_NOTE = `${HELD_HEAD}. `
 
 /**
- * The Walnut ops whose words reach someone, and so the refusal site: each of USER_TEXT_OPS but a thread write
- * (thread_*), which no hook refuses for its words or the claims in them (2026-12-21, the user: freedom first on
- * threads; 65 thread_create calls of one week were refused by a hook, the caller told the rule only then).
+ * The Walnut ops whose words reach someone, and so the refusal site (lib/readback-report-ops.ts): each of
+ * USER_TEXT_OPS but a task's own working note, which nobody reads as a report, and a thread write (thread_*),
+ * which no hook refuses for its words or the claims in them (2026-12-21, the user: freedom first on threads; 65
+ * thread_create calls of one week were refused by a hook, the caller told the rule only then).
  */
-export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => !op.startsWith('thread_')).sort()
+export const REPORT_OPS: readonly string[] = READBACK_REPORT_OPS
 
 /** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
 const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)
@@ -282,14 +284,15 @@ function hsave(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); EHC
 function hback(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (EHC[x] > HC[x]) { HC[x] = EHC[x]; RH[x] = ERH[x]; HS[x] = EHS[x]; HW[x] = EHW[x] } } }
 function hread(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x]) RH[x] = 1; if (EHC[x]) ERH[x] = 1 } }
 # The things in t one read checks, lowercased, space-separated: commits (7 to 40 hex digits, no part
-# of a longer id; not 8, the length of a task id's short form), approvals (apr-...), Walnut's switches
-# (walnut_...), and with fl a flag's snake_case id. At most n. (A TestFlight build is testflight-<number>.)
+# of a longer id; not 8, the length of a task id's short form), approvals (apr-...), and with fl a flag's
+# snake_case id (a name with no word for a flag next to it is code: WALNUT_TASK_DIR is a folder's name, 2026-12-22).
+# At most n. (A TestFlight build is testflight-<number>.)
 function rtoks(t, fl, n,   ws, nw, i, w, out, c) {
   t = tolower(substr(t, 1, 60000)); gsub(/[^0-9a-z_.-]+/, " ", t)
   out = " "; c = 0; nw = split(t, ws, " ")
   for (i = 1; i <= nw && c < n; i++) {
     w = ws[i]; sub(/[.]+$/, "", w); sub(/^[.]+/, "", w)
-    if (!((length(w) >= 7 && length(w) <= 40 && length(w) != 8 && w ~ /^[0-9a-f]+$/ && w ~ /[0-9]/ && w ~ /[a-f]/) || w ~ /^apr-[0-9a-z_-]+$/ || w ~ /^walnut_[a-z_]+[a-z]$/ || (fl && w ~ /^[a-z]+(_[a-z0-9]+)+$/))) continue
+    if (!((length(w) >= 7 && length(w) <= 40 && length(w) != 8 && w ~ /^[0-9a-f]+$/ && w ~ /[0-9]/ && w ~ /[a-f]/) || w ~ /^apr-[0-9a-z_-]+$/ || (fl &&w ~ /^[a-z]+(_[a-z0-9]+)+$/))) continue
     if (!index(out, " " w " ")) { out = out w " "; c++ }
   }
   return substr(out, 2, length(out) - 2)
@@ -323,6 +326,16 @@ function readt(s, ti, o,   r, x, t) {
   # (The build numbers of what it returned: a query that names a build reads nothing by itself.)
   x = ""; if (tolower(r) ~ /testflight|appstoreconnect|asc_api|builds/) { while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
   r = substr(rtoks(r, r ~ /experiment|flag/, 100) x, 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
+}
+# The ids a write's own answer names, known from now on: without those its arguments named and the lines of a failure.
+function ownout(s, ti,   t, n, ls, i, x, a, nk, kl, out) {
+  # (Each field of the answer starts a line: a failure printed first stands right after "stdout":".)
+  callbody(s, ti); t = substr(BRESP, 1, 60000); gsub(/"[a-z_]+"[ \t]*:[ \t]*"/, "\n", t); n = split(t, ls, "\n"); t = ""
+  for (i = 1; i <= n && i <= 400; i++) if (tolower(ls[i]) !~ OWNFAILRE) t = t " \n" ls[i]
+  gsub(/[.][.]+/, " ", t)
+  x = rtoks(t, t ~ /experiment|flag/, 100); a = " " rtoks(BIN, 1, 100) " "; nk = split(x, kl, " "); out = ""
+  for (i = 1; i <= nk; i++) if (!index(a, " " kl[i] " ")) out = out " " kl[i]
+  if (out != "") print "r\t" NOW "\t" substr(out, 2, 3500) >> F
 }
 # A call's arguments and its answer, decoded once: BIN and BRESP.
 function callbody(s, ti,   p) { if (BSET) return; BSET = 1; BIN = dec(ti); p = index(s, "\"tool_response\":"); BRESP = p ? dec(substr(s, p, LIM)) : "" }
@@ -437,6 +450,11 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
   else if (name != "") { sn = snake(name); if (sn ~ MCPW) k = "mcp" }
   if (k != "") {
     id = dec(rawval(s, "tool_use_id")); gsub(/[^A-Za-z0-9_-]/, "", id); if (id == "") id = NOW "-" length(s)
+    # What the write's own output names (the commit a land or a merge made, the build a deploy printed) the session has
+    # seen: named once it is known, as a Walnut op's receipt is (2026-12-22: a session's own land, told with its
+    # commit, was held some 20 times a day as a commit nothing read). No source read: the write is still to be read back.
+    # Not what its own arguments named (an answer that repeats them shows nothing), nor a line that says it failed.
+    ownout(s, ti)
     # A write whose own command reads it back after it (push && ls-remote) needs no more.
     if (k != "mcp" && (rb(k, substr(cmd, KEND)) || confirmed(k, s))) return
     tk = tokens(low); if (k == "git_push") { pw = pushwords(cmd); tk = tk (tk != "" && pw != "" ? " " : "") pw }
@@ -671,6 +689,87 @@ function srcline(low,   r, l, e, nxl, ws, nw, i, k, f) {
   }
   return f
 }
+# A command's raw JSON string with each line break of a JSON text inside it (an escaped backslash, then n) as \004:
+# dec() makes an escaped backslash a space, which left "blew nI am" where the message had two lines. Pairs are
+# read left to right, so an escaped backslash of the inner text (four) stays.
+function clinl(x,   i, c, out) {
+  out = ""
+  while ((i = index(x, "\\\\")) > 0) {
+    out = out substr(x, 1, i - 1); c = substr(x, i + 2, 2)
+    if (c == "\\\\") { out = out "\\\\\\\\"; x = substr(x, i + 4) }
+    else if (substr(c, 1, 1) == "n") { out = out "\004"; x = substr(x, i + 3) }
+    else { out = out "\\\\"; x = substr(x, i + 2) }
+  }
+  return out x
+}
+# t with each markdown quote line ("> ...") blanked that follows a line saying whose words come ("He wrote:", "the
+# log says:", QUOTEDRE), empty lines between them or not: a callout of the session's own ("> Finding: ...", or one
+# after the quote block ended at an empty line) is its own claim. A quote line ends where its JSON field does, so
+# the field after it is still read. (q: 1 after the lead, 2 inside its block.)
+function bqcut(t,   out, i, l, n, ls, q, j) {
+  if (!index(t, ">")) return t
+  n = split(t, ls, "\n"); out = ""; q = 0
+  for (i = 1; i <= n; i++) {
+    l = ls[i]
+    if (l ~ /^[ \t]*>/) { if (q) { q = 2; j = match(l, /"[,}]/); l = j ? " " substr(l, j) : " " } }
+    else if (l ~ /[^ \t\r]/) q = l ~ QUOTEDRE && l !~ QUOTEOWNRE
+    else if (q == 2) q = 0
+    out = out (i > 1 ? "\n" : "") l
+  }
+  return out
+}
+# p with each sentence blanked that passes on (RELAYRE) what a task said, by the first 8 characters of its id, when
+# that task's words carried a cause and reached this session (HEARD, HFC: a reply or a note of it, or its report
+# read by its id) no longer ago than a report may be old (ORSECS, as a source line's task). Not a sentence with a
+# finding of the session's own in it ("I found"), and only the first HEARDMAX sentences of a text.
+function heardsaid(p,   r, out, s, t, ws, nw, i, k, h, c) {
+  if (HEARD == "" || HEARD == " ") return p
+  r = p; out = ""; c = 0
+  while (r != "" && c++ < HEARDMAX) {
+    if (match(r, CENDRE)) { s = substr(r, 1, RSTART + RLENGTH - 1); r = substr(r, RSTART + RLENGTH) } else { s = r; r = "" }
+    h = 0
+    if (s ~ RELAYRE && s !~ OWNFOUNDRE) {
+      t = s; gsub(/[^0-9a-z]+/, " ", t); nw = split(t, ws, " ")
+      for (i = 1; i <= nw && !h; i++) { k = substr(ws[i], 1, 8); if (length(k) == 8 && index(HEARD, " " k " ") && HFC[k] && NOW - HRT[k] <= ORSECS) h = 1 }
+    }
+    out = out (h ? " \n" : s)
+  }
+  return out r
+}
+# ln (a text before its negated claims went) with each commit blanked that the words right beside it give another
+# part than done: before it (IDBEFRE: "ran on main X", "base: X", "came in with X", "still to land: X") or after it
+# (IDAFTRE: "X is not yet merged"). 12 of a day's refusals named a commit so, 2026-12-22. Only where its own sentence
+# has no done word, the sentence before it opens no list as done ("Merged:"), and no sentence after it, up to the next
+# one that names a commit, goes on as done ("It is live.", "Merged and live."). Every other id stays reported: a
+# text says done in one sentence, line or field and names the commit in another.
+function told(ln,   p, n, i, j, k, x, y, a, b, c, gs, out, S, E, D, H, X) {
+  p = ln; n = 0; out = ""
+  while (p != "") {
+    n++
+    if (match(p, CENDRE)) { S[n] = substr(p, 1, RSTART - 1); E[n] = substr(p, RSTART, RLENGTH); p = substr(p, RSTART + RLENGTH) } else { S[n] = p; E[n] = ""; p = "" }
+    x = S[n]; gsub(NEGRE, " ", x); X[n] = x
+    D[n] = x ~ DONEENRE || x ~ DONEZHRE || x ~ DONEXRE; H[n] = S[n] ~ HEXRE && rtoks(S[n], 0, 1) != ""
+  }
+  for (i = 1; i <= n; i++) {
+    if (!H[i] || D[i]) { out = out X[i] E[i]; continue }
+    gs = 0; j = i - 1; while (j >= 1 && S[j] !~ /[^ \t\r]/) j--
+    if (j >= 1 && D[j] && S[j] ~ OPENSRE) gs = 1
+    k = 0; j = i + 1
+    while (!gs && j <= n && k < GOESONMAX) { if (S[j] ~ /[^ \t\r]/) { k++; if (H[j]) break; if (D[j] && X[j] ~ GOESONRE) gs = 1 }; j++ }
+    if (gs) { out = out X[i] E[i]; continue }
+    y = S[i]; x = ""
+    while (match(y, HEXRE)) {
+      a = RSTART; b = RLENGTH; c = substr(y, a, b)
+      # (A run of hex inside a longer word is no commit.)
+      # (substr from 0 gives the first character on some awks: the start of the sentence is asked for itself.)
+      p = x substr(y, 1, a - 1); if (length(p) > 80) p = substr(p, length(p) - 79)
+      if ((a == 1 || substr(y, a - 1, 1) !~ /[0-9a-z_]/) && substr(y, a + b, 1) !~ /[0-9a-z_]/ && (p ~ IDBEFRE || substr(y, a + b, 60) ~ IDAFTRE)) { c = ""; while (length(c) < b) c = c " " }
+      x = x substr(y, 1, a - 1) c; y = substr(y, a + b)
+    }
+    x = x y; gsub(NEGRE, " ", x); out = out x E[i]
+  }
+  return out
+}
 # The things low names that one read checks and no read of the last day named, together; KNC: how many it names.
 function unread(low,   r, x, m, kl, i, h) {
   # (A message's own keys, "in_reply_to", are no flag.)
@@ -765,9 +864,9 @@ function cantread(t,   o, a, b, m, x, q, y, nx, z, li) {
   }
   return ""
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr, ln) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
-  low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
+  low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); ln = low; gsub(NEGRE, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
@@ -801,7 +900,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   n = 0; h = ""; o = low; gsub(OWNRE, " ", o)
   if (!(("k" site) in CT) && (un || dn || o ~ RELAYRE || low ~ DONEXRE)) {
     # Each one not read, named together: asked once, the hold names all of them.
-    h = unread(low); n = KNC
+    # (A commit named only as what a test ran on or what is still to land is not reported: told().)
+    h = unread(told(ln)); n = KNC
     if (h != "") {
       print "c\tk" site >> F; CT["k" site] = 1
       return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git, the build, the approval, the config, TestFlight) and " again ", or say why you cannot. Asked once."
@@ -851,10 +951,13 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # told to the person when nothing was read since the turn's first notice (2026-12-13: the turns of a task
   # that works for another, and a lead's answer after a report came, are such turns). The first notice, not the
   # last as for a number: a status notice in the middle of a turn undoes no read of it. A cause the report itself
-  # gave is held too: passing it on as the cause needs one read of its evidence. Code is not prose.
+  # gave is held too: passing it on as the cause needs one read of its evidence, or words that say whose it is: a
+  # source line, a quote under "X wrote:", a sentence that passes it on by the task's id (heardsaid). Code is not prose.
   # (The cause is read only where it can hold: a hold of it is open, or nothing was read since that message.)
   a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
-  if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = slc ? "" : causeof(prose) }
+  # (A cause in a markdown quote is someone's words, as one in quote marks is; one in a sentence that names a task
+  # whose words, with a cause, reached this session is that task's, told as such: what the source line says once.)
+  if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = slc ? "" : causeof(heardsaid(bqcut(prose))) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
   # reply is written again (more than Walnut's tags), or it gives no cause of its own and is a whole reply, takes the
@@ -914,7 +1017,9 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     return "Walnut readback: " who " says it cannot read or sign in (\"" cr "\"), tried no read outside this machine in this turn, and names no failed read of its own. " CRASK " Asked once."
   }
   # Cites the user's own rule (\"the rule you set on 12-15\") with nothing read this turn that holds it: its words, its
-  # date, the words it quotes as his (2026-12-17, lib/readback-his-rule.ts). Once a turn at each site.
+  # date, the words it quotes as his (2026-12-17, lib/readback-his-rule.ts). Once a turn at each site. In a message
+  # to another task "you" is that task (lib/readback-report-ops.ts TASK_MESSAGE_OPS): only his name or "he" cites him.
+  HRPEER = site == "p" && op ~ PEEROPRE
   if (!(("g" site) in CT) && (cr = hisrule(HRTEXT != "" ? HRTEXT : text)) != "") {
     print "c\tg" site >> F; CT["g" site] = 1
     return "Walnut readback: " who " cites a rule of the user (\"" HRWORDS "\"), and " cr ". " HRASK " Asked once."
@@ -1001,6 +1106,9 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     while ((i = index(r, "<walnut-message")) > 0) {
       r = substr(r, i + 15); j = index(r, ">"); if (!j) break
       hd = substr(r, 1, j - 1); e = index(r, "</walnut-message>"); body = e ? substr(r, j + 1, e - j - 1) : substr(r, j + 1); r = e ? substr(r, e + 17) : ""
+      # (What a trigger's own check printed names the commits and builds it read: known, as a read of them is. Only
+      # the block of its output, not the prompt an agent wrote for the fire; another task's note names nothing read.)
+      if (hd ~ OWNMSGRE && (y = index(body, OWNBLOCK)) > 0) { x = rtoks(substr(body, y), body ~ /experiment|flag/, 100); if (x != "") print "r\t" NOW "\t" substr(x, 1, 3500) >> F }
       if (hd ~ KINDRE) { f = carries(body); while (match(hd, HEARDRE)) { m = substr(hd, RSTART, RLENGTH); hd = substr(hd, RSTART + RLENGTH); sub(/^[^"]*"/, "", m); heard(m, f) } }
     }
     # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
@@ -1058,7 +1166,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
     # (A thread write's call, to the next walnut call, is left out: chained with a report op, it goes as sent.)
-    if (tn == "Bash") { r = dec(rawval(ti, "command")); ti = ""; while (match(r, THREADCLI)) { ti = ti substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH); r = match(r, ANYCLI) ? substr(r, RSTART) : "" }; ti = ti r; if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
+    if (tn == "Bash") { r = dec(clinl(rawval(ti, "command"))); ti = ""; while (match(r, THREADCLI)) { ti = ti substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH); r = match(r, ANYCLI) ? substr(r, RSTART) : "" }; ti = ti r; if (!match(ti, REPORTCLI)) exit 0; gsub(/\004/, "\n", ti); op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
@@ -1217,6 +1325,23 @@ ${OLD_REPORT_VARS}
   WACT = ${str(`^(${Object.entries(WALNUT_READ_ACTIONS).map(([op, acts]) => `${op} (${acts.join('|')})`).join('|')})$`)}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
+  PEEROPRE = ${str(names(TASK_MESSAGE_OPS))}
+  OWNMSGRE = ${str(OWN_READ_MESSAGE)}
+  OWNBLOCK = ${str(OWN_READ_BLOCK)}
+  OWNFAILRE = ${str(OWN_OUTPUT_FAILED)}
+  IDBEFRE = ${str(ID_ROLE_BEFORE)}
+  IDAFTRE = ${str(ID_ROLE_AFTER)}
+  GOESONRE = ${str(ID_GOES_ON)}
+  OPENSRE = ${str(ID_LIST_OPENS)}
+  HEXRE = "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+"
+  GOESONMAX = 12
+  NEGRE = ${str(NEGATED_CLAIM)}
+  DONEENRE = ${str(DONE_EN)}
+  DONEZHRE = ${str(DONE_ZH)}
+  QUOTEOWNRE = ${str(QUOTE_LEAD_OWN)}
+  QUOTEDRE = ${str(QUOTE_LEAD)}
+  OWNFOUNDRE = ${str(OWN_FINDING)}
+  HEARDMAX = 400
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
   ANYCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call "
   THREADCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +thread_[a-z_]*"

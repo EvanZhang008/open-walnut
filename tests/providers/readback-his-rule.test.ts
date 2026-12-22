@@ -63,9 +63,9 @@ const EN: string[] = [
 ]
 const EN_RULE = 'The VP runs at most 3 commands itself, more go to the team.'
 const ZH: string[] = [
-  // "the rule you set: ...", "by what you said, ...", "you said before: ...", "your rule: ..."
+  // "the rule you set: ...", "by the rule you said, ...", "you said before: ...", "your rule: ..."
   `\u4f60\u4e4b\u524d\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`,
-  `\u6309\u4f60\u8bf4\u7684\uff0c${RULE}\u3002`,
+  `\u6309\u4f60\u8bf4\u7684\u89c4\u77e9\uff0c${RULE}\u3002`,
   // "by his rule, ..." (told to another)
   `\u6309\u4ed6\u7684\u89c4\u77e9\uff0c${RULE}\u3002`,
   `\u4f60\u4e4b\u524d\u8bf4\u8fc7\uff1a${RULE}\u3002`,

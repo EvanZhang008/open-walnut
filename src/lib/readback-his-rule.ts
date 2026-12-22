@@ -39,7 +39,9 @@ export const RULE_DATE_COUNT = `^ ?(times|tries|runs|days|hours|minutes|mins|wee
  * Citing his rule. Chinese (the reader is "ni", or "ta" / his name when it is told to another): ni / his name, a date or a when
  * (zhi qian, yi qian, shang ci, zao xian, zuo tian, shang zhou, shang ge yue, qian ji tian, gang cai) maybe, maybe gen /
  * dui / gei / he wo (to me), then ding, ding xia, li, li xia, gei, shuo, jiang, xie, ti, yao qiu, gui ding, jiao dai +
- * (guo / le) + de + gui ju, gui ze, yao qiu, yuan ze, zuo fa, hua, biao zhun; an (zhao) ni de / ni ding de / ni shuo de;
+ * (guo / le) + de + gui ju, gui ze, yao qiu, yuan ze, zuo fa, hua, biao zhun; an (zhao) ni de / ni ding de / ni shuo de + a rule's
+ * own word (gui ju, gui ze, yuan ze, biao zhun: "an ni de" alone is "per your request", his ask of this conversation,
+ * which 10 of a day's refusals took for a rule and none rightly, 2026-12-22);
  * ni (when) (to me) shuo guo, jiang guo, ti guo, yao qiu guo, ding guo, gui ding guo, jiao dai guo, qiang diao guo; ni
  * de gui ju, gui ze, yuan ze, lao gui ju. "ta" (he, when it is told to another) only with a rule after it: ta ding de
  * gui ju, an ta de gui ju, ta de gui ju; never "ta shuo guo" alone, which is anyone. Never "ni shuo de dui" (you are
@@ -51,12 +53,17 @@ const ZH_WHEN = ['\u4e4b\u524d', '\u4ee5\u524d', '\u4e0a\u6b21', '\u65e9\u5148',
 const ZH_TOME = '((\u8ddf|\u5bf9|\u7ed9|\u548c)(\u6211|\u6211\u4eec) ?)?'
 const ZH_SET = ['\u5b9a', '\u5b9a\u4e0b', '\u7acb', '\u7acb\u4e0b', '\u7ed9', '\u8bf4', '\u8bb2', '\u5199', '\u63d0', '\u8981\u6c42', '\u89c4\u5b9a', '\u4ea4\u4ee3', '\u5631\u5490']
 const ZH_RULE = ['\u89c4\u77e9', '\u89c4\u5219', '\u8981\u6c42', '\u539f\u5219', '\u505a\u6cd5', '\u8bdd', '\u6807\u51c6']
+/**
+ * A rule by its own word (gui ju, gui ze, yuan ze, biao zhun), and what puts a permission in his mouth (shou quan,
+ * xu ke, pi zhun): what "an ni de" must name to cite one. Not zhi shi or fen fu: an instruction is his ask.
+ */
+const ZH_RULE_OWN = ['\u89c4\u77e9', '\u89c4\u5219', '\u539f\u5219', '\u6807\u51c6', '\u6388\u6743', '\u8bb8\u53ef', '\u6279\u51c6']
 const ZH_DID = ['\u8bf4\u8fc7', '\u8bb2\u8fc7', '\u63d0\u8fc7', '\u8981\u6c42\u8fc7', '\u5b9a\u8fc7', '\u89c4\u5b9a\u8fc7', '\u4ea4\u4ee3\u8fc7', '\u5f3a\u8c03\u8fc7']
 /** A date or a when in a citation: 12-15, 2026-12-15, 12 yue 15 ri, zuo tian. */
 const ZH_AT = `([0-9][0-9/.-]*[0-9] ?|[0-9]+ ?\u6708 ?[0-9]+ ?(\u65e5|\u53f7)? ?|${alt(ZH_WHEN)} ?)?`
 export const RULE_CITE_ZH = [
   `${alt(ZH_WHO)} ?(\u5728 ?)?${ZH_AT}${ZH_TOME}${alt(ZH_SET)}(\u8fc7|\u4e86)?\u7684${alt(ZH_RULE)}`,
-  `\u6309(\u7167)?${alt(ZH_YOU)} ?(\u7684|\u5b9a\u7684|\u8bf4\u7684|\u8981\u6c42\u7684)`,
+  `\u6309(\u7167)?${alt(ZH_YOU)} ?(\u7684|\u5b9a\u7684|\u8bf4\u7684|\u8981\u6c42\u7684)(\u8001)?${alt(ZH_RULE_OWN)}`,
   `\u6309(\u7167)?\u4ed6 ?(\u7684|\u5b9a\u7684|\u8bf4\u7684|\u8981\u6c42\u7684)(\u89c4\u77e9|\u89c4\u5219|\u539f\u5219|\u8981\u6c42)`,
   `${alt(ZH_YOU)} ?${ZH_AT}${ZH_TOME}${alt(ZH_DID)}`,
   `${alt(ZH_WHO)}\u7684(\u8001)?(\u89c4\u77e9|\u89c4\u5219|\u539f\u5219)`,
@@ -78,6 +85,8 @@ export const RULE_CITE_EN = [
   `(^|[^a-z])(you|${RULE_NAME}) (set|gave|made|wrote|laid down|added) (this|that|the|a|an|one) (own |standing )?${EN_RULE}([^a-z]|$)`,
   `(^|[^a-z])as (you|${RULE_NAME}) (said|asked|decided|wanted|put it|ruled)([^a-z]|$)`,
 ]
+/** "You" in a citation (you, your; ni, nin). In a message to another task it is that task, never the user (2026-12-22: 14 replies to a lead held for "as you said", none of them his rule). */
+export const RULE_YOU = '(^|[^a-z])you|\u4f60|\u60a8'
 export const RULE_CITE = alt([...RULE_CITE_EN, ...RULE_CITE_ZH])
 
 /**

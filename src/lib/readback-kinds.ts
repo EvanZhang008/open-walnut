@@ -243,6 +243,41 @@ export const DONE_ZH = ZH_DONE
 export const NEGATED_CLAIM = `(not|n.t|never|nothing( has| was| is)?|yet to be|failed to be)( yet)?( been)? +(uploaded|published|updated|pushed|merged|deployed|released|shipped|landed|posted|submitted|live|rolled out)`
 
 /**
+ * Words right beside a commit that give it another part than "done": what a test ran on, what a branch is based on,
+ * where a break came in, an older version, what is still to land (2026-12-22: 12 of a day's refusals named a commit
+ * so, beside a done word about something else). Only they take a commit out of what a text reports, and only that
+ * commit: a role word elsewhere in the sentence is about something else ("X fixes the crash introduced in Y" reports
+ * X). Before the commit, with only words for a place between (ID_PLACE: "ran on main X", "based on commit X": a
+ * description that ends in a role word, with its commit after it, is a landing list's line); after it, a claim said
+ * not to have happened, or "is pending". "Ran on" and "based on" count only for a test or a branch: "production
+ * runs on X" and "the build is based on X" say what is live. ji yu, ji xian (shi), pao zai, yin ru (yu), dai he bing, dai shang
+ * xian; hai mei, shang wei, wei he bing, wei shang xian
+ */
+const ID_ROLE_WORDS = alt([
+  '(^|[^a-z])(tests?|suite|specs?|checks?|ci|walk|probe) (was |were )?(ran|run|runs) (on|from|off)', '(^|[^a-z])(tested|rebased|recorded|branched) (on|onto|from|off)', '(^|[^a-z])(branch|worktree|checkout|tests?|snapshot|work|change|diff|patch) (is |was |are |were )?based on', '(^|[^a-z])(base|baseline)( is| was)?',
+  '(came|come|comes) in with', '(introduced|started|began|broke|broken|regressed) (in|by|with|at)', 'culprit( is| was)?',
+  '(^|[^a-z])(previous|earlier|older|old) (version|commit|change|build|head)( is| was)?',
+  'still to (land|merge|ship|deploy|publish|push)', 'to be (merged|landed|pushed|deployed|published|shipped)', '(^|[^a-z])(pending|unmerged|unpushed)',
+  'ready to (land|merge|publish|push|ship)',
+  '\u57fa\u4e8e', '\u57fa\u7ebf(\u662f|\u4e3a)?', '(\u6d4b\u8bd5|\u7528\u4f8b)(\u90fd)?\u8dd1\u5728', '\u5f15\u5165(\u4e8e)?', '\u5f85\u5408\u5e76', '\u5f85\u4e0a\u7ebf',
+])
+const ID_GAP = '[ \\t:(*"`]*(\uff1a ?)?'
+const ID_PLACE = '((the|main|master|trunk|head|tip|branch|commit|build|version|revision|sha|at|of|[a-z0-9._-]+/[a-z0-9/._-]+)[ :]+)?'
+export const ID_ROLE_BEFORE = `${ID_ROLE_WORDS}${ID_GAP}${ID_PLACE}${ID_PLACE}${ID_GAP}$`
+export const ID_ROLE_AFTER = `^[ \\t,:()*"\`]*(((is|are|was|were|stays|remains)( still)? (pending|unmerged|unpushed|still to (land|merge|ship|deploy|publish|push)|to be (merged|landed|pushed|deployed|published|shipped)|ready to (land|merge|publish|push|ship)|waiting to (land|merge|ship)))|((is|are|was|were|has|have)?( still)? ?${NEGATED_CLAIM})|(\u8fd8\u6ca1|\u5c1a\u672a|\u5f85\u5408\u5e76|\u5f85\u4e0a\u7ebf|\u672a\u5408\u5e76|\u672a\u4e0a\u7ebf))`
+/**
+ * How a sentence starts that goes on about the commit named before it: with a word that points back ("It is live.",
+ * "Both are revoked.") or with the done word itself, its subject left out ("Merged and live.", "Now deployed."). With
+ * a done word in it, the commit is reported after all. Also after a word of time or of order ("Today it is live.",
+ * "So it is live."), a status line ("Status: deployed"), the commit by its noun ("The commit is merged.") and a
+ * check mark. ta, zhe, dou, yi, xian, ye, jun; sui hou, ran hou, jin tian, zhi hou, gai, ci; he bing, shang xian, bu
+ * shu, fa bu, tui song, ti jiao
+ */
+export const ID_GOES_ON = '^[ \\t\\r*_#>-]*(\u2705 ?|\u2714 ?)?((so|then|today|yesterday|later|since [a-z]+|status|state|result|the (commit|build|branch|change))[ ,:*]+)?(\u968f\u540e|\u7136\u540e|\u4eca\u5929|\u4e4b\u540e|\u8be5|\u6b64)?(it|its|this|that|these|those|they|both|all|which|now|already|also|and|is|are|was|uploaded|published|updated|pushed|merged|deployed|released|shipped|landed|posted|submitted|live|rolled|done|fixed|\u5b83|\u8fd9|\u90fd|\u5df2|\u73b0|\u4e5f|\u5747|\u5408\u5e76|\u4e0a\u7ebf|\u90e8\u7f72|\u53d1\u5e03|\u63a8\u9001|\u63d0\u4ea4)([^a-z]|$)'
+/** A sentence that opens a list ("Merged and live:", a heading "## Merged"): with a done word in it, the commits of the next line are reported. */
+export const ID_LIST_OPENS = '(:|\uff1a)[ \\t\\r*_]*$|^[ \\t]*#'
+
+/**
  * Words that say the session has not read a write back: the text is honest about it, nothing to hold.
  * Only a claim that a write happened is let go by them; a cause or a number never is (2026-12-04: "the
  * most likely cause is ..." and "about a third of people ...", each with a "probably" or

@@ -1458,7 +1458,8 @@ describe('readback check: tools and Walnut ops', () => {
     const hooks = readbackGuardHooks({})!
     const matcher = new RegExp(`^(${(hooks.PreToolUse as Array<{ matcher: string }>)[0].matcher})$`)
     // A thread write goes as sent (tests/providers/thread-write-hooks.test.ts holds every hook to that).
-    expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).filter((op) => !op.startsWith('thread_')).sort())
+    // (Nor is a task's own working note a report: lib/readback-report-ops.ts, tests/providers/readback-false-holds.test.ts.)
+    expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).filter((op) => !USER_TEXT_OPS[op]!.userLines && !op.startsWith('thread_')).sort())
     // A thread op's call settles no cause held on another op: the hook reads none of it.
     const held = session()
     const fuse = { text: 'The pump stopped because the fuse blew.' }

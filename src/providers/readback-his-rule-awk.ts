@@ -7,7 +7,7 @@
 import {
   RULE_CITE, RULE_CITE_EN, RULE_CITE_ZH, RULE_CITE_NOT, RULE_DATE, RULE_DATE_CUE, RULE_DATE_COUNT, RULE_DATE_HITS_MAX, RULE_HIS_ROW,
   RULE_NAME, RULE_READ_OPS, RULE_FILE, RULE_READ_KEEP_BYTES, RULE_PROMPT_KEEP_BYTES, RULE_TURN_KEEP_BYTES, RULE_WINDOW_BYTES, RULE_WINDOW_STEP,
-  RULE_WINDOW_SHARE, RULE_BODY_BYTES, RULE_DATE_NEAR_BYTES, RULE_ASK, RULE_STOP_WORDS,
+  RULE_WINDOW_SHARE, RULE_BODY_BYTES, RULE_DATE_NEAR_BYTES, RULE_ASK, RULE_STOP_WORDS, RULE_YOU,
 } from '../lib/readback-his-rule.js'
 
 /** A string as an awk string literal. */
@@ -72,6 +72,9 @@ function hisrule(text,   t, r, sn, nx, c, a0, b0, m, why, body, d, ds, dp, mm, d
     if (match(r, CRENDRE)) { sn = substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH) } else { sn = r; r = "" }
     c = cut(cut(cut(sn, ${str('「')}, ${str('」')}, 1), ${str('“')}, ${str('”')}, 1), "\"", "\"", 1); gsub(HRNOTRE, " ", c)
     if (!match(c, HRCITERE)) continue
+    # (In a message to another task "you" is that task, not the user: only his name, or "he", cites him there. A
+    # "you" citation is blanked and the sentence read again: "as you said, <his name>'s rule is ..." still cites him.)
+    if (HRPEER) { while (RSTART && substr(c, RSTART, RLENGTH) ~ HRYOURE) { g = ""; while (length(g) < RLENGTH) g = g " "; c = substr(c, 1, RSTART - 1) g substr(c, RSTART + RLENGTH); match(c, HRCITERE) }; if (!RSTART) continue }
     a0 = RSTART; b0 = RLENGTH; m = substr(c, a0, b0); why = ""
     # (An English citation starts on the byte before its first word and may end on the byte after its last.)
     if (m ~ HRCITEENRE && m !~ HRCITEZHRE) { if (substr(m, 1, 1) !~ /[a-z]/) m = substr(m, 2); if (substr(m, length(m)) !~ /[a-z]/) m = substr(m, 1, length(m) - 1) }
@@ -123,6 +126,7 @@ function hisrule(text,   t, r, sn, nx, c, a0, b0, m, why, body, d, ds, dp, mm, d
 
 export const HIS_RULE_VARS = String.raw`
   HRCITERE = ${str(RULE_CITE)}
+  HRYOURE = ${str(RULE_YOU)}
   HRCITEENRE = ${str(`(${RULE_CITE_EN.join('|')})`)}
   HRCITEZHRE = ${str(`(${RULE_CITE_ZH.join('|')})`)}
   HRNOTRE = ${str(RULE_CITE_NOT)}
