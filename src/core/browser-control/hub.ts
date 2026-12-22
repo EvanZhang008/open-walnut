@@ -341,8 +341,8 @@ const DISCONNECTED = 'The person disconnected this browser from Walnut: nothing 
   + '(the Walnut extension\'s popup, Connect). Ask them to, if the work needs their browser.'
 const OFF = 'The person turned agents off in this browser (the Walnut extension\'s popup, Settings, "Let Walnut agents use this browser").'
 /** Why the browser left, as the agent hears it. */
-function goneError(why: GoneWhy): BrowserError {
-  if (why === 'quiet') return new BrowserError(quietError(wakeAvailable()), 409, 'browser_not_connected')
+function goneError(why: GoneWhy, left?: { label: string; at: number }): BrowserError {
+  if (why === 'quiet') return new BrowserError(quietError(wakeAvailable(), left), 409, 'browser_not_connected')
   return why === 'disconnected' ? new BrowserError(DISCONNECTED, 409, 'browser_disconnected') : new BrowserError(OFF, 409, 'browser_off')
 }
 
@@ -449,7 +449,7 @@ export function pickController(device?: string): ControllerInfo {
   }
   if (!live.length) {
     const left = lastGone()
-    if (left) throw goneError(left.why)
+    if (left) throw goneError(left.why, left)
     throw new BrowserError(
       'No browser reaches Walnut now: the browser with the Walnut extension is closed or has no window open, or its agents switch is off (the extension popup, Settings, "Let Walnut agents use this browser").',
       409, 'browser_not_connected')

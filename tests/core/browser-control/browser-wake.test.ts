@@ -219,13 +219,26 @@ describe('browser wake', () => {
     expect(w2).toEqual([10_000, 25_000])
   })
 
+  // Safari 27.3, 2026-12-22, a Mac at load 239: open all the time, its extension got no CPU to reach
+  // Walnut, and the words told the agent to tell the user it was closed.
+  it.each([[true], [false]])('a Safari that went quiet a moment ago may be open on a very busy Mac: try again first, and only then; never for another browser or one gone for long (wakes %s)', (wakes) => {
+    const words = (label: string, minutes: number) => {
+      const at = new Date(Date.now() - minutes * 60_000).toISOString()
+      return [quietError(wakes, { label, at }), noBrowserLine({ label, at, why: 'quiet' }, wakes), ...(wakes ? [] : [noBrowserNext({ label, at, why: 'quiet' }, wakes)])]
+    }
+    const safari = 'Walnut extension (Safari on Mac)'
+    for (const w of words(safari, 3)) expect(w).toMatch(/Safari may still be open.*Try the step again for up to five minutes before you tell the user/)
+    if (!wakes) expect(words(safari, 3)[2]).toMatch(/^Safari may still be open/)
+    for (const w of [...words(safari, 11), ...words('Walnut extension (Chrome on Mac)', 3), quietError(wakes)]) expect(w).not.toMatch(/may still be open/)
+  })
+
   // The class (pain pn-69edef74): words an agent reads that make it stop and ask the person to
   // open the browser when Walnut opens it, and a way to a browser that skips the wake. A new one fails here.
   it('no word an agent reads tells it to leave opening the browser to the person, and every agent step picks a browser only after the wake', () => {
     const bad = /never open (it|the browser|their browser)|(wait|waits) until (they|the person|the user) open|ask (the user|the person|them) to open|open (chrome|their browser|the browser) with/i
     // The words with the wake on, for every reason a browser is gone.
-    const whys: Array<GoneBrowser | undefined> = [undefined, { label: 'Chrome', why: 'quiet' }, { label: 'Chrome', why: 'off' }, { label: 'Chrome', why: 'disconnected' }]
-    const said = [quietError(true), ...whys.flatMap((g) => [noBrowserLine(g, true), noBrowserNext(g, true)])]
+    const whys: Array<GoneBrowser | undefined> = [undefined, { label: 'Chrome', why: 'quiet' }, { label: 'Chrome', why: 'off' }, { label: 'Chrome', why: 'disconnected' }, { label: 'Safari', at: new Date().toISOString(), why: 'quiet' }]
+    const said = [quietError(true), quietError(true, { label: 'Safari', at: Date.now() }), ...whys.flatMap((g) => [noBrowserLine(g, true), noBrowserNext(g, true)])]
     expect(said.filter((w) => bad.test(w))).toEqual([])
     // Without the wake (another platform, the experiment off), the person opens it: today's words.
     expect(quietError(false)).toMatch(/never open it yourself/)

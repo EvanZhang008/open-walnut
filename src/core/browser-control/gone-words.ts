@@ -13,18 +13,29 @@ export interface GoneBrowser { label: string; at?: string; why: 'off' | 'disconn
  * next step, so the agent runs the step; without, the person opens it. The words that leave it to
  * the person live in this file only (the guard in tests/core/browser-control/browser-wake.test.ts).
  */
-/** The agent's refusal when the browser went quiet (hub.ts). */
-export function quietError(wakes: boolean): string {
+/**
+ * Safari may be open all the same: on a very busy Mac its extension's background, which Safari runs
+ * at the lowest priority between events (WebKit bug 334613, fixed with 334174), gets no time to reach Walnut. Seen
+ * 2026-12-22 in Safari 27.3 at a load of 239 on 14 cores: gone for up to four minutes, back by
+ * itself. Said only while it reached Walnut a short while ago: later it is closed, and the words end the tries.
+ */
+const BUSY_MAC_MS = 10 * 60_000
+const BUSY_MAC = 'Safari may still be open: on a very busy Mac its extension gets no time for minutes and then comes back by itself. Try the step again for up to five minutes before you tell the user anything.'
+const maybeBusy = (gone?: { label: string; at?: string | number }, now = Date.now()) =>
+  !!gone?.at && /\bSafari\b/.test(gone.label) && now - new Date(gone.at).getTime() < BUSY_MAC_MS
+
+/** The agent's refusal when the browser went quiet (hub.ts); `gone` is that browser. */
+export function quietError(wakes: boolean, gone?: { label: string; at?: string | number }): string {
   return 'The browser stopped reaching Walnut with agents still on: it was quit, or no window of it is open (closing a '
     + 'profile\'s last window stops its extensions). ' + (wakes
     ? 'Walnut opens it by itself in the background on a browser step and waits for it; if a step still says this, tell the user in one line.'
-    : 'It reconnects by itself once the person opens it; never open it yourself.')
+    : 'It reconnects by itself once the person opens it; never open it yourself.') + (maybeBusy(gone) ? ` ${BUSY_MAC}` : '')
 }
 
 export function noBrowserLine(gone?: GoneBrowser, wakes = false): string {
   if (gone?.why === 'disconnected') return `Not connected: the person disconnected ${gone.label} from Walnut. Ask them to connect it again (the Walnut extension popup, Connect).`
   if (gone?.why === 'off') return `Not connected: the person turned agents off in ${gone.label} (the Walnut extension popup, Settings, "Let Walnut agents use this browser").`
-  if (gone?.why === 'quiet') return `Not connected: ${gone.label} last reached Walnut${gone.at ? ` at ${gone.at}` : ''} with agents still on. The browser was quit or has no window open (closing its last window stops the extension); ${wakes ? 'Walnut opens it by itself on the next browser step.' : 'it reconnects by itself once the person opens it.'}`
+  if (gone?.why === 'quiet') return `Not connected: ${gone.label} last reached Walnut${gone.at ? ` at ${gone.at}` : ''} with agents still on. The browser was quit or has no window open (closing its last window stops the extension); ${wakes ? 'Walnut opens it by itself on the next browser step.' : 'it reconnects by itself once the person opens it.'}${maybeBusy(gone) ? ` ${BUSY_MAC}` : ''}`
   return 'No browser reaches Walnut now: the browser with the Walnut extension is closed or has no window open, or its agents switch is off (the extension popup, Settings).'
 }
 
@@ -33,6 +44,7 @@ export function noBrowserNext(gone?: GoneBrowser, wakes = false): string {
   if (gone?.why === 'disconnected') return 'Ask the user to connect the Walnut extension again (its popup, Connect).'
   if (gone?.why === 'off') return 'Ask the user to turn on "Let Walnut agents use this browser" in the Walnut extension popup, Settings.'
   if (wakes) return 'Just run the browser step: Walnut opens the browser by itself in the background and waits for it. Only if that step still says it is not connected, tell the user in one line.'
+  if (gone?.why === 'quiet' && maybeBusy(gone)) return `${BUSY_MAC} If it still says this then, tell the user in one line that Safari does not reach Walnut; never open it yourself.`
   if (gone?.why === 'quiet') return 'Tell the user in one line that their browser is closed (or has no window open) and the step waits until they open it; never open it yourself.'
   return 'Ask the user to open their browser, and turn on "Let Walnut agents use this browser" in the Walnut extension popup, Settings, if it is off.'
 }
