@@ -36,6 +36,8 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
+import { REPLY_IS_CARD_NEEDS } from '../../src/core/org/thread-reply-view.js'
+import { replyIsCardOn } from '../../src/core/org/reply-is-card-switch.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
@@ -117,7 +119,9 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
   })
 
   it('a Reply from an older box while the card waits on his decision: it names that box, the decision stands, and the task hears which question it follows', async () => {
-    await updateConfig({ experimental: { threads_box_input: true } } as never)
+    // His card's own rules (reply cards) as his config has them: an older answer stays his to read.
+    await updateConfig({ experimental: { ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true } } as never)
+    await replyIsCardOn()
     const words = 'Leave the old pear for spring.'
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
       method: 'POST', headers: { 'content-type': 'application/json' },

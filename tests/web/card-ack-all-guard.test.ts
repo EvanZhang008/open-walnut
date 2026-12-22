@@ -75,8 +75,12 @@ describe('the card button of a card drawn as boxes', () => {
       const src = code(f)
       const tags = [...src.matchAll(/<CardAckAll\b/g)]
       if (!draws) { expect(tags, f).toHaveLength(0); return }
-      expect(tags, f).toHaveLength(1)
-      const line = src.split('\n').find((l) => l.includes('<CardAckAll'))!
+      // Two places, never both drawn: with the keys at the bottom (threads_keys_below) an open decision's card has it beside its field.
+      const lines = src.split('\n').filter((l) => l.includes('<CardAckAll'))
+      expect(tags, f).toHaveLength(2)
+      const beside = lines.find((l) => /ackEachBox\(leave, p\)/.test(l))
+      expect(beside, `${f}: beside an open decision it reads each message alone, never the decision`).toBeTruthy()
+      const line = lines.find((l) => l !== beside)!
       expect(line, f).toMatch(/\{boxed && <CardAckAll\b/)
       expect(line, 'a card press: no box option').not.toMatch(/\bbox:/)
       expect(line, 'its press is one write of the patch it was given').toMatch(/onAck=\{\(p\) => void leave\.patch\(p\)\}/)
@@ -111,7 +115,9 @@ describe('the card button of a card drawn as boxes', () => {
     const css = read('web/src/styles/org-threads.css')
     expect(css).toMatch(new RegExp(`${esc(STICKY_ROW)}\\s*\\{[^}]*position: relative`))
     const all = fs.readdirSync(path.join(ROOT, 'web/src/styles')).filter((n) => n.endsWith('.css')).map((n) => read(`web/src/styles/${n}`).replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
-    expect(all).not.toMatch(/(?:org-thread-actions|ask-card-answer)[^{}]*ack-all[^{}]*\{[^}]*position:\s*(?:sticky|fixed)/)
+    // The card with its keys at the bottom keeps room for that row under every message (thread-keys-below.css --keys-foot).
+    const others = all.replace(/[^{}]*\.is-keys-below[^{}]*\{[^}]*\}/g, '')
+    expect(others).not.toMatch(/(?:org-thread-actions|ask-card-answer)[^{}]*ack-all[^{}]*\{[^}]*position:\s*(?:sticky|fixed)/)
     expect(all).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
   })
 
@@ -126,6 +132,8 @@ describe('the card button of a card drawn as boxes', () => {
         for (const sel of splitSelectors(m[1]!.trim())) {
           if (!/\.(org-thread-actions|ask-card-answer)\b/.test(subjectOf(sel))) continue
           if (sel === STICKY_ROW || sel.includes(':not(:has(.org-thread-ack-all))')) continue
+          // The card with its keys at the bottom places its own last row, the key's or not, in one sheet.
+          if (f.endsWith('/thread-keys-below.css') && sel.includes('.is-keys-below')) continue
           loose.push(`${f}: ${sel}`)
         }
       }

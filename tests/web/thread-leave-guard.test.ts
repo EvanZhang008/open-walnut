@@ -26,6 +26,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { n: 6, why: 'the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckSeen), its Follow up box, and the held ask\'s answer' },
   'web/src/components/org/thread-card-answer.tsx': { n: 4, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box (the card\'s, or the decision box\'s own)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 5, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
+  'web/src/components/org/thread-box-reply.tsx': { n: 2, why: 'his Reply on any one message of a card (replyFromBox): words naming that message (leave.boxWords); on a closed card, its Follow up (leave.words)' },
+  'web/src/components/org/CardAckAll.tsx': { n: 1, why: 'the card\'s "Acknowledge n replies" beside an open decision (ackEachBox, threads_keys_below): each message read alone, the decision stays open' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
   'web/src/components/approvals/ThreadApprovals.tsx': { n: 1, why: 'his Approve, Deny or "Approve, and stop asking me" on an approval drawn on a card (leave.approval)' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
@@ -125,6 +127,13 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
       const inside = calls(code, /\bleave\.(?:words|boxWords)\s*\(/g)
       for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread)\s*\(/g)) {
         if (c.name === 'onFollowUp' && !/^\s*t\.id\b/.test(c.args)) continue
+        // The one write of a task-below card's words (`post`), itself called only inside the path (its decision's words, a message's Reply).
+        const post = /const post = async \([\s\S]*?\n  };\n/.exec(code)
+        if (post && c.from > post.index && c.from < post.index + post[0].length) {
+          const paths = [...inside, ...calls(code, /\breplyFromBox\s*\(/g)]
+          const uses = calls(code, /\bpost\s*\(/g)
+          if (uses.length && uses.every((u) => paths.some((w) => u.from > w.from && u.from < w.to))) continue
+        }
         if (!inside.some((w) => c.from > w.from && c.from < w.to)) bad.push(`${f}:${lineAt(code, c.from)} ${c.name}(`)
       }
     }

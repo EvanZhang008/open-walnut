@@ -455,11 +455,12 @@ describe('a card waiting on his decision: some key always reads the combined rep
     // The node's own card: one value, to both.
     const org = code('OrgThreads.tsx')
     expect(org).toMatch(/const decides = !!decisionKind;/)
-    expect(org).toMatch(/const boxProps = \{[^\n]*\bdecides,/)
+    // With the keys at the bottom the card's own key reads them beside the decision, so its boxes hold to no decision.
+    expect(org).toMatch(/const boxProps = \{[^\n]*\bdecides: decides && !below,/)
     expect(org).toMatch(/<CardAckAll\b[^\n]*decides=\{decides\}/)
     // The card of a task below: one value, to both.
     const popped = code('PoppedThreadCard.tsx')
-    expect(popped).toMatch(/<ThreadCardBoxes\b[^\n]*decides=\{decides\}/)
+    expect(popped).toMatch(/<ThreadCardBoxes\b[^\n]*decides=\{decides && !keysBelow\}/)
     expect(popped).toMatch(/<CardAckAll\b[^\n]*decides=\{decides\}/)
   })
 })

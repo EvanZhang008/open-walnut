@@ -156,10 +156,10 @@ describe('the server takes a box\'s words in every open state; the card draws on
     // Comments blanked, strings kept: the switch's name is a term.
     const card = blankComments(read(CARD))
     const boxes = blankComments(read(`${ORG_DIR}/thread-card-boxes.tsx`))
-    expect(termsOf(card, 'boxInput')).toEqual([
+    expect(termsOf(card, 'boxInput')).toEqual(['boxInputOn', 'takesBoxInput(t)']) // the server's rule: an open thread (below)
+    expect(termsOf(card, 'boxInputOn')).toEqual([
       "useExperimental('threads_box_input')", // the switch
       'boxed', // only a card drawn as boxes has boxes
-      'takesBoxInput(t)', // the server's rule: an open thread (below)
       '!!onFollowUp', // a list that takes no words (read only)
     ])
     // On, the card's one field at its end (thread-card-field.tsx); the card's own in the actions row only off.

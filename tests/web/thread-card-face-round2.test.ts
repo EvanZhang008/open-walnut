@@ -195,7 +195,8 @@ describe('1. no leaf of a card face is a thread id as text', () => {
 describe('2. a card says where it came from once; a box only when its source is another', () => {
   /** How often `name` is said on the card, and inside its boxes. */
   const said = (el: Element, name: string) => {
-    const all = leaves(el).filter((l) => l.text.includes(name))
+    // Where his words go (thread-card-answer.tsx GoesTo) says no source.
+    const all = leaves(el).filter((l) => l.text.includes(name) && l.part !== 'org-thread-goes-to')
     const inBoxes = Array.from(el.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-thread-compact-part"]')).flatMap((b) => leaves(b).filter((l) => l.text.includes(name)))
     return { all: all.map((l) => `[${l.part}] ${l.text.trim()}`), boxes: inBoxes.map((l) => `[${l.part}] ${l.text.trim()}`) }
   }

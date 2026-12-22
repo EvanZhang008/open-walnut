@@ -118,7 +118,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const openTask = useOpenTask();
   const [failed, setFailed] = useState<string | null>(null);
   // One key per reply: a retry of the same send is filed once (threads-model.ts fileMessage).
-  const key = useRef<{ text: string; key: string } | null>(null);
+  // Kept by its words until it is taken: two sends on their way at once each keep their own.
+  const keys = useRef(new Map<string, string>());
   const owner = t.owner!;
   // Its word and dot: the thread's status from its conversations (threads_conversation_status), its
   // group and all it drives the list's; the switch off, the list's badge itself. Its state, its folded
@@ -188,10 +189,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
     try {
       const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
-      if (key.current?.text !== what) key.current = { text: what, key: `pr-${randomId().replace(/-/g, '').slice(0, 24)}` };
+      const key = keys.current.get(what) ?? `pr-${randomId().replace(/-/g, '').slice(0, 24)}`;
+      keys.current.set(what, key);
       const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-      const back = await replyOnOrgThread(node, t.id, text, from.box ? undefined : t.ask_id, key.current.key, pictures, from.seen, owner.task_id, from.box);
-      key.current = null;
+      const back = await replyOnOrgThread(node, t.id, text, from.box ? undefined : t.ask_id, key, pictures, from.seen, owner.task_id, from.box);
+      keys.current.delete(what);
       if (back.message) setSent(back.message);
       return back.thread;
     } catch (err) {

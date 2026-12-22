@@ -23,8 +23,17 @@ const listeners = new Set<() => void>();
 const keyOf = (thread: string, a: { id: string; at: string }): string => `${thread}\n${a.id}\n${a.at}`;
 const subscribe = (f: () => void): (() => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
-/** What the pinned head and the pinned foot of a card cover of the list, about: a line under them is not on screen. */
-const COVERED = '-72px 0px -96px 0px';
+/** What the pinned head and the pinned last rows of the card around `el` cover of its list: a line under them is not on screen. */
+function covered(el: HTMLElement): string {
+  const card = el.closest<HTMLElement>(`.${KEYS_BELOW_CARD}`);
+  const head = card?.querySelector<HTMLElement>(':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
+  const px = (v: string | undefined) => Math.round(Number.parseFloat(v ?? '') || 0);
+  const top = head ? px(getComputedStyle(head).top) + head.offsetHeight : 72;
+  // The card's own row, and the message's last row that stands on it.
+  const row = el.parentElement?.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
+  const bottom = (card ? px(getComputedStyle(card).getPropertyValue('--keys-foot')) : 58) + (row?.offsetHeight ?? 46);
+  return `-${top}px 0px -${bottom - 2}px 0px`;
+}
 
 /**
  * Marks answer `ack` of thread `thread` read to its end once both the box's first line (`first`) and the
@@ -44,7 +53,7 @@ export function useReadToEnd(thread: string, ack: { id: string; at: string } | n
       o.disconnect();
       read.add(key);
       for (const f of listeners) f();
-    }, { root: scrollerOf(a as HTMLElement), rootMargin: COVERED });
+    }, { root: scrollerOf(a as HTMLElement), rootMargin: covered(a as HTMLElement) });
     o.observe(a);
     o.observe(z);
     return () => o.disconnect();

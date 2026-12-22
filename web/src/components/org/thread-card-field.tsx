@@ -27,7 +27,7 @@ import type { useCardFieldSlot } from './card-field-slot';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
-import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
+import { decisionOf, filesUnderOf, lockOf, parsedLock, pinReply, pinnedReply, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { useCardGreyed, useCardStaying, useChoiceHeld } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
@@ -125,7 +125,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   // The decision said its own "Not sent" (an ask's, a letter's, a Board choice's Failed line): none here too.
   const said = useRef(false);
   const drawnOr = () => ({ open: slot.slot.drawn.current ?? boxes.open });
-  const target = sendTargetOf(lock, open, drawnOr());
+  const target = sendTargetOf(lock, open, drawnOr(), pinnedReply(t.id));
   const line = targetLineOf(words, lock, open, target);
   return (
     <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive
@@ -143,12 +143,13 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         if (sending.current) { during.current = has; if (has) setWords(true); return; }
         setWords(has);
         // From empty to words: what they are for is fixed now (as another window fixed it, when it did); emptied: free again.
-        if (has && !now.current.lock) lockNow(parsedLock(stored()) ?? lockOf(now.current.open));
+        if (has && !now.current.lock) lockNow(parsedLock(stored()) ?? (pinnedReply(t.id) ? { to: 'reply' } : lockOf(now.current.open)));
         else if (!has && now.current.lock) lockNow(null);
+        if (!has) pinReply(t.id, null);
       }}
       onSend={async (text, images) => {
         const at = now.current;
-        const to = sendTargetOf(at.lock, at.open, drawnOr());
+        const to = sendTargetOf(at.lock, at.open, drawnOr(), pinnedReply(t.id));
         const shown = targetLineOf(true, at.lock, at.open, to);
         const d = to.to === 'decision' ? slot.decision() : null;
         said.current = !!d?.saysFailure;
@@ -164,7 +165,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));
         } catch (e) { reply.failed(); throw e; } finally { sending.current = false; }
-        if (ok) reply.taken(); else reply.failed();
+        if (ok) { reply.taken(); pinReply(t.id, null); } else reply.failed();
         if (!ok) {
           // Not taken: his words come back with what they were begun for.
           if (now.current.lock && stored() === undefined) writeDraftJson(toKey, now.current.lock);

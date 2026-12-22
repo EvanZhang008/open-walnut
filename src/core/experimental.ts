@@ -1050,7 +1050,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_box_input',
     name: 'One reply field per thread card',
-    summary: 'A card drawn as boxes has one reply field at its end: your words answer its open question, or follow up its newest box. Every box also has a quiet Reply.',
+    summary: 'A thread card has one reply field at its end, for its open question or newest message; each message has a Reply too.',
     description: 'On a card drawn as boxes (threads_card_boxes) there is one reply field always in sight, at the card\'s end under its last box (on a card of a task below, a question\'s own field stays in its box). Every box also has a quiet Reply key at its foot, whatever its status, an acknowledged one behind Load earlier too: it opens a field under that box, and those words follow up that box alone and never answer the open question; words you began there are kept until sent. While the card asks you a decision your words answer it; else they follow up the newest box: filed in the thread as before, naming that box, reading only it (as its own Acknowledge would), and telling the node which message they follow; that box reads "Followed up" and stays greyed. Where your words go is fixed when the field first has words (typed, dictated, or from another window), and a quiet line under the field says it ("Answers: ..." or "Reply to the newest message"); if the question is answered elsewhere meanwhile, the line says so and they go as a reply. The field stays where it is while new boxes come, the decision changes or the card is greyed, and keeps your words until sent. Words you began for the same question in the Inbox move into the card\'s field once per question, while the card\'s field is empty and you are not typing in the Inbox; after that the Inbox and the card keep their own words, even if you empty the card\'s field. Off: the card\'s Follow up field and each decision\'s own field, and no Reply on the boxes, as before.',
     default: false,
     inThreadsSet: true,
@@ -1059,7 +1059,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_keys_below',
     name: 'Thread card with its keys at the bottom',
-    summary: 'Each message of a thread card has its status and keys at its very bottom; the card ends with your reply field, then Acknowledge n replies.',
+    summary: 'Each message of a thread card ends with its status and keys; the card ends with your reply field and Acknowledge n.',
     description: 'On a thread card drawn as boxes (threads_card_boxes) every message reads top to bottom: who wrote it, the words, the answer or the choices, then one last row with its status, its time and its keys. That row stays in sight while you read a long answer. The thread\'s name, its one line and its status stay at the top of the card; the card ends with your reply field and, to its right, "Acknowledge n replies", which counts only the answers you have had on screen to their end. Cards are one column wide enough to read across. Off: the status at the top of each message and the card\'s keys under the field, as before.',
     default: false,
     inThreadsSet: true,

@@ -90,6 +90,7 @@ function membersIn(code: string) {
 
 /** The callers of a box's own send, by file: how many, and which way it is. */
 const BOX_WORDS: Record<string, { n: number; why: string }> = {
+  'web/src/components/org/thread-box-reply.tsx': { n: 1, why: 'his Reply on any one message of a card (replyFromBox): its own field\'s one send, naming that message' },
   'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field (CardField), filing under the newest box with no decision open: Enter and the send button are its composer\'s one send; a send held while a host is away resolves that same send' },
 }
 /** The calls of `heard` that carry his box, by file. */

@@ -65,6 +65,9 @@ let active: Element | null = null
   // The focus as a browser keeps it: on the element focused while it is on the page, else on the body
   // (an element taken off the page takes the focus with it).
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
+  // A textarea shows its first words (React writes them as its default value, which this DOM keeps apart from its text).
+  const area = Object.getPrototypeOf(dom.document.createElement('textarea')) as object
+  Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { this.textContent = v } })
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
 }
@@ -210,7 +213,7 @@ describe('a reply from a box while the card waits on his decision', () => {
     // Drawn again (news, a fold): the field is there with his words, and takes no focus.
     active = null
     await draw(which, STATUSES.decide)
-    expect(own(boxOf(OLD))?.value).toBe('And for the tulips?')
+    await vi.waitFor(() => expect(own(boxOf(OLD))?.value).toBe('And for the tulips?'))
     expect(document.activeElement).toBe(document.body)
     // A press on the key goes to words begun, never closes them away.
     await press(keysOf(boxOf(OLD))[0]!)
@@ -253,6 +256,7 @@ describe('a reply from a box while the card waits on his decision', () => {
     server.takes = ['thread-box-v1']
     writeDraft(boxReplyDraftKey(ID, MINE), 'Bark or straw?')
     await draw(CARDS[1], STATUSES.decide)
+    await vi.waitFor(() => expect(own(boxOf(MINE))?.value).toBe('Bark or straw?'))
     await press(boxOf(MINE).querySelector('[data-testid="org-thread-box-follow-send"]')!)
     await vi.waitFor(() => expect(boxOf(MINE).textContent).toContain('Not sent: Walnut is updating'))
     expect(writes).toEqual([])

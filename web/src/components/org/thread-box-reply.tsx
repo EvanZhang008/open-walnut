@@ -20,10 +20,12 @@ import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { draftKey, shownDraft } from '@/utils/drafts';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { typingOutside } from '@/utils/focus-unless-typing';
+import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { firstWords } from './card-field-target';
+import { firstWords, pinReply } from './card-field-target';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -59,6 +61,8 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box, text: strin
 }
 
 const fieldIn = (el: Element | null | undefined) => el?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
+/** The focus into `field`, brought into view the way every jump of a Threads list is (the list's keepers told first). */
+const goTo = (field: HTMLTextAreaElement | null) => { if (!field) return; field.focus({ preventScroll: true }); jumpTo(field, { block: 'nearest' }); };
 
 /** The card's resting field, when a send from it files under this box now and he can type in it: the card's one field, or the decision's own: in its box, or at the end of a card of a task below (threads_keys_below). */
 function restingField(key: HTMLElement, b: Box): HTMLTextAreaElement | null {
@@ -66,7 +70,7 @@ function restingField(key: HTMLElement, b: Box): HTMLTextAreaElement | null {
   const under = b.kind === 'decision' ? 'decision' : b.key;
   const one = Array.from(card?.querySelectorAll<HTMLElement>('.is-card-field[data-files-under]') ?? []).find((f) => f.dataset.filesUnder === under);
   const field = fieldIn(one) ?? (b.kind === 'decision' ? fieldIn(key.closest('[data-testid="org-thread-entry"]')) ?? fieldIn(card?.querySelector('.is-popped .ask-card > .ask-card-answer')) : null);
-  return field && getComputedStyle(field).visibility !== 'hidden' ? field : null;
+  return field && (insideAwayHome(field) || getComputedStyle(field).visibility !== 'hidden') ? field : null;
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
@@ -77,15 +81,23 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const keyRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (presses) fieldIn(root.current)?.focus(); }, [presses]);
+  useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
   if (!to || b.part) return { key: null, field: null };
   // Words or a picture in it: kept, never closed away.
   const holds = () => !!fieldIn(root.current)?.value.trim() || !!root.current?.querySelector('img');
   const close = () => { setOpen(false); keyRef.current?.focus({ preventScroll: true }); };
   const press = () => {
-    if (open) { if (holds()) fieldIn(root.current)?.focus(); else close(); return; }
+    if (open) { if (holds()) goTo(fieldIn(root.current)); else close(); return; }
     const resting = keyRef.current && restingField(keyRef.current, b);
-    if (resting) { resting.focus(); return; }
+    if (resting) {
+      if (b.kind !== 'decision') {
+        // His next words there are for this message, whatever comes while he types; left empty, for the newest again.
+        pinReply(t.id, b.key);
+        resting.addEventListener('blur', () => { if (!resting.value.trim()) pinReply(t.id, null); }, { once: true });
+      }
+      goTo(resting);
+      return;
+    }
     setOpen(true);
     setPresses((n) => n + 1);
   };

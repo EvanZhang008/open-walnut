@@ -26,7 +26,7 @@ vi.hoisted(() => {
 })
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { filesUnderOf, parsedLock, sendTargetOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
+import { filesUnderOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
 import { boxDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
@@ -257,5 +257,17 @@ describe('his words from the card\'s last unread box', () => {
   })
   it('a later Acknowledge of the card (its button) greys it whole as before', () => {
     expect(cardGreyed(stayAcked(kept(), drawnOf(kept(), filed), T0 + 1_000), BREAD.id)).toBe(true)
+  })
+})
+
+describe('Reply on the message the card\'s one field stands for', () => {
+  it('keeps that message while a newer one comes, says which, and is the newest again once it is gone', () => {
+    const first = { ...box('answer'), key: 'tm-first', messages: [{ id: 'tm-first', at: '2026-12-01T10:00:00.000Z', text: 'How thick a layer?' }] } as never
+    const newer = { ...box('answer'), key: 'tm-newer' } as never
+    const kept = sendTargetOf({ to: 'reply' }, null, { open: [first, newer] }, 'tm-first')
+    expect(kept).toEqual({ to: 'box', box: first, gone: false, older: true })
+    expect(targetLineOf(true, { to: 'reply' }, null, kept)).toBe('Reply to: How thick a layer?')
+    expect(sendTargetOf({ to: 'reply' }, null, { open: [newer] }, 'tm-first')).toEqual({ to: 'box', box: newer, gone: false })
+    expect(sendTargetOf({ to: 'reply' }, null, { open: [first] }, 'tm-first'), 'no other line while it is the newest').toEqual({ to: 'box', box: first, gone: false })
   })
 })

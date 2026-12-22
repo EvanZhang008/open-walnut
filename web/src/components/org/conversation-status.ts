@@ -135,7 +135,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   }
   const mine = requestsIn(c, b);
   const his = !!b.messages?.length || (b.kind === 'opener' && opener?.by === 'human') || mine.some((r) => r.messageIds.length > 0);
-  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working') : b.kind === 'opener');
+  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener');
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
   const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];

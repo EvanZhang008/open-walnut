@@ -69,7 +69,8 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   const stays = useAckStaysFor(t.id);
   const greyed = (a: { id: string; at: string }): boolean => boxGreyed(stays, t.id, a.id, a.at);
   // Its own key, only where the card's key does not read exactly its replies (compactOwnKey).
-  const cardReads = ackAllNow(t, card.boxes, { compact: card.compact, decides: card.decides }, greyed)?.patch.ack_answers ?? null;
+  // With its keys at its bottom the card's key waits for answers read to their end, and these are folded: always its own.
+  const cardReads = below ? null : ackAllNow(t, card.boxes, { compact: card.compact, decides: card.decides }, greyed)?.patch.ack_answers ?? null;
   const own = compactOwnKey(fold.acks, cardReads, greyed);
   // Acknowledged while the card stays for him: greyed in place, with the greyed box's own word and Undo.
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);

@@ -309,8 +309,11 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const GREYS_IN_PLACE = ['web/src/components/sessions/chat-thread-card.tsx']
     for (const f of GREYS_IN_PLACE) expect(threadElements(codeOf(f)), f).toEqual([])
     expect(codeOf('web/src/components/sessions/chat-thread-card.tsx')).not.toMatch(/\buseLeaveMotion\(/)
+    // The card's "Acknowledge n replies" beside an open decision (ackEachBox) presses each box's own: the rows are the boxes'.
+    const PRESSES_BOXES = ['web/src/components/org/CardAckAll.tsx']
+    for (const f of PRESSES_BOXES) expect(threadElements(codeOf(f)).filter((e) => /^org-thread-entry/.test(e.testid)), f).toEqual([])
     const listed = /\backAnswersPatch\(\[/
-    const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f))
+    const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f) && !PRESSES_BOXES.includes(f))
     expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && listed.test(codeOf(f)))).toEqual(PREDICT_ONLY)
     expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {
