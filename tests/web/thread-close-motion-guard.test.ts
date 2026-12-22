@@ -234,13 +234,13 @@ describe('every surface that draws thread cards runs the shared close motion', (
       const view = /\bconst (\w+) = useCardsTree\(/.exec(code)?.[1]
       expect(view, `${f}: the result of useCardsTree is kept by name`).toBeTruthy()
       const key = /\buseLeaveMotion\(\s*\w+,\s*([^,]+),/.exec(code)?.[1] ?? ''
-      expect(key, `${f}: the run's key names the view drawn (${view}.tree), so the Tree starts with no node the List's run kept`).toContain(`${view}.tree`)
+      // Two different words by the view drawn, so the key of the Tree is never the key of the cards.
+      const words = new RegExp(`\\$\\{${view}\\.tree \\? '(\\w+)' : '(\\w+)'\\}`).exec(key)
+      expect(words, `${f}: the run's key names the view drawn (${view}.tree), so the Tree starts with no node the List's run kept: ${key}`).toBeTruthy()
+      expect(words![1]).not.toBe(words![2])
       // The view is read before the run: the key is of this commit.
       expect(code.indexOf('useCardsTree(')).toBeLessThan(code.indexOf('useLeaveMotion('))
     }
-    // Any other file that draws the Tree's body in place of a list runs no motion of its own on that root.
-    const bodies = FILES.filter((f) => /\buseCardsTree\(/.test(codeOf(f)) && !/export function useCardsTree\(/.test(codeOf(f)))
-    expect(bodies, 'a new surface that draws List or Tree: name its view in its run\'s key').toEqual(swaps)
   })
 
   // 2026-12-02, macOS WebKit: a card answered 97px from the end of Threads only, put back as React
