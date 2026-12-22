@@ -136,6 +136,8 @@ export interface ReflectionState {
   coveredBy?: Record<string, string>;
   /** The local date settleCovered last ran: once a day. */
   coveredChecked?: string;
+  /** Passes of that day whose covered call failed: the day is marked only after COVERED_FAILS_MAX of them (2026-12-22 audit). */
+  coveredFailed?: { date: string; n: number };
   /** When an ask or card correction last went to a task, by `<task>:<thread, decision or 'ask'>` (CARD_CORRECTION_GAP_MS). */
   cardCorrected?: Record<string, string>;
   /** The last correction each card got (its words) and how many it got within the gap (pipeline.ts). */
@@ -257,11 +259,13 @@ export const JUDGED = 'judged';
  * Give a moment whose judge call got no verdict back to later passes, or, past JUDGE_TRIES_MAX,
  * keep it judged as unverified. Answers whether it goes back.
  */
-export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false): Promise<boolean> {
+export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false, modelDown = false): Promise<boolean> {
   return updateReflectionState(nodeId, (s) => {
     // A call that failed pauses the node's judging (JUDGE_PAUSE_MS); a claim a restart cut does not.
     if (failed) s.judgeFailedAt = new Date(nowMs).toISOString();
-    const tries = (s.judgeTries?.[key] ?? 0) + 1;
+    // While every model call fails (model-health.ts), the moment is not what fails: its try is not counted, so a long
+    // outage drops no moment unjudged (2026-12-22 audit: nine hours of failed calls left 27 moments on their tries).
+    const tries = (s.judgeTries?.[key] ?? 0) + (modelDown ? 0 : 1);
     if (tries >= JUDGE_TRIES_MAX) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
     (s.judgeTries ??= {})[key] = tries;
     // The call stays spent: a call a restart cut may have been billed (review of the 12-14 diff).
@@ -351,6 +355,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.coveredBy && typeof r.coveredBy === 'object' ? { coveredBy: Object.fromEntries(Object.entries(r.coveredBy as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === 'string').slice(-1000)) } : {}),
     ...(typeof r.coveredChecked === 'string' ? { coveredChecked: r.coveredChecked } : {}),
+    ...(r.coveredFailed && typeof r.coveredFailed === 'object' && typeof (r.coveredFailed as { date?: unknown }).date === 'string' && Number.isInteger((r.coveredFailed as { n?: unknown }).n)
+      ? { coveredFailed: { date: (r.coveredFailed as { date: string }).date, n: (r.coveredFailed as { n: number }).n } } : {}),
     ...(typeof r.callsFrom === 'string' ? { callsFrom: r.callsFrom } : {}),
     ...(Array.isArray(r.held) ? { held: r.held.filter((h): h is HeldCorrection => !!h && typeof h.taskId === 'string' && typeof h.at === 'string' && typeof h.text === 'string' && typeof h.date === 'string' && typeof h.entryAt === 'string').slice(-100) } : {}),
     ...(typeof r.lastChatSendAt === 'string' ? { lastChatSendAt: r.lastChatSendAt } : {}),

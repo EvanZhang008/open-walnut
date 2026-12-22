@@ -42,6 +42,8 @@ export interface TidyDeps {
 
 /** Waiting lessons one call reads; at most two calls a day. */
 export const COVERED_BATCH = 40;
+/** Passes a day whose covered call failed before the day is given up (2026-12-22 audit: a model outage marked the day checked). */
+export const COVERED_FAILS_MAX = 3;
 
 export const COVERED_SYSTEM = [
   'A team\'s guidance is full and lessons wait for room. Find the waiting lessons that need no room:',
@@ -126,9 +128,13 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
     'ORG SKILLS:', ...(skills.length ? skills.map((k) => `- ${k.name}: ${k.description}`) : ['(none)']), '',
   ].join('\n');
   const settled = new Map<string, string>();
+  // A call that fails or cannot be read leaves the day unmarked, so a later pass asks again (2026-12-22 audit: two
+  // calls failed in a model outage and the day was marked checked, so nothing was asked until the next day).
+  let failed = false;
   for (let at = 0; at < Math.min(waiting.length, COVERED_BATCH * 2); at += COVERED_BATCH) {
     const batch = waiting.slice(at, at + COVERED_BATCH);
     const got = await askCovered(deps.callModel, node.id, batch, head, sources);
+    if (!got) { failed = true; break; }
     for (const [n, w] of got?.covered ?? []) settled.set(batch[n - 1]!, w);
     for (const [n, e] of got?.same ?? []) settled.set(batch[n - 1]!, `same:${normalizeForQuote(batch[e - 1]!)}`);
   }
@@ -136,12 +142,16 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
   const confirmed = new Map<string, string>();
   const unsaid: string[] = [];
   if (legacy.length) {
-    const got = await askCovered(deps.callModel, node.id, legacy, head, sources);
+    const got = failed ? null : await askCovered(deps.callModel, node.id, legacy, head, sources);
+    if (!got) failed = true;
     if (got) legacy.forEach((k, i) => { const w = got.covered.get(i + 1); if (w) confirmed.set(k, w); else unsaid.push(k); });
   }
   const gone = new Set([...stale, ...unsaid]);
   await updateReflectionState(node.id, (s) => {
-    s.coveredChecked = date;
+    const fails = failed ? (s.coveredFailed?.date === date ? s.coveredFailed.n : 0) + 1 : 0;
+    if (!failed || fails >= COVERED_FAILS_MAX) s.coveredChecked = date;
+    if (failed) s.coveredFailed = { date, n: fails };
+    else delete s.coveredFailed;
     const by = { ...(s.coveredBy ?? {}) };
     for (const [k, w] of confirmed) by[k] = w;
     for (const [l, w] of settled) by[normalizeForQuote(l)] = w;
@@ -149,6 +159,7 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
     const keep = new Set(s.covered);
     s.coveredBy = Object.fromEntries(Object.entries(by).filter(([k]) => keep.has(k)));
   }, nowMs);
+  if (failed) log.task.warn('reflection: the covered check got no answer, asked again on a later pass', { nodeId: node.id });
   if (gone.size) log.task.info('reflection: covered lessons nothing says wait again', { nodeId: node.id, count: gone.size });
   if (settled.size) log.task.info('reflection: waiting lessons already said elsewhere left the queue', { nodeId: node.id, count: settled.size });
   return [...settled.keys()];

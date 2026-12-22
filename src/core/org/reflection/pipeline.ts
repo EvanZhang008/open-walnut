@@ -14,6 +14,7 @@ import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type CallModel, type Finding, type JudgeInput, type Verdict } from './judge.js';
+import { reflectionModelDown } from './model-health.js';
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
@@ -582,7 +583,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // A call that got no verdict (failed, a restart cut it) is judged again on a later pass, a few times at most; the
     // pass stops there, so a model that is down costs one try a pass, never one for every moment (review of the 12-14 diff).
     const failed = out.verdict.verdict === 'unverified' && !!out.verdict.callFailed;
-    const back = failed ? await releaseClaim(node.id, c.key, now, true) : false;
+    const back = failed ? await releaseClaim(node.id, c.key, now, true, reflectionModelDown()) : false;
     if (!back) await updateReflectionState(node.id, (s) => {
       if (out.again) delete s.seen[c.key];
       else s.seen[c.key] = { at: new Date(now).toISOString(), verdict: out.verdict.verdict };
@@ -592,7 +593,14 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     if (lessonOnly && !back) late.push(c.task.title);
     log.task.info('reflection: judged', { nodeId: node.id, taskId: c.task.id, signal: c.signal, verdict: out.verdict.verdict, ...(out.verdict.verdict !== 'bad_decision' ? { why: out.verdict.why.slice(0, 200) } : {}) });
     result.findings.push({ candidate: c, verdict: out.verdict, ...(out.entry ? { entry: out.entry } : {}) });
-    if (failed) break;
+    if (failed) {
+      // Said in the day's record once a day, which the audit and the nightly note read (2026-12-22 audit: nine hours
+      // of failed calls were in the log only). Walnut Health says it too (model-health.ts).
+      if (!(await dayNoteSaid(node.id, today, 'Judge down').catch(() => true))) {
+        await appendDayNote(node.id, nodeName, today, `Judge down: a judge call failed at ${new Date(now).toISOString().slice(11, 16)} UTC (${out.verdict.verdict === 'unverified' ? out.verdict.why.slice(0, 200) : ''}); the moment waits and is judged again on a later pass.`, now).catch(() => {});
+      }
+      break;
+    }
   }
   // Said in the day's record, each pass that judged one: which ones, so the audit finds their lessons.
   if (late.length) {

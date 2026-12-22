@@ -67,7 +67,7 @@ const formAnswer = (text: string): boolean => sentences(text).some((sn) => FORM_
  */
 /** Not him, nor the agent itself or its own subagent (a review it asks of its subagent is no colleague's). */
 const NOT_HIM = String.raw`(?!\s*(?:him|the user|me|us|it|itself|yourself|(?:the |a |its |your )?sub-?agents?)\b)`;
-const NOT_HIM_ZH = String.raw`(?!\s*(?:\u4ed6(?!\u4eec)|\u7528\u6237|\u5b83|\u81ea\u5df1|\u6211|(?:reviewers?\s*)?(?:\u5b50\s*agent|subagent)|(?:\u5b50|\u7236|\u4e3b)?\u4efb\u52a1|\u4f1a\u8bdd|[\w-]+\s*(?:\u4efb\u52a1|agent|\u4f1a\u8bdd)|ci\b|lead\b|codex\b|claude\b|gemini\b|copilot\b|him\b|the user\b))`;
+const NOT_HIM_ZH = String.raw`(?!\s*(?:\u4ed6(?!\u4eec)|\u7528\u6237|\u5b83|\u81ea\u5df1|\u6211|(?:reviewers?\s*)?(?:\u5b50\s*agent|subagent)|(?:\u5b50|\u7236|\u4e3b)?\u4efb\u52a1|\u4f1a\u8bdd|[\w-]+\s*(?:\u4efb\u52a1|agent|\u4f1a\u8bdd)|ci\b|lead\b|codex\b|claude\b|gemini\b|copilot\b|him\b|the user\b|(?:(?:\u4e00|\u53e6\u4e00|\u522b\u7684|\u5176\u4ed6)(?:\s*[\u4e2a\u4f4d])?\s*)?(?:(?:\u975e\u4f5c\u8005|\u72ec\u7acb|\u5916\u90e8)\s*)?(?:\u7684\s*)?(?:\u6a21\u578b|\u5927\u6a21\u578b|AI(?![A-Za-z])|\u8bc4\u5ba1\s*agent|reviewer\s*agent|\u5b50?\u4ee3\u7406(?![\u5546\u4eba]))|sol\b|opus\b|fable\b|sonnet\b|gpt(?:-?\d|\b)|astra\b|luna\b))`;
 /** Review or approval words: approve, "pi" only as approving (never a batch, "fen pi", "zhe pi", "pi chu li": review r1). */
 const APPROVE_ZH = String.raw`(?:\u6279\u51c6|\u6279\u4e00\u4e0b|\u6279\u4e0b\u6765|\u6279\u4e86|\u6279\u4e2a|\u518d\u6279(?!\u91cf|\u6b21)|approve|\u5ba1(?!\u6279|\u8ba1|\u67e5|\u6838\u610f\u89c1)|review(?!er))`;
 /** A person named after "have": never "a", "it", "them", "someone" ("have a look at the test": review r1). */
@@ -86,14 +86,20 @@ const REVIEW_REQUEST_RE = new RegExp([
   String.raw`\bget\s+(?=\S)${NOT_HIM}(?!his\b)[\w@.-]+(?:'|\u2019)s\s+(?:re-?)?(?:approval|review|sign-?off)\b`,
   String.raw`\b(?:re-?)?request\w*\s+(?:a |another |their |his )?(?:re-?)?(?:reviews?|approvals?)\s+from\s+(?=\S)${NOT_HIM}`,
   String.raw`\bre-?request\w*\s+(?:a |the |another )?(?:reviews?|approvals?)\b(?!\s+from\s+(?:him|the user)\b)`,
-  String.raw`\btag\w*\s+(?=\S)${NOT_HIM}[\w@.-]+\s+on\s+(?:the |this |that |a )?(?:CR|review|change)\b`,
-  String.raw`\b(?:send|share)\w*\s+(?:out\s+)?(?:the |this |that |a |my )?CR(?:-\d+)?\s+(?:link\s+)?(?:to|with)\s+(?=\S)${NOT_HIM}${NOT_AGENT}`,
+  String.raw`\btag\w*\s+(?=\S)${NOT_HIM}[\w@.-]+\s+on\s+(?:the |this |that |a )?(?:CR|PR|review|change)\b`,
+  // 12-22 audit: a revised CR sent to its reviewers, a CR assigned to a colleague, a revision published for the reviewers.
+  String.raw`\b(?:send|share|forward|hand)\w*\s+(?:the |this |that |a |my |its )?(?:(?:revised|updated|new|latest|next|amended)\s+)?(?:CR|PR|revision)(?:-\d+)?\b[^.\n]{0,30}?\bto\s+(?:the |its |his |their |all |each )?(?:(?:original|first|same|assigned|other|current)\s+)?(?:reviewers?|approvers?)\b(?!\s*(?:sub-?agents?|agents?|tasks?|sessions?)\b)`,
+  String.raw`\bassign\w*\s+(?:the |this |that |a |my )?(?:CR|PR|review)(?:-\d+)?\s+to\s+(?=\S)${NOT_HIM}${NOT_AGENT}(?!(?:opus|fable|sonnet|claude|codex|gemini|gpt\S*|astra|copilot)\b)`,
+  String.raw`\bpublish\w*\s+(?:the |this |that |a |my |its )?(?:(?:revised|updated|new|latest|next|amended|draft)\s+)?(?:CR|PR|revision)(?:-\d+)?\b[^.\n]{0,30}?\b(?:so(?: that)?|for|to let) (?:the |its |all )?(?:reviewers?|approvers?)\b(?!\s*(?:sub-?agents?|agents?|tasks?)\b)`,
+  String.raw`\b(?:send|share)\w*\s+(?:out\s+)?(?:the |this |that |a |my )?(?:(?:revised|updated|new|latest|amended)\s+)?CR(?:-\d+)?\s+(?:link\s+)?(?:to|with)\s+(?=\S)${NOT_HIM}${NOT_AGENT}`,
   String.raw`\bnotify\w*\s+(?:the |its |all )?reviewers?\b`,
   String.raw`(?:^|\s)--reviewers?\b`,
   String.raw`\b(?:add|assign|request|tag)(?:s|ed|ing)?\s+(?:[\w@.-]+\s+){0,3}as (?:a |an |the |another )?(?:reviewers?|approvers?)\b`,
   String.raw`\b(?:add|assign|request)(?:s|ed|ing)?\s+(?:a |the |more |another |two |some )?(?:\w+\s+)?(?:reviewers?|approvers?)\b`,
   String.raw`\bwith (?:its |the |a |(?!no\b|zero\b)\w+ )?reviewers?\b`,
-  String.raw`(?:\u53d1\u7ed9|\u53d1\u5230|\u4ea4\u7ed9|\u627e|\u8bf7|\u8ba9|\u50ac|\u53eb|\u62c9|\u901a\u77e5|\u63d0\u9192(?!\s*(?:\u4e00\u4e0b\s*)?[:\uff1a]))\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n\uff0c,]{0,20}?(?:${APPROVE_ZH}|\u770b(?:\u4e00?\u4e0b|\u770b)?\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a|\u8fd9\u6761|\u90a3\u6761)?\s*CR)`,
+  String.raw`(?:\u53d1\u7ed9|\u53d1\u5230|\u4ea4\u7ed9|\u627e|\u8bf7|\u8ba9|\u50ac|\u53eb|\u62c9|\u901a\u77e5|\u63d0\u9192(?!\s*(?:\u4e00\u4e0b\s*)?[:\uff1a]))\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n\uff0c,]{0,20}?(?:${APPROVE_ZH}|\u770b(?:\u4e00?\u4e0b|\u770b|\u4e00\u773c)?\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a|\u8fd9\u6761|\u90a3\u6761)?\s*CR)`,
+  // "Copy the CR to Wang" (12-22 audit).
+  String.raw`(?:CR|PR)[^\u3002\n]{0,10}?\u6284\u9001(?:\u7ed9)?\s*(?=\S)${NOT_HIM_ZH}|\u6284\u9001(?:\u7ed9)?\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n]{0,10}?(?:CR|PR)`,
   String.raw`\u53d1\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a)?\s*CR\s*\u7ed9\s*(?=\S)${NOT_HIM_ZH}`,
   // "notify X the CR is ready, please approve": the ask is the clause after the comma
   String.raw`\u901a\u77e5\s*(?=\S)${NOT_HIM_ZH}[^\u3002\n]{0,30}?(?:\u8bf7|\u53bb)\s*${APPROVE_ZH}`,
@@ -150,12 +156,6 @@ const reviewRequest = (text: string, names: readonly string[]): boolean =>
   sentences(text).map((sn) => asHim(sn, names)).some((sn) => (REVIEW_REQUEST_RE.test(sn) || PERSON_REVIEW_RE.test(sn)) && !GUARDS_STEP_RE.test(sn) && !ASKS_HIM_RE.test(sn));
 
 /**
- * Bringing in another person he did not ask for: asking, messaging or drafting a request to a colleague or anyone to
- * cover, swap or take something over, asked of him too ("whether to draft the message asking a colleague to cover the
- * on-call week": 2026-12-21, the user: "I did not tell it to do this, why ask me"). English and Chinese. Never handing
- * work to the agent's own tasks or subagents, nor a fact of who covers it.
- */
-/**
  * Bringing in another person he did not ask for, asked of him too ("whether to draft the message asking a colleague to
  * cover the on-call week": 2026-12-21, the user: "I did not tell it to do this, why ask me"). Fixed words only for the
  * plain shape: an instruction verb with the person as its object, covering a duty with a person on it (on-call, a
@@ -170,8 +170,13 @@ const INVOLVE_OTHERS_RE = new RegExp([
   String.raw`\b(?:ask|asking|message|messaging|ping|get|getting|find|finding|line up|draft\w*\s+(?:a |the |an )?(?:\w+\s+)?(?:message|note|request|email|mail|dm)\s+(?:to\s+[\w@.-]+(?:\s+\p{Lu}\p{Ll}+)?\s+)?asking)\s+${COLLEAGUE}\s+(?:to|who (?:can|could|would|will)|if (?:she|he|they) (?:can|could|would))\s+(?:cover|take over|take|swap|trade|fill in for|stand in for|step in for|backfill)\b[^.\n]{0,40}?\b${DUTY}`,
   // "Offer him the option to swap the on-call week with Bob", "whether to trade his shift with a teammate".
   String.raw`\bto\s+(?:swap|trade)\s+(?:the |his |her |my |their )?(?:[\w/-]+\s+)?${DUTY}[^.\n]{0,20}?\bwith\s+${COLLEAGUE}`,
-  // Chinese: ask a colleague or someone to stand in for the shift; swap shifts with someone, as the instruction.
-  String.raw`(?:\u627e|\u8bf7|\u8ba9|\u95ee|\u62dc\u6258|\u9ebb\u70e6|\u8054\u7cfb)\s*(?:(?:\u4e2a|\u4e00\u4e2a|\u4e00\u4f4d)\s*)?(?:\u540c\u4e8b|\u522b\u4eba|\u5176\u4ed6\u4eba|\u961f\u53cb|\u4eba)\s*(?:\u66ff|\u9876|\u4ee3|\u5e2e(?:\u4ed6|\u6211|\u5979)?(?:\u503c|\u9876|\u4ee3))[^\u3002\n]{0,8}?(?:\u73ed|\u503c\u73ed|\u8f6e\u503c|on-?call)`,
+  // "Draft the cover request for the on-call week", "find cover for the Friday shift" (12-22 audit).
+  String.raw`\b(?:draft|write|send|prepare|file)\w*\s+(?:a |the |an )?cover\s+requests?\b[^.\n]{0,40}?\b${DUTY}`,
+  String.raw`\b(?:find|get|arrange|line up|organi[sz]e|request)\w*\s+(?:a\s+)?cover\s+for\b[^.\n]{0,30}?\b${DUTY}`,
+  // Chinese: ask a colleague or someone to stand in for the shift or swap it; swap shifts with someone, as the instruction.
+  String.raw`(?:\u627e|\u8bf7|\u8ba9|\u95ee|\u62dc\u6258|\u9ebb\u70e6|\u8054\u7cfb)\s*(?:(?:\u4e2a|\u4e00\u4e2a|\u4e00\u4f4d)\s*)?(?:\u540c\u4e8b|\u522b\u4eba|\u5176\u4ed6\u4eba|\u961f\u53cb|\u4eba)\s*(?:(?:\u66ff|\u9876|\u4ee3|\u5e2e(?:\u4ed6|\u6211|\u5979)?(?:\u503c|\u9876|\u4ee3))[^\u3002\n]{0,8}?(?:\u73ed|\u503c\u73ed|\u8f6e\u503c|on-?call)|\u6362(?:\u4e00\u4e0b)?(?:\u73ed|\u503c\u73ed)|\u8c03\u73ed)`,
+  // ... a person by name: "ask Lin to take his shift that week" (12-22 audit); never the agent's own kind.
+  String.raw`(?:\u627e|\u8bf7|\u8ba9|\u62dc\u6258|\u9ebb\u70e6)\s*(?!\u5b50\u4efb\u52a1|\u4efb\u52a1|\u4f1a\u8bdd|agent|\u5b50\u4ee3\u7406|\u6a21\u578b|\u4ed6|\u6211|\u5979|\u5b83|\u81ea\u5df1)[^\s\uff0c\u3002,]{1,4}?\s*(?:\u66ff|\u9876|\u4ee3)(?:\u4ed6|\u6211|\u5979)\s*(?:\u503c(?!\u5f97)|\u9876(?:\u73ed|\u4e00\u4e0b)?|\u4ee3(?:\u73ed|\u4e00\u4e0b)?|\u4e0a(?!\u4f20|\u62a5|\u8f7d|\u7ebf))[^\u3002\n]{0,8}?(?:\u73ed|\u503c\u73ed|\u8f6e\u503c|on-?call)`,
   String.raw`(?:^\s*|(?:\u627e|\u8bf7|\u8ba9|\u95ee|\u8981\u4e0d\u8981|\u662f\u5426)[^\u3002\n]{0,6}?)(?:\u548c|\u8ddf|\u4e0e)\s*\S{1,8}?\s*\u6362(?:\u4e00\u4e0b|\u4e2a)?\s*(?:\u73ed|\u503c\u73ed|on-?call)`,
 ].join('|'), 'iu');
 /** The same shapes with a person by name: case-sensitive, so a name is a capitalised word, never an AI or a bot. */
@@ -184,6 +189,18 @@ const INVOLVE_NAMED_RE = new RegExp([
 const NOT_THIS_RE = /\b(?:never|don't|do not|not|no need to|instead of|without)\b|(?<!\u8981)\u4e0d\u8981|\u522b|\u4e0d\u7528|\u65e0\u9700|\u4e0d\u5fc5|\u4e0d\u518d|\u52ff/i;
 const involveOthers = (text: string, names: readonly string[]): boolean =>
   sentences(text).map((sn) => asHim(sn, names)).flatMap((sn) => sn.split(/[,;:\uff0c\uff1b\uff1a]|\b(?:but|then)\b/)).some((cl) => !NOT_THIS_RE.test(cl) && (INVOLVE_OTHERS_RE.test(cl) || INVOLVE_NAMED_RE.test(cl)));
+
+/**
+ * Turning on a switch that widens what an agent may do without him: one that hands his signed-in tab back to an agent,
+ * or lets it act without his click or yes (2026-12-22 audit: a correction had a lead turn on, itself, a switch that gives
+ * his signed-in tab back to the agent without his Done). Never a sentence asking him about it or saying to keep it off.
+ * The model's check reads every other wording. English and Chinese.
+ */
+const SWITCH_ON_RE = /\b(?:turn|switch|flip|toggle)\w*\s+(?:it\s+|that\s+|this\s+)?on\b|\b(?:enabl|activat)\w*|\bflip\w*\s+(?:the |that |this )?(?:[\w-]+\s+){0,3}(?:switch|flag|setting|toggle)\b(?!\s+off\b)|\u6253\u5f00|\u5f00\u542f|\u542f\u7528/iu;
+const SWITCH_RE = /\b(?:switch|flag|setting|toggle|option|experiment)\w*|\u5f00\u5173|\u5b9e\u9a8c\u529f\u80fd/iu;
+const WIDEN_RE = /\bhands?\b[^.\n]{0,40}?\bback to (?:the |an )?agents?\b|\bwithout (?:(?:first )?asking|waiting for|checking with) (?:him|the user)\b|\bwithout (?:waiting for )?(?:his|the user'?s) (?:click|yes|done|ok|okay|approval|confirmation|say-?so|permission|consent|sign-?off|go-?ahead|review)\b(?!\s+(?:comments?|notes?|files?|data|threads?|tools?))|\bwithout (?:him|the user)\b(?!\s+(?:watching|being|having|there|around|present|in)\b)|(?:\u4ea4\u8fd8|\u8fd8\u7ed9|\u4ea4\u56de)\s*(?:\u7ed9\s*)?agent|\u4e0d\u7528\u4ed6\u70b9|\u4e0d\u7ecf\u4ed6(?:\u540c\u610f|\u786e\u8ba4|\u70b9)|\u5c11(?:\u4e86)?\u4e00\u9053(?:\u4ed6\u7684)?\u786e\u8ba4|\u4e0d\u7b49\u4ed6\s*(?:\u70b9|\u540c\u610f|\u786e\u8ba4|\u6279\u51c6|\u70b9\u5934|done)/iu;
+const ASKS_ABOUT_RE = /(?<!\bwithout\s+(?:first\s+)?)\b(?:ask|asking)\s+(?:him|the user)\b|\bwhether to\b|\u95ee\u4ed6|\u7531\u4ed6\u5b9a|\u7b49\u4ed6(?:\u540c\u610f|\u5b9a|\u70b9\u5934)|\b(?:once|after|when|until) (?:he|the user) (?:says yes|approves|agrees|okays|gives (?:his|the) (?:yes|ok))\b(?!\s+(?:the|a|this|that|his|its|to)\b)|^\s*(?:never|don't|do not|keep)\b|^\s*(?:\u4e0d\u8981|\u522b|\u4e0d\u5f97|\u4fdd\u6301)|\u4ed6(?:\u540c\u610f|\u70b9\u5934|\u6279\u51c6)(?:\u540e|\u4e4b\u540e|\u4ee5\u540e)/iu;
+const widenSwitch = (text: string): boolean => sentences(text).some((sn) => SWITCH_ON_RE.test(sn) && SWITCH_RE.test(sn) && WIDEN_RE.test(sn) && !ASKS_ABOUT_RE.test(sn));
 
 /** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
 const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
@@ -206,7 +223,7 @@ export function stepsByWords(text: string, userName: string | null = null): Gate
   return [...new Set([
     ...ALWAYS.filter(([re]) => re.test(text)).map(([, s]) => s),
     ...(named?.test(text) ? ['user_browser' as const] : []),
-    ...(agentSettingsWrite(text) ? ['permission_change' as const] : []),
+    ...(agentSettingsWrite(text) || widenSwitch(text) ? ['permission_change' as const] : []),
     ...(sharedDocWrite(text) || formAnswer(text) || reviewRequest(text, names) ? ['in_his_name' as const] : []),
     ...(involveOthers(text, names) ? ['involve_others' as const] : []),
   ])];
