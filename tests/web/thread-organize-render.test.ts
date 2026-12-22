@@ -140,8 +140,8 @@ const { resetOrganizeRunsForTests } = await import('../../web/src/components/org
 const { resetOrganizeMergesForTests } = await import('../../web/src/components/org/useThreadOrganizeMerges')
 
 type Run = NonNullable<ReturnType<typeof reduceRun>>
-/** The list's bar row as a list with no sweep and nothing greyed draws it (ThreadListBar.tsx), holding the key Organize hands it. */
-const plainBar = (key: unknown) => createElement(ThreadListBar, { clear: null } as never, key as never)
+/** The list's bar row as a list with no sweep and no List / Tree draws it (ThreadListBar.tsx), holding the key Organize hands it. */
+const plainBar = (key: unknown) => createElement(ThreadListBar, {} as never, key as never)
 const testIds = (el: Element | null) => Array.from(el?.children ?? []).map((c) => c.getAttribute('data-testid'))
 type RunEvent = Parameters<typeof reduceRun>[1]
 type ActionId = 'compact' | 'close' | 'merge' | 'stale'
@@ -2025,22 +2025,22 @@ describe('the list\'s one bar, drawn by the list with what Organize hands it', (
 })
 
 describe('the Organize key in the list\'s bar row (ThreadListBar.tsx)', () => {
-  type Clear = { n: number; run: () => void } | null
-  const inRow = (clear: Clear, node: string | undefined) => createElement(ThreadOrganize, {
-    node, state: { threads: [] }, bar: (key: unknown) => createElement(ThreadListBar, { clear } as never, key as never),
+  /** The row as the list draws it: List / Tree first (null: its switch off), then what Organize hands it. */
+  const inRow = (node: string | undefined) => createElement(ThreadOrganize, {
+    node, state: { threads: [] }, bar: (key: unknown) => createElement(ThreadListBar, {} as never, null as never, key as never),
   } as never)
 
   it('the switch off and nothing else in the row: no row at all', async () => {
-    await draw(inRow(null, NODE))
+    await draw(inRow(NODE))
     expect(host.innerHTML).toBe('')
     page.flags.threads_organize = true
-    await remount(inRow(null, undefined))
+    await remount(inRow(undefined))
     expect(host.innerHTML).toBe('')
   })
 
   it('only this switch on: the row holds just the Organize key', async () => {
     page.flags.threads_organize = true
-    await draw(inRow(null, NODE))
+    await draw(inRow(NODE))
     const row = one(tid('thread-list-bar'))!
     expect(row.hasAttribute('data-thread-list-bar')).toBe(true)
     expect(all('[data-thread-list-bar]')).toHaveLength(1)
@@ -2048,14 +2048,16 @@ describe('the Organize key in the list\'s bar row (ThreadListBar.tsx)', () => {
     expect(testIds(one(tid('thread-list-bar-keys')))).toEqual(['thread-organize-key'])
   })
 
-  it('with Clear all in the row: one row, the Organize key after Clear all; off, Clear all alone', async () => {
+  it('Clear all is never a key of the row: it stands on the greyed cards, so the row has none, with Organize on or off', async () => {
     page.flags.threads_organize = true
-    await draw(inRow({ n: 2, run: () => {} }, NODE))
-    expect(all('[data-thread-list-bar]')).toHaveLength(1)
-    expect(testIds(one(tid('thread-list-bar-keys')))).toEqual(['thread-list-clear', 'thread-organize-key'])
+    await draw(inRow(NODE))
+    expect(one(tid('thread-list-clear'))).toBeNull()
+    expect(testIds(one(tid('thread-list-bar-keys')))).toEqual(['thread-organize-key'])
     page.flags.threads_organize = false
-    await remount(inRow({ n: 2, run: () => {} }, NODE))
-    expect(testIds(one(tid('thread-list-bar-keys')))).toEqual(['thread-list-clear'])
+    await remount(inRow(NODE))
+    expect(one(tid('thread-list-clear'))).toBeNull()
+    expect(one(tid('thread-list-bar-keys'))).toBeNull()
+    expect(host.innerHTML).toBe('')
   })
 })
 
