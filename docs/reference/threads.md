@@ -2126,7 +2126,15 @@ Organize key (`threads_organize`, `ThreadOrganize.tsx`).
 list's own Clear all, with a kept room before it came and a focus rule after a press on it. With it
 the keys did not fit beside the count in a side pane, so every narrow pane had a row of two lines for
 good; the owner took the key out of the row. Clear all stays where it always was: on every greyed
-card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`). The row's room, the
+card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`). A greyed box of a
+card that stays live offers it too, in its own label beside its Undo (`useBoxStay`): with the row's key
+gone, a list whose only greyed thing was one box had no Clear all anywhere. One rule for every stay of
+his own press: its label carries Undo and Clear all. In a box's foot the label is in the foot's flow,
+so it never covers the box's time; in a foot under 380 px its word gives way to its check mark, then
+the time and sender line is cut, never a key and never a second line (`thread-ack-stay.css`, "A box's
+foot"; `tests/e2e/browser/thread-box-clear.spec.ts` at every width). A card greyed whole by its only
+box's Acknowledge has both keys in that box's foot, and its tools row holds no key of the stay. The
+one label without Clear all is a card its node closed (its note and Reopen take the row). The row's room, the
 key's focus rule (`focusAfterClear`, `keepFocusAfterClear`, `letGoBy`, `pressLetGo`) and their tests
 are gone with it.
 
