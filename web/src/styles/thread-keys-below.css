@@ -98,7 +98,12 @@
 .org-thread.is-keys-below .org-thread-box-reply { margin: -6px 0 12px; }
 
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
-.org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: none; }
+/* The pinned rows keep a ground of their own, the stay's: the words scroll under them, never through them. */
+.org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta,
+.org-thread.is-keys-below[data-ack-stay] .org-thread-box > .org-thread-entry-meta,
+.org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
+.org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
+.org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 .org-thread.is-keys-below .org-thread-box[data-ack-stay-box] .org-thread-bubble { background-color: transparent !important; }
 .org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta .org-conversation-status { visibility: hidden; }
 /* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */

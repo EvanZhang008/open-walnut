@@ -253,6 +253,23 @@ const lastRowFaults = (card: Locator) => card.evaluate((el) => {
   return out
 })
 
+/** A greyed message longer than the list, its middle on screen: its pinned last row has an opaque ground, the message's own, stands whole above the card's last row, and its keys are in the clear. */
+const greyedRowFaults = (box: Locator) => box.evaluate((el) => {
+  const out: string[] = []
+  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta')!, foot = el.closest('.org-thread')!.querySelector(':scope > .is-card-field')!
+  const at = row.getBoundingClientRect(), under = foot.getBoundingClientRect()
+  const ground = getComputedStyle(row).backgroundColor, own = getComputedStyle(el).backgroundColor
+  if (ground !== own) out.push(`its ground is ${ground}, the message's ${own}`)
+  if (/transparent|, 0(\.\d+)?\)$|\/ 0/.test(ground)) out.push(`the words show through ${ground}`)
+  if (at.bottom > under.top + 1) out.push(`it ends at ${at.bottom}, the card's last row starts at ${under.top}`)
+  for (const key of Array.from(row.querySelectorAll('button'))) {
+    const k = key.getBoundingClientRect()
+    if (!k.width || getComputedStyle(key).visibility === 'hidden') continue
+    for (const y of [k.top + 2, k.bottom - 2]) { const hit = document.elementFromPoint(k.left + k.width / 2, y); if (!hit || !row.contains(hit)) out.push(`"${key.textContent}" is covered at ${y} by ${hit?.className}`) }
+  }
+  return out
+})
+
 /** One status: its Reply opens one focused field under the row, and Escape closes it with the focus back on the key. */
 async function opensThere(page: Page, box: Locator, what: string): Promise<void> {
   await bring(box, 'end')
@@ -369,6 +386,8 @@ for (const width of WIDTHS) {
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.filter((m) => [msg(width, WALK, 'short'), msg(width, WALK, 'long')].includes(m.id) && m.readAt).length, { timeout: 30_000 }).toBe(2)
     await decisionOpen(request, card, lead.task, id)
     await expect(card.getByTestId('org-thread-ack-all-off'), 'none is left').toHaveText('All acknowledged')
+    await bring(long)
+    await expect.poll(() => greyedRowFaults(long), 'greyed by the card\'s key, from the middle of it').toEqual([])
     await bring(boxOf(card, msg(width, WALK, 'short')))
     expect(await messageFaults(boxOf(card, msg(width, WALK, 'short'))), 'the greyed message').toEqual([])
     await still(page, card, '5-acknowledged', width)
@@ -404,6 +423,13 @@ for (const width of WIDTHS) {
     await replyField(boxOf(card, acknowledged)).pressSequentially(again)
     await repliesUnder(page, request, card, lead.task, id, acknowledged, again)
     await still(page, card, '7-replied', width)
+    // A long answer acknowledged from its middle, by its own key.
+    const long = boxOf(card, msg(width, REPLY, 'long'))
+    await bring(long)
+    await ackKey(long).click()
+    await expect(long).toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect.poll(() => greyedRowFaults(long), 'greyed by its own key, from the middle of it').toEqual([])
+    await still(page, card, '7-greyed-middle', width)
   })
 
   test(`${width}: a card of a task below waiting on his decision: the same rows, field and Reply`, async ({ page, request }) => {
