@@ -109,14 +109,14 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       </div>
       {sweep.refused && (
         <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">
-          <span className="org-thread-error thread-sweep-refused-words" data-testid="thread-sweep-refused-words" title={sweep.refused.title}>{refusedWords(sweep.refused.title, sweep.refused.press)}</span>
+          <span className="org-thread-error thread-sweep-words thread-sweep-refused-words" data-testid="thread-sweep-refused-words" title={sweep.refused.title}>{refusedWords(sweep.refused.title, sweep.refused.press)}</span>
           <button type="button" className="btn btn-sm" data-testid="thread-sweep-refused-back" onClick={sweep.back}>{REFUSED_BACK}</button>
           <NoticeClose onClose={() => { sweep.dismissRefused(); lineLeft(); }} label="Dismiss: the card keeps its own line" testId="thread-sweep-refused-close" />
         </p>
       )}
       {batch ? (
         <p ref={doneRef} className="thread-sweep-older" data-testid="thread-sweep-older-done" tabIndex={-1}>
-          <span className="thread-sweep-said" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(batch.cards)}</span>
+          <span className="thread-sweep-said thread-sweep-words" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(batch.cards)}</span>
           {!batch.gone && <button type="button" className="btn btn-sm" data-testid="thread-sweep-undo" disabled={busy} aria-busy={busy || undefined} onClick={() => void undo()}>Undo</button>}
         </p>
       ) : sweep.older > 0 && (
@@ -124,7 +124,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       )}
       {undone && !batch && (
         <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
-          <span data-testid="thread-sweep-undone-words">{undone}</span>
+          <span className="thread-sweep-words" data-testid="thread-sweep-undone-words">{undone}</span>
           <NoticeClose onClose={() => { setUndone(null); lineLeft(); }} testId="thread-sweep-undone-close" />
         </p>
       )}
@@ -136,12 +136,12 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
 
 /** "1 decision open" (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision and has nothing unseen on it (useThreadSweep.ts nextDecision). */
 function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
-  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}><span>{sweep.words.open}</span></button>;
+  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}><span className="thread-sweep-open-words">{sweep.words.open}</span></button>;
 }
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */
 function SweepFailure({ why, testId, className = '' }: { why: string; testId: string; className?: string }) {
-  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span>{why}</span></p>;
+  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span className="thread-sweep-words">{why}</span></p>;
 }
 
 /** Up and Down move the focus between the rows of the choice, as in every menu. */
@@ -200,7 +200,7 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
   };
   return (
     <p className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older">
-      <span className="thread-sweep-older-words" data-testid="thread-sweep-older-words">{olderWords(older)}</span>
+      <span className="thread-sweep-words thread-sweep-older-words" data-testid="thread-sweep-older-words">{olderWords(older)}</span>
       <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" {...{ [SWEEP_OLDER_KEY]: '' }} aria-haspopup="dialog" aria-expanded={open} onClick={() => { onPress(); setOpen(!open); }}>{label}</button>
       {open && createPortal(
         <div ref={menuRef} className={`org-answer-menu thread-sweep-scope wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>

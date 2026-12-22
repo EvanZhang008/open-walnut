@@ -53,7 +53,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
   })
 
   it('what is cut is cut on one line: the note, the words in the count\'s place, the decisions key\'s, the words of every line under it', () => {
-    for (const sel of ['.thread-sweep-note', '.thread-sweep-said', '.thread-sweep > p > span', '.thread-sweep-top .thread-sweep-open > .btn > span']) {
+    for (const sel of ['.thread-sweep-note', '.thread-sweep-said', '.thread-sweep > p > .thread-sweep-words', '.thread-sweep-top .thread-sweep-open > .btn > .thread-sweep-open-words']) {
       const body = bodyOf(SWEEP, sel)
       expect(body, sel).toMatch(/white-space:\s*nowrap/)
       expect(body, sel).toMatch(/text-overflow:\s*ellipsis/)

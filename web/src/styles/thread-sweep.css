@@ -24,11 +24,11 @@
 .thread-sweep-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-said svg { margin-right: 6px; vertical-align: middle; }
 /* The decisions key's place in the row, after the count key or the words; the dot before it reads as
-   the words do. It gives way before anything else he presses: its words are a span, cut with an ellipsis. */
+   the words do. It gives way before anything else he presses: its words are a span of their own, cut with an ellipsis. */
 .thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; flex: 0 8 auto; min-width: 0; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-top .thread-sweep-open > .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 /* The span underlines itself as the key does: a box that cuts its words does not take the key's line. */
-.thread-sweep-top .thread-sweep-open > .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: inherit; pointer-events: none; }
+.thread-sweep-top .thread-sweep-open > .btn > .thread-sweep-open-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: inherit; pointer-events: none; }
 .thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
@@ -37,11 +37,12 @@
 .thread-sweep-note:empty { margin-left: -8px; }
 /* EVERY LINE UNDER THE COUNT is one line whatever it says (an Acknowledge the server refused, the
    older cards, the batch with its Undo, what an Undo could not bring back, why a press failed): its
-   words, each a span of the line, give way and are cut with an ellipsis; what he presses keeps its
-   size. Written once, by the line's place in the sweep and not by its name: a new line, a p as every
-   line is, has it with no rule of its own. */
+   words (`thread-sweep-words`: named, a rule on every span is tried on every span of the page) give
+   way and are cut with an ellipsis; what he presses keeps its size. Written once, by the line's place
+   in the sweep and not by its name: a new line, a p as every line is, has it with no rule of its own
+   once its words carry that class. */
 .thread-sweep > p { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin: 0; min-width: 0; }
-.thread-sweep > p > span { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sweep > p > .thread-sweep-words { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-sweep > p > .btn { flex: none; white-space: nowrap; }
 /* The cards unread from before the switch, and the line that says they were acknowledged, which takes
    its place after his press: one quiet line under the key, on a soft ground of its own (the ground a
