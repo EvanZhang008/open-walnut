@@ -437,6 +437,52 @@ sleep 1 while 1;
     }
   })
 
+  it('the command starts only once its group\'s guard is in that group: a SIGKILL of the caller\'s group before the guard joins leaves nothing running', async () => {
+    const { dir, at, read, env, setFree } = setup()
+    const groupAlive = (g: number) => { try { process.kill(-g, 0); return true } catch { return false } }
+    let g = 0
+    try {
+      setFree(30)
+      const slow = at('slow.pl')
+      fs.writeFileSync(slow, `#!/usr/bin/perl
+$SIG{TERM} = 'IGNORE';
+open(my $f, ">", "${dir}/pid"); print $f "$$\\n"; close $f;
+sleep 1 while 1;
+`, { mode: 0o755 })
+      // The guard held before it joins, the window a loaded machine opened (12-22: the command ran
+      // up to 98 ms before its guard joined): the guard dies with the caller's group there.
+      const caller = spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold') }, stdio: 'ignore' })
+      expect(await until(() => /\n$/.test(read('hold')))).toBe(true)
+      g = Number(read('hold').split(' ')[0])
+      // The command's own group exists, so the caller's group no longer holds it.
+      expect(await until(() => groupAlive(g))).toBe(true)
+      process.kill(-caller.pid!, 'SIGKILL')
+      expect(await until(() => !groupAlive(g), 4000)).toBe(true)
+      expect(read('pid')).toBe('')
+    } finally {
+      if (g > 1 && groupAlive(g)) process.kill(-g, 'SIGKILL')
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a guard that ends before it joins stops the command, which never ran, saying why', async () => {
+    const { dir, at, read, env, setFree } = setup()
+    try {
+      setFree(30)
+      const p = spawn('bash', [floor, '--label', 'the trace', '--', 'touch', at('ran')], { env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold') }, stdio: 'ignore' })
+      const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)))
+      expect(await until(() => /\n$/.test(read('hold')))).toBe(true)
+      const guard = Number(read('hold').split(' ')[1])
+      expect(guard).toBeGreaterThan(1)
+      process.kill(guard, 'SIGKILL')
+      expect(await exited).toBe(75)
+      expect(fs.existsSync(at('ran'))).toBe(false)
+      expect(read('why')).toMatch(/^disk-floor: the trace was stopped: its group's guard ended/)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20_000)
+
   it('a second SIGINT to the floor goes on as SIGTERM, never as a second SIGINT', async () => {
     const { dir, at, read, env, setFree } = setup()
     try {

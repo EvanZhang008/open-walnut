@@ -242,20 +242,36 @@ trap 'sig TERM; [ -z "$res_file" ] || rm -f "$res_file"' EXIT
 # stays the caller's (bash gives a background command /dev/null unless stdin is named), and SIGINT
 # and SIGQUIT are its defaults again (bash ignores both for a background command, and a signal
 # ignored at exec stays ignored: a recorder would never hear the SIGINT that makes it save).
+# It runs only once its group's guard (below) is in that group, which says so with SIGUSR1: on a
+# loaded machine the guard joined up to 98 ms after the command had started (2026-12-22), and a
+# SIGKILL of the caller's whole group in between took the guard with it and left the command
+# running unwatched. Until then it waits, and leaves if this script is gone. A SIGUSR1 the caller
+# ignored stays ignored for the command.
 # exec { } runs one argument as a program, never through a shell.
-run='$SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0); exec { $ARGV[0] } @ARGV or do { print STDERR "disk-floor: cannot run $ARGV[0]: $!\n"; exit 127 }'
-if { true <&0; } 2>/dev/null; then perl -e "$run" "$@" 0<&0 &
-else perl -e "$run" "$@" < /dev/null &   # no stdin at all
+run='my $floor = shift; my $usr1 = $SIG{USR1}; my $go; $SIG{USR1} = sub { $go = 1 };
+  $SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0);
+  until ($go) { exit 0 if getppid() != $floor; select(undef, undef, undef, 0.1) }
+  $SIG{USR1} = "IGNORE" if ($usr1 || "") eq "IGNORE";
+  exec { $ARGV[0] } @ARGV or do { print STDERR "disk-floor: cannot run $ARGV[0]: $!\n"; exit 127 }'
+if { true <&0; } 2>/dev/null; then perl -e "$run" $$ "$@" 0<&0 &
+else perl -e "$run" $$ "$@" < /dev/null &   # no stdin at all
 fi
 pid=$!
 # Its group's guard: a process in the command's own group that ends the group with SIGKILL the
 # moment this script is gone without having ended it (a SIGKILL of this script, or of the caller's
 # whole group, as a host's stop sends 3 s after its SIGTERM: the command, in a group of its own,
-# would run on unwatched). It ignores the stops sent to the group and leaves once the command ends.
+# would run on unwatched). It joins the group once the command has made it, then lets the command
+# run; it gives up only once the command or this script is gone. It ignores the stops sent to the
+# group and leaves once the command ends. DISK_FLOOR_GUARD_HOLD_FILE (a test's): before it joins,
+# the guard writes the group's id and its own pid there and waits while this script runs.
 perl -e '
   my ($g, $floor) = @ARGV; $SIG{INT} = $SIG{TERM} = $SIG{HUP} = "IGNORE";
-  for (1 .. 100) { last if setpgrp(0, $g); select(undef, undef, undef, 0.02) }
-  exit 0 unless getpgrp() == $g;
+  if (my $h = $ENV{DISK_FLOOR_GUARD_HOLD_FILE}) {
+    if (open(my $f, ">", $h)) { print $f "$g $$\n"; close $f }
+    select(undef, undef, undef, 0.05) while getppid() == $floor;
+  }
+  until (setpgrp(0, $g)) { exit 0 if !kill(0, $g) || getppid() != $floor; select(undef, undef, undef, 0.02) }
+  kill("USR1", $g);
   while (kill(0, $g)) {
     if (!kill(0, $floor) || getppid() != $floor) { kill("KILL", -$g); exit 0 }
     select(undef, undef, undef, 0.2);
@@ -267,6 +283,12 @@ stopped= stop_at= term_at= tick=0 tight_since=
 ticks=$(awk -v p="$poll" 'BEGIN { t = int(p / 0.2 + 0.5); print (t < 1 ? 1 : t) }')
 while kill -0 "$pid" 2>/dev/null; do
   tick=$((tick + 1))
+  # The guard gone while the command lives (it failed, or a SIGKILL reached it alone): a command
+  # still waiting for it would wait for ever, and a running one is no longer covered. Stop it.
+  if [ -z "$stop_at" ] && [ -z "$got" ] && ! kill -0 "$guard" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
+    stopped="$label was stopped: its group's guard ended while it ran, and without it a SIGKILL of this script would leave it unwatched; run it again"
+    say "$stopped"; sig TERM; stop_at=$SECONDS; term_at=$SECONDS
+  fi
   if [ -z "$stop_at" ] && [ -z "$got" ] && [ $(( (tick - 1) % ticks )) = 0 ]; then
     m=$(free_mib)
     if num "$m"; then
