@@ -310,15 +310,24 @@ export async function getStore(): Promise<QueueStore> {
  *   waits for the disk in the replay rather than throw the row away.)
  *
  * `clock`: a send's step clock (lib/step-clock.ts), marked at each part of the write, so a slow
- * send's 'session:send steps' line names which held it: `enqueue.store` (the caller's time up to here),
- * `enqueue.store.fifo` (this process's earlier writes ahead of it), `enqueue.store.lock` (the
- * cross-process file lock, every round of its wait), `enqueue.store.read` (the fresh read of the
- * file and the change), `enqueue.store.write` (the write and its sync; none when nothing changed).
- * A group's write marks every clock of the group at each part. 2026-12-21: the store step was the
- * send's longest tail in real use, and the line could not say which part.
+ * send's 'session:send steps' line names which held it:
+ *   enqueue.store.fifo   this process's earlier writes ahead of it;
+ *   enqueue.store.lock   the cross-process file lock: every round of its wait (all of them when it
+ *                        gives up), and its release after the write;
+ *   enqueue.store.read   the fresh read of the file and the change (a read that throws too);
+ *   enqueue.store.write  the write, its sync and the exits it found (a write that throws too; none
+ *                        when nothing changed);
+ *   enqueue.store        the rest of the enqueue: its own work before this write, and after it the
+ *                        exits told to the delivery ledger, a failed write's read-back, retry wait and
+ *                        spool (session-message-queue.ts storeRow), and the hop back to the caller.
+ * Before 2026-12-22 the line had the one `enqueue.store`: the sum of these five. Each mark rounds on
+ * its own (up to 0.5 ms each), so that sum can differ from one number taken across by a few ms.
+ * A group's write marks every clock of the group at each part; a clock's mark that throws stops no
+ * write. 2026-12-21: the store step was the send's longest tail in real use, and the line could not
+ * say which part.
  */
 export function mutateStore<R>(fn: (s: QueueStore) => R, strict = false, durable = false, group = false, clock?: Pick<StepClock, 'mark'>): Promise<R> {
-  clock?.mark('enqueue.store');
+  markSafely(clock, 'enqueue.store');
   return new Promise<R>((resolve, reject) => {
     waiting.push({ fn, strict, durable, group, clock, resolve: resolve as (r: unknown) => void, reject });
     if (!committing) void commitWaiting();
@@ -368,10 +377,15 @@ async function commitWaiting(): Promise<void> {
  */
 const wroteExits: QueueExit[] = [];
 
+/** A send's mark (mutateStore): a clock that throws loses its step, never the write. */
+function markSafely(clock: Pick<StepClock, 'mark'> | undefined, step: string): void {
+  try { clock?.mark(step); } catch { /* a step clock never stops the queue */ }
+}
+
 async function commit(batch: Waiting[]): Promise<void> {
   const results: unknown[] = [];
   let fnThrew = false;
-  const mark = (step: string): void => { for (const w of batch) w.clock?.mark(step); };
+  const mark = (step: string): void => { for (const w of batch) markSafely(w.clock, step); };
   mark('enqueue.store.fifo');
   try {
     store = await persist((s) => {
@@ -379,8 +393,12 @@ async function commit(batch: Waiting[]): Promise<void> {
         try { results.push(w.fn(s)); } catch (err) { fnThrew = true; throw err; }
       }
     }, () => {}, batch.some((w) => w.durable), mark);
+    // The lock's release (withFileLock's finally).
+    mark('enqueue.store.lock');
     await recordQueueExits(wroteExits.splice(0));
   } catch (err) {
+    // The lock's release, or the rounds of a lock that gave up.
+    mark('enqueue.store.lock');
     // A write that reached the disk before the throw (the lock's release) still tells its exits,
     // once the cache below took the changes too.
     const written = wroteExits.splice(0);
@@ -531,27 +549,35 @@ async function persist<R>(fn: (s: QueueStore) => R, take: (r: R) => void, durabl
     try {
       return await withFileLock(SESSION_QUEUE_FILE, async () => {
         mark('enqueue.store.lock');
-        // A file that exists but cannot be read (EMFILE, EACCES) throws: read as empty, this write
-        // would replace every session's queue with this one change (2026-11-23, no message is lost).
-        const s = normalizeShape(await readJsonFile<QueueStore>(SESSION_QUEUE_FILE, { version: 1, queues: {} }, { readErrors: 'throw' }));
-        const before = JSON.stringify(s);
-        // Where each row was before this process's changes: a row they take out leaves its step in
-        // the delivery ledger once the write is on disk (session-queue-exits.ts).
-        const places = placesOf(s);
-        const waiting = replays;
-        for (const patch of waiting) applyPatch(s, patch);
-        take(fn(s));
-        const changed = JSON.stringify(s) !== before;
-        mark('enqueue.store.read');
-        if (changed) {
-          await writeJsonFile(SESSION_QUEUE_FILE, s, { durable });
-          wroteExits.push(...exitsBetween(places, s));
-          mark('enqueue.store.write');
+        // The part a throw below interrupts: its time is booked under its own name before the throw.
+        let part = 'enqueue.store.read';
+        try {
+          // A file that exists but cannot be read (EMFILE, EACCES) throws: read as empty, this write
+          // would replace every session's queue with this one change (2026-11-23, no message is lost).
+          const s = normalizeShape(await readJsonFile<QueueStore>(SESSION_QUEUE_FILE, { version: 1, queues: {} }, { readErrors: 'throw' }));
+          const before = JSON.stringify(s);
+          // Where each row was before this process's changes: a row they take out leaves its step in
+          // the delivery ledger once the write is on disk (session-queue-exits.ts).
+          const places = placesOf(s);
+          const waiting = replays;
+          for (const patch of waiting) applyPatch(s, patch);
+          take(fn(s));
+          const changed = JSON.stringify(s) !== before;
+          mark('enqueue.store.read');
+          if (changed) {
+            part = 'enqueue.store.write';
+            await writeJsonFile(SESSION_QUEUE_FILE, s, { durable });
+            wroteExits.push(...exitsBetween(places, s));
+            mark('enqueue.store.write');
+          }
+          // On disk now (or nothing to write): those replays are done.
+          if (replays === waiting) replays = [];
+          else replays = replays.slice(waiting.length);
+          return s;
+        } catch (err) {
+          mark(part);
+          throw err;
         }
-        // On disk now (or nothing to write): those replays are done.
-        if (replays === waiting) replays = [];
-        else replays = replays.slice(waiting.length);
-        return s;
       });
     } catch (err) {
       if (!(err instanceof FileLockTimeoutError) || attempt >= LOCK_ATTEMPTS) throw err;
