@@ -183,7 +183,7 @@ describe('the queue store marks its parts on the send\'s clock', () => {
     expect(names.indexOf('enqueue.store.write')).toBeLessThan(names.indexOf('enqueue.told'))
     // Before the split, `enqueue.store` was the time from `enqueue.cold` to the send's last store mark.
     const parts = STORE_STEPS.reduce((sum, n) => sum + steps[n]!, 0)
-    expect(Math.abs(parts - (storedAt - coldAt)), 'each mark rounds on its own: at most 2.5 ms apart').toBeLessThanOrEqual(2.5)
+    expect(Math.abs(parts - (storedAt - coldAt)), 'each mark rounds on its own: at most 2.5 ms apart').toBeLessThanOrEqual(2.5) // wall-clock-ok: a fake clock that moves 1 a read; 2.5 is the rounding of five marks
   })
 
   it('the slow send\'s line carries the store\'s parts', async () => {
