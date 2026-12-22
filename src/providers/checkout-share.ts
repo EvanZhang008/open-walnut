@@ -222,6 +222,7 @@ export async function shareCheckout(dir: string, deps: CheckoutShareDeps = {}): 
   let made = 0
   /** Does this disk clone? Unknown until the first try answered. */
   let clones: boolean | undefined
+  const cannot = (): boolean => clones === false
 
   /** true: shared, or not ours to touch any more. false: another source may hold it. */
   const shareOne = async (f: NewFile, source: string): Promise<boolean> => {
@@ -233,13 +234,17 @@ export async function shareCheckout(dir: string, deps: CheckoutShareDeps = {}): 
     let swapped = false
     try {
       await clone(from, tmp)
-      clones = true
+      clones ??= true
       if (!(await sameBytes(tmp, to, Number(f.st.size)))) return false
       if (s.mode !== f.st.mode) await fsp.chmod(tmp, Number(f.st.mode & 0o7777n))
       await fsp.utimes(tmp, Number(f.st.atimeMs) / 1000, Number(f.st.mtimeMs) / 1000)
       const cur = await lstat(to)
       if (!cur || cur.ino !== f.st.ino || cur.size !== f.st.size || cur.mtimeNs !== f.st.mtimeNs || cur.ctimeNs !== f.st.ctimeNs) return true
-      await fsp.rename(tmp, to)
+      try { await fsp.rename(tmp, to) } catch (err) {
+        // Two mounts of one disk have one device number and still refuse a rename: no file will do.
+        if ((err as NodeJS.ErrnoException).code === 'EXDEV') clones = false
+        throw err
+      }
       swapped = true
       r.files++
       r.bytes += Number(f.st.size)
@@ -256,18 +261,18 @@ export async function shareCheckout(dir: string, deps: CheckoutShareDeps = {}): 
     for (const source of r.sources) {
       const next: NewFile[] = []
       const one = async (f: NewFile): Promise<void> => {
-        if (clones === false || now() > deadline || !(await shareOne(f, source))) next.push(f)
+        if (cannot() || now() > deadline || !(await shareOne(f, source))) next.push(f)
       }
       // One at a time until the disk has answered whether it clones at all.
       let i = 0
       while (i < left.length && clones === undefined) await one(left[i++]!)
-      if (clones === false) { r.outcome = 'unsupported'; r.ms = now() - t0; return r }
+      if (cannot()) break
       await pool(left.slice(i), one)
       left = next
       if (now() > deadline) break
     }
     if (now() > deadline) r.leftForTime = left.reduce((n, f) => n + Number(f.st.size), 0)
-    r.outcome = r.files ? 'shared' : 'none'
+    r.outcome = r.files ? 'shared' : cannot() ? 'unsupported' : 'none'
     // git knows a file by its inode and times: learn the new ones now, not on the first status.
     if (r.files) gitOut(top, ['update-index', '-q', '--refresh'], Math.max(0, deadline - now()) + 5_000)
     r.ms = now() - t0

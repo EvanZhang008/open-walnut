@@ -187,7 +187,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       for (var i = 0; i < REDIRECT_VARS.length; i++) delete env[REDIRECT_VARS[i]]
       env.GIT_OPTIONAL_LOCKS = '0'
       env.GIT_TERMINAL_PROMPT = '0'
-      // Each step here has its own time limit, and a moved checkout has no source on this host to share with (checkout-share.ts).
+      // Each step has its own short time limit; the checkout of a new clone, with a long one, turns this on (checkout-share.ts).
       env.WALNUT_CHECKOUT_SHARE = '0'
     }
     // bsdtar on macOS would add AppleDouble `._` members for extended attributes.
@@ -970,9 +970,10 @@ export function createTransferPack(deps: TransferPackDeps) {
       var known = (await git(dest, ['cat-file', '-e', headRef + '^{commit}'])).code === 0
       if (!known && (await fetchOrigin())) known = (await git(dest, ['cat-file', '-e', headRef + '^{commit}'])).code === 0
       if (!known) throw fail('apply_failed', 'check out: commit ' + headRef + ' is not in the clone or its remote')
+      var sharing = { timeoutMs: CLONE_MS, env: { WALNUT_CHECKOUT_SHARE: '1' } }
       var co = meta.branch
-        ? await git(dest, ['checkout', '-q', '-f', '-B', meta.branch, headRef])
-        : await git(dest, ['checkout', '-q', '-f', '--detach', headRef])
+        ? await git(dest, ['checkout', '-q', '-f', '-B', meta.branch, headRef], sharing)
+        : await git(dest, ['checkout', '-q', '-f', '--detach', headRef], sharing)
       if (co.code !== 0) throw stepFail('check out', co, steps, dest)
       await git(dest, ['update-ref', '-d', 'refs/walnut-move/head'])
       steps.push('checked out ' + (meta.branch || headRef.slice(0, 12)) + ' at ' + headRef.slice(0, 12))

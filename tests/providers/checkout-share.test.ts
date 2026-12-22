@@ -5,9 +5,10 @@
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareEnv, checkoutShareHookLine, shareCheckout, shareSources,
 } from '../../src/providers/checkout-share.js'
@@ -108,6 +109,17 @@ describe('shareCheckout', () => {
     expect(asked).toBe(1)
     expect(JSON.parse(fs.readFileSync(path.join(dst, '.git', CHECKOUT_SHARE_RECORD), 'utf8')).outcome).toBe('unsupported')
     expect(ino(path.join(dst, 'run.sh'))).toBe(was)
+    expect(git(dst, ['status', '--porcelain'])).toBe('')
+  })
+
+  it('a disk that clones but refuses the rename (two mounts of one disk) stops at the first', async () => {
+    git(root, ['clone', '-q', '--shared', src, dst])
+    let asked = 0
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('x'), { code: 'EXDEV' }))
+    try {
+      expect((await shareCheckout(dst, { clone: (a, b) => { asked++; copy(a, b) } })).outcome).toBe('unsupported')
+    } finally { rename.mockRestore() }
+    expect(asked).toBe(1)
     expect(git(dst, ['status', '--porcelain'])).toBe('')
   })
 
