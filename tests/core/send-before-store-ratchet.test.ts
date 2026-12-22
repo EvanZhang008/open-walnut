@@ -15,7 +15,7 @@
  *           tasks bring four times the projects. A scan of the board per project, or a new
  *           scan of the board, fails here.
  *   copies  the tasks the store copies out to the send (a copy is not frozen, the store's own rows are):
- *           less than half the board. A lookup that copies the whole board (listTasks) fails here.
+ *           no more than today's, on every board size. A lookup that copies the board, or a part of it, fails here.
  *   trees   a send builds the org tree once: before its row is stored for a lead or the main agent
  *           (their notes), after it for a worker (its lead's list of asks), never both. Counted at the
  *           moment the queue asks stillWanted, and, after the row, for the ask the send keeps.
@@ -34,11 +34,15 @@
  * from a package under node_modules or a child process; reads of the board the store's own module
  * makes inside itself; the store's other readers (listTasksSlim, derivedFromTasks, queryTasks,
  * listOpenTaskViews, getChildTasks, getPinnedTasks, getBoardCounts, a getTask by prefix, an uncached
- * listTasksByIds: a new call of one still asks the database, which the io count sees); what the route
+ * listTasksByIds: a new call of one still asks the database, which the io count sees; a second pass of
+ * the board inside an existing derivedFromTasks callback is seen by nothing here); what the route
  * does before the hints (session-chat.ts: answerFollowUp, sameSendSettled, buildReferenceCards) and
  * the phone's and the companion's routes; the store's write of the row and what follows it.
- * Looked up but with nothing to say here: retiredLead (no lead here handed its project over;
- * tests/core/org/send-readers-no-copy.test.ts holds the one that did), held notices, place and restart notes.
+ * Looked up but with nothing to say here: retiredLead and pendingRetiredLeadNote (no lead here handed its
+ * project over; tests/core/org/send-readers-no-copy.test.ts holds retiredLead for one that did, and
+ * tests/core/hot-paths-no-store-copy.test.ts both bodies), held notices, place and restart notes.
+ * Kept JSON files are never racy here (json-kept.ts _setRacyMsForTest(0)): a send reads a Threads file
+ * again only when it changed since the last read, as it does 100 ms or more after a write.
  *
  * A ratchet a land runs for any change to the server (WATCHED below).
  */
@@ -123,13 +127,13 @@ import { _meterHandedTasksForTest, addTask, addTasksBulk, updateTask, updateTask
 import { createSessionRecord, getSessionByClaudeId, listSessions } from '../../src/core/session-tracker.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
-import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
+import { allFilingsSettled, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
 import { noteTeamAsk, pendingTeamAsks } from '../../src/core/org/team-asks.js'
 import { _orgTreeBuildsForTest } from '../../src/core/org/org-tree.js'
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js'
 import { _setConfigMemoryForTest, startConfigMemoryWatch } from '../../src/core/config-memory.js'
 import { _setStampSettledForTest } from '../../src/core/file-stamp.js'
-import { RACY_MS, _resetJsonKeptForTesting } from '../../src/utils/json-kept.js'
+import { _setRacyMsForTest } from '../../src/utils/json-kept.js'
 import { rng } from '../helpers/real-size-home.js'
 
 /**
@@ -182,6 +186,9 @@ beforeAll(async () => {
   _setConfigMemoryForTest('watch', { settledMs: 0 })
   stopWatch = startConfigMemoryWatch(60 * 60_000)
   _setStampSettledForTest(0)
+  // A JSON file kept by its stamp is not kept when written in the last 100 ms (utils/json-kept.ts RACY_MS):
+  // here none is racy, so whether a send reads a kept file again does not hang on how soon it came.
+  _setRacyMsForTest(0)
   ssh = isolateFromRealSsh()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(path.dirname(CONFIG_FILE), { recursive: true })
@@ -218,6 +225,7 @@ afterAll(async () => {
   stopWatch()
   _setConfigMemoryForTest(null)
   _setStampSettledForTest(null)
+  _setRacyMsForTest(null)
   io.state.on = false
   io.state.classOf = () => null
   ssh.restore()
@@ -265,12 +273,12 @@ async function personSend(kind: Kind, text: string): Promise<Counted> {
 /** Two sends into `kind`; the second, warm, counted. */
 async function warmSend(kind: Kind, n: number): Promise<Counted> {
   await personSend(kind, `Warm up the ${kind}, round ${n}`)
-  // The JSON files a send reads are kept by their stamp, but not one written in the last RACY_MS
-  // (utils/json-kept.ts): whether the warm-up's read came that soon after a write is timing. So the
-  // counted send starts with every file older than that and none kept: it reads each kept file once.
-  await new Promise((resolve) => setTimeout(resolve, RACY_MS + 50))
-  _resetJsonKeptForTesting()
-  return personSend(kind, `Then the ${kind}, round ${n}`)
+  // The counted send's own filing reservation is used, not ended by its 2 s timer (org/thread-filings.ts):
+  // a warm send takes about 0.1 s. (The first, cold, warm-up of a run can take over 2 s; it is not held.)
+  const unused = unusedFilingReservations()
+  const counted = await personSend(kind, `Then the ${kind}, round ${n}`)
+  expect(unusedFilingReservations() - unused, `${kind}: the counted send's filing reservation was used`).toBe(0)
+  return counted
 }
 
 /** The first board's warm sends, made once for every case that reads them (each case can run alone). */
@@ -300,9 +308,16 @@ describe('a warm person\'s send, before its row is stored', () => {
     }
   }, 120_000)
 
-  it('copies no list of the whole board', async () => {
+  it('copies no more tasks than today', async () => {
     const first = await measured()
-    for (const kind of KINDS) expect(first[kind].copies, `${kind}: tasks copied out to the send`).toBeLessThan(BOARD / 2)
+    for (const kind of KINDS) expect(first[kind].copies, `${kind}: tasks copied out to the send (today ${EXPECTED_COPIES[kind]})`).toBeLessThanOrEqual(EXPECTED_COPIES[kind])
+  }, 120_000)
+
+  it('keeps a Threads file it read across sends: the next send reads it only if it changed', async () => {
+    const first = await measured()
+    // The lead's team note read its worker's Threads file on the warm-up; nothing wrote it since.
+    expect(first.lead.io['fs.stat org/threads/<worker>.json'], 'the lead asks the file\'s stamp').toBe(1)
+    expect(first.lead.io['fs.readFile org/threads/<worker>.json'], 'and keeps what it read').toBeUndefined()
   }, 120_000)
 
   it('builds the org tree once a send: before the row is stored for a lead or the main agent, after it for a worker', async () => {
@@ -332,6 +347,8 @@ describe('a warm person\'s send, before its row is stored', () => {
     for (const kind of KINDS) spread[kind] = await warmSend(kind, 3)
     console.log('send-before-store reads', JSON.stringify({ first: KINDS.map((k) => first[k].reads), twice: KINDS.map((k) => twice[k].reads), spread: KINDS.map((k) => spread[k].reads) }))
     for (const kind of KINDS) {
+      // What the store copies out does not grow with the board.
+      expect(Math.max(twice[kind].copies, spread[kind].copies), `${kind}: copies on the larger boards`).toBeLessThanOrEqual(EXPECTED_COPIES[kind])
       expect(twice[kind].reads / first[kind].reads, `${kind}: twice the tasks`).toBeLessThan(2.3)
       expect(spread[kind].reads / twice[kind].reads, `${kind}: four times the projects`).toBeLessThan(1.3)
     }
@@ -365,7 +382,7 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'sql sessions.sqlite SELECT * FROM sessions WHERE claude_session_id = ?': 1,
     'fs.existsSync tasks/tasks.sqlite': 9,
     'sql tasks.sqlite PRAGMA data_version': 9,
-    // The ORG rules above it (org-rules-hint.ts), its lead's guidance (team-guidance-hint.ts), its Threads file (read once, then kept by its stamp).
+    // The ORG rules above it (org-rules-hint.ts), its lead's guidance (team-guidance-hint.ts), its Threads file (written by the warm-up's filing: read once, then kept by its stamp).
     'fs.readFile artifacts/nodes/<lead>/org-rules.md': 1,
     'fs.readFile artifacts/nodes/<main>/org-rules.md': 1,
     'fs.stat artifacts/nodes/<lead>/guidance.md': 1,
@@ -384,13 +401,12 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'fs.stat org/threads/<lead>.json': 3,
     'fs.readFile org/threads/<lead>.json': 1,
     // Its team note (team-note.ts): what it was told, its team's asks, the asks kept per task, and the
-    // worker's ask the worker's send kept (its thread and the user's ask).
+    // worker's ask the worker's send kept (the user's ask; its thread kept since the warm-up read it).
     'fs.readFile org/team-notes.json': 1,
     'fs.readFile org/team-asks.json': 1,
     'fs.readdir user-asks': 1,
     'fs.readFile user-asks/<worker>.json': 1,
     'fs.stat org/threads/<worker>.json': 1,
-    'fs.readFile org/threads/<worker>.json': 1,
   },
   main: {
     ...SESSION_READS,
@@ -404,5 +420,7 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'fs.readFile org/main-digest.json': 1,
   },
 }
+/** Today's copies (read at 694a71e9d7: the single tasks getTask copies out). Lower it when a lookup copies fewer; never raise it. */
+const EXPECTED_COPIES: Record<Kind, number> = { worker: 7, lead: 6, main: 6 }
 /** Today's reads of the board on the first board (2026-12-22; the lead's and Main's include their Brief's). */
 const EXPECTED_READS: Record<Kind, number> = { worker: 7_684, lead: 48_995, main: 61_758 }

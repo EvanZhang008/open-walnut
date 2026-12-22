@@ -73,8 +73,8 @@ function board(seed: number, count?: number, names: readonly string[] = NAMES): 
 /** A real user's size: TASK_ROWS tasks over 60 projects (a lead is drawn for about a fifth of the tasks, as above). */
 const REAL_PROJECTS = Array.from({ length: 60 }, (_, i) => `Project ${i}`)
 
-/** The seeds: the same 600 each run, and one from the clock, printed so a red run can be made again. */
-const CLOCK_SEED = Date.now() % 1_000_000_007
+/** The seeds: the same 600 each run, and one from the clock, printed: ORG_TREE_SEED=<it> runs a red one again. */
+const CLOCK_SEED = Number(process.env.ORG_TREE_SEED) || Date.now() % 1_000_000_007
 const SEEDS = [...Array.from({ length: 600 }, (_, i) => i + 1), CLOCK_SEED]
 
 describe('buildOrgTree picks leads from the leads alone', () => {

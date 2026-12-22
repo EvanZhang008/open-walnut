@@ -76,7 +76,8 @@ describe('the Brief hint of a send into a lead', () => {
     await taskStoreSnapshot()
     const before = copied()
     const prepared = await prepareHintedSend(LEAD_SID, await getSessionByClaudeId(LEAD_SID), 'How are the pears?', { sentBy: 'person' })
-    expect(copied() - before, 'task rows copied by the send\'s hints').toBeLessThan(TASKS / 2)
-    expect(prepared.enqueueText).toContain('Brief')
+    expect(copied() - before, 'task rows copied by the send\'s hints').toBe(0)
+    // The words of a Brief that is there (brief-hint.ts briefHintText), not those of none yet (which reads no board).
+    expect(prepared.enqueueText).toMatch(/your Brief (is behind|was written)/)
   })
 })

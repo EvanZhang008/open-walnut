@@ -55,12 +55,15 @@ function touch(store: Map<string, Kept>, filePath: string, k: Kept, keepMs: numb
  * apart: such a file is read, never kept (git's rule for a racy index entry).
  */
 export const RACY_MS = 100;
+let racyMs = RACY_MS;
+/** Tests: the racy window (null: RACY_MS again), so a test that keeps files needs no sleep. */
+export function _setRacyMsForTest(ms: number | null): void { racyMs = ms ?? RACY_MS; }
 
 /** The stamp a kept value is held for (inode, size, mtime, ctime; 'none': missing), with no read: null when it cannot tell (racy, unreadable). */
 export async function keptStampOf(filePath: string): Promise<string | null> {
   try {
     const s = await fs.stat(filePath);
-    if (Date.now() - Math.max(s.mtimeMs, s.ctimeMs) < RACY_MS) return null;
+    if (Date.now() - Math.max(s.mtimeMs, s.ctimeMs) < racyMs) return null;
     return `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'none';
