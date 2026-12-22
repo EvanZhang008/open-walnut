@@ -89,17 +89,17 @@ describe('runnerLiveness: what a host asks its runner', () => {
     expect(await runnerLiveness(runner(null)).alive(row('a'))).toBe(false)
   })
 
-  it('gone: only a known death; no answer is not known, nor is a row of this machine with no pid to probe', async () => {
-    // A local row (no host) with a pid this machine found dead.
+  it('gone: only the row\'s pid found dead on this machine; no answer or alive is not known', async () => {
     expect(await runnerLiveness(runner(false)).gone(row('a', { pid: 4242 }))).toBe(true)
-    // A session on a host: the daemon's answer, whatever the row's pid.
-    expect(await runnerLiveness(runner(false)).gone(row('a', { host: 'remote-box' }))).toBe(true)
-    // No answer, or alive.
-    expect(await runnerLiveness(runner(null)).gone(row('a', { host: 'remote-box' }))).toBe(false)
+    expect(await runnerLiveness(runner(null)).gone(row('a', { pid: 4242 }))).toBe(false)
     expect(await runnerLiveness(runner(true)).gone(row('a', { pid: 4242 }))).toBe(false)
-    // A local row with no pid: nothing to probe, and the runner is not asked.
-    const none = runner(false)
-    expect(await runnerLiveness(none).gone(row('a'))).toBe(false)
-    expect(none.turnEndProcessAlive).not.toHaveBeenCalled()
+  })
+
+  it('gone: a row with no positive integer pid is not known, and the runner is not asked (a host row\'s too)', async () => {
+    for (const over of [{}, { pid: 0 }, { pid: -1 }, { pid: 1.5 }, { pid: Number.NaN }, { host: 'remote-box' }, { host: 'remote-box', pid: 0 }] as Array<Partial<SessionRecord>>) {
+      const none = runner(false)
+      expect(await runnerLiveness(none).gone(row('a', over)), JSON.stringify(over)).toBe(false)
+      expect(none.turnEndProcessAlive, JSON.stringify(over)).not.toHaveBeenCalled()
+    }
   })
 })

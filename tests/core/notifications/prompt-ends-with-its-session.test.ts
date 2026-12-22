@@ -225,7 +225,8 @@ describe('a session that stops drops the prompt it was asking', () => {
 
   it('the stale repair of a CLI whose daemon gave no answer twice, then the reconnect finds it alive: the prompt and its card are still there', async () => {
     await asking('sess-no-answer', 'req-no-answer');
-    // A session on a host this server reaches over a link that is down: no daemon answers its probe.
+    // A session on a host this server reaches over a link that is down: no daemon answers, and its row
+    // names no pid of this machine, so its death is not known (runnerLiveness asks only for that).
     await updateSessionRecord('sess-no-answer', { host: 'remote-box' } as never);
     const repair = await staleRepairOf('sess-no-answer');
     expect(await repair.sweep()).toEqual([]);
@@ -247,6 +248,35 @@ describe('a session that stops drops the prompt it was asking', () => {
     await flushExpiry();
     expect((await getSessionByClaudeId('sess-no-answer'))?.pendingPermission?.requestId).toBe('req-no-answer');
     expect(await cardOf('req-no-answer')).toBeUndefined();
+  });
+
+  it('the stale repair of a row whose pid this server may not signal (EPERM): a process lives under it, so the prompt and its card stay', async () => {
+    await asking('sess-eperm', 'req-eperm');
+    const pid = exitedPid();
+    await updateSessionRecord('sess-eperm', { pid } as never);
+    // The pid is taken by a process of another user: a probe of it is refused, never answered gone.
+    const kill = process.kill.bind(process);
+    const probed: number[] = [];
+    const spy = vi.spyOn(process, 'kill').mockImplementation(((target: number, signal?: string | number) => {
+      if (target === pid && signal === 0) {
+        probed.push(target);
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      }
+      return kill(target, signal as never);
+    }) as never);
+    try {
+      const repair = await staleRepairOf('sess-eperm');
+      expect(await repair.sweep()).toEqual([]);
+      expect(await repair.sweep()).toEqual(['sess-eperm']);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await getSessionByClaudeId('sess-eperm')).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed' });
+    // The known-death check asked this machine about that pid, and was refused.
+    expect(probed).toContain(pid);
+    await flushExpiry();
+    expect((await getSessionByClaudeId('sess-eperm'))?.pendingPermission?.requestId).toBe('req-eperm');
+    expect(await cardOf('req-eperm')).toBeUndefined();
   });
 
   it('a stop for a lost connection keeps it: the remote CLI may still be asking', async () => {

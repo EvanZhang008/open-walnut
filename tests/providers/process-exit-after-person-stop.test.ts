@@ -12,7 +12,7 @@
  *   with no teardown mark the exit is a failure, and its write said error (daemon_reported_exit) over
  *   the person's stop, a status move the runner's turn-end write of the error then followed.
  * Now the exit writes only that the pid is gone: the row keeps the person's status, reason, author and
- * time, and no status move is added.
+ * time, and no status move is added; its session:error says the person ended it (endedByPerson).
  *
  * Real: the tracker and its SQLite store, the task store, the singleton runner (its SESSION_ERROR
  * turn-end write), terminateSession, the stop coordinator with its own deps, a ClaudeCodeSession
@@ -172,8 +172,11 @@ describe('the CLI exits with no code after a person\'s Stop the coordinator conf
     expect((await tracker.getSessionByClaudeId(SID))?.pid).toBe(PID)
 
     // What the exit says to the rest of the server.
-    const said: Array<{ name: string; error?: unknown }> = []
-    bus.subscribe('main-ai', (e) => { said.push({ name: e.name, error: (e.data as { error?: unknown }).error }) })
+    const said: Array<{ name: string; error?: unknown; endedByPerson?: unknown }> = []
+    bus.subscribe('main-ai', (e) => {
+      const d = e.data as { error?: unknown; endedByPerson?: unknown }
+      said.push({ name: e.name, error: d.error, ...('endedByPerson' in d ? { endedByPerson: d.endedByPerson } : {}) })
+    })
 
     // The daemon's exit message carries no code: read as 1, a failure with no teardown mark.
     daemon.emitEvent('exit', { sid: SID })
@@ -188,7 +191,8 @@ describe('the CLI exits with no code after a person\'s Stop the coordinator conf
     expect(endedByPerson(row!)).toBe(true)
     expect(row?.last_status_change).toBe(stopped?.last_status_change)
     expect(row?.status_history).toEqual(stopped?.status_history)
-    // The exit is still told as a session error (the runner ends the turn with it): one, with its words.
-    expect(said.filter((e) => e.name === EventNames.SESSION_ERROR)).toEqual([{ name: EventNames.SESSION_ERROR, error: 'Session process exited with code 1' }])
+    // The runner still ends the turn with the exit's session:error, which says the person ended it:
+    // no card, phase move or error row follows (tests/e2e/person-stop-exit-notice-e2e.test.ts).
+    expect(said.filter((e) => e.name === EventNames.SESSION_ERROR)).toEqual([{ name: EventNames.SESSION_ERROR, error: 'Session process exited with code 1', endedByPerson: true }])
   })
 })

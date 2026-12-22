@@ -152,6 +152,8 @@ export function initPushNotifications(): void {
           if (data.startRecovery) break
           // The parked message says it, with Retry (Claude Code not installed yet): a setup step at this computer.
           if (data.saidOnMessage) break
+          // The exit of a process a person's Stop ended: their own Stop, nothing to tell them.
+          if (data.endedByPerson) break
           const error = data.error
           const lane = await laneIdsFor(data.sessionId)
           if (lane === 'silent') break

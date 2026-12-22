@@ -724,6 +724,23 @@ describe('SessionHookDispatcher', () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it('session:error of a CLI a person\'s Stop ended (endedByPerson) fires no onTurnError: a turn the user stops fires none', async () => {
+      const handler = vi.fn();
+      dispatcher.init([makeHook({ hooks: ['onTurnError'], handler })]);
+
+      bus.emit(EventNames.SESSION_ERROR, {
+        sessionId: 's1', error: 'Session process exited with code 1', endedByPerson: true,
+      }, ['*'], { source: 'session-runner' });
+      // The same exit with no person's end fires it: the tick below could see a call.
+      bus.emit(EventNames.SESSION_ERROR, {
+        sessionId: 's2', error: 'Session process exited with code 1',
+      }, ['*'], { source: 'session-runner' });
+
+      await tick();
+
+      expect(handler.mock.calls.map((c) => c[0].sessionId)).toEqual(['s2']);
+    });
+
     it('session:error with source=subagent-runner is skipped', async () => {
       const handler = vi.fn();
       dispatcher.init([makeHook({ hooks: ['onTurnError'], handler })]);

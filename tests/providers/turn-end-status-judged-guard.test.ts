@@ -392,10 +392,33 @@ describe('a session\'s status writes judge a row a person ended', () => {
     ])
     const ifs: string[] = []
     walk(rule, (n) => { if (ts.isIfStatement(n)) ifs.push(squash(n.expression)) })
-    expect(ifs).toEqual(['!endedByPerson(row)||exiting.spawnedAtMs>Date.parse(row.status_history![0]!.timestamp)'])
+    expect(ifs).toEqual(['!personEndOutlives(row,exiting)'])
     expect(squash(rule).includes('constkept=keepPersonEnd(row,patch,sessionId,phase)')).toBe(true)
+    // The one judgment: a person's end, made at or after the exiting process was spawned.
+    const judge: string[] = []
+    walk(functionNamed('personEndOutlives'), (n) => { if (ts.isReturnStatement(n)) judge.push(squash(n)) })
+    expect(judge).toEqual(['returnendedByPerson(row)&&exiting.spawnedAtMs<=Date.parse(row.status_history![0]!.timestamp)'])
     // The process it reads is read before the exit forgets it.
     expect(squash(exit).includes('constexiting:ExitingProcess={spawnedAtMs:this._spawnedAtMs,pid:this.pid}')).toBe(true)
+  })
+
+  it('the exit\'s turn end says a person\'s end by the same judgment as its writes, and by nothing else', () => {
+    const say = method('ClaudeCodeSession', 'sayExitTurnEnd')
+    // Every verdict it says is personEndOutlives on a row: read at once, or after a pending stop's try.
+    const verdicts: string[] = []
+    walk(say, (n) => {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'say') verdicts.push(squash(n.arguments[0]!))
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'then'
+        && n.arguments.length === 1 && ts.isIdentifier(n.arguments[0]!) && n.arguments[0].text === 'say') verdicts.push('then(say)')
+    })
+    expect(verdicts).toEqual(['!!row&&personEndOutlives(row,exiting)', 'then(say)'])
+    const returns: string[] = []
+    walk(say, (n) => { if (ts.isReturnStatement(n) && n.expression) returns.push(squash(n.expression)) })
+    expect(returns).toEqual(['!!now&&personEndOutlives(now,exiting)', 'false'])
+    // The exit says its turn end only through it.
+    const exit = method('ClaudeCodeSession', 'handleRemoteProcessExit')
+    expect(squash(exit).includes('bus.emit(EventNames.SESSION_ERROR')).toBe(false)
+    expect(squash(exit).includes('this.sayExitTurnEnd(errMsg,startRecovering,exiting)')).toBe(true)
   })
 
   it('every emitStatusChanged call that opts out of the rule is listed with its reason', () => {

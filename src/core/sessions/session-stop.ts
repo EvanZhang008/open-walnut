@@ -90,6 +90,15 @@ export class SessionStopCoordinator {
     finally { if (this.pending.get(sid) === next) this.pending.delete(sid) }
   }
 
+  /**
+   * Resolves once the stop work of `sid` on its way now (a try and its confirm) is done; never
+   * rejects. A process exit that comes while a stop is pending is judged after it (the daemon
+   * reports the exit of the CLI it stopped before it answers: claude-code-session.ts sayExitTurnEnd).
+   */
+  async settled(sid: string): Promise<void> {
+    await this.pending.get(sid)?.catch(() => {})
+  }
+
   async fence(sid: string): Promise<string | null> {
     const record = await this.deps.get(sid)
     if (record?.stopRequest?.state === 'pending') {

@@ -7349,8 +7349,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Route session errors to Notifications. Session panels retain their own
     // contextual error/retry state; the general chat must remain conversational.
     if (event.name === 'session:error') {
-      const { error, taskId, sessionId, errorKind, parked, retryAt } = eventData<'session:error'>(event)
+      const { error, taskId, sessionId, errorKind, parked, retryAt, endedByPerson } = eventData<'session:error'>(event)
       const isDeliveryFailure = errorKind === 'delivery_failed'
+      // The exit of the process a person's Stop ended (judged where the exit's writes keep their end:
+      // providers/claude-code-session.ts personEndOutlives): their Stop, not a fault. No card and no
+      // phase move, as for their Stop itself; the runner ended the turn with this event.
+      if (endedByPerson) {
+        log.web.info('session error of a process a person stopped: no notice, no phase move', { sessionId, taskId })
+        bus.emit(EventNames.SESSION_ENDED, { sessionId, taskId }, ['web-ui'], { source: 'session-error' })
+        return
+      }
       // First, before anything below can return or wait: the host that runs this session refused it on
       // a gone folder, so this leader takes the runner's folder-gone way for it (a released workspace
       // made again, then what waited sent). A turn a retrier keeps still needs its folder.

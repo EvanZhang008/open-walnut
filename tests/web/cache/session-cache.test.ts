@@ -9,6 +9,8 @@
  *   - Handles WS reconnect by refreshing all tracked sessions
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // ── Mocks (vi.hoisted ensures these exist before vi.mock factories run) ─────
 
@@ -599,6 +601,22 @@ describe('WS: session:error', () => {
     const state = getStreamState('sid')!;
     expect(state.isStreaming).toBe(false);
     expect(state.blocks).toHaveLength(0);
+  });
+
+  it('ends the turn with no error row for the exit of a CLI a person\'s Stop ended (endedByPerson)', () => {
+    trackSession('sid');
+    fireEvent('session:text-delta', { sessionId: 'sid', delta: 'partial' });
+    fireEvent('session:error', { sessionId: 'sid', error: 'Session process exited with code 1', endedByPerson: true });
+    const state = getStreamState('sid')!;
+    expect(state.isStreaming).toBe(false);
+    expect(state.blocks).toHaveLength(1);
+    expect(state.blocks.some((b) => b.type === 'system')).toBe(false);
+    expect(state.completedLen).toBe(1);
+  });
+
+  it('the session panel\'s own stream (useSessionStream) adds its error row on the same rule', () => {
+    const hook = fs.readFileSync(path.resolve(import.meta.dirname, '../../../web/src/hooks/useSessionStream.ts'), 'utf8');
+    expect(hook).toContain('if (error && !isFolderGoneReason(error) && !saidOnMessage && !endedByPerson) {');
   });
 
   it('truncates long error messages to 500 chars', () => {

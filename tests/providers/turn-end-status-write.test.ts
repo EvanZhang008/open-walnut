@@ -985,22 +985,31 @@ describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemotePr
 })
 
 /**
- * Random orders of the events around a person's end, each case from a seed in its name (set
- * WALNUT_TEST_SEED to replay one): a Stop asked (the row holds it pending, the teardown marked as
- * terminate marks it), the host's answer to it, the CLI's exit (with the mark when a Stop was asked),
- * the process dying with no exit report, the host's stale repair (two sweeps), and a new process
- * (a resume, its init read). The invariants, after every event:
+ * Random orders of the events around a person's end: a Stop asked (the row holds it pending, the
+ * teardown marked as terminate marks it), the host's answer to it, the CLI's exit (with the mark when
+ * a Stop was asked), the process dying with no exit report, the host's stale repair (two sweeps), a
+ * new process (a resume, its init read), and the CLI asking a permission prompt (the row holds it).
+ * Each case draws from a seed: a fixed set, and one more from WALNUT_TEST_SEED when it is set (its
+ * name does not change with it; the seed is in every message, to replay it). The invariants, after
+ * every event:
  * - a person's end changes only by a person's act or a new process: an exit, a silent death and the
  *   stale repair leave its status, reason, author, time and moves as they were;
  * - with no person's end, a machine's event lands: an exit is an error (an expected teardown with the
  *   mark), the stale repair of a dead process writes it stopped;
- * - after the host's answer the row is the person's stop, whatever came before it.
+ * - after the host's answer the row is the person's stop, whatever came before it;
+ * - a prompt the CLI asks is held while the row is live, and no ended row holds one: the stale
+ *   repair's stop keeps it only while the death is not known, and here it is (the model's process is
+ *   dead), so the repair settles it.
  */
-describe('random orders of a Stop, its answer, exits, a silent death, the stale repair and a resume', () => {
-  type Ev = 'ask' | 'confirm' | 'exit' | 'die' | 'repair' | 'resume'
-  const EVENTS: Ev[] = ['ask', 'confirm', 'exit', 'die', 'repair', 'resume']
-  const BASE = Number(process.env.WALNUT_TEST_SEED ?? Date.now() % 1_000_000_000)
-  const CASES = process.env.WALNUT_TEST_SEED ? 1 : 12
+describe('random orders of a Stop, its answer, exits, a silent death, the stale repair, a resume and a prompt', () => {
+  type Ev = 'ask' | 'confirm' | 'exit' | 'die' | 'repair' | 'resume' | 'prompt'
+  const EVENTS: Ev[] = ['ask', 'confirm', 'exit', 'die', 'repair', 'resume', 'prompt']
+  /**
+   * Fixed seeds drawn so every order of interest comes up: a prompt held when the process dies and the
+   * stale repair settles it (53, 67, 69, 133, 199, 238), and orders with no prompt at the repair
+   * (1, 2, 4, 7).
+   */
+  const FIXED_SEEDS = [1, 2, 4, 7, 53, 67, 69, 133, 199, 238]
   const STEPS = 8
   /** mulberry32: the same seed draws the same order. */
   const draw = (seed: number) => {
@@ -1020,9 +1029,13 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
     last_status_change: row?.last_status_change, status_history: row?.status_history,
   })
 
-  for (let i = 0; i < CASES; i++) {
-    const seed = BASE + i
-    it(`seed ${seed}`, async () => {
+  const named: Array<[string, number]> = FIXED_SEEDS.map((seed, k) => [`fixed order ${k + 1}`, seed])
+  if (process.env.WALNUT_TEST_SEED) named.push(['the order of WALNUT_TEST_SEED', Number(process.env.WALNUT_TEST_SEED)])
+  /** The fixed orders' stale repairs that settled a prompt the row held (a known death). */
+  const settledByRepair: number[] = []
+
+  for (const [name, seed] of named) {
+    it(name, async () => {
       const { createHostStaleRepair } = await import('../../src/core/session-channel/host-stale-repair.js')
       const rnd = draw(seed)
       const done: string[] = []
@@ -1035,6 +1048,9 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
       let pending: StopRequest | null = null
       let marked = false
       let stops = 0
+      let prompts = 0
+      /** The prompt the row holds, as the model says (the CLI asked it while the row was live). */
+      let held: string | null = null
       const repair = createHostStaleRepair({
         ownRows: async () => [(await tracker.getSessionByClaudeId(SID))!],
         alive: async () => alive,
@@ -1050,6 +1066,11 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
         if ((ev === 'exit' || ev === 'die') && !alive) { step--; continue }
         if (ev === 'resume' && alive) { step--; continue }
         if (ev === 'ask' && pending) { step--; continue }
+        // A prompt is asked by a live CLI on a live row, one at a time.
+        if (ev === 'prompt') {
+          const now = await tracker.getSessionByClaudeId(SID)
+          if (!alive || held || (now?.process_status !== 'running' && now?.process_status !== 'idle')) { step--; continue }
+        }
         done.push(ev)
         const before = await tracker.getSessionByClaudeId(SID)
         if (ev === 'ask') {
@@ -1090,9 +1111,18 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
             expect(endOf(row), why('the stale repair leaves a person\'s end as it was')).toEqual(personEnd)
           } else if (!alive && (before?.process_status === 'running' || before?.process_status === 'idle')) {
             expect(row, why('the stale repair writes a dead process stopped')).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed', status_changed_by: 'system' })
+            // Its death is known (gone): the prompt the row held is settled with the stop.
+            if (before?.pendingPermission) {
+              expect(row?.pendingPermission, why('the stale repair of a known death settles the prompt')).toBeUndefined()
+              settledByRepair.push(seed)
+            }
           } else {
             expect(endOf(row), why('the stale repair leaves a live or ended row alone')).toEqual(endOf(before))
           }
+        } else if (ev === 'prompt') {
+          held = `req-random-${++prompts}`
+          await tracker.updateSessionRecord(SID, { pendingPermission: { requestId: held, toolName: 'Bash', subtype: 'can_use_tool', receivedAt: new Date().toISOString() } } as never)
+          expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission?.requestId, why('the row holds the prompt its CLI asked')).toBe(held)
         } else {
           await newProcessSpawned(PID)
           feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
@@ -1100,11 +1130,24 @@ describe('random orders of a Stop, its answer, exits, a silent death, the stale 
           alive = true
           marked = false
           personEnd = null
+          // What a new process does with a prompt of the one before is not this model's: it follows the row.
+          held = row?.pendingPermission?.requestId ?? null
           expect(row?.process_status, why('a new process\'s init makes the row live')).toBe('running')
           expect(endedByPerson(row!), why('a new process ends the person\'s end')).toBe(false)
         }
         if (personEnd) expect(endedByPerson((await tracker.getSessionByClaudeId(SID))!), why('a person\'s end still reads as one')).toBe(true)
+        const after = await tracker.getSessionByClaudeId(SID)
+        if (after?.process_status === 'stopped' || after?.process_status === 'error') {
+          expect(after.pendingPermission, why('no ended row holds a prompt')).toBeUndefined()
+          held = null
+        } else if (held) {
+          expect(after?.pendingPermission?.requestId, why('a live row keeps the prompt its CLI asked')).toBe(held)
+        }
       }
     })
   }
+
+  it('the fixed orders reach a prompt that the stale repair settles (gone and settle are drawn)', () => {
+    expect(settledByRepair.filter((seed) => FIXED_SEEDS.includes(seed)).length).toBeGreaterThan(0)
+  })
 })

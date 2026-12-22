@@ -59,7 +59,7 @@ afterEach(() => {
 })
 
 describe('the turn-end edge a fact says by its data alone', () => {
-  it('a clean result hands back; an error result and a session error are errors; work that goes on and a delivery failure move nothing', () => {
+  it('a clean result hands back; an error result and a session error are errors; work that goes on, a delivery failure and a person\'s end move nothing', () => {
     expect(turnEndEdgeOf('session:result', { sessionId: 's' })).toBe('session:result')
     expect(turnEndEdgeOf('session:result', { isError: true })).toBe('session:error')
     expect(turnEndEdgeOf('session:result', { wakeupPending: true })).toBeNull()
@@ -69,6 +69,8 @@ describe('the turn-end edge a fact says by its data alone', () => {
     expect(turnEndEdgeOf('session:result', { interrupted: true, compactionStopped: true })).toBe('session:result')
     expect(turnEndEdgeOf('session:error', { error: 'x' })).toBe('session:error')
     expect(turnEndEdgeOf('session:error', { errorKind: 'delivery_failed' })).toBeNull()
+    // The exit of a CLI a person's Stop ended moves no phase, as their Stop itself moves none.
+    expect(turnEndEdgeOf('session:error', { error: 'Session process exited with code 1', endedByPerson: true })).toBeNull()
     expect(turnEndEdgeOf('session:tool-use', {})).toBeNull()
   })
 })

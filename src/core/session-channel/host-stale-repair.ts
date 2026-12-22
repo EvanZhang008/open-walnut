@@ -14,8 +14,8 @@
  *                     known" (no daemon answer), which a reconnect's rescue may still undo, so the
  *                     row keeps the prompt it was asking for that rescue (session-tracker.ts
  *                     cannotAnswerPrompts)
- *   known gone        only when `gone` says the process is gone for sure (the daemon answered so,
- *                     or this machine found the row's pid dead: runnerLiveness) is the stop final:
+ *   known gone        only when `gone` says the process is gone for sure (this machine found the
+ *                     row's pid dead: runnerLiveness) is the stop final:
  *                     the prompt goes with it (`settle`: settleStoppedPrompt, as the health monitor
  *                     settles after its own local pid probe); only the host may clear its row's prompt
  *   a restart's death before that write, the death goes to this host's restart recovery
@@ -28,7 +28,6 @@
  * One sweep at a time; a sweep that fails is logged and the next one runs.
  */
 import type { SessionRecord } from '../types.js'
-import { execHostOf } from '../sessions/session-row-owner.js'
 
 export interface HostStaleRepairDeps {
   ownRows(): Promise<SessionRecord[]>
@@ -62,13 +61,15 @@ export interface RunnerLiveness {
 /**
  * How a host asks its runner about a row's process. `alive`: its live object, or the record's
  * process attached again (no daemon answer reads as dead here, which is why a stop on it is not
- * final). `gone`: only a known death, the daemon's answer for a session it reaches, or a dead pid on
- * this machine; no answer, or a local row with no pid to probe, is not known.
+ * final). `gone`: only a known death, the row's pid (a positive integer) found dead on this machine;
+ * a row with no such pid is not known, and the runner is not asked. Only this machine's: the rows
+ * asked about are this host's own (host-resend.ts ownRows, rowOwnedHere), whose CLI runs here
+ * (session-row-owner.ts execHostOf), so no daemon of another machine is asked.
  */
 export function runnerLiveness(runner: RunnerLiveness): Required<Pick<HostStaleRepairDeps, 'alive' | 'gone'>> {
   return {
     alive: async (row) => !!(await runner.getOrAttachLiveSession(row.claudeSessionId)),
-    gone: async (row) => (row.pid != null || !!execHostOf(row)) && (await runner.turnEndProcessAlive(row)) === false,
+    gone: async (row) => Number.isInteger(row.pid) && row.pid! > 0 && (await runner.turnEndProcessAlive(row)) === false,
   }
 }
 

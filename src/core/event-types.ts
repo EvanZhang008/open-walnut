@@ -360,6 +360,12 @@ export interface SessionErrorEvent {
   parked?: boolean;
   /** The parked message's own row says this error, with its Retry: the panel adds no error row. */
   saidOnMessage?: boolean;
+  /**
+   * The exit of the process a person's Stop ended (the row keeps their end:
+   * providers/claude-code-session.ts personEndOutlives). Still the turn's end, for the runner and
+   * the queue's hand-on; nothing else: no error card, push, phase move, turn-error hook or error row.
+   */
+  endedByPerson?: true;
   /** delivery_failed only: the host did not answer in time and the batch is sent again then (ISO). */
   retryAt?: string;
   /**

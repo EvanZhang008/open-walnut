@@ -415,18 +415,27 @@ function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessio
 interface ExitingProcess { spawnedAtMs: number; pid: number | null }
 
 /**
+ * Is `row`'s end a person's end of the exiting process (their Stop the host confirmed, made after
+ * this object spawned it)? The one judgment of a process exit: its writes keep that end
+ * (exitWriteOn), and its turn end says so (handleRemoteProcessExit, SessionErrorEvent.endedByPerson).
+ * A process spawned after the person's end is new work they started (a resume, the message after a
+ * Retry): its exit is a real exit.
+ */
+function personEndOutlives(row: SessionRecord, exiting: ExitingProcess): boolean {
+  return endedByPerson(row) && exiting.spawnedAtMs <= Date.parse(row.status_history![0]!.timestamp)
+}
+
+/**
  * A process exit's write (handleRemoteProcessExit), judged on the row as keepPersonEnd judges a
  * status write, for the process the person's end was about. Over that end (their Stop the host
  * confirmed, then the CLI's exit report: an exit with no code reads as code 1,
  * remote-session-manager.ts) the exit writes none of the fields a person's end keeps: their status,
  * reason, author and time stay, and so does their end (endedByPerson). The pid goes only when the row
  * still names the exiting process's (a pid persisted since is another process's). What the end does
- * not keep still lands (an archive's mark). `patch` itself on any other row, and for a process this
- * object spawned after the person's end (new work they started: a resume, the message after a
- * Retry), whose exit is a real exit.
+ * not keep still lands (an archive's mark). `patch` itself on any other row (personEndOutlives).
  */
 function exitWriteOn(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string, exiting: ExitingProcess): Partial<SessionRecord> {
-  if (!endedByPerson(row) || exiting.spawnedAtMs > Date.parse(row.status_history![0]!.timestamp)) return patch
+  if (!personEndOutlives(row, exiting)) return patch
   const kept = keepPersonEnd(row, patch, sessionId, phase)
   return 'pid' in patch && exiting.pid != null && row.pid === exiting.pid ? { ...kept, pid: undefined } : kept
 }
@@ -8295,14 +8304,55 @@ export class ClaudeCodeSession {
 
     if (!this.resultEmitted) {
       this.resultEmitted = true
+      this.sayExitTurnEnd(errMsg, startRecovering, exiting)
+      if (startRecovering) this._quietDeathError = errMsg
+    }
+  }
+
+  /**
+   * The turn end of a process exit (handleRemoteProcessExit): a session:error, the runner's turn end
+   * and the queue's hand-on either way. The exit of the process a person's Stop ended
+   * (personEndOutlives, the judgment its writes keep that end by) says so (`endedByPerson`): no
+   * error card, push, phase move or error row follows it.
+   * Judged on the row as it stands, read at once: a confirm or a lost host's stop writes a person's
+   * end only over a stop still pending, so a row with none pending is judged now, as the exit's own
+   * writes judge it. With one pending, its try may be the one that ended this process: the daemon
+   * ends the CLI and reports the exit before it answers the stop, so the exit comes first. Said once
+   * the try on its way settled, judged on the row then. No try on its way (one waiting for its next
+   * try): judged then all the same, a real exit unless the row says otherwise.
+   */
+  private sayExitTurnEnd(errMsg: string, startRecovering: boolean, exiting: ExitingProcess): void {
+    const sid = this.claudeSessionId
+    const say = (byPerson: boolean): void => {
       bus.emit(EventNames.SESSION_ERROR, {
-        sessionId: this.claudeSessionId ?? undefined,
+        sessionId: sid ?? undefined,
         taskId: this.taskId,
         error: errMsg,
         ...(startRecovering ? { startRecovery: true } : {}),
+        ...(byPerson ? { endedByPerson: true as const } : {}),
       }, ['main-ai', 'session-runner'], { source: 'session-runner' })
-      if (startRecovering) this._quietDeathError = errMsg
     }
+    let row: SessionRecord | null = null
+    try { row = sid ? sessionPort().records.tracker.getSessionByClaudeIdSync(sid) : null } catch (err) {
+      // No row to judge (the store is not open): said as an exit, as before.
+      log.session.warn('process exit: its row could not be read; said as an exit', { sessionId: sid, error: String(err) })
+    }
+    if (!sid || !row || row.stopRequest?.state !== 'pending' || personEndOutlives(row, exiting)) {
+      say(!!row && personEndOutlives(row, exiting))
+      return
+    }
+    log.session.info('process exit while a stop is pending: its turn end is said once the stop\'s try settles', {
+      sessionId: sid, taskId: this.taskId, stopRequestId: row.stopRequest.id,
+    })
+    void keepStoreWork((async () => {
+      const { sessionStops } = await sessionPort().recovery.loadSessionStop()
+      await sessionStops.settled(sid)
+      const now = await sessionPort().records.tracker.getSessionByClaudeId(sid)
+      return !!now && personEndOutlives(now, exiting)
+    })().catch((err) => {
+      log.session.warn('process exit: the row after the pending stop could not be read; said as an exit', { sessionId: sid, error: String(err) })
+      return false
+    }).then(say))
   }
 
   /**

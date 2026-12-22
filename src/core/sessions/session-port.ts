@@ -37,6 +37,7 @@ export type SessionTrackerPort = Pick<Tracker,
   | 'getAcpIdentityReplacementTarget'
   | 'getAllAliveSessionsByHost'
   | 'getSessionByClaudeId'
+  | 'getSessionByClaudeIdSync'
   | 'heldSessionRecord'
   | 'isNoOpUpdate'
   | 'listOrphanCandidates'

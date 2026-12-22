@@ -12,7 +12,8 @@
  *   session:result  interrupted: none (a Stop of a compaction-only turn: a result edge); work that
  *                   goes on after the reply (a team, a detached background command, an armed
  *                   wakeup): none; an error result: session:error; else session:result
- *   session:error   a delivery failure is no turn outcome: none; else session:error
+ *   session:error   a delivery failure is no turn outcome: none; the exit of a process a person's
+ *                   Stop ended (endedByPerson): none, as for their Stop itself; else session:error
  *
  * What only the server can know at the time (a quiet turn, a retrier that takes the turn end:
  * turn-run.ts turnEndTakenBy) is checked by the caller and by applySessionPhase, not here.
@@ -31,6 +32,7 @@ interface TurnEndData {
   detachedBgActive?: unknown
   wakeupPending?: unknown
   errorKind?: unknown
+  endedByPerson?: unknown
   hostTakenBy?: unknown
 }
 
@@ -56,6 +58,6 @@ export function turnEndEdgeOf(name: string, data: unknown): TurnEndEdge | null {
     if (turnEndWorkContinues(d)) return null
     return d.isError === true ? 'session:error' : 'session:result'
   }
-  if (name === 'session:error') return d.errorKind === 'delivery_failed' ? null : 'session:error'
+  if (name === 'session:error') return d.errorKind === 'delivery_failed' || d.endedByPerson === true ? null : 'session:error'
   return null
 }

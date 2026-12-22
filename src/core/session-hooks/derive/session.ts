@@ -512,6 +512,8 @@ export function deriveSessionHookPoints(
       // no turn ran, so onTurnError hooks (triage, notify, …) must not fire.
       // The batch is back in 'pending'; the UI was told via SESSION_BATCH_FAILED.
       if (data.errorKind === 'delivery_failed') break;
+      // The exit of a process a person's Stop ended: a turn the user stops fires no turn-end hook.
+      if (data.endedByPerson === true) break;
       results.push({
         hookPoint: 'onTurnError',
         extraPayload: {

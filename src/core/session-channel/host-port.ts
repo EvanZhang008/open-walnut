@@ -237,6 +237,7 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
     getAcpIdentityReplacementTarget: callThrough(t, 'getAcpIdentityReplacementTarget'),
     getAllAliveSessionsByHost: callThrough(t, 'getAllAliveSessionsByHost'),
     getSessionByClaudeId: callThrough(t, 'getSessionByClaudeId'),
+    getSessionByClaudeIdSync: callThrough(t, 'getSessionByClaudeIdSync'),
     heldSessionRecord: callThrough(t, 'heldSessionRecord'),
     isNoOpUpdate: callThrough(t, 'isNoOpUpdate'),
     listOrphanCandidates: callThrough(t, 'listOrphanCandidates'),

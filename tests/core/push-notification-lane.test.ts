@@ -229,6 +229,18 @@ describe('SESSION_ERROR', () => {
     }, false)
     expect(sent).toHaveLength(0)
   })
+
+  it('drops the exit of a process a person\'s Stop ended, lane or not (their own Stop)', async () => {
+    records.set('lane-sid', { claudeSessionId: 'lane-sid', lane: 'chat:general:conv-abc' })
+    records.set('plain-sid', { claudeSessionId: 'plain-sid' })
+    for (const sessionId of ['lane-sid', 'plain-sid']) {
+      await emitAndSettle(EventNames.SESSION_ERROR, { sessionId, error: 'Session process exited with code 1', endedByPerson: true }, false)
+    }
+    expect(sent).toHaveLength(0)
+    // The same exit with no person's end is told (the window above could see a send).
+    await emitAndSettle(EventNames.SESSION_ERROR, { sessionId: 'plain-sid', error: 'Session process exited with code 1' })
+    expect(sent.map((p) => p.title)).toEqual(['Session Error'])
+  })
 })
 
 describe('non-blocking / failure-safe', () => {
