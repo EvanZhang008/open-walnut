@@ -18,6 +18,7 @@ import Database, { type Database as DatabaseType } from '../lib/sqlite.js';
 import { keepMasked } from './credential-originals.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import { guardCopyHandle, openApplyConnection } from '../replica/copy-guard.js';
@@ -25,7 +26,7 @@ import { isHostReplica } from './server-role.js';
 import { mergeLeaderCopy, rowOwnedHere } from './sessions/session-row-owner.js';
 import { claimStart, isClaimed, releaseClaim } from './sessions/starting-claims.js';
 import { prepared } from '../lib/sqlite-prepared.js';
-import { reopenIfWiped } from '../lib/sqlite-wiped.js';
+import { fileWipedInTest, reopenIfWiped } from '../lib/sqlite-wiped.js';
 import { ensureLateIndexes, hasIndex, type LateIndex } from '../lib/sqlite-late-index.js';
 import { keptReader, readFallback, readOffThread, ReaderClosedError, type KeptReader, type ReadQuery } from '../lib/sqlite-read-worker.js';
 import { OVERVIEW_HOST_LATE_INDEX } from './sessions/host-overviews.js';
@@ -195,7 +196,13 @@ export function dbGeneration(): number {
 export function getDb(): DatabaseType | null {
   if (db) {
     const live = reopenIfWiped(SESSION_DB_PATH, db, openShared, closeShared);
-    if (live !== db) { db = live; generation += 1; }
+    if (live !== db) {
+      // A wipe is a close for every write called before it (sessionStoreEpoch), counted once per handle.
+      if (wipeCounted !== db) closes += 1;
+      wipeCounted = null;
+      db = live;
+      generation += 1;
+    }
     return db;
   }
   if (initAttempted) throw initError; // previous open failed; rethrow the real cause (no hot-loop retry)
@@ -736,7 +743,7 @@ async function copyWriteWhenFree(change: CopyChange): Promise<{ keptOwn: number;
     return isHostReplica() ? copyWriter() : shared;
   };
   const run = (h: DatabaseType): CopyApplied => (h === db ? applyCopyIn(h, change) : copyWrite(h, () => applyCopyIn(h, change)));
-  const pending = whenFree('session-db.copy-write', handleNow, run);
+  const pending = whenFree('session-db.copy-write', handleNow, run, sessionStoreEpoch());
   return settledCopy(pending instanceof Promise ? await pending : pending);
 }
 
@@ -989,8 +996,60 @@ export function closeCompanionSessionCopy(): void {
   copyRowsPending = [];
 }
 
-/** Bumped by every closeDb: a write that waited for the lock across one gives up (waitForLockThenRun). */
+/** Bumped by every closeDb and every wipe of the file (getDb's reopenIfWiped replace): the store epoch (sessionStoreEpoch). */
 let closes = 0;
+/** Bumped by closeDb only: a close counts the sections waiting for the lock as given up (countClosedWaits). */
+let dbCloses = 0;
+/** The handle whose file's wipe `closes` counted already (sessionStoreEpoch saw it before getDb replaced it). */
+let wipeCounted: DatabaseType | null = null;
+
+/**
+ * The store epoch: which open of the store a write called now belongs to. It moves at closeDb and
+ * at a wipe of the file under an open handle (a test's removal of the data home: reopenIfWiped
+ * replaces the handle). A write notes it when it is called (session-tracker.ts withWriteLock, or
+ * transactionWhenFree for a section called outside it) and is refused by name, never run in the
+ * store opened after, once it moved (assertSessionStoreEpoch): a write queued before a close either
+ * committed before it or is rejected. Never opens the store: a wipe is seen by the file's absence,
+ * and only in a test process (sqlite-wiped.ts fileWipedInTest; production never wipes its home
+ * under a live server, and its server path never calls closeDb, so the epoch never moves there).
+ */
+export function sessionStoreEpoch(): number {
+  if (db && wipeCounted !== db && fileWipedInTest(SESSION_DB_PATH)) {
+    wipeCounted = db;
+    closes += 1;
+  }
+  return closes;
+}
+
+/** A write refused because the store closed (or was wiped, or the tracker reset) after it was called. */
+export class SessionStoreClosedError extends Error {
+  readonly code = 'SESSION_DB_CLOSED';
+  constructor(readonly label: string, detail: string, readonly site: string | null = null) {
+    super(`session-db: ${detail} (${label})`);
+    this.name = 'SessionStoreClosedError';
+  }
+}
+
+/** The rejection of a write whose store closed after its call: logged with its label and, when traced, where it was called. */
+export function storeClosedError(label: string, detail: string, site: string | null = null): SessionStoreClosedError {
+  log.session.info('session-db: a write called before the store closed was refused', { label, detail, ...(site ? { site } : {}) });
+  return new SessionStoreClosedError(label, detail, site);
+}
+
+/** Throws the write's rejection when the store epoch moved since `epoch`. */
+export function assertSessionStoreEpoch(epoch: number, label: string, detail = 'the store closed after this write was called'): void {
+  if (sessionStoreEpoch() !== epoch) throw storeClosedError(label, detail, sectionSite.getStore()?.site ?? null);
+}
+
+/**
+ * The epoch (and the traced call site) of the tracker's write a section runs for: a section the
+ * write's body calls after its own awaits checks the epoch the write noted at its call, not the one
+ * of the moment it reaches its BEGIN.
+ */
+const sectionSite = new AsyncLocalStorage<{ epoch: number; site: string | null }>();
+export function runInSessionStoreEpoch<T>(epoch: number, site: string | null, fn: () => T): T {
+  return sectionSite.run({ epoch, site }, fn);
+}
 /** What a closeDb stops first (session-prompt-jobs.ts: its armed pass, and a pass under way before its next batch). */
 const onClose = new Set<() => void>();
 export function onSessionDbClose(fn: () => void): void { onClose.add(fn); }
@@ -1006,6 +1065,9 @@ export function _sessionDbOpenForTesting(): boolean {
  */
 export function closeDb(): void {
   closes += 1;
+  // Only closeDb (a wipe moves the epoch too): what the write-sections counts read (countClosedWaits).
+  dbCloses += 1;
+  wipeCounted = null;
   // The sections since the last line, a clean stop's last minutes: the writes this close makes give
   // up counted in it (they give up only on their next try, after it).
   countClosedWaits();
@@ -1100,6 +1162,9 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
       log.session.warn('session-db: a write section was called without its label', { site: callerSite(new Error().stack) });
     }
   }
+  // The epoch of the write this section belongs to, checked before anything here opens the store.
+  const epoch = sectionSite.getStore()?.epoch ?? sessionStoreEpoch();
+  assertSessionStoreEpoch(epoch, label);
   const handle = openForWrite();
   // A host replica's copy is query_only (BEGIN IMMEDIATE is refused there): its sections only
   // read, except a host that runs its sessions, whose sections write its own rows through the
@@ -1108,10 +1173,10 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
   // connection (ownRowWriter), inside the section too.
   if (isHostReplica()) {
     return inLabelledSection(label, () => ownRowWriter()
-      ? whenFree(label, () => ownRowWriter() ?? openForWrite(), fn)
-      : countedStatements(sectionSlot(label), handle, runsTwiceWhenAsked(label, fn)));
+      ? whenFree(label, () => ownRowWriter() ?? openForWrite(), fn, epoch)
+      : countedStatements(sectionSlot(label), handle, runsTwiceWhenAsked(label, fn, epoch)));
   }
-  return whenFree(label, openForWrite, fn);
+  return whenFree(label, openForWrite, fn, epoch);
 }
 
 /**
@@ -1135,7 +1200,7 @@ export function _setSectionRerunForTesting(opts: SectionRerun | null): void {
   (globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] = opts;
 }
 
-function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T): (db: DatabaseType) => T {
+function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T, epoch: number): (db: DatabaseType) => T {
   const rerun = (globalThis as Record<symbol, unknown>)[SECTION_RERUN_KEY] as SectionRerun | null | undefined;
   if (!rerun) return fn;
   return (db) => {
@@ -1151,6 +1216,8 @@ function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T): (db:
     db.exec('RELEASE section_first_pass');
     Object.assign(writeStats, counted);
     rerun.between?.(label, db);
+    // The second pass is a pass too: never run once the store closed or was wiped between them.
+    assertSessionStoreEpoch(epoch, label);
     return fn(db);
   };
 }
@@ -1329,17 +1396,18 @@ function inLabelledSection<T>(label: string, run: () => T): T {
  * extra turn of the loop, so a caller's order of events is what it was with transaction(). Held:
  * tried again after a wait (waitForLockThenRun), on the connection `handleNow` names then.
  */
-function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
-  fn = runsTwiceWhenAsked(label, fn);
+function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T, epoch: number): T | Promise<T> {
+  fn = runsTwiceWhenAsked(label, fn, epoch);
   const at = sectionSlot(label);
   return inLabelledSection(label, () => {
+    assertSessionStoreEpoch(epoch, label);
     const handle = handleNow();
     if (handle.inTransaction) {
       sectionCounts[at + S_NESTED] += 1;
       return countedStatements(at, handle, fn, true);
     }
     if (countedBegin(at, handle)) return runLocked(handle, fn, at);
-    return waitForLockThenRun(label, handleNow, fn, at);
+    return waitForLockThenRun(label, handleNow, fn, at, epoch);
   });
 }
 
@@ -1439,9 +1507,9 @@ function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T, at: num
   }
 }
 
-async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T, at: number): Promise<T> {
+async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T, at: number, epoch: number): Promise<T> {
   const start = performance.now();
-  const closesAtStart = closes;
+  const closesAtStart = dbCloses;
   let tries = 1;
   let delay = 1;
   let looked = false;
@@ -1464,15 +1532,16 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
       }
       await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
       delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
-      // The store closed during the wait (a shutdown, a test's teardown): give up, never open it
-      // again behind the close and commit there, which would leave its handles open after it.
-      if (closes !== closesAtStart) {
-        // Counted as given up by the close (countClosedWaits), on its line.
+      // The store closed during the wait (a shutdown, a test's teardown) or its file was wiped: give
+      // up, never open it again behind the close and commit there, which would leave its handles open
+      // after it, or put this write into the store opened after.
+      if (sessionStoreEpoch() !== epoch) {
+        // A closeDb counted it as given up (countClosedWaits), on its line; a wipe is counted here.
+        if (dbCloses === closesAtStart) sectionCounts[at + S_GAVE_UP_CLOSED] += 1;
         lockWaitStats.gaveUp += 1;
         log.session.info('session-db: a write waiting for the lock gave up, the store closed', { tries });
-        throw Object.assign(new Error('session-db: the store closed while this write waited for the lock'), { code: 'SESSION_DB_CLOSED' });
+        throw storeClosedError(label, 'the store closed while this write waited for the lock', sectionSite.getStore()?.site ?? null);
       }
-      // A test's wipe in the wait replaced the connection: try on the one there is now.
       const handle = handleNow();
       if (inLabelledSection(label, () => countedBegin(at, handle))) {
         const total = performance.now() - start;
@@ -1489,7 +1558,7 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
     }
   } finally {
     // A close since the wait began counted it already (countClosedWaits).
-    if (closes === closesAtStart) sectionsWaiting[waitingAt] -= 1;
+    if (dbCloses === closesAtStart) sectionsWaiting[waitingAt] -= 1;
   }
 }
 

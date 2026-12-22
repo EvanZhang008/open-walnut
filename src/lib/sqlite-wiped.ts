@@ -16,6 +16,15 @@ import fs from 'node:fs';
 const TEST_PROCESS = !!(process.env.VITEST || process.env.VITEST_WORKER_ID || process.env.NODE_ENV === 'test');
 
 /**
+ * Whether `file` was wiped from under a handle this test process keeps (it is gone): what
+ * reopenIfWiped would replace the handle for, read without opening anything. Always false outside a
+ * test process, with no look at the disk.
+ */
+export function fileWipedInTest(file: string): boolean {
+  return TEST_PROCESS && !fs.existsSync(file);
+}
+
+/**
  * The handle to serve for `file`: `current` while its file is there, else a fresh one from
  * `open()`. The fresh one is opened FIRST and `current` is closed only once it is open, because
  * the wipe may still be going on: a write that ends after a test (its afterEach removing the

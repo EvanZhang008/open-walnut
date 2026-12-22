@@ -23,6 +23,7 @@ import {
   PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, readRepeatedSessionRowsOffLoop, readSessionRowsOffLoop, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
   ownRowHostKey, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
+  sessionStoreEpoch, storeClosedError, runInSessionStoreEpoch,
 } from './session-db.js';
 import { assignToTail } from './session-payload-layout.js';
 import { BLANK_CHARS_SQL, promptChangesOf, promptChangesSetting, promptRefOf, promptsOf, promptStubOf, standingRef, type PromptChanges, type SessionPrompts } from './session-prompts.js';
@@ -336,6 +337,9 @@ function announceWrittenRows(ids: ReadonlySet<string>): void {
 
 /** Reset module-level state for test isolation. */
 export function _resetSessionTrackerForTesting(): void {
+  // A write called before the reset and still queued behind the lock is refused when its body
+  // comes (withWriteLock): it never runs against the state set up after the reset.
+  trackerResets += 1;
   sessionInitialized = false;
   disarmPromptJob();
   sessionStoreCache = null;
@@ -943,6 +947,23 @@ async function loadOffThread(db: NonNullable<ReturnType<typeof getDb>>, load: Of
 // section awaits it only then (`if (lockWait instanceof Promise) await lockWait`)
 // and a free lock keeps the order of events callers had with a plain transaction.
 let writeLock: Promise<void> = Promise.resolve();
+/** Bumped by _resetSessionTrackerForTesting: with the store epoch, what a write notes at its call. */
+let trackerResets = 0;
+/**
+ * Tests: each write keeps where it was called (named in its rejection when the store closed after
+ * it), and each write that ran is told to `listener` with the session rows it changed: which writer
+ * wrote a row late (the leftover row of tests/providers/turn-end-status-write.test.ts). Null: off.
+ */
+export interface SessionWriteTrace { label: string; site: string; rows: string[] }
+let writeTrace: ((w: SessionWriteTrace) => void) | null = null;
+export function _traceSessionWritesForTesting(listener: ((w: SessionWriteTrace) => void) | null): void { writeTrace = listener; }
+
+/** The first frames of a write's call outside the store modules, for its rejection (traced writes only). */
+function writeCallSite(): string {
+  const frames = (new Error().stack ?? '').split('\n').slice(1).map((l) => l.trim())
+    .filter((l) => l.startsWith('at ') && !/session-tracker\.ts|session-db\.ts|node_modules|\(native\)/.test(l));
+  return frames.slice(0, 4).join(' < ');
+}
 
 /**
  * After a locked section: patch the rows it changed into the snapshot, or drop the snapshot when
@@ -976,7 +997,25 @@ function settleSnapshot(db: ReturnType<typeof sessionWriteHandle>, touched: Set<
   return total - changesBefore;
 }
 
-function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * A session write as it was called: its label, the store epoch and the tracker reset it is for, and
+ * (traced) where it was called. Every writer that takes the write lock makes it as its first
+ * statement, before its first await (ensureSessionInit, a snapshot read, an import), and hands it
+ * to withWriteLock: a close, a wipe or the tracker's reset after the call and before the body
+ * refuses the write by name, wherever the writer was waiting (tests/core/session-write-entry-ratchet.test.ts).
+ */
+export interface SessionWriteCall { readonly label: string; readonly epoch: number; readonly resets: number; readonly site: string | null; readonly trace: ((w: SessionWriteTrace) => void) | null }
+function sessionWriteCall(label: string): SessionWriteCall {
+  const trace = writeTrace;
+  return { label, epoch: sessionStoreEpoch(), resets: trackerResets, site: trace ? writeCallSite() : null, trace };
+}
+
+function withWriteLock<T>(call: SessionWriteCall, fn: () => Promise<T>): Promise<T> {
+  // The store this write is for: the one open at its call (sessionWriteCall). A close, a wipe or the
+  // tracker's reset since refuses it by name before its body starts; it never opens the store opened
+  // after (session-db.ts sessionStoreEpoch). Its sections check the same epoch before each pass
+  // (transactionWhenFree).
+  const { label, epoch, resets, site, trace } = call;
   const prev = writeLock;
   let resolve: () => void;
   writeLock = new Promise<void>((r) => { resolve = r; });
@@ -994,24 +1033,36 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
   let touched: Set<string> | null = null;
   let changesBefore = 0;
   let writeHandle: ReturnType<typeof sessionWriteHandle> = null;
+  let started = false;
+  // The store closed while the body ran: what it did is the old store's, and the old handle may be closed.
+  const storeMoved = () => sessionStoreEpoch() !== epoch || trackerResets !== resets;
   return prev
     .then(() => {
+      // Before anything here opens the store (sessionWriteHandle does).
+      if (sessionStoreEpoch() !== epoch) throw storeClosedError(label, 'the store closed after this write was called', site);
+      if (trackerResets !== resets) throw storeClosedError(label, 'the session tracker was reset after this write was called', site);
+      started = true;
       touched = new Set<string>();
       touchedSessionIds = touched;
       // The connection the section writes through (a host's own-row writer, else the shared one).
       writeHandle = sessionWriteHandle();
       changesBefore = writeHandle ? totalChanges(writeHandle) : 0;
-      return fn();
+      return runInSessionStoreEpoch(epoch, site, fn);
     })
     .then(
       (value) => {
+        if (storeMoved()) { invalidateSessionStoreCache(); return value; }
         const changed = settleSnapshot(writeHandle, touched, changesBefore);
         if (changed > 0) noteSessionStoreWrite();
         if (touched !== null && touched.size > 0) announceWrittenRows(touched);
+        if (trace && touched !== null && touched.size > 0) trace({ label, site: site ?? '', rows: [...touched] });
         return value;
       },
       (err) => {
+        // Refused before it began: nothing of it to settle.
+        if (!started) throw err;
         // The section's own error is the one to report: a failing settle only drops the snapshot.
+        if (storeMoved()) { invalidateSessionStoreCache(); throw err; }
         try { settleSnapshot(writeHandle, touched, changesBefore); } catch { invalidateSessionStoreCache(); }
         throw err;
       },
@@ -2422,6 +2473,7 @@ export async function scrubInheritedSessionPids(
   isAlive: (pid: number) => boolean = pidExists,
   guard: { home?: string; productionHomes?: readonly string[] } = {},
 ): Promise<{ scrubbed: number; alive: number }> {
+  const writeCall = sessionWriteCall('tracker.scrub-inherited-pids');
   const { assertEphemeralHomeIsNotProduction } = await import('./sessions/ephemeral-guard.js');
   assertEphemeralHomeIsNotProduction(guard.home ?? WALNUT_HOME, guard.productionHomes);
   await ensureSessionInit();
@@ -2431,7 +2483,7 @@ export async function scrubInheritedSessionPids(
   // json_extract on a malformed payload throws.
   const payloadPid = "CASE WHEN json_valid(payload) THEN json_extract(payload, '$.pid') END";
   const holdsPid = `pid IS NOT NULL OR ${payloadPid} IS NOT NULL`;
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const rows = db.prepare(`SELECT claude_session_id, pid, ${payloadPid} AS payload_pid FROM sessions WHERE ${holdsPid}`)
       .all() as Array<{ claude_session_id: string; pid: unknown; payload_pid: unknown }>;
     let alive = 0;
@@ -2508,8 +2560,9 @@ export async function createSessionRecord(
     judge?: 'host';
   },
 ): Promise<SessionRecord> {
+  const writeCall = sessionWriteCall('tracker.create-record');
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('createSessionRecord: SQLite handle is null');
@@ -2704,9 +2757,10 @@ export async function acceptAcpPrompt(
   commandId: string,
   options?: { preserveTerminalState?: boolean; sentOverPersonEnd?: string | null; takenAt?: number },
 ): Promise<AcpPromptAcceptanceResult> {
+  const writeCall = sessionWriteCall('tracker.accept-acp-prompt');
   await ensureSessionInit();
   const afterCommit: Array<() => void> = [];
-  const accepted = await withWriteLock(async () => {
+  const accepted = await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) throw new Error('acceptAcpPrompt: SQLite handle is null');
     return transactionWhenFree('tracker.accept-acp-prompt', (handle) => {
@@ -2912,8 +2966,9 @@ export async function importSessionRecord(opts: {
   status_reason?: SessionRecord['status_reason'];
   human_note?: string;
 }): Promise<SessionRecord> {
+  const writeCall = sessionWriteCall('tracker.import-record');
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('importSessionRecord: SQLite handle is null');
@@ -3382,11 +3437,12 @@ export async function updateSessionRecord(
   claudeSessionId: string,
   updates: SessionRecordUpdates,
 ): Promise<SessionRecord> {
+  const writeCall = sessionWriteCall('tracker.update-record');
   await ensureSessionInit();
   let searchContentChanged = false;
   let permissionChanged = false;
   const afterCommit: Array<() => void> = [];
-  const updated = await withWriteLock(async () => {
+  const updated = await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('updateSessionRecord: SQLite handle is null');
@@ -3463,9 +3519,10 @@ export async function batchUpdateSessionRecords(
   /** `shouldUpdate`: each row judged again as it stands in the batch's transaction; a row it refuses is skipped. */
   opts: { shouldUpdate?: (current: SessionRecord) => boolean } = {},
 ): Promise<string[]> {
+  const writeCall = sessionWriteCall('tracker.batch-update');
   if (claudeSessionIds.length === 0) return [];
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('batchUpdateSessionRecords: SQLite handle is null');
@@ -3538,11 +3595,12 @@ export async function updateSessionRecordConditionally(
   // than a plain update does.
   options?: { preserveLastActiveAt?: boolean; setLastActiveAt?: string; judgeStub?: boolean },
 ): Promise<SessionRecord | null> {
+  const writeCall = sessionWriteCall('tracker.update-conditionally');
   await ensureSessionInit();
   let searchContentChanged = false;
   let permissionChanged = false;
   const afterCommit: Array<() => void> = [];
-  const updated = await withWriteLock(async () => {
+  const updated = await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('updateSessionRecordConditionally: SQLite handle is null');
@@ -3610,8 +3668,9 @@ export async function renameSessionId(
    *  another writer ended since keeps its end: `updates.pid` does not land (sessions/ended-since.ts). */
   opts?: { decidedOn?: RowAtDecision },
 ): Promise<SessionRecord | null> {
+  const writeCall = sessionWriteCall('tracker.rename-session-id');
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('renameSessionId: SQLite handle is null');
@@ -3717,8 +3776,9 @@ export async function stageAcpSessionIdMigration(
   newClaudeSessionId: string,
   updates?: SessionRecordUpdates,
 ): Promise<SessionRecord | null> {
+  const writeCall = sessionWriteCall('tracker.stage-acp-id-migration');
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) throw new Error('stageAcpSessionIdMigration: SQLite handle is null');
     return transactionWhenFree('tracker.stage-acp-id-migration', (handle) => {
@@ -3777,8 +3837,9 @@ export async function rollbackAcpSessionIdMigration(
   oldClaudeSessionId: string,
   newClaudeSessionId: string,
 ): Promise<boolean> {
+  const writeCall = sessionWriteCall('tracker.rollback-acp-id-migration');
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) throw new Error('rollbackAcpSessionIdMigration: SQLite handle is null');
     return transactionWhenFree('tracker.rollback-acp-id-migration', (handle) => {
@@ -3863,8 +3924,9 @@ export function _setRetaskClockForTesting(clock: (() => number) | null): void {
  * job's section in the blocking-call ledger (session-db.ts transactionWhenFree).
  */
 export async function runLockedSessionRowJob<T extends { ids: readonly string[] }>(label: string, fn: (handle: import('../lib/sqlite.js').Database) => T): Promise<T> {
+  const writeCall = sessionWriteCall(label);
   await ensureSessionInit();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const wait = transactionWhenFree(label, fn);
     const out = wait instanceof Promise ? await wait : wait;
     for (const id of out.ids) noteSessionRowTouched(id);
@@ -3873,7 +3935,8 @@ export async function runLockedSessionRowJob<T extends { ids: readonly string[] 
 }
 
 export function _withSessionWriteLockForTesting<T>(fn: () => Promise<T>): Promise<T> {
-  return withWriteLock(fn);
+  const writeCall = sessionWriteCall('test.write-lock');
+  return withWriteLock(writeCall, fn);
 }
 
 /**
@@ -3907,11 +3970,12 @@ async function retaskSessionRows(
   taskId: string | undefined,
   targetExists?: () => boolean,
 ): Promise<{ pointed: number; cleared: number }> {
+  const writeCall = sessionWriteCall('tracker.retask-rows');
   await ensureSessionInit();
   const from = new Set(fromTaskIds.filter(Boolean));
   if (from.size === 0) return { pointed: 0, cleared: 0 };
   const list = [...from];
-  const readIds = () => withWriteLock(async () => {
+  const readIds = () => withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) return [] as string[];
     return db.prepare(`SELECT claude_session_id FROM sessions WHERE task_id IN (${list.map(() => '?').join(', ')})`)
@@ -3936,7 +4000,7 @@ async function retaskSessionRows(
       next += chunk.length;
       // The cost is timed from the lock on: a wait behind other writers is not this slice's work.
       let began = retaskClock();
-      const sessions = await withWriteLock(async () => {
+      const sessions = await withWriteLock(writeCall, async () => {
         began = retaskClock();
         const db = getDb();
         if (!db) return [] as SessionRecord[];
@@ -4152,6 +4216,7 @@ export async function completeTaskSessions(
   // SELF_COMPLETE_STOP_MAX_MS), where such a pass used to stop it at once.
   opts?: { actorSid?: string; gentle?: boolean },
 ): Promise<number> {
+  const writeCall = sessionWriteCall('tracker.complete-task-sessions');
   if (!sessionIds.length) return 0;
   await ensureSessionInit();
   // A long list is judged by the store's snapshot first (completionCandidates). A server has it
@@ -4159,7 +4224,7 @@ export async function completeTaskSessions(
   // whole store in place, on its one thread, which costs more than the keyed reads it would save:
   // there the filter asks the snapshot only when it happens to be current.
   if (serverMode && completionAsksSnapshot(sessionIds.length)) await readStoreView();
-  return withWriteLock(async () => {
+  return withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('completeTaskSessions: SQLite handle is null');
@@ -4425,6 +4490,7 @@ async function stopAcpWorkers(rows: Pick<SessionRecord, 'claudeSessionId' | 'hos
  */
 /** `keepSaved`: the sessions come back under the same ids (a re-import), so their saved messages stay. */
 export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecified', opts: { keepSaved?: boolean } = {}): Promise<number> {
+  const writeCall = sessionWriteCall('tracker.delete-records');
   if (ids.size === 0) return 0;
   await ensureSessionInit();
   const removedIds: string[] = [];
@@ -4432,7 +4498,7 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
     sessionId: string; taskId?: string; title?: string; host?: string;
     process_status?: string; startedAt?: string;
   }[] = [];
-  const removed = await withWriteLock(async () => {
+  const removed = await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) {
       throw new Error('deleteSessionRecords: SQLite handle is null');
@@ -4636,6 +4702,7 @@ function storedSpawnPromptCut(handle: Parameters<typeof readSessionPrompts>[0], 
 }
 
 export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<HostChannelBatchResult> {
+  const writeCall = sessionWriteCall('tracker.apply-host-channel-batch');
   await ensureSessionInit();
   const hostId = batch.hostId;
   const steps: Array<{ seq: number; i: number; row?: HostRowChange; rename?: HostRename }> = [
@@ -4669,7 +4736,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const announce: Array<{ record: SessionRecord; status: boolean; content: boolean }> = [];
   // Rows whose cut spawn prompt this batch asks for (cutPromptResynced), noted once it committed.
   const cutAsked = new Set<string>();
-  await withWriteLock(async () => {
+  await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) throw new Error('applyHostChannelBatch: SQLite handle is null');
     const lockWait = transactionWhenFree('tracker.apply-host-channel-batch', (handle) => writingAsHost(() => {
@@ -4902,11 +4969,12 @@ export async function takeSeedBack(sid: string, host: string, from?: string): Pr
 }
 
 export async function sweepOrphanedCancelledSnapshots(): Promise<void> {
+  const writeCall = sessionWriteCall('tracker.sweep-orphaned-cancelled-snapshots');
   const { readQueueFileFresh, removeCancelledSnapshots } = await import('./session-queue-store.js');
   const ids = Object.keys((await readQueueFileFresh()).cancelled ?? {});
   if (!ids.length) return;
   await ensureSessionInit();
-  await withWriteLock(async () => {
+  await withWriteLock(writeCall, async () => {
     const db = getDb();
     if (!db) throw new Error('Cancellation snapshot cleanup requires the session database');
     const query = db.prepare('SELECT claude_session_id FROM sessions WHERE claude_session_id = ?');
