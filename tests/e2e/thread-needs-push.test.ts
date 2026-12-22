@@ -28,10 +28,13 @@ import { updateConfig } from '../../src/core/config-manager.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js';
 import { log } from '../../src/logging/index.js';
+import { choiceOptions } from '../helpers/choice-card.js';
 
 let server: Server;
 let root: string;
 const KIND = { user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team' };
+/** The choices on its card, given again each time it goes back to him (an answer takes them off). */
+const PLANS = choiceOptions('Buy the team plan', 'Stay on the free tier');
 /** The background a card handed to him carries (ask-clarity.ts bareCardRefusal refuses a bare ask). */
 const BG = 'The team plan costs $96 a year for five seats; the free tier caps us at two.';
 /** Every `thread push` line: one per move into needs (push/thread-push.ts). */
@@ -86,7 +89,7 @@ describe('a thread that waits on him', () => {
     await away(lead);
     const letters = (await listLetters()).letters.length;
     const id = await asked(lead, 'Should we buy the paid plan?');
-    await run(lead, 'thread_update', { id, title: 'Buy the paid plan?', ask: 'Pick a plan for the team', reply: BG, state: 'needs', ...KIND });
+    await run(lead, 'thread_update', { id, title: 'Buy the paid plan?', ask: 'Pick a plan for the team', reply: BG, options: PLANS, state: 'needs', ...KIND });
     expect(await pushLine(id)).toMatchObject({ sent: 1 });
     expect(sendApns).toHaveBeenCalledTimes(1);
     expect(pushed()[0]).toMatchObject({ aps: { alert: { title: 'Buy the paid plan?', body: 'Pick a plan for the team' } }, type: 'org_thread', taskId: lead.id, threadId: id });
@@ -98,7 +101,7 @@ describe('a thread that waits on him', () => {
     await run(lead, 'thread_update', { id, state: 'answered', reply: 'Bought the team plan' });
     await run(lead, 'thread_update', { id, state: 'pending' });
     // Back into needs: a new entry buzzes again. Its line is the second: nothing came in between.
-    await run(lead, 'thread_update', { id, state: 'needs', reply: BG, ...KIND });
+    await run(lead, 'thread_update', { id, state: 'needs', reply: BG, options: PLANS, ...KIND });
     expect(await pushLine(id, 2)).toMatchObject({ sent: 1 });
     expect(lines.filter((l) => l.threadId === id)).toHaveLength(2);
     expect(sendApns).toHaveBeenCalledTimes(2);

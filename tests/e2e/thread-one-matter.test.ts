@@ -33,6 +33,7 @@ import { lettersAsThreadsNow } from '../../src/core/human-inbox/letter-threads.j
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
 import { executeOp } from '../../src/ops/index.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -122,7 +123,7 @@ describe('the switch case, replayed', () => {
       title: 'Turn the sprinkler back on from the garden panel?', from: 'task', ...KIND,
       text: 'Open the valve fully from the garden panel (it is already open, so no water moves) so the timer turns the sprinkler back on? I recommend it.',
       reply: PANEL_REPLY,
-      options: [{ label: 'Open it from the panel (recommended)', recommended: true }, { label: 'Leave the sprinkler off' }],
+      options: choiceOptions('Open it from the panel (recommended)', 'Leave the sprinkler off'),
     }
     const unnamed = await op('thread_create', draft)
     expect(unnamed.ok).toBe(false)
@@ -166,14 +167,14 @@ describe('his request in needs, then a card of the node\'s own for the same task
     const put = await op('thread_update', {
       id: his, state: 'needs', add_tasks: [fence], ...KIND, ...OTHER,
       reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.',
-      options: [{ label: 'Larch (recommended)', recommended: true }, { label: 'Oak' }],
+      options: choiceOptions('Larch (recommended)', 'Oak'),
     })
     expect(put.ok, JSON.stringify(put)).toBe(true)
     const draft = {
       title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND,
       text: 'Order larch posts for the orchard fence (a third cheaper, lasts as long as oak)? I recommend it.',
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
-      options: [{ label: 'Larch (recommended)', recommended: true }, { label: 'Oak' }],
+      options: choiceOptions('Larch (recommended)', 'Oak'),
     }
     // Before this change his card was no ask of the node's own, so only the sprinkler card was named.
     const unnamed = await op('thread_create', draft)
@@ -186,7 +187,7 @@ describe('his request in needs, then a card of the node\'s own for the same task
       title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND, ...OTHER, supersedes: [his],
       text: 'Order larch posts for the orchard fence (a third cheaper, lasts as long as oak)? I recommend it.',
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
-      options: [{ label: 'Larch (recommended)', recommended: true }, { label: 'Oak' }],
+      options: choiceOptions('Larch (recommended)', 'Oak'),
     })
     expect(made.ok, JSON.stringify(made)).toBe(true)
     const fresh = (made as { result: { thread: { id: string } } }).result.thread.id
@@ -204,7 +205,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
   const HEDGE = {
     title: 'Hedge: trim it now or after the frost?', ...KIND,
     reply: 'Trim the hedge now or after the frost? I recommend after: new cuts suffer in the cold.',
-    options: [{ label: 'After the frost (recommended)', recommended: true }, { label: 'Now' }],
+    options: choiceOptions('After the frost (recommended)', 'Now'),
   }
   const onLead = async (id: string) => (await readThreads(vpId)).threads.find((t) => t.id === id)!
   let leads = ''
@@ -217,7 +218,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     others = (await openNodeThread(vpId, {
       title: 'Garden gate: paint it green?', text: 'The gate needs a colour.', from: 'task', ...KIND, separate_reason: 'The gate is another decision than the hedge.',
       reply: 'Paint the garden gate green or leave it bare? I recommend green: it hides the rust.',
-      options: [{ label: 'Green (recommended)', recommended: true }, { label: 'Bare' }],
+      options: choiceOptions('Green (recommended)', 'Bare'),
     }, by)).id
     expect((await onLead(leads)).state).toBe('needs')
     expect((await onLead(others)).state).toBe('needs')

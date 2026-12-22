@@ -27,6 +27,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-letters-as-threads'))
 
@@ -83,7 +84,7 @@ const op = async (name: string, args: Record<string, unknown>, sid: string) => {
 /** A decision letter from `node`, as its session sends one. */
 async function decide(node: Node, subject: string, labels: [string, string]): Promise<string> {
   const out = await op('human_inbox_send', {
-    subject, type: 'action_required', markdown: `${subject} Both fit the orchard plan.`,
+    subject, type: 'action_required', markdown: withAfterPick(`${subject} Both fit the orchard plan.`),
     actions: [{ id: 'one', label: labels[0] }, { id: 'two', label: labels[1] }],
     user_kind: 'user_own', user_kind_why: 'He asked to choose the orchard trees himself',
   }, node.sid)

@@ -26,10 +26,11 @@ import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { clearWholeVerdicts } from '../../src/core/org/card-whole.js'
 import { queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import { cliAnswers, cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000a7e2'
 const KIND = 'kind="spending" why="the raised bed costs twice the budget he set"'
-const POINTING = 'Both beds were priced this week. Answering one of the three questions is enough for me to go on.'
+const POINTING = withAfterPick('Both beds were priced this week. Answering one of the three questions is enough for me to go on.')
 
 let reads = 0
 /** The whole-card read: MISSING after `ms`. */

@@ -23,6 +23,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-thread-gone'))
 
@@ -60,8 +61,9 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-const ask = (taskId: string, title: string) => openNodeThread(taskId, {
+const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+  ...(picks.length ? { options: choiceOptions(...picks) } : {}),
 }, `task:${taskId}`)
 const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} It is done.`, from: 'task', state: 'answered', reply: `${title}: it is done.` }, `task:${taskId}`)
 
@@ -132,7 +134,7 @@ afterAll(async () => {
 
 describe('his reply on a thread that changed before it went', () => {
   it('the thread closes while his words wait: they still go to the owner, once', async () => {
-    const card = await ask(trays.taskId, 'Paint the trays green or leave them bare?')
+    const card = await ask(trays.taskId, 'Paint the trays green or leave them bare?', 'Paint the trays green', 'Leave the trays bare')
     await longTurn(trays, 6000)
     const words = 'Leave the trays bare'
     const { message } = await replyHeld(card.id, words, async () => {
@@ -145,7 +147,7 @@ describe('his reply on a thread that changed before it went', () => {
   }, 90_000)
 
   it('the thread is merged into another of the owner\'s: his words go under the one it joined', async () => {
-    const card = await ask(trays.taskId, 'Order 72-cell or 128-cell trays?')
+    const card = await ask(trays.taskId, 'Order 72-cell or 128-cell trays?', 'Order 72-cell trays', 'Order 128-cell trays')
     const other = await answered(trays.taskId, 'Tray sizes for the spring order')
     await longTurn(trays, 6000)
     const words = 'Order the 72-cell trays'
@@ -164,7 +166,7 @@ describe('his reply on a thread that changed before it went', () => {
   // tests/e2e/queue-person-row-delete.test.ts: a card reply from the console is no longer held so.
 
   it('the thread moves to the lead\'s Threads: his words go to the lead, as his, never to the owner', async () => {
-    const card = await ask(trays.taskId, 'Buy the trays from the local shop or online?')
+    const card = await ask(trays.taskId, 'Buy the trays from the local shop or online?', 'Buy from the local shop', 'Buy them online')
     await longTurn(trays, 6000)
     const words = 'Buy them at the local shop'
     // The lead is busy too: his words reach it as his, where their sender can be read.

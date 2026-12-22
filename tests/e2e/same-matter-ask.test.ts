@@ -13,6 +13,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { reportAskOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-matter-ask'))
@@ -102,7 +103,7 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
     expect(sent1.status, await sent1.clone().text()).toBe(201)
     letter = await idOf(sent1)
     // Not one word of the letter's subject: only the ticket ties them.
-    const again = await call('PUT', `/api/v1/tasks/${finding.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry: a colleague with your review, or me with write access?', ...STALE_ENTRY_WHY, ...kind }, finding.sid)
+    const again = await call('PUT', `/api/v1/tasks/${finding.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry: a colleague with your review, or me with write access?', ask_kind: 'single', ask_options: reportAskOptions('A colleague removes it, you look it over', 'I remove it with write access'), ...STALE_ENTRY_WHY, ...kind }, finding.sid)
     expect(again.status).toBe(409)
     const why = JSON.stringify(await again.json())
     expect(why).toContain(letter)

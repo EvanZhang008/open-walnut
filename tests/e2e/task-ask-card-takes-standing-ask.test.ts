@@ -27,6 +27,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -115,7 +116,7 @@ async function standingQuestion(k: string, id: string, sid: string, crop: string
     messages: [{ id: `tm-5${k}5${k}5${k}5${k}`.slice(0, 11), at: ago(120), text: `Please plant out the ${crop} this week.`, via: 'chat', answer: { text: 'Working out which bed suits them.', at: ago(119) } }],
   } as OrgThread
   await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
-  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
   expect(set.status, message(set)).toBe(200)
   await derive(id)
   await vi.waitFor(async () => expect((await stored(id, request))?.reportAsk).toBeTruthy(), { timeout: 5000 })
@@ -164,7 +165,7 @@ async function expectNotJoined(id: string, card: string, askId: string, ask: str
 /** A needs card asking `reply` with the bed choices, written by `by` through the model and the store's one write (no route). */
 async function cardBy(id: string, by: ThreadWriter, k: string, crop: string, reply: string): Promise<string> {
   return writeThreadsFor(id, (cur) => {
-    const r = openThread(cur, { title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs', reply, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, by, new Date().toISOString())
+    const r = openThread(cur, { title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs', reply, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, by, new Date().toISOString())
     return { file: r.file, out: r.thread.id, changed: { kind: 'opened' as const, threadId: r.thread.id } }
   })
 }
@@ -174,7 +175,7 @@ const WAYS: Record<string, (id: string, sid: string, k: string, crop: string, re
   'thread_create into needs': async (id, sid, k, crop, reply) => {
     const open = await call(`/tasks/${id}/threads/open`, 'POST', {
       title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs',
-      reply, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+      reply, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden',
     }, sid)
     expect(open.status, message(open)).toBe(201)
     return open.body.thread.id as string
@@ -186,7 +187,7 @@ const WAYS: Record<string, (id: string, sid: string, k: string, crop: string, re
     expect(open.status, message(open)).toBe(201)
     const card = open.body.thread.id as string
     const up = await call(`/tasks/${id}/threads/${card}`, 'PATCH', {
-      state: 'needs', reply, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+      state: 'needs', reply, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden',
     }, sid)
     expect(up.status, message(up)).toBe(200)
     return card
@@ -327,13 +328,13 @@ describe("a card that asks the task's own decision while the status reads it as 
     const id = await taskWithSession('Squash beds 10', sid)
     // An older decision, of another subject with other choices (so it keeps an id of its own).
     const barrel = 'Should the rain barrel of row 10 be emptied before the frost?'
-    const older = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: barrel, ask_more: 'A full barrel can crack in a hard frost.', ask_kind: 'single', ask_options: ['Empty it', 'Keep it full'], user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+    const older = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: barrel, ask_more: 'A full barrel can crack in a hard frost.', ask_kind: 'single', ask_options: reportAskOptions('Empty it', 'Keep it full'), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
     expect(older.status, message(older)).toBe(200)
     await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.summary).toBe(barrel) }, { timeout: 8000 })
     const behind = (await getTask(id)).user_status
     const behindId = askItem(await getTask(id))!.id
     // A new decision, said so (ask_id "new"): the report's id moves on.
-    const next = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask_id: 'new', ask: question('10', 'squash'), ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+    const next = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask_id: 'new', ask: question('10', 'squash'), ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
     expect(next.status, message(next)).toBe(200)
     const asking = await getTask(id)
     const askId = asking.status_report!.ask_id!

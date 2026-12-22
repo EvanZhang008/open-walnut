@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { choiceOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-sign-in-one-machine'))
@@ -122,7 +123,7 @@ describe('a card on the Threads asks first: the letter, the status and another c
 describe('only an ask is a place, and a reply in a letter\'s thread meets the others', () => {
   it('a card that only tells of a sign-in that ran is no place: the ask goes', async () => {
     const card = await call('POST', `/api/v1/tasks/${vp}/threads/open`, {
-      title: 'Pick a deploy window', text: 'I ran acmelogin -o on devbox and the deploy finished. Pick a window for the next one.', from: 'task', ...KIND,
+      title: 'Pick a deploy window', text: 'I ran acmelogin -o on devbox and the deploy finished. Pick a window for the next one.', from: 'task', options: choiceOptions('Tonight after 8 pm', 'Tomorrow morning'), ...KIND,
     }, VP_SID)
     expect(card.status, await card.clone().text()).toBe(201)
     const g = await worker('Plugin push two', 'Fleet')

@@ -51,6 +51,7 @@ import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { beginQuietTurn, endQuietTurn } from '../../src/core/sessions/quiet-turn.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const LEAD_SID = '77777777-6666-4777-8888-999999999999'
 let base = ''
@@ -127,7 +128,7 @@ const FENCE_ASK = 'How tall should the orchard fence be?'
 const FENCE_REPLY = 'Two metres keeps the deer out. The posts go in on Monday.'
 const SEEDS_ASK = 'Now order the seeds for spring.'
 const SEEDS_REPLY = 'Two suppliers carry them. One decision is yours.'
-const SEEDS_SUMMARY = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds and costs twice as much.'
+const SEEDS_SUMMARY = withAfterPick('Larch Seeds delivers in a week within budget; Oak Seeds has more kinds and costs twice as much.')
 const GATE_ASK = 'And the gate, which way should it swing?'
 const GATE_REPLY = 'Inward: the path outside is narrow. This is part of the fence.'
 const SHED_ASK = 'What colour for the shed?'
@@ -206,7 +207,7 @@ describe('a reply is its thread\'s reply', () => {
 
     const second = await typeIntoChat('Fine, get one.')
     const order = filedUnder(second)
-    const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Plastic butt; Oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
+    const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Buy the plastic butt; Buy the oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
     await turn(second, `One choice is yours.\n\n${line}${order === butt ? '' : `\n<walnut-card thread="${order}" state="working" title="Order the water butt"/>`}`)
     // The turn's end was read (its reply is under his message), so the line had its chance.
     await vi.waitFor(async () => { expect((await threadOf(order)).messages.at(-1)?.answer?.text).toBe('One choice is yours.') }, { timeout: 20_000, interval: 300 })
@@ -224,7 +225,7 @@ describe('a reply is its thread\'s reply', () => {
     const lid = filedUnder(third)
     expect(lid).not.toBe(butt)
     const LID_REPLY = 'Two lids fit it.'
-    await turn(third, `${LID_REPLY}\n\n<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Hinged lid; Loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
+    await turn(third, `${LID_REPLY}\n\n<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Buy the hinged lid; Buy the loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
     // The turn's end was read (its reply is under his message), so the line had its chance.
     await vi.waitFor(async () => { expect((await threadOf(lid)).messages[0].answer?.text).toBe(LID_REPLY) }, { timeout: 20_000, interval: 300 })
     await new Promise((r) => setTimeout(r, 1500))

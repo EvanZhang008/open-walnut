@@ -46,6 +46,7 @@ import { getQueue } from '../../src/core/session-message-queue.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { ASK_PLACES } from '../../src/core/org/thread-merge-way.js'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 
 let base = ''
 let leadId = ''
@@ -113,7 +114,7 @@ async function pairOf(where: Place, id: string, sid: string, ask: { ask: string;
     } as OrgThread
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
   }
-  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: ask.ask, ask_more: 'The south bed gets the most sun; the east bed is closer to the tap.', ask_kind: 'single', ask_options: ask.options, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: ask.ask, ask_more: 'The south bed gets the most sun; the east bed is closer to the tap.', ask_kind: 'single', ask_options: reportAskOptions(...ask.options), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
   expect(set.status, message(set)).toBe(200)
   await derive(id)
   const holds = (t: OrgThread) => !!t.reportAsk && (where === 'ask_thread' ? !!t.askThread : t.id === requestId)
@@ -336,7 +337,7 @@ describe('after the merge the decision is one, end to end', () => {
       { id: `th-71c71c7${k}`, ask: `Which bed does the garlic of row ${k} go in, the south bed or the east bed?`, options: BEDS, minAgo: 90 })
     await shownOnce(id, card.id, askId)
     const again = `Where should the garlic of row ${k} be planted, the south bed or the east bed?`
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: again, ask_id: askId, ask_more: 'The south bed drains best.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: again, ask_id: askId, ask_more: 'The south bed drains best.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
     expect(set.status, message(set)).toBe(200)
     await derive(id)
     expect((await getTask(id)).status_report?.ask_id).toBe(askId)
@@ -457,9 +458,9 @@ describe('decision beside merge_into on the route', () => {
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a] }, out: null }))
     const next = ['Pine bark', 'Leaf mould']
     // Saying nothing of the decision, new choices on a card that asked before are refused.
-    const bare = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: next }, SID)
+    const bare = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: choiceOptions(...next) }, SID)
     expect(bare.status, message(bare)).toBeGreaterThanOrEqual(400)
-    const r = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: next, decision: 'same' }, SID)
+    const r = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: choiceOptions(...next), decision: 'same' }, SID)
     expect(r.status, message(r)).toBe(200)
     expect(r.body.merged).toBeUndefined()
     const kept = (await readThreads(id)).threads.find((t) => t.id === a.id)!

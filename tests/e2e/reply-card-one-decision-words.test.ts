@@ -22,6 +22,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec2e'
 let taskId = ''
@@ -47,7 +48,7 @@ async function waitingOnHim(): Promise<OrgThread[]> {
 }
 const ownAsk = (t: Task | null | undefined) => (t?.user_status?.actions ?? []).filter((i) => i.kind === 'ask')
 const task = async (): Promise<Task> => (await getTask(taskId))!
-const line = (thread: string, ask: string, options: string) => `<walnut-card thread="${thread}" state="needs" title="${ask.slice(0, 30)}" ask="${ask}" summary="Both were priced this week." options="${options}" kind="spending" why="the dearer one costs twice the budget he set"/>`
+const line = (thread: string, ask: string, options: string) => `<walnut-card thread="${thread}" state="needs" title="${ask.slice(0, 30)}" ask="${ask}" summary="${withAfterPick('Both were priced this week.')}" options="${options}" kind="spending" why="the dearer one costs twice the budget he set"/>`
 
 describe('a decision a card asks, asked again in the status answer with no id', () => {
   it('word for word, case and spaces aside: one card, the task asks nothing of its own, nothing told', async () => {

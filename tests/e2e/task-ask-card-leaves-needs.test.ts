@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -90,7 +91,7 @@ async function questionOnHisRequest(k: string, id: string, sid: string, crop: st
   } as OrgThread
   await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
   const ask = `Which bed do the ${crop} of row ${k} go in: the south bed or the east bed?`
-  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
   expect(set.status, message(set)).toBe(200)
   await derive(id)
   await vi.waitFor(async () => expect((await stored(id, request))?.reportAsk).toBeTruthy(), { timeout: 5000 })
@@ -108,7 +109,7 @@ async function questionOnHisRequest(k: string, id: string, sid: string, crop: st
 async function cardTakesIt(id: string, sid: string, k: string, crop: string, ask: string, askId: string): Promise<string> {
   const open = await call(`/tasks/${id}/threads/open`, 'POST', {
     title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs',
-    reply: `${ask} I recommend the south bed.`, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+    reply: `${ask} I recommend the south bed.`, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden',
   }, sid)
   expect(open.status, message(open)).toBe(201)
   const card = open.body.thread.id as string
@@ -311,7 +312,7 @@ describe('the older door: a status answer whose ask a card already carries', () 
     // The lead's card for the same decision (another session's: it takes nothing at the derive).
     const open = await call(`/tasks/${id}/threads/open`, 'POST', {
       title: 'celery bed', text: 'The celery of row 12 is ready to go out.', from: 'node', state: 'needs',
-      reply: `${ask} I recommend the south bed.`, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+      reply: `${ask} I recommend the south bed.`, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden',
     }, LEAD_SID)
     expect(open.status, message(open)).toBe(201)
     const card = open.body.thread.id as string

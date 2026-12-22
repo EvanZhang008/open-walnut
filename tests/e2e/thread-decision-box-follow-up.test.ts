@@ -57,6 +57,7 @@ import { heldDecisionOf } from '../../web/src/components/org/thread-decision-wor
 import { boxesOfCard, replyBoxOf, storedOfHeld, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model.js'
 import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 // Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
 const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
 
@@ -257,7 +258,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
   it('a reply whose card line hands it to him is the description; the ask\'s detail is not drawn beside it', async () => {
     const SHED = 'Should the shed roof get new felt or tin?'
     const MORE = 'Felt - tin - shingles; felt is cheapest - tin lasts longest - shingles need a frame.'
-    const REPLY = '**The shed roof leaks at the ridge.** Why it matters: the tools rust by spring.\n\n- Felt: one day, cheapest\n- Tin: two days, lasts twenty years\n\nMy pick is tin; the quotes are in notes/shed.md.'
+    const REPLY = withAfterPick('**The shed roof leaks at the ridge.** Why it matters: the tools rust by spring.\n\n- Felt: one day, cheapest\n- Tin: two days, lasts twenty years\n\nMy pick is tin; the quotes are in notes/shed.md.')
     const asked = await send('The shed roof leaks again.')
     const shed = await filedUnder(asked)
     const report = await api('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: SHED, ask_more: MORE, ask_kind: 'single', ask_options: [{ id: 'tin', label: 'Tin', recommended: true }, { id: 'felt', label: 'Felt' }] })

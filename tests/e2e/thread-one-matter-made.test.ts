@@ -37,6 +37,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { applyThreadLines } from '../../src/core/sessions/status-threads.js'
 import { applyNeedsCard } from '../../src/core/org/reply-card-decision.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
+import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
 
 let server: Server
 let root = ''
@@ -180,7 +181,7 @@ describe('one matter, one card', () => {
     const card = await ventCard(lead)
     const ask = {
       ask: 'Which spare vent motor do we keep in stock?', reply: 'Keep motor A in stock: it fits both greenhouses; B fits only the small one.',
-      options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
+      options: choiceOptions('Motor A', 'Motor B'), user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
     }
     const { ask: question, ...rest } = ask
     const refused = await op(lead, 'thread_create', { title: 'Spare vent motor', text: question, from: 'node', state: 'needs', ...rest })
@@ -216,7 +217,7 @@ describe('one matter, one card', () => {
     }))
     const decision = {
       reply: 'Keep motor A in stock: it fits both greenhouses; B fits only the small one.',
-      options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
+      options: choiceOptions('Motor A', 'Motor B'), user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
     }
     const onCard = await op(lead, 'thread_update', { id: card, state: 'needs', decision: 'new', since_you_wrote: 'Ordered motor A as you said.', ask: 'Which spare vent motor do we keep in stock?', ...decision })
     expect(onCard.ok).toBe(false)
@@ -271,7 +272,7 @@ describe('one matter, one card', () => {
     // The read never answers: only its deadline ends it, and a second ask would wait out a second one.
     matterAnswer = () => never()
     const before = reads.matter.length
-    const r = await applyNeedsCard(lead.id, lead.sid, { thread: asked, state: 'needs', ask: 'Which seed tray size do we buy?', summary: 'Buy the large trays: they fit the new bench; the small ones fit only the old shelf.', options: ['Large trays', 'Small trays'], kind: 'spending', why: 'It spends his money on seed trays.', since: 'Motor A is in stock; it ships Monday.', decision: 'new' } as never)
+    const r = await applyNeedsCard(lead.id, lead.sid, { thread: asked, state: 'needs', ask: 'Which seed tray size do we buy?', summary: withAfterPick('Buy the large trays: they fit the new bench; the small ones fit only the old shelf.'), options: ['Large trays', 'Small trays'], kind: 'spending', why: 'It spends his money on seed trays.', since: 'Motor A is in stock; it ships Monday.', decision: 'new' } as never)
     expect(r.opened).toBeTruthy()
     expect(reads.matter.length - before).toBe(1)
     matterAnswer = async () => '1 SAME: one greenhouse vent motor'

@@ -24,6 +24,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-busy-owner'))
 
@@ -61,8 +62,9 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-const ask = (taskId: string, title: string) => openNodeThread(taskId, {
+const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+  ...(picks.length ? { options: choiceOptions(...picks) } : {}),
 }, `task:${taskId}`)
 
 /** A thread of the task's own that asks him nothing (answered) (one open ask per task: the other card is the one he answers). */
@@ -184,7 +186,7 @@ describe('his reply to a busy owner', () => {
 
   // 2026-12-01 review: his reply still waiting to be sent when its thread closed was dropped, never sent.
   it('his reply waiting to go when its thread closes still goes to the task', async () => {
-    const t = await ask(trays.taskId, 'Paint the trays green or leave them bare?')
+    const t = await ask(trays.taskId, 'Paint the trays green or leave them bare?', 'Paint the trays green', 'Leave the trays bare')
     // His reply's wake is held, so the thread closes while it is still pending (a gather window
     // of a few seconds held it only while this host was quick).
     const release = holdReplyWakesForTest()

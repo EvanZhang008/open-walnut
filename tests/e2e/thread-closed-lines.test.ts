@@ -50,6 +50,7 @@ import { log } from '../../src/logging/index.js'
 import type { OrgThread, ThreadClosed } from '../../src/core/org/threads-model.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import '../../src/ops/index.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c105'
 /** The switches production ran with when the loss was seen (ids only), plus the joins switch under test. */
@@ -136,7 +137,7 @@ const CASES: Record<string, Case> = {
   answered: { reply: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /lime/ }) },
   done: { reply: (p, f) => `${own(f)}\n<walnut-card thread="${p}" state="done"/>`, walnut: () => ({ opens: 'shut' }) },
   needs: {
-    reply: (p, f) => `${own(f)}\nThe shop has two seed mixes left.\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
+    reply: (p, f) => `${own(f)}\n${withAfterPick('The shop has two seed mixes left.')}\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
     walnut: () => ({ opens: 'open', view: { state: 'needs', group: 'needs' } }),
   },
   [SAID_STATE]: { reply: (p, f) => `${own(f)}\nThe first shoots are up in the test row.\n<walnut-card thread="${p}" state="update"/>`, walnut: () => ({ opens: 'open', view: { closed: false }, words: /first shoots/ }) },
@@ -154,7 +155,7 @@ const CASES: Record<string, Case> = {
     walnut: (_joins, keeps) => subCard(keeps),
   },
   // Not a kind of its own: his decision asked on his follow-up, hung under the closed thread (the decision a refused under= lost, 2026-12-11).
-  needs_under: { follow: true, reply: (p, f) => `Both mixes grow well there.\n<walnut-card thread="${f}" state="needs" under="${p}" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`, walnut: (_joins, keeps) => subCard(keeps) },
+  needs_under: { follow: true, reply: (p, f) => `${withAfterPick('Both mixes grow well there.')}\n<walnut-card thread="${f}" state="needs" under="${p}" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`, walnut: (_joins, keeps) => subCard(keeps) },
   continues: { reply: (p, f) => `${own(f)}\nMore on that: water the rows weekly.\n<walnut-card thread="${p}" state="answered" continues="#1"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /weekly/ }) },
   replaces: { reply: (p, f) => `${own(f)}\nA correction: the rows go two spades apart, not one.\n<walnut-card thread="${p}" state="answered" replaces="#1"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /two spades/ }) },
   // The opening line alone: it pairs with no line, so it writes nothing anywhere and is told.
@@ -219,7 +220,7 @@ describe('a line aimed at a closed thread', () => {
   // Every line that writes a thread's card: a state line, a needs line, a done line with his words (review r3, minor 1).
   const ONCE: Record<string, (p: string, f: string) => string> = {
     answered: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`,
-    needs: (p, f) => `${own(f)}\nThe shop has two seed mixes left.\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
+    needs: (p, f) => `${own(f)}\n${withAfterPick('The shop has two seed mixes left.')}\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
     done_words: (p, f) => `${own(f)}\nThe bed is sown, as he asked.\n<walnut-card thread="${p}" state="done" words="And what about bed ${p}?" summary="The bed is sown; closed as he asked."/>`,
   }
   for (const [kind, line] of Object.entries(ONCE)) it(`a thread he closed, ${kind}: the same line on a second turn is not told again`, async () => {

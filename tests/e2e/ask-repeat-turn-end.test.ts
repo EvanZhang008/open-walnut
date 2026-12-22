@@ -23,6 +23,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-repeat-turn-end-e2e'))
@@ -224,13 +225,13 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
     // Shown on him now, it is no news to the session: nothing told, and its own call setting it again is not refused.
     expect(JSON.stringify(await getQueue(w.sid))).not.toContain('already answered')
-    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
     expect(set.status, set.text).toBe(200)
   })
 
   it('refused once at an op door first, the same ask at its turn end is asked about no more', async () => {
     const w = await asker('Tray heating', 'Chard')
-    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
     expect(set.status, set.text).toBe(409)
     expect(set.text).toContain('Greenhouse pump restart')
     const side = w.answer([asking(ASK), WORKING])
@@ -331,7 +332,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
     expect(JSON.stringify(await getQueue(w.sid))).toContain('Ask that task for it (task_send: it owes you a reply once he answers)')
     // What the turn-end door asked once does not open the op doors: the decision is still in front of him there.
-    const later = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEAP, ask_more: 'The heap is wet through and the forecast is rain all week.', user_kind: 'irreversible', user_kind_why: 'Turning it wet loses the heat for the season' }, w.sid)
+    const later = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEAP, ask_more: 'The heap is wet through and the forecast is rain all week.', ask_kind: 'single', ask_options: reportAskOptions('Leave it until the rain stops', 'Turn it this weekend'), user_kind: 'irreversible', user_kind_why: 'Turning it wet loses the heat for the season' }, w.sid)
     expect(later.status, later.text).toBe(409)
     expect(later.text).toContain('The user is already asked this on the card')
   })

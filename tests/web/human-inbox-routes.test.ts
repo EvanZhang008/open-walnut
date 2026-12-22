@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import fs from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-human-inbox-routes'))
 
@@ -129,7 +130,8 @@ const KIND = { user_kind: 'spending', user_kind_why: 'It buys a paid plan for th
 const ACTION_LETTER = {
   subject: 'Cache strategy: A or B?',
   type: 'action_required',
-  markdown: 'Two ways forward.\n\n- **A** cache in memory\n- **B** recompute',
+  // The card says what follows the pick (core/org/ask-choice.ts): one of its buttons has no line of its own.
+  markdown: withAfterPick('Two ways forward.\n\n- **A** cache in memory\n- **B** recompute'),
   text: 'Pick A (cache) or B (recompute).',
   actions: [
     { id: 'a', label: 'Cache in memory', description: 'Recommended' },

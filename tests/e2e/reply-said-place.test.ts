@@ -21,6 +21,7 @@
  * question. Mocked: constants, the daemon file reader, the CLI.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { withAfterPick } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -90,7 +91,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     await say('Which tulip mix do we order for the back bed?')
     const rows = await cliTakes()
     const mix = filedUnder(rows[0])
-    const line = `<walnut-card thread="${mix}" state="needs" ask="Which tulip mix?" summary="Two mixes are in stock this week: the first flowers early, the second lasts a week longer." options="Early mix; Late mix" kind="spending" why="the late mix costs twice the bulb budget" continues="#9"/>`
+    const line = `<walnut-card thread="${mix}" state="needs" ask="Which tulip mix?" summary="${withAfterPick('Two mixes are in stock this week: the first flowers early, the second lasts a week longer.')}" options="Early mix; Late mix" kind="spending" why="the late mix costs twice the bulb budget" continues="#9"/>`
     await stopHook(`Two mixes are in stock.\n\n${line}`)
     // Written by the check itself, before the turn's end.
     expect((await bed(mix)).state).toBe('needs')

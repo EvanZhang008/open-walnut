@@ -30,6 +30,7 @@ import { applyReportPhase } from '../../src/core/sessions/report-phase.js'
 import { openNodeThread, patchThread, readThreads, withTaskAsks } from '../../src/core/org/threads-store.js'
 import { prepareUserAskCapture } from '../../src/core/sessions/user-asks.js'
 import type { Task } from '../../src/core/types.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 let server: HttpServer
 let base: string
@@ -581,7 +582,7 @@ describe('what does not hold, and who settles', () => {
     const other = await worker('Wide')
     const lead = await threadsLead('Wide')
     await updateTask(task.id, { parent_task_id: lead.id })
-    await openNodeThread(lead.id, { title: 'Order', text: 'Which goes first? The importer is ready to ship; the exporter still waits on review.', from: 'task', state: 'needs', tasks: [task.id, other.task.id], ...KIND }, `task:${lead.id}`)
+    await openNodeThread(lead.id, { title: 'Order', text: 'Which goes first? The importer is ready to ship; the exporter still waits on review.', from: 'task', state: 'needs', options: choiceOptions('The importer', 'The exporter'), tasks: [task.id, other.task.id], ...KIND }, `task:${lead.id}`)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Shipped the importer.' }, sid)).status).toBe(200)
   })
 

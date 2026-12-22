@@ -33,6 +33,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-settle-his-answer-only-e2e'))
@@ -198,7 +199,7 @@ describe('the task\'s own question and a needs card of its decision id', () => {
         await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
       }
       const ask = `Which bed do the peas of row ${k} go in: the south bed or the east bed?`
-      const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
+      const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
       expect(set.status, message(set)).toBe(200)
       await derive(id)
       const holds = (t: OrgThread) => !!t.reportAsk && (where === 'ask_thread' ? !!t.askThread : t.id === requestId)
@@ -244,7 +245,7 @@ describe('a press from a browser under automation or a test run settles nothing'
           await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
         }
         const ask = `Which bed do the onions of row ${n} go in: the south bed or the east bed?`
-        const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The east bed drains best.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
+        const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The east bed drains best.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
         expect(set.status, message(set)).toBe(200)
         await derive(id)
         const holds = (t: OrgThread) => !!t.reportAsk && (where === 'ask_thread' ? !!t.askThread : t.id === requestId)

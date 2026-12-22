@@ -22,6 +22,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Server as HttpServer } from 'node:http';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { withAfterPick } from '../helpers/choice-card.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('triage-letters-e2e'));
 
@@ -88,7 +89,7 @@ function decisionBody(subject: string): Record<string, unknown> {
   return {
     subject,
     type: 'action_required',
-    markdown: 'One line on the item, one on why it needs you.',
+    markdown: withAfterPick('One line on the item, one on why it needs you.'),
     actions: [
       { id: 'make-task', label: 'Make a task' },
       { id: 'reply-for-me', label: 'Reply for me' },

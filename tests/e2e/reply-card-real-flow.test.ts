@@ -35,6 +35,10 @@ import { STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import { cardedNow, CARDS_WAIT_MAX_MS, queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cliAnswers, cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
+
+/** What the cards here say under their question: the choices weighed, then what follows the pick. */
+const PRICED = withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')
 
 const SID = '5e55104a-0000-4000-8000-00000000ca4d'
 let base = ''
@@ -146,7 +150,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a decision: the line puts it to him with its choices before the question is built', async () => {
     await say('Which supplier do we take?', seeds)
     const rows = await cliTakes()
-    const endedAt = await turnEnds(rows, `Two suppliers carry them. The choice is yours.\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
+    const endedAt = await turnEnds(rows, `Two suppliers carry them. The choice is yours.\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" summary="${PRICED}" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     const t = of(q.threads, seeds)!
     expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order', titled: true })

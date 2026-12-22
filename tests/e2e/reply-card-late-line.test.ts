@@ -47,6 +47,10 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../src/lib/card-tag.js'
 import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
+
+/** What the cards here say under their question: the choices weighed, then what follows the pick. */
+const PRICED = withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')
 
 const SID = '5e55104a-0000-4000-8000-00000000a7e1'
 
@@ -57,7 +61,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const ASK = 'Pick where the tomatoes go: in a raised bed, or planted straight in the ground?'
-const LINE = '<walnut-card thread="TH" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>'
+const LINE = `<walnut-card thread="TH" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="${PRICED}" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`
 
 describe('a decision line later than the status answer\'s read', () => {
   it('lands between the read and the store: the stored answer stops asking it at once, one card is left', async () => {
@@ -111,7 +115,7 @@ describe('a decision line later than the status answer\'s read', () => {
       'FOR_USER_ASK_OPTIONS: Canes (recommended) | Net', 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I buy.',
     ].join('\n')
     // The line lands between the read and the store, reworded, naming nothing.
-    const card = readCardTags(`<walnut-card thread="${beans}" state="needs" title="Bean supports" ask="Canes or a net for the runner beans to climb?" summary="Canes are cheaper; a net is quicker to put up." options="Canes (recommended); Net" kind="spending" why="a net costs twice the budget he set"/>`).cards[0]!
+    const card = readCardTags(`<walnut-card thread="${beans}" state="needs" title="Bean supports" ask="Canes or a net for the runner beans to climb?" summary="${withAfterPick('Canes are cheaper; a net is quicker to put up.')}" options="Canes (recommended); Net" kind="spending" why="a net costs twice the budget he set"/>`).cards[0]!
     let wrote = false
     late.write = async () => { await applyNeedsCard(flow.taskId, SID, card); wrote = true }
     await questionAfter(await turnEnds(rows, 'Canes are cheaper; a net is quicker.'))
@@ -147,7 +151,7 @@ describe('a decision line later than the status answer\'s read', () => {
     const bin = filedUnder(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: needs-you\nFOR_USER_NOW: The bin choice waits for him.\nFOR_USER_NEXT: He picks, then I order.'
     const ASK_BIN = 'Wood or plastic for the compost bin?'
-    const endedAt = await turnEnds(rows, `Both last.\n\n<walnut-card thread="${bin}" state="needs" title="Compost bin" ask="${ASK_BIN}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Wood (recommended); Plastic" kind="spending" why="the wooden bin costs twice the budget he set"/>`)
+    const endedAt = await turnEnds(rows, `Both last.\n\n<walnut-card thread="${bin}" state="needs" title="Compost bin" ask="${ASK_BIN}" summary="${PRICED}" options="Wood (recommended); Plastic" kind="spending" why="the wooden bin costs twice the budget he set"/>`)
     await questionAfter(endedAt)
     // The thread stores the decision it carries; the report never asked it.
     const th = (await readThreads(flow.taskId)).threads.find((t) => t.id === bin)!

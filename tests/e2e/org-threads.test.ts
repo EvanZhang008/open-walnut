@@ -46,6 +46,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _resetFollowUpIntents } from '../../src/core/org/thread-follow-up-intent.js'
 import { allFilingsSettled, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 const LEAD_SID = '55555555-6666-4777-8888-999999999999'
 const WORKER_SID = '55555555-6666-4777-8888-000000000001'
@@ -324,7 +325,7 @@ describe('Org Threads', () => {
     // thread, show 0 thread" (4ea0b2f06, replacing bc63ca220's Needs you for a waiting thread).
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
-      body: JSON.stringify({ title: 'Pick one of three header designs', text: 'Which one? Design 1 keeps the search box; design 2 drops it for a bigger title.', from: 'node', user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' }),
+      body: JSON.stringify({ title: 'Pick one of three header designs', text: 'Which one? Design 1 keeps the search box; design 2 drops it for a bigger title.', from: 'node', options: choiceOptions('Design 1', 'Design 2', 'Design 3'), user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' }),
     })
     expect(res.status).toBe(201)
     const opened = ((await res.json()) as { thread: OrgThread }).thread

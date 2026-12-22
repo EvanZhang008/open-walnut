@@ -24,6 +24,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-sender-frame'))
 
@@ -70,8 +71,9 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-const ask = (taskId: string, title: string) => openNodeThread(taskId, {
+const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the garden plan.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys garden supplies with real money',
+  ...(picks.length ? { options: choiceOptions(...picks) } : {}),
   // Each card here is its own chore: several stay open at once.
   separate_reason: 'Each card asks about a different garden chore',
 } as never, `task:${taskId}`)
@@ -161,7 +163,7 @@ afterAll(async () => {
 
 describe('a reply on a thread below, as its owner\'s session gets it', () => {
   it('a task\'s reply is framed: an agent\'s row, never a person\'s', async () => {
-    const card = await ask(basil.taskId, 'Sow the basil in trays or in the bed?')
+    const card = await ask(basil.taskId, 'Sow the basil in trays or in the bed?', 'Sow it in trays', 'Sow it in the bed')
     const words = 'Sow it in the bed by the fence'
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card.id }, plan.sid)
     expect(r.status).toBe(200)
@@ -182,8 +184,8 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
   }, 90_000)
 
   it('replies of two tasks gathered in one wake go as one message each, each named by its writer', async () => {
-    const first = await ask(basil.taskId, 'Pinch the basil flowers now or at harvest?')
-    const second = await ask(basil.taskId, 'Mulch the basil with straw or with bark?')
+    const first = await ask(basil.taskId, 'Pinch the basil flowers now or at harvest?', 'Pinch them now', 'Pinch them at harvest')
+    const second = await ask(basil.taskId, 'Mulch the basil with straw or with bark?', 'Mulch with straw', 'Mulch with bark')
     const fromPlan = 'Pinch them now so the leaves keep coming'
     const fromWeed = 'Straw keeps the bed cooler'
     const release = holdReplyWakesForTest()
@@ -240,7 +242,7 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
   })
 
   it('his own reply from the console stays his: a person\'s row, as he typed it', async () => {
-    const card = await ask(basil.taskId, 'Water the basil daily or every other day?')
+    const card = await ask(basil.taskId, 'Water the basil daily or every other day?', 'Water it daily', 'Water it every other day')
     const words = 'Every other day is plenty'
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card.id })
     expect(r.status).toBe(200)
@@ -272,7 +274,7 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
         }, { timeout: 20_000, interval: 50 })
         return found!
       }
-      const taskCard = await ask(basil.taskId, 'Harvest the basil in the morning or the evening?')
+      const taskCard = await ask(basil.taskId, 'Harvest the basil in the morning or the evening?', 'Harvest in the morning', 'Harvest in the evening')
       const taskWords = 'Morning, before the sun is on it'
       expect((await api('POST', `/tasks/${plan.taskId}/threads`, { text: taskWords, thread: taskCard.id }, plan.sid)).status).toBe(200)
       const task = await lineOf(taskWords)
@@ -280,7 +282,7 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
       expect(transcriptSentBy({ role: 'user', text: task.line.message })).toBe('agent')
       expect(frameOf(task.line.message, taskWords)).toEqual({ from: 'Plan the herb garden', fromTask: plan.taskId })
 
-      const hisCard = await ask(basil.taskId, 'Dry the basil or freeze it?')
+      const hisCard = await ask(basil.taskId, 'Dry the basil or freeze it?', 'Dry the basil', 'Freeze the basil')
       const hisWords = 'Freeze it in oil'
       expect((await api('POST', `/tasks/${plan.taskId}/threads`, { text: hisWords, thread: hisCard.id })).status).toBe(200)
       const his = await lineOf(hisWords)

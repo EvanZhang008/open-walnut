@@ -24,6 +24,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-leaves-needs'))
 // The host that runs a session, asked to take back a row it holds: scripted per case (passes through by default).
@@ -116,8 +117,9 @@ async function groupAt(viewer: string, id: string): Promise<{ state: string; gro
   return { state: t.state, group: threadGroupOf(t, listedForHim(threads).includes(t)), held: !!t.heldAsk, closed: !!t.closed }
 }
 
-const ask = (taskId: string, title: string) => openNodeThread(taskId, {
+const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+  ...(picks.length ? { options: choiceOptions(...picks) } : {}),
 }, `task:${taskId}`)
 
 /** Waits on him at `viewer` before the reply: in Needs you there. */
@@ -200,7 +202,7 @@ describe('his reply takes the card out of Needs you at once', () => {
   })
 
   it('card box on a thread below: a thread in needs', async () => {
-    const t = await ask(trays.taskId, 'Buy the 72-cell trays or the 128-cell ones?')
+    const t = await ask(trays.taskId, 'Buy the 72-cell trays or the 128-cell ones?', 'Buy the 72-cell trays', 'Buy the 128-cell trays')
     await inNeeds(plan.taskId, t.id)
     const words = 'The 72-cell ones, two boxes'
     expect((await api('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: t.id })).status).toBe(200)
@@ -211,7 +213,7 @@ describe('his reply takes the card out of Needs you at once', () => {
   })
 
   it('card box on a thread below: his pictures go with his words (2026-11-25)', async () => {
-    const t = await ask(trays.taskId, 'Which tray label should we print?')
+    const t = await ask(trays.taskId, 'Which tray label should we print?', 'Print the short label', 'Print the long label')
     await inNeeds(plan.taskId, t.id)
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
     const up = await api('POST', '/api/images/upload', { data: png, mediaType: 'image/png' })
@@ -234,7 +236,7 @@ describe('his reply takes the card out of Needs you at once', () => {
   })
 
   it('chat Follow up naming a thread below (quick bar, an older phone)', async () => {
-    const t = await ask(trays.taskId, 'Ship the trays to the barn or the shed?')
+    const t = await ask(trays.taskId, 'Ship the trays to the barn or the shed?', 'Ship them to the barn', 'Ship them to the shed')
     await inNeeds(plan.taskId, t.id)
     const words = 'To the barn'
     expect((await api('POST', `/sessions/${plan.sid}/messages`, { text: words, threadId: t.id })).status).toBeLessThan(300)
@@ -243,7 +245,7 @@ describe('his reply takes the card out of Needs you at once', () => {
   })
 
   it('a phone Follow up through the companion naming a thread below', async () => {
-    const t = await ask(trays.taskId, 'Paint the gate green or leave it bare?')
+    const t = await ask(trays.taskId, 'Paint the gate green or leave it bare?', 'Paint the gate green', 'Leave the gate bare')
     await inNeeds(plan.taskId, t.id)
     const words = 'Green, like the shed'
     const messageId = 'qm-mobile-leaves-needs-1'
@@ -264,7 +266,7 @@ describe('his reply takes the card out of Needs you at once', () => {
   })
 
   it('card box on a thread of its own', async () => {
-    const t = await ask(plan.taskId, 'Mulch the pear rows or leave them?')
+    const t = await ask(plan.taskId, 'Mulch the pear rows or leave them?', 'Mulch the pear rows', 'Leave the pear rows')
     await inNeeds(plan.taskId, t.id)
     const words = 'Mulch them'
     expect((await api('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: t.id })).status).toBeLessThan(300)
@@ -284,8 +286,8 @@ describe('his reply takes the card out of Needs you at once', () => {
 
 describe('a reply on its way is sent once, across a restart too', () => {
   /** His reply filed below and claimed into the owner's queue under `qm`, as the wake does. */
-  async function claimed(title: string, words: string, qm: string): Promise<{ thread: string; message: string }> {
-    const t = await ask(trays.taskId, title)
+  async function claimed(title: string, words: string, qm: string, ...picks: string[]): Promise<{ thread: string; message: string }> {
+    const t = await ask(trays.taskId, title, ...picks)
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: t.id })
     expect(r.status).toBe(200)
     await updateReplyDeliveries(trays.taskId, (_t, m) => (m.id === r.json.message.id ? { ...m.delivery!, state: 'claimed', at: new Date().toISOString(), queued: qm } : undefined))
@@ -305,7 +307,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
   // lost and sent his words a second time.
   it('a claimed reply whose row went out as a line before the sweep mapped it is delivered, never sent again', async () => {
     const qm = `qm-reply-${randomUUID()}`
-    const { message } = await claimed('Water the trays at dawn or at dusk?', 'At dawn', qm)
+    const { message } = await claimed('Water the trays at dawn or at dusk?', 'At dawn', qm, 'Water them at dawn', 'Water them at dusk')
     // The row goes out as a line and leaves the queue (its delivered event fell before the mapping).
     await unparkMessage(trays.sid, qm)
     expect((await markProcessing(trays.sid)).map((m) => m.id)).toContain(qm)
@@ -322,7 +324,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
   // so a read now only lets the update through: his row still goes as his own message.
   it('the owner reading the thread whole may answer it; his row still goes, and a list read changes nothing', async () => {
     const qm = `qm-reply-${randomUUID()}`
-    const { thread, message } = await claimed('Stack the trays in the barn or the shed?', 'In the barn', qm)
+    const { thread, message } = await claimed('Stack the trays in the barn or the shed?', 'In the barn', qm, 'Stack them in the barn', 'Stack them in the shed')
     const update = () => api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Stacked in the barn.' }, trays.sid)
     const refused = await update()
     expect(refused.status).toBe(409)
@@ -347,7 +349,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
     await threadGetAs(trays.sid, { id: thread })
     expect((await findQueuedMessage(qm))?.message.match(/Walnut \(thread-seen /g)).toHaveLength(1)
     // A read by anyone else (the user, another task) marks nothing.
-    const other = await claimed('Mark the trays with chalk or tape?', 'Chalk', `qm-reply-${randomUUID()}`)
+    const other = await claimed('Mark the trays with chalk or tape?', 'Chalk', `qm-reply-${randomUUID()}`, 'Mark them with chalk', 'Mark them with tape')
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`)).status).toBe(200)
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`, undefined, plan.sid)).status).toBe(200)
     expect(await deliveryOf(other.message)).toMatchObject({ state: 'claimed' })
@@ -395,7 +397,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
   // read now asks no host anything, and the row goes at that turn's end.
   it('read in Threads while its row waits on the host that runs the session: the host is not asked, the reply stays on its way', async () => {
     const qm = `qm-reply-${randomUUID()}`
-    const t = await ask(trays.taskId, 'Rake the beds before or after the rain?')
+    const t = await ask(trays.taskId, 'Rake the beds before or after the rain?', 'Rake them before the rain', 'Rake them after the rain')
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: 'After the rain', thread: t.id })
     expect(r.status).toBe(200)
     // Claimed into a row the leader handed to the host: no row here.
@@ -412,7 +414,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
 
   it('a claimed reply whose row is still in the owner\'s queue stays claimed: it goes when that row goes, once', async () => {
     const qm = `qm-reply-${randomUUID()}`
-    const { message } = await claimed('Label the trays by row or by seed?', 'By seed', qm)
+    const { message } = await claimed('Label the trays by row or by seed?', 'By seed', qm, 'Label them by row', 'Label them by seed')
     await sweepThreadReplies()
     expect((await deliveryOf(message))).toMatchObject({ state: 'claimed', queued: qm })
     expect((await getQueue(trays.sid)).filter((m) => m.message === 'By seed')).toHaveLength(1)

@@ -61,6 +61,7 @@ import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -301,7 +302,7 @@ describe('what the lead\'s own turn says wins', () => {
   it('a needs line in the same turn: it stays, asking him', async () => {
     const a = await hisWords('Should we buy new netting for the cherry trees?')
     await send(fence.taskId, 'Price the netting. He asked: "Should we buy new netting for the cherry trees?"')
-    turnEnds(vp, `Two nettings fit.\n\n<walnut-card thread="${a.id}" state="needs" title="Cherry netting" ask="Fine netting or coarse netting?" summary="The fine netting keeps small birds out and costs more; the coarse one lasts longer." options="Fine netting; Coarse netting" kind="spending" why="The netting is bought with real money"/>`)
+    turnEnds(vp, `Two nettings fit.\n\n<walnut-card thread="${a.id}" state="needs" title="Cherry netting" ask="Fine netting or coarse netting?" summary="${withAfterPick('The fine netting keeps small birds out and costs more; the coarse one lasts longer.')}" options="Fine netting; Coarse netting" kind="spending" why="The netting is bought with real money"/>`)
     await settled(a.id)
     expect((await on(a.id)).state).toBe('needs')
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
@@ -461,7 +462,7 @@ describe('a start, and a thread waiting on his decision', () => {
     expect((await api('PATCH', `/tasks/${walnut.taskId}/threads/${asked.id}`, {
       state: 'needs', ask: 'Press the sweet apples or the sharp ones first?', user_kind: 'spending', user_kind_why: 'The pressing day is paid by the hour',
       reply: 'Both apples are ripe: the sweet ones make more juice, the sharp ones keep longer. The sweet ones are my pick.',
-      options: [{ id: 'sweet', label: 'Sweet apples' }, { id: 'sharp', label: 'Sharp apples' }],
+      options: choiceOptions('Sweet apples', 'Sharp apples'),
     }, walnut.sid)).status).toBe(200)
     const sent = await send(bottles.taskId, 'He asked: "Which cider apples should we press first?" Compare the two.', walnut)
     expect(sent.json.thread_handoff?.linked).toEqual([{ id: asked.id, title: expect.any(String), quoted: true }])

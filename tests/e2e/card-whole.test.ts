@@ -19,6 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 import { timersRanOut } from '../helpers/wall-clock-cures.js'
 
@@ -269,7 +270,7 @@ describe('who is read, and the switch', () => {
       const opened = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Rose pruning order', text: `Three questions on the roses:\n${QUESTIONS}`, from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)
       expect(opened.status, opened.text).toBe(201)
       const t = await node('Rose bed spring work')
-      const ok = await call('PUT', `/api/v1/tasks/${t.id}/report`, { state: 'needs', ask: 'Which part of the rose bed work should I start with?', ask_more: POINTING, ...KIND }, t.sid)
+      const ok = await call('PUT', `/api/v1/tasks/${t.id}/report`, { state: 'needs', ask: 'Which part of the rose bed work should I start with?', ask_kind: 'single', ask_options: reportAskOptions('Start with the first question', 'Hold the roses a week'), ask_more: POINTING, ...KIND }, t.sid)
       expect(ok.status, ok.text).toBe(200)
       expect(reads).toHaveLength(0)
       await drop(lead.id, opened.json.thread.id)
@@ -280,7 +281,7 @@ describe('who is read, and the switch', () => {
 describe('a task\'s Needs you, a decision letter, a Board choice', () => {
   it('a Needs you set by a call: refused while its detail points at the questions; written out, it goes', async () => {
     const t = await node('Greenhouse spring work')
-    const ask = { state: 'needs', ask: 'Which part of the greenhouse spring work should I start with?', ...KIND }
+    const ask = { state: 'needs', ask: 'Which part of the greenhouse spring work should I start with?', ask_kind: 'single', ask_options: reportAskOptions('Start with the first question', 'Hold the planting a week'), ...KIND }
     refusedNotWhole(await call('PUT', `/api/v1/tasks/${t.id}/report`, { ...ask, ask_more: POINTING }, t.sid), /into ask_more/)
     expect((await getTask(t.id)).status_report?.state).not.toBe('needs')
     expect(reads[0]).toContain('Title: Greenhouse spring work')

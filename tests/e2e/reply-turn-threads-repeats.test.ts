@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
+import { choiceOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -225,7 +226,7 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await replies([part(gate, 'Either way fits the post.', 'Either way fits')])
     await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
     await nextTurn('gate asked')
-    await patchThread(chat.leadId, gate, { state: 'needs', ask: 'Which way should the gate swing?', options: [{ label: 'Inward', recommended: true }, { label: 'Outward' }], user_kind: 'user_own', user_kind_why: 'he asked to pick the way his own gate swings' }, `task:${chat.leadId}`)
+    await patchThread(chat.leadId, gate, { state: 'needs', ask: 'Which way should the gate swing?', options: choiceOptions('Inward', 'Outward'), user_kind: 'user_own', user_kind_why: 'he asked to pick the way his own gate swings' }, `task:${chat.leadId}`)
     await writeChat([{ type: 'user', text: peerNote('Look at the gate hinges.') }])
     const ids = await replies([`${part(gate, 'The gate swings inward now.', 'Swings inward')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
     await settleStatusQuestion(SID, 10_000)

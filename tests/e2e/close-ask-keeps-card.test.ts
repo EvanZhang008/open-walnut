@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-close-ask-keeps-card'))
@@ -43,6 +44,7 @@ const SWITCHES = {
 }
 const NOTICE = '[walnut] A teammate task says: the allotment committee met tonight; carry on with your own plan.'
 const CLOSE_EN = 'The answer is in. Shall I close this task?'
+const CLOSE_PICKS = ['Close the task', 'Keep it open']
 // Chinese: "The trench depth is answered. Shall I close this task?"
 const CLOSE_ZH = '\u6c9f\u6df1\u5df2\u7ecf\u56de\u7b54\u4e86\u3002\u8981\u5173\u95ed\u8fd9\u4e2a\u4efb\u52a1\u5417\uff1f'
 const CLOSE_KEY = (taskId: string) => `close-ask:${taskId}`
@@ -141,11 +143,11 @@ describe('a status answer that only asks to close the task never makes a card ne
   it('cited words that are not his in the record do not let the close ask through either door', async () => {
     const id = (await wire()).find((t) => t.state === 'answered' && !t.closed)!.id
     const cited = { user_kind: 'user_own', user_kind_why: 'he asked to decide when it ends', user_kind_words: 'ask me before you close the task' }
-    const moved = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited })
+    const moved = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, options: choiceOptions(...CLOSE_PICKS), ...cited })
     expect(moved.ok).toBe(false)
     expect(String(moved.message ?? moved.error)).toMatch(/not one message of his in Walnut's record/)
     expect((await wire()).find((t) => t.id === id)!.state).toBe('answered')
-    const set = await asSession('task_report_set', { id: flow.taskId, report: { state: 'needs', ask: CLOSE_EN, ...cited } })
+    const set = await asSession('task_report_set', { id: flow.taskId, report: { state: 'needs', ask: CLOSE_EN, ask_kind: 'single', ask_options: reportAskOptions(...CLOSE_PICKS), ...cited } })
     expect(set.ok).toBe(false)
     expect(String(set.message ?? set.error)).toMatch(/not one message of his in Walnut's record/)
   }, 90_000)
@@ -162,11 +164,11 @@ describe('a status answer that only asks to close the task never makes a card ne
     const RESULT = 'The shed roof is sealed and dry after the rain.'
     const id = await resultThenAsk('Is the shed roof sealed yet? Ask me befor you close the task. I want to see the roof myself.', RESULT, () => needsAsk(CLOSE_EN))
     const cited = { user_kind: 'user_own', user_kind_why: 'he asked to decide when it ends' }
-    const fixed = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited, user_kind_words: 'Ask me before you close the task.' })
+    const fixed = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, options: choiceOptions(...CLOSE_PICKS), ...cited, user_kind_words: 'Ask me before you close the task.' })
     expect(fixed.ok).toBe(false)
     expect(String(fixed.message ?? fixed.error)).toMatch(/not one message of his in Walnut's record/)
     expect(String(fixed.message ?? fixed.error)).toMatch(/one whole sentence of it, in user_kind_words exactly as he wrote it, typos included/)
-    const his = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited, user_kind_words: 'Ask me befor you close the task.' })
+    const his = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, options: choiceOptions(...CLOSE_PICKS), ...cited, user_kind_words: 'Ask me befor you close the task.' })
     expect(String(his.message ?? his.error ?? '')).not.toMatch(/not one message of his in Walnut's record/)
     expect(String(his.message ?? his.error ?? '')).not.toMatch(/task_complete/)
   }, 90_000)

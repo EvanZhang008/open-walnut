@@ -20,6 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { reportAskOptions, withAfterPick } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-owed-e2e'))
@@ -85,7 +86,7 @@ async function setWhole(on: boolean): Promise<void> {
   expect((await call('PUT', '/api/config', { experimental: { threads_card_whole: on } })).status).toBe(200)
   await vi.waitFor(async () => expect(await cardWholeOn()).toBe(on), { timeout: 5000 })
 }
-const ask = (more: string) => ({ state: 'needs', ask: 'Which part of the spring planting should I start with?', ask_more: more, ...KIND })
+const ask = (more: string) => ({ state: 'needs', ask: 'Which part of the spring planting should I start with?', ask_more: more, ask_kind: 'single', ask_options: reportAskOptions('Start with the tulip bed', 'Hold the planting a week'), ...KIND })
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
@@ -288,7 +289,7 @@ describe('the other doors', () => {
     const t = await node('Greenhouse spring work')
     const text = `${BACKGROUND} ${'The greenhouse needs new glass on the south side before the seedlings go in. '.repeat(6)}`.trim()
     expect(text.length).toBeGreaterThan(300)
-    const letter = { type: 'action_required', subject: 'Which greenhouse job comes first this spring?', text, markdown: POINTING, actions: [{ id: 'glass', label: 'Glass first' }, { id: 'seed', label: 'Seedlings first' }], ...KIND }
+    const letter = { type: 'action_required', subject: 'Which greenhouse job comes first this spring?', text, markdown: withAfterPick(POINTING), actions: [{ id: 'glass', label: 'Glass first' }, { id: 'seed', label: 'Seedlings first' }], ...KIND }
     const sent = await call('POST', '/api/v1/human-inbox', letter, t.sid)
     expect(sent.status, sent.text).toBe(201)
     const id = sent.json.id as string

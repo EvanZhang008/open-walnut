@@ -27,6 +27,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-pop-up'))
 
@@ -90,8 +91,9 @@ async function flag(on: boolean): Promise<void> {
 }
 
 /** The owner asks him something (a needs thread of its own). */
-async function ask(taskId: string, title: string): Promise<OrgThread> {
+async function ask(taskId: string, title: string, ...picks: string[]): Promise<OrgThread> {
   return openNodeThread(taskId, { title, text: `${title} The orchard budget covers one of them.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+    ...(picks.length ? { options: choiceOptions(...picks) } : {}),
     // Each asks its own decision beside the task's others (thread-supersede.ts).
     separate_reason: 'Each one is its own orchard supply decision' }, `task:${taskId}`)
 }
@@ -145,7 +147,7 @@ let first: OrgThread
 describe('threads pop up', () => {
   it('off: a leader lists its own threads only', async () => {
     await flag(false)
-    first = await ask(trays.taskId, 'Buy the 72-cell trays or the 128-cell ones?')
+    first = await ask(trays.taskId, 'Buy the 72-cell trays or the 128-cell ones?', 'Buy the 72-cell trays', 'Buy the 128-cell trays')
     expect((await listOf(plan.taskId)).threads.map((t) => t.id)).not.toContain(first.id)
     expect((await api('GET', `/tasks/${plan.taskId}/threads/${first.id}`)).status).toBe(404)
   })
@@ -208,8 +210,8 @@ describe('threads pop up', () => {
   }, 60_000)
 
   it('five quick replies to one owner are one message; a reply to an older ask is marked stale', async () => {
-    const a = await ask(trays.taskId, 'Which week do the trays arrive?')
-    const b = await ask(trays.taskId, 'Ship them to the barn or the shed?')
+    const a = await ask(trays.taskId, 'Which week do the trays arrive?', 'Take the first week', 'Take the second week')
+    const b = await ask(trays.taskId, 'Ship them to the barn or the shed?', 'Ship them to the barn', 'Ship them to the shed')
     await vi.waitFor(async () => expect((await listOf(vp.taskId)).threads.filter((t) => [a.id, b.id].includes(t.id))).toHaveLength(2), { timeout: 5000 })
     const traysBefore = queued.get(trays.sid)?.length ?? 0
     const sent: string[] = []
@@ -240,7 +242,7 @@ describe('threads pop up', () => {
   }, 60_000)
 
   it('a reply while the owner has no session stays pending, the owner cannot close it, and it goes when a session starts', async () => {
-    const t = await ask(hose, 'Replace the whole drip line or patch it?')
+    const t = await ask(hose, 'Replace the whole drip line or patch it?', 'Replace the drip line', 'Patch the drip line')
     const row = (await listOf(vp.taskId)).threads.find((x) => x.id === t.id)
     expect(row).toMatchObject({ owner: { task_id: hose }, can_answer_now: false })
     const r = await api<{ message: ThreadMessage }>('POST', `/tasks/${vp.taskId}/threads`, { text: 'Patch it for this season.', thread: t.id })
@@ -284,7 +286,7 @@ describe('threads pop up', () => {
     // phone announces the thread first (PUT .../follow-ups/:messageId), then the companion relays
     // the words alone into the VP's chat; the announce was refused (404: not the VP's own thread),
     // so the words were filed in another of the VP's threads and the card stayed on Needs you.
-    const t = await ask(trays.taskId, 'Paint the gate green or leave it bare?')
+    const t = await ask(trays.taskId, 'Paint the gate green or leave it bare?', 'Paint the gate green', 'Leave the gate bare')
     await vi.waitFor(async () => expect((await listOf(vp.taskId)).threads.map((x) => x.id)).toContain(t.id), { timeout: 10_000, interval: 200 })
     const messageId = 'qm-mobile-popped-follow-1'
     const announced = await api('PUT', `/tasks/${vp.taskId}/threads/${t.id}/follow-ups/${messageId}`)
@@ -309,7 +311,7 @@ describe('threads pop up', () => {
   // threads_reply_is_card (review round 1, S6): a read that cuts answers (the phone's) draws the bounded
   // `reply` on every row, the rows that pop up from below too; the reply whole stays home.
   it('a popped-up row read with answer_max never carries the reply whole', async () => {
-    const t = await ask(trays.taskId, 'Buy the blue watering can or the green one?')
+    const t = await ask(trays.taskId, 'Buy the blue watering can or the green one?', 'Buy the blue can', 'Buy the green can')
     const long = `The cans compared:\n\n${'The blue can holds ten litres and has a brass rose; the green one holds eight and is lighter. '.repeat(40).trim()}`
     await patchThread(trays.taskId, t.id, { reply: long, reply_is: 'reply' }, `task:${trays.taskId}`)
     const stored = (await readThreads(trays.taskId)).threads.find((x) => x.id === t.id)!

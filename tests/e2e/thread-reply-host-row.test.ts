@@ -31,6 +31,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-host-row'))
 const hostDiscard = vi.hoisted(() => ({ fn: null as null | ((sid: string, mid: string) => Promise<boolean | null>), calls: [] as Array<[string, string]> }))
@@ -98,8 +99,8 @@ const replyRowsSince = (from: number) => queuedIds.slice(from).filter((id) => id
  * to the host (not in this server's queue), with the ledger's steps for it as the host reported them.
  * Nothing in this process mapped the row: as after a restart.
  */
-async function claimedOnHost(title: string, words: string, qm: string, ageMin: number, steps: Array<{ step: 'queued' | 'parked' | 'written' | 'removed' | 'cancelled'; why?: string; via?: string }>, sid = trays.sid): Promise<string> {
-  const t = await openNodeThread(trays.taskId, { title, text: `${title} Either works for the orchard.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies' }, `task:${trays.taskId}`)
+async function claimedOnHost(title: string, picks: [string, string], words: string, qm: string, ageMin: number, steps: Array<{ step: 'queued' | 'parked' | 'written' | 'removed' | 'cancelled'; why?: string; via?: string }>, sid = trays.sid): Promise<string> {
+  const t = await openNodeThread(trays.taskId, { title, text: `${title} Either works for the orchard.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies', options: choiceOptions(...picks) }, `task:${trays.taskId}`)
   const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: t.id })
   expect(r.status).toBe(200)
   const at = minutesAgo(ageMin)
@@ -155,7 +156,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
   it('the report: parked on the host, swept after a restart and past 10 minutes, twice at once: no second row; the host\'s delivered event delivers it once', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const from = queuedIds.length
-    const message = await claimedOnHost('Buy the 72-cell trays or the 128-cell ones?', 'The 72-cell ones', qm, 20, [
+    const message = await claimedOnHost('Buy the 72-cell trays or the 128-cell ones?', ['Buy the 72-cell trays', 'Buy the 128-cell trays'], 'The 72-cell ones', qm, 20, [
       { step: 'queued' }, { step: 'parked', why: 'held for the end of the running turn', via: 'wait' },
     ])
     hostDiscard.calls.length = 0
@@ -180,7 +181,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
   it('a restart missed the delivered event: the ledger\'s written step delivers it at the sweep, never sent again', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const from = queuedIds.length
-    const message = await claimedOnHost('Water the trays at dawn or at dusk?', 'At dawn', qm, 30, [
+    const message = await claimedOnHost('Water the trays at dawn or at dusk?', ['Water them at dawn', 'Water them at dusk'], 'At dawn', qm, 30, [
       { step: 'queued' }, { step: 'parked', why: 'held for the end of the running turn', via: 'wait' }, { step: 'queued' }, { step: 'written' },
     ])
     await sweepThreadReplies()
@@ -192,7 +193,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
   it('left unsent on the host: sent again only once the host answers, under a new row that keeps the old id; read in Threads, that row still goes', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const from = queuedIds.length
-    const message = await claimedOnHost('Stack the trays in the barn or the shed?', 'In the barn', qm, 15, [
+    const message = await claimedOnHost('Stack the trays in the barn or the shed?', ['Stack them in the barn', 'Stack them in the shed'], 'In the barn', qm, 15, [
       { step: 'queued' }, { step: 'parked', why: 'held for the end of the running turn', via: 'wait' }, { step: 'removed', why: 'its folder was gone' },
     ])
     const { HostUnreachableError } = await import('../../src/core/sessions/host-queue-rows.js')
@@ -234,7 +235,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
   it('a Stop handed the row back to the composer (ledger cancelled): dropped as withdrawn, never sent again', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const from = queuedIds.length
-    const message = await claimedOnHost('Label the trays by row or by seed?', 'By seed', qm, 25, [
+    const message = await claimedOnHost('Label the trays by row or by seed?', ['Label them by row', 'Label them by seed'], 'By seed', qm, 25, [
       { step: 'queued' }, { step: 'cancelled', why: 'cancelled before Claude Code ran it (a Stop in that session)' },
     ])
     await sweepThreadReplies()
@@ -253,7 +254,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
     noteHostJudged(s1, 'devbox')
     forgetHostJudged(trays.sid)
     const s2 = trays.sid
-    const message = await claimedOnHost('Sow the beans in rows or in blocks?', 'In rows', qm, 20, [
+    const message = await claimedOnHost('Sow the beans in rows or in blocks?', ['Sow them in rows', 'Sow them in blocks'], 'In rows', qm, 20, [
       { step: 'queued' }, { step: 'parked', why: 'held for the end of the running turn', via: 'wait' },
     ], s1)
     hostDiscard.calls.length = 0

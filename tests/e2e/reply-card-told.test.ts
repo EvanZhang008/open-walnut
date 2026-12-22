@@ -21,6 +21,7 @@
  *      have timed out at the CLI, so nothing proves it arrived (review 2026-11-30).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { withAfterPick } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -35,7 +36,7 @@ import { cliTakes, filedUnder, flow, listed, questionAfter, say, setTag, startFl
 
 const SID = '5e55104a-0000-4000-8000-00000000701d'
 const KIND = 'kind="spending" why="tulips cost twice the budget he set"'
-const BARE_SEEDS = (id: string) => `<walnut-card thread="${id}" state="needs" ask="Which seed supplier for spring?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds"/>`
+const BARE_SEEDS = (id: string) => `<walnut-card thread="${id}" state="needs" ask="Which seed supplier for spring?" summary="${withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')}" options="Larch Seeds; Oak Seeds"/>`
 
 let gate = ''
 let seeds = ''
@@ -140,7 +141,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     await say('Which bulbs for the border?')
     const rows = await cliTakes()
     const bulbs = filedUnder(rows[0])
-    const line = `<walnut-card thread="${bulbs}" state="needs" title="Border bulbs" ask="Tulips or daffodils for the border?" summary="Both were priced this week: tulips cost more, daffodils come back each year." options="Daffodils; Tulips"/>`
+    const line = `<walnut-card thread="${bulbs}" state="needs" title="Border bulbs" ask="Tulips or daffodils for the border?" summary="${withAfterPick('Both were priced this week: tulips cost more, daffodils come back each year.')}" options="Daffodils; Tulips"/>`
     const held = await stopHook(`Two kinds suit it.\n\n${line}`)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`the decision on ${bulbs} was not put to him.`)

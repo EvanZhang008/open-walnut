@@ -27,6 +27,7 @@ import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js
 import { shownToHim } from '../../src/core/org/thread-view.js'
 import { decisionOneCardNow, joinLaterNow } from '../../src/core/org/thread-one-matter.js'
 import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f01d'
 const KIND = 'kind="spending" why="the dearer choice costs twice the budget he set"'
@@ -36,7 +37,7 @@ const HIS = 'Forget the planter. Ask me where the basil should stand instead.'
 const PLANTER = 'Terracotta trough or self-watering planter for the basil?'
 const SPOT = 'Windowsill or balcony rail for the basil?'
 const SINCE = 'Set the planter question aside, as you asked: where it stands decides the planter.'
-const SUMMARY = 'Both spots were measured this week: the rail gets six hours of sun, the sill three.'
+const SUMMARY = withAfterPick('Both spots were measured this week: the rail gets six hours of sun, the sill three.')
 
 const threads = async (): Promise<OrgThread[]> => (await readThreads(flow.taskId)).threads
 const openIds = async () => (await threads()).filter((t) => !t.closed && !t.mergedInto && !t.movedTo).map((t) => t.id)
@@ -61,7 +62,7 @@ describe('a new decision on a card\'s matter', () => {
     let rows = await cliTakes()
     const basil = filedUnder(rows[0])
     flow.statusAnswer = WORKING
-    const first = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="${PLANTER}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
+    const first = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="${PLANTER}" summary="${withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')}" options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
     expect((await stopHook(`x\n\n${first}`)).decision).toBeUndefined()
     await questionAfter(await turnEnds(rows, `The self-watering one needs less care.\n\n${first}`))
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: PLANTER })

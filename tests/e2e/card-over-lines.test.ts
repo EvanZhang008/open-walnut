@@ -16,6 +16,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { AFTER_PICK, withAfterPick } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-over-lines', { IS_EPHEMERAL: true }))
@@ -31,7 +32,7 @@ import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, 
 
 const SID = '5e55104a-0000-4000-8000-00000c0a11e5'
 const WORDS = 'The rye is booked for Monday.'
-const DRAFT = ['Booked for Monday.', 'Suggested note:', 'Hello neighbour,', 'The loaves are ready at nine.', 'The bakery']
+const DRAFT = ['Booked for Monday.', 'Suggested note:', 'Hello neighbour,', 'The loaves are ready at nine.', 'The bakery', AFTER_PICK]
 /** A decision whose summary is a draft over several lines, as the session wrote it. */
 const decision = (thread: string, ask: string) => [
   `<walnut-card thread="${thread}" state="needs" title="Rye order" ask="${ask}" summary="${DRAFT[0]}`,
@@ -79,7 +80,7 @@ describe('a card tag over several lines', () => {
     const rows = await cliTakes()
     const flour = filedUnder(rows[0])
     const start = `<walnut-card thread="${flour}" state="needs" ask="Order spelt from the mill?" summary="The mill has spelt.`
-    const good = `${start}\nIt costs more than the usual flour."\n  options="Order; Wait"\n  kind="spending" why="it costs more than the usual flour"/>`
+    const good = `${start}\n${withAfterPick('It costs more than the usual flour.')}"\n  options="Order; Wait"\n  kind="spending" why="it costs more than the usual flour"/>`
     // The older hook's shape of that reply: the tag's first line, the rest as words.
     const held = await stopHook(`x\n\n${start}\nx\nx\nx`)
     expect(held.decision).toBeUndefined()
@@ -89,14 +90,14 @@ describe('a card tag over several lines', () => {
     // The turn's end reads the whole reply.
     const endedAt = await turnEnds(rows, `The mill has it.\n\n${good}`)
     await questionAfter(endedAt)
-    expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?', reply: 'The mill has spelt.\nIt costs more than the usual flour.' })
+    expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?', reply: `The mill has spelt.\n${withAfterPick('It costs more than the usual flour.')}` })
   }, 60_000)
 
   it('at the Stop hook a readable decision over lines passes and is written right then', async () => {
     await say('And the oat delivery, as a decision for me too.')
     const rows = await cliTakes()
     const oats = filedUnder(rows[0])
-    const good = `<walnut-card thread="${oats}" state="needs" ask="Take the oat delivery on Friday?"\n  summary="The farm can come on Friday."\n  options="Friday; Next week" kind="spending" why="it is a bigger order than usual"/>`
+    const good = `<walnut-card thread="${oats}" state="needs" ask="Take the oat delivery on Friday?"\n  summary="${withAfterPick('The farm can come on Friday.')}"\n  options="Friday; Next week" kind="spending" why="it is a bigger order than usual"/>`
     expect(JSON.stringify(await stopHook(`x\n\n${good}`))).not.toContain('card line')
     expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })
     const endedAt = await turnEnds(rows, `The farm can come.\n\n${good}`)

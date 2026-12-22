@@ -16,6 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-ask'))
@@ -36,6 +37,8 @@ const ASK_LEAD = 'Should we create three alpha test accounts?'
 const ASK_CHILD = 'Create the three alpha test accounts?'
 /** The background an agent's needs line carries (ask-clarity.ts bareCardRefusal refuses a bare ask). */
 const MORE = { ask_more: 'Each test account costs $20 a month; the alpha stages start on Monday.' }
+/** The choices of ASK_LEAD: a question asking a choice carries its buttons (ask-choice.ts). */
+const ACCOUNTS = ['Create the accounts', 'Skip the accounts'] as const
 let base = ''
 let n = 0
 
@@ -125,14 +128,14 @@ describe('a parent and its subtask ask the same decision', () => {
   })
 
   it('the subtask asking what its lead asks is the deeper one: its line goes through', async () => {
-    const res = await call('PUT', `/api/v1/tasks/${child.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, child.sid)
+    const res = await call('PUT', `/api/v1/tasks/${child.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, ask_kind: 'single', ask_options: reportAskOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, child.sid)
     expect(res.status, await res.clone().text()).toBe(200)
     await report(child.id, ASK_CHILD)
     await settle()
   })
 
   it('a report line, a letter and a Thread asking it again are refused, naming the subtask', async () => {
-    const line = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, lead.sid)
+    const line = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, ask_kind: 'single', ask_options: reportAskOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, lead.sid)
     expect(line.status).toBe(409)
     const lineBody = await line.json() as { error?: { code?: string; message?: string }; code?: string; message?: string }
     expect(JSON.stringify(lineBody)).toContain('same_ask')
@@ -149,14 +152,14 @@ describe('a parent and its subtask ask the same decision', () => {
     const VP_SID = 'ffffffff-aaaa-4bbb-8ccc-dddddddddddd'
     await createSessionRecord(VP_SID, vpId, 'Garden', WALNUT_HOME)
     await updateSessionRecord(VP_SID, { process_status: 'stopped' } as never)
-    const thread = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', from: 'task', user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
+    const thread = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', from: 'task', options: choiceOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
     expect(thread.status).toBe(409)
     expect(JSON.stringify(await thread.json())).toContain('same_ask')
     // Opened answered (nothing handed to him), then moved to needs: refused the same way.
     const opened = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', reply: 'The alpha stages need accounts', from: 'task', state: 'answered' }, VP_SID)
     expect(opened.status).toBe(201)
     const tid = ((await opened.json()) as { thread: { id: string } }).thread.id
-    const moved = await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs', reply: 'The alpha stages need accounts; each costs $20 a month.', user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
+    const moved = await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs', reply: 'The alpha stages need accounts; each costs $20 a month.', options: choiceOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
     expect(moved.status).toBe(409)
     // The user's own move is never asked.
     expect((await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs' })).status).toBe(200)

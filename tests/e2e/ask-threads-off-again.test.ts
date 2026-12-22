@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-threads-off-again-e2e'))
@@ -65,7 +66,7 @@ async function writeThreads(id: string, threads: unknown[]): Promise<void> {
   await fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify({ version: 1, taskId: id, threads }))
 }
 const answered = (id: string, title: string, min: number) => ({ id, title, titled: true, state: 'answered', reply: `${title}: done.`, createdAt: ago(min), updatedAt: ago(min - 1), messages: [{ id: `tm-${id.slice(3)}`, at: ago(min), text: `How are the ${title.toLowerCase()}?`, via: 'chat' }] })
-const ask = (words: string) => ({ state: 'needs', ask: words, ask_more: 'The early batch frees the oven by eight. I recommend the early batch.', ask_kind: 'single', ask_options: ['Early batch', 'Late batch'], user_kind: 'user_own', user_kind_why: 'It is his own bakery' })
+const ask = (words: string) => ({ state: 'needs', ask: words, ask_more: 'The early batch frees the oven by eight. I recommend the early batch.', ask_kind: 'single', ask_options: reportAskOptions('Early batch', 'Late batch'), user_kind: 'user_own', user_kind_why: 'It is his own bakery' })
 const askItem = (t: Task | null) => t?.user_status?.actions?.find((i) => i.kind === 'ask')
 const listed = async (id: string) => ((await api(`/tasks/${id}/threads`)).body.threads as Array<{ id: string; state: string }>).map((t) => `${t.id}:${t.state}`).sort()
 

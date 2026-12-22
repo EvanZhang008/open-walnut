@@ -42,6 +42,7 @@ import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
+import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec1d'
 const SWITCHES = { threads_one_card: true }
@@ -115,7 +116,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect(tomatoes).not.toBe(compost)
     // The session says the decision again in the status answer, reworded, as the real one did, naming the card's id as the question lists it.
     flow.statusAnswer = askingAgain('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground', 'Raised bed or planting straight in the ground for the tomatoes?')
-    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="Both work; the raised bed warms sooner and costs twice the budget." options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
+    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="${withAfterPick('Both work; the raised bed warms sooner and costs twice the budget.')}" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     // Up before the question was built, with its buttons (the mark the real session wrote is no part of a button's words).
     expect(of(q.threads, tomatoes)).toMatchObject({ state: 'needs', ask: 'Raised bed or planting straight in the ground for the tomatoes?' })
@@ -201,7 +202,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await say('Is the heap warm yet?', compost)
     rows = await cliTakes()
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
-    const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="Both last ten years or more; oak costs twice as much as larch." options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"${more}/>`
+    const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="${withAfterPick('Both last ten years or more; oak costs twice as much as larch.')}" options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"${more}/>`
     const reply = `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n${fenceLine()}`
     const askId = (await task()).status_report?.ask_id
     expect(askId).toMatch(/^ask-/)
@@ -247,7 +248,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await say('Which liner for the pond?')
     const rows = await cliTakes()
     const pond = filedUnder(rows[0])
-    await threadUpdate({ id: pond, title: 'Pond liner', state: 'needs', ask: 'Rubber or clay liner for the pond?', reply: 'Rubber or clay liner for the pond? I recommend rubber.', options: [{ label: 'Rubber', recommended: true }, { label: 'Clay' }], user_kind: 'spending', user_kind_why: 'clay costs twice the budget he set' })
+    await threadUpdate({ id: pond, title: 'Pond liner', state: 'needs', ask: 'Rubber or clay liner for the pond?', reply: 'Rubber or clay liner for the pond? I recommend rubber.', options: choiceOptions('Rubber', 'Clay'), user_kind: 'spending', user_kind_why: 'clay costs twice the budget he set' })
     flow.statusAnswer = asking('Rubber or clay liner for the pond?', 'Rubber (recommended) | Clay')
     const endedAt = await turnEnds(rows, 'Rubber is cheaper; clay lasts longer.')
     const q = await questionAfter(endedAt)
@@ -277,7 +278,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     const hedge = filedUnder(rows[0])
     expect(hedge).not.toBe(apples)
-    const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="Both days are dry; Monday leaves Tuesday for clearing." options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
+    const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="${withAfterPick('Both days are dry; Monday leaves Tuesday for clearing.')}" options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
     const askedBefore = flow.asked.length
     const held = await stopHook(reply)
     expect(held.decision).toBe('block')

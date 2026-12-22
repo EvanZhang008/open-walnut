@@ -24,6 +24,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-threads-e2e'))
@@ -191,7 +192,7 @@ describe('answers_ask from its lead', () => {
   it('settles the ask, and the thread reads as stored', async () => {
     const sid = 'ask-thread-off-2'
     const id = await taskWithSession('Bean trellis', sid, { threads_on: false })
-    const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Bamboo or metal for the bean trellis?', ask_more: 'Bamboo is cheaper and lasts two seasons; metal lasts ten years. I recommend bamboo for this year.', ask_kind: 'single', ask_options: ['Bamboo', 'Metal'], user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+    const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Bamboo or metal for the bean trellis?', ask_more: 'Bamboo is cheaper and lasts two seasons; metal lasts ten years. I recommend bamboo for this year.', ask_kind: 'single', ask_options: reportAskOptions('Bamboo', 'Metal'), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
     expect(set.status, JSON.stringify(set.body)).toBe(200)
     await derive(id)
     await vi.waitFor(async () => expect((await readThreads(id)).threads.filter((t) => t.askThread)).toHaveLength(1), { timeout: 5000 })
@@ -218,7 +219,7 @@ describe('a task that keeps Threads, with two open threads neither taking the as
       { id: 'th-4e4b0001', title: 'Basil', titled: true, state: 'answered', reply: 'Sown.', createdAt: ago(60), updatedAt: ago(50), messages: [], opener: opener('Basil sowing', 60) },
       { id: 'th-4e4b0002', title: 'Mint', titled: true, state: 'answered', reply: 'Potted.', createdAt: ago(55), updatedAt: ago(45), messages: [], opener: opener('Mint pots', 55) },
     ] }))
-    const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Which shelf for the herb trays?', ask_more: 'The top shelf gets more sun.', user_kind: 'user_own', user_kind_why: 'It is his own greenhouse' }, sid)
+    const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Which shelf for the herb trays?', ask_more: 'The top shelf gets more sun.', ask_kind: 'single', ask_options: reportAskOptions('Top shelf', 'Lower shelf'), user_kind: 'user_own', user_kind_why: 'It is his own greenhouse' }, sid)
     expect(set.status, JSON.stringify(set.body)).toBe(200)
     await derive(id)
     await vi.waitFor(async () => expect((await readThreads(id)).threads).toHaveLength(3), { timeout: 5000 })
@@ -248,7 +249,7 @@ describe('a task with Threads off opens a thread itself', () => {
     expect((await getTask(id)).status_report?.state).not.toBe('needs')
     const opened = await post(`/tasks/${id}/threads/open`, 'POST', {
       title: 'Which pumpkin variety?', text: 'Two seed packets are left.', reply: 'I recommend the smaller one: it ripens sooner.', from: 'node', state: 'needs',
-      options: [{ label: 'Small sugar', recommended: true }, { label: 'Giant' }], user_kind: 'user_own', user_kind_why: 'It is his own patch',
+      options: choiceOptions('Small sugar', 'Giant'), user_kind: 'user_own', user_kind_why: 'It is his own patch',
     }, sid)
     expect(opened.status, JSON.stringify(opened.body)).toBe(201)
     const task = await getTask(id)
@@ -281,7 +282,7 @@ describe('conversion when the experiment is turned on, and back off', () => {
     for (const [n, title] of [[1, 'Onion rows'], [2, 'Carrot rows']] as const) {
       const sid = `ask-thread-conv-${n}`
       const id = await taskWithSession(title, sid, n === 1 ? { threads_on: false } : {})
-      const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: `${title}: one or two?`, ask_more: 'One row leaves room for the path; two rows double the crop. I recommend two rows.', ask_kind: 'single', ask_options: ['One', 'Two'], user_kind: 'user_own', user_kind_why: 'His own beds' }, sid)
+      const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: `${title}: one or two?`, ask_more: 'One row leaves room for the path; two rows double the crop. I recommend two rows.', ask_kind: 'single', ask_options: reportAskOptions('Two', 'One'), user_kind: 'user_own', user_kind_why: 'His own beds' }, sid)
       expect(set.status, JSON.stringify(set.body)).toBe(200)
       ids.push(id)
     }

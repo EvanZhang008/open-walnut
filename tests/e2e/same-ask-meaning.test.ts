@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { choiceOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-ask-meaning'))
@@ -179,7 +180,7 @@ describe('the incident: the task asks first, its lead moves a card about the fea
   it('the model says NONE: it goes through', async () => {
     sameAs(null)
     const tid = await answeredCard('Fence posts', 'The north fence needs new posts')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: 'Order larch posts or oak posts for the north fence?', reply: why('Larch is cheaper; oak lasts longer.', 'Larch costs about 40 dollars less for the whole run and lasts ten years, oak about twenty. I recommend oak, since the fence is meant to stay.'), user_kind: 'spending', user_kind_why: 'It buys fence posts', ...SEPARATE }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: 'Order larch posts or oak posts for the north fence?', reply: why('Larch is cheaper; oak lasts longer.', 'Larch costs about 40 dollars less for the whole run and lasts ten years, oak about twenty. I recommend oak, since the fence is meant to stay.'), options: choiceOptions('Oak posts', 'Larch posts'), user_kind: 'spending', user_kind_why: 'It buys fence posts', ...SEPARATE }, leadSid)
     expect(moved.status, await moved.clone().text()).toBe(200)
     expect(judged).toHaveLength(1)
     await drop(tid)
@@ -201,7 +202,7 @@ describe('the reverse order: the lead\'s card asks first, then a task below it a
   beforeAll(async () => {
     sameAs(null)
     card = await answeredCard('Greenhouse winter', 'Winter planning for the greenhouse')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: 'Should we buy the larger greenhouse heater before the frost?', reply: why('The small heater cannot hold 5 C at night.', 'The larger one costs about 300 dollars and keeps 8 C through a hard frost. I recommend buying it this week, before the first frost.'), user_kind: 'spending', user_kind_why: 'It buys a heater', ...SEPARATE }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: 'Should we buy the larger greenhouse heater before the frost?', reply: why('The small heater cannot hold 5 C at night.', 'The larger one costs about 300 dollars and keeps 8 C through a hard frost. I recommend buying it this week, before the first frost.'), options: choiceOptions('Buy the larger heater', 'Keep the small heater'), user_kind: 'spending', user_kind_why: 'It buys a heater', ...SEPARATE }, leadSid)
     expect(moved.status, await moved.clone().text()).toBe(200)
     heater = await task('Greenhouse climate')
   })
@@ -252,7 +253,7 @@ describe('an ask the write replaces (supersedes) is never judged against it', ()
     pump = await task('Orchard irrigation pump')
     await updateTaskRaw(pump.id, { threads_on: true } as never, { source: 'test' })
     card = await answeredCard('Irrigation pump', 'The pump is on its last season')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: 'Shall we replace the old irrigation pump before spring?', reply: why('The pump leaks at the seal.', 'A new seal buys one more season for 30 dollars; a new pump costs 400 and lasts ten years. I recommend the new pump, fitted before the spring watering starts.'), add_tasks: [pump.id], user_kind: 'spending', user_kind_why: 'It buys a pump', ...SEPARATE }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: 'Shall we replace the old irrigation pump before spring?', reply: why('The pump leaks at the seal.', 'A new seal buys one more season for 30 dollars; a new pump costs 400 and lasts ten years. I recommend the new pump, fitted before the spring watering starts.'), add_tasks: [pump.id], options: choiceOptions('Fit a new pump', 'Replace the seal only'), user_kind: 'spending', user_kind_why: 'It buys a pump', ...SEPARATE }, leadSid)
     expect(moved.status, await moved.clone().text()).toBe(200)
   })
 

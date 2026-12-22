@@ -17,6 +17,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-one-matter-open'))
@@ -94,7 +95,7 @@ describe('an open about an object an open thread names', () => {
   })
 
   it('on: beside a thread waiting on his decision about the same object, the open goes on', async () => {
-    const decision = await open({ title: 'Paint ticket GDN-777', text: 'GDN-777 asks which paint.', reply: 'Which paint for the trellis, GDN-777: the green or the brown?', state: 'needs', from: 'node', options: [{ id: 'green', label: 'Green', recommended: true }, { id: 'brown', label: 'Brown' }], user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
+    const decision = await open({ title: 'Paint ticket GDN-777', text: 'GDN-777 asks which paint.', reply: 'Which paint for the trellis, GDN-777: the green or the brown?', state: 'needs', from: 'node', options: choiceOptions('Green', 'Brown'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
     expect(decision.status).toBe(201)
     const r = await open({ title: 'GDN-777 paint delivery', text: 'The paint shop wrote.', reply: 'The paint shop can deliver either colour on Friday.', state: 'answered', from: 'node' })
     expect(r.status).toBe(201)
@@ -102,10 +103,10 @@ describe('an open about an object an open thread names', () => {
   })
 
   it('on: a new decision about the review is refused naming the thread to ask it on; with a separate reason it opens', async () => {
-    const refused = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait?', state: 'needs', from: 'trigger', ref: REVIEW, options: [{ id: 'now', label: 'Rebase now', recommended: true }, { id: 'wait', label: 'Wait' }], user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
+    const refused = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait?', state: 'needs', from: 'trigger', ref: REVIEW, options: choiceOptions('Rebase now', 'Wait'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
     expect(refused.status).toBe(409)
     expect(JSON.stringify(refused)).toContain(review.id)
-    const r = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait for the paint ticket?', state: 'needs', from: 'node', options: [{ id: 'now', label: 'Rebase now', recommended: true }, { id: 'wait', label: 'Wait' }], user_kind: 'user_own', user_kind_why: 'It is his own garden.', separate_reason: 'The paint is another decision than the rebase.' })
+    const r = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait for the paint ticket?', state: 'needs', from: 'node', options: choiceOptions('Rebase now', 'Wait'), user_kind: 'user_own', user_kind_why: 'It is his own garden.', separate_reason: 'The paint is another decision than the rebase.' })
     expect(r.status, JSON.stringify(r)).toBe(201)
     expect(r.joined).toBeUndefined()
   })

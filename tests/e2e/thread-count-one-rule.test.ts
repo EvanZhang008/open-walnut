@@ -46,6 +46,7 @@ import { lettersAsThreadsNow } from '../../src/core/human-inbox/letter-threads.j
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { executeOp } from '../../src/ops/index.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let server: Server
@@ -164,6 +165,7 @@ describe('the 2026-11-21 VP: a withdrawn letter, the same thread asked again, hi
       reply: 'Two places, screenshots attached: All devices, or the Tunnel tab. Which one?',
       // Back before him after his words: what was done about them, and the same decision (thread-return.ts).
       since_you_wrote: 'Withdrew the unclear letter and took two screenshots of the places the button can go.', decision: 'same',
+      options: choiceOptions('Show it under All devices', 'Show it on the Tunnel tab'),
       user_kind: 'user_own', user_kind_why: 'It places a button on his own settings page',
     }, ids.ownerSid)
     expect(asked.status, JSON.stringify(asked.json)).toBe(200)
