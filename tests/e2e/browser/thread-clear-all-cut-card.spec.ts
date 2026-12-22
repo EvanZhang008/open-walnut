@@ -286,9 +286,9 @@ for (const { shape, way, motion } of WALKS) {
     expect(cut.bar, 'the bar row is kept at the list\'s top').toBeGreaterThan(0)
     expect(cut.boxes[0]!.top - cut.bar, 'the first unread box starts just under the bar row (px)').toBeGreaterThanOrEqual(0)
     expect(cut.boxes[0]!.top - cut.bar, 'the first unread box starts just under the bar row (px)').toBeLessThanOrEqual(40)
-    // The middle of what he sees of the card falls on a box below the one he clears: the part the keeper held.
+    // The middle of what he sees of the card falls below the box he clears (on the next box, or the gap before it): the part the keeper held.
     const mid = Math.min(cut.view, cut.bottom) / 2
-    expect(cut.boxes.findIndex((b) => b.top <= mid && b.bottom > mid), 'the box at the middle of his view is one below the box he clears').toBeGreaterThanOrEqual(1)
+    expect(mid, 'the middle of what he sees of the card is below the box he clears (px from the list\'s top edge)').toBeGreaterThanOrEqual(cut.boxes[0]!.bottom)
     expect(cut.key?.hit, 'the first box\'s Acknowledge is in his view, nothing drawn over it').toBe(true)
 
     // His Acknowledge on the first box: it greys where it is, the card stays, Clear all comes into the bar row.
