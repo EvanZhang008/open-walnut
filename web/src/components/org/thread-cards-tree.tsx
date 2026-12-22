@@ -18,7 +18,10 @@
  * The two views are drawn in one scroll box, and each keeps its own place there: the place is saved
  * when he leaves a view, however he leaves it (a row, the switch, a jump to a card), and taken again
  * when he comes back to it by the switch (none saved: the top). A view he comes to for a card (a
- * row's press, a jump from outside) is placed by that card's own jump. The last row he went to a card
+ * row's press, a jump from outside) is placed by that card's own jump. The List always comes back AT
+ * a card (cards-soon.tsx reopen): the one asked for, or by the switch the card he read when he left
+ * (the first that showed below the bar), put back where it stood; that card and the ones after it
+ * are drawn at once and the rest after, never every card of the list in the commit of his press. The last row he went to a card
  * from is marked as the list's selected row (`aria-current`) until he goes from another. All of it is
  * kept for this list while it is drawn: a reload starts fresh.
  *
@@ -40,9 +43,9 @@ import { Counts, RequestTree, RowLine, type TreeNav } from './request-view-tree'
 import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { PLACED_ATTR } from './leave-scroll';
-import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
-import { CARD_HEAD, askThreadFocus, whileSettling } from './thread-focus';
-import { useReopenSoon } from './cards-soon';
+import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, firstShown, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
+import { CARD_HEAD, askThreadFocus, listBarOf, whileSettling } from './thread-focus';
+import { STAND_IN, cardKey, useSoon } from './cards-soon';
 // The tree's rows and counts (org-requests.css).
 import '@/styles/org-requests.css';
 
@@ -115,6 +118,17 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 
 /** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
 const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
+
+/** Every row of the list `root` that is a thread's card, title or folded line, in the order drawn (never a Watching copy, nor a list drawn inside a card). */
+const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]), li.org-thread-folded[data-thread-id]:not([data-copy])';
+const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
+
+/** The card he reads in the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
+function cardRead(root: Element, edge: number): { id: string; offset: number } | null {
+  const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
+  const row = firstShown(cardRowsOf(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-thread-id')!, top: r.top, bottom: r.bottom }; }), below);
+  return row ? { id: row.id, offset: row.top - edge } : null;
+}
 
 /** How he goes to a view: by the switch, or for a card (a row of the Tree with its key, or a jump from outside). */
 type Go = (to: CardsView, row?: { id: string; key: Element | null }, forCard?: boolean) => void;
@@ -252,7 +266,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // The last row he went to a card from: the Tree's mark.
   const [picked, setPicked] = useState<{ node: string; id: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const reopenCards = useReopenSoon();
+  const cards = useSoon();
   // Every way out of a view goes through here: the view he leaves has its place saved first.
   const go = useLeanCallback<Go>((to, row, forCard = false) => {
     if (to === shown) return;
@@ -264,18 +278,21 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
       const short = unreached.current;
       const kept = short && short.node === node && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
-      const at: ViewPlace = { ...(kept ?? { root: seen }), ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - edge } } : {}) };
+      // The row the place is read by: the Tree's, the row he pressed; the List's, the card he reads.
+      const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge } : shown === 'list' && root.current ? cardRead(root.current, edge) : null;
+      const at: ViewPlace = { ...(kept ?? { root: seen }), ...(by ? { row: by } : {}) };
       places.current = { ...placesOf(places.current, node), [shown]: at };
     }
     unreached.current = null;
-    // A view he comes to for a card is placed by that card's own jump, never by the place saved, and
-    // the list is drawn as one that opens on that card: the card and the ones after it at once, the
-    // rest after (cards-soon.tsx reopen), never every card it once drew in the commit of his press.
+    // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
-    if (forCard && to === 'list') reopenCards();
+    // The List comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
+    // by the switch the card he left at. With no card saved it is drawn as it was.
+    const left = forCard ? null : placesOf(places.current, node).list?.row;
+    if (to === 'list' && (forCard || left)) cards?.reopen(left ? cardKey(left.id) : undefined);
     if (row) setPicked({ node, id: row.id });
     setView(to);
-  }, [shown, node, setView, reopenCards]);
+  }, [shown, node, setView, cards]);
   // A jump to a card shows the list first; on the list it changes nothing.
   const toList = useLeanCallback(() => go('list', undefined, true), [go]);
   const from = tree ? cameFrom(rows, picked && picked.node === node ? picked.id : null) : null;
@@ -286,12 +303,18 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     const come = entering.current;
     if (!come || come.view !== shown || !ready) return;
     entering.current = null;
+    // The draw that brought the view is on the page: a reopen it never used (no card took a place) is over.
+    cards?.committed();
     const box = come.restore ? scrollBoxOf(root.current) : null;
     // A close in motion holds the box: its copies are placed by the scroll (leave-scroll.ts), so the view stays where it is.
     if (!box || box.querySelector(`[${PLACED_ATTR}]`)) return;
     const place = placesOf(places.current, node)[shown];
     const rowNow = (): number | null => {
-      const line = place?.row ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${CSS.escape(place.row.id)}"] > .org-request-tree-line`) : null;
+      if (!place?.row) return null;
+      const id = CSS.escape(place.row.id);
+      const line = shown === 'tree'
+        ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${id}"] > .org-request-tree-line`)
+        : root.current ? cardRowsOf(root.current).find((el) => el.getAttribute('data-thread-id') === place.row!.id) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what
@@ -313,19 +336,24 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }
       return box.scrollTop >= to - 1;
     };
-    if (take() || !place || !root.current) { unreached.current = null; return; }
-    // The box cannot reach the place yet (the list's cards are drawn after their titles, cards-soon.tsx):
-    // it is taken again while the pane settles, by the one rule for that (thread-focus.ts whileSettling:
-    // his input ends it, and it ends by itself once the list is drawn), and `go` saves it, not the short
-    // scroll, if he leaves with the list still where this left it.
+    // The List back at a card still draws the cards above it (cards-soon.tsx): the card is held at
+    // its place until they are in.
+    const filling = (): boolean => shown === 'list' && !!place?.row && !!root.current?.querySelector(STAND_IN);
+    const reached = take();
+    if ((reached && !filling()) || !place || !root.current) { unreached.current = null; return; }
+    // The box cannot reach the place yet (the card he left is gone and the list's cards are drawn after
+    // their titles), or the list still fills above it: it is taken again while the pane settles, by the
+    // one rule for that (thread-focus.ts whileSettling: his input ends it, and it ends by itself once
+    // the list is drawn), and `go` saves it, not the short scroll, if he leaves with the list still
+    // where this left it.
     const short = (): void => { unreached.current = { node, view: shown, place, at: listTopIn(box, root.current) }; };
-    short();
+    if (reached) unreached.current = null; else short();
     const stop = whileSettling(root.current, () => {
       if (!box.isConnected) { stop(); return; }
-      if (take()) { unreached.current = null; stop(); } else short();
+      if (take()) { unreached.current = null; if (!filling()) stop(); } else short();
     }, undefined, [box]);
     return stop;
-  }, [shown, ready, node]);
+  }, [shown, ready, node, cards]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
   const key = useMemo(() => (on ? (
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={view} onChange={(v) => go(v)} options={OPTIONS} />

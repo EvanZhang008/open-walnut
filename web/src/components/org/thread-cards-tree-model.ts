@@ -149,6 +149,15 @@ export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
  */
 export interface ViewPlace { root: number; row?: { id: string; offset: number } }
 
+/**
+ * The row he reads in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)
+ * that shows below `edge` (the bottom of what covers the view's top), or null with none. The List's
+ * place is this card, as the Tree's is the row he pressed. Pure.
+ */
+export function firstShown<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number): T | null {
+  return rows.find((r) => r.bottom > edge + 1) ?? null;
+}
+
 /** The places kept for one node's list, one per view, each saved when he leaves that view. */
 export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace }
 

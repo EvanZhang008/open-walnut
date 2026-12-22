@@ -15,10 +15,10 @@
  * it is drawn again (StrictMode, a move to another group), and a drawn card stays drawn. A list
  * outside a CardsSoon (a card above the chat) draws everything at once.
  *
- * A list that comes back for one card (a row of its Tree, a link from outside while the Tree stood in
- * its place: thread-cards-tree.tsx) opens on that card (`reopen`): the card asked for and the cards
- * after it at once, as for any link, and every other card a few a frame, the ones on screen first.
- * Not its first cards: the jump takes him to the asked card, and each card made in the frame of his
+ * A list that comes back (thread-cards-tree.tsx: its Tree stood in its place) comes back AT one card
+ * (`reopen`): the card a row or a link asked for, or by the switch the card he left at. That card and
+ * the cards after it draw at once, as for any link, and every other card a few a frame, the ones on
+ * screen first. Not its first cards: he is taken to that card, and each card made in the frame of his
  * press is time he waits. Its cards left the page with the list, and "a drawn card stays drawn" made
  * every one of them again in the one commit that brought the list back (2026-12-22, a list of about
  * 90 cards: the card he pressed a row for came a second or more after the press).
@@ -35,8 +35,6 @@
  * card (useThreadsHold.ts THREAD_CARD_ROWS).
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useLeanCallback } from '@/hooks/useLeanCallback';
-
 /** Cards drawn in the click's frame: more than a window shows. */
 export const FIRST = 6;
 /** Cards drawn in each frame after it. */
@@ -66,8 +64,12 @@ export interface Soon {
   drawFrom(place: number, n: number): void;
   /** The card at `place` draws now (a press on its stand-in). */
   drawNow(place: number): void;
-  /** The list comes back for one card: every card that comes after this takes a new place and waits its turn, but the one asked for (drawFrom). Cards on the page keep theirs. */
-  reopen(): void;
+  /**
+   * The list comes back at one card: in the draw that comes next every card takes a new place and
+   * waits its turn, but the card `at` (its key) with the cards after it, and one a link asks for
+   * (drawFrom). Over when that draw reaches the page (`committed`). Cards on the page keep theirs.
+   */
+  reopen(at?: string): void;
 }
 
 export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): Soon {
@@ -80,8 +82,9 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
   const wanted = new Set<number>();
   let cancel: (() => void) | null = null;
   let opening = false;
-  // The next cards that come are a list back for one card (reopen).
-  let forCard = false;
+  // The draw that brings the list back at one card (reopen), until it reaches the page: the key of
+  // that card when the caller knows it, and the place it took in this draw.
+  let back: { at: string | null; from: number } | null = null;
   const listeners = new Set<() => void>();
   const notify = () => { for (const fn of [...listeners]) fn(); };
   const drawn = (place: number) => place < released || early.has(place);
@@ -121,25 +124,30 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       // draw at once. The window stays open for the whole draw, until it reaches the page (a draw
       // React splits into slices takes its places across tasks).
       if (!cancel && !opening && released >= taken) {
-        // A list back for one card draws none of its first cards at once (reopen).
-        released = Math.max(released, taken + (forCard ? 0 : first));
+        // A list back at one card draws none of its first cards at once (reopen).
+        released = Math.max(released, taken + (back ? 0 : first));
         opening = true;
-        forCard = false;
       }
-      places.set(key, taken);
-      return taken++;
+      const place = taken++;
+      places.set(key, place);
+      if (back) {
+        // The card it comes back at, and a frame's share after it: what stands in the view with it.
+        if (key === back.at) back.from = place;
+        if (back.from >= 0 && place <= back.from + perFrame) early.add(place);
+      }
+      return place;
     },
     drawn,
     subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     // A draw that took places and never reached the page (a render thrown away) leaves no window open.
     start() { opening = false; if (!cancel && released < taken) cancel = frame(step, true); },
-    stop() { cancel?.(); cancel = null; },
-    committed() { opening = false; },
+    stop() { cancel?.(); cancel = null; back = null; },
+    committed() { opening = false; back = null; },
     want,
     drawNow(place) {
       if (drawEarly(place)) notify();
     },
-    reopen() {
+    reopen(at) {
       cancel?.();
       cancel = null;
       opening = false;
@@ -147,7 +155,7 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       wanted.clear();
       // No card waits: the next one that comes opens a window of its own (take), with nothing drawn at once.
       released = taken;
-      forCard = true;
+      back = { at: at ?? null, from: -1 };
       // A card still on the page that waited (one drawn over the list by its search) is drawn by that: told now, no step is left to tell it.
       notify();
     },
@@ -208,11 +216,11 @@ export function CardsSoon({ children }: { children: ReactNode }) {
   return <SoonContext.Provider value={list}>{children}</SoonContext.Provider>;
 }
 
-/** The list's `reopen` (Soon), for what brings the list back for one card; nothing outside a CardsSoon. */
-export function useReopenSoon(): () => void {
-  const soon = useContext(SoonContext)?.soon ?? null;
-  return useLeanCallback(() => soon?.reopen(), [soon]);
-}
+/** The key of a thread's card in its list's store. */
+export const cardKey = (id: string): string => `card:${id}`;
+
+/** The list's store, for what brings the list back at one card (`reopen`, `committed`); null outside a CardsSoon. */
+export const useSoon = (): Soon | null => useContext(SoonContext)?.soon ?? null;
 
 const ALWAYS = () => true;
 const NO_SUBSCRIBE = () => () => {};

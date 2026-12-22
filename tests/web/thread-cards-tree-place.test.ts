@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { cameFrom, cardsTreeRows, placesOf, restoredTop, type ViewPlaces } from '../../web/src/components/org/thread-cards-tree-model'
+import { cameFrom, cardsTreeRows, firstShown, placesOf, restoredTop, type ViewPlaces } from '../../web/src/components/org/thread-cards-tree-model'
 import { TreeBody } from '../../web/src/components/org/thread-cards-tree'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -73,6 +73,23 @@ describe('each view keeps its own place', () => {
     expect(restoredTop(place, { top: 0, root: 0, row: 40 })).toBe(0)
     // The row is gone (closed into a fold): the list's top where it stood.
     expect(restoredTop(place, { top: 0, root: 0, row: null })).toBe(240)
+  })
+
+  it('the List\'s place is the card he reads: the first that shows below the bar, put back where its top stood', () => {
+    // The box's top at 100, the bar's bottom at 168. A card cut by the bar still shows below it: it is the one he reads.
+    const rows = [{ id: 'a', top: -400, bottom: 120 }, { id: 'b', top: 128, bottom: 168.5 }, { id: 'c', top: 60, bottom: 900 }, { id: 'd', top: 908, bottom: 1300 }]
+    expect(firstShown(rows, 168)?.id).toBe('c')
+    expect(firstShown(rows, 100)?.id).toBe('a')
+    expect(firstShown([], 168)).toBeNull()
+    expect(firstShown(rows, 2000)).toBeNull()
+    // Saved as the Tree's row is: its top 40 px above the box's top. Back in a list whose cards above
+    // it are still their titles (it stands 310 px down), the box scrolls to put it there again.
+    const place = { root: -5200, row: { id: 'c', offset: -40 } }
+    expect(restoredTop(place, { top: 0, root: 0, row: 310 })).toBe(350)
+    // The cards above it drew and pushed it down: taken again, the same card at the same place.
+    expect(restoredTop(place, { top: 350, root: -350, row: 1290 })).toBe(1680)
+    // The card is gone: the list's top where it stood.
+    expect(restoredTop(place, { top: 0, root: 0, row: null })).toBe(5200)
   })
 
   it('the places are one node\'s: another node\'s list starts fresh', () => {

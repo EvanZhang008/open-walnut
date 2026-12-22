@@ -217,4 +217,41 @@ describe('cards soon', () => {
     while (f.run());
     expect(again.every((p) => soon.drawn(p))).toBe(true)
   })
+
+  it('a list that comes back at a card it names draws that card and a frame\'s share after it in the same draw, with no link asking', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 2, 1)
+    const keys = Array.from({ length: 8 }, (_, i) => `c${i}`)
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.start()
+    while (f.run());
+    // He left the list at c5 and comes back by the switch.
+    soon.reopen('c5')
+    const after = keys.map((k) => soon.take(k))
+    expect(after.map((p) => soon.drawn(p))).toEqual([false, false, false, false, false, true, true, false])
+    soon.committed()
+    soon.start()
+    while (f.run());
+    expect(after.every((p) => soon.drawn(p))).toBe(true)
+  })
+
+  it('a reopen is the state of the draw that follows it: once that draw is on the page it is over, whether or not a card took a place', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 2, 1)
+    soon.reopen()
+    // The list came back with no card to draw (every group folded).
+    soon.committed()
+    const group = ['g0', 'g1', 'g2'].map((k) => soon.take(k))
+    expect(group.map((p) => soon.drawn(p)), 'a group opened later is a new list: its first cards at once').toEqual([true, true, false])
+    // And a card that comes after a draw that did take places is not drawn early by a reopen long over.
+    soon.committed()
+    soon.start()
+    while (f.run());
+    soon.reopen('x1')
+    const back = ['x0', 'x1', 'x2', 'x3'].map((k) => soon.take(k))
+    soon.committed()
+    expect(back.map((p) => soon.drawn(p))).toEqual([false, true, true, false])
+    expect(soon.drawn(soon.take('x4')), 'a card that comes after that draw takes its turn').toBe(false)
+  })
 })

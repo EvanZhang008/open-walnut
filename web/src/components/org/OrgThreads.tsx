@@ -121,7 +121,7 @@ import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { waitingOn } from '@/components/approvals/thread-approvals';
-import { CardsSoon, useDrawnSoon, useStandIn } from './cards-soon';
+import { CardsSoon, cardKey, useDrawnSoon, useStandIn } from './cards-soon';
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState } from './OrgThreadsByState';
 import { OrgThreadsFlat } from './OrgThreadsFlat';
@@ -644,7 +644,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
  * its card draws next; pressed, at once.
  */
 function ThreadSoon({ t, listed, now, owner, shared }: { t: OrgThread; listed: boolean; now: number; owner: Task | undefined; shared: ReadonlySet<string> }) {
-  const stand = useStandIn(`card:${t.id}`);
+  const stand = useStandIn(cardKey(t.id));
   // The group its card reads, as ThreadCard and PoppedThreadCard read it.
   const { group } = threadBadge(t, listed, now, useAtWork(), backingNode(owner), t.owner ? undefined : shared);
   return <li className="org-thread is-soon" data-testid="org-thread-soon" data-thread-id={t.id} data-group={group} ref={stand.ref} onPointerDown={stand.onPointerDown}><span className="org-thread-head" data-peek-row=""><span className="org-thread-title">{t.title}</span></span></li>;
@@ -679,7 +679,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   const cardId = useId();
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A
   // card a link asked for, a Watching copy and a merged record's line draw at once.
-  const drawn = useDrawnSoon(`card:${t.id}`, !!copy || !!(t.closed && t.mergedInto), focused);
+  const drawn = useDrawnSoon(cardKey(t.id), !!copy || !!(t.closed && t.mergedInto), focused);
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
   return (

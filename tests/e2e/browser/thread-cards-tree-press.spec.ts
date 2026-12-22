@@ -15,12 +15,15 @@
  *  - from that frame until the whole list is drawn, the card stands where it stood: the cards drawn
  *    above it afterwards never push it;
  *  - the focus is in the card within two frames of it.
+ * The same by the switch (Tree, then List): the List comes back at the card he left. The first frame
+ * shows that card as a real card where it stood (within 1 px), draws a part of the list, and the card
+ * stays there until the whole list is drawn.
  * Made-up threads only (thread-look-helpers.ts).
  */
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL } from './thread-leave-stay-helpers'
-import { cleanLook, note, openLook, rowOf, scroller, seedLook, tree, treeKey, type Look, type SeedParts } from './thread-look-helpers'
+import { cleanLook, listKey, note, openLook, rowOf, scroller, seedLook, setScroll, tree, treeKey, type Look, type SeedParts } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -55,9 +58,13 @@ const CARDS = '[data-testid="org-thread"]:not([data-copy])'
 /** What one frame showed, read right after it was painted. */
 interface Shown { at: number; tree: boolean; cards: number; soon: number; real: boolean; marked: boolean; top: number | null; inView: boolean; focusIn: boolean }
 
-/** From the press of a Tree row on: what every frame shows of the card `id`. */
-async function watchPress(page: Page, id: string): Promise<void> {
-  await page.evaluate(({ rail, list, cards, id }) => {
+/** A row of the Tree, and the List side of the switch: what a press that brings the List back lands on. */
+const ROW_KEY = '[data-testid="org-request-tree-open"]'
+const LIST_KEY = '[data-testid="org-threads-view-list"]'
+
+/** From the press of `key` on (a Tree row, the switch's List side): what every frame shows of the card `id`. */
+async function watchPress(page: Page, id: string, key = ROW_KEY): Promise<void> {
+  await page.evaluate(({ rail, list, cards, id, key }) => {
     const rec = { t0: 0, frames: [] as unknown[], stop: false }
     ;(window as unknown as { __press: typeof rec }).__press = rec
     const box = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
@@ -74,16 +81,23 @@ async function watchPress(page: Page, id: string): Promise<void> {
         focusIn: !!card && card.contains(document.activeElement),
       })
     }
-    // Read in the task after each frame's callbacks, layout and observers: what that frame painted.
-    const after = new MessageChannel()
-    after.port1.onmessage = () => { if (!rec.stop) { read(); requestAnimationFrame(frame) } }
-    const frame = () => after.port2.postMessage(0)
+    // Read at the end of each frame's layout: an observer made in the frame's callback runs after every
+    // older one of that frame (the list's scroll keeper, a jump's hold), and nothing runs between it and
+    // the paint. Read in a task after the frame instead, the page was sometimes read after a sight
+    // observer's task of the frame AFTER the paint and before the layout that answers it: a place no
+    // frame painted (2026-12-22: the card read 3963 px down for one such read).
+    const frame = () => {
+      if (rec.stop) return
+      const ro = new ResizeObserver(() => { ro.disconnect(); read() })
+      ro.observe(box)
+      requestAnimationFrame(frame)
+    }
     document.addEventListener('click', (e) => {
-      if (rec.t0 || !(e.target as Element).closest?.('[data-testid="org-request-tree-open"]')) return
+      if (rec.t0 || !(e.target as Element).closest?.(key)) return
       rec.t0 = performance.now()
       requestAnimationFrame(frame)
     }, true)
-  }, { rail: RAIL, list: LIST, cards: CARDS, id })
+  }, { rail: RAIL, list: LIST, cards: CARDS, id, key })
 }
 
 const stopPress = (page: Page) => page.evaluate(() => { const r = (window as unknown as { __press: { stop: boolean; frames: Shown[] } }).__press; r.stop = true; return r.frames })
@@ -115,15 +129,57 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       const tops = [...new Set(frames.slice(first).map((x) => x.top))]
       const focus = frames.findIndex((x) => x.focusIn)
       // The frames that showed it elsewhere (the first few): which frame, when, and how much of the list was drawn then.
-      const moved = frames.map((x, i) => ({ i, at: x.at, top: x.top, cards: x.cards, soon: x.soon })).filter((x) => x.i >= first && (x.top === null || Math.abs(x.top - (f?.top ?? 0)) > 2)).slice(0, 6)
+      const moved = frames.map((x, i) => ({ i, at: x.at, top: x.top, cards: x.cards, soon: x.soon })).filter((x) => x.i >= first && (x.top === null || Math.abs(x.top - (f?.top ?? 0)) > 1)).slice(0, 6)
       const facts = JSON.stringify({ view: name, width, where, cards: order.length, frames: frames.length, first, ms: f?.at, shown: f, focus, focusMs: frames[focus]?.at, drawnAt: frames.find((x) => !x.tree && x.soon === 0)?.at, tops, moved })
       note('tree row press', JSON.parse(facts) as Record<string, unknown>)
       expect(first, `the List is drawn: ${facts}`).toBeGreaterThanOrEqual(0)
       expect(f!.real && f!.marked && f!.inView, `the first frame of the List shows the asked card: a real card, marked, in view: ${facts}`).toBe(true)
       // The cost he waited on: every card of the list drawn in the frame of his press.
       expect(f!.cards, `the press draws a part of the list, never every card of it: ${facts}`).toBeLessThan(order.length / 2)
-      expect(tops.every((y) => y !== null && Math.abs(y - f!.top!) <= 2), `the card stands where it first stood in every frame after: ${facts}`).toBe(true)
+      expect(tops.every((y) => y !== null && Math.abs(y - f!.top!) <= 1), `the card stands where it first stood in every frame after: ${facts}`).toBe(true)
       expect(focus >= 0 && focus <= first + 2, `the focus is in the card within two frames: ${facts}`).toBe(true)
+    }
+  })
+
+  test(`the List he comes back to by the switch stands at the card he left, in ${name}: a real card at the same place in the first frame, and it stays there`, async ({ page }) => {
+    await openLook(page, look!, view, phone)
+    const list = page.locator(LIST)
+    await expect(list.locator('.is-soon')).toHaveCount(0, { timeout: 120_000 })
+    const total = await list.locator(CARDS).count()
+    const width = await scroller(page).evaluate((el) => el.clientWidth)
+    for (const part of [0.4, 1] as const) {
+      // Scrolled as he scrolls it, to the middle of the list and to its end.
+      await setScroll(page, Math.round((await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight)) * part))
+      // The switch in view, as he must have it to press it: a short view keeps no bar at its top
+      // (thread-list-bar-model.ts barKeptAtTop), so there the list is at its start when he leaves it.
+      await treeKey(page).scrollIntoViewIfNeeded()
+      await framesDrawn(page, 8)
+      // The card he reads: the first that shows below the list's bar, and where its top stands in the box.
+      const left = await page.evaluate(({ rail, list, cards }) => {
+        const box = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect()
+        const bar = document.querySelector(`${list} [data-thread-list-bar]`)?.getBoundingClientRect().bottom ?? box.top
+        const card = Array.from(document.querySelectorAll<HTMLElement>(`${list} ${cards}`)).find((c) => c.getBoundingClientRect().bottom > bar + 1)!
+        return { id: card.getAttribute('data-thread-id')!, top: Math.round(card.getBoundingClientRect().top - box.top) }
+      }, { rail: RAIL, list: LIST, cards: CARDS })
+      await treeKey(page).click()
+      await expect(tree(page)).toBeVisible()
+      await framesDrawn(page, 4)
+      await watchPress(page, left.id, LIST_KEY)
+      await listKey(page).click()
+      await expect(tree(page)).toHaveCount(0)
+      await expect(list.locator('.is-soon')).toHaveCount(0, { timeout: 120_000 })
+      await framesDrawn(page, 12)
+      const frames = await stopPress(page)
+      const first = frames.findIndex((f) => !f.tree)
+      const f = frames[first]
+      const tops = [...new Set(frames.slice(first).map((x) => x.top))]
+      const moved = frames.map((x, i) => ({ i, at: x.at, top: x.top, cards: x.cards, soon: x.soon })).filter((x) => x.i >= first && (x.top === null || Math.abs(x.top - left.top) > 1)).slice(0, 6)
+      const facts = JSON.stringify({ view: name, width, part, cards: total, left, frames: frames.length, first, ms: f?.at, shown: f, drawnAt: frames.find((x) => !x.tree && x.soon === 0)?.at, tops, moved })
+      note('switch back to the List', JSON.parse(facts) as Record<string, unknown>)
+      expect(first, `the List is drawn: ${facts}`).toBeGreaterThanOrEqual(0)
+      expect(f!.real && f!.top !== null && Math.abs(f!.top - left.top) <= 1, `the first frame of the List shows the card he left, a real card where it stood: ${facts}`).toBe(true)
+      expect(f!.cards, `the switch draws a part of the list, never every card of it: ${facts}`).toBeLessThan(total / 2)
+      expect(moved, `the card stands there in every frame after: ${facts}`).toEqual([])
     }
   })
 }
