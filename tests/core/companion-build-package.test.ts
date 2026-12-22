@@ -34,9 +34,10 @@ const cacheDir = () => path.join(WALNUT_HOME, 'cache', 'host-server')
 
 /** A fake walnut file: prints its argv and the env a test asks about, exits as told. */
 const FAKE_WALNUT = `#!/bin/sh
+[ -n "\${FAKE_SLEEP:-}" ] && trap 'echo got-term; exit 0' TERM
 printf 'argv:%s\\n' "$*"
 printf 'be-bun:%s\\n' "\${BUN_BE_BUN:-unset}"
-[ -n "\${FAKE_SLEEP:-}" ] && { trap 'echo got-term; exit 0' TERM; while :; do sleep 0.05; done; }
+[ -n "\${FAKE_SLEEP:-}" ] && { while :; do sleep 0.05; done; }
 exit "\${FAKE_EXIT:-0}"
 `
 

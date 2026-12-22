@@ -75,7 +75,12 @@ async function stopOrphan() {
 
 async function main() {
   if (served) await stopOrphan()
-  const child = spawn(file, args, { stdio: 'inherit', env })
+  let child
+  // Taken from before the file starts: a stop in between would end this script alone and leave the file running.
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.on(sig, () => { try { child.kill(sig) } catch { /* gone */ } })
+  }
+  child = spawn(file, args, { stdio: 'inherit', env })
   child.on('error', (err) => { say('could not start ' + file + ': ' + err.message); process.exit(1) })
   if (served && child.pid) {
     try {
@@ -83,9 +88,6 @@ async function main() {
       fs.writeFileSync(pidFile + '.tmp', child.pid + '\n')
       fs.renameSync(pidFile + '.tmp', pidFile)
     } catch (err) { say('could not record the file pid: ' + err.message) }
-  }
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-    process.on(sig, () => { try { child.kill(sig) } catch { /* gone */ } })
   }
   child.on('exit', (code, signal) => {
     if (served) {
