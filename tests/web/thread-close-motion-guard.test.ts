@@ -218,6 +218,31 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(motion).toBeLessThan(hold)
   })
 
+  // A card another closed stayed as its line in the List; the switch to the Tree removed the list's
+  // groups, the run put the removed group back around that line, and the Tree was drawn 14,615 px
+  // down, under the old list. What a root shows is named by the run's key: another thing shown stops
+  // the run with every node it kept, before it reads what React removed.
+  it('a root that draws another view in place of its cards names that view in the run\'s key', () => {
+    const hook = codeOf('web/src/components/org/useLeaveMotion.ts')
+    // Another key: the run is stopped (its copies go) and a new one starts, in the same commit.
+    expect(hook).toMatch(/if \(was && \(was\.root !== root \|\| shown\.current !== key\)\) \{[\s\S]*?else was\.stop\(\);/)
+    // Every surface that runs the motion and can draw the Tree in place of its cards (useCardsTree).
+    const swaps = FILES.filter((f) => /\buseCardsTree\(/.test(codeOf(f)) && /\buseLeaveMotion\(/.test(codeOf(f)))
+    expect(swaps).toEqual(['web/src/components/org/OrgThreads.tsx'])
+    for (const f of swaps) {
+      const code = codeOf(f)
+      const view = /\bconst (\w+) = useCardsTree\(/.exec(code)?.[1]
+      expect(view, `${f}: the result of useCardsTree is kept by name`).toBeTruthy()
+      const key = /\buseLeaveMotion\(\s*\w+,\s*([^,]+),/.exec(code)?.[1] ?? ''
+      expect(key, `${f}: the run's key names the view drawn (${view}.tree), so the Tree starts with no node the List's run kept`).toContain(`${view}.tree`)
+      // The view is read before the run: the key is of this commit.
+      expect(code.indexOf('useCardsTree(')).toBeLessThan(code.indexOf('useLeaveMotion('))
+    }
+    // Any other file that draws the Tree's body in place of a list runs no motion of its own on that root.
+    const bodies = FILES.filter((f) => /\buseCardsTree\(/.test(codeOf(f)) && !/export function useCardsTree\(/.test(codeOf(f)))
+    expect(bodies, 'a new surface that draws List or Tree: name its view in its run\'s key').toEqual(swaps)
+  })
+
   // 2026-12-02, macOS WebKit: a card answered 97px from the end of Threads only, put back as React
   // removed it, pulled the box 21px; the keeper read that as his scroll and every card moved.
   it('every row it puts back in its place is told to the box\'s scroll keeper, which puts back what that pulled', () => {

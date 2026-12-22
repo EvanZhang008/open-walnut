@@ -777,7 +777,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const went = useWentOf(stays && groups ? groups : null, given.threads, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); }, (id) => (greyed.stays.has(id) ? greyed.deadline ?? undefined : undefined));
   // A card that leaves fades and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
-  useLeaveMotion(rootRef, foldNode, 'early', went);
+  // Its key is what the root shows, the node and the view: the Tree in place of the cards is another
+  // thing shown, so the run ends with every node it kept (a card that stays as its line, the group
+  // around one) and the Tree is drawn alone; the List he comes back to is the one React draws then.
+  useLeaveMotion(rootRef, `${foldNode} ${cardsTree.tree ? 'tree' : 'list'}`, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, flat: { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)) } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never

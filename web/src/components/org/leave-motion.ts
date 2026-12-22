@@ -48,7 +48,8 @@
  * Not a close: a card removed with others (several at once: a filter, another node shown), a list
  * holding more than one card removed whole (a fold), or a removal right after a click outside every
  * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
- * or a hidden page: nothing plays here.
+ * or a hidden page: nothing plays here. Another thing shown in the root (another node, the Tree in
+ * place of the cards) ends the run itself, and every copy it kept goes with it (useLeaveMotion's key).
  */
 import { closePlan } from './close-motion';
 import { backInPlace, stayInPlace, wentFor, type Went } from './leave-motion-stay';

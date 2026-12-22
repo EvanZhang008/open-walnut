@@ -7,7 +7,10 @@
  *
  * Call it before the surface's scroll keeper (useThreadsHold): its layout effect puts a card React
  * just removed back in its place in the same commit, so the keeper sees nothing move. `key` names
- * what the root shows (a node): another one shown starts afresh, and its cards never play a close.
+ * what the root shows (a node, and the view of it when the root draws one of several: the Threads
+ * list's cards or its Tree): another one shown starts afresh. Its cards never play a close, and
+ * nothing the run kept in the page (a copy that fades, one that stays, the group around one) outlives
+ * what it was drawn in: the run is stopped before it reads what React removed in that commit.
  * `order`: when a card leaves the flow (LeaveOrder), named by every surface. Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
  * hands its close over as it unmounts (leave-handover.ts). `went`: where the node took a card he
  * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts). It returns
