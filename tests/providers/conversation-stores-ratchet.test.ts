@@ -68,6 +68,7 @@ const NO_CONVERSATIONS: Record<string, string> = {
   'cache.host-history-bases': 'row hashes', 'cache.transcript-export-memo': 'export keys', 'cache.transcript-archive-heads': 'stamps',
   'cache.session-changes': 'file snapshots', 'cache.diff-summaries': 'diff summaries', 'local.drafts': 'unsent drafts',
   'local.led-asks': 'approvals', 'local.push-test': 'a test push request and its result: times and counts',
+  'local.machine-stops': 'the error a machine\'s sessions stopped on, and the ids of those sessions, its letter and its fix task: no message text',
   'local.feature-nodes': 'a connection journal', 'local.held-session-marks': 'engine marks',
   'local.check-answer-repeats': 'counters', 'local.spawn-journal': 'session starts', 'local.cli-owners': 'process owners',
   'local.acp-runtimes': 'worker owners', 'local.sweep-batches': 'read marks of acknowledged cards: ids, times and the marks a press changed, no message text', 'local.session-request-clock': 'a clock', 'local.demo-session-ownership': 'demo owners',
