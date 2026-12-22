@@ -140,7 +140,7 @@ export function currentCallBuffer(): SharedArrayBuffer {
 /** The ledger's own frames and the wrappers it times through, by function name
  *  (a compiled binary has one file, /$bunfs/root/walnut, so names are what tell them apart). */
 const OWN_FRAMES = new Set(['noteTimed', 'noteLoopSqliteCall', 'timed', 'timedSpawn', 'timeRuntimeCall', 'end', 'each', 'guarded', 'transaction', 'run', 'get', 'all', 'exec', 'getNow', 'allNow',
-  'transactionWhenFree', 'tryBeginImmediate', 'pragma', 'pragmaNow',
+  'transactionWhenFree', 'tryBeginImmediate', 'countedBegin', 'countedStatements', 'pragma', 'pragmaNow',
   'spawn', 'execFile', 'fork', 'Promise', 'new Promise', 'ChildProcess']);
 const OWN_FILES = /node:|bun:|\(native\)|\/lib\/sqlite(?:-guards)?\.[cm]?[jt]s|\/core\/(?:blocking-calls|sqlite-loop-budget|runtime-calls)\.[cm]?[jt]s/;
 /**

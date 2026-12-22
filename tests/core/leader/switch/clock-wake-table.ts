@@ -123,6 +123,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/sessions/user-asks.ts': [UNREAD],
   'src/core/sqlite-wal-checkpoint.ts': [UNREAD],
   'src/core/file-pool-watch.ts': [UNREAD, UNREAD],
+  'src/core/session-db.ts': [['light', 'every 10 min one log line of the write sections counted in memory per label; no store read or write']],
   'src/core/slow-call-sampler.ts': [['light', 'the 5 ms poll of the watcher thread while one long call is sampled (until the sampler exits: its attach, its 10 s run and its symbolication, 25 s at most): it reads the shared stamp and stops the sampler; nothing on the loop'], UNREAD],
   'src/core/stall-recorder-checkpoints.ts': [UNREAD],
   'src/core/machine-load-log.ts': [['light', 'Once a minute it starts ps through spawn-off-thread (the child starts off the loop), sums two readings and writes one log line; a tick still waiting on ps skips the next one: next to nothing on the loop at a wake.']],

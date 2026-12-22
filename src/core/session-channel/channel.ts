@@ -883,8 +883,12 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
   /** This leader applies rows in parts (and says so on its resume). */
   const readsParts = !!o.applyRowsPart && !!o.applyRowsEnd
   const reads = LEADER_READS.filter((m) => m !== READS_ROWS_PARTS || readsParts)
-  /** The rows send open now (its first part came, its end not yet): the next part's k, the rows so far and the ids they named. */
-  let parts: { rid: string; next: number; count: number; logId: string; rowsAt: number; named: Set<string> } | null = null
+  /** The rows send open now (its first part came, its end not yet): the next part's k, the rows so far, the ids they named, when its first part came. */
+  let parts: { rid: string; next: number; count: number; logId: string; rowsAt: number; named: Set<string>; at: number } | null = null
+  /** One line per rows send applied (a rows frame, or parts and their end): how many rows, in how many parts, from its first frame to applied. */
+  const rowsApplied = (op: 'rows' | 'rows-end', rows: number, partsSent: number, gone: number, since: number): void => {
+    o.onLog?.('info', 'session channel: a host\'s rows were applied', { hostId: hostId || o.hostId, op, rows, parts: partsSent, gone, ms: now() - since })
+  }
   /** A fault on the ordered link (channel header): nothing more of it is applied, and the next link starts from the stored position. */
   const broken = (why: string, data?: Record<string, unknown>): void => {
     o.onLog?.('warn', 'session channel: the host broke the rows send; the link is closed and resumes from the last applied record', { hostId, why, ...data })
@@ -948,7 +952,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         if (!cursor || frame.logId !== cursor.logId) return broken('rows_part_log')
         if (!parts) {
           if (frame.k !== 0) return broken('rows_part_gap', { k: frame.k, next: 0 })
-          parts = { rid: frame.rid, next: 0, count: 0, logId: frame.logId, rowsAt: frame.rowsAt, named: new Set() }
+          parts = { rid: frame.rid, next: 0, count: 0, logId: frame.logId, rowsAt: frame.rowsAt, named: new Set(), at: now() }
         }
         const p = parts
         if (frame.rid !== p.rid) return broken('rows_part_rid')
@@ -975,6 +979,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           return broken('rows_end_mismatch', { parts: frame.parts, count: frame.count, ...(p ? { got: p.next, rows: p.count } : {}) })
         }
         parts = null
+        const since = p?.at ?? now()
         const named: ReadonlySet<string> = p?.named ?? new Set()
         const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
         serial(async () => {
@@ -985,11 +990,13 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           // Stopped part way (the link went): the position stays where the store has it.
           if (!open) return
           cursor = next
+          rowsApplied('rows-end', p?.count ?? 0, p?.next ?? 0, gone.length, since)
           rowsAt = Math.max(rowsAt, frame.rowsAt)
           scheduleAck()
           noteCaughtUp()
         })
       } else if (frame.op === 'rows') {
+        const since = now()
         serial(async () => {
           if (!cursor || frame.logId !== cursor.logId) return dropped(cursor ? 'rows_of_another_log' : 'rows_before_position', Array.isArray(frame.rows) ? frame.rows.map((r) => r?.claudeSessionId ?? '') : [], 'warn', { logId: frame.logId })
           const next = { logId: cursor.logId, seq: frame.upTo }
@@ -997,6 +1004,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           await o.applyRows(hostId, frame.rows, next, { at: Number(frame.rowsAt) || frame.upTo, gone })
           if (!open) return
           cursor = next
+          rowsApplied('rows', Array.isArray(frame.rows) ? frame.rows.length : 0, 0, gone.length, since)
           rowsAt = Math.max(rowsAt, Number(frame.rowsAt) || 0)
           scheduleAck()
           noteCaughtUp()

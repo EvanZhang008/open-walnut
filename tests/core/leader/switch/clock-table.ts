@@ -132,6 +132,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/sessions/user-asks.ts': [['gated', 'Every 5 min wakeIdleOwed: mutate() rewrites user-asks/<task>.json (wokenAt, nudges; leader dir user-asks) and sendMessageToSession sends a wake note (session queue, leader). Only for sessions with an owed, due ask.']],
   'src/core/sqlite-wal-checkpoint.ts': [['gated', 'Every 10 s checkpoints a database whose WAL holds its threshold (PASSIVE, on a worker thread): pages move from the WAL into the database file, its rows unchanged; checkpointRound asks homeWritesStopped() first.']],
   'src/core/file-pool-watch.ts': [['none', 'A 5 s probe stats the data home and logs; the capture runs sample/lsof or reads /proc. Writes nothing.'], ['none', 'The 50 ms heartbeat during one probe: memory only.']],
+  'src/core/session-db.ts': [['none', 'Every 10 min logs the write sections it counted in memory per label (session-db: write sections) and starts the counts again. No file write.']],
   'src/core/slow-call-sampler.ts': [['none', 'The 5 ms poll while one long call is sampled runs in the worker, reads the shared stamp and stops the sampler; memory only.'], ['none', 'The 50 ms interval runs in the worker and reads a shared stamp;']],
   'src/core/machine-load-log.ts': [['none', 'Every minute runs ps off the loop and logs the machine load, its CPU in use and the busiest processes: a log line only, no file write (stopMachineLoadLog in stopServer).']],
   'src/core/stall-recorder-checkpoints.ts': [['none', 'Memory only: a 100 ms ring buffer of CPU checkpoints.']],

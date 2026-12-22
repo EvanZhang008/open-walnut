@@ -36,7 +36,7 @@ const RULES: ScanRules = {
     /(?<![.\w])(?:hostId|cursor|rowsAt|lean|helloHead|parts|offset|ackTimer)\s*=(?!=)/,
     /(?<![.\w])p\.(?:next\s*\+\+|count\s*\+=|named\.add\()/,
     /(?<![.\w])link\.(?:send|close)\(/,
-    /(?<![.\w])(?:scheduleAck|noteCaughtUp|noteHostClock|dropped|broken|serial|noteLeanRebuildFailed|sampleRecordSizes)\(/,
+    /(?<![.\w])(?:scheduleAck|noteCaughtUp|noteHostClock|dropped|broken|serial|noteLeanRebuildFailed|sampleRecordSizes|rowsApplied)\(/,
   ],
   /** The work stops once the link is gone. */
   checks: [/\bif \(!(?:open|stillOpen\(\))\) return\b/],
@@ -53,7 +53,7 @@ const STATE: Record<string, string> = {
 }
 /** Each arrow helper of attachLeaderChannel: 'effect' (EFFECTS matches its call), or why its call is not one. */
 const HELPERS: Record<string, string> = {
-  noteHostClock: 'effect', dropped: 'effect', noteCaughtUp: 'effect', broken: 'effect', serial: 'effect', scheduleAck: 'effect',
+  noteHostClock: 'effect', dropped: 'effect', noteCaughtUp: 'effect', broken: 'effect', serial: 'effect', scheduleAck: 'effect', rowsApplied: 'effect',
   stillOpen: 'a read of open',
 }
 

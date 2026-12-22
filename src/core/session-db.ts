@@ -1004,6 +1004,8 @@ export function _sessionDbOpenForTesting(): boolean {
  * Intended for test teardown and graceful shutdown.
  */
 export function closeDb(): void {
+  // The sections since the last line: a clean stop keeps its last minutes.
+  reportWriteSections();
   closes += 1;
   for (const fn of onClose) fn();
   // Its reads waiting answer from the store if it is open again by then, else fail (readRepeatedSessionRowsOffLoop).
@@ -1104,7 +1106,7 @@ export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => 
   if (isHostReplica()) {
     return inLabelledSection(label, () => ownRowWriter()
       ? whenFree(label, () => ownRowWriter() ?? openForWrite(), fn)
-      : handle.transaction(runsTwiceWhenAsked(label, fn))(handle));
+      : countedStatements(sectionSlot(label), handle, runsTwiceWhenAsked(label, fn)));
   }
   return whenFree(label, openForWrite, fn);
 }
@@ -1154,6 +1156,120 @@ function runsTwiceWhenAsked<T>(label: string, fn: (db: DatabaseType) => T): (db:
 export const UNLABELLED_SECTION = 'unlabelled';
 let saidUnlabelled = false;
 
+// ── Write sections counted per label ──
+//
+// Every section, per label: how many ran, the loop time of their statements, BEGIN and COMMIT, and
+// the time they waited for the lock off the loop (a wait is turns of the loop, not loop time), as
+// one log line of totals every WRITE_SECTIONS_REPORT_MS (and at closeDb). Uncapped: every label
+// that ran is on the line, and every section of it is in its numbers. A section costs a few clock
+// reads and additions into numbers kept per label: nothing is allocated per section.
+
+/**
+ * Every label a section passes in src/ (the literal labels tests/core/session-write-labels.test.ts
+ * reads), so each has its numbers from the start; tests/core/session-write-sections.test.ts holds
+ * this list equal to them. A label not listed (a plugin's) gets its numbers when it first runs.
+ */
+export const WRITE_SECTION_LABELS: readonly string[] = [
+  'handed-sessions.in-store', 'handed-sessions.prune', 'held-lines.write', 'held-lines.write-now',
+  'prompt-jobs.pass-batch', 'prompt-jobs.pass-marker', 'prompt-jobs.served-version', 'prompt-jobs.sweep-orphans',
+  'session-db.copy-write',
+  'tracker.accept-acp-prompt', 'tracker.apply-host-channel-batch', 'tracker.batch-update', 'tracker.complete-task-sessions',
+  'tracker.create-record', 'tracker.delete-records', 'tracker.import-record', 'tracker.rename-session-id', 'tracker.retask-rows',
+  'tracker.rollback-acp-id-migration', 'tracker.scrub-inherited-pids', 'tracker.stage-acp-id-migration', 'tracker.update-conditionally',
+  'tracker.update-record',
+  UNLABELLED_SECTION,
+];
+/** One line of totals this often (ms). */
+export const WRITE_SECTIONS_REPORT_MS = 10 * 60_000;
+
+// The numbers of a label, at its slot: sections; statement ms (the section's own work, its
+// transaction or savepoint included) and the longest; BEGIN IMMEDIATE ms (every try); COMMIT ms and
+// the longest; waits that got the lock and their ms (off the loop); waits given up; sections run inside
+// a caller's transaction (a savepoint, no BEGIN or COMMIT of their own).
+const S_N = 0, S_STMT_MS = 1, S_STMT_MAX_MS = 2, S_BEGIN_MS = 3, S_COMMIT_MS = 4, S_COMMIT_MAX_MS = 5;
+const S_LOCK_WAITS = 6, S_LOCK_WAIT_MS = 7, S_GAVE_UP = 8, S_NESTED = 9, S_FIELDS = 10;
+const sectionLabels: string[] = [...WRITE_SECTION_LABELS];
+const sectionIndex = new Map<string, number>(sectionLabels.map((l, i) => [l, i * S_FIELDS]));
+let sectionCounts = new Float64Array(sectionLabels.length * S_FIELDS);
+let sectionsSince = performance.now();
+let sectionsTimer: ReturnType<typeof setInterval> | null = null;
+
+/** The slot of `label`'s numbers; a label not listed gets one the first time it runs. */
+function sectionSlot(label: string): number {
+  if (sectionsTimer === null) {
+    sectionsTimer = setInterval(reportWriteSections, WRITE_SECTIONS_REPORT_MS);
+    sectionsTimer.unref?.();
+  }
+  let at = sectionIndex.get(label);
+  if (at === undefined) {
+    at = sectionLabels.length * S_FIELDS;
+    sectionLabels.push(label);
+    sectionIndex.set(label, at);
+    const grown = new Float64Array(sectionLabels.length * S_FIELDS);
+    grown.set(sectionCounts);
+    sectionCounts = grown;
+  }
+  sectionCounts[at + S_N] += 1;
+  return at;
+}
+
+/** BEGIN IMMEDIATE (tryBeginImmediate), its time counted to the section at `at`. */
+function countedBegin(at: number, handle: DatabaseType): boolean {
+  const start = performance.now();
+  try {
+    return tryBeginImmediate(handle);
+  } finally {
+    sectionCounts[at + S_BEGIN_MS] += performance.now() - start;
+  }
+}
+
+/**
+ * `fn` in handle.transaction, its time counted to the section at `at` as its statements: inside
+ * runLocked's BEGIN, or a section with none of its own (in a caller's transaction, a replica's read).
+ */
+function countedStatements<T>(at: number, handle: DatabaseType, fn: (db: DatabaseType) => T): T {
+  const start = performance.now();
+  try {
+    return handle.transaction(fn)(handle);
+  } finally {
+    const ms = performance.now() - start;
+    sectionCounts[at + S_STMT_MS] += ms;
+    if (ms > sectionCounts[at + S_STMT_MAX_MS]) sectionCounts[at + S_STMT_MAX_MS] = ms;
+  }
+}
+
+/** Ms to the microsecond: a section's statements often take less than 0.1 ms. */
+const micro = (ms: number): number => Math.round(ms * 1000) / 1000;
+
+/** The line of totals since the last one (labels that ran only), then the numbers start again. */
+function reportWriteSections(): void {
+  const now = performance.now();
+  const sections: Array<Record<string, string | number>> = [];
+  for (let i = 0; i < sectionLabels.length; i++) {
+    const at = i * S_FIELDS;
+    if (sectionCounts[at + S_N] === 0) continue;
+    const c = sectionCounts;
+    sections.push({
+      label: sectionLabels[i], n: c[at + S_N], stmtMs: micro(c[at + S_STMT_MS]), stmtMaxMs: micro(c[at + S_STMT_MAX_MS]),
+      beginMs: micro(c[at + S_BEGIN_MS]), commitMs: micro(c[at + S_COMMIT_MS]), commitMaxMs: micro(c[at + S_COMMIT_MAX_MS]),
+      lockWaits: c[at + S_LOCK_WAITS], lockWaitMs: micro(c[at + S_LOCK_WAIT_MS]), gaveUp: c[at + S_GAVE_UP], nested: c[at + S_NESTED],
+    });
+  }
+  const perMs = Math.round(now - sectionsSince);
+  sectionsSince = now;
+  if (sections.length === 0) return;
+  sectionCounts.fill(0);
+  log.session.info('session-db: write sections', { perMs, sections });
+}
+
+/** Tests: the line of totals now, as the timer writes it. */
+export function _reportWriteSectionsForTesting(): void { reportWriteSections(); }
+/** Tests: the numbers start again, with no line. */
+export function _resetWriteSectionsForTesting(): void {
+  sectionCounts.fill(0);
+  sectionsSince = performance.now();
+}
+
 /**
  * `run` as the ledger's section `label` (blocking-calls.ts enterCallLabel): its calls carry the label.
  * The ledger's caller sites leave this frame out by its name (blocking-calls.ts SECTION_FRAMES).
@@ -1176,11 +1292,15 @@ function inLabelledSection<T>(label: string, run: () => T): T {
  */
 function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
   fn = runsTwiceWhenAsked(label, fn);
+  const at = sectionSlot(label);
   return inLabelledSection(label, () => {
     const handle = handleNow();
-    if (handle.inTransaction) return handle.transaction(fn)(handle);
-    if (tryBeginImmediate(handle)) return runLocked(handle, fn);
-    return waitForLockThenRun(label, handleNow, fn);
+    if (handle.inTransaction) {
+      sectionCounts[at + S_NESTED] += 1;
+      return countedStatements(at, handle, fn);
+    }
+    if (countedBegin(at, handle)) return runLocked(handle, fn, at);
+    return waitForLockThenRun(label, handleNow, fn, at);
   });
 }
 
@@ -1260,10 +1380,17 @@ function openForWrite(): DatabaseType {
 }
 
 /** `fn` in the transaction BEGIN IMMEDIATE just opened on `handle`, then COMMIT (ROLLBACK on a throw). */
-function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T): T {
+function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T, at: number): T {
   try {
-    const value = handle.transaction(fn)(handle);
-    handle.exec('COMMIT');
+    const value = countedStatements(at, handle, fn);
+    const start = performance.now();
+    try {
+      handle.exec('COMMIT');
+    } finally {
+      const ms = performance.now() - start;
+      sectionCounts[at + S_COMMIT_MS] += ms;
+      if (ms > sectionCounts[at + S_COMMIT_MAX_MS]) sectionCounts[at + S_COMMIT_MAX_MS] = ms;
+    }
     return value;
   } catch (err) {
     if (handle.inTransaction) {
@@ -1273,7 +1400,7 @@ function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T): T {
   }
 }
 
-async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): Promise<T> {
+async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T, at: number): Promise<T> {
   const start = performance.now();
   const closesAtStart = closes;
   let tries = 1;
@@ -1289,6 +1416,7 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
     }
     if (waited >= lockBudgetMs) {
       lockWaitStats.gaveUp += 1;
+      sectionCounts[at + S_GAVE_UP] += 1;
       log.session.warn('session-db: write gave up waiting for the lock', { waitedMs: Math.round(waited), tries });
       throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
     }
@@ -1298,18 +1426,21 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
     // again behind the close and commit there, which would leave its handles open after it.
     if (closes !== closesAtStart) {
       lockWaitStats.gaveUp += 1;
+      sectionCounts[at + S_GAVE_UP] += 1;
       log.session.info('session-db: a write waiting for the lock gave up, the store closed', { tries });
       throw Object.assign(new Error('session-db: the store closed while this write waited for the lock'), { code: 'SESSION_DB_CLOSED' });
     }
     // A test's wipe in the wait replaced the connection: try on the one there is now.
     const handle = handleNow();
-    if (inLabelledSection(label, () => tryBeginImmediate(handle))) {
+    if (inLabelledSection(label, () => countedBegin(at, handle))) {
       const total = performance.now() - start;
       lockWaitStats.waits += 1;
       lockWaitStats.waitedMs += total;
       if (total > lockWaitStats.maxMs) lockWaitStats.maxMs = total;
+      sectionCounts[at + S_LOCK_WAITS] += 1;
+      sectionCounts[at + S_LOCK_WAIT_MS] += total;
       if (total >= LOCK_WAIT_LOG_MS) log.session.info('session-db: write waited for the lock', { waitedMs: Math.round(total), tries });
-      return inLabelledSection(label, () => runLocked(handle, fn));
+      return inLabelledSection(label, () => runLocked(handle, fn, at));
     }
     tries += 1;
     lockWaitStats.retries += 1;
