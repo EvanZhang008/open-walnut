@@ -197,14 +197,17 @@ describe('the head of a list column stands on the shell row', () => {
     const bare = sheets.flatMap((s) => s.decls.filter((d) => wide(d) && d.selectors.some((sel) => sel.trim() === '.ask-walnut-bare-header')).map((d) => `${d.prop}: ${d.value}`));
     expect(bare, "the bare menu key's spot on a wide window").toEqual(expect.arrayContaining(['top: var(--shell-head-pad)', 'left: 14px', 'height: 28px']));
     // What the draft's column says for two rows is said on a wide window only (a phone keeps its
-    // own header, and its lifted close its 12 px), by the column that holds the draft.
+    // own header, and its lifted close its 12 px), by the column that holds the draft. It asks its
+    // children for the draft (`>`): asked of everything under it, the engine goes through the
+    // column's whole chat (tests/e2e/browser/new-row-restyle-budget.spec.ts).
+    const holdsDraft = /:has\(\s*>\s*\.draft-session-panel\s*\)/;
     const says = (prop: string) => sheets.flatMap((s) => s.decls.filter((d) => d.prop === prop).map((d) => ({ where: `${s.name}:${d.line}`, d })));
     for (const [prop, value] of [['--draft-head-pad-bottom', '10px'], ['--draft-row-gap', '2px'], ['--draft-close-top', 'var(--shell-head-pad)']] as const) {
       const all = says(prop);
       expect(all.map((x) => x.d.value), `${prop} is said once`).toEqual([value]);
       for (const { where, d } of all) {
         expect(wide(d), `${where}: ${prop} is said on a wide window only`).toBe(true);
-        expect(d.selectors.every((sel) => subjectOf(sel.trim()).startsWith('.main-page-session-column') && subjectOf(sel.trim()).includes(':has(.draft-session-panel)')), `${where}: ${prop} is said by the column that holds the draft, on itself`).toBe(true);
+        expect(d.selectors.every((sel) => subjectOf(sel.trim()).startsWith('.main-page-session-column') && holdsDraft.test(subjectOf(sel.trim()))), `${where}: ${prop} is said by the column that holds the draft as its child, on itself`).toBe(true);
       }
     }
     const lifted = sheets.flatMap((s) => s.decls.filter((d) => d.prop === 'top' && d.selectors.some((sel) => sel.includes('.draft-session-panel') && classesOf(subjectOf(sel)).includes('session-panel-close'))).map((d) => d.value));

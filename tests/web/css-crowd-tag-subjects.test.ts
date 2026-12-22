@@ -190,12 +190,12 @@ function known(): Record<string, Record<string, [number, string]>> {
   return JSON.parse(fs.readFileSync(LOOKS_FILE, 'utf8')) as Record<string, Record<string, [number, string]>>
 }
 /**
- * How many selectors the list holds, counted as often as each stands (2026-12-22: 86, the 82 the
- * list was drawn up with and two of styles/walnut-agent.css, each standing twice, that came to
- * trunk before the list did). It only goes down: the list is edited by hand, and a new entry there
- * has to raise this number here too.
+ * How many selectors the list holds, counted as often as each stands (2026-12-22: 82, as the list
+ * was drawn up; for some hours 86, with two of styles/walnut-agent.css, each standing twice, that
+ * came to trunk before the list did and ask a column's children only now). It only goes down: the
+ * list is edited by hand, and a new entry there has to raise this number here too.
  */
-const HAS_LOOKS = 86
+const HAS_LOOKS = 82
 
 describe('hasLooks: a :has() that looks through all of the element it stands on', () => {
   it('takes a descendant argument, alone or among others, whatever the element is', () => {

@@ -134,10 +134,6 @@
     ".notification-toast:has(.notification-toast-timer)": [1, "small box: one notification toast"],
     ".corner-stack.is-compact .notification-toast:not(.nfc-perm-toast):has(.notification-toast-timer) .notification-toast-body": [1, "small box: one notification toast"]
   },
-  "styles/walnut-agent.css": {
-    ".main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column)": [2, "BIG: a column of Home, which holds a whole chat, looked through for a draft's panel each time it is styled; a draft's panel is drawn right under its column (MainPage.tsx), so `:has(> .draft-session-panel)` would ask the children only; on trunk before this list was (d17f6ff8ed), listed as it stood"],
-    ".main-page-session-column ~ .main-page-session-column:has(.draft-session-panel)": [2, "BIG: a column of Home, which holds a whole chat, looked through for a draft's panel each time it is styled; a draft's panel is drawn right under its column (MainPage.tsx), so `:has(> .draft-session-panel)` would ask the children only; on trunk before this list was (d17f6ff8ed), listed as it stood"]
-  },
   "styles/workspaces.css": {
     ".draft-workspace-setup:has(code.is-open)": [1, "small box: the workspace setup of a draft"]
   }

@@ -567,9 +567,13 @@
    an empty band above "New task" dropped it below the Scratchpad's and the task panel's first line). */
 /* The draft's column says once, on itself, that other session columns stand beside it, and the
    draft's rules read the answer. A `:has()` on the element it styles: WebKit walks no document for
-   it, where the same question asked from the tool row did (css-has-invalidation-ratchet.test.ts). */
-.main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column),
-.main-page-session-column ~ .main-page-session-column:has(.draft-session-panel) { --draft-tool-row: flex; }
+   it, where the same question asked from the tool row did (css-has-invalidation-ratchet.test.ts).
+   It asks the column's children only (`>`): a draft's panel is drawn right under its column
+   (pages/MainPage.tsx), and asked of everything under a column the engine went through each
+   column's whole chat and had a new row's ancestors styled again
+   (tests/e2e/browser/new-row-restyle-budget.spec.ts). */
+.main-page-session-column:has(> .draft-session-panel):has(~ .main-page-session-column),
+.main-page-session-column ~ .main-page-session-column:has(> .draft-session-panel) { --draft-tool-row: flex; }
 /* Outranks `.session-meta-row-2 { display: flex }` (globals.css, loaded later), which a bare
    `.draft-header-tool-row` only tied and lost to: the row showed everywhere. */
 .draft-session-panel .session-panel-header > .draft-header-tool-row { display: var(--draft-tool-row, none); }
@@ -586,8 +590,8 @@
    the window's top too, and has no column to say two rows), on a wide window: a phone has its
    own header. */
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
-  .main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column),
-  .main-page-session-column ~ .main-page-session-column:has(.draft-session-panel) { --draft-row-gap: 2px; --draft-head-pad-bottom: 10px; --draft-close-top: var(--shell-head-pad); }
+  .main-page-session-column:has(> .draft-session-panel):has(~ .main-page-session-column),
+  .main-page-session-column ~ .main-page-session-column:has(> .draft-session-panel) { --draft-row-gap: 2px; --draft-head-pad-bottom: 10px; --draft-close-top: var(--shell-head-pad); }
   .main-page-session-column .draft-session-panel > .session-panel-header,
   .ask-walnut-draft .draft-session-panel > .session-panel-header { padding-bottom: var(--draft-head-pad-bottom, var(--shell-head-pad)); }
   .main-page-session-column .draft-session-panel > .session-panel-header > .draft-header-tool-row + .session-panel-header-top,
