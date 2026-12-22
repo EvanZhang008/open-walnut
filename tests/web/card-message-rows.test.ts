@@ -250,6 +250,8 @@ describe('one row per message: its own status on every box, no empty box, an Ack
       if (earlier && earlier.getAttribute('aria-expanded') !== 'true') await act(async () => { earlier.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
       const said = wordsIn(card)
       expect(said.length, 'a drawn status').toBeGreaterThan(0)
+      // The open decision stands in a box of its own: his question it was filed under is still being worked on, and one box alone asks him.
+      if (name === 'decide') { expect(said.map((w) => w.trim())).toEqual(['WIP', 'Need you to decide']); return }
       for (const w of said) expect(w).toMatch(word)
     })
   }

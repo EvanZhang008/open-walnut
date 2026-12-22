@@ -10,11 +10,12 @@
  *   n replies" never reads one he has not come to. Kept for the page, by thread and answer.
  * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
- *   where they are under it: --keys-row.
+ *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width.
  */
 import { useCallback, useEffect, useSyncExternalStore, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { scrollerOf } from '@/hooks/scroll-jump';
+import { frameLater } from '@/utils/frame-later';
 
 export const useKeysBelow = (): boolean => useExperimental('threads_keys_below');
 
@@ -42,25 +43,32 @@ function covered(el: HTMLElement): string {
 const FOOT = [':scope > .org-thread-follow.is-card-field', ':scope > .ask-card-answer', ':scope > .org-thread-actions', ':scope > .ask-card.org-thread-ask', ':scope.is-popped > .ask-card > .ask-card-answer'].join(', ');
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 const watched = new WeakMap<Element, HTMLElement>();
+const changed = new Set<HTMLElement>();
 let sizes: ResizeObserver | undefined;
 
-/** One observer for every card: it reads all that changed, then writes, so a list of cards is laid out once. */
-function onSizes(hits: ResizeObserverEntry[]): void {
-  const cards = new Set<HTMLElement>();
-  for (const h of hits) { const card = watched.get(h.target); if (card && h.target.isConnected) cards.add(card); else sizes?.unobserve(h.target); }
-  const read = Array.from(cards, (card) => {
+/** One observer for every card: a frame later it reads all that changed, then writes, so a list of cards is laid out once. */
+const keepRoom = frameLater(() => {
+  const cards = [...changed].filter((card) => card.isConnected);
+  changed.clear();
+  const read = cards.map((card) => {
     const parts = footOf(card);
     const tall = (field: boolean) => Math.max(0, ...parts.filter((el) => el.classList.contains('is-card-field') === field).map((el) => el.offsetHeight));
     const field = tall(true), keys = tall(false);
     // Narrow, the field stands on the keys (its own `bottom`); else they are side by side.
     const on = parts.find((el) => el.classList.contains('is-card-field'));
     const stacked = !!on && Number.parseFloat(getComputedStyle(on).bottom) > 0;
-    return { card, room: { '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys } };
+    const wide = Math.max(0, ...parts.filter((el) => el !== on).map((el) => el.offsetWidth));
+    return { card, room: { '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
   });
   for (const { card, room } of read) for (const [name, px] of Object.entries(room)) if (px && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
+});
+
+function onSizes(hits: ResizeObserverEntry[]): void {
+  for (const h of hits) { const card = watched.get(h.target); if (card && h.target.isConnected) changed.add(card); else sizes?.unobserve(h.target); }
+  keepRoom();
 }
 
-/** Keeps --keys-foot (and --keys-row) of the card around `at` (any part of it) the height its own last rows have. */
+/** Keeps --keys-foot, --keys-row and --keys-width of the card around `at` (any part of it) the size its own last rows have. */
 export function useKeysFoot(at: RefObject<Element | null>, on: boolean): void {
   // After every draw: a row that came with it is watched too.
   useEffect(() => {

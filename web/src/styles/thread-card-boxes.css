@@ -90,13 +90,11 @@
 .org-thread-box-follow { gap: 2px; }
 /* His Reply on every box (thread-box-reply.tsx): a quiet key beside its Acknowledge, its field under the foot.
    Both stay usable on what his stay greyed. There the word "Acknowledged" takes its place in the foot's row
-   beside the key, never over it, and its hidden Acknowledge and menu give it their room; the time beside them
-   takes at most two short lines, the row's own height, so nothing moves as it greys. */
-.org-thread-box-reply-key { flex: none; padding-inline: 8px; color: var(--fg-muted); }
+   beside the key, never over it, and its hidden Acknowledge and menu give it their room, so nothing moves as it greys. */
+.org-thread-box-reply-key { flex: none; }
 .org-thread-box .org-thread-entry-meta[data-replies] { line-height: 14px; }
-.org-thread-box .org-thread-entry-meta[data-replies] .org-thread-entry-by { max-height: 28px; overflow: hidden; }
 .org-thread[data-ack-stay] .org-thread-box :is(.org-thread-box-reply-key, .org-thread-box-reply .org-thread-follow) { visibility: visible; }
-.org-thread-box[data-ack-stay-box] .org-thread-entry-meta[data-replies] :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
+.org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end ~ :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end { position: static; transform: none; }
 /* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box
    (styles/input-box.css), on the card's ground right after its last box, before its foot. Greyed with the
@@ -117,9 +115,10 @@
    inside the card): words never scroll visibly behind it (review r2 of QA round 2, M3). */
 .org-thread[data-ack-stay] > .org-thread-follow.is-card-field { background-color: var(--ack-stay-ground) !important; }
 /* What the keyboard reaches in a list (a box's Acknowledge, by Tab or focusOnward) scrolls into view above
-   a stuck field, never under it: the list's bottom scroll padding is the field's room (its note line
-   included: up to about 130 px at 390 px). The layer of cards the search found scrolls the same cards. */
-:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread > .org-thread-follow.is-card-field) { scroll-padding-bottom: 136px; }
+   a stuck field, never under it: it keeps the field's room (its note line included: up to about 130 px at 390 px). */
+.org-thread.is-boxed .org-thread-box .btn,
+.org-thread.is-boxed .org-thread-box a[href],
+.org-thread.is-boxed .org-thread-box [tabindex] { scroll-margin-bottom: 136px; }
 /* The session pane's scroller has a bottom padding the field would stick inside of, words showing in
    that gap: it gives the padding back and rests on the pane's own edge (session-threads.css). */
 :is(.session-threads-body, .session-threads-pane .threads-search-layer.is-cards) .org-thread > .org-thread-follow.is-card-field { bottom: -12px; }

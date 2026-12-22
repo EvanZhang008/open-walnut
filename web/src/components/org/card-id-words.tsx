@@ -10,7 +10,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { AgentTextWords } from '@/components/common/AgentText';
 import { useExperimental } from '@/hooks/useExperimental';
-import { threadLinksOn } from '@/utils/thread-link-facts';
 import { withoutThreadIds } from './thread-id-words';
 import { CardIds, useCardIds } from './card-ids';
 import type { CardWords } from './thread-message-rows';
@@ -18,12 +17,13 @@ import type { CardWords } from './thread-message-rows';
 export { messageRowsOf, saysToHim } from './thread-message-rows';
 
 /** Made outside the render, so the kept reader holds the card's id alone (hooks/useLeanCallback.ts). */
-const richIdsOutOf = (id: string) => (text: string): string => (threadLinksOn() ? text : withoutThreadIds(text, id));
+const richIdsOutOf = (id: string) => (text: string): string => withoutThreadIds(text, id);
 
 /** What the card's rich words draw of a text (AgentTextWords): its ids out under the switch, kept as links with thread_id_links on. */
 function useRichIds(id: string): ((text: string) => string) | null {
   const on = useExperimental('threads_one_card');
-  return useMemo(() => (on ? richIdsOutOf(id) : null), [on, id]);
+  const links = useExperimental('thread_id_links');
+  return useMemo(() => (on && !links ? richIdsOutOf(id) : null), [on, links, id]);
 }
 
 export function CardIdWordsOf({ id, children }: { id: string; children: ReactNode }) {

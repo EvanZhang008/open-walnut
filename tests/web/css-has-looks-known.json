@@ -74,8 +74,6 @@
     ".org-thread .org-thread-fold:has(:where(.markdown-body) > :where(:not(p, h1, h2, h3, h4, h5, h6)), :where(img, a[data-file-path], .rich-blocks))": [1, "one thread card's folded text, looked through for what cannot fold: a card of long answers holds hundreds of elements; not measured"],
     ".org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all)": [1, "small box: the row of actions of one thread card"],
     ".org-thread:not(.is-popped) > .org-thread-actions:last-child:is(:has(.org-thread-ack-all), :has(.org-thread-ack-all-room))": [1, "small box: the row of actions of one thread card"],
-    ":is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread-ack-all)": [1, "BIG: the scroller of a whole list of thread cards (the org rail, the Threads pane, Threads only, the search layer), looked through for an Acknowledge all button each time it is styled; the list knows whether it draws one; not measured"],
-    ":is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread.is-popped .org-thread-ack-all)": [1, "BIG: the scroller of a whole list of thread cards (the org rail, the Threads pane, Threads only, the search layer), looked through for an Acknowledge all button each time it is styled; the list knows whether it draws one; not measured"],
     ".org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all) .thread-ack-stay-label.is-start": [1, "small box: the row of actions of one thread card"],
     ".org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all)": [2, "small box: the row of actions of one thread card"]
   },
@@ -107,7 +105,6 @@
     ".session-web-empty-servers:has(.session-servers-list) > .session-code-error-hint": [1, "small box: the empty state of a session's Web view with its list of servers"]
   },
   "styles/session-threads.css": {
-    ":is(.session-threads-body, .session-threads-pane .threads-search-layer.is-cards) .org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all)": [1, "small box: the row of actions of one thread card"],
     ".session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-diff-col:has(> .session-threads-pane)": [1, "only while a view stands open beside the chat: looks through the Threads pane, two steps under the split, and never through the chat; not measured"],
     ".session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-chat-col": [1, "only while a view stands open beside the chat: looks through the Threads pane, two steps under the split, and never through the chat; not measured"],
     ".session-threads-pane:has(.org-threads-empty-row)": [1, "BIG: the Threads pane beside a chat, looked through to its last card each time it is styled; the pane knows whether it draws a card; not measured"],

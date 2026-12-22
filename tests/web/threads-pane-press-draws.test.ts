@@ -107,6 +107,14 @@ const REST_WITHIN_S = 5
 
 // The document and the clock first, then the commit read, then React and the app, while the file is collected.
 installPanelDom()
+// Every answer has been on screen to its end (threads_keys_below: "Acknowledge n replies" waits for that): its marks are in sight as soon as they are watched.
+;(globalThis as unknown as Record<string, unknown>).IntersectionObserver = class {
+  constructor(private cb: (hits: Array<{ target: Element; isIntersecting: boolean }>, o: unknown) => void) {}
+  observe(el: Element) { if (/^org-thread-box-(first|last)$/.test(el.getAttribute('class') ?? '')) setTimeout(() => this.cb([{ target: el, isIntersecting: true }], this), 0) }
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return [] }
+}
 vi.useFakeTimers({ now: AT, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
 const g = globalThis as unknown as Record<string, unknown>
 g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })

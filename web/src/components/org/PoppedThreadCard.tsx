@@ -54,6 +54,7 @@ import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
+import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, entryWords, everyBoxText, questionSaysTitle } from './thread-tldr';
 import { CardEarlierOpen, CardHeadLine } from './thread-card-text';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
@@ -156,6 +157,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
   const keysBelow = useKeysBelow() && boxed;
+  // Its id is drawn (ThreadIdMark): it takes the line under where it is from (thread-keys-below.css).
+  const ids = useShowHiddenLines();
   // The sweep of a Threads list (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
   const sweepOn = useExperimental('threads_sweep');
   // A result it carries for his thread here: the card's own Acknowledge closes it on its task, as without boxes, so no box carries one.
@@ -270,7 +273,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   return (
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame

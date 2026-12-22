@@ -195,7 +195,7 @@ function known(): Record<string, Record<string, [number, string]>> {
  * came to trunk before the list did and ask a column's children only now). It only goes down: the
  * list is edited by hand, and a new entry there has to raise this number here too.
  */
-const HAS_LOOKS = 82
+const HAS_LOOKS = 79
 
 describe('hasLooks: a :has() that looks through all of the element it stands on', () => {
   it('takes a descendant argument, alone or among others, whatever the element is', () => {

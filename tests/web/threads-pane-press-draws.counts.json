@@ -14,6 +14,7 @@
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
+        "CardIdWordsOf": 2,
         "CardStayLabel": 4,
         "CardStayTools": 5,
         "CardWords": 4,
@@ -27,9 +28,11 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "FieldNote": 4,
         "Fold": 4,
         "FoldStayHead": 5,
         "FollowUp": 4,
+        "HisOwnWords": 4,
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -51,6 +54,7 @@
         "ThreadState": 4,
         "ThreadSweepFoot": 4,
         "ThreadTools": 4,
+        "TitleWords": 4,
         "TopicThreadBadge": 4,
         "Words": 4
       },
@@ -101,6 +105,7 @@
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
+        "CardIdWordsOf": 2,
         "CardStayLabel": 4,
         "CardStayTools": 5,
         "CardWords": 4,
@@ -114,9 +119,11 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "FieldNote": 4,
         "Fold": 4,
         "FoldStayHead": 5,
         "FollowUp": 4,
+        "HisOwnWords": 4,
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -138,6 +145,7 @@
         "ThreadState": 4,
         "ThreadSweepFoot": 4,
         "ThreadTools": 4,
+        "TitleWords": 4,
         "TopicThreadBadge": 4,
         "Words": 4
       },
@@ -154,6 +162,7 @@
         "CardDecisionBoxes": 15,
         "CardField": 15,
         "CardHeadName": 15,
+        "CardIdWordsOf": 15,
         "CardStayLabel": 20,
         "CardStayTools": 74,
         "CardWords": 60,
@@ -166,9 +175,11 @@
         "CopyableId": 15,
         "CrashProbe": 15,
         "DrawingPad": 15,
+        "FieldNote": 15,
         "Fold": 60,
         "FoldStayHead": 74,
         "FollowUp": 15,
+        "HisOwnWords": 60,
         "LiveWhen": 60,
         "MenuCaret": 15,
         "MicButton": 15,
@@ -190,6 +201,7 @@
         "ThreadState": 20,
         "ThreadSweepFoot": 15,
         "ThreadTools": 15,
+        "TitleWords": 15,
         "TopicThreadBadge": 15,
         "Words": 60
       },
@@ -233,6 +245,7 @@
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
+        "CardIdWordsOf": 3,
         "CardStayLabel": 5,
         "CardStayTools": 6,
         "CardWords": 15,
@@ -246,9 +259,11 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "FieldNote": 4,
         "Fold": 15,
         "FoldStayHead": 6,
         "FollowUp": 4,
+        "HisOwnWords": 15,
         "LiveWhen": 15,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -271,6 +286,7 @@
         "ThreadState": 5,
         "ThreadSweepFoot": 4,
         "ThreadTools": 4,
+        "TitleWords": 4,
         "TopicThreadBadge": 4,
         "Words": 15
       },
@@ -346,6 +362,7 @@
         "CardDecisionBoxes": 1,
         "CardField": 1,
         "CardHeadName": 1,
+        "CardIdWordsOf": 1,
         "CardStayLabel": 1,
         "CardStayTools": 1,
         "CardWords": 1,
@@ -358,9 +375,11 @@
         "CopyableId": 1,
         "CrashProbe": 1,
         "DrawingPad": 1,
+        "FieldNote": 1,
         "Fold": 1,
         "FoldStayHead": 1,
         "FollowUp": 1,
+        "HisOwnWords": 1,
         "LiveWhen": 1,
         "MenuCaret": 1,
         "MicButton": 1,
@@ -382,6 +401,7 @@
         "ThreadState": 1,
         "ThreadSweepFoot": 1,
         "ThreadTools": 1,
+        "TitleWords": 1,
         "TopicThreadBadge": 1,
         "Words": 1
       },
@@ -419,5 +439,127 @@
         "ThreadSweepBar": 1
       }
     }
-  }
+  },
+  "raised": [
+    {
+      "at": "acknowledge a card's last box > card > CardIdWordsOf",
+      "from": 0,
+      "to": 2,
+      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box > card > FieldNote",
+      "from": 0,
+      "to": 4,
+      "why": "the card's one reply field says under it where his words go (threads_box_input)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > HisOwnWords",
+      "from": 0,
+      "to": 4,
+      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
+    },
+    {
+      "at": "acknowledge a card's last box > card > TitleWords",
+      "from": 0,
+      "to": 4,
+      "why": "the card's title is drawn with its own internal id out (threads_one_card)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > CardIdWordsOf",
+      "from": 0,
+      "to": 2,
+      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > FieldNote",
+      "from": 0,
+      "to": 4,
+      "why": "the card's one reply field says under it where his words go (threads_box_input)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > HisOwnWords",
+      "from": 0,
+      "to": 4,
+      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > TitleWords",
+      "from": 0,
+      "to": 4,
+      "why": "the card's title is drawn with its own internal id out (threads_one_card)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > CardIdWordsOf",
+      "from": 0,
+      "to": 15,
+      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > FieldNote",
+      "from": 0,
+      "to": 15,
+      "why": "the card's one reply field says under it where his words go (threads_box_input)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > HisOwnWords",
+      "from": 0,
+      "to": 60,
+      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > TitleWords",
+      "from": 0,
+      "to": 15,
+      "why": "the card's title is drawn with its own internal id out (threads_one_card)"
+    },
+    {
+      "at": "acknowledge all of a card > card > CardIdWordsOf",
+      "from": 0,
+      "to": 3,
+      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
+    },
+    {
+      "at": "acknowledge all of a card > card > FieldNote",
+      "from": 0,
+      "to": 4,
+      "why": "the card's one reply field says under it where his words go (threads_box_input)"
+    },
+    {
+      "at": "acknowledge all of a card > card > HisOwnWords",
+      "from": 0,
+      "to": 15,
+      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
+    },
+    {
+      "at": "acknowledge all of a card > card > TitleWords",
+      "from": 0,
+      "to": 4,
+      "why": "the card's title is drawn with its own internal id out (threads_one_card)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > CardIdWordsOf",
+      "from": 0,
+      "to": 1,
+      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > FieldNote",
+      "from": 0,
+      "to": 1,
+      "why": "the card's one reply field says under it where his words go (threads_box_input)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > HisOwnWords",
+      "from": 0,
+      "to": 1,
+      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > TitleWords",
+      "from": 0,
+      "to": 1,
+      "why": "the card's title is drawn with its own internal id out (threads_one_card)"
+    }
+  ]
 }

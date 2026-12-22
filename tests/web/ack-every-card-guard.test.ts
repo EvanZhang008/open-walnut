@@ -242,7 +242,8 @@ describe('every Acknowledge key presses through the one stay path', () => {
   // A key that wrote around leave.patch (useLeaveCard.ts, the list's useAckStay update under it) would
   // read his words without the card greying in place with its Undo (2026-12-16: the stay is the promise
   // of every Acknowledge). `onClick={onAck}` is a key whose caller hands in the press (CardBoxFootAck,
-  // OrgThreads.tsx: `onAck={() => void leave.patch(ackPatch)}`): its caller is checked the same way.
+  // OrgThreads.tsx: `onAck={() => void leave.patch(ackPatch)}`): its caller is checked the same way. `ackEachBox(leave, p)`
+  // (CardAckAll.tsx) is leave.patch once per box.
   const dir = 'web/src/components/org'
   const KEY = /data-testid="org-thread(?:-entry)?-ack(?:-every)?"[^>]*?onClick=\{([^}]*)\}/g
   it('each key\'s press is leave.patch, or an onAck its caller builds from leave.patch', () => {
@@ -254,8 +255,9 @@ describe('every Acknowledge key presses through the one stay path', () => {
         n++
         if (!/leave\.patch\(/.test(m[1]!) && m[1]!.trim() !== 'onAck') loose.push(`${f}: ${m[0].slice(0, 120)}`)
       }
-      for (const m of src.matchAll(/onAck=\{([^}]*\})?[^}]*\}/g)) if (!/leave\.patch\(/.test(m[0])) loose.push(`${f}: onAck not through leave.patch: ${m[0].slice(0, 120)}`)
+      for (const m of src.matchAll(/onAck=\{([^}]*\})?[^}]*\}/g)) if (!/leave\.patch\(|\backEachBox\(leave,/.test(m[0])) loose.push(`${f}: onAck not through leave.patch: ${m[0].slice(0, 120)}`)
     }
+    expect(fs.readFileSync(`${dir}/CardAckAll.tsx`, 'utf8')).toMatch(/function ackEachBox\(leave: [^)]*\): void \{\s*for \(const a of p\.ack_answers \?\? \[\]\) void leave\.patch\(/)
     expect(n).toBeGreaterThanOrEqual(6)
     expect(loose).toEqual([])
   })
