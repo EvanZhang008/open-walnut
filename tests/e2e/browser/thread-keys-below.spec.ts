@@ -78,7 +78,7 @@ const nodeCard = (w: Width, card: number, title: string) => ({
   messages: [
     old(msg(w, card, 'old')),
     message(msg(w, card, 'short'), 2, 60, 'Which bed gets the red ones?', 'The south bed, along the path.'),
-    message(msg(w, card, 'snoozed'), 3, 50, 'When do we feed them?', 'In early spring, as the leaves come up.', {}, { snoozed: { until: new Date(now + 6 * 3_600_000).toISOString(), at: at(20) } }),
+    message(msg(w, card, 'snoozed'), 3, 50, 'When do we feed them?', 'In early spring, as the leaves come up.', {}, { snoozed: { until: new Date(now + 6 * 3_600_000).toISOString(), at: at(20), by: 'human' } }),
     message(msg(w, card, 'long'), 4, 40, 'How do we plant each row?', LONG),
     message(msg(w, card, 'mine'), 5, 15, 'And who brings the watering can?', null),
   ],
@@ -252,6 +252,7 @@ async function repliesUnder(page: Page, request: APIRequestContext, card: Locato
   await expect.poll(async () => (await stored(request, task, id)).messages.find((m) => m.text === words)?.re, { timeout: 30_000 }).toBe(re)
   expect((await stored(request, task, id)).messages.find((m) => m.text === words)!.answers, 'never the decision\'s answer').toBeUndefined()
   await expect(card.getByText(words).first()).toBeVisible()
+  await expect(replyField(boxOf(card, re)), 'sent: its field closes').toHaveCount(0)
   await decisionOpen(request, card, task, id)
 }
 

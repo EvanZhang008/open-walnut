@@ -67,6 +67,7 @@ let active: Element | null = null
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
   // A textarea shows its first words (React writes them as its default value, which this DOM keeps apart from its text).
   const area = Object.getPrototypeOf(dom.document.createElement('textarea')) as object
+  Object.defineProperty(area, 'value', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { this.textContent = v } })
   Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { this.textContent = v } })
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
   ;(dom.document as unknown as Record<string, unknown>).oninput = null

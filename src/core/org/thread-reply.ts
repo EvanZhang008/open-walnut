@@ -285,9 +285,13 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const human = writer === 'human';
   const { attachmentHeaderBlock } = await import('../../lib/attachment-headers.js');
   const header = (paths: readonly string[]) => attachmentHeaderBlock('images', paths);
+  // Several at once: the note names the first alone, so each says the question of his it follows.
+  const { boxWords } = await import('./thread-capture.js');
+  const { boxQuestionOf } = await import('./thread-box-follow-up.js');
+  const follows = (g: { thread: OrgThread; message: ThreadMessage }) => { const b = g.message.re ? boxQuestionOf(g.thread, g.message.re) : null; return b ? `${boxWords(b).trim()}\n` : ''; };
   const body = going.length === 1
     ? wordsOf(going[0].message, header)
-    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${wordsOf(g.message, header)}`).join('\n\n');
+    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${wordsOf(g.message, header)}`).join('\n\n');
   const { rideLine } = await import('../sessions/status-riding.js');
   for (const g of going) {
     if (!g.message.answers?.stale) continue;

@@ -458,7 +458,7 @@ export function threadHintText(s: ThreadHintState): string {
 }
 
 /** The question a box's Follow up follows, for the node (threads_box_input): one short clause. */
-function boxWords(b: NonNullable<ThreadHintState['box']>): string {
+export function boxWords(b: NonNullable<ThreadHintState['box']>): string {
   return ` It follows ${b.kind === 'his' ? 'his question' : b.kind === 'opener' ? 'your first post' : 'your summary'} ${q(b.words)}.`;
 }
 

@@ -87,6 +87,10 @@
 .org-thread.is-keys-below .org-thread-box-end { gap: 6px; }
 .org-thread.is-keys-below .org-thread-box-reply { margin: 0 0 12px; }
 
+/* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
+.org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { display: none; }
+.org-thread.is-keys-below .org-thread-box[data-ack-stay-box] .org-thread-bubble { background-color: transparent !important; }
+.org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta .org-conversation-status { visibility: hidden; }
 /* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box :is(button, a, textarea, [tabindex]) { scroll-margin-block: 96px calc(var(--keys-foot) + 56px); }
 
@@ -95,8 +99,8 @@
 .org-thread.is-keys-below > .ask-card-answer,
 .org-thread.is-keys-below > .ask-card.org-thread-ask,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
-.org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; align-self: stretch; }
-.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 2; align-self: stretch; padding-left: 8px; min-height: 58px; }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; align-self: end; padding-top: 12px; }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 2; align-self: end; padding-left: 8px; min-height: 58px; }
 /* A size container has no width of its own in an auto column: its keys would run out of the card. */
 .org-thread.is-keys-below > .ask-card.org-thread-ask { container-type: normal; }
 .org-thread.is-keys-below > .ask-card.org-thread-ask > .ask-card-answer { margin: 0; min-height: 38px; }
