@@ -309,7 +309,8 @@ yet. "Every experiment on" turns it on.
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
 - **The five statuses** (stage 2 of his thread design, `threads_conversation_status`):
   `src/core/org/thread-status5.ts`, browser-safe. A message is decide (the node's decision with
-  choices, standing by `askStands`; no Acknowledge reads it), read (the node's words he has not acted
+  choices, its own, the thread's, or the buttons of the letter or Board choice the thread holds,
+  standing by `askStands`; no Acknowledge reads it), read (the node's words he has not acted
   on), wait (a reply's `snoozed` until its time) or acknowledged (acted on; his own messages and holding
   words start here). A thread is the most urgent of its messages and the node's own WIP (any open
   state) or Done (closed): decide > read > WIP > wait > Done, so a Done thread with unread words reads

@@ -8,10 +8,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
+import { openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
+import { openLetterThread } from '../../../src/core/org/letter-thread-model.js'
+import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
 import { REPLY_KINDS, type ReplyAct, type ReplyKind, type ThreadReply } from '../../../src/core/org/thread-requests.js'
-import { DECISION_KEY, MESSAGE_STATUSES5, STATUS5_WORDS, THREAD_STATUSES5, messageStatus, status5Of, threadStatus, type MessageStatus5, type ThreadStatus5 } from '../../../src/core/org/thread-status5.js'
+import { askInWords, DECISION_KEY, MESSAGE_STATUSES5, STATUS5_WORDS, THREAD_STATUSES5, messageStatus, status5Of, threadStatus, type MessageStatus5, type ThreadStatus5 } from '../../../src/core/org/thread-status5.js'
 
 const T0 = Date.parse('2026-12-21T08:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -107,6 +109,28 @@ describe('beyond the table', () => {
     const r = reply('ask', { options: undefined })
     const t = thread([his([r])], { state: 'needs', options: [{ id: 'o1', label: 'Leaf mould' }, { id: 'o2', label: 'Manure' }] } as Partial<OrgThread>)
     expect(status5Of(t, NOW).messages[r.id!]).toBe('decide')
+  })
+
+  it('a letter or a Board choice with buttons is his to decide, by the thread its own opener makes; ended or with no button, its words are his to read', () => {
+    const options = [{ id: 'closed', label: 'Keep it closed' }, { id: 'open', label: 'Open it' }]
+    const letterOf = (o: typeof options) => openLetterThread({ version: 1, threads: [] } as unknown as ThreadsFile, {
+      letter: { id: 'lt-aaaaaa000001', task: 'task-gate', subject: 'Open the garden gate to visitors?', options: o, createdAt: T0 }, by: 'task:task-gate', at: at(0),
+    }).thread
+    const choice = openChoiceThread({ version: 1, threads: [] } as unknown as ThreadsFile, {
+      choice: { board: 'task-nets', id: 'net-when', title: 'When do the cherry nets go up?', options: [{ value: 'now', label: 'Now' }, { value: 'may', label: 'In May' }] }, by: 'task:task-nets', at: at(0),
+    }).thread
+    for (const [name, t] of [['letter', letterOf(options)], ['choice', choice]] as const) {
+      expect(t.options, `${name}: its buttons are its own, never the thread's options`).toBeUndefined()
+      expect(status5Of(t, NOW).thread, name).toBe('decide')
+      // The same with its question as a reply of a numbered thread.
+      const r = reply('ask', { options: undefined, askId: undefined })
+      const numbered = { ...t, askId: undefined, messages: [his([r])] } as OrgThread
+      expect(status5Of(numbered, NOW).messages[r.id!], `${name}, numbered`).toBe('decide')
+      expect(askInWords(r, numbered), `${name}: no Acknowledge reads it`).toBe(false)
+      const ended = { ...numbered, [name]: { ...numbered[name], done: true } } as OrgThread
+      expect(status5Of(ended, NOW).messages[r.id!], `${name}, ended: a later question in words`).toBe('read')
+    }
+    expect(status5Of(letterOf([]), NOW).thread, 'a letter with no button').toBe('read')
   })
 
   it('only the newest decision after the last result stands; an older one is history', () => {

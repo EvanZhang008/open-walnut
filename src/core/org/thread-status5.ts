@@ -23,6 +23,7 @@
  * Nesting (a parent's status from its children) is stage 4: `threadStatus` takes the children's
  * statuses as given and walks no tree. Browser-safe and pure.
  */
+import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
 import { isPointerThread, requestsOf, standingAsk, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { snoozedNow } from './thread-view.js';
@@ -73,19 +74,27 @@ export function messageStatus(item: StatusItem, now: number): MessageStatus5 {
 }
 
 /** A thread as this rule reads it. */
-export type Status5Thread = RequestThread & { state: string };
+export type Status5Thread = RequestThread & { state: string } & Pick<ChoicesThread, 'letter' | 'choice'>;
 
 /** A message's status keyed by its id (his tm-, the node's rp-, the first post's own id, DECISION_KEY), with the thread's. */
 export interface Status5 { thread: ThreadStatus5; messages: Record<string, MessageStatus5> }
 
-/** Whether the node's decision `r` offers him choices: its own, or the thread's for the same decision. Pure. */
-export function askHasChoices(r: Pick<ThreadReply, 'options' | 'askId'>, t: { options?: ReadonlyArray<unknown>; askId?: string }): boolean {
-  if (r.options?.length) return true;
+type HeldChoices = HeldMark & { options?: ReadonlyArray<unknown> };
+/** A thread's choices as this rule reads them: its own options, or those of the letter or the Board choice it holds. */
+export interface ChoicesThread { options?: ReadonlyArray<unknown>; askId?: string; letter?: HeldChoices; choice?: HeldChoices }
+
+const HELD_KINDS: readonly HeldKind[] = ['letter', 'choice'];
+/** Whether the letter or the Board choice `t` still holds has buttons: its card asks him to pick one of them. */
+const holdsChoices = (t: ChoicesThread): boolean => HELD_KINDS.some((k) => liveHeld(t, k) && !!t[k]?.options?.length);
+
+/** Whether the node's decision `r` offers him choices: its own, those of what the thread holds, or the thread's for the same decision. Pure. */
+export function askHasChoices(r: Pick<ThreadReply, 'options' | 'askId'>, t: ChoicesThread): boolean {
+  if (r.options?.length || holdsChoices(t)) return true;
   return !!t.options?.length && (!r.askId || !t.askId || r.askId === t.askId);
 }
 
 /** A question of the node's in words (an ask with no choices): his to read, so his Acknowledge reads it like any reply (thread-requests-ack.ts). Pure. */
-export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t: { options?: ReadonlyArray<unknown>; askId?: string }): boolean => r.kind === 'ask' && !askHasChoices(r, t);
+export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t: ChoicesThread): boolean => r.kind === 'ask' && !askHasChoices(r, t);
 
 /** Every message of `t` with the key it is served under (none for a reply written before ids). Pure. */
 export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: StatusItem }> {
@@ -115,7 +124,7 @@ export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: Sta
   // writer's choices): with choices the node waits on his choice; a task's held ask in words is his to
   // read. One asked in a task is answered there.
   if (!standing && !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) {
-    if (t.options?.length) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true } });
+    if (t.options?.length || holdsChoices(t)) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true } });
     else if (t.heldAsk) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask' } });
   }
   return out;
