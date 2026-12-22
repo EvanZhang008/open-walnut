@@ -10,7 +10,7 @@
 const CHOICE = /\b(?:which (?:one|of|way|option|week|day|time|plan|version|path|fix)|which\b[^\n?]{0,60}\?|pick (?:one|between|a|an|the)|choose (?:one|between|a|an|the)|select (?:one|a|an|the)|either\b[^\n?]{1,80}\bor\b)|[^\n?]{3,120}\bor\b[^\n?]{1,120}\?|\u9009\u54ea|\u9009\u54ea\u4e2a|\u9009\u54ea\u4e00|\u54ea\u4e00\u4e2a|\u54ea\u4e00\u6bb5|\u54ea\u4e00\u79cd|\u54ea\u4e00\u5957|\u54ea\u79cd|\u54ea\u6bb5|\u54ea\u5957|\u54ea\u6761|\u54ea\u5929|\u54ea\u5468|\u4e8c\u9009\u4e00|\u4e09\u9009\u4e00|\u9009\u4e00\u4e2a|\u9009\u4e00\u79cd|\u9009\u4e00\u6bb5|\u9009\u5176\u4e00|\u6311\u4e00\u4e2a|[^\n\uff1f?]{1,40}\u8fd8\u662f(?!\u6ca1|\u4e0d|\u4f1a|\u5728|\u8981|\u6709|\u4e00\u6837|\u8001\u6837\u5b50|\u90a3\u6837|\u8fd9\u6837)[^\n\uff1f?]{1,40}[\uff1f?]/i;
 
 /** A yes or no question, asked in a sentence that ends in a question mark: "Should we ...?", "\u8981\u4e0d\u8981 ...?". */
-const YES_NO = /^(?:should|shall|can|may) (?:i|we)\b|^do (?:you want|we)\b|\bok to\b|\u662f\u5426|\u53ef\u4ee5\u5417|\u597d\u5417|\u884c\u5417|\u540c\u610f\u5417|\u8981\u5417/i;
+const YES_NO = /^(?:should|shall|can|may) (?:i|we)\b|^do (?:you want|we)\b|^(?:would you like|want me to|shall we)\b|\bok to\b|\u662f\u5426|\u53ef\u4ee5\u5417|\u597d\u5417|\u884c\u5417|\u540c\u610f\u5417|\u8981\u5417/i;
 /** A Chinese A-not-A ask ("open it or not"): a question in any line, its question mark or not. */
 const A_NOT_A = /\u8981\u4e0d\u8981|\u505a\u4e0d\u505a|\u884c\u4e0d\u884c|\u597d\u4e0d\u597d|\u5f00\u4e0d\u5f00|\u53d1\u4e0d\u53d1|\u7528\u4e0d\u7528|\u88c5\u4e0d\u88c5|\u5173\u4e0d\u5173|\u6539\u4e0d\u6539|\u7559\u4e0d\u7559|\u5220\u4e0d\u5220|\u5408\u4e0d\u5408|\u4e0a\u4e0d\u4e0a|\u540c\u4e0d\u540c\u610f|\u6362\u4e0d\u6362|\u9000\u4e0d\u9000|\u4e70\u4e0d\u4e70|\u4f11\u4e0d\u4f11/;
 
@@ -40,7 +40,7 @@ export function asksChoice(question: string): boolean {
 /** A Chinese yes or no question: a line ending in \u5417, with its question mark or none. */
 const ZH_MA = /\u5417\s*[\uff1f?]?\s*$/;
 /** A request for his hand or what he can do ("can you", "please", "help me"), not a pick. */
-const ZH_HAND = /\u4f60\u80fd|\u4f60\u53ef\u4ee5|\u80fd\u4e0d\u80fd|\u80fd\u5426|\u9ebb\u70e6|\u8bf7\u4f60|\u5e2e\u6211|\u5e2e\u5fd9|\u8bf7/;
+const ZH_HAND = /\u4f60\u80fd|\u4f60\u53ef\u4ee5|\u80fd\u4e0d\u80fd|\u80fd\u5426|\u9ebb\u70e6|\u8bf7\u4f60|\u5e2e\u6211|\u5e2e\u5fd9|\u8bf7\u5e2e/;
 
 /**
  * Words that say what follows a pick and who does it, said of a time to come: "once you pick, I send ...", "then
@@ -72,7 +72,7 @@ export function namesAnAction(label: string): boolean {
   if (/[\u3400-\u9fff]/.test(l)) return ZH_ACTION.test(l);
   const words = l.split(' ').filter((w) => /\p{L}/u.test(w));
   // Any word of it, its -s, -ed or -ing off: "I signed in again, push it now", "Stay on the free tier".
-  return words.length >= 2 && words.some((w) => EN_ACTION.test(w) || EN_ACTION.test(w.replace(/(?:ing|ed|es|s)$/i, '')) || EN_ACTION.test(w.replace(/(?:ing|ed)$/i, 'e')));
+  return words.length >= 2 && words.some((w) => EN_ACTION.test(w) || (w.length > 4 && (EN_ACTION.test(w.replace(/(?:ing|ed|s)$/i, '')) || EN_ACTION.test(w.replace(/(?:ing|ed)$/i, 'e')))));
 }
 
 /**
