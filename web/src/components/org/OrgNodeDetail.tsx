@@ -42,7 +42,7 @@ import { TaskBoardPane } from '@/components/board/TaskBoardPane';
 import { LiveActivityLine } from '@/components/board/LiveActivityLine';
 import { useFirstLiveTask } from '@/stores/live-activity-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
-import { useOrgThreads } from './useOrgThreads';
+import { useOrgThreads, useThreadsSource } from './useOrgThreads';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { timeAgo } from '@/utils/time';
 import { ORG_TASK_MODES, OrgTaskRail, TAB_DOT, type OrgAnswers, type OrgTaskMode } from './OrgTaskRail';
@@ -359,6 +359,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const threadsRead = keepsBrief && threadsOn && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
   const threadsId = threadsRead ? contact?.id ?? row.contactId : undefined;
   const threads = useOrgThreads(threadsId, threadsRead);
+  // For the chat's leaves that print something of the threads: where they are kept, the same object at every write of one.
+  const chatThreads = useThreadsSource(threadsId, threadsRead);
   const threadsNews = useMemo(() => (threads.threads ? newsAt(threads.threads, sharedAnswers(threads.threads)) : null), [threads.threads]);
   const threadsShown = !railHidden && topView === 'threads';
   useEffect(() => { if (threadsShown && threadsId && threadsNews) markThreadsSeen(threadsId, threadsNews); }, [threadsShown, threadsId, threadsNews]);
@@ -586,7 +588,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
         {shown === 'chat' && (sessionId ? (
           <div ref={chatHostRef} className="org-chat-host" data-testid="org-chat">
             <ReplyThreadContext.Provider value={replyHost}>
-              <ReplyThreadsContext.Provider value={threads.threads}>
+              <ReplyThreadsContext.Provider value={chatThreads}>
                 <SessionPanel key={keptChatKey(keptChat, sessionId)} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
               </ReplyThreadsContext.Provider>
             </ReplyThreadContext.Provider>

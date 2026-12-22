@@ -230,7 +230,7 @@ import '@/styles/session-plain-chat.css';
 import '@/styles/session-scroll-glass.css';
 import { IslandHostContext, type IslandHost } from '@/components/chat/island-host';
 import { MessageAboutContext } from './message-about';
-import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from './reply-thread-line';
+import { ReplyThreadContext, type ReplyThreadHost } from './reply-thread-line';
 import { ChatCardReplyRow } from './chat-card-reply-row';
 import { backingNode } from '@open-walnut/thread-groups';
 import { orgNodePath } from '@/apps/mail/mail-route-model';

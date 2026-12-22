@@ -9,7 +9,7 @@
  */
 import { useContext, useMemo } from 'react';
 import { ThreadIdMark } from '@/components/org/ThreadIdMark';
-import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
+import { ReplyThreadContext, ThreadOpenLink, useOpenReplyThread, useThreadsOf } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import type { AsideEntry } from './hidden-asides-model';
 import { FILED_WORDS, filedRow, foldWords, hiddenPieces, replyDrawn, tagNameRuns, threadNow } from './hidden-card-lines-model';
@@ -29,13 +29,14 @@ export function HiddenCardLines({ text }: { text: string }) {
 
 /** Hidden text as the session wrote it; only a card line's thread id is a link. `unbroken`: a tag's name stays on one line. */
 function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) {
-  const threads = useContext(ReplyThreadsContext);
   const pieces = useMemo(() => hiddenPieces(text), [text]);
+  // Where each card line's id leads now, piece by piece (nothing for words).
+  const leads = useThreadsOf((threads) => pieces.map((p) => (p.kind === 'text' ? null : threadNow(p.id, threads, p.line).thread)), [pieces]);
   return (
     <>
       {pieces.map((p, i) => (p.kind === 'text'
         ? (unbroken ? tagNameRuns(p.text).map((r, j) => (r.name ? <span key={`${i}-${j}`} className="chat-hidden-mark-name">{r.text}</span> : r.text)) : p.text)
-        : <ThreadOpenLink key={i} bare thread={threadNow(p.id, threads, p.line).thread} title={p.id} attr={p.attr} testId="hidden-card-id" />))}
+        : <ThreadOpenLink key={i} bare thread={leads[i]!} title={p.id} attr={p.attr} testId="hidden-card-id" />))}
     </>
   );
 }
@@ -119,9 +120,8 @@ export function HiddenOnlyReply({ msgId, text, hidden }: { msgId?: string; text?
 export function FiledThreadLine({ hints, sentAt }: { hints: Parameters<typeof filedRow>[0]; sentAt?: string }) {
   const on = useShowHiddenLines();
   const host = useContext(ReplyThreadContext);
-  const threads = useContext(ReplyThreadsContext);
   const openReply = useOpenReplyThread();
-  const row = useMemo(() => (on ? filedRow(hints, threads, sentAt) : null), [on, hints, threads, sentAt]);
+  const row = useThreadsOf((threads) => (on ? filedRow(hints, threads, sentAt) : null), [on, hints, sentAt]);
   if (!row) return null;
   return (
     <div className="msg-reply-thread is-user msg-filed-thread" data-testid="msg-filed-thread" data-card-thread={row.thread.id} data-how={row.how} data-gone={row.thread.gone ? 'true' : undefined}>

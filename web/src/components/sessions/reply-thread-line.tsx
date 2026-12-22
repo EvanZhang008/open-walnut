@@ -10,7 +10,7 @@
  * The chat's host (the Org page's node, a task's session panel) says whose chat it is and how its
  * own Threads come into view; a thread held elsewhere (moved on, a task's below) opens there.
  */
-import { createContext, useContext, type ComponentType } from 'react';
+import { createContext, useContext, useRef, useSyncExternalStore, type ComponentType } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -19,6 +19,7 @@ import { useTaskTitle } from '@/components/transfer/TransferLinks';
 import { askThreadFocus, topShows } from '@/components/org/thread-focus';
 import { useOpenThread } from '@/components/org/open-thread';
 import { log } from '@/utils/log';
+import { sameJson } from '@/utils/same-json';
 import type { LiveThread } from './hidden-card-lines-model';
 import type { ChatCardReplyFieldProps } from './chat-card-reply-model';
 import '@/styles/reply-thread-line.css';
@@ -52,11 +53,47 @@ export type HostThread = LiveThread;
 export const ReplyThreadContext = createContext<ReplyThreadHost | null>(null);
 
 /**
- * The chat's threads as last read (useOrgThreads), so a title renamed since the rows came reads new;
- * `was` the ids merged into each, `movedTo` the task one moved on to (OrgThread). Read by the two
- * leaves that print a thread's title (ReplyThreadLine, hidden-card-lines.tsx), never by the chat.
+ * The chat's threads where they are kept (the node's store, useOrgThreads.ts useThreadsSource): read
+ * when asked, told when they are written. One object for as long as the chat is the same task's.
  */
-export const ReplyThreadsContext = createContext<ReadonlyArray<HostThread> | null>(null);
+export interface ThreadsSource {
+  /** The threads as the page draws them now; null: not read yet. */
+  get: () => ReadonlyArray<HostThread> | null;
+  subscribe: (told: () => void) => () => void;
+}
+
+/**
+ * The chat's threads (`was` the ids merged into each, `movedTo` the task one moved on to: OrgThread),
+ * so a title renamed since the rows came reads new. It carries where they are kept, never the list:
+ * the list is a new one at every write of a thread (three at one Acknowledge), and a context whose
+ * value was the list drew every leaf that read it at each of them, a long chat's messages among them
+ * (each asks which of its threads are drawn as cards). A leaf reads through useThreadsOf.
+ */
+export const ReplyThreadsContext = createContext<ThreadsSource | null>(null);
+
+const NO_THREADS: ThreadsSource = { get: () => null, subscribe: () => () => {} };
+const sameDeps = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+/**
+ * One answer about the chat's threads, for a leaf that prints something of them (a thread's title,
+ * where an id leads now). `select` is asked again when the threads were written or a value of `deps`
+ * changed (what it reads besides the threads), the moments a memo over the list was; the leaf draws
+ * again only when the answer changed. An answer is plain data: one that reads the same as JSON is the
+ * answer held before, the same object.
+ */
+export function useThreadsOf<T>(select: (threads: ReadonlyArray<HostThread> | null) => T, deps: readonly unknown[]): T {
+  const source = useContext(ReplyThreadsContext) ?? NO_THREADS;
+  const asked = useRef<{ source: ThreadsSource; rows: ReadonlyArray<HostThread> | null; deps: readonly unknown[]; answer: T } | null>(null);
+  const read = (): T => {
+    const rows = source.get();
+    const was = asked.current;
+    if (was && was.source === source && was.rows === rows && sameDeps(was.deps, deps)) return was.answer;
+    const answer = select(rows);
+    asked.current = { source, rows, deps, answer: was && sameJson(was.answer, answer) ? was.answer : answer };
+    return asked.current.answer;
+  };
+  return useSyncExternalStore(source.subscribe, read, read);
+}
 
 /** Is the line drawn at all (the experiment)? Off: the chat looks as it always did. */
 export function useReplyThreadLineOn(): boolean {
@@ -128,9 +165,12 @@ export function ReplyThreadLine({ thread, side, tasks }: {
   /** The answer's tasks (its About), the chat's own left out. */
   tasks?: readonly string[];
 }) {
-  const hostThreads = useContext(ReplyThreadsContext);
-  const live = !thread.node ? hostThreads?.find((x) => x.id === thread.id) : undefined;
-  const title = (live && !live.movedTo ? live.title : undefined) ?? thread.title ?? 'A thread';
+  // Its title as the chat's threads hold it now; none for a thread held elsewhere or one that moved on.
+  const liveTitle = useThreadsOf((threads) => {
+    const live = !thread.node ? threads?.find((x) => x.id === thread.id) : undefined;
+    return live && !live.movedTo ? live.title : undefined;
+  }, [thread.node, thread.id]);
+  const title = liveTitle ?? thread.title ?? 'A thread';
   return (
     <div className={`msg-reply-thread is-${side}`} data-testid="msg-reply-thread" data-thread-id={thread.id} data-side={side}>
       <ThreadOpenLink thread={thread} title={title} />

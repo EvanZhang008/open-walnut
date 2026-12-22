@@ -26,8 +26,9 @@ show inline after the open ones, other completed hits that show the query fold i
 
 - **A send draws the chat panel only for what the chat shows** (`SessionPanelBody` is over a thousand
   hooks; 13 to 14 draws a send on /org, 2026-12-02). The node's threads never ride the chat's context
-  (`ReplyThreadContext` is whose chat it is; the list is `ReplyThreadsContext`, read by the leaves that
-  print a title, `sessions/threads-of-chat.tsx`). A host that only sends calls
+  (`ReplyThreadContext` is whose chat it is; `ReplyThreadsContext` carries where the list is kept, never
+  the list: a leaf that prints something of it asks through `useThreadsOf` and draws only when its
+  answer changed, `sessions/threads-of-chat.tsx`). A host that only sends calls
   `useSessionSend(id, { sendOnly: true })` (no queue read, no bubbles). A setter that is given an updater
   returning its own state still draws the component once: check the held value first (a ref), set only a
   change. Guard: `tests/e2e/browser/org-send-redraw-budget.spec.ts`, `tests/web/queue-read-once.test.ts`.

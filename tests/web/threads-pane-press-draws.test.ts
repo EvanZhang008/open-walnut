@@ -13,6 +13,9 @@
  * place chat-pane) over the node's store (useOrgThreads) with 80 made-up threads, and beside it the
  * leaves of a chat's messages that read the node's threads (ThreadsOfChat over a thread line, a
  * hidden card line, a filed line and the messages' question of which threads their cards draw).
+ * Those leaves ask through one selector (reply-thread-line.tsx useThreadsOf) and draw when their
+ * answer changed: a press draws none of them, which each step holds apart from its line, and the
+ * last tests hold that every reader of the chat's threads is such a leaf and is mounted here.
  * The server is this file's: it files his action as the page predicts it, a moment later, by its own
  * clock. Counted from the tree React commits (helpers/commit-read.ts).
  *
@@ -340,11 +343,20 @@ afterEach(async () => {
 })
 afterAll(() => { bodies.stop(); vi.useRealTimers() })
 
-/** The test of one step: `run` mounts, takes the step, and what it drew is held to the step's line (`about`: the card the step is about). */
-function stepIt(stepName: StepName, title: string, run: () => Promise<{ drawn: BodyRuns; about?: string }>): void {
+/** The leaves of the chat a step drew, by component. */
+const leavesDrawn = (drawn: BodyRuns): Record<string, number> => Object.fromEntries(LEAF_PARTS.filter((part) => (drawn.all[part] ?? 0) > 0).map((part) => [part, drawn.all[part]!]))
+
+/**
+ * The test of one step: `run` mounts, takes the step, and what it drew is held to the step's line
+ * (`about`: the card the step is about). `leaves`: the chat's leaves the step may draw; none unless
+ * said, whatever the line holds: a write of the node's threads that changes no title and leads no
+ * id elsewhere draws no message of the chat.
+ */
+function stepIt(stepName: StepName, title: string, run: () => Promise<{ drawn: BodyRuns; about?: string; leaves?: Record<string, number> }>): void {
   tested.push(stepName)
   it(title, async () => {
-    const { drawn, about } = await run()
+    const { drawn, about, leaves = {} } = await run()
+    expect(leavesDrawn(drawn), 'the leaves of the chat\'s messages this step drew').toEqual(leaves)
     const got = lineOf(drawn, about)
     expect(got, `the step drew ${JSON.stringify(got)}. More than its line of ${COUNTS_FILE} says: find what draws it. Fewer: the file is behind, lower it`).toEqual(whole(COUNTS.steps[stepName]))
   })
@@ -402,7 +414,59 @@ describe('a press in the Threads pane beside a chat, 80 threads', () => {
     })
     expect(line()).toContain('Net the strawberry rows')
     expect(filed()).toContain('Net the strawberry rows')
-    return { drawn, about: NAMED }
+    // The two lines that print its title, once each: no other line, no hidden line, no message.
+    return { drawn, about: NAMED, leaves: { ReplyThreadLine: 1, FiledThreadLine: 1 } }
+  })
+})
+
+describe('the chat\'s leaves follow the node\'s threads', () => {
+  it('a thread merged into another: the hidden line\'s id and the message\'s cards lead to the thread it lives in now', async () => {
+    await open()
+    const into = MADE.one[12]!
+    const ids = () => host.querySelector(`[data-testid="chat"] [data-testid="bubble"][data-card-ids^="${NAMED}"]`)?.getAttribute('data-card-ids')
+    expect(ids()).toBe(NAMED)
+    const drawn = await step(() => {
+      api.list = (api.list as OrgThread[]).filter((t) => t.id !== NAMED).map((t) => (t.id === into ? { ...t, was: [NAMED] } as OrgThread : t))
+      emit('org-threads:changed', { taskId: NODE })
+    })
+    expect(ids(), 'the message asks again and holds both ids').toBe(`${NAMED} ${into}`)
+    // The message whose cards moved and the hidden lines that hold the id drew; no message without cards did.
+    expect(drawn.all.MessageCards, 'only the message whose card moved drew').toBe(1)
+    expect(drawn.all.HiddenPieces).toBe(1)
+  })
+})
+
+describe('the chat reads the node\'s threads through one selector', () => {
+  const SRC = path.join(REPO, 'web/src')
+  const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []))
+  const named = files(SRC).map((f) => ({ file: path.relative(REPO, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') })).filter((f) => /\bReplyThreadsContext\b/.test(f.text))
+
+  it('the context is named by the file that makes it and the two that hand it down, and read in useThreadsOf alone', () => {
+    // A new reader asks through useThreadsOf (it draws when its answer changed), never the context: a
+    // reader of the context itself draws at every write of a thread, with every message that holds it.
+    expect(named.map((f) => f.file).sort()).toEqual([
+      'web/src/components/org/OrgNodeDetail.tsx',
+      'web/src/components/sessions/reply-thread-line.tsx',
+      'web/src/components/sessions/threads-of-chat.tsx',
+    ])
+    const reads = named.flatMap((f) => [...f.text.matchAll(/useContext\(ReplyThreadsContext\)/g)].map(() => f.file))
+    // useThreadsOf, and the pane's own pass of the host's value (ThreadsOfChat with no task).
+    expect(reads.sort()).toEqual(['web/src/components/sessions/reply-thread-line.tsx', 'web/src/components/sessions/threads-of-chat.tsx'])
+  })
+
+  it('what is handed down is where the threads are kept (useThreadsSource), never the list', () => {
+    const given = named.flatMap((f) => [...f.text.matchAll(/<ReplyThreadsContext\.Provider value=\{([^}]*)\}/g)].map((m) => `${f.file}: ${m[1]}`))
+    expect(given.sort()).toEqual(['web/src/components/org/OrgNodeDetail.tsx: chatThreads', 'web/src/components/sessions/threads-of-chat.tsx: taskId ? own : outer'])
+    for (const f of named.filter((x) => !x.file.endsWith('reply-thread-line.tsx'))) expect(f.text, f.file).toMatch(/= useThreadsSource\(/)
+  })
+
+  it('every leaf that asks is one of this file\'s chat: a new one joins LEAVES above', () => {
+    const askers = files(SRC).map((f) => ({ file: path.relative(REPO, f).split(path.sep).join('/'), n: (fs.readFileSync(f, 'utf8').match(/\buseThreadsOf\(/g) ?? []).length })).filter((f) => f.n > 0)
+    expect(Object.fromEntries(askers.map((f) => [f.file, f.n]))).toEqual({
+      'web/src/components/sessions/chat-cards.tsx': 1,
+      'web/src/components/sessions/hidden-card-lines.tsx': 2,
+      'web/src/components/sessions/reply-thread-line.tsx': 1,
+    })
   })
 })
 

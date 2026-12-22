@@ -415,6 +415,19 @@ export function useThreadsCatchUp(taskId: string | undefined): number {
 
 /** A node that keeps Threads before its task exists (a CEO not started): none, never "Loading…". */
 const NO_THREADS: OrgThread[] = [];
+/** What a surface draws of a node's threads: null while they are not read (or the surface reads none). */
+const drawnOf = (taskId: string | undefined, enabled: boolean): OrgThread[] | null => (!enabled ? null : taskId ? nodes.get(taskId)?.drawn ?? null : NO_THREADS);
+
+const threadsSource = (taskId: string | undefined, enabled: boolean) => ({ get: () => drawnOf(taskId, enabled), subscribe });
+/**
+ * A node's threads where they are kept, for the leaves of its chat that print something of them
+ * (reply-thread-line.tsx useThreadsOf): each asks its own question there and draws when its answer
+ * changed. The same object while the node is the same, so handing it down draws nothing when a
+ * thread is written. Starts no read: whatever shows the node's threads reads them (useOrgThreads).
+ */
+export function useThreadsSource(taskId: string | undefined, enabled: boolean): { get: () => OrgThread[] | null; subscribe: (told: () => void) => () => void } {
+  return useMemo(() => threadsSource(taskId, enabled), [taskId, enabled]);
+}
 
 export function useOrgThreads(taskId: string | undefined, enabled: boolean): OrgThreadsState {
   // The store's writes only, never its rows: an open chat keeps this hook mounted, and the full
@@ -422,7 +435,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   const tasks = useTaskStoreActions();
   // His own action takes its card away at once (thread-left.ts): an Acknowledge or a Snooze marks it too.
   const leaveAtOnce = useExperimental('threads_leave_at_once');
-  const threads = useSyncExternalStore(subscribe, () => (!enabled ? null : taskId ? nodes.get(taskId)?.drawn ?? null : NO_THREADS));
+  const threads = useSyncExternalStore(subscribe, () => drawnOf(taskId, enabled));
   const failed = useSyncExternalStore(subscribe, () => !!(enabled && taskId && nodes.get(taskId)?.failed));
   // A write that did not go is said on its own card (thread-write-failure.tsx), never above the list.
   const error = failed ? 'Threads could not be read. They come back when the server answers.' : null;

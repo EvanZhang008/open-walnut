@@ -10,7 +10,7 @@
  * every reply until the chat has read its threads, so a card is drawn whole (chat-cards-threads.tsx).
  * While an end line streams in, its part is its card once the line names its thread (chat-cards-held.ts).
  */
-import { useContext, useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ChatCards } from '../../../../src/lib/card-chat-pieces';
 import { chatCardsWhileWritten } from './chat-cards-held';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
@@ -21,7 +21,7 @@ import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { useChatCardsOn } from './chat-cards-mode';
 import { useChatThreadsSettled } from './chat-cards-threads';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
-import { ReplyThreadsContext } from './reply-thread-line';
+import { useThreadsOf } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
@@ -48,10 +48,10 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */
 export function useCardThreadIds(chat: ChatCards | null, rowThreads?: readonly ReplyThread[]): ReadonlySet<string> | null {
-  const threads = useContext(ReplyThreadsContext);
   // The row's own thread entries: a line kept apart with no title follows its record only to one of them (review r27 M3).
   const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
-  return useMemo(() => {
+  // Every message asks this, so a write of the chat's threads draws a message only when its cards' ids moved.
+  const ids = useThreadsOf((threads) => {
     if (!chat) return null;
     const ids = new Set<string>();
     const row = rowKey ? rowKey.split(' ') : undefined;
@@ -59,8 +59,9 @@ export function useCardThreadIds(chat: ChatCards | null, rowThreads?: readonly R
       if (p.kind !== 'card') continue;
       for (const t of [p.thread, ...(p.joined ?? [])]) { ids.add(t); ids.add(threadNow(t, threads, t === p.thread ? p.tag : undefined, row).thread.id); }
     }
-    return ids;
-  }, [chat, threads, rowKey]);
+    return [...ids];
+  }, [chat, rowKey]);
+  return useMemo(() => ids && new Set(ids), [ids]);
 }
 
 /** The reply's pieces in order: words as the reply's words, parts as their cards, one card per thread (chatCards). */
