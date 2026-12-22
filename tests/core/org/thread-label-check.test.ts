@@ -66,10 +66,11 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
     expect(labelNote(`th-${'f'.repeat(32)}`, { title: 'Slug fence', description: 'Slug fence', latest: CUT })!.length).toBeLessThanOrEqual(400)
   })
 
-  it('a chat open is never refused for its description, only for its title or tldr', () => {
+  it('a chat open is refused only for a missing title (2026-12-21)', () => {
     expect(chatOpenRefusal({ title: 'Compost', tldr: 'Turn it weekly.' })).toBeNull()
     expect(chatOpenRefusal({ title: 'Compost', tldr: 'Turn it weekly.', description: 'Compost' })).toBeNull()
-    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr:')
+    expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toBeNull()
+    expect(chatOpenRefusal({ title: ' ', tldr: 'Turn it weekly.' })).toContain('needs a title')
   })
 
   it('of the threads a turn wrote, only the own open ones with no description are named', () => {

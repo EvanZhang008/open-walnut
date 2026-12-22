@@ -83,7 +83,7 @@ function needsFile(): { file: ThreadsFile; id: string } {
 }
 
 describe('the pure rules', () => {
-  it('relocateThreadOut leaves a pointer and no copy, which reads back, and refuses a closed thread as a move does', () => {
+  it('relocateThreadOut leaves a pointer and no copy, which reads back; a closed thread moves too, a moved one does not (2026-12-21)', () => {
     const { file, id } = needsFile()
     const to = { task: 'lead-2', title: 'Garden VP' }
     const out = relocateThreadOut(file, id, to, 'human', AT)
@@ -95,7 +95,8 @@ describe('the pure rules', () => {
     expect(pointer.reply).toBeUndefined()
     expect(normalizeThreads(JSON.parse(JSON.stringify(out.file)), 'owner-1').threads).toHaveLength(1)
     const closed = updateThread(file, id, { close: 'acked' }, 'human', AT).file
-    expect(() => relocateThreadOut(closed, id, to, 'human', AT)).toThrow(ThreadError)
+    expect(relocateThreadOut(closed, id, to, 'human', AT).thread.closed?.how).toBe('acked')
+    expect(() => relocateThreadOut(out.file, id, to, 'human', AT)).toThrow(ThreadError)
   })
 
   it('a reply still on its way keeps the owner from closing the thread or calling it answered; he still can', () => {
