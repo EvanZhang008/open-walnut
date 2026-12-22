@@ -51,6 +51,8 @@ export interface WorktreeEntry { path: string; branch?: string }
 export interface WorkspaceCoreDeps {
   /** Where a default git workspace starts from (workspace-fresh-base.ts); absent: the folder's HEAD, as before. */
   freshBase?: typeof import('./workspace-fresh-base.js')
+  /** The program that shares a new worktree's files with its source checkout (checkout-share.ts), for a git too old to run it as a hook; absent: not done. */
+  shareCheckout?: (dir: string) => { command: string; args: string[] }
   /** A project script's line and the env it adds: a service set's daemon puts its own `walnut` first after the login shell (own-walnut-first.ts pathFirstScript). */
   scriptLine?: (command: string) => { command: string; env: Record<string, string> }
   /** Why a writing git may not run in that folder now, or null (lib/leader-home-gate.ts daemonGitWriteRefusal: a Walnut data home under a leader switch). */
@@ -963,6 +965,12 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
     }
     var check = await git(['rev-parse', '--show-toplevel'], target)
     if (!check.ok || (await realish(check.out)) !== targetReal) throw coded('the new worktree at ' + target + ' did not check out cleanly', 'git_failed')
+    if (deps.shareCheckout) {
+      job.progress = 'Sharing its files with ' + mainTop
+      var share = deps.shareCheckout(target)
+      // The worktree is whole either way: a failure or a timeout costs only disk space.
+      await run(share.command, share.args, { timeoutMs: 2 * 60_000, env: cleanEnv() })
+    }
     job.progress = 'Worktree ready'
     return withCwd(result(false))
   }

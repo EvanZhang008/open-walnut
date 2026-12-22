@@ -111,6 +111,27 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     for (const d of execDirs) expect(fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.log')) : []).toEqual([])
   })
 
+  it('a child\'s git shares a new checkout\'s files with its source (checkout-share.ts)', async () => {
+    const dir = path.join(root, 'standalone-share')
+    await boot(dir)
+    // The hook's own line is run as git 2.54 runs it (an older git here ignores hooks named in
+    // config): the env every child gets, the shim, the program and its record are the real ones.
+    const command = [
+      'git init -q src && cd src', 'i=0; while [ $i -lt 300 ]; do echo $i > file-with-a-long-name-$i.txt; i=$((i+1)); done',
+      'git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm one && cd ..',
+      'git clone -q --shared src co && cd co', '[ -e .git/walnut-share.json ] && echo by-git',
+      'n=$((GIT_CONFIG_COUNT - 1)); eval "hook=\\$GIT_CONFIG_VALUE_$n"',
+      '/bin/sh -c "$hook \\"\\$@\\"" hook 0000000000000000000000000000000000000000 1 1; echo "exit $?"',
+      'cat .git/walnut-share.json; git status --porcelain',
+    ].join('\n')
+    const r = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-share', taskId: 'task-hx-share', command, cwd: '~' })
+    const out = String(r.output)
+    expect(out).toContain('exit 0\n')
+    // `shared` where this disk clones, `unsupported` where it does not; either way it ran.
+    expect(out).toMatch(/"outcome":"(shared|unsupported)"/)
+    expect(out).not.toContain(' M ')
+  })
+
   it('runs a command for another host and keeps its log and audit', async () => {
     const dir = path.join(root, 'standalone')
     const home = await boot(dir)

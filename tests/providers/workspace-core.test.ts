@@ -92,6 +92,18 @@ describe('git-worktree', () => {
     expect(fs.existsSync(path.join(String(res.root), 'a.txt'))).toBe(true)
   })
 
+  it('shares a new worktree\'s files with its source, once, and a failure of that never fails the workspace', async () => {
+    const repo = makeRepo()
+    const log = path.join(ROOT, 'share-calls')
+    const sharing = makeCore({ shareCheckout: (dir) => ({ command: '/bin/sh', args: ['-c', 'echo "$1" >> "$2"; exit 9', 'sh', dir, log] }) })
+    const job = await createGit(sharing, repo, 'share one')
+    expect(job.state, JSON.stringify(job)).toBe('done')
+    expect((await createGit(sharing, repo, 'share one')).result).toMatchObject({ adopted: true })
+    expect(fs.readFileSync(log, 'utf8')).toBe(String((job.result as Record<string, unknown>).root) + '\n')
+    const gone = makeCore({ shareCheckout: () => ({ command: path.join(ROOT, 'no-such-program'), args: [] }) })
+    expect((await createGit(gone, repo, 'share two')).state).toBe('done')
+  })
+
   it('gives a second task its own worktree, and a retry of the same task adopts the existing one', async () => {
     const repo = makeRepo()
     const a = await createGit(core, repo, 'task-a')

@@ -15,6 +15,7 @@ import type { PortSocket, createStreamRelay } from './stream-relay-core.js'
 import { createHubForwards, parseHubForwards } from './hub-forward-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from './workspace-core.js'
 import * as freshBase from './workspace-fresh-base.js'
+import { CHECKOUT_SHARE_KEYWORD } from './checkout-share.js'
 import { createDaemonPorts, defaultPortScanIo } from './port-scan-core.js'
 import { createNetSupervisor, netStateDir, resolveNetBinary } from './net-core.js'
 import { machineIdOf } from './machine-id-core.js'
@@ -193,6 +194,7 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
     gitReadEnv: readOnlyGitEnv,
     // A default workspace starts from the newest copy of its repository here (workspace-fresh-base.ts).
     freshBase,
+    shareCheckout: (dir) => ({ command: path.join(GATEWAY_SHIM_DIR, 'walnut'), args: [CHECKOUT_SHARE_KEYWORD, dir] }),
     stateDir: WORKSPACE_STATE_DIR,
     // One allowlist per Walnut, its adapters under that Walnut's dir.
     scopeDir: (home) => walnutScope.dirFor(WORKSPACE_STATE_DIR, home),

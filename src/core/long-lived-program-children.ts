@@ -47,6 +47,7 @@ export const PROGRAM_CHILDREN: readonly ProgramChild[] = [
   },
   { id: 'cli:daemon', lifetime: { kind: 'call', why: 'installs, starts or stops the service and exits (`walnut daemon ...`)' } },
   { id: 'cli:screen-gate', lifetime: { kind: 'call', why: 'decides one helper script\'s screen gate and exits' } },
+  { id: 'cli:share-checkout', lifetime: { kind: 'call', why: 'shares one new checkout\'s files with its source and exits, within its own time limit (checkout-share.ts)' } },
   { id: 'cli:mcp', lifetime: { kind: 'call', why: 'one call to an MCP server a plugin registered (`walnut mcp <server> tools ...`)' } },
   // Every other keyword (`walnut tools call`, `walnut wait`, ...) is one gateway request, bounded by its wait.
   // ── Programs a host's Walnut server starts from `walnutCliArgv` (daemon-standalone.ts) ──

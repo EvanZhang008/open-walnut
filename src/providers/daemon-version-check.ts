@@ -649,6 +649,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/workspace-core.ts',
   // Where a default git workspace starts from (workspace-fresh-base-v1), imported by workspace-core.
   'src/providers/workspace-fresh-base.ts',
+  // A new checkout shares its files' blocks with its source: the env every child gets, and the program.
+  'src/providers/checkout-share.ts',
   // What became of a line (send-dedupe-v1): same import-or-inline rule.
   'src/providers/line-fate-core.ts',
   // read-history's lean tail (the newest lines a transcript reader uses): same import-or-inline rule.
