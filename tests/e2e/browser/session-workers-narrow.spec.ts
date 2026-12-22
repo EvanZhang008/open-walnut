@@ -198,16 +198,15 @@ test('the open list reads one worker a row; a row opens its worker, its key rele
   await pause()
   await page.mouse.wheel(0, 3_000)
 
-  // A row opens its worker; back on the lead the list is still open.
+  // A row opens its worker beside the lead, whose column is half as wide now: the list stays open and whole.
   const second = line.getByTestId('session-worker-item').nth(1)
   const id = (await second.getAttribute('data-task-id'))!
   await second.getByTestId('session-worker-open').click()
   await expect(page.locator(`${REAL_PANEL}[data-session-id="${workerSids[id]}"]`)).toBeVisible({ timeout: 30_000 })
   await pause()
-  await page.locator(`.todo-panel-item[data-task-id="${lead}"] .todo-item-title`).first().click()
-  await expect(panel).toBeVisible({ timeout: 15_000 })
+  await expect(panel).toBeVisible()
   await expect(line).toHaveAttribute('data-open', 'true')
-  await expectList(panel, 'back on the lead')
+  await expectList(panel, 'beside the worker')
 
   const target = (await line.getByTestId('session-worker-item').nth(4).getAttribute('data-task-id'))!
   await line.locator(`[data-testid="session-worker-unlink"][data-task-id="${target}"]`).click()
@@ -252,6 +251,8 @@ async function expectTapsLand(panel: Locator, shape: string): Promise<void> {
     const toggle = el.querySelector<HTMLElement>('[data-testid="session-workers-toggle"]')!
     toggle.scrollIntoView({ block: 'center' })
     const t = toggle.getBoundingClientRect()
+    if (t.height < 43.5) out.push(`toggle is ${t.height}px tall`)
+    for (const y of [t.top + 1, t.bottom - 1]) if (!toggle.contains(at(t.left + t.width / 2, y))) out.push(`toggle edge at ${y - t.top}`)
     if (!toggle.contains(at(t.left + t.width / 2, t.top + t.height / 2))) out.push(`toggle centre is ${at(t.left + t.width / 2, t.top + t.height / 2)?.className}`)
     for (const [i, c] of [...el.querySelectorAll<HTMLElement>('[data-testid="session-worker-open"]')].entries()) {
       c.scrollIntoView({ block: 'center' }) // a point off screen hits nothing
@@ -442,6 +443,11 @@ test('on a phone an unlink key never takes a tap meant for a row: a tap at a row
         if (!hit || !row.contains(hit) || hit.closest('.team-unlink')) {
           out.push(`row ${item.dataset.taskId} ${where} at (${x.toFixed(1)}, ${y.toFixed(1)}), row x ${span(c.left, c.right)}, its key x ${span(k.left, k.right)}: hits ${name(hit)}`)
         }
+      }
+      // Its whole 44 px target is its own: the row beside it and the keys above and below keep clear.
+      for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21]] as const) {
+        const e = document.elementFromPoint(k.left + k.width / 2 + dx, k.top + k.height / 2 + dy)
+        if (!e || !key.contains(e)) out.push(`key ${item.dataset.taskId} at ${dx},${dy}: hits ${name(e)}`)
       }
       const kh = document.elementFromPoint(k.left + k.width / 2, k.top + k.height / 2)
       if (!kh || !key.contains(kh)) out.push(`key ${item.dataset.taskId} centre: hits ${name(kh)}`)
