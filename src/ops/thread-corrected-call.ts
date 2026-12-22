@@ -88,7 +88,7 @@ export const CORRECTIONS: readonly Correction[] = [
   // An answered card with nothing for him to read (core/org/thread-answered-readable.ts): its words go with it.
   {
     name: 'readable',
-    when: (r) => (r.code === 'bad_input' && /^reply is required with state answered/.test(r.msg)) || r.code === 'nothing_to_read',
+    when: (r) => r.code === 'nothing_to_read',
     offers: [{ add: { reply: '<what he reads on the card: the result, readable on its own>' } }],
   },
   // A claim his words were read against offers no retry with user_words: the refusal says what closes it.

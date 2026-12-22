@@ -252,7 +252,7 @@ describe('a task writes a thread another, unrelated task holds', () => {
   it('a supersedes of the other task\'s decision waiting on him steps it aside: the new card asks the decision', async () => {
     const r = await executeOp('thread_create', {
       title: 'Lily pads: thin them now?', from: 'task', text: 'Thin the lily pads now? I recommend it: the fish need light.',
-      reply: 'Thin the lily pads now rather than in spring? I recommend now: they cover most of the pond and the fish need light.',
+      reply: 'Thin the lily pads now rather than in spring? I recommend now: they cover most of the pond and the fish need light. Once you pick, I thin them this week or put it down for spring.',
       options: [{ label: 'Now', recommended: true }, { label: 'In spring' }], user_kind: 'user_own', user_kind_why: 'He tends the pond himself.',
       separate_reason: 'Asked by the garden task, which now owns the pond work.', supersedes: [PADS],
     }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })

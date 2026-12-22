@@ -99,7 +99,7 @@ describe('a line for a thread another node holds', () => {
 
   it('a decision line is written there as the holder\'s own (2026-12-21); an id no node holds is left for the own write', async () => {
     const id = await childThread()
-    const needs = { thread: id, state: 'needs', ask: 'Which pump should be ordered?', summary: 'Two pumps fit the pond; the quieter one costs more.', options: ['Quiet pump', 'Cheap pump'], kind: 'user_own', why: 'He asked to pick the pump himself.' } as CardTag
+    const needs = { thread: id, state: 'needs', ask: 'Which pump should be ordered?', summary: 'Two pumps fit the pond; the quieter one costs more. Once you pick, I order it and fit it.', options: ['Quiet pump', 'Cheap pump'], kind: 'user_own', why: 'He asked to pick the pump himself.' } as CardTag
     const stranger = { thread: 'th-0a1d000000ff', state: 'answered', summary: 'x' } as CardTag
     const told: Array<{ kind: string; reason: string }> = []
     expect(await linesForBelow({ id: LEAD }, 'sid-lead', [needs, stranger], (...rs) => told.push(...(rs as Array<{ kind: string; reason: string }>)))).toEqual([stranger])

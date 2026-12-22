@@ -3109,11 +3109,6 @@ export interface OpenThreadInput {
    * `ask` stores it (a card line's new decision, org/reply-card-decision.ts).
    */
   ask?: string;
-  /**
-   * Walnut's own, never a route's: a held open replayed with state answered and nothing to read
-   * opens `working` (threads-store.ts openNodeThread, offline-merge/held-replay-mark.ts).
-   */
-  heldWorking?: true;
 }
 
 /** A thread's options from a write, or a ThreadError naming what is wrong with them. */
@@ -3140,9 +3135,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (!THREAD_SOURCES.includes(input.from)) throw new ThreadError('bad_input', 400, `from must be one of ${THREAD_SOURCES.join(', ')}.`);
   if (input.state !== undefined && !THREAD_STATES.includes(input.state)) throw new ThreadError('bad_input', 400, `state must be one of ${THREAD_STATES.join(', ')}.`);
   const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_REPLY_MAX) : undefined;
-  // A thread the node opens is for him to act on or follow: never hidden from the start (but Walnut's quiet one).
   if (quiet && input.state !== undefined && input.state !== 'pending') throw new ThreadError('bad_input', 400, 'A quiet thread opens pending.');
-  if (!quiet && input.state !== undefined && HIDDEN_STATES.has(input.state) && !(input.heldWorking && input.state === 'working')) throw new ThreadError('bad_input', 400, 'A thread you open is for him to see: open it as needs or answered.');
   const options = optionsOf(input.options);
   // The card's shape first (no summary hides all below the first line), then the question's words.
   if (!quiet && by !== 'human' && waitsOnUser(input.state ?? 'needs')) {

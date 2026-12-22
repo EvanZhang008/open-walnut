@@ -154,14 +154,14 @@ describe('his view shows only what has something for him', () => {
     expect(threadsTidyOf(working, Date.parse(at(6)))?.items.find((i) => i.id === id)?.why).toBe('summary')
   })
 
-  it('Reopen puts it back in his sight; a thread the node opens is never out of it', () => {
+  it('Reopen puts it back in his sight; a thread the node opens starts in the state it gives', () => {
     let f = fileMessage(emptyThreads('lead-1'), { text: 'build it', via: 'chat', at: at(0) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { state: 'pending' }, 'task:lead-1', at(1)).file
     f = updateThread(f, id, { close: 'acked' }, 'human', at(2)).file
     expect(updateThread(f, id, { reopen: true }, 'human', at(3)).thread.state).toBe('answered')
     for (const state of ['pending', 'working', 'new'] as const) {
-      expect(() => openThread(f, { title: 'Mail', text: 'answer the organizer', from: 'mail', state }, 'task:lead-1', at(4)), state).toThrow(/for him to see/)
+      expect(openThread(f, { title: 'Mail', text: 'answer the organizer', from: 'mail', state }, 'task:lead-1', at(4)).thread.state, state).toBe(state)
     }
   })
 })

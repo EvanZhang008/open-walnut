@@ -41,12 +41,11 @@ const status = (extra = '') => `FOR_USER_STATE: working\nFOR_USER_NOW: Allotment
 
 /**
  * A subject the node opened itself, working, with no description, as the store holds one (the production
- * card was opened by its status answer's FOR_USER_THREAD_NEW, which opens nothing now; an open by
- * thread_create starts as needs or answered with words, threads-model.ts openThread).
+ * card was opened by its status answer's FOR_USER_THREAD_NEW, which opens nothing now).
  */
 async function openBySubject(title: string, words: string): Promise<string> {
   const id = await writeThreadsFor(flow.taskId, (cur) => {
-    const r = openThread(cur, { title, text: words, from: 'node', state: 'working', heldWorking: true }, `task:${flow.taskId}`, new Date().toISOString())
+    const r = openThread(cur, { title, text: words, from: 'node', state: 'working' }, `task:${flow.taskId}`, new Date().toISOString())
     return { file: r.file, out: r.thread.id }
   })
   const t = await byTitle(title)
@@ -68,8 +67,8 @@ beforeAll(async () => {
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
 }, 60_000)
 afterAll(async () => {
-  // Whatever each case did, no thread of the task reads answered with nothing to read.
-  expect((await all()).filter(answeredEmpty).map((t) => t.title)).toEqual([])
+  // Whatever each case did, no thread of the task reads answered with nothing to read, but the one opened so on purpose.
+  expect((await all()).filter(answeredEmpty).map((t) => t.title)).toEqual(['Greenhouse vents answered'])
   await stopFlow()
 })
 
@@ -232,13 +231,13 @@ describe('a thread with his request', () => {
 describe('the open route', () => {
   const open = (body: Record<string, unknown>) => fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-  it('refuses state answered with no reply, naming the field, and opens nothing', async () => {
-    const before = (await all()).length
-    const res = await open({ title: 'Greenhouse vents', text: 'The greenhouse vent openers arrived and are fitted on both roof panes.', state: 'answered' })
-    expect(res.status).toBe(422)
-    const body = await res.json() as { error?: { message?: string }; message?: string }
-    expect(JSON.stringify(body)).toMatch(/reply is required with state answered/)
-    expect((await all()).length).toBe(before)
+  it('opens in the state it gives on the first call: answered with no reply, and working (2026-12-21)', async () => {
+    for (const state of ['answered', 'working']) {
+      const res = await open({ title: `Greenhouse vents ${state}`, text: 'The greenhouse vent openers arrived and are fitted on both roof panes.', state })
+      expect(res.status, state).toBe(201)
+      const { thread } = await res.json() as { thread: { id: string } }
+      expect(await byId(thread.id), state).toMatchObject({ state, opener: { text: 'The greenhouse vent openers arrived and are fitted on both roof panes.' } })
+    }
   }, 60_000)
 
   it('opens it answered with its reply as the description', async () => {

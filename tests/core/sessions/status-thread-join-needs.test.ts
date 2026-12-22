@@ -66,7 +66,8 @@ describe('a join on a thread waiting on him', () => {
     const threads = await get()
     const gate = threads.find((t) => t.id === id)!
     // A thread waiting on him takes a line as any other (2026-12-21: the node moves its card as it sees fit).
-    expect(gate).toMatchObject({ state: 'answered', reply: 'The gate is fixed.' })
+    // A status answer writes the state alone: the card's own words stay (status-thread-line.ts stateOnlyLine).
+    expect(gate).toMatchObject({ state: 'answered', reply: 'Repairing the hinge costs 40, a new gate 180; I recommend the repair.' })
     expect(gate.messages.map((m) => m.text)).toEqual(['the garden gate sticks when it rains'])
     expect(threads.find((t) => t.id !== id)).toMatchObject({ title: 'Compost order', state: 'working' })
   })

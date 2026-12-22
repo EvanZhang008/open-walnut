@@ -117,13 +117,11 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
   // is written first; the older end is then judged outrun in the queue (endOutrun) and its lines on
   // the thread are told, not written.
   for (const newer of ['late', 'live'] as const) {
-    it(`late then ${newer}: the newer end's state and latest stand, the card keeps its title, each answer goes under its own message, the read mark is the newer end's`, async () => {
+    it(`late then ${newer}: the newer end's state, latest and title stand, each answer goes under its own message, the read mark is the newer end's`, async () => {
       await apart()
       // His first question is a card before he types the second in its box: the CLI starts it, the session opens it.
       const one = await ask(`Which apples keep best (${newer})?`)
       const store = await opens(one.q)
-      // The session titled the card as it opened it: a card line's title= renames no card the node titled (reply-card.ts).
-      const titled = (await threadNow(store))?.title
       const two = await ask(`And how cold should the shed be (${newer})?`, store)
       const was = rows('reply card lines applied')
       const told = newerTold()
@@ -143,13 +141,12 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
         expect(rows('reply card lines applied')).toBe(was)
       } else {
         await written(was)
-        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: titled, latest: 'Shed at four degrees' })
+        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Apple store', latest: 'Shed at four degrees' })
       }
       gate.release()
       await written(was, 2)
-      expect(await threadNow(store)).toMatchObject({ state: 'answered', latest: 'Shed at four degrees' })
-      // Neither end's title= renames the card the session titled as it opened it, in either order.
-      expect((await threadNow(store))?.title).toBe(titled)
+      // A line's title= renames the card, one the session titled as it opened it too: the newer end's, in either order.
+      expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Apple store', latest: 'Shed at four degrees' })
       expect((await answerOf(`Which apples keep best (${newer})?`)).answer).toContain('Bramleys keep best')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).toContain('four degrees')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).not.toContain('Bramleys')

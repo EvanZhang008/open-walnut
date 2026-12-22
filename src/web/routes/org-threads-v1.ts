@@ -816,14 +816,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) }, ...(toFix ? { to_fix: toFix } : {}) })
     return
   }
-  // The drain's replay of a held open (offline-merge/held-replay-mark.ts: its own mark, never the body's word).
-  const { isHeldReplay } = await import('../../core/offline-merge/held-replay-mark.js')
-  const heldReplay = by !== 'human' && isHeldReplay(req.headers['x-walnut-op-id'], source?.sid) ? true as const : undefined
-  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under, heldReplay })
+  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
-  // It opened working, as it had nothing to read: its session is told once the drain applied it.
-  const { openedWorkingText, opensAnsweredEmpty } = await import('../../core/org/thread-answered-readable.js')
-  const told = heldReplay && opensAnsweredEmpty(input) ? { nothing_to_read: openedWorkingText(thread.id) } : {}
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
@@ -831,7 +825,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told, ...(toFix ? { to_fix: toFix } : {}) })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(toFix ? { to_fix: toFix } : {}) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
