@@ -18,11 +18,7 @@
  *
  * The row's height depends only on its width and on which lines it has, never on the words in a line:
  * under a count the keys stand at the right of the count's line in a wide row and on a line of their
- * own under it in a narrow one, by the row's width alone: one mark on the row (`data-narrow`,
- * thread-list-bar-model.ts barNarrow), written from its width before the row is painted, and one
- * style sheet that reads it (thread-list-bar.css). The row is no query container: a size container
- * inside a scroller loses the scroller's place in WebKit when an ancestor is hidden and shown again
- * (tests/web/scroller-size-container.test.ts).
+ * own under it in a narrow one, by the row's width alone (thread-list-bar.css, a container query).
  * That line is there whenever a key is or may come (`kept`), so Clear all's coming adds no line. In a
  * row narrower than its keys Clear all's words give way (a span, cut with an ellipsis), never a key.
  *
@@ -38,7 +34,7 @@ import type { StayClear } from './ack-stay-release';
 import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_NARROW, BAR_ROW, barKeptAtTop, barNarrow, barRow, clearKeyWords, keepFocusAfterClear, keepTabFocusBelowBar, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
+import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keepTabFocusBelowBar, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
@@ -73,34 +69,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
   const rowRef = useRef<HTMLDivElement>(null);
   const keyRef = useRef<HTMLButtonElement>(null);
-  // The row's two size marks (thread-list-bar.css): `wideRef` is as wide as the row inside its padding
-  // and has no height; `tallRef`, one box deeper, is as tall and as wide as the row.
-  const wideRef = useRef<HTMLSpanElement>(null);
-  const tallRef = useRef<HTMLSpanElement>(null);
-  // The row's layout follows its width alone (barNarrow): the mark is written here, before the first
-  // paint and inside the delivery of every later width, so no frame shows the other layout. What is
-  // watched is the width mark, whose own size the write never changes; the write moves the row's
-  // height, which is read from the height mark, one box deeper, so it is delivered in the same pass
-  // and never left undelivered (resize-observer-writes-ratchet.test.ts).
-  useLayoutEffect(() => {
-    const el = rowRef.current;
-    const mark = wideRef.current;
-    if (!el || !mark) return;
-    const write = () => {
-      const px = mark.getBoundingClientRect().width;
-      // No width (a hidden pane, a document with no styles to read): the row stays as it was.
-      if (px <= 0) return;
-      const narrow = barNarrow(px);
-      if (narrow === el.getAttribute(BAR_NARROW)) return;
-      if (narrow === null) el.removeAttribute(BAR_NARROW);
-      else el.setAttribute(BAR_NARROW, narrow);
-    };
-    write();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(write);
-    ro.observe(mark);
-    return () => ro.disconnect();
-  }, [row]);
   // Kept at the top of the list's view only while it takes no more than its share of it (barKeptAtTop):
   // in a short pane it is the list's first row and scrolls away with the cards. Read as the row and
   // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
@@ -125,10 +93,8 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     read();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(read);
-    // The row's size by its height mark (above), the view's by its border box: neither is a box the
-    // row's own change of layout leaves undelivered (a scroll bar that comes with a taller row moves no border).
-    if (tallRef.current) ro.observe(tallRef.current);
-    ro.observe(view, { box: 'border-box' });
+    ro.observe(el);
+    ro.observe(view);
     return () => ro.disconnect();
   }, [row]);
   const keptAtTop = row === 'bar' && atTop;
@@ -174,9 +140,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
           {more}
         </div>
       )}
-      {/* The row's size marks, after everything he reads or presses: they draw nothing and take no place in the row's grid. */}
-      <span ref={wideRef} className="thread-list-bar-wide" aria-hidden="true" />
-      <span className="thread-list-bar-tall" aria-hidden="true"><span ref={tallRef} /></span>
     </div>
   );
 }

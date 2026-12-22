@@ -2,20 +2,18 @@
  * A Threads list keeps its place in the Mac app's engine when an ancestor of its scroller is hidden
  * and shown again, and its bar row is laid out as before.
  *
- * Why: the bar row's layout follows its width. A CSS size container on the row would do that with no
- * script, but the row is inside the list's scroller, and WebKit brings a scroller that holds a size
- * container back at its top after an ancestor went `display: none` (measured 2026-11-24 for Mail:
- * tests/web/scroller-size-container.test.ts). So the row is no container: one mark on it,
- * `data-narrow`, is written from its width (ThreadListBar.tsx).
+ * Why: the bar row is a CSS size container (its layout follows its width: thread-list-bar.css) and it
+ * is inside the list's scroller. WebKit was measured bringing a scroller that holds a size container
+ * back at its top after an ancestor went `display: none` (2026-11-24, Mail:
+ * tests/web/scroller-size-container.test.ts). Measured here on the real list (2026-12-22), the list
+ * keeps its place; this spec holds that, so a change that makes WebKit lose it fails here. If it ever
+ * does, the row must stop being a container (one mark of its width, written by an observer).
  *
  * What is done: the Org page's side pane with a list long enough to scroll, scrolled down; then each
  * ancestor of the scroller up to the page's detail is hidden for two frames and shown again, as a
  * pane the product keeps mounted is (today a phone's session view hides the column that holds a
  * session's Threads pane while the chat is shown; any pane kept alive later is the same case). The
  * list must stand where it stood, and the row must have the layout of its width.
- *
- * The last test records, with no check of its own, what the same page does with a size container put
- * on the row by the test: the measurement behind the choice, read again on the real list.
  *
  * Made-up garden threads.
  */
@@ -75,14 +73,14 @@ test.afterAll(async ({ request }) => {
 
 const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((done) => { let k = 0; const f = () => (++k >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
 
-interface Read { top: number; narrow: string | null; inner: number; row: number; keysOnCountLine: boolean }
+interface Read { top: number; inner: number; row: number; keysOnCountLine: boolean }
 const read = (page: Page): Promise<Read> => page.evaluate((rail) => {
   const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
   const row = body.querySelector<HTMLElement>('.thread-list-bar')!
   const cs = getComputedStyle(row)
   const top = row.querySelector('.thread-sweep-top')!.getBoundingClientRect(), keys = row.querySelector('.thread-list-bar-keys')!.getBoundingClientRect()
   return {
-    top: body.scrollTop, narrow: row.getAttribute('data-narrow'), row: Math.round(row.getBoundingClientRect().height),
+    top: body.scrollTop, row: Math.round(row.getBoundingClientRect().height),
     inner: row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
     keysOnCountLine: Math.abs((top.top + top.bottom) / 2 - (keys.top + keys.bottom) / 2) < Math.max(top.height, keys.height) / 2,
   }
@@ -127,32 +125,20 @@ test('the list stands where it stood after an ancestor was hidden and shown, and
   page.on('pageerror', (err) => errors.push(err.message))
   await open(page)
   const rest = await read(page)
-  // The row's layout is its width's: the one mark, and where the keys stand.
-  expect(rest.narrow, `a row ${rest.inner} px wide inside`).toBe(rest.inner >= KEYS_BESIDE ? null : rest.inner >= OLDER_BESIDE ? 'keys' : 'keys older')
-  expect(rest.keysOnCountLine, 'the keys stand on the count\'s line exactly from the keys\' threshold up').toBe(rest.inner >= KEYS_BESIDE)
-  expect(await page.evaluate((rail) => getComputedStyle(document.querySelector(`${rail} .thread-list-bar`)!).containerType, RAIL), 'the row is no size container').toBe('normal')
+  // The row is the size container, and its layout is its width's.
+  expect(await page.evaluate((rail) => getComputedStyle(document.querySelector(`${rail} .thread-list-bar`)!).containerType, RAIL), 'the row is a size container, inside the scroller').toBe('inline-size')
+  expect(OLDER_BESIDE, 'the older line\'s threshold is read').toBeGreaterThan(0)
+  expect(rest.keysOnCountLine, `a row ${rest.inner} px wide inside: the keys stand on the count's line exactly from the keys' threshold up`).toBe(rest.inner >= KEYS_BESIDE)
   const at = await scrollTo(page, 600)
   expect(at, 'the list is long enough to scroll (px)').toBeGreaterThanOrEqual(300)
   const walked = await hideAndShow(page)
-  console.log(`[thread-list-bar-scroll-kept] WebKit, the row with its mark: ${JSON.stringify(walked)}`)
+  console.log(`[thread-list-bar-scroll-kept] WebKit, the row a size container: ${JSON.stringify(walked)}`)
   expect(walked.length, 'ancestors hidden').toBeGreaterThanOrEqual(2)
   for (const w of walked) {
     expect(w.hiddenBox, `${w.hidden} hidden: the scroller has no box`).toBe(0)
     expect(w.back, `${w.hidden} hidden and shown: the list stands where it stood (px)`).toBe(w.was)
   }
   const after = await read(page)
-  expect({ narrow: after.narrow, row: after.row, keysOnCountLine: after.keysOnCountLine }, 'the row is laid out as before').toEqual({ narrow: rest.narrow, row: rest.row, keysOnCountLine: rest.keysOnCountLine })
+  expect({ row: after.row, keysOnCountLine: after.keysOnCountLine }, 'the row is laid out as before').toEqual({ row: rest.row, keysOnCountLine: rest.keysOnCountLine })
   expect(errors).toEqual([])
-})
-
-test('recorded only: the same list with a size container put on its row by the test', async ({ page }) => {
-  await open(page)
-  await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .thread-list-bar`)!.style.setProperty('container', 'probe / inline-size') }, RAIL)
-  await frames(page, 4)
-  const at = await scrollTo(page, 600)
-  const walked = await hideAndShow(page)
-  const lost = walked.filter((w) => w.back !== w.was)
-  const said = `WebKit, a size container on the row, scrolled to ${at}: ${lost.length} of ${walked.length} hides lost the place: ${JSON.stringify(walked)}`
-  console.log(`[thread-list-bar-scroll-kept] ${said}`)
-  test.info().annotations.push({ type: 'measured', description: said })
 })

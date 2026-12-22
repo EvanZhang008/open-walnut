@@ -202,7 +202,7 @@ async function walk(page: Page, project: string): Promise<void> {
   for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
   // The sweep's count key at the row's left: on the keys' middle line in a row from the keys'
   // threshold up, on its own line above them in a narrower one (the row's width alone decides, and
-  // says which of the two this row must be: thread-list-bar-model.ts barNarrow).
+  // says which of the two this row must be: thread-list-bar.css).
   const count = await page.getByTestId('thread-sweep-key').boundingBox()
   const keysTop = Math.min(...tops.map(([top]) => top))
   const inner = await page.getByTestId('thread-list-bar-keys').evaluate((el) => { const row = el.parentElement!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })

@@ -64,44 +64,6 @@ export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean): bool
 }
 
 /**
- * THE KEYS' THRESHOLD, written once (px of the row's width inside its padding): from this width the
- * keys stand at the right of the count's line, always; under it they are on their own line, always.
- * It is what that line holds at its widest, measured in Chromium in a phone layout (its List / Tree is
- * the wider one):
- *     170  the words in the count's place, "All recent seen · 999 older" (the widest count key, "999 to acknowledge", is 129)
- *   +   4  the line's gap, less what the dot before the decisions key takes back (thread-sweep.css)
- *   + 115  the decisions key behind its dot, "99 decisions open"
- *   +   8  the line's gap before the note (the note is always in the line; it is cut to nothing)
- *   +   8  the keys' margin
- *   +  98  "Clear all (999)"
- *   +   6 + 94   the keys' gap, List / Tree
- *   +   6 + 105  the keys' gap, Organize (one width at rest and while it runs: thread-organize.css; 105 is the room it had while running before that)
- *   = 614, and 26 to spare for a system font a little wider than the one measured (a font wider than
- *   that cuts the note, then the words in the count's place, then Clear all's words, never a key).
- */
-export const BAR_KEYS_BESIDE_PX = 640;
-/**
- * THE OLDER LINE'S THRESHOLD, written once (the line itself: thread-sweep.css): from this width of the
- * row the key "Acknowledge all before <day>" stands beside its words, always; under it the key is on
- * the line under them, always. What the line holds at its widest, in px:
- *      10  the line's padding
- *   + 158  "999 older cards not marked"
- *   +  12  the gap
- *   + 215  "Acknowledge all before Mar 30, 2026" (a day of another year says its year)
- *   +  10  the line's padding
- *   = 405, and 15 to spare (a font wider than that cuts the words with an ellipsis, never the key).
- */
-export const BAR_OLDER_BESIDE_PX = 420;
-/** The row's one mark of its width (thread-list-bar.css lays the row out by it, and by nothing else). */
-export const BAR_NARROW = 'data-narrow';
-/**
- * What a row `px` wide inside is too narrow for, as the words of that mark: `keys`, the keys beside the
- * count; `older`, the older cards' key beside its words; null, nothing (the widest layout). The older
- * line's threshold is the lower one, so a row too narrow for it is too narrow for the keys too. Pure.
- */
-export const barNarrow = (px: number): string | null => (px >= BAR_KEYS_BESIDE_PX ? null : px >= BAR_OLDER_BESIDE_PX ? 'keys' : 'keys older');
-
-/**
  * The list's bar row as drawn, kept at the top or not (the one to find a key of the row in; what
  * covers the list's top is thread-focus.ts listBarOf, a kept row only), or null.
  */

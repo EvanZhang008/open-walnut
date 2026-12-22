@@ -2172,15 +2172,14 @@ alone.
   the first of them (it comes, and gains a digit, at the left of the keys that are always there), and
   in a row narrower than its keys only Clear all's words are cut, never a key (its name for a screen
   reader stays whole); Organize keeps one width at rest and while it runs. Where a part goes to a line
-  of its own is decided by the row's width alone: the row carries one mark, `data-narrow`, written
-  from its width before the row is painted (`ThreadListBar.tsx`, one observer on a mark inside the
-  row), and the style sheet reads only that mark. The two thresholds are written once, each with the
-  sum it comes from (`thread-list-bar-model.ts` `barNarrow`): under a count the keys stand at the
-  right of the count's line from the keys' threshold up and on the line under it below that; the
-  older cards' key stands beside its words from its own threshold up and under them below that. The
-  row is no CSS query container: a size container inside a scroller loses the scroller's place in
-  WebKit when an ancestor is hidden and shown again (`tests/web/scroller-size-container.test.ts`,
-  `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`). The keys' line is there before any
+  of its own is decided by the row's width alone, in two container queries on the row
+  (`thread-list-bar.css`, each threshold written once with the sum it comes from): under a count the
+  keys stand at the right of the count's line from the keys' threshold up and on the line under it
+  below that; the older cards' key stands beside its words from its own threshold up and under them
+  below that. The row is a size container inside the list's scroller; WebKit, which was measured
+  losing a scroller's place in that shape for Mail when an ancestor is hidden and shown again
+  (`tests/web/scroller-size-container.test.ts`), keeps this list's place, measured and held by
+  `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`. The keys' line is there before any
   key is while Clear all may come, so its coming adds no line. On a phone every line of the row is a
   finger tall, by one rule for all of them, so the targets of two lines never meet.
   The rule holds for every line of the row, by the line's place and not by its name (a new line has

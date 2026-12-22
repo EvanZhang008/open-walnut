@@ -403,8 +403,8 @@ function holds(l: Layout, at: { inner: number }, w: Walk, what: string, clears: 
 
 test('the thresholds are written once', () => {
   test.skip(AB, 'a build without the rule has none')
-  expect(KEYS_BESIDE, 'the keys\' threshold (thread-list-bar-model.ts)').toBeGreaterThan(0)
-  expect(OLDER_BESIDE, 'the older line\'s threshold (thread-list-bar-model.ts)').toBeGreaterThan(0)
+  expect(KEYS_BESIDE, 'the keys\' threshold (thread-list-bar.css)').toBeGreaterThan(0)
+  expect(OLDER_BESIDE, 'the older line\'s threshold (thread-list-bar.css)').toBeGreaterThan(0)
   expect(LAYOUTS.length, 'a card to acknowledge for every walk').toBeLessThan(PLAIN.length)
 })
 
@@ -493,10 +493,11 @@ test('every other line of the row is one line whatever it says: the narrowest ra
   // Its number: one card and 999 are one height, and the Undo is whole and in the row with both.
   const numbers = await rail.getByTestId('thread-sweep-older-done-words').evaluate((el) => {
     const row = el.closest<HTMLElement>('[data-testid="thread-list-bar"]')!, undo = row.querySelector<HTMLElement>('[data-testid="thread-sweep-undo"]')!
-    const words = Array.from(el.childNodes).find((n) => n.nodeType === Node.TEXT_NODE) as Text
-    const was = words.data
-    const out = ['Acknowledged 1 older card', 'Acknowledged 999 older cards'].map((w) => { words.data = w; const r = row.getBoundingClientRect(), u = undo.getBoundingClientRect(); return { tall: r.height, undoIn: u.left >= r.left - 0.5 && u.right <= r.right + 0.5, undoWide: Math.round(u.width) } })
-    words.data = was
+    // The words are several text nodes: the first holds the whole wording, the others nothing, then all are put back.
+    const texts = Array.from(el.childNodes).filter((n): n is Text => n.nodeType === Node.TEXT_NODE)
+    const were = texts.map((t) => t.data)
+    const out = ['Acknowledged 1 older card', 'Acknowledged 999 older cards'].map((w) => { texts.forEach((t, i) => { t.data = i === 0 ? w : '' }); const r = row.getBoundingClientRect(), u = undo.getBoundingClientRect(); return { tall: r.height, undoIn: u.left >= r.left - 0.5 && u.right <= r.right + 0.5, undoWide: Math.round(u.width) } })
+    texts.forEach((t, i) => { t.data = were[i]! })
     return out
   })
   expect(new Set(numbers.map((n) => n.tall)).size, `the row with 1 and with 999 cards acknowledged: ${JSON.stringify(numbers)}`).toBe(1)

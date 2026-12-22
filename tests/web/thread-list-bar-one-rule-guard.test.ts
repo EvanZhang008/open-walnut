@@ -5,9 +5,8 @@
  * tests/e2e/browser/thread-list-bar-one-height.spec.ts; this reads the two sheets and the row's
  * modules, so the parts of the rule that are written down fail here in a second:
  *
- *  - the row is no query container (a size container inside a scroller loses the scroller's place
- *    in WebKit across a hidden ancestor: tests/web/scroller-size-container.test.ts); its layout
- *    follows one mark, `data-narrow`, and each threshold is written once, in the row's model;
+ *  - the row is its own query container, and each threshold is written once, as a `min-width` (a row
+ *    of a width between two whole pixels is on one side of it, never on neither);
  *  - no line of the row wraps: the count's line, the keys, and every line under the count by one
  *    rule on the line's place, whose words are cut on one line and whose keys keep their size;
  *  - the keys' line gives way down to nothing and only Clear all's words are cut;
@@ -18,48 +17,28 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BAR_KEYS_BESIDE_PX, BAR_OLDER_BESIDE_PX, barNarrow } from '../../web/src/components/org/thread-list-bar-model'
 
 const WEB = join(__dirname, '../../web/src')
 const read = (rel: string): string => readFileSync(join(WEB, rel), 'utf8')
 const plain = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 const BAR = plain(read('styles/thread-list-bar.css'))
 const SWEEP = plain(read('styles/thread-sweep.css'))
-const MODEL = read('components/org/thread-list-bar-model.ts')
-const ROW_CODE = read('components/org/ThreadListBar.tsx')
 /** Every rule of a sheet as [selector, body] (an at-rule's inner rules are found by the same walk). */
 const rulesOf = (css: string): Array<[string, string]> => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!])
 const bodyOf = (css: string, selector: string): string => rulesOf(css).filter(([sel]) => sel.split(',').map((s) => s.trim()).includes(selector)).map(([, body]) => body).join(' ')
 
 describe('the bar row of a Threads list: its height depends on its width and its lines alone', () => {
-  it('the row is no query container: one mark of its width lays it out', () => {
-    expect((BAR + SWEEP).match(/@container|container(-type|-name)?\s*:/g), 'a size container inside the list\'s scroller').toBeNull()
-    // Every rule that reads the row's width reads the one mark, as a word of it.
-    const marks = [...(BAR + SWEEP).matchAll(/\[data-narrow[^\]]*\]/g)].map((m) => m[0])
-    expect(marks.length).toBeGreaterThan(0)
-    expect([...new Set(marks)].sort()).toEqual(["[data-narrow~='keys']", "[data-narrow~='older']"])
-    expect(MODEL).toMatch(/export const BAR_NARROW = 'data-narrow'/)
+  it('the row is its own query container', () => {
+    expect(bodyOf(BAR, '.thread-list-bar')).toMatch(/container:\s*thread-list-bar\s*\/\s*inline-size/)
   })
 
-  it('each threshold is written once, in the row\'s model: the keys\' and the older line\'s', () => {
-    const px = (name: string): number[] => [...MODEL.matchAll(new RegExp(`export const ${name} = (\\d+);`, 'g'))].map((m) => Number(m[1]))
-    expect(px('BAR_KEYS_BESIDE_PX')).toHaveLength(1)
-    expect(px('BAR_OLDER_BESIDE_PX')).toHaveLength(1)
-    expect(px('BAR_OLDER_BESIDE_PX')[0]!, 'a row too narrow for the older line is too narrow for the keys').toBeLessThan(px('BAR_KEYS_BESIDE_PX')[0]!)
-    // No sheet and no other module of the row repeats a width: the mark is all they read.
-    for (const n of [px('BAR_KEYS_BESIDE_PX')[0]!, px('BAR_OLDER_BESIDE_PX')[0]!]) {
-      expect((BAR + SWEEP).includes(`${n}px`), `${n}px in the row's sheets`).toBe(false)
-      expect(ROW_CODE.includes(String(n)), `${n} in the row's component`).toBe(false)
-    }
-  })
-
-  it('the mark follows the thresholds, to the fraction of a pixel', () => {
-    expect(barNarrow(BAR_KEYS_BESIDE_PX)).toBeNull()
-    expect(barNarrow(BAR_KEYS_BESIDE_PX - 0.01)).toBe('keys')
-    expect(barNarrow(BAR_OLDER_BESIDE_PX)).toBe('keys')
-    expect(barNarrow(BAR_OLDER_BESIDE_PX - 0.01)).toBe('keys older')
-    expect(barNarrow(1)).toBe('keys older')
-    expect(barNarrow(4000)).toBeNull()
+  it('each threshold is written once, as a min-width on the row: the keys\' and the older line\'s', () => {
+    const queries = [...(BAR + SWEEP).matchAll(/@container\s+thread-list-bar\s*\(([^)]*)\)/g)].map((m) => m[1]!.replace(/\s+/g, ' ').trim())
+    expect(queries).toHaveLength(2)
+    for (const q of queries) expect(q).toMatch(/^min-width: \d+px$/)
+    expect(new Set(queries).size, 'two thresholds, two widths').toBe(2)
+    // No other query reads the row: a rule on its width is one of the two above.
+    expect((BAR + SWEEP).match(/@container/g)).toHaveLength(2)
   })
 
   it('no line of the row wraps: the count\'s line, the keys, and every line under the count by one rule', () => {
@@ -112,7 +91,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
   it('what the rule replaced stays gone: the measured fit and Clear all\'s unseen room', () => {
     expect(existsSync(join(WEB, 'components/org/useBarFit.ts'))).toBe(false)
     const code = ['components/org/ThreadListBar.tsx', 'components/org/ThreadSweepBar.tsx', 'components/org/ThreadOrganizeKey.tsx', 'components/org/thread-list-bar-model.ts'].map(read).join('\n')
-    for (const gone of ['data-fit', 'data-clear-room', 'BarKeysTight', 'barFit', 'clearKeyRoom', 'btn-tight', 'getComputedStyle(el).width', 'scrollWidth']) {
+    for (const gone of ['data-fit', 'data-clear-room', 'BarKeysTight', 'barFit', 'clearKeyRoom', 'btn-tight', 'data-narrow']) {
       expect(code.includes(gone), `${gone} in the row's modules`).toBe(false)
       expect((BAR + SWEEP).includes(gone), `${gone} in the row's sheets`).toBe(false)
     }
