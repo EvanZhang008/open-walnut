@@ -15,13 +15,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
+import { flat } from '../../../../src/core/org/thread-card-boxes';
 
 export type SendingMark = 'Sending' | 'Sent';
 /** The card field's note: where his words go, his reply on its way (`mark`), or the room it keeps (hidden). */
 export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark }
 
 interface CardNews { updatedAt?: string; messages?: readonly { id: string; text: string }[] }
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** What a card's thread says now, as far as his reply goes: when it changed, and its messages' words. */
 export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messages ?? []).map((m) => `${m.id}:${flat(m.text)}`).join('\n')}`;
 

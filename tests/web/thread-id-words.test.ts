@@ -81,3 +81,11 @@ describe('6. a line that only points goes whole', () => {
     expect(withoutThreadIds('Three centimetres under the hedge.')).toBe('Three centimetres under the hedge.')
   })
 })
+
+describe('review r2, L6: only the gaps an id left', () => {
+  it('a nested list line keeps its indentation; a two-space hard break stays', () => {
+    expect(withoutThreadIds('    - the hedge part waits on th-0123456789ab')).toBe('    - the hedge part waits on another thread')
+    expect(withoutThreadIds('Ask th-0123456789ab first.  \nThen water.')).toBe('Ask another thread first.  \nThen water.')
+    expect(withoutThreadIds('Waits on th-0123456789ab .')).toBe('Waits on another thread.')
+  })
+})

@@ -96,7 +96,8 @@ function lineWithout(line: string, own: string | undefined): string | null {
       const starts = (i === 0 && /^\s*(?:[-*+]\s+|\d+\.\s+)?$/.test(before)) || /[.!?]\s+$/.test(before);
       return starts ? name[0]!.toUpperCase() + name.slice(1) : name;
     });
-    return said.replace(/ +([.,;:!?])/g, '$1').replace(/ {2,}/g, ' ');
+    // Only the gaps an id left: a line's indentation and a two-space hard break stay (review r2, L6).
+    return said.replace(/(\S) +([.,;:!?])/g, '$1$2').replace(/(\S) {2,}(?=\S)/g, '$1 ');
   }).join('');
 }
 

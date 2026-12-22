@@ -1,5 +1,6 @@
 /**
- * Each conversation shows its own status; the thread's status comes from them (experiment
+ * The thread's status comes from its conversations' statuses, said once in the card's head; a box says
+ * none (thread-message-rows.ts) (experiment
  * threads_conversation_status; 2026-12-15, the user: "Thread has a status, the conversation each has
  * its own status", "a thread is a super set, basically each thread is one task").
  *

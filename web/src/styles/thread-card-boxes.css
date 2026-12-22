@@ -99,6 +99,16 @@
    of 50), on the card's own ground so no words show through it; at the card's end it sits in its own
    place under the last box, covering nothing (sticky inside its card). */
 .org-thread > .org-thread-follow.is-card-field { position: sticky; bottom: 0; z-index: 1; background: inherit; }
+/* Greyed for the stay it keeps an opaque ground, the stay's own (thread-ack-stay.css clears every ground
+   inside the card): words never scroll visibly behind it (review r2 of QA round 2, M3). */
+.org-thread[data-ack-stay] > .org-thread-follow.is-card-field { background-color: var(--ack-stay-ground) !important; }
+/* What the keyboard reaches in a list (a box's Acknowledge, by Tab or focusOnward) scrolls into view above
+   a stuck field, never under it: the list's bottom scroll padding is the field's room (its note line
+   included: up to about 130 px at 390 px). The layer of cards the search found scrolls the same cards. */
+:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread > .org-thread-follow.is-card-field) { scroll-padding-bottom: 136px; }
+/* The session pane's scroller has a bottom padding the field would stick inside of, words showing in
+   that gap: it gives the padding back and rests on the pane's own edge (session-threads.css). */
+:is(.session-threads-body, .session-threads-pane .threads-search-layer.is-cards) .org-thread > .org-thread-follow.is-card-field { bottom: -12px; }
 
 /* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision
    keeps its decision box, and the box its answer (its choices and its field), as an ask card keeps its

@@ -22,8 +22,9 @@ import { threadAnswerSource } from './thread-text-source';
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
-export function RowWords({ t, text, source, live }: { t: OrgThread; text: string; source: Source; live?: boolean }) {
-  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={t.title} source={source} />;
+export function RowWords({ t, text, source, live, whole = false }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean }) {
+  // `whole`: an answer he has not read, drawn whole even where it repeats the title (thread-message-rows.ts).
+  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {

@@ -89,6 +89,7 @@ import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
 import { useCardNames, useStayHeld } from './ConversationStatus';
+import { HisOwnWords } from './card-id-words';
 import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -190,7 +191,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, cardTask
       )}
       {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
-      {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /> : null}
+      {/* An opener he wrote is his words: drawn as he wrote them, an id he pasted included (HisOwnWords). */}
+      {/* An answer he has not read is drawn whole, never left as an Acknowledge over nothing (thread-message-rows.ts). */}
+      {b.text || live ? (b.kind === 'opener' && t.opener?.by === 'human' ? <HisOwnWords><RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /></HisOwnWords> : <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} whole={!!ack && b.kind !== 'opener' && !!b.text?.trim()} />) : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       <div className="org-thread-entry-meta">
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>

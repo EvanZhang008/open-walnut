@@ -44,11 +44,14 @@ export interface DecisionParts {
  * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
  * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides.
  */
+/** A decision's question line when its words were only a thread id (taken out of what the card draws). */
+export const THIS_DECISION = "This thread's decision";
+
 export function DecisionBox({ parts, description, lead, label, stay }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay }) {
   const { controls } = parts;
-  // Its ids out before it is asked whether it says anything: a pointer-only question draws no row.
+  // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
-  const question = typeof parts.question === 'string' ? ids(parts.question).trim() && ids(parts.question) : parts.question;
+  const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
     <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>

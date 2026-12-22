@@ -84,7 +84,7 @@ import { ThreadLayerMenu } from './ThreadLayerMenu';
 import { useCompactFailure } from './useThreadCompact';
 import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { messageRowsOf, useRowWords } from './card-id-words';
+import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -313,7 +313,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           />
           {/* His words go to that task's session, not this node's: said before he sends (his words after, ThreadSentWords). */}
           {goesTo}
-          {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
+          {boxed && cardAckKept(boxed, boxes) && carriedAck && saysToHim(built, rowWords) && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
         tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadLayerMenu t={t} /></>}
       />

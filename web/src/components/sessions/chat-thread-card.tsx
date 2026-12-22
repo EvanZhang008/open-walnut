@@ -70,7 +70,6 @@ import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
-import { ownWordsOf } from '@/components/org/thread-message-rows';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
@@ -294,9 +293,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
   // A folded row always links to the newest card of its thread; a light row when newer words exist.
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
-  // The white card's Acknowledge, its box's: only on a card that asks, over words of its own for him (thread-message-rows.ts).
-  const reads = asks.ack && !!ownWordsOf(words, { title });
-  const boxAck = reads ? ack : null;
+  // The white card's Acknowledge, its box's: only on a card that asks. Its one answer is AI words he has not
+  // read, never hidden for what it repeats (thread-message-rows.ts, review r2 M1).
+  const boxAck = asks.ack ? ack : null;
   const rowLook = light || folded;
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
@@ -346,7 +345,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         )}
         {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
-          ack={markAck && reads ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
+          ack={markAck && asks.ack ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
         {reply.row}
         </>}
     </section>

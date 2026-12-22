@@ -17,16 +17,13 @@
  * summary stays where the conversations draw it (its box, behind Earlier once read, or the answer's
  * box, or the decision box's words).
  */
-import type { CardBox, CardBoxes } from '../../../../src/core/org/thread-card-boxes';
+import { flat, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
 /** The thread's own description field, trimmed, when it is a string with words; else null. */
 export function ownDescriptionOf(t: object): string | null {
   const d = (t as { description?: unknown }).description;
   return typeof d === 'string' && d.trim() ? d.trim() : null;
 }
-
-/** Words as compared for the same text: spaces folded. */
-const flat = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Where the Description's words came from: the thread's own field, the only source (never the summary). */
 export type DescriptionFrom = 'description';
@@ -80,6 +77,6 @@ export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { desc
 export function chatDescriptionOf(t: object, words: string | null | undefined): ThreadDescription | null {
   const own = ownDescriptionOf(t);
   if (!own) return null;
-  const card = flat(words);
+  const card = flat(words ?? '');
   return card && (card === flat(own) || card.includes(flat(own))) ? null : { text: own, from: 'description' };
 }

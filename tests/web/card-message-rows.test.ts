@@ -132,15 +132,24 @@ const SHAPES: Record<string, Record<string, unknown>> = {
   // replies, A1 an update he has not acted on, A2..A9 acted; once with the summary saying A1's words, once without.
   nineReplies: { tno: 2, opener: { ...opener(TITLE), req: 1, round: 'A', replies: NINE }, messages: [] },
   nineRepliesSummary: { tno: 2, reply: A1, replyIs: 'reply', replyAt: at(60), opener: { ...opener(TITLE), req: 1, round: 'A', replies: NINE }, messages: [] },
+  // An unread answer that only repeats the title, and an unread update that only repeats the Description beside two
+  // answers (review r2, M1): never dropped, never left without its Acknowledge, counted by the card's key.
+  answerRepeatsTitle: { messages: [numbered('tm-0c1d2e3f5c0b', 1, 30, 'Mulch now?', TITLE)] },
+  updateRepeatsDescription: { description: DESC, reply: DESC, replyIs: 'reply', replyAt: at(10), messages: [numbered('tm-0c1d2e3f5c0c', 1, 40, 'How thick a layer?', 'Five centimetres.'), numbered('tm-0c1d2e3f5c0d', 2, 30, 'And for the hedge?', 'Three centimetres.')] },
+  // A task below's card that carries a result to his thread, its words all his (review r2, M2).
+  hisCarried: { opener: opener('Please find out which mulch suits the roses.', 'human'), messages: [], carries: 'task-bed-2' },
   needs: { state: 'needs', messages: [numbered('tm-0c1d2e3f5c0a', 1, 30, 'Mulch now or after the rain?', undefined, { replies: [reply('A1', 27, 'ask', 'Now, or after the rain?', { from: 'ask', options: ['Now', 'After'] })] })] },
 }
 /** The shapes whose words are all his: no Acknowledge anywhere on them. */
-const HIS = ['hisOpener', 'hisOnly']
+const HIS = ['hisOpener', 'hisOnly', 'hisCarried']
+/** The shapes with unread answers: how many Acknowledges a Threads list card draws for them at least. */
+// The update's: its first answer is read by the later message after it (thread-view.ts exchangesOf `later`).
+const UNREAD: Record<string, number> = { answerRepeatsTitle: 1, updateRepeatsDescription: 2 }
 const STATE_WORDS = /^(For your information|In progress|Working|Done|Needs you|Snoozed)$/
 const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card']
 
 /** What is wrong with one drawn card, in words. */
-function wrongOf(card: Element, name: string): string[] {
+function wrongOf(card: Element, name: string, way: string): string[] {
   const out: string[] = []
   const boxes = Array.from(card.querySelectorAll('[data-testid="org-thread-entry"]'))
   let acks = 0
@@ -162,6 +171,10 @@ function wrongOf(card: Element, name: string): string[] {
   // him there): none on a card whose words are all his.
   if (HIS.includes(name) && card.querySelector('[data-testid="org-thread-ack"]')) out.push(`${name}: the card's Acknowledge over none of the AI's words`)
   const all = card.querySelector('[data-testid="org-thread-ack-all"]')
+  const keys = acks + card.querySelectorAll('[data-testid="org-thread-ack"]').length
+  if (way === 'list' && UNREAD[name] && keys < UNREAD[name]!) out.push(`${name}: ${keys} Acknowledges for ${UNREAD[name]} unread answers`)
+  if (way === 'list' && name === 'updateRepeatsDescription' && !card.querySelector('[data-testid="org-thread-entry"][data-kind="update"] [data-testid="org-thread-entry-ack"]')) out.push(`${name}: the unread update is not drawn with its Acknowledge`)
+  if (all && card.querySelector('[data-testid="org-thread-ack"]')) out.push(`${name}: a plain Acknowledge beside "Acknowledge n replies"`)
   if (all && Number(all.getAttribute('data-n')) !== acks) out.push(`${name}: "Acknowledge ${all.getAttribute('data-n')} replies" over ${acks} box Acknowledges`)
   return out
 }
@@ -177,17 +190,23 @@ describe('one row per message: no state word in a box, no empty box, an Acknowle
         const t = { id: ID, title: TITLE, titled: true, createdAt: at(90), updatedAt: at(5), state: 'answered', tno: messages.length + 1, ...shape }
         const el = await draw(t, way)
         const card = el.querySelector('[data-testid="org-thread"], [data-testid="org-thread-popped"]')
-        if (card) wrong.push(...wrongOf(card, name))
+        if (card) wrong.push(...wrongOf(card, name, way))
         await act(async () => { root!.render(null) })
       }
       expect(wrong).toEqual([])
     })
   }
-  it('the chat card: its Acknowledge only over words of its own for him, and no box state word', () => {
+  it('the chat card: its one answer keeps its Acknowledge whatever it repeats, and no box state word', () => {
     const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
-    expect(src).toMatch(/const reads = asks\.ack && !!ownWordsOf\(words, \{ title \}\);\s*const boxAck = reads \? ack : null;/)
-    expect(src).toMatch(/ack=\{markAck && reads \?/)
-    expect(src).not.toMatch(/boxStatusOf|ConversationWord/)
+    expect(src).toMatch(/const boxAck = asks\.ack \? ack : null;/)
+    expect(src).toMatch(/ack=\{markAck && asks\.ack \?/)
+    expect(src).not.toMatch(/boxStatusOf|ConversationWord|ownWordsOf/)
+  })
+  it('a stuck field keeps an opaque ground while the card is greyed (review r2, M3: the stay clears every ground inside it)', () => {
+    const css = fs.readFileSync('web/src/styles/thread-card-boxes.css', 'utf8')
+    expect(css).toMatch(/\.org-thread\[data-ack-stay\] > \.org-thread-follow\.is-card-field \{ background-color: var\(--ack-stay-ground\) !important; \}/)
+    // It outranks the stay's clearing rule (thread-ack-stay.css: .org-thread[data-ack-stay] *:not(...), three classes).
+    expect(fs.readFileSync('web/src/styles/thread-ack-stay.css', 'utf8')).toMatch(/\.org-thread\[data-ack-stay\] \*:not\(\.thread-ack-stay-key\)[^{]*\{\s*background-color: transparent !important;/)
   })
 })
 

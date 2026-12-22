@@ -65,8 +65,8 @@ const TAB_MS = 150;
  * once per focus that a Tab key brought into the list `bar` is the row of: the view `box` scrolls up
  * by what the row covers of the control, and a little room. Only the keyboard's own focus: a focus
  * placed by script chose its place, and a
- * pointer cannot press what the row covers. The list's keepers are told, as for the card's stuck row
- * (stuck-bar-clear.ts): a scroll done for him at his own key. Returns the stop.
+ * pointer cannot press what the row covers. The list's keepers are told: a scroll done for him at his
+ * own key. Returns the stop.
  */
 export function keepTabFocusBelowBar(bar: HTMLElement, box: HTMLElement): () => void {
   const list = bar.parentElement;
