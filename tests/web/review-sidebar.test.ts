@@ -4,7 +4,7 @@
  * a card shows.
  */
 import { describe, expect, it } from 'vitest';
-import { liftReviewCard, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards } from '@/utils/review-sidebar';
+import { liftReviewCard, passageAnchors, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards, type PassagePlace } from '@/utils/review-sidebar';
 
 const tops = (m: Map<string, number>) => Object.fromEntries(m);
 
@@ -101,5 +101,25 @@ describe('liftReviewCard', () => {
   });
   it('never moves a card down', () => {
     expect(tops(liftReviewCard(t, h, 'b', 400, 8))).toEqual(tops(t));
+  });
+});
+
+describe('passageAnchors', () => {
+  const place = (at: Record<string, PassagePlace>) => (m: { key: string }) => at[m.key] ?? null;
+  it('each passage at its top, the first mark of a key only, no draft, nothing above the layer', () => {
+    const marks = [{ key: 'a' }, { key: 'a' }, { key: 'b', draft: true }, { key: 'c' }, { key: 'd' }];
+    const tops = passageAnchors(marks, new Map(), (m) => (m === marks[1] ? 999 : place({ a: 40, b: 80, c: -2, d: 300 })(m)));
+    expect(Object.fromEntries(tops)).toEqual({ a: 40, d: 300 });
+  });
+  it('a passage not drawn has no anchor; a later mark of its key may place it', () => {
+    const marks = [{ key: 'a' }, { key: 'a' }];
+    let n = 0;
+    expect(Object.fromEntries(passageAnchors(marks, new Map(), () => (n++ === 0 ? null : 120)))).toEqual({ a: 120 });
+  });
+  it('a passage whose row the layer release has out keeps the top it had (2026-12-21: read as gone, the folded bar went)', () => {
+    const before = new Map([['a', 40], ['b', 900]]);
+    const tops = passageAnchors([{ key: 'a' }, { key: 'b' }, { key: 'c' }], before, place({ a: 44, b: 'out', c: 'out' }));
+    // b stays where it was; c, out before it was ever read, waits for its row to come back.
+    expect(Object.fromEntries(tops)).toEqual({ a: 44, b: 900 });
   });
 });

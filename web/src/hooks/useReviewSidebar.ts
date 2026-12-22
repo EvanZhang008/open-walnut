@@ -11,8 +11,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ThreadMark } from '@/utils/thread-mark-hit';
 import {
-  anchorsSig, clampReviewWidth, isReviewWidth, REVIEW_CARD_W, reviewGutterOf, reviewMinBox, reviewRoomOf, reviewSidebarOn, type ReviewGutter,
+  anchorsSig, clampReviewWidth, isReviewWidth, passageAnchors, REVIEW_CARD_W, reviewGutterOf, reviewMinBox, reviewRoomOf, reviewSidebarOn,
+  type PassagePlace, type ReviewGutter,
 } from '@/utils/review-sidebar';
+import { insideLayerRelease, LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { usePageView } from '@/utils/view-memory';
 import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
@@ -80,17 +82,23 @@ const NO_ANCHORS: ReadonlyMap<string, number> = new Map();
 const REVIEW_EMPTY_HOLD_MS = 1200;
 
 /**
- * Is the passage on a turn the timeline has loaded and draws? A question whose
- * passage sits before "Load earlier turns" has no row here, so it has no card
- * and no place on the bar (2026-10-31, the user: the folded bar showed "1" for
- * an ask on a turn above the loaded ones).
+ * Where a passage is beside the text (utils/review-sidebar.ts PassagePlace), its top from the
+ * layer's top `origin`. Only on a turn the timeline has loaded and draws: a question whose passage
+ * sits before "Load earlier turns" has no row here, so it has no card and no place on the bar
+ * (2026-10-31, the user: the folded bar showed "1" for an ask on a turn above the loaded ones).
+ * A row WebKit's layer release has out (release-offscreen-layers.ts) reads no rect: `out`, kept
+ * where it was.
  */
-function passageInLoadedTurn(range: Range, container: HTMLElement | null): boolean {
+function placeOfPassage(range: Range, container: HTMLElement | null, origin: number): PassagePlace {
   const node = range.startContainer;
-  if (!container || !node.isConnected) return false;
+  if (!container || !node.isConnected) return null;
   const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
   const row = el?.closest('[data-message-id]');
-  return !!row && container.contains(row);
+  if (!el || !row || !container.contains(row)) return null;
+  if (insideLayerRelease(el)) return 'out';
+  const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+  return Math.round(rect.top - origin);
 }
 
 /** The session panel around `el` is fullscreen (useFullscreen's class). */
@@ -232,6 +240,8 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const marksRef = useRef<readonly ThreadMark[]>([]);
   const [anchors, setAnchors] = useState<ReadonlyMap<string, number>>(NO_ANCHORS);
+  // The anchors last measured: a passage whose row is out keeps its top from here.
+  const anchorsRef = useRef<ReadonlyMap<string, number>>(NO_ANCHORS);
   const sigRef = useRef('');
   const onRef = useRef(available);
   onRef.current = available;
@@ -240,26 +250,19 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     const layer = layerRef.current;
     if (!onRef.current) return;
     if (!layer) {
-      if (sigRef.current) { sigRef.current = ''; setAnchors(NO_ANCHORS); }
+      if (sigRef.current) { sigRef.current = ''; anchorsRef.current = NO_ANCHORS; setAnchors(NO_ANCHORS); }
       return;
     }
     const origin = layer.getBoundingClientRect().top;
-    const next = new Map<string, number>();
-    for (const m of marksRef.current) {
-      if (next.has(m.key) || m.draft || !passageInLoadedTurn(m.range, containerRef.current)) continue;
-      const rect = m.range.getClientRects()[0] ?? m.range.getBoundingClientRect();
-      if (!rect || (rect.width === 0 && rect.height === 0)) continue;
-      const top = Math.round(rect.top - origin);
-      if (top < 0) continue;
-      next.set(m.key, top);
-    }
+    const next = passageAnchors(marksRef.current, anchorsRef.current, (m) => placeOfPassage(m.range, containerRef.current, origin));
     const sig = anchorsSig(next);
     if (sig === sigRef.current) return;
     sigRef.current = sig;
     // Which questions the bar counts, by head id (a key carries the quote's words).
     const heads = marksRef.current.filter((m) => next.has(m.key)).map((m) => m.headId ?? '?');
     log.info('thread-review', 'passages beside the text', { count: next.size, headIds: [...new Set(heads)] });
-    setAnchors(next.size ? next : NO_ANCHORS);
+    anchorsRef.current = next.size ? next : NO_ANCHORS;
+    setAnchors(anchorsRef.current);
   }, [containerRef]);
 
   const onMarks = useCallback((marks: readonly ThreadMark[]) => {
@@ -271,7 +274,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // measure, when the column becomes available, is before the paint (see the fullscreen step).
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!available || !el) { sigRef.current = ''; setAnchors(NO_ANCHORS); return; }
+    if (!available || !el) { sigRef.current = ''; anchorsRef.current = NO_ANCHORS; setAnchors(NO_ANCHORS); return; }
     measure();
     let raf = 0;
     const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; measure(); }); };
@@ -279,7 +282,13 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     ro?.observe(el);
     el.addEventListener('load', later, true);
     el.addEventListener('toggle', later, true);
+    // A row back from the layer release: its passages are read again (kept where they were while out).
+    const back = typeof MutationObserver === 'undefined' ? null : new MutationObserver((records) => {
+      if (records.some((r) => !(r.target as Element).hasAttribute(LAYER_RELEASE_ATTR))) later();
+    });
+    back?.observe(el, { attributes: true, subtree: true, attributeFilter: [LAYER_RELEASE_ATTR] });
     return () => {
+      back?.disconnect();
       ro?.disconnect();
       el.removeEventListener('load', later, true);
       el.removeEventListener('toggle', later, true);

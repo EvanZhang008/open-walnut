@@ -187,3 +187,32 @@ export function askedLine(text: string, attachments = 0, max = 2000): string {
 export function anchorsSig(anchors: ReadonlyMap<string, number>): string {
   return [...anchors].map(([k, v]) => `${k}:${v}`).join('|');
 }
+
+/**
+ * Where a passage is now, as the review column's measure reads it: its top in the cards' layer, `out`
+ * while WebKit's layer release has its row's content out of the layout (release-offscreen-layers.ts:
+ * the row keeps its height and place, its text reads no rect), or null when it is not drawn here (a
+ * turn not loaded, no box).
+ */
+export type PassagePlace = number | 'out' | null;
+
+/**
+ * The passages beside the text, by question key: each passage's top in the layer, the first mark of a
+ * key only, no draft, nothing above the layer's top. A passage whose row is out keeps the top it had:
+ * read as gone, its card left the column and, folded, the bar went with the last one, which gave the
+ * text its width back and started another release pass over the same rows (2026-12-21, WebKit: the
+ * folded bar came and went every pass and a click on it never landed).
+ */
+export function passageAnchors<M extends { key: string; draft?: boolean }>(
+  marks: readonly M[], before: ReadonlyMap<string, number>, placeOf: (m: M) => PassagePlace,
+): Map<string, number> {
+  const next = new Map<string, number>();
+  for (const m of marks) {
+    if (next.has(m.key) || m.draft) continue;
+    const at = placeOf(m);
+    const top = at === 'out' ? before.get(m.key) : at;
+    if (top == null || top < 0) continue;
+    next.set(m.key, top);
+  }
+  return next;
+}
