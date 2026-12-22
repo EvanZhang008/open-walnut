@@ -41,6 +41,8 @@
 /* A thread of a task below is drawn in the ask card: its title row (status, where from) and its name are two parts. */
 .org-thread.is-keys-below.is-popped > .ask-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; container-type: normal; }
 .org-thread.is-keys-below.is-popped > .ask-card > * { grid-column: 1 / -1; min-width: 0; }
+/* A part that clips is a scroller of its own, and a message's last row would stick to it instead of the list. */
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail { overflow: visible; }
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question {
   grid-column: 1 / -1; grid-row: 1; position: sticky; top: var(--head-top, 0px); z-index: 4; margin-inline: -12px; padding: 12px 18px 9px;
   background: var(--thread-ground); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -92,7 +94,11 @@
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; align-self: end; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 2; align-self: end; padding-left: 8px; min-height: 58px; }
+/* A size container has no width of its own in an auto column: its keys would run out of the card. */
+.org-thread.is-keys-below > .ask-card.org-thread-ask { container-type: normal; }
 .org-thread.is-keys-below > .ask-card.org-thread-ask > .ask-card-answer { margin: 0; min-height: 38px; }
+/* One field, one look on every card: white, with a line around it. */
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .chat-input-box { background: var(--card-bg); border: 1px solid var(--border); }
 .org-thread.is-keys-below > :is(.ask-card-answer, .org-thread-actions):has(.org-thread-ack-all) { position: sticky; margin: 0; padding: 8px 0 12px 8px; }
 .org-thread.is-keys-below.is-popped .ask-card-answer .org-answer-words { order: 1; }
 .org-thread.is-keys-below .ask-card-answer .org-thread-ack-all { order: 2; }

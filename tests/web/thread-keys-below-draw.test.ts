@@ -8,7 +8,7 @@
  * KEYS_BELOW_HTML=<file> also writes the drawn cards there, for a look at them with the real styles.
  */
 import { writeFileSync } from 'node:fs'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 
@@ -71,6 +71,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-boxes-model')
 const { KEYS_BELOW_CARD } = await import('../../web/src/components/org/keys-below')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
+const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 
 type Row = Record<string, unknown>
@@ -81,7 +82,7 @@ const BELOW = { task_id: 'task-roses-1', title: 'Roses' }
 const LONG = 'Five centimetres, kept clear of the stems. The bark goes down after the first frost, once the soil has settled. '.repeat(4).trim()
 let serial = 0
 const reply = (min: number, text: string, more: Row = {}) => ({ name: 'A1', id: `rp-0b1c2d3e5a${(serial += 1).toString(16).padStart(2, '0')}`, at: at(min), filedAt: at(min), kind: 'answer', text, from: 'answer', ...more })
-const asked = (n: number, min: number, text: string, more: Row = {}) => ({ id: `tm-0b1c2d3e5b${n.toString(16).padStart(2, '0')}`, at: at(min), text, via: 'follow-up', readsNothing: true, req: n, round: 'A', ...more })
+const asked = (n: number, min: number, text: string, more: Row = {}) => ({ id: `tm-0b1c2d3e5b${n.toString(16).padStart(2, '0')}`, at: at(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', ...more })
 const answered = (n: number, min: number, text: string, answer: string, more: Row = {}) => asked(n, min, text, { answer: { text: answer, at: at(min - 5), part: true }, replies: [reply(min - 5, answer, more)] })
 const old = asked(1, 90, 'Which mulch?', { readAt: at(70), answer: { text: 'Bark.', at: at(85), part: true }, replies: [reply(85, 'Bark.', { acted: { how: 'ack', at: at(70) } })] })
 const card = (id: string, more: Row = {}): Row => ({ id: `th-0b1c2d3e5c${id}`, title: 'Mulch for the roses', titled: true, state: 'answered', createdAt: at(100), updatedAt: at(5), latest: 'The bark is here; two beds are still open.', messages: [old, answered(2, 30, 'How thick a layer?', LONG), answered(3, 20, 'And for the hedge?', 'Three centimetres under the hedge.')], ...more })
@@ -91,7 +92,7 @@ const later = (min: number) => new Date(NOW + min * 60_000).toISOString()
 /** A card for every status and every kind of box: a new one fails the first test until it is here. */
 const STATUSES: Record<(typeof MESSAGE_STATUSES5)[number], Row> = {
   decide: card('01', DECIDE),
-  read: card('02'),
+  read: card('02', { messages: [old, answered(2, 30, 'How thick a layer?', LONG), answered(3, 20, 'And for the hedge?', `${LONG} `.repeat(10))] }),
   wait: card('03', { messages: [old, answered(2, 30, 'How thick a layer?', LONG, { snoozed: { until: later(10), at: at(1) } })] }),
   acknowledged: card('04', { messages: [answered(2, 30, 'How thick a layer?', LONG, { acted: { how: 'ack', at: at(3) } }), answered(3, 20, 'And for the hedge?', 'Three centimetres under the hedge.')] }),
 }
@@ -114,6 +115,9 @@ const clear = async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
 }
+// A message typed on the card reads nothing before it, as the page has it (reads-nothing-switch.ts).
+beforeAll(() => setReadsNothingRead(() => true))
+afterAll(() => setReadsNothingRead(() => false))
 beforeEach(() => {
   seeAll = true
   localStorage.clear()
@@ -149,7 +153,7 @@ describe('the card with its keys at the bottom', () => {
     expect(host.querySelector(`.${KEYS_BELOW_CARD}`), 'the card is drawn the new way').toBeTruthy()
     expect(boxes().length).toBeGreaterThan(0)
     for (const box of boxes()) {
-      const rows = box.querySelectorAll('.org-thread-box-end')
+      const rows = box.querySelectorAll('.org-thread-entry-meta')
       expect(rows.length, box.outerHTML).toBe(1)
       const said = Array.from(box.querySelectorAll('[data-testid="org-conversation-status"]'))
       expect(said.length, box.outerHTML).toBe(1)
@@ -160,6 +164,21 @@ describe('the card with its keys at the bottom', () => {
     }
     // The foot: one field for the card.
     expect(host.querySelectorAll('textarea').length).toBeLessThanOrEqual(1)
+  })
+
+  it.each(CARDS)('%s card: the foot acknowledges the answers read to their end, beside the field, a decision or none', async (which) => {
+    for (const row of [STATUSES.read, STATUSES.decide]) {
+      await draw(which, row)
+      const all = host.querySelector<HTMLElement>('[data-testid="org-thread-ack-all"]')
+      expect(all?.textContent, host.innerHTML).toBe('Acknowledge 2 replies')
+      expect(all!.closest('[data-testid="org-thread-entry"]'), 'the key is the card\'s, in no message').toBeNull()
+      expect(host.querySelectorAll('textarea').length).toBe(1)
+      // Nothing seen to its end yet: no key that would read what he did not see.
+      seeAll = false
+      await draw(which, { ...row, id: `${String(row.id)}f`, messages: [old, answered(4, 30, 'How deep is the bed?', LONG), answered(5, 20, 'And the path?', 'Two centimetres of grit.')] })
+      expect(host.querySelector('[data-testid="org-thread-ack-all"]')).toBeNull()
+      seeAll = true
+    }
   })
 
   it('with the switch off no part of the new card is drawn', async () => {
