@@ -4,6 +4,7 @@ import { fetchWorkflowProgress, type WorkflowProgressSnapshot } from '@/api/sess
 import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { keptJson } from '@/utils/same-json';
+import { useResetOnChange } from './useResetOnChange';
 
 /** One background task / dynamic-workflow subagent. Mirrors the backend
  *  SessionBackgroundTasksPayload.tasks[] shape (web defines its own copy — no
@@ -141,7 +142,7 @@ export function useBackgroundTasks(sessionId: string | undefined): BackgroundTas
   const sawLiveRef = useRef(false);
 
   // Reset when switching sessions so a stale workflow panel doesn't leak across.
-  useEffect(() => { setState(EMPTY); sawLiveRef.current = false; }, [sessionId]);
+  useResetOnChange(sessionId, () => { setState(EMPTY); sawLiveRef.current = false; });
 
   // Reload persistence: pull the on-disk manifest once on mount. Only applied if
   // no live event has arrived yet (live data is authoritative + fresher).
