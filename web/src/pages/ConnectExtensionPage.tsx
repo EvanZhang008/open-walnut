@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost } from '@/api/client';
 import { saveErrorMessage } from '@/components/settings/settings-pane-context';
 import { ExtensionInstallSteps, detectBrowser } from '@/components/passwords/ExtensionInstall';
+import { askForExtension } from '@/components/passwords/ask-for-extension';
 import { useExperimental } from '@/hooks/useExperimental';
 import { Checkbox } from '@/components/controls';
 import '@/styles/passwords.css';
@@ -56,17 +57,15 @@ export function ConnectExtensionPage() {
       }
     };
     window.addEventListener('message', onMessage);
-    // The content script may load after this page: ask a few times.
-    let n = 0;
+    // The content script may load after this page, and an extension may answer late: keep asking
+    // while none answered (ask-for-extension.ts).
     const hello = () => window.postMessage({ source: 'walnut-connect-page', type: 'hello' }, location.origin);
-    hello();
-    const t = window.setInterval(() => {
-      n += 1;
-      hello();
-      if (n === 6 && phaseRef.current === 'looking') setPhase('missing');
-      if (n >= 40) window.clearInterval(t);
-    }, 500);
-    return () => { window.removeEventListener('message', onMessage); window.clearInterval(t); };
+    const stop = askForExtension(
+      hello,
+      () => phaseRef.current === 'looking' || phaseRef.current === 'missing',
+      () => { if (phaseRef.current === 'looking') setPhase('missing'); },
+    );
+    return () => { window.removeEventListener('message', onMessage); stop(); };
   }, []);
 
   const connect = useCallback(async () => {
