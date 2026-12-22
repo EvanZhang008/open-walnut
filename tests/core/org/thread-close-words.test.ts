@@ -34,7 +34,7 @@ const Q_TREE = 'What is the difference between a larch and an oak?'
 const A_TREE = 'A larch drops its needles in autumn; an oak keeps its leaves until spring.'
 const Q_FERN = 'How often do I water the fern?'
 const CLOSE = 'that tree one is done, close it'
-/** A node's close names the thread's TL;DR (thread-latest-write.ts closeNeedsTldr). */
+/** The node's TL;DR, given with its close. */
 const TLDR = 'Larch and oak: the larch drops its needles, the oak keeps its leaves.'
 
 beforeEach(async () => {

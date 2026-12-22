@@ -167,7 +167,7 @@ describe('his view shows only what has something for him', () => {
 })
 
 describe('Walnut enforces it', () => {
-  // A node's close names the thread's TL;DR (thread-latest-write.ts closeNeedsTldr), so each close below meets the rule it is about.
+  // Each close below names a TL;DR, so only the rule it is about refuses it.
   const TLDR = 'Answered; nothing left to do.'
   it('the node answers, he says nothing, the node tries to close or fold it: refused, the thread stays open', () => {
     let f = fileMessage(emptyThreads('lead-1'), { text: 'what is the small model?', via: 'chat', at: at(0) }).file

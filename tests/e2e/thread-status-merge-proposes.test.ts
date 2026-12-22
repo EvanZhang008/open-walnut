@@ -57,7 +57,7 @@ beforeAll(async () => {
   await questionAfter(await turnEnds(rows, `Every week or two.\n\n<walnut-card thread="${compost}" state="answered" title="${COMPOST}"/>`))
   await settled(compost)
   expect((await thread(compost)).title).toBe(COMPOST)
-  // The session gives the compost card its TL;DR, so its later close on his words is not refused for lack of one (thread-latest-write.ts closeNeedsTldr).
+  // The session gives the compost card its TL;DR before its later close on his words.
   const tldr = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${compost}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ latest: 'Turn it every week or two.' }) })
   expect(tldr.status, await tldr.clone().text()).toBe(200)
 }, 60_000)

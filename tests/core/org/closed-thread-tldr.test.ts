@@ -3,7 +3,7 @@
  * closed threads of one task, 1 held its own line; the rest drew a line of the conversation).
  *  - A node's write of a closed thread's tldr and description alone goes on whoever closed it, and
  *    reopens nothing, moves no state, keeps its change time (src/core/org/thread-latest-write.ts closedLabelOnly).
- *  - A node's close by a call names a TL;DR when the thread has none (closeNeedsTldr).
+ *  - A node's close goes through with no TL;DR (2026-12-21, freedom first: it once had to name one).
  *  - A merged thread's own TL;DR names that thread itself, never the one it went into (labelOwnId; 2026-12-18:
  *    such writes landed on the open parents and overwrote 8 of their TL;DRs).
  * Invented garden data.
@@ -56,9 +56,9 @@ describe('a node\'s close with no TL;DR, on words said to be his', () => {
     const t = updateThread(f, id, { close: 'acked', user_words: 'the garlic one is done, close it' }, BY, at(9)).thread
     expect(t.closed?.how).toBe('acked')
   })
-  it('words no message of his holds: refused for its TL;DR', () => {
+  it('words no message of his holds: the close goes through all the same, with no TL;DR', () => {
     const { f, id } = open()
-    expect(() => updateThread(f, id, { close: 'acked', user_words: 'he said we can close this' }, BY, at(9))).toThrow(/no TL;DR yet/)
+    expect(updateThread(f, id, { close: 'acked', user_words: 'he said we can close this' }, BY, at(9)).thread.closed?.how).toBe('acked')
   })
 })
 
@@ -108,16 +108,16 @@ describe('a merged thread\'s own TL;DR', () => {
   })
 })
 
-describe('a close by a call names the TL;DR', () => {
+describe('a close by a call goes through, with a TL;DR or none', () => {
   const open = () => {
     let f = fileMessage(emptyThreads('node-1'), { text: 'which mulch for the strawberries?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     f = updateThread(f, id, { title: 'Strawberry mulch', state: 'answered', reply: 'Straw, laid when the fruit sets.' }, BY, at(1)).file
     return { f, id }
   }
-  it('refused with none, written with one', () => {
+  it('closed with none, and its TL;DR written with one', () => {
     const { f, id } = open()
-    expect(() => updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.' }, BY, at(3), undefined, { nodeCloses: true })).toThrow(/no TL;DR yet: close it with its tldr/)
+    expect(updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.' }, BY, at(3), undefined, { nodeCloses: true }).thread.closed).toBeTruthy()
     const t = updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.', latest: 'Strawberry mulch: straw, laid at fruit set.' }, BY, at(3), undefined, { nodeCloses: true }).thread
     expect(t.closed).toBeTruthy()
     expect(t.latest).toBe('Strawberry mulch: straw, laid at fruit set.')

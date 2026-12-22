@@ -118,7 +118,7 @@ import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, se
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyDescription, applyLatest, closeNeedsTldr, closedLabelOnly, noteTitleTaken, onlyLatestMoved, titleKept, writeClosedLabel } from './thread-latest-write.js';
+import { applyDescription, applyLatest, closedLabelOnly, noteTitleTaken, onlyLatestMoved, titleKept, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
@@ -2223,8 +2223,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
     return { file: replace(file, next, cur.updatedAt), thread: next };
   }
-  const tldrAsked = closeNeedsTldr(cur, patch, by, { ...opts, hisWords: typeof patch.user_words === 'string' && askedToCombine(file, patch.user_words) });
-  if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
+  // A close goes through with or without a TL;DR (the user, 12-21: freedom first; a close once needed one).
   // A node's close that closes nothing (the thread is closed that way already) frees no write from the
   // rules of a thread he closed or Walnut settled over a day ago (review of 2026-12-17: the same words
   // with no close were refused, with it they were written on his closed card).
