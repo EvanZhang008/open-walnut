@@ -246,6 +246,27 @@ describe('a composer row drawn again, in the page', () => {
     width = 60
   })
 
+  // A web font laid out before document.fonts says it loaded: its 'loadingdone' is a task of its own,
+  // and a rendering can draw the controls in the new font, and its observers measure the row, first.
+  it('a web font drawn before its load is heard: the next measure reads the controls at the widths drawn now', async () => {
+    __resetKeptFits()
+    width = 60
+    controlWidth = 20
+    fonts.status = 'loading'
+    await mount()
+    const before = maps(keptFit<Shape>(key)!)
+    controlWidth = 30
+    controlReads = 0
+    width = 90
+    deliver()
+    await runFrames()
+    fonts.status = 'loaded'
+    expect(controlReads, 'the controls read again').toBeGreaterThan(0)
+    expect(maps(keptFit<Shape>(key)!), 'at the widths the font draws').not.toEqual(before)
+    await unmount()
+    width = 60
+  })
+
   // Each part of the natural widths' key (ComposerControlsBar.tsx naturalWidthKey), changed alone.
   const keyChanges: Array<[string, () => Promise<void>]> = [
     ['a control\'s words', async () => { await act(async () => { root!.render(draw('Ask')) }) }],

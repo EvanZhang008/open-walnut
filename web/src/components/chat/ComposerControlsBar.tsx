@@ -174,6 +174,17 @@ function fontsKey(): string {
 }
 
 /**
+ * Whether the page's web fonts are all in: only then does a kept read of the controls stand. While one
+ * loads, a rendering can draw the controls in it before document.fonts says so (its status and its
+ * 'loadingdone' come in a task of their own), and a measure in that rendering would find the key as
+ * it was and keep the widths read in the fallback font; so every measure then reads the controls.
+ */
+function fontsSettled(): boolean {
+  const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+  return !fonts || fonts.status === 'loaded';
+}
+
+/**
  * What the controls' natural widths (readAllWhole) depend on, in words: no layout read. The same key,
  * the same widths: a measure with it reads only the row's room. In it: the bar's own attributes (its
  * condensed form, its fold) and everything drawn inside it (the controls, their words, forms, states,
@@ -382,7 +393,7 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     // of the controls lays the page out (twice: with their details, then without), on a heavy page
     // in WebKit the longest part of a panel's change of size.
     const widthKey = naturalWidthKey(bar);
-    const asRead = widthKey === readKey.current
+    const asRead = fontsSettled() && widthKey === readKey.current
       && inline.every((c) => (condensed ? shortWidths.current.has(c.id) : widths.current.has(c.id)));
     const own = asRead ? [] : Array.from(bar.querySelectorAll<HTMLElement>(OWN_CONTROL)).map((el) => ({
       el,
