@@ -463,22 +463,27 @@ export async function linkPathsStat(rawPaths: readonly unknown[], rawHost: strin
   const sizes: Record<string, number> = {}
   // A box where no session runs (the companion) holds no "local" session's files (the Mac's are).
   if (paths.length === 0 || (!host && !runsSessions())) return { exists, sizes }
-  const { assertPathAllowed } = await import('./file-content.js')
+  // The file routes' sandbox (assertPathAllowed), its disk checks on fs/promises: a synchronous stat
+  // per path held the server's loop once for each path a request lists (the live server's stall
+  // profiles, 2026-12-22; tests/web/link-paths-stat-off-loop.test.ts).
+  const { assertPathShapeAllowed, assertLocalFileAllowedAsync } = await import('./file-content.js')
   const allowed: { raw: string; filePath: string }[] = []
   for (const raw of paths) {
     if (isUnsafePathRef(raw)) continue
-    try { allowed.push({ raw, filePath: assertPathAllowed(raw, host, 'read').filePath }) } catch { /* not ours to answer */ }
+    try { allowed.push({ raw, filePath: assertPathShapeAllowed(raw, host, 'read').filePath }) } catch { /* not ours to answer */ }
   }
   if (!host) {
     await Promise.all(allowed.map(async ({ raw, filePath }) => {
-      try {
-        const st = await fsp.stat(filePath)
+      // Only a stat, never an open: SQLite's locks on a database this server has open stay as they
+      // are, so the stat may come before the open-database check, which then reuses its inode.
+      let stat: Awaited<ReturnType<typeof fsp.stat>> | null = null
+      let code: string | undefined
+      try { stat = await fsp.stat(filePath) } catch (err) { code = (err as NodeJS.ErrnoException).code }
+      try { await assertLocalFileAllowedAsync(filePath, stat) } catch { return /* not ours to answer */ }
+      if (stat) {
         exists[raw] = true
-        if (st.isFile()) sizes[raw] = st.size
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code
-        if (code === 'ENOENT' || code === 'ENOTDIR') exists[raw] = false
-      }
+        if (stat.isFile()) sizes[raw] = stat.size
+      } else if (code === 'ENOENT' || code === 'ENOTDIR') exists[raw] = false
     }))
     return { exists, sizes }
   }

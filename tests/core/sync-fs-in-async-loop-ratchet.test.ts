@@ -36,6 +36,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { syncFsCalls, syncFsInAsyncLoops } from '../helpers/sync-fs-in-async-loops.js'
+import { SyncFsReach } from '../helpers/sync-fs-via-helpers.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -153,14 +154,15 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
         for (const p of [path.join(dir, 'app', 'node_modules', 'pkg', 'index.js'), path.join(dir, 'app', 'node_modules', 'pkg'), path.join(dir, 'app', 'node_modules'), path.join(dir, 'app'), dir]) fs.utimesSync(p, old, old)
       }
       const fakeGit: import('../../src/providers/task-dir-core.js').GitRunner = async () => ''
-      // Only a call Walnut's own code makes: the first frame past the spy is under src/ (the test
-      // harness's tmp reaper and source-map reader make sync calls of their own).
+      // Only a call Walnut's own code makes: the frame past the spy's own is under src/ (the test
+      // harness's tmp reaper and source-map reader make sync calls of their own). The stack runs
+      // this mock, then the spy, then that caller (the first frame not the spy's is this mock).
       const calls: string[] = []
       for (const k of SYNC) {
         const orig = (fs as unknown as Record<string, (...a: unknown[]) => unknown>)[k as string]
         vi.spyOn(fs, k as never).mockImplementation(function (this: unknown, ...a: unknown[]) {
-          const stack = (new Error().stack ?? '').split('\n').slice(1)
-          const caller = stack.find((l) => !l.includes('tinyspy')) ?? ''
+          const stack = (new Error().stack ?? '').split('\n')
+          const caller = stack[stack.findIndex((l) => l.includes('tinyspy')) + 1] ?? ''
           if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${String(k)}(${JSON.stringify(a[0])}) ${caller.trim()}`)
           return orig.apply(this, a)
         } as never)
@@ -507,6 +509,112 @@ describe('the modules a host_exec run or a transcript restore runs through make 
       if (entry.max > 0 && entry.why === CLEAN) problems.push(`${f}: a count above 0 needs its reason`)
     }
     for (const f of Object.keys(PER_RUN)) if (!seen.has(f)) problems.push(`${f}: listed but gone or no longer a member: remove its entry`)
+    expect(problems, problems.join('\n')).toEqual([])
+  })
+})
+
+/**
+ * The request-path class: a route module's loop over a request's list, reaching a sync fs call
+ * through helpers in other modules. The first block above follows helpers of the same file only,
+ * and the third counts calls by module, so neither saw linkPathsStat (src/web/routes/files.ts):
+ * its loop over a request's paths called assertPathAllowed (file-content.ts, a dynamic import),
+ * whose sqliteHasOpen (lib/sqlite.ts) took fileIdOf's fs.statSync once or twice per path, two
+ * modules from the loop. The live server's stall profiles (2026-12-22) had that chain on top of
+ * its holds, under the task detail's link pills and POST /api/files/exists.
+ *
+ * A member is every module under src/web/routes/; a hit is a call in a loop or an array callback
+ * of one of its async functions that reaches a sync fs call through any helpers, as
+ * tests/helpers/sync-fs-via-helpers.ts follows them (it says there what it cannot see). A loop is
+ * not told apart by what it walks: one over a list of the server's own counts as one over a
+ * request's. Each member holds at most its count; a new one fails: take the helper's disk work on
+ * fs/promises (file-content.ts assertLocalFileAllowedAsync did it for this one).
+ */
+const REQUEST_MEMBERS = /^src\/web\/routes\/[^/]+\.ts$/
+/** Helpers whose sync fs call runs once per process and is kept: the scan stops there. */
+const READ_ONCE: Record<string, string> = {
+  'src/lib/account.ts#accountInfo': 'the passwd entry, read once per process and kept (a failed read is tried again after 30 s)',
+  'src/core/companion-journal.ts#readDrains': 'the kinds the Mac drains, read once per process and kept',
+}
+/** Grandfathered hits per route module (2026-12-22). DO NOT raise a number: await the helper's disk work instead. */
+const REQUEST_BASELINE: Record<string, number> = {
+  // The memory browser: listMemories' walk of each category's folder, and the telemetry file per store.
+  'src/web/routes/memory.ts': 3,
+  // The notes index's check that its database file is still there (reopenIfWiped), per attachment or note.
+  'src/web/routes/notes-v2.ts': 3,
+  // A session's history: each transcript file read whole.
+  'src/web/routes/session-chat.ts': 1,
+  // The speech engines' rows: the key file of one engine.
+  'src/web/routes/stt-compare.ts': 1,
+}
+
+describe('a route module\'s loop reaches no sync fs call through helpers in other modules', () => {
+  const routeModules = () => execFileSync('git', ['ls-files', '--', 'src/web/routes/'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter((f) => REQUEST_MEMBERS.test(f) && !/\.test\.ts$/.test(f) && fs.existsSync(path.join(ROOT, f)))
+
+  it('the scan follows a helper through every import shape, and stops where it must', () => {
+    const files: Record<string, string> = {
+      'src/web/routes/r.ts': [
+        "import { viaNamed } from '../../lib/named.js'",
+        "import * as ns from '../../lib/named.js'",
+        "import { again } from '../../lib/barrel.js'",
+        "import { onceOnly } from '../../lib/once.js'",
+        'export async function a(ps: string[]) {',
+        "  const { check } = await import('./sandbox.js')",
+        '  for (const p of ps) check(p)', // 7: a dynamic import's binding, two modules down
+        '  for (const p of ps) viaNamed(p)', // 8: a named import
+        '  for (const p of ps) ns.viaNamed(p)', // 9: a namespace import
+        '  for (const p of ps) again(p)', // 10: a re-export, then export *
+        "  for (const p of ps) (await import('./sandbox.js')).check(p)", // 11: called on the import
+        '  ps.map(viaNamed)', // 12: handed to an array callback by name
+        '  for (const p of ps) await check2(p)', // an async helper is judged on its own
+        '  for (const p of ps) onceOnly(p)', // a read-once helper: stopped
+        '  for (const p of ps) lazy(p)', // its sync call is in a nested function that may never run
+        '  check(ps[0])', // no loop
+        '}',
+        'async function check2(p: string) { return p }',
+        'function lazy(p: string) { return () => fs.statSync(p) }',
+        "import fs from 'node:fs'",
+      ].join('\n'),
+      'src/web/routes/sandbox.ts': "import { hasOpen } from '../../lib/db.js'\nexport function check(p: string) { if (hasOpen(p)) throw new Error('open') }",
+      'src/lib/db.ts': "import fs from 'node:fs'\nconst idOf = (p: string) => fs.statSync(p).ino\nexport function hasOpen(p: string) { return [p].map((x) => idOf(x)).length > 0 }",
+      'src/lib/named.ts': "import { readFileSync } from 'node:fs'\nexport function viaNamed(p: string) { return readFileSync(p) }",
+      'src/lib/barrel.ts': "export { again } from './barrel-two.js'",
+      'src/lib/barrel-two.ts': "export * from './deep.js'",
+      'src/lib/deep.ts': "import nfs from 'fs'\nexport function again(p: string) { return nfs.existsSync(p) }",
+      'src/lib/once.ts': "import fs from 'node:fs'\nlet kept: string | undefined\nexport function onceOnly(p: string) { return (kept ??= fs.readFileSync(p, 'utf8')) }",
+    }
+    const read = (f: string) => { if (!(f in files)) throw new Error('none'); return files[f] }
+    const scan = new SyncFsReach(ROOT, new Set(['src/lib/once.ts#onceOnly']), read)
+    expect(scan.inAsyncLoops('src/web/routes/r.ts')).toEqual([
+      '7:check > hasOpen > idOf > fs.statSync',
+      '8:viaNamed > readFileSync',
+      '9:ns.viaNamed > readFileSync',
+      '10:again > nfs.existsSync',
+      "11:(await import('./sandbox.js')).check > hasOpen > idOf > fs.statSync",
+      '12:map(viaNamed) > readFileSync',
+    ])
+    // The chain this class was written for: the sandbox's sync form still reaches a stat.
+    const real = new SyncFsReach(ROOT, new Set(Object.keys(READ_ONCE)))
+    expect(real.reaches('src/lib/sqlite.ts', 'sqliteHasOpen')).toEqual(['fileIdOf', 'fs.statSync'])
+    expect(real.reaches('src/web/routes/file-content.ts', 'assertPathAllowed')).not.toBeNull()
+    // A read-once helper still reaches a sync call (else its entry goes).
+    for (const key of Object.keys(READ_ONCE)) {
+      const [file, name] = key.split('#')
+      expect(new SyncFsReach(ROOT).reaches(file!, name!), key).not.toBeNull()
+    }
+  })
+
+  it('each route module holds at most its count, and a count above what it holds is lowered', () => {
+    const scan = new SyncFsReach(ROOT, new Set(Object.keys(READ_ONCE)))
+    const problems: string[] = []
+    for (const f of routeModules()) {
+      const hits = scan.inAsyncLoops(f)
+      const allowed = REQUEST_BASELINE[f] ?? 0
+      if (hits.length > allowed) problems.push(`${f}: ${hits.length} > ${allowed} (${hits.join(', ')}): a loop of a request's handler reaches a sync fs call through its helpers, once per item: take the helper's disk work on fs/promises`)
+      if (hits.length < allowed) problems.push(`${f}: ${hits.length} < ${allowed}: lower its count (the ratchet only tightens)`)
+    }
+    const members = new Set(routeModules())
+    for (const f of Object.keys(REQUEST_BASELINE)) if (!members.has(f)) problems.push(`${f}: listed but gone: remove its entry`)
     expect(problems, problems.join('\n')).toEqual([])
   })
 })

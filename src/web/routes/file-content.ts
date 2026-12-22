@@ -22,7 +22,7 @@ import { noteProtection, readableNoteText } from '../../core/notes/locked-note.j
 import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
-import { sqliteHasOpen } from '../../lib/sqlite.js'
+import { sqliteBaseOf, sqliteFileId, sqliteHasOpen, sqliteHasOpenIds } from '../../lib/sqlite.js'
 import os from 'node:os'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -100,6 +100,17 @@ function underSshDir(filePath: string): boolean {
   let real = path.resolve(filePath)
   try { real = fs.realpathSync(real) } catch { /* not there yet: its own path */ }
   const dirs = sshDirs().flatMap((d) => { try { return [d, fs.realpathSync(d)] } catch { return [d] } })
+  return inSshDirs(filePath, real, dirs)
+}
+
+/** underSshDir, its realpaths on fs/promises. */
+async function underSshDirAsync(filePath: string): Promise<boolean> {
+  const real = await fsp.realpath(path.resolve(filePath)).catch(() => path.resolve(filePath))
+  const dirs = (await Promise.all(sshDirs().map(async (d) => { try { return [d, await fsp.realpath(d)] } catch { return [d] } }))).flat()
+  return inSshDirs(filePath, real, dirs)
+}
+
+function inSshDirs(filePath: string, real: string, dirs: readonly string[]): boolean {
   return [path.resolve(filePath), real].some((p) => dirs.some((d) => p === d || p.startsWith(d + path.sep)))
 }
 
@@ -429,8 +440,25 @@ function walnutDatabaseFile(filePath: string): boolean {
  * Throws FileContentError for anything invalid/forbidden; returns the local
  * absolute path (`~` expanded) or, for remote, the path untouched (the daemon
  * expands `~` against the remote HOME).
+ *
+ * It is assertPathShapeAllowed, then for a local path assertLocalFileAllowed, which stats it.
  */
 export function assertPathAllowed(
+  rawPath: unknown,
+  host: string | undefined,
+  intent: 'read' | 'write' = 'read',
+): { filePath: string; isRemote: boolean } {
+  const allowed = assertPathShapeAllowed(rawPath, host, intent)
+  if (!allowed.isRemote) assertLocalFileAllowed(allowed.filePath)
+  return allowed
+}
+
+/**
+ * The checks of assertPathAllowed that read only the path and this server's role, never the disk.
+ * Alone it is not the sandbox: a local path must clear assertLocalFileAllowed (or
+ * assertLocalFileAllowedAsync) too before anything reads it.
+ */
+export function assertPathShapeAllowed(
   rawPath: unknown,
   host: string | undefined,
   intent: 'read' | 'write' = 'read',
@@ -466,19 +494,41 @@ export function assertPathAllowed(
       throw new FileContentError('Editing files is not available in cloud mode', 403)
     }
   }
-  if (!isRemote && !confinesLocalFiles() && demoServer() && underSshDir(filePath)) {
+  return { filePath, isRemote }
+}
+
+const OPEN_DATABASE = 'This database is open in Walnut and cannot be read as a file'
+
+/** The checks of assertPathAllowed that ask the disk about a local path (after assertPathShapeAllowed). */
+function assertLocalFileAllowed(filePath: string): void {
+  if (!confinesLocalFiles() && demoServer() && underSshDir(filePath)) {
     // Walnut Demo: the person's own keys never leave through a Demo page or a Demo session,
     // whether "Use my SSH hosts" is on or not (2026-11-12 review).
     throw new FileContentError('Path not permitted', 403)
   }
-  if (!isRemote && (sqliteHasOpen(filePath) || walnutDatabaseFile(filePath))) {
+  if (sqliteHasOpen(filePath) || walnutDatabaseFile(filePath)) {
     // A database this server may have open (or its -wal/-shm), on any thread: opening and closing
     // it here would drop SQLite's own locks on it, and another process could then truncate it
     // under the server. Walnut's own databases by name, since a worker's connections are not in
     // this thread's registry.
-    throw new FileContentError('This database is open in Walnut and cannot be read as a file', 409)
+    throw new FileContentError(OPEN_DATABASE, 409)
   }
-  return { filePath, isRemote }
+}
+
+/**
+ * assertLocalFileAllowed with each disk read on fs/promises, for a path a request lists among
+ * others (POST /api/files/exists, the task detail's link pills): the same refusals, the same
+ * errors, and no synchronous stat or realpath on the server's loop for each path. `stat` is
+ * filePath's stat when the caller already took one (null: it could not be stat'd), so the file
+ * is not stat'd twice; undefined, it is stat'd here.
+ */
+export async function assertLocalFileAllowedAsync(filePath: string, stat?: { dev: number | bigint; ino: number | bigint } | null): Promise<void> {
+  if (!confinesLocalFiles() && demoServer() && await underSshDirAsync(filePath)) throw new FileContentError('Path not permitted', 403)
+  if (walnutDatabaseFile(filePath)) throw new FileContentError(OPEN_DATABASE, 409)
+  const idOf = (p: string) => fsp.stat(p).then(sqliteFileId, () => null)
+  const own = stat === undefined ? await idOf(filePath) : stat === null ? null : sqliteFileId(stat)
+  const base = sqliteBaseOf(filePath)
+  if (sqliteHasOpenIds(filePath, base === filePath ? [own] : [await idOf(base), own])) throw new FileContentError(OPEN_DATABASE, 409)
 }
 
 /**

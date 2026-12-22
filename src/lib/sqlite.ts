@@ -776,7 +776,7 @@ export function walCheckpointsOnLoopFor(file: string): void {
 const fileConnections = new Map<WeakRef<SqliteDatabase>, string | null>()
 
 function fileIdOf(file: string): string | null {
-  try { const st = fs.statSync(file); return `${st.dev}:${st.ino}` } catch { return null }
+  try { return sqliteFileId(fs.statSync(file)) } catch { return null }
 }
 
 function noteFileConnection(db: SqliteDatabase): void {
@@ -791,9 +791,30 @@ function noteFileConnection(db: SqliteDatabase): void {
  * whatever thread has the file open goes through src/lib/held-file-handle.ts instead.
  */
 export function sqliteHasOpen(file: string): boolean {
-  const base = file.replace(/-(?:wal|shm|journal)$/, '')
+  const base = sqliteBaseOf(file)
+  return sqliteHasOpenIds(file, [fileIdOf(base), ...(base === file ? [] : [fileIdOf(file)])])
+}
+
+/** The database a -wal, -shm or -journal belongs to (`file` itself for any other name). */
+export function sqliteBaseOf(file: string): string {
+  return file.replace(/-(?:wal|shm|journal)$/, '')
+}
+
+/** A stat's device and inode, as sqliteHasOpenIds compares them. */
+export function sqliteFileId(st: { dev: number | bigint; ino: number | bigint }): string {
+  return `${st.dev}:${st.ino}`
+}
+
+/**
+ * sqliteHasOpen with the stats already taken, so it makes no fs call: `fileIds` are the device and
+ * inode (sqliteFileId) of sqliteBaseOf(file) and, for a side file, of `file`; null for one that
+ * could not be stat'd. A caller on the server's loop takes them with fs/promises
+ * (src/web/routes/file-content.ts assertLocalFileAllowedAsync).
+ */
+export function sqliteHasOpenIds(file: string, fileIds: readonly (string | null)[]): boolean {
+  const base = sqliteBaseOf(file)
   const names = new Set([path.resolve(file), path.resolve(base)])
-  const ids = new Set([fileIdOf(base), ...(base === file ? [] : [fileIdOf(file)])].filter((id): id is string => id !== null))
+  const ids = new Set(fileIds.filter((id): id is string => id !== null))
   for (const [ref, id] of fileConnections) {
     const db = ref.deref()
     if (!db?.open) { fileConnections.delete(ref); continue }
