@@ -594,11 +594,13 @@ export class VoiceSpeaker {
     const drain = this.drain;
     this.held = null;
     if (!held || !drain) return false;
-    // One line for each: how much of the piece is not said twice (no words).
+    // One line for each, numbers only: of the piece's characters, how many were said when it was held (`at`)
+    // and which one it goes on from, so `at - from` of them are said twice.
     const first = held[0];
     if (first) {
       const sessionId = this.opts.sessionId?.();
-      log.info('voice', 'the held answer goes on', { ...(sessionId ? { sessionId } : {}), from: first.before?.length ?? 0, of: (first.before?.length ?? 0) + first.text.length });
+      const from = first.before?.length ?? 0;
+      log.info('voice', 'the held answer goes on', { ...(sessionId ? { sessionId } : {}), from, at: this.reading()?.at ?? from, of: from + first.text.length });
     }
     this.playing = null;
     this.queue = [...held, ...this.queue];
