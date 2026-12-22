@@ -71,7 +71,10 @@ const MAX_BUFFER = 200
 const FLUSH_INTERVAL_MS = 2000
 const FLUSH_THRESHOLD = 50
 const MAX_MESSAGE_LEN = 2000
-const MAX_ARGS_LEN = 1000
+/** An entry's data is cut at this many characters (line-fit.ts keeps the budget lines within it). */
+export const MAX_ARGS_LEN = 1000
+/** log.ts's tag of the budget lines (client-budgets.ts, click-latency.ts): never folded into a count. */
+const BUDGET_TAG = '[budget] '
 
 // ── State ──
 
@@ -143,9 +146,11 @@ function addEntry(level: BrowserLogEntry['level'], args: unknown[]): void {
       ? truncate(args.slice(1).map(safeStringify).join(', '), MAX_ARGS_LEN)
       : undefined
 
-    // Dedup: if last entry has same level + message, increment count
+    // Dedup: if last entry has same level + message, increment count. Never a budget line: each
+    // over-budget key or click carries its own causes, and a run of slow keys kept only the first
+    // one's (2026-12-22: 225 `key over budget` lines for 655 keys over the budget in a day).
     const last = buffer[buffer.length - 1]
-    if (last && last.level === level && last.message === message) {
+    if (last && last.level === level && last.message === message && !message.startsWith(BUDGET_TAG)) {
       last.count = (last.count ?? 1) + 1
       return
     }

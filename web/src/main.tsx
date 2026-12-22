@@ -19,6 +19,7 @@ import { initClientBudgets } from './utils/client-budgets';
 import { initClickLatency } from './utils/click-latency';
 import { initLongTaskMonitor } from './utils/longtask-monitor';
 import { initInputLatencyMonitor } from './utils/input-latency-monitor';
+import { initFrameTiming } from './utils/frame-timing';
 import { initTypingIntegrity } from './utils/typing-integrity';
 import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
@@ -277,6 +278,9 @@ function bootApp(start: BootStart): void {
   // Firefox has no `longtask` observer — the lag-sampler tracer covers it and
   // attributes blocks to the boot/render phases active at the time.
   initMainThreadTracer();
+  // The browser's own reports of slow input events and long frames, where the engine has them,
+  // for the over-budget lines of keys, clicks and sends (utils/frame-timing.ts).
+  initFrameTiming();
   // Keystroke → paint latency per 30s window, tagged mac-app vs browser, so
   // "typing feels laggy" is a number in the server log, not a description.
   initInputLatencyMonitor();

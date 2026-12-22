@@ -105,7 +105,7 @@ describe('createClientBudgets', () => {
     h.setTime(1_190); m.mark('rpc');
     m.done();
     h.frame(1_230); // painted at 1,234
-    expect(h.notes).toEqual([{ message: 'send over budget', data: { ms: 234, budget: 200, steps: { hints: 30, bubble: 10, rpc: 150 }, paint: 44 } }]);
+    expect(h.notes).toEqual([{ message: 'send over budget', data: { ms: 234, budget: 200, steps: { hints: 30, bubble: 10, rpc: 150 }, paint: 44, frame: 4 } }]);
     h.setTime(2_000);
     const fast = h.b.start('send', 2_000);
     h.setTime(2_050); fast.mark('rpc'); fast.done();
@@ -273,7 +273,7 @@ describe('the key budget hook (input-latency-monitor.ts)', () => {
     const frames: Array<() => void> = [];
     const stop = initInputLatencyMonitor({
       now: () => t, raf: (cb) => { frames.push(cb); }, report: () => {}, client: 'browser', target: doc,
-      keyShown: (at) => { shown.push(at); },
+      keyShown: (k) => { shown.push(k.at); },
     });
     const box = { tagName: 'TEXTAREA' };
     return {

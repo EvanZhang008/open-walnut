@@ -60,6 +60,13 @@ describe('browser-logger history ring', () => {
     expect(dup!.count).toBe(3);
   });
 
+  it('never folds a budget line into the one before: each slow key keeps its own causes', () => {
+    console.info('[budget] key over budget', { ms: 61, key: 'char' });
+    console.info('[budget] key over budget', { ms: 140, key: 'backspace' });
+    const lines = getRecentEntries().filter((e) => e.message === '[budget] key over budget');
+    expect(lines.map((e) => [e.args, e.count])).toEqual([['{"ms":61,"key":"char"}', undefined], ['{"ms":140,"key":"backspace"}', undefined]]);
+  });
+
   it('returns clones — mutating a returned entry does not corrupt the ring', () => {
     console.error('immutable-check');
     const first = getRecentEntries().find((e) => e.message === 'immutable-check')!;

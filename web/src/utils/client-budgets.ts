@@ -20,7 +20,9 @@
  *
  * "Drawn" is a requestAnimationFrame and then a task: the frame's callbacks run before its style,
  * layout and paint, and a task posted from one runs after them. The same in WebKit (the Mac app)
- * and Chromium; the Event Timing API would only cover the key, and WebKit lacks it. A measure
+ * and Chromium. The browser's own reports of a frame (Event Timing, Long Animation Frames:
+ * frame-timing.ts) time no measure: each engine has a different part of them, so they only add
+ * detail to an over-budget line. A measure
  * the page was hidden during is dropped: a hidden page draws no frames, so its time is the hiding.
  * No network per sample: a sample is a few array writes.
  */
@@ -28,6 +30,8 @@ import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type Budge
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { inputPressedAt } from './input-time';
+import { afterFrameTiming, flushFrameTimingWaits, type FrameSpan } from './frame-timing';
+import { fitLine } from './line-fit';
 
 const FLUSH_MS = 60_000;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
@@ -54,7 +58,18 @@ export interface ClientBudgetDeps {
    * two minutes after a wake carried only their ms, and nothing said what held them.
    */
   cause: (since: number) => () => Record<string, unknown>;
+  /**
+   * What the browser reported of a measure's frames (frame-timing.ts), for its over-budget line:
+   * `then` gets the fields once they are in (at once on an engine with no such API).
+   */
+  timing: (span: FrameSpan, then: (fields: Record<string, unknown>) => void) => void;
 }
+
+/** The input event a measure starts at, whose Event Timing entry its line waits for. */
+const INPUT_OF: Partial<Record<BudgetName, string>> = { key: 'keydown' };
+
+/** A measure's own fields for its over-budget line, from when its frame ran and when it was drawn. */
+export type MeasureDetail = (painted: number, frameAt: number) => Record<string, unknown>;
 
 function channelTask(): (cb: () => void) => void {
   if (typeof MessageChannel === 'undefined') return (cb) => { setTimeout(cb, 0); };
@@ -80,8 +95,9 @@ function browserDeps(): ClientBudgetDeps {
     task: channelTask(),
     hidden: () => document.visibilityState === 'hidden',
     send: (report, how) => sender(report, how),
-    note: (message, data) => log.info('budget', message, data),
+    note: (message, data) => log.info('budget', message, fitLine(data)),
     cause: (since) => { const mark = markFrameCause(since); return () => frameCause(mark); },
+    timing: afterFrameTiming,
   };
 }
 
@@ -97,9 +113,10 @@ export interface ClientBudgets {
   afterPaint(then: (at: number, frameAt: number) => void): void;
   /**
    * A measure from `startedAt` (performance.now() base) that ends at the frame after `done()`, drawn.
-   * `mark(step)` notes when a step of it ended: a measure over its budget logs them.
+   * `mark(step)` notes when a step of it ended: a measure over its budget logs them. `detail`: the
+   * measure's own fields for that line (the key's parts), read only when it is over.
    */
-  start(name: BudgetName, startedAt?: number): BudgetMeasure;
+  start(name: BudgetName, startedAt?: number, detail?: MeasureDetail): BudgetMeasure;
   /**
    * A measure from `startedAt` that ends at the first frame `ready()` holds on, drawn; never ready in
    * time is dropped. `stages` says where the time went when it runs over (see UntilStages).
@@ -162,7 +179,13 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     const now = deps.now();
     return startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 && startedAt <= now ? startedAt : now;
   };
-  const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>, cause?: () => Record<string, unknown>) => {
+  /**
+   * `drawn`: the frame that ended it (start's measures). Its line then also carries `frame`, that
+   * frame's own time (its callbacks to the task after: style, layout, paint), the measure's
+   * `detail`, and what the browser reported of its frames (deps.timing), so it is written once
+   * those are in.
+   */
+  const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>, cause?: () => Record<string, unknown>, drawn?: { t0: number; painted: number; frameAt: number; detail?: MeasureDetail }) => {
     api.record(name, ms);
     if (ms <= CLIENT_BUDGETS[name]) return;
     const data: Record<string, unknown> = { ms: Math.round(ms), budget: CLIENT_BUDGETS[name] };
@@ -172,10 +195,15 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       data.steps = Object.fromEntries(steps.map(([step, t]) => { const d = Math.round(t - at); at = t; return [step, d]; }));
       data.paint = Math.round(ms - at);
     }
-    deps.note(`${name} over budget`, { ...data, ...cause?.() });
+    if (!drawn) { deps.note(`${name} over budget`, { ...data, ...cause?.() }); return; }
+    const { t0, painted, frameAt, detail } = drawn;
+    // In whole ms from the rounded total, so the parts before it and it add up to `ms`.
+    const frame = (data.ms as number) - Math.round(Math.min(Math.max(frameAt, t0), painted) - t0);
+    const line = { ...data, frame, ...detail?.(painted, frameAt), ...cause?.() };
+    deps.timing({ t0, frameAt, painted, inputType: INPUT_OF[name] }, (fields) => deps.note(`${name} over budget`, { ...line, ...fields }));
   };
-  const finish = (name: BudgetName, t0: number, steps: Array<[string, number]>, cause: () => Record<string, unknown>) => {
-    api.afterPaint((at) => { if (!hiddenSince(t0)) end(name, at - t0, steps, cause); });
+  const finish = (name: BudgetName, t0: number, steps: Array<[string, number]>, cause: () => Record<string, unknown>, detail?: MeasureDetail) => {
+    api.afterPaint((at, frameAt) => { if (!hiddenSince(t0)) end(name, at - t0, steps, cause, { t0, painted: at, frameAt, detail }); });
   };
   const api: ClientBudgets = {
     // A window at the most one report may carry (MAX_REPORT_N) leaves at once, so none is refused.
@@ -186,14 +214,14 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       if (n >= MAX_REPORT_N) api.flush('live');
     },
     afterPaint: (then) => deps.raf(() => { const frameAt = deps.now(); deps.task(() => then(deps.now(), frameAt)); }),
-    start(name, startedAt) {
+    start(name, startedAt, detail) {
       const t0 = startOf(startedAt);
       const cause = deps.cause(t0);
       let ended = false;
       const steps: Array<[string, number]> = [];
       return {
         mark(step) { if (!ended) steps.push([step, deps.now() - t0]); },
-        done() { if (!ended) { ended = true; finish(name, t0, steps, cause); } },
+        done() { if (!ended) { ended = true; finish(name, t0, steps, cause, detail); } },
       };
     },
     until(name, startedAt, ready, stages) {
@@ -329,6 +357,8 @@ export function initClientBudgets(send: BudgetSender): void {
   installed = true;
   const b = clientBudgets();
   setInterval(() => b.flush('live'), FLUSH_MS);
+  // Over-budget lines still waiting for the browser's report of their frames go as they are.
+  beforeLastReport(flushFrameTimingWaits);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') b.noteHidden(); });
   // pagehide, not beforeunload: WKWebView (the Mac app) never fires beforeunload. The write is
   // browser-logger.ts's sendBeacon (the sender main.tsx passes).

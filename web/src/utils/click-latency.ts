@@ -45,6 +45,8 @@
  *                 paint, and any task queued before that one
  *   The three add up to `click`. Beside them, the chat histories that drew and committed in that
  *   time (chat-draw-clock.ts): clickChatRender and clickChatCommit.
+ * An over-budget line also carries what the browser itself reported of the click (frame-timing.ts):
+ * its click event's Event Timing entry, and the long frames from the click to its end.
  * Cheap: a few numbers per click and a frame callback per frame until settled. The samples go
  * into the minute's budget report; a click over either budget logs one `click over budget` line
  * with where its time went, at most MAX_NOTES_PER_MIN a minute. A click the page was hidden
@@ -56,6 +58,8 @@ import { inputPressedAt } from './input-time';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { chatDrawsBetween } from './chat-draw-clock';
+import { readFrameTiming, type FrameSpan } from './frame-timing';
+import { fitLine } from './line-fit';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -87,6 +91,12 @@ export interface ClickLatencyDeps {
   note: (message: string, data: Record<string, unknown>) => void;
   /** Marks a click at `since`; the reader says what ran since (frame-cause.ts), for an over-budget line. */
   cause: (since: number) => () => Record<string, unknown>;
+  /**
+   * What the browser reported of the click's frames (frame-timing.ts readFrameTiming), for an
+   * over-budget line: its click event's own entry, and the long frames from it to its end. Read
+   * once the click settled, by when the browser has reported them.
+   */
+  timing?: (span: FrameSpan) => Record<string, unknown>;
 }
 
 export interface ClickEventLike {
@@ -120,6 +130,8 @@ interface Measure {
   target: string;
   action?: string;
   paintMs?: number;
+  /** When its first frame's callbacks ran. */
+  frameAt?: number;
   /** When the click's dispatch ended (afterDispatch), if seen. */
   dispatchedAt?: number;
   /** Its first frame's parts, for its over-budget line. */
@@ -290,6 +302,9 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
       longFrames: m.longFrames,
       longestFrameMs: Math.round(m.longestFrameMs),
       ...m.cause(),
+      ...(deps.timing && m.paintMs !== undefined
+        ? deps.timing({ t0: m.t0, frameAt: m.frameAt ?? m.t0 + m.paintMs, painted: m.t0 + Math.max(m.paintMs, settledMs ?? 0), inputType: 'click' })
+        : {}),
     });
   };
 
@@ -346,6 +361,7 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
         m.paintMs = painted - m.t0;
         m.parts = clickParts(m.t0, m.dispatchedAt, frameAt, painted, deps.chatDraws(m.t0, painted));
         deps.recordClick(m.paintMs, m.parts);
+        m.frameAt = frameAt;
         if (m.cut) { end(m, painted); return; }
         // The first frame's own work is in the paint number; the settle watch starts after it.
         m.prevFrame = painted;
@@ -378,9 +394,10 @@ function browserClickLatency(): ClickLatency {
     chatDraws: chatDrawsBetween,
     hidden: () => document.visibilityState === 'hidden',
     record: (name, ms) => clientBudgets().record(name, ms),
-    note: (message, data) => log.info('budget', message, data),
+    note: (message, data) => log.info('budget', message, fitLine(data)),
     // Taken in the document's capture listener, before the app's click handlers (frame-cause.ts queuedMs).
     cause: (since) => { const mark = markFrameCause(since, true); return () => frameCause(mark); },
+    timing: readFrameTiming,
   });
 }
 

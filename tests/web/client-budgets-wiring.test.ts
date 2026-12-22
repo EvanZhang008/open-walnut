@@ -15,7 +15,7 @@ const read = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8');
 /** Where each budget starts and ends, and the line that measures it there. */
 const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[] }> = {
   // The keydown's own time, ended by the `input` that changed the box.
-  key: { file: 'utils/input-latency-monitor.ts', has: [/clientBudgets\(\)\.start\('key', keyAt\)\.done\(\)/, /addEventListener\('input', onInput, true\)/, /if \(pendingKey === key\) pendingKey = null/, /e\.isTrusted !== true/] },
+  key: { file: 'utils/input-latency-monitor.ts', has: [/clientBudgets\(\)\.start\('key', k\.at, keyDetail\(k\)\)\.done\(\)/, /addEventListener\('input', onInput, true\)/, /if \(pendingKey === key\) pendingKey = null/, /e\.isTrusted !== true/] },
   // The Cmd+N keydown's own time, until the composer is focused and on screen.
   // (the check itself, keyboard/new-task-ready.ts, is tested in client-budgets.test.ts)
   newTask: { file: 'keyboard/KeyboardCommandsHost.tsx', has: [/clientBudgets\(\)\.until\('newTask', e\.timeStamp, newTaskComposerReady\(document\.activeElement\)\)/] },

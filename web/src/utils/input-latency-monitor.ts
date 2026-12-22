@@ -17,14 +17,26 @@
  * healthy baseline is always on file to compare a bad one against.
  *
  * The same keydown hook feeds the key speed budget (client-budgets.ts): a key whose `input`
- * changed its box's value, from the keydown's time to the frame that shows it, drawn.
+ * changed its box's value, from the keydown's time to the frame that shows it, drawn. A key over
+ * that budget says where its time went (keyDetail): its class (a character, Enter, Backspace, an
+ * input method's key; never the key itself) and its parts, which add up to its time with the
+ * line's `frame`:
+ *   delay     its time stamp to the document's capture listener for its keydown (the wait before
+ *             any of the app's handlers)
+ *   handlers  from there to the end of its `input` dispatch (a bubbling listener on the window, after
+ *             React's own, and after React's commit of what they set: a synchronous update commits
+ *             in the microtask after React's listener); missing when a handler stopped the input's
+ *             propagation, and then toFrame starts at the keydown's listener
+ *   toFrame   from there to the frame callback that drew it (other tasks, earlier frame callbacks)
+ * Per key that is a class from a few comparisons and one more clock read: no DOM read, no work.
  *
  * Why: on 2026-09-02 the Mac app felt laggy while Chrome on the same server
  * was smooth, and there was no number anywhere for either. Profiling the app
  * process caught it idle: passive sampling misses latency the user feels.
  */
 import { inMacApp } from './mac-app';
-import { clientBudgets } from './client-budgets';
+import { clientBudgets, type MeasureDetail } from './client-budgets';
+import { isImeKey } from './ime-key';
 
 const WINDOW_MS = 30_000;
 /** Above this a keystroke is visibly late. */
@@ -71,6 +83,38 @@ export function isSlowWindow(w: LatencyWindow): boolean {
   return w.p95 > SLOW_P95_MS || w.max > FELT_MS * 2;
 }
 
+/** A key by its class: never which character. */
+export type KeyClass = 'char' | 'enter' | 'backspace' | 'delete' | 'ime' | 'shortcut' | 'other';
+
+export function keyClass(e: { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean }): KeyClass {
+  if (isImeKey({ isComposing: e.isComposing === true, keyCode: e.keyCode })) return 'ime';
+  if (e.ctrlKey || e.metaKey) return 'shortcut';
+  const key = typeof e.key === 'string' ? e.key : '';
+  if (key === 'Enter') return 'enter';
+  if (key === 'Backspace') return 'backspace';
+  if (key === 'Delete') return 'delete';
+  // One character (an astral one is two code units).
+  return key.length === 1 || (key.length === 2 && key.codePointAt(0)! > 0xffff) ? 'char' : 'other';
+}
+
+/** One key into a box, for the key budget: its own time, when its keydown was first handled, its class, and the end of its input's dispatch once seen. */
+export interface KeyStart { at: number; handledAt: number; kind: KeyClass; dispatchedAt?: number }
+
+/** A key's fields on its over-budget line: its class and parts (the header), in whole ms adding up as the exact ones do. */
+export function keyDetail(k: KeyStart): MeasureDetail {
+  return (painted, frameAt) => {
+    const frame = Math.min(Math.max(frameAt, k.at), painted);
+    const handled = Math.min(Math.max(k.handledAt, k.at), frame);
+    const ends: Array<[string, number]> = [['delay', handled]];
+    if (k.dispatchedAt !== undefined && k.dispatchedAt >= handled && k.dispatchedAt <= frame) ends.push(['handlers', k.dispatchedAt]);
+    ends.push(['toFrame', frame]);
+    const parts: Record<string, number> = {};
+    let shown = 0;
+    for (const [name, t] of ends) { const v = Math.round(t - k.at); parts[name] = v - shown; shown = v; }
+    return { key: k.kind, parts };
+  };
+}
+
 function isEditable(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
@@ -84,11 +128,14 @@ export interface InputLatencyDeps {
   report: (summary: LatencyWindow & { client: InputClient; url: string; reason: 'slow' | 'periodic' }) => void;
   client: InputClient;
   target: Pick<Document, 'addEventListener' | 'removeEventListener'>;
+  /** Where an input's dispatch ends: a bubbling listener here runs after the page's own (the window). */
+  endTarget: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   /**
    * A key changed its box's value (the `input` event after its keydown): the key speed budget
-   * (client-budgets.ts) from the keydown's own time to the frame that shows it, drawn.
+   * (client-budgets.ts) from the keydown's own time to the frame that shows it, drawn. Its
+   * `dispatchedAt` is filled in when its input's dispatch ends, after this call.
    */
-  keyShown: (keyAt: number) => void;
+  keyShown: (key: KeyStart) => void;
 }
 
 export function initInputLatencyMonitor(overrides: Partial<InputLatencyDeps> = {}): () => void {
@@ -104,10 +151,13 @@ export function initInputLatencyMonitor(overrides: Partial<InputLatencyDeps> = {
     }),
     client: overrides.client ?? detectInputClient(),
     target: overrides.target ?? document,
-    keyShown: overrides.keyShown ?? ((keyAt) => clientBudgets().start('key', keyAt).done()),
+    endTarget: overrides.endTarget ?? (typeof window.addEventListener === 'function' ? window : { addEventListener: () => {}, removeEventListener: () => {} }),
+    keyShown: overrides.keyShown ?? ((k) => clientBudgets().start('key', k.at, keyDetail(k)).done()),
   };
   // The last keydown in an editable, until its `input` (or the next key) takes it.
-  let pendingKey: { target: EventTarget | null; at: number } | null = null;
+  let pendingKey: { target: EventTarget | null; at: number; handledAt: number; kind: KeyClass } | null = null;
+  // The input event a key's measure waits to see the end of, and that key.
+  let dispatching: { e: Event; key: KeyStart } | null = null;
 
   let paint: number[] = [];
   let queue: number[] = [];
@@ -137,7 +187,7 @@ export function initInputLatencyMonitor(overrides: Partial<InputLatencyDeps> = {
     // anything negative or over a minute is not a keystroke we can time.
     const q = handled - t0;
     if (!(q >= 0 && q < 60_000)) return;
-    const key = { target: e.target, at: t0 };
+    const key = { target: e.target, at: t0, handledAt: handled, kind: keyClass(e as KeyboardEvent) };
     pendingKey = key;
     deps.raf(() => {
       // A key's own input comes before its frame: a key with none by now (Enter that sends, an
@@ -157,14 +207,23 @@ export function initInputLatencyMonitor(overrides: Partial<InputLatencyDeps> = {
     const key = pendingKey;
     if (!key || key.target !== e.target || e.isTrusted !== true) return;
     pendingKey = null;
-    deps.keyShown(key.at);
+    const shown: KeyStart = { at: key.at, handledAt: key.handledAt, kind: key.kind };
+    dispatching = { e, key: shown };
+    deps.keyShown(shown);
+  };
+  const onInputEnd = (e: Event) => {
+    if (dispatching?.e !== e) return;
+    dispatching.key.dispatchedAt = deps.now();
+    dispatching = null;
   };
 
   deps.target.addEventListener('keydown', onKeyDown, true);
   deps.target.addEventListener('input', onInput, true);
+  deps.endTarget.addEventListener('input', onInputEnd);
   return () => {
     deps.target.removeEventListener('keydown', onKeyDown, true);
     deps.target.removeEventListener('input', onInput, true);
+    deps.endTarget.removeEventListener('input', onInputEnd);
   };
 }
 
