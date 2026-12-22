@@ -34,7 +34,8 @@
  * above the view grow, the list's scroll keeper holds the row he reads, a stand-in as well as a
  * card (useThreadsHold.ts THREAD_CARD_ROWS).
  */
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 /** Cards drawn in the click's frame: more than a window shows. */
 export const FIRST = 6;
@@ -210,7 +211,7 @@ export function CardsSoon({ children }: { children: ReactNode }) {
 /** The list's `reopen` (Soon), for what brings the list back for one card; nothing outside a CardsSoon. */
 export function useReopenSoon(): () => void {
   const soon = useContext(SoonContext)?.soon ?? null;
-  return useCallback(() => soon?.reopen(), [soon]);
+  return useLeanCallback(() => soon?.reopen(), [soon]);
 }
 
 const ALWAYS = () => true;

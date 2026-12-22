@@ -153,7 +153,7 @@ const OBSERVERS: Record<string, Entry> = {
   'components/layout/AppShell.tsx': { kinds: ['not in a chat row'], note: 'app layout', users: ['App.tsx'] },
   'components/layout/PhoneStatusRow.tsx': { kinds: ['not in a chat row'], note: 'phone top bar', users: ['components/layout/PhoneTopBar.tsx'] },
   'components/notes/NotesBubbleMenu.tsx': { kinds: ['not in a chat row'], note: 'notes editor', users: ['components/notes/NotesEditor.tsx'] },
-  'components/org/cards-soon.tsx': { kinds: ['not in a chat row'], note: 'the Threads list', users: ['components/org/OrgThreads.tsx', 'components/org/thread-focus.ts'] },
+  'components/org/cards-soon.tsx': { kinds: ['not in a chat row'], note: 'the Threads list', users: ['components/org/OrgThreads.tsx', 'components/org/thread-cards-tree.tsx', 'components/org/thread-focus.ts'] },
   'components/org/FeedDots.tsx': { kinds: ['not in a chat row'], note: 'the Threads list', users: ['components/org/OrgThreads.tsx', 'components/org/OrgThreadsByState.tsx', 'components/org/OrgThreadsFlat.tsx'] },
   'components/org/leave-grow.ts': { kinds: ['not in a chat row'], note: 'org leave motion', users: ['components/org/leave-motion.ts'] },
   'components/org/OrgNodeDetail.tsx': { kinds: ['not in a chat row'], note: 'org page', users: ['pages/OrgPage.tsx'] },

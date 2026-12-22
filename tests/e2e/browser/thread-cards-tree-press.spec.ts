@@ -114,7 +114,9 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       const f = frames[first]
       const tops = [...new Set(frames.slice(first).map((x) => x.top))]
       const focus = frames.findIndex((x) => x.focusIn)
-      const facts = JSON.stringify({ view: name, width, where, cards: order.length, frames: frames.length, first, ms: f?.at, shown: f, focus, focusMs: frames[focus]?.at, drawnAt: frames.find((x) => !x.tree && x.soon === 0)?.at, tops })
+      // The frames that showed it elsewhere (the first few): which frame, when, and how much of the list was drawn then.
+      const moved = frames.map((x, i) => ({ i, at: x.at, top: x.top, cards: x.cards, soon: x.soon })).filter((x) => x.i >= first && (x.top === null || Math.abs(x.top - (f?.top ?? 0)) > 2)).slice(0, 6)
+      const facts = JSON.stringify({ view: name, width, where, cards: order.length, frames: frames.length, first, ms: f?.at, shown: f, focus, focusMs: frames[focus]?.at, drawnAt: frames.find((x) => !x.tree && x.soon === 0)?.at, tops, moved })
       note('tree row press', JSON.parse(facts) as Record<string, unknown>)
       expect(first, `the List is drawn: ${facts}`).toBeGreaterThanOrEqual(0)
       expect(f!.real && f!.marked && f!.inView, `the first frame of the List shows the asked card: a real card, marked, in view: ${facts}`).toBe(true)
