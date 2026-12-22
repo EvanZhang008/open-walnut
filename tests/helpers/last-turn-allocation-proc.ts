@@ -32,6 +32,8 @@ const MODE = process.env.LAST_MODE ?? 'edge';
 const TRANSCRIPT_MB = Number(process.env.LAST_TRANSCRIPT_MB ?? 34);
 const TAIL_MB = Math.min(TRANSCRIPT_MB, Number(process.env.LAST_TAIL_MB ?? 12));
 const MB = 1024 * 1024;
+/** MB of the CLI's own request records written after the last turn (`api-request` and its kin, LAST_NOISE_MB). */
+const NOISE_MB = Number(process.env.LAST_NOISE_MB ?? 0);
 const CWD = path.join(home, 'work');
 const sid = (k: number) => `5e55104b-0000-4000-8000-${String(k).padStart(12, '0')}`;
 
@@ -85,7 +87,8 @@ function writeTranscript(file: string, bytes: number, tail: number): number {
   const push = (o: unknown) => { const l = JSON.stringify(o) + '\n'; chunk.push(l); size += Buffer.byteLength(l); };
   const base = { sessionId: 'any', cwd: CWD, version: '2.1.300', isSidechain: false, userType: 'external' };
   fs.writeSync(fd, Buffer.from('\n'), 0, 1, pos - 1);
-  while (size < tail) {
+  const noise = NOISE_MB * MB;
+  while (size < tail - noise) {
     const at = (s: number) => new Date(t0 + n * 60_000 + s * 1000).toISOString();
     push({ ...base, type: 'user', uuid: `u${n}`, parentUuid: n ? `z${n - 1}` : null, timestamp: at(0), message: { role: 'user', content: `please water bed ${n}` } });
     push({ ...base, type: 'assistant', uuid: `a${n}`, parentUuid: `u${n}`, timestamp: at(1), message: { id: `m${n}a`, role: 'assistant', content: [{ type: 'text', text: `Checking bed ${n}.` }, { type: 'tool_use', id: `t${n}`, name: 'Bash', input: { command: `cat bed-${n}.log` } }] } });
@@ -93,6 +96,10 @@ function writeTranscript(file: string, bytes: number, tail: number): number {
     push({ ...base, type: 'assistant', uuid: `z${n}`, parentUuid: `r${n}`, timestamp: at(3), message: { id: `m${n}z`, role: 'assistant', content: [{ type: 'text', text: `Bed ${n} is watered \u4e2d\u6587 `.repeat(20) }] } });
     n++;
     if (chunk.length > 400) flush();
+  }
+  // What the CLI writes for each request it sends: parameters and digests of every message, no words.
+  for (let i = 0; size < tail; i++) {
+    push({ type: 'api-request', sessionId: 'any', timestamp: new Date(t0 + n * 60_000 + i).toISOString(), requestId: `req${i}`, digests: Array.from({ length: 600 }, (_, d) => ({ i: d, sha: `${i}-${d}-0123456789abcdef0123456789abcdef` })) });
   }
   flush();
   fs.closeSync(fd);

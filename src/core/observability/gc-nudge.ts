@@ -48,7 +48,14 @@ const MB = 1048576;
 // Replayed on that log, 136 of 192 asks still run, 4 of them over 300 ms (gc-nudge-gate.ts,
 // GC_PAUSE_MEMORY_MS). The skips are counted on the `memory sample` line (`gcNudge`); the nudge
 // line says the predicted pause, and whether a refresh or an emergency asked.
-export const GC_NUDGE_RSS_MB = 1536;
+//
+// 2.5 GB since 2026-12-22 (1.5 GB before). The Mac's 227 asks of 12-19 08:00Z to 12-22 16:30Z, the
+// emergency ones aside: under 2 GB, 81 asks freed a median of -1 MB (the footprint a start settles at
+// is live objects and pages the allocator keeps); 2 to 2.5 GB, 63 asks, 81 MB; past 2.5 GB, 83 asks,
+// about 300 MB. Replayed on that log this line keeps 79 of the 227 asks and 16.7 of their 33.1 s of
+// the loop, and still takes 26 of the 41 GB they gave back. Every ask over 250 ms (39) came while no
+// page or phone had Walnut in front of the person, so a rule on their presence would have cut none.
+export const GC_NUDGE_RSS_MB = 2560;
 export const GC_NUDGE_EVERY_MS = 3 * 60_000;
 // 2026-11-24, after the caches that cut the steady footprint to 1.3 to 2.3 GB: the bursts left
 // still climbed 2 to 3 GB in 4 to 6 s (2.3 to 5.0 GB, 13:53), and one ask brought each back to

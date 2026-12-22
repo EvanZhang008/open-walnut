@@ -14,7 +14,7 @@ import type { Request, Response } from 'express'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
-import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS } from '../../../src/core/observability/gc-nudge.js'
+import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS, GC_NUDGE_RSS_MB } from '../../../src/core/observability/gc-nudge.js'
 import {
   GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_PERSON_TAIL_MS,
   GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS, GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading,
@@ -31,8 +31,8 @@ import { log } from '../../../src/logging/index.js'
 
 /** A JS heap with plenty of garbage over the last full collection: the ledger's own rules want an ask. */
 const HEAP = 10_000
-/** A footprint the prior predicts well under 300 ms for (about 195 ms). */
-const SMALL = 2000
+/** A footprint the prior predicts well under 300 ms for (about 254 ms). */
+const SMALL = 2600
 
 let wall = Date.parse('2026-12-15T02:00:00Z')
 let mono = 0
@@ -106,8 +106,8 @@ describe('a person using Walnut', () => {
     const end = request('/api/tasks')
     // The tick and the rise probe both want one; neither asks. The probe's ask 2 s later is the same one.
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
-    expect(nudgeGcOnRise(wall, gc, 1600, HEAP)).toBe(false)
-    expect(nudgeGcOnRise(wall + 2_000, gc, 1600 + 600, HEAP)).toBe(false)
+    expect(nudgeGcOnRise(wall, gc, 2000, HEAP)).toBe(false)
+    expect(nudgeGcOnRise(wall + 2_000, gc, 2000 + 600, HEAP)).toBe(false)
     awake(20_000)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).not.toHaveBeenCalled()
@@ -204,8 +204,8 @@ describe('after a wake', () => {
     const wokeAt = wall
     awake(1_000)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
-    expect(nudgeGcOnRise(wall, gc, 1600, HEAP)).toBe(false)
-    expect(nudgeGcOnRise(wall + 2_000, gc, 1600 + 600, HEAP)).toBe(false)
+    expect(nudgeGcOnRise(wall, gc, 2000, HEAP)).toBe(false)
+    expect(nudgeGcOnRise(wall + 2_000, gc, 2000 + 600, HEAP)).toBe(false)
     awake(wokeAt + GC_NUDGE_WAKE_QUIET_MS - 1 - wall)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).not.toHaveBeenCalled()
@@ -213,6 +213,20 @@ describe('after a wake', () => {
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
     expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 emergency=0 skipped person=0 wake=2 pause=0')
+  })
+})
+
+describe('the footprint line', () => {
+  it('no ask under 2.5 GB, however much it rose: 81 of the Mac\'s asks under 2 GB freed a median of -1 MB (2026-12-22)', () => {
+    const gc = gcTaking(70)
+    nudgeGcUnderPressure(wall, gc, 1_000, HEAP)
+    awake(60_000)
+    nudgeGcUnderPressure(wall, gc, GC_NUDGE_RSS_MB - 1, HEAP)
+    expect(nudgeGcOnRise(wall, gc, GC_NUDGE_RSS_MB - 1, HEAP)).toBe(false)
+    expect(gc).not.toHaveBeenCalled()
+    expect(GC_NUDGE_RSS_MB).toBeGreaterThanOrEqual(2_500)
+    nudgeGcUnderPressure(wall, gc, GC_NUDGE_RSS_MB, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -229,16 +243,16 @@ describe('the predicted pause', () => {
     // At 2 GB the prior says 195 ms: it asks, and the collection took 900 ms. One slow pause moves nothing.
     tick(SMALL)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(predictGcPauseMs(wall, SMALL)).toBe(195)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(254)
     awake(GC_NUDGE_EVERY_MS)
     tick(SMALL)
-    expect(nudgeLines.at(-1)).toMatchObject({ beforeMb: SMALL, gcMs: 900, predictedMs: 195, heapMb: HEAP })
+    expect(nudgeLines.at(-1)).toMatchObject({ beforeMb: SMALL, gcMs: 900, predictedMs: 254, heapMb: HEAP })
     awake(GC_NUDGE_EVERY_MS)
     tick(SMALL)
     expect(gc).toHaveBeenCalledTimes(3)
     // Three: their median, scaled to the footprint, for footprints within 512 MB.
     expect(predictGcPauseMs(wall, SMALL)).toBe(900)
-    expect(predictGcPauseMs(wall, 2400)).toBe(1080)
+    expect(predictGcPauseMs(wall, 2400)).toBe(831)
     expect(predictGcPauseMs(wall, 2600)).toBe(254)
     awake(GC_NUDGE_EVERY_MS)
     tick(SMALL)
@@ -261,7 +275,7 @@ describe('the predicted pause', () => {
     awake(GC_PAUSE_MEMORY_MS)
     expect(predictGcPauseMs(wall, SMALL)).toBe(900)
     awake(1)
-    expect(predictGcPauseMs(wall, SMALL)).toBe(195)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(254)
   })
 
   it('skips never call a refresh while requests keep coming: a person may be using it between them', () => {
@@ -362,7 +376,7 @@ describe('the emergency line', () => {
       awake(GC_NUDGE_EVERY_MS)
     }
     expect(gc).toHaveBeenCalledTimes(3)
-    expect(predictGcPauseMs(wall, SMALL)).toBe(195)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(254)
     applyPressureReading('normal', wall)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(4)

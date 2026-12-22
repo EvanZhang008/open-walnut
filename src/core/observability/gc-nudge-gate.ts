@@ -41,6 +41,7 @@
  */
 
 import { appRequestQuietMs } from '../background-turns.js';
+import { lastUserActivity } from '../self-update/idle-gate.js';
 import { lastWokeAt } from '../../lib/sleep-ledger.js';
 import { memoryPressureLevel } from '../memory-pressure.js';
 
@@ -217,14 +218,29 @@ export function noteGcReading(footprintMb: number): void {
  * Whether a person waits on the loop now, so a pause nobody asked for (a forced collection, a heap
  * walk) must not run: 'person' while a request from the app or a page is in flight or ended under
  * GC_NUDGE_PERSON_TAIL_MS ago, 'wake' in the first GC_NUDGE_WAKE_QUIET_MS after the machine woke,
- * else null. The one reading of it: the forced collection (judgeGcAsk) and the memory burst line's
- * heap walk (memory-ledger.ts watchMemoryBurst) both ask here.
+ * else null. The forced collection (judgeGcAsk) asks here; the heap walk asks heapWalkWaitsOn, which adds to it.
  */
 export function personWaitsOn(now: number, quietMs: number = appRequestQuietMs(now)): 'person' | 'wake' | null {
   if (quietMs < GC_NUDGE_PERSON_TAIL_MS) return 'person';
   const woke = lastWokeAt();
   if (woke !== undefined && now - woke < GC_NUDGE_WAKE_QUIET_MS) return 'wake';
   return null;
+}
+
+/** The person has Walnut in front of them while their latest activity is this recent: a page or phone sends one heartbeat every 30 s (time-tracking), so two may be late. */
+export const PERSON_PRESENT_MS = 75_000;
+
+/**
+ * Whether a heap walk (memory-ledger.ts) must wait now: as personWaitsOn, or 'person' while Walnut is
+ * in front of the person. A walk gives no memory back, it only fills a diagnostic line, so unlike a
+ * collection it never runs while they use Walnut: of the Mac's 21 walks of 2026-12-19 to 12-22 (279 to
+ * 463 ms each where a CPU profile caught one), 6 did, between two requests of the page.
+ */
+export function heapWalkWaitsOn(now: number): 'person' | 'wake' | null {
+  const waits = personWaitsOn(now);
+  if (waits) return waits;
+  const seen = lastUserActivity();
+  return seen !== null && Math.abs(now - seen) < PERSON_PRESENT_MS ? 'person' : null;
 }
 
 /** The counts since the last call (the `memory sample` line's `gcNudge`), then zero. */

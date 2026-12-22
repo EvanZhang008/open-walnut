@@ -243,11 +243,11 @@ describe('nudgeGcUnderPressure', () => {
       // The live server, 2026-12-08 00:27 to 00:29: a tick's ask left 1297 MB reachable, the engine
       // collected once after it (heapUsed 1671), then the footprint climbed 2.3 to 5.9 GB in 12 s
       // with heapUsed at 1671 on every reading, 374 MB over what was left: under GC_NUDGE_GARBAGE_MB.
-      nudgeGcUnderPressure(t0, gc, 2236, 2000);
+      nudgeGcUnderPressure(t0, gc, 2636, 2000);
       expect(gc).toHaveBeenCalledTimes(1);
-      expect(nudgeGcOnRise(t0 + 60_000, gc, 2300, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 62_000, gc, 2300 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000, gc, 2300 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 60_000, gc, 2700, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 62_000, gc, 2700 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 64_000, gc, 2700 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(2);
       // After an ask the reading starts over: the same number read again is no evidence by itself.
       expect(nudgeGcOnRise(t0 + 70_000, gc, 3000, 1671)).toBe(false);
@@ -267,9 +267,9 @@ describe('nudgeGcUnderPressure', () => {
       const stillAsk = (at: number) => {
         _resetMemoryLedgerForTesting();
         gc.mockClear();
-        nudgeGcUnderPressure(at, gc, 2236, 2000);
-        expect(nudgeGcOnRise(at + 60_000, gc, 2300, 1671)).toBe(false);
-        expect(nudgeGcOnRise(at + 64_000, gc, 2300 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+        nudgeGcUnderPressure(at, gc, 2636, 2000);
+        expect(nudgeGcOnRise(at + 60_000, gc, 2700, 1671)).toBe(false);
+        expect(nudgeGcOnRise(at + 64_000, gc, 2700 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
         expect(gc).toHaveBeenCalledTimes(2);
       };
       // Growth outside the heap: the footprint never falls after the ask, and keeps climbing.
@@ -281,8 +281,8 @@ describe('nudgeGcUnderPressure', () => {
       expect(gc).toHaveBeenCalledTimes(3);
       // Garbage: the footprint fell 800 MB after the ask, so the next still climb asks again at once.
       stillAsk(t0 + 1_000_000);
-      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 2000, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 1_080_000, gc, 2000 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 2100, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 1_080_000, gc, 2100 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(3);
     } finally { info.mockRestore(); }
   });
@@ -420,6 +420,28 @@ describe('watchMemoryBurst', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it.runIf(!!process.versions.bun)('the heap walk waits while Walnut is in front of the person, even between two requests, and runs once they are gone', async () => {
+    // 2026-12-19 to 12-22 on the Mac: 6 of 21 walks ran while a page or phone had just sent its 30 s heartbeat.
+    const { noteUserActivity, resetUserActivityForTest } = await import('../../../src/core/self-update/idle-gate.js');
+    const { __resetBackgroundTurnsForTest } = await import('../../../src/core/background-turns.js');
+    const { PERSON_PRESENT_MS } = await import('../../../src/core/observability/gc-nudge-gate.js');
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const lines = (m: string) => warn.mock.calls.filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
+    __resetBackgroundTurnsForTest();
+    try {
+      const t = Date.now();
+      noteUserActivity(t);
+      await watchMemoryBurst(t, 2000);
+      expect(await watchMemoryBurst(t + 30_000, BURST_HEAP_WALK_MB)).toBe(true);
+      expect(lines('memory burst')[0]!.heapSkipped).toBe('person');
+      expect(lines('memory burst')[0]).not.toHaveProperty('heap');
+      await watchMemoryBurst(t + PERSON_PRESENT_MS - 1, BURST_HEAP_WALK_MB);
+      expect(lines('memory burst heap')).toHaveLength(0);
+      await watchMemoryBurst(t + PERSON_PRESENT_MS, BURST_HEAP_WALK_MB);
+      expect(lines('memory burst heap')).toHaveLength(1);
+    } finally { warn.mockRestore(); resetUserActivityForTest(); }
+  });
+
   it.runIf(!!process.versions.bun)('a walk put off for the person is taken at a later check nobody waits on, and dropped after BURST_HEAP_WALK_MAX_DEFER_MS', async () => {
     // 2026-12-16 05:58Z to 08:07Z on the Mac: every burst's walk was skipped for the app's polls while the live heap
     // grew 1.9 to 4.8 GB; walking anyway once the wait ran out held the loop for the person twice, 691 ms in all.
@@ -469,7 +491,7 @@ describe('watchMemoryBurst', () => {
 
   it('every heap walk in src/ is the on-demand report or waits for the person', () => {
     // A heap walk (bun:jsc heapStats) holds the loop for every object on the heap: a new caller
-    // either asks personWaitsOn first or is listed here with why a person asked for it.
+    // either asks heapWalkWaitsOn first or is listed here with why a person asked for it.
     const sites: string[] = [];
     const walk = (dir: string): void => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -481,7 +503,7 @@ describe('watchMemoryBurst', () => {
             if (!/\.heapStats\(\)/.test(l)) return;
             const before = lines.slice(Math.max(0, i - 12), i).join('\n');
             const rel = path.relative(ROOT, full).split(path.sep).join('/');
-            sites.push(`${rel}:${/opts\.heap/.test(before) ? 'asked' : /personWaitsOn|heapSkipped/.test(before) ? 'gated' : 'ungated'}`);
+            sites.push(`${rel}:${/opts\.heap/.test(before) ? 'asked' : /heapWalkWaitsOn|heapSkipped/.test(before) ? 'gated' : 'ungated'}`);
           });
         }
       }

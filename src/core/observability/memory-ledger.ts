@@ -18,7 +18,7 @@ import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { LOG_DIR } from '../../constants.js';
 import { bunGc, nudgeGcOnRise, _resetGcNudgeForTesting } from './gc-nudge.js';
-import { personWaitsOn, takeGcNudgeCounts } from './gc-nudge-gate.js';
+import { heapWalkWaitsOn, takeGcNudgeCounts } from './gc-nudge-gate.js';
 import { memoryReadingMb, physFootprintMb } from './footprint.js';
 import { loadJsc } from './jsc.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
@@ -328,7 +328,7 @@ let lastBurstHeapWalkRssMb = Infinity;
 let pendingHeapWalk: { since: number; rssMb: number } | null = null;
 
 /** One walk of the heap by type (it holds the loop for every object on it). Its callers ask
- * personWaitsOn first: a walk never runs while a person waits on the loop. */
+ * heapWalkWaitsOn first: a walk never runs while a person waits on the loop or uses Walnut. */
 function walkHeap(j: NonNullable<Awaited<ReturnType<typeof loadJsc>>>, now: number, rssMb: number): { liveMb?: number; extraMb?: number; objects: number; topTypes: Array<[string, number]> } {
   lastBurstHeapWalkAt = now;
   lastBurstHeapWalkRssMb = rssMb;
@@ -346,7 +346,7 @@ async function takePendingHeapWalk(now: number, rssMb: number): Promise<void> {
   const p = pendingHeapWalk;
   if (!p) return;
   if (now - p.since >= BURST_HEAP_WALK_MAX_DEFER_MS) { pendingHeapWalk = null; return; }
-  if (personWaitsOn(now)) return;
+  if (heapWalkWaitsOn(now)) return;
   const j = await loadJsc();
   if (!j) { pendingHeapWalk = null; return; }
   pendingHeapWalk = null;
@@ -387,7 +387,7 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   // A walk holds the loop (2026-12-15 14:23:42Z on the Mac: 279 ms at 3.4 GB, while the person
   // used Walnut): never while a person waits on it; the next burst walks instead.
   // A skipped walk is taken later, at the first check nobody waits on the loop (takePendingHeapWalk).
-  const heapSkipped = walkDue ? personWaitsOn(now) : null;
+  const heapSkipped = walkDue ? heapWalkWaitsOn(now) : null;
   if (heapSkipped && !pendingHeapWalk) pendingHeapWalk = { since: now, rssMb };
   if (j && walkDue && !heapSkipped) {
     pendingHeapWalk = null;
