@@ -59,6 +59,9 @@ describe('a decision he answers in the chat', () => {
   for (const [writer, state] of [['its own', 'working'], ['its own', 'waiting'], ['another task\'s', 'working'], ['another task\'s', 'waiting']] as const) {
     it(`a ${state} line by ${writer} session ends the asking: no needs, no options, not listed as waiting on him, his answer on it`, async () => {
       const name = `Gate ${writer === 'its own' ? 'one' : 'two'} ${state}`
+      // The turn that asks him ends before he answers: a card the line's own turn opened keeps what the op said (reply-card-op.ts).
+      await say(`Look at ${name}.`)
+      const asking = await cliTakesAndAnswers()
       const made = await op('thread_create', {
         title: `${name}: which way should it swing?`, from: 'task', text: 'Should the garden gate swing inward or outward? I recommend inward: the path stays clear.',
         reply: 'Should the garden gate swing inward or outward? I recommend inward, as the path outside stays clear. Once you pick, I hang it that way today.',
@@ -67,14 +70,14 @@ describe('a decision he answers in the chat', () => {
       expect(made.ok, JSON.stringify(made)).toBe(true)
       const id = (made as { result: { thread: { id: string } } }).result.thread.id
       expect(await thread(id)).toMatchObject({ state: 'needs', options: [{ label: 'Inward' }, { label: 'Outward' }] })
+      await questionAfter(await turnEnds(asking, 'The card holds the choice.'))
+      expect((await thread(id)).state).toBe('needs')
       expect(await waitingOnHim()).toContain(id)
 
       // He answers in the chat, with no tap on the card.
       const answer = `Inward please, for ${name}.`
       await say(answer)
       const rows = await cliTakesAndAnswers()
-      const filed = await op('thread_file', { text: answer, thread: id })
-      expect(filed.ok, JSON.stringify(filed)).toBe(true)
       const line = `<walnut-card open="${id}"/>\nHanging it to swing inward.\n<walnut-card thread="${id}" state="${state}" latest="Being hung to swing inward"/>`
       if (writer === 'its own') await questionAfter(await turnEnds(rows, line))
       else {
@@ -89,12 +92,19 @@ describe('a decision he answers in the chat', () => {
       const t = await thread(id)
       expect(t.state).not.toBe('needs')
       expect(t.options, 'its buttons are gone').toBeUndefined()
-      expect(t.messages.map((m) => m.text)).toContain(answer)
       // The thread as every page reads it, and the list its session is told.
       const read = await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`)).json() as { thread: { state: string; options?: unknown } }
       expect(read.thread.state).not.toBe('needs')
       expect(read.thread.options).toBeUndefined()
       expect(await waitingOnHim()).not.toContain(id)
+
+      // Filed after the line, so it was the line that ended the asking (his words filed on a card end it too).
+      const filed = await op('thread_file', { text: answer, thread: id })
+      expect(filed.ok, JSON.stringify(filed)).toBe(true)
+      const after = await thread(id)
+      expect(after.messages.map((m) => m.text)).toContain(answer)
+      expect(after.state).not.toBe('needs')
+      expect(after.options).toBeUndefined()
     }, 120_000)
   }
 })

@@ -432,7 +432,7 @@ const CREATE_INPUT = {
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: the thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
-  state: z.enum(['needs', 'answered', 'working', 'pending']).optional().describe('Default needs (it waits on him); working or pending: out of his sight for now'),
+  state: z.enum(['needs', 'answered', 'working', 'pending']).optional().describe('Default needs (it waits on him)'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   ...ASK_INPUT,
   supersedes: SUPERSEDES_ARG,
