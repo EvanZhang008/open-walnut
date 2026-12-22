@@ -19,7 +19,7 @@
 
 import { log } from '../../logging/index.js'
 import { allAlarms, logLineOwners } from './alarms.js'
-import { flapHeld, sameEpisode } from './transitions.js'
+import { episodeStart, flapHeld, sameEpisode } from './transitions.js'
 import { DISK_WRITTEN_DAY_METRIC, DISK_WRITTEN_METRIC, MinuteCollector, type SignatureCount } from './collect.js'
 import { evaluateAlarm, fillPattern, indexRows, matchSeries, MINUTE_MS, parseSeriesKey, type RowIndex } from './evaluate.js'
 import {
@@ -431,8 +431,8 @@ export class HealthMonitor {
       if (running === undefined) await this.besideTicks(inst, autoFix, this.autoFix(autoFix, inst, now))
       // One that never ends counts as failed after the grace, so the alarm still reaches a task. The
       // grace is this episode's: a fix begun in the last one may have run for longer.
-      else if (now - Math.max(running, inst.since) >= graceMin * MINUTE_MS) {
-        this.autoFixed(inst, autoFix, Math.max(running, inst.since), { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
+      else if (now - Math.max(running, episodeStart(inst)) >= graceMin * MINUTE_MS) {
+        this.autoFixed(inst, autoFix, Math.max(running, episodeStart(inst)), { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
       }
       return
     }
