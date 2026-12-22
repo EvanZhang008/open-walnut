@@ -88,7 +88,8 @@ export async function shareSources(top: string, disk = fs.statSync(top).dev): Pr
     if (isMacGuarded(repo, os.homedir())) continue
     for (const t of await treesOf(repo)) {
       const at = await realOf(t.top)
-      if (at && at !== self && !found.has(at) && fs.statSync(at).dev === disk) found.set(at, (head && t.head === head ? 0 : 2) + (t.main ? 0 : 1))
+      if (!at || at === self || found.has(at) || (await fsp.stat(at)).dev !== disk) continue
+      found.set(at, (head && t.head === head ? 0 : 2) + (t.main ? 0 : 1))
     }
   }
   return [...found].sort((a, b) => a[1] - b[1]).slice(0, MAX_SOURCES).map(([p]) => p)
