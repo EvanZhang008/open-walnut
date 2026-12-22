@@ -70,6 +70,7 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-card-answer.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
   // The combined box's own "Acknowledge n replies" (threads_compact): the card's write of several replies, no one box's, so its failure is the card's line.
+  'web/src/components/org/CardAckAll.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/ThreadCompactBox.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-reply-entries.tsx': 'web/src/components/org/thread-reply-entries.tsx',
   'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
