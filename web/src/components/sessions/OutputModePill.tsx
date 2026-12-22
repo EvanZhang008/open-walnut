@@ -15,11 +15,12 @@
  * (src/core/sessions/output-mode.ts).
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { SessionOutputMode } from '@open-walnut/core';
 import { DEFAULT_SESSION_OUTPUT_MODE } from '@open-walnut/core';
 import { updateSession } from '@/api/sessions';
 import { fetchConfig } from '@/api/config';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
 
@@ -80,7 +81,9 @@ function loadSharedDefault(force = false): Promise<void> {
 }
 
 function useConfiguredOutputMode(): SessionOutputMode {
-  const [mode, setMode] = useState<SessionOutputMode>(sharedDefault);
+  // Every config change reads the default again and tells every pill, in any key: a pill that
+  // holds it already is not set to it (useSetOnChange.ts tells why a set of the value held costs a run).
+  const [mode, setMode] = useSetOnChange<SessionOutputMode>(sharedDefault);
   useEffect(() => {
     subscribers.add(setMode);
     setMode(sharedDefault);   // a later pill adopts the already-loaded value
