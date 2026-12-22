@@ -95,7 +95,7 @@ describe('his words take the card off Needs you, and it comes back only from the
   })
 
   it('his own writes and a first ask with no words of his are never asked', () => {
-    const r = openThread(emptyThreads('triage-1'), { title: 'Store passkeys in the password extension?', text: 'Store passkeys beside passwords? I recommend yes.', reply: 'Store passkeys in the password extension? I recommend yes: one place for both, and it already syncs. Once you pick, I set it up and tell you when it is done.', from: 'node', ...KIND, options: [{ label: 'Store passkeys' }, { label: 'Passwords only' }] }, TASK, at(1, 0))
+    const r = openThread(emptyThreads('triage-1'), { title: 'Store passkeys in the password extension?', text: 'Store passkeys beside passwords? I recommend yes.', reply: 'Store passkeys in the password extension? I recommend yes: one place for both, and it already syncs.', from: 'node', ...KIND, options: [{ label: 'Store passkeys' }, { label: 'Passwords only' }] }, TASK, at(1, 0))
     expect(r.thread.state).toBe('needs')
     const filed = fileMessage(emptyThreads('triage-1'), { text: 'Turn the sprinkler back on', via: 'chat', at: at(1, 0) })
     expect(updateThread(filed.file, filed.thread.id, { state: 'needs' }, 'human', at(1, 1)).thread.state).toBe('needs')

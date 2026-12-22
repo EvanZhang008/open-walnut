@@ -2415,10 +2415,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const unclear = askClarityRefusal(questionOfCard(shown), [patch.reply ?? cur.reply, cur.opener?.text].filter(isStr).join('\n'),
       choiceLabels(patch.options ?? cur.options),
       isStr(patch.design_review) ? patch.design_review : showsDesign([cur.title, cur.ask, cur.reply].filter(isStr).join('\n')) ? 'small: reviewed when it was handed over' : '',
-      { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options), standalone: true,
-        // The card keeps no kind: one handed with no buttons (a fact he answers in words) is not asked for them
-        // again on a reword; taking its buttons off, or a kind it names now, is read as written (ask-choice.ts).
-        freeText: patch.user_kind === 'user_info' || (patch.options === undefined && !choiceLabels(cur.options).length), shown });
+      { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options), standalone: true, shown });
     if (unclear) throw new ThreadError(unclear.includes(NO_BUTTONS_WORDS) ? 'needs_options' : 'user_kind', 409, unclear.replace(/^Not sent to the user:/, 'Not handed to the user:'));
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');

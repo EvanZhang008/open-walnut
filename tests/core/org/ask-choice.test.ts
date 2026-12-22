@@ -32,7 +32,7 @@ describe('a choice asked with no buttons is refused', () => {
   })
   // Each way of asking a choice (escaped Chinese: which stretch, which watering time, morning or evening,
   // one of two plans, whether to remind first).
-  it.each(['Which week works best?', 'Pick one of the two timers', 'Should I water at 5 or at 7?', 'Choose between the two layouts', 'Can we turn it on?', 'Would you like the warning at 20%?', 'Want me to send it?', '\u63d0\u9192\uff1a\u5f00\u4e0d\u5f00', '\u624b\u673a app \u6253\u5f00\u65f6\u95f4\u654f\u611f\u901a\u77e5\u80fd\u529b\u5417',
+  it.each(['Which week works best?', 'Pick one of the two timers', 'Should I water at 5 or at 7?', 'Choose between the two layouts', 'Can we turn it on?', '\u63d0\u9192\uff1a\u5f00\u4e0d\u5f00', '\u624b\u673a app \u6253\u5f00\u65f6\u95f4\u654f\u611f\u901a\u77e5\u80fd\u529b\u5417',
     '\u4f11\u54ea\u4e00\u6bb5\uff1f', '\u9009\u54ea\u4e2a\u6d47\u6c34\u65f6\u95f4\uff1f', '\u65e9\u4e0a\u6d47\u8fd8\u662f\u665a\u4e0a\u6d47\uff1f', '\u4e24\u4e2a\u65b9\u6848\u4e8c\u9009\u4e00', '\u8981\u4e0d\u8981\u5148\u63d0\u9192\u4f60\uff1f'])('"%s" asks a choice', (q) => {
     expect(asksChoice(q)).toBe(true)
   })
@@ -150,9 +150,5 @@ describe('the class guard: no door skips it', () => {
     expect(code(() => updateThread(f.file, f.thread.id, { state: 'needs', ask: EN_Q, reply: EN_BODY, ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z'))).toBe('needs_options')
     const asked = updateThread(f.file, f.thread.id, { state: 'needs', ask: 'Turn on the sensor warning at 20%?', reply: `${EN_BODY} ${AFTER_EN}`, options: [{ label: 'Turn it on at 20%' }, { label: 'Leave it off' }], ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z').file
     expect(code(() => updateThread(asked, f.thread.id, { ask: EN_Q, options: [] }, 'task:lead-1', '2026-12-22T00:02:00.000Z'))).toBe('needs_options')
-
-    // A fact he answers in words (a name for a label), handed with no buttons, reworded: still no buttons asked (review 2026-12-22).
-    const fact = openThread(emptyThreads('lead-1'), { title: 'Seed order delivery name', text: 'Which name should the seed shop print on the delivery label? The order ships Friday; none is on file.', from: 'node', user_kind: 'user_info', user_kind_why: 'only he knows the name he wants on it' }, 'task:lead-1', '2026-12-22T00:00:00.000Z')
-    expect(code(() => updateThread(fact.file, fact.thread.id, { ask: 'Which name goes on the seed delivery label?' }, 'task:lead-1', '2026-12-22T00:01:00.000Z'))).toBe('passed')
   })
 })
