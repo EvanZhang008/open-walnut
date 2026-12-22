@@ -2174,7 +2174,7 @@ are gone with it.
   (`tests/web/scroller-size-container.test.ts`), keeps this list's place, measured and held by
   `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`. On a phone every line of the row is a
   finger tall, by one rule for all of them, so the targets of two lines never meet; the row keeps
-  2 px between its lines there and the older cards' strip 2 px above and below its words and key
+  2 px between its lines there and the older cards' strip 4 px above its words and nothing under its key
   (each line is a finger tall by itself, so no target is smaller for it).
   The rule holds for every line of the row, by the line's place and not by its name (a new line has
   it with no rule of its own): each is one line, its words cut with an ellipsis, its keys at their
@@ -2194,9 +2194,15 @@ Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-list-bar-model.tes
 width, every line the row can have, and every part of them drawn with six times its words),
 `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts` (the list keeps its place in WebKit when
 an ancestor is hidden and shown again),
-`tests/e2e/browser/thread-clear-all-top.spec.ts` (the Threads list),
-`tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for 4.5 s after
-the press; the focus after a press by Enter, Space and the mouse, the sweep off and on).
+`tests/e2e/browser/thread-list-bar-side-wide.spec.ts` (the side pane's row of 442 px is one line, and
+stays as tall while a card greys and goes), `tests/e2e/browser/thread-list-bar-short-pane.spec.ts` (a
+short pane: the row scrolls away with the cards; the keys by the threshold at each width),
+`tests/e2e/browser/thread-list-bar-steady.spec.ts` (ten Acknowledges move nothing in the row; what
+takes the focus is never under it). Clear all on the greyed cards, with the row holding none:
+`tests/e2e/browser/thread-clear-all-top.spec.ts` (two cards let go in one press, a list too short to
+scroll), `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for
+4.5 s after the press), `tests/e2e/browser/thread-clear-all-top-boxes.spec.ts` and
+`tests/e2e/browser/thread-clear-all-cut-card.spec.ts` (a greyed box let go by a greyed card's key).
 
 ### threads_compact: several unread replies become one
 
