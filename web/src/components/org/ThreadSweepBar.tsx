@@ -103,8 +103,9 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
         {/* The decisions that are open: a key of their own, beside the count key or after the words that
             stand in its place. Always this one place in the row, so the key stays the same element (and
-            keeps his focus) when the count key gives way to the words or comes back. */}
-        {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open">{!words.key && SWEEP_WORDS_GAP}<DecisionsKey sweep={sweep} /></span>}
+            keeps his focus) when the count key gives way to the words or comes back. The dot before
+            it is a span: on a line of its own (a row of the middle widths, thread-list-bar.css) the key leads the line. */}
+        {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open">{!words.key && <span className="thread-sweep-open-gap">{SWEEP_WORDS_GAP}</span>}<DecisionsKey sweep={sweep} /></span>}
         <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
       </div>
       {sweep.refused && (

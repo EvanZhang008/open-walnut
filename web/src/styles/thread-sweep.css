@@ -16,6 +16,9 @@
    decisions of two beside the keys, or the narrowest side pane) the decisions key gives way next, cut
    with an ellipsis, and with it the words that stand in the count key's place. Never the count key. */
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: nowrap; column-gap: 8px; min-width: 0; min-height: 28px; }
+/* In a row of the middle widths the line is a grid of two lines, the decisions key the second
+   (thread-list-bar.css, by the row's width): its columns and lines are written here, with the line. */
+.thread-sweep-top { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-auto-rows: minmax(28px, auto); row-gap: 4px; }
 .thread-sweep-top > .btn { flex: none; white-space: nowrap; }
 .thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; }
 /* What stands in the key's place once nothing recent is left, and what says a batch was acknowledged:

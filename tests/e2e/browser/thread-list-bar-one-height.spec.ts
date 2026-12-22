@@ -48,7 +48,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
-import { KEYS_BESIDE, OLDER_BESIDE, acknowledge } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, OLDER_BESIDE, ONE_LINE, acknowledge } from './thread-clear-all-top-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -92,6 +92,9 @@ const LAYOUTS: Layout[] = [
   { name: 'the wide pane above the chat', view: DESK, shot: 'wide' },
   ...(AB ? [] : [
     { name: 'at the keys\' threshold', view: DESK, force: KEYS_BESIDE },
+    // The middle range: the keys beside the count, the decisions key a line of its own.
+    { name: 'at the one line\'s threshold', view: DESK, force: ONE_LINE },
+    { name: 'one pixel under the one line\'s threshold', view: DESK, force: ONE_LINE - 1 },
     { name: 'a side pane 441 px wide', view: DESK, side: 441, shot: '441' },
     { name: 'one pixel under the keys\' threshold', view: DESK, force: KEYS_BESIDE - 1 },
     { name: 'at the older line\'s threshold', view: DESK, force: OLDER_BESIDE },
@@ -204,6 +207,8 @@ interface Walk {
   decisionsCut: boolean
   /** With the widest words: the keys on the count's line, the older cards' key on its words' line, and what one line of each needs (px). */
   keysBeside: boolean | null
+  /** The decisions key stands in the count key's line (false: on a line of its own under it). */
+  decisionsBeside: boolean | null
   olderBeside: boolean | null
   keysNeed: number
   olderNeed: number
@@ -317,6 +322,7 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   const sameLine = (a: Element, b: Element) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs((x.top + x.bottom) / 2 - (y.top + y.bottom) / 2) < Math.max(x.height, y.height) / 2 }
   const w = (el: Element | null) => el?.getBoundingClientRect().width ?? 0
   const keysBeside = top && keys ? sameLine(top, keys) : null
+  const decisionsBeside = first && decisions ? sameLine(first, decisions) : null
   const olderBeside = olderWords && olderKey ? sameLine(olderWords, olderKey) : null
   const gap = (el: Element, side: 'marginLeft' | 'columnGap' | 'paddingLeft' | 'paddingRight') => parseFloat(getComputedStyle(el)[side]) || 0
   // The decisions key behind the words takes back a part of the line's gap (its own margin, thread-sweep.css).
@@ -364,7 +370,7 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
     runs(false)
     for (const back of undo.splice(0).reverse()) back()
   }
-  return { heights, faults, stretched, parts: holders.length, organize: [...organizeAt], sum99, decisionsCut, keysBeside, olderBeside, keysNeed, olderNeed, drawn, noteWas, sums }
+  return { heights, faults, stretched, parts: holders.length, organize: [...organizeAt], sum99, decisionsCut, keysBeside, decisionsBeside, olderBeside, keysNeed, olderNeed, drawn, noteWas, sums }
 }, [RAIL, phone] as const)
 
 /** A picture of the row and the top of the first card under it. */
@@ -445,7 +451,16 @@ function holds(l: Layout, at: { inner: number }, w: Walk, what: string): void {
   check(w.drawn, `${l.name}, ${what}: every part the walk rewrites is drawn`).toEqual(expect.arrayContaining(parts))
   check(w.drawn.includes('count') || w.drawn.includes('said'), 'the count key, or the words in its place, is drawn').toBe(true)
   check(w.noteWas, 'the page\'s own note is empty while the walk writes its own').toBe('')
-  check(tall, `${l.name}, ${what}: one height and one place of the first card for every wording`).toHaveLength(1)
+  // Between the keys' threshold and the one line's, the decisions key is a line of its own: the row
+  // has that line or not (which lines it has), so two heights, each the same for every wording.
+  const stacked = at.inner >= KEYS_BESIDE && at.inner < ONE_LINE
+  const by = (has: boolean) => [...new Set(Object.entries(w.heights).filter(([wording]) => wording.includes('| no decisions key |') !== has).map(([, h]) => h))]
+  if (stacked && !AB) {
+    check(by(false), `${l.name}, ${what}: one height and one place of the first card for every wording with no decisions key`).toHaveLength(1)
+    check(by(true), `${l.name}, ${what}: one height and one place of the first card for every wording with a decisions key`).toHaveLength(1)
+    check(by(true)[0], `${l.name}, ${what}: the decisions key's line makes the row taller`).not.toBe(by(false)[0])
+  } else check(tall, `${l.name}, ${what}: one height and one place of the first card for every wording`).toHaveLength(1)
+  if (!AB && w.decisionsBeside !== null) check(w.decisionsBeside, `${l.name}, ${what}: the decisions key stands in the count's line except between ${KEYS_BESIDE} and ${ONE_LINE} px, where it is a line of its own`).toBe(!stacked)
   check(w.stretched, `${l.name}, ${what}: no part of the row changes its height with its words`).toEqual([])
   check(w.parts, 'parts that hold words were stretched').toBeGreaterThanOrEqual(parts.length - 1)
   check(faults, `${l.name}, ${what}: nothing he can press is cut, runs out of the row or meets another key`).toEqual([])

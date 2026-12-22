@@ -18,6 +18,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, type View } from './thread-leave-stay-helpers'
 import { PHASE, SHOTS, cleanLook, note, openLook, seedLook, type Look } from './thread-look-helpers'
+import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -67,8 +68,13 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   })
   const taps = Array.from(line.querySelectorAll('.wn-seg-item, .btn')).map((el) => ({ key: (el.textContent ?? '').trim(), height: r1(el.getBoundingClientRect().height), width: r1(el.getBoundingClientRect().width), ...probe(el) }))
   const strip = line.querySelector<HTMLElement>('.wn-seg')
+  // The count key at the row's left, and the row's width inside its padding (what its layout follows).
+  const count = bar.querySelector<HTMLElement>('[data-testid="thread-sweep-key"]')?.getBoundingClientRect()
+  const pad = getComputedStyle(bar)
   return {
     bar: r1(bar.getBoundingClientRect().height), line: r1(line.getBoundingClientRect().height), drawn, taps,
+    inner: r1(bar.getBoundingClientRect().width - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)),
+    count: count ? { middle: r1(count.top + count.height / 2), right: r1(count.right) } : null, keysLeft: r1(line.getBoundingClientRect().left),
     // The switch's own scroller never scrolls up and down (its targets fit inside it).
     stripScrolls: strip ? strip.scrollHeight - strip.clientHeight : 0,
     wraps: line.scrollWidth - line.clientWidth,
@@ -91,6 +97,14 @@ for (const p of PHONES) {
     for (const t of at.taps) {
       expect.soft([t.above, t.middle, t.below], `"${t.key}" takes a finger 44 px tall about its middle`).toEqual([true, true, true])
       expect.soft(t.width, `"${t.key}" is a finger wide`).toBeGreaterThanOrEqual(44)
+    }
+    // From the keys' threshold up (a phone at 390) the keys stand at the right of the count's line, on
+    // its middle line and clear of the count key; under it (a phone at 359) on the line under the count.
+    if (at.count) {
+      if (at.inner >= KEYS_BESIDE) {
+        expect.soft(Math.abs(at.count.middle - at.drawn[0]!.middle), `a row ${at.inner} px wide: the keys share the count key's middle line (px apart)`).toBeLessThanOrEqual(0.5)
+        expect.soft(at.keysLeft - at.count.right, 'the keys start clear of the count key (px)').toBeGreaterThanOrEqual(8)
+      } else expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
     }
     expect.soft(at.stripScrolls, 'the switch scrolls up and down by (px)').toBeLessThanOrEqual(0)
     expect.soft(at.wraps, 'the keys\' line is cut sideways by (px)').toBeLessThanOrEqual(0)

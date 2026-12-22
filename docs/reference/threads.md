@@ -2145,10 +2145,17 @@ are gone with it.
   name for a screen reader stays whole), and the words that stand in the count key's place; the keys
   are one line, at the row's right, each at its size; Organize keeps one width at rest and while it
   runs. Where a part goes to a line
-  of its own is decided by the row's width alone, in two container queries on the row
+  of its own is decided by the row's width alone, in three container queries on the row
   (`thread-list-bar.css`, each threshold written once with the sum it comes from): under a count the
   keys stand at the right of the count's line from the keys' threshold up and on the line under it
-  below that. The keys' threshold is 428 px of the row inside its padding, what the line holds in the wider of the fonts measured, so the Org page's side pane
+  below that. The keys' threshold is 336 px of the row inside its padding, what the count key and
+  the keys need, so a phone 390 px wide (358 inside) keeps one line above its cards and the older
+  cards' line; one at 359 (327 inside) keeps the keys on their own line. From there up to the one
+  line's threshold the decisions key, while a decision is open, is a line of its own under the
+  count key (the row has that line or not: its height still follows its width and which lines it
+  has, never the words in a line; on a phone the row is 46 px taller while a decision is open,
+  32 px elsewhere). The one line's threshold is 428 px, what the line holds with the decisions key
+  too in the wider of the fonts measured, so the Org page's side pane
   (a row 442 px wide, 434 inside) is one line with room to spare, whatever the font: a wider font cuts the decisions key, it adds no
   line. The older cards' key stands beside its words from its own threshold up and under them
   below that. The row is a size container inside the list's scroller; WebKit, which was measured

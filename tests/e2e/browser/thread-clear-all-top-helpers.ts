@@ -23,9 +23,10 @@ export const threadsOf = async (request: APIRequestContext, task: string) =>
   ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []
 
 /**
- * The row's two thresholds, read where they are written once (thread-list-bar.css): the width of the
- * row inside its padding from which the keys stand beside the count, and the one from which the
- * older cards' key stands beside its words.
+ * The row's thresholds, read where they are written once (thread-list-bar.css): the width of the
+ * row inside its padding from which the keys stand beside the count, the one from which the
+ * decisions key stands in that line too, and the one from which the older cards' key stands beside
+ * its words.
  */
 const BAR_SHEET = fs.readFileSync('web/src/styles/thread-list-bar.css', 'utf8')
 const thresholdOf = (part: string): number => {
@@ -33,6 +34,8 @@ const thresholdOf = (part: string): number => {
   return found.length === 1 ? Number(found[0]![1]) : NaN
 }
 export const KEYS_BESIDE = thresholdOf('.thread-list-bar-keys')
+/** From this width the decisions key stands in the count's line too (the row is one line); between KEYS_BESIDE and it, the decisions key is a line of its own under the count key. */
+export const ONE_LINE = thresholdOf('align-self: stretch')
 export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
 /** The width of the bar row in `root` inside its padding (px): what its layout follows. */
 export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
