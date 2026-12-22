@@ -142,7 +142,7 @@ describe('a /ws session:send while the Mac is away', () => {
     const r = rig()
     const ws = await connect()
     const minted = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'No op id on this frame' })
-    expect(minted).toMatchObject({ ok: true, payload: { delivered: true, messageId: expect.stringMatching(/^qm-op-[0-9a-f]{16}$/) } })
+    expect(minted).toMatchObject({ ok: true, payload: { delivered: true, messageId: expect.stringMatching(/^qm-op-[0-9a-f]{28}$/) } })
     const mac = await rpc(ws, 'session:send', { sessionId: SID_B, message: 'hello' }, 'op-ws-send-mac001')
     expect(mac).toMatchObject({ ok: false, error: 'needs_leader: session_on_mac' })
     const pic = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'see this', images: [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }] }, 'op-ws-send-pic001')

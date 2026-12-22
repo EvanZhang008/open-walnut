@@ -59,19 +59,27 @@ describe('ids that begin with the time', () => {
       }
     }
     for (const dir of ['src', 'web/src']) walk(path.join(ROOT, dir))
-    /** What may follow the prefix: the time, a digest of a caller's own content, or an id that holds it already. */
-    const TIME_FIRST = /^(\$\{(timeHex\(|Math\.floor\(deps\.now\(\)\)\.toString\(16\)|deps\.now\(\)\.toString\(36\)|hex\}|newId\(\)|createHash\(|now\})|j\$\{routeTag\()/
+    /** Made from something random: what a new id is told by (a class name or a sentence has none of these). */
+    const RANDOM = /random|uuid|nanoid|crypto/i
+    /** The time comes first: written out here, or by one of the two functions of time-ordered-id.ts. */
+    const TIME_FIRST = /^\$\{(timeHex\(|Math\.floor\(deps\.now\(\)\)\.toString\(16\)|deps\.now\(\)\.toString\(36\)|timeOrderedUuid\()|timeOrderedUuid\(/
+    /** Not a ledger key: the id of an entry in one session's own call log. */
+    const OTHER = new Set(['src/core/sessions/op-call-log.ts'])
     const found: string[] = []
     let seen = 0
     for (const file of files) {
+      const rel = path.relative(ROOT, file)
+      if (OTHER.has(rel)) continue
       const text = fs.readFileSync(file, 'utf8')
-      for (const m of text.matchAll(/(?:`(?:op|oc)-(?=[^`\n]*\$\{)([^\n]*)|['"](?:op|oc)-['"]\s*\+([^\n]*))/g)) {
+      // `op-${...}`, 'op-' + ..., and `opId = ...` or `opId: ...`, whatever the id begins with.
+      for (const m of text.matchAll(/(?:`(?:op|oc)-(?=\$\{)|['"](?:op|oc)-['"]\s*\+\s*|\bop_?[iI]d\s*[=:]\s*)([^\n]*)/g)) {
+        const made = m[1]!.replace(/^.*?(?:\?\?|\? req\.opId :)\s*/, '').replace(/^`(?:op|oc)-/, '')
+        if (!RANDOM.test(made)) continue
         seen++
-        const rest = m[1] ?? ''
-        if (!TIME_FIRST.test(rest)) found.push(`${path.relative(ROOT, file)}: ${m[0].slice(0, 100)}`)
+        if (!TIME_FIRST.test(made)) found.push(`${rel}: ${m[0].slice(0, 140)}`)
       }
     }
-    expect(seen).toBeGreaterThanOrEqual(6)
+    expect(seen).toBeGreaterThanOrEqual(5)
     expect(found, 'an op id keys a row of the applied-ops ledger: begin it with timeHex() (src/lib/time-ordered-id.ts)').toEqual([])
   })
 })

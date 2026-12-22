@@ -55,7 +55,7 @@ describe('the session header phase write', () => {
     const { h, hooks: k } = hooks()
     await createPhaseWriter(undefined, 1)('t1', 'IN_PROGRESS', k)
     expect(calls).toHaveLength(2)
-    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{28}$/)
     expect(calls[1]!.opId).toBe(calls[0]!.opId)
     expect(h).toEqual({ done: 1, resync: 0, errors: [] })
   })

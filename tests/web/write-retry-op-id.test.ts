@@ -45,7 +45,7 @@ describe('withWriteRetry keeps one op id across attempts', () => {
     const task = await withWriteRetry((opId) => tasksApi.toggleCompleteTask('t1', { opId }), 2, 1)
     expect(task.id).toBe('t1')
     expect(calls.map((c) => c.url)).toEqual(['/api/tasks/t1/toggle-complete', '/api/tasks/t1/toggle-complete'])
-    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{28}$/)
     expect(calls[1]!.opId).toBe(calls[0]!.opId)
   })
 

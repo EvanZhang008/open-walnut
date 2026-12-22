@@ -34,6 +34,7 @@ import {
   type PluginWriteArgs, type PluginWriteName, type PluginWriteResult, type PluginWriteScope,
 } from './plugin-walnut-writes.js'
 import { clause } from '../../utils/format.js'
+import { timeOrderedUuid } from '../../lib/time-ordered-id.js'
 
 /** Whether this server's plugin writes go to the leader: a host replica running a placed plugin backend. */
 export function writesGoToLeader(): boolean {
@@ -123,7 +124,7 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   args = encodeArgs(call, args)
   const key = writeKey(scope.pluginId, call, args)
   const earlier = unsettledOpId(key)
-  const opId = earlier ?? randomUUID()
+  const opId = earlier ?? timeOrderedUuid(randomUUID())
   // A create the plugin gave no key for gets one from the op id: the leader's task id follows from it,
   // so even a leader that restarted between the two sends makes the task once.
   if (call === 'tasks.create' && args[0] && typeof args[0] === 'object' && (args[0] as { idempotency_key?: unknown }).idempotency_key === undefined) {

@@ -283,9 +283,9 @@ describe('the Mac answers', () => {
 
   it('a write with no op id (the phone app sends none) gets one minted here; a malformed one is replaced', async () => {
     const a = await call('PATCH', '/api/v1/tasks/t1', { body: '{}' })
-    expect(a.json.opId).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(a.json.opId).toMatch(/^op-[0-9a-f]{28}$/)
     const b = await call('PATCH', '/api/v1/tasks/t1', { body: '{}', headers: { [OP_ID_HEADER]: 'bad id!' } })
-    expect(b.json.opId).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(b.json.opId).toMatch(/^op-[0-9a-f]{28}$/)
     expect(b.json.opId).not.toBe(a.json.opId)
   })
 
@@ -920,7 +920,7 @@ describe('the write budget is no presence signal', () => {
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ from: 'mac' })
     expect(Date.now() - t0).toBeGreaterThanOrEqual(3_000)
-    expect(mac.seen[0]!.headers[OP_ID_HEADER]).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(mac.seen[0]!.headers[OP_ID_HEADER]).toMatch(/^op-[0-9a-f]{28}$/)
     expect(state.suspects).toEqual([])
   })
 })

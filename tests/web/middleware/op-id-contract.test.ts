@@ -54,7 +54,7 @@ describe('op-id contract', () => {
 
   it('an id the web client mints and one the replica mints are taken as they are, by the replica and by the Mac', async () => {
     for (const id of [web.mintOpId(), replica.mintOpId()]) {
-      expect(id).toMatch(/^op-[0-9a-f]{16}$/)
+      expect(id).toMatch(/^op-[0-9a-f]{28}$/)
       const req = { headers: { [replica.OP_ID_HEADER]: id } } as never
       expect(replica.ensureOpId(req)).toBe(id)
       const res = await post({ [server.OP_ID_HEADER]: id })

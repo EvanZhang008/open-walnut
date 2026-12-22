@@ -34,7 +34,7 @@ describe('journal v2: append, reload, compaction', () => {
     const lines = journalLines(dir).map((l) => JSON.parse(l))
     expect(lines[0]).toMatchObject({ v: 2, h: 1, home: JHOME })
     expect(lines[1]).toMatchObject({ v: 2, seq: 1, kind: 'task-fields', actor: DEVICE, at: T0 })
-    expect(String(lines[1].opId)).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(String(lines[1].opId)).toMatch(/^op-[0-9a-f]{28}$/)
     const again = journalStore(dir, clock)
     expect(again.records(JHOME).map((r) => [r.seq, r.kind])).toEqual([[1, 'task-fields'], [2, 'settings']])
     expect(again.append(JHOME, { kind: 'settings', sid: SID_A, effort: 'low' })).toMatchObject({ ok: true, seq: 3 })

@@ -12,7 +12,7 @@ import { expect, test } from '@playwright/test'
 import { waitForBoardList } from './home-navigation-helpers'
 import { taskRowFromSearch } from './home-search-open'
 
-const OP_ID = /^op-[0-9a-f]{16}$/
+const OP_ID = /^op-[0-9a-f]{28}$/
 
 test('a retried board write keeps its op id; the next action gets a new one', async ({ page, request }) => {
   const title = `Op id probe ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

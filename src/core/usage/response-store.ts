@@ -51,8 +51,10 @@ function responseDigest(host: string, model: string, responseId: string): string
   return crypto.createHash('sha256').update(`${host}\0${model}\0${responseId}`).digest('hex');
 }
 
-/** How much of the digest an id keeps after its time. */
-const ID_DIGEST = 40;
+/** How an id begins: `t`, twelve hex digits of time and a dash. */
+const ID_TIME = 't000000000000-';
+/** How much of the digest follows: 96 bits, so no two of a billion responses share one. */
+const ID_DIGEST = 24;
 
 /**
  * A new row's id: `t`, the response's time, then its digest. The time first, so an import's rows share
@@ -254,35 +256,38 @@ export class ResponseUsageStore {
 
   /**
    * Rows of an import that no stored row of their session and day is, but that may be stored all the
-   * same: a response whose day or session changed since it was stored takes its stored row's id, so it
-   * is moved, never counted twice.
+   * same: a response whose time, day or session changed since takes its stored row's id, so it is moved,
+   * never counted twice. A response's time is its earliest copy's (usage-scan-core.ts ownerBefore), so it
+   * moves back when an earlier copy turns up, and forward when the transcript of the first one is deleted
+   * and a fork's later copy is left.
    *
-   *  - stored before 2026-12-22: its id is the digest, whatever its time (one lookup by the key);
-   *  - stored since at the same time: it has the id it gets now;
-   *  - stored since at another time. A response's time is its earliest line's (usage-scan-core.ts
-   *    ownerBefore), so it only ever moves back, when an earlier copy turns up: such a row reads as one
-   *    from before the host's last finished pass (or its host has none yet), and only for those are the
-   *    ids from its new time on read, off the loop. An import of new responses reads none.
+   *  - a row stored before 2026-12-22 has the digest as its id: one lookup by the key;
+   *  - a row stored since at the same time has the id it gets now;
+   *  - one stored since at another time is found by its digest among all the ids that begin with a time:
+   *    one read of that part of the id index, off the loop (0.2 s for a million), for each import that
+   *    has a response not stored yet. Nothing is written for it.
+   *
+   * An older build does not know these ids: a response that moved while one ran again is stored by it a
+   * second time.
    */
   private async findMoved(host: string, rows: readonly StoredResponse[]): Promise<void> {
-    if (!rows.length) return;
     const byId = this.db.prepare('SELECT 1 FROM response_usage WHERE id=?');
-    const until = (this.db.prepare('SELECT until FROM usage_checks WHERE host=?').get(host) as { until: string } | undefined)?.until ?? '';
-    const late = new Map<string, StoredResponse>();
+    const unknown = new Map<string, StoredResponse[]>();
     for (const [i, row] of rows.entries()) {
       const digest = responseDigest(host, row.model, row.responseId);
-      if (byId.get(digest)) row.id = digest;
-      else if (!(Date.parse(row.timestamp) >= Date.parse(until)) && !byId.get(row.id)) late.set(digest.slice(0, ID_DIGEST), row);
+      const key = digest.slice(0, ID_DIGEST);
+      const same = unknown.get(key);
+      if (same) { row.id = same[0]!.id; same.push(row); }
+      else if (byId.get(digest)) row.id = digest;
+      else if (!byId.get(row.id)) unknown.set(key, [row]);
       if (i % 100 === 99) await setImmediate();
     }
-    if (!late.size) return;
-    const from = [...late.values()].reduce((min, r) => (r.id < min ? r.id : min), 'u');
-    if (!this.db.prepare("SELECT 1 FROM response_usage WHERE id >= ? AND id < 'u' LIMIT 1").get(from)) return;
+    if (!unknown.size) return;
     const [found] = await readOffThread(this.db, [{
-      sql: `SELECT id FROM response_usage WHERE id >= ? AND id < 'u' AND substr(id, ${1 + 12 + 1 + 1}) IN (SELECT value FROM json_each(?))`,
-      args: [from, JSON.stringify([...late.keys()])],
+      sql: `SELECT id FROM response_usage WHERE id >= 't' AND id < 'u' AND substr(id, ${ID_TIME.length + 1}) IN (SELECT value FROM json_each(?))`,
+      args: [JSON.stringify([...unknown.keys()])],
     }]);
-    for (const { id } of (found ?? []) as { id: string }[]) late.get(id.slice(1 + 12 + 1))!.id = id;
+    for (const { id } of (found ?? []) as { id: string }[]) for (const row of unknown.get(id.slice(ID_TIME.length))!) row.id = id;
   }
 
   getSessionUsage(sessionId: string) {

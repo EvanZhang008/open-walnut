@@ -59,7 +59,7 @@ vi.mock('@/hooks/useWebSocket', () => ({
 }))
 
 /** Every write carries the op id its retry minted (web/src/api/write-retry.ts). */
-const OP_ID = expect.stringMatching(/^op-[0-9a-f]{16}$/)
+const OP_ID = expect.stringMatching(/^op-[0-9a-f]{28}$/)
 
 const api = {
   fetchTasks: vi.fn(async () => [] as Task[]),

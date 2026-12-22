@@ -90,6 +90,8 @@ describe('usage import: one response is one row', () => {
     ['the same again', {}],
     ['in another session', { sessionId: 'session-two' }],
     ['an earlier copy of it turned up, on another day', { timestamp: '2026-10-11T12:00:00Z' }],
+    ['its first copy went, and a later one in another session is left', { sessionId: 'session-two', timestamp: '2026-10-13T12:30:00Z' }],
+    ['its first copy went, and one of another day after the last pass is left', { sessionId: 'session-two', timestamp: '2026-10-15T09:00:00Z' }],
     ['an earlier copy of it turned up, in another session on another day', { sessionId: 'session-two', timestamp: '2026-10-09T03:00:00Z' }],
   ];
   for (const build of ['this build', 'an older build'] as const) for (const pass of ['no pass finished yet', 'a pass finished since'] as const) {
@@ -107,6 +109,13 @@ describe('usage import: one response is one row', () => {
       expect(counted(s)).toBe(2);
     });
   }
+
+  it('a response an import names twice is one row', async () => {
+    const { s } = await store();
+    await s.importHost('local', evidence([record('reply-1'), record('reply-1', { sessionId: 'session-two', timestamp: '2026-10-14T12:00:00Z' })]), []);
+    expect(rows(s)).toHaveLength(1);
+    expect(counted(s)).toBe(1);
+  });
 
   it('two hosts\' rows of one response id stay two rows', async () => {
     const { s } = await store();

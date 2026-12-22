@@ -139,7 +139,7 @@ describe.each(TWINS)('the iOS app against a host replica with the Mac asleep (%s
       return text.split('\n').find((l) => l.includes(`PATCH /api/v1/tasks/${c.ids.board} `) && l.includes(`"reqId":"${reqId}"`)) ?? null
     }, 10_000, 'the away edit in the replica\'s request log', 100)
     expect(logged).toMatch(/ 200 \(\d+ms\)/)
-    expect(logged).toMatch(/"opId":"op-[0-9a-f]{16}"/)
+    expect(logged).toMatch(/"opId":"op-[0-9a-f]{28}"/)
     expect(logged).toContain('"answeredVia":"replica"')
     const made = await phone('POST', '/api/v1/tasks', { title: 'Made on the phone' })
     expect(made.status, made.text.slice(0, 300)).toBe(201)

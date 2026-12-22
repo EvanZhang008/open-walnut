@@ -49,7 +49,7 @@ describe('an engine switch across a server restart', () => {
     expect(r).toEqual({ ok: { state: 'done', taskId: 't1', sessionId: 'pi-1' } })
     expect(calls.map((c) => c.url)).toEqual([URL, URL, URL])
     expect(new Set(calls.map((c) => c.opId)).size).toBe(1)
-    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{16}$/)
+    expect(calls[0]!.opId).toMatch(/^op-[0-9a-f]{28}$/)
   })
 
   it('the first attempt took effect before the restart: the retry\'s same_engine reads as done', async () => {

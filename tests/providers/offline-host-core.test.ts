@@ -802,7 +802,7 @@ describe('offline host: queued writes and the handover', () => {
     restarted.host.configure(slice())
     const { records } = restarted.host.drain(HOME)
     // Journal v2 envelope: each record carries its op id and rev (an old Mac ignores them).
-    expect(records.every((r) => r.v === 2 && /^op-[0-9a-f]{16}$/.test(String(r.opId)) && r.rev === 1)).toBe(true)
+    expect(records.every((r) => r.v === 2 && /^op-[0-9a-f]{28}$/.test(String(r.opId)) && r.rev === 1)).toBe(true)
     expect(records.map(({ seq: _s, at: _a, v: _v, opId: _o, rev: _r, ...r }) => r)).toEqual([
       { kind: 'settings', sid: B, cliModel: 'sonnet[1m]' },
       { kind: 'settings', sid: B, effort: 'low' },
