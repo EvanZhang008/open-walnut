@@ -2897,7 +2897,7 @@ export interface MoveEnd { task: string; title: string }
 export function checkMovable(t: OrgThread): void {
   // A closed thread moves too, and stays closed where it goes (moveThreadIn; 2026-12-21). One that moved or was merged away lives elsewhere.
   if (t.movedTo) throw new ThreadError('thread_closed', 409, `Thread ${t.id} already moved to ${t.movedTo.title} (${t.movedTo.task}).`);
-  if (mergedAway(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} was merged into ${t.mergedInto?.id ?? 'another thread'}: move that one.`);
+  if (mergedAway(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} was merged into ${t.mergedInto?.id ?? 'another'}: move that one.`);
 }
 
 export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work', pointerOnly = false): { file: ThreadsFile; thread: OrgThread } {
