@@ -304,6 +304,8 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
   const layoutRef = useRef(phone);
   /** The natural widths' key (naturalWidthKey) the controls' last read had; null: read them. */
   const readKey = useRef<string | null>(null);
+  /** Each control's drawn width as the ResizeObserver last reported it: a change says its box moved. */
+  const controlBoxes = useRef(new WeakMap<Element, number>());
   const [folded, setFolded] = useState(wasShape?.folded ?? false);
   const [overflow, setOverflow] = useState<string[]>(wasShape?.overflow ?? []);
   const overflowRef = useRef(overflow);
@@ -403,7 +405,14 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
       unmeasured: condensed && inlineIds.has(el.dataset.controlId!) && el.dataset.hidden === 'true' && !shortWidths.current.has(el.dataset.controlId!),
     }));
     const read = readAllWhole(own, condensed);
-    if (!asRead) readKey.current = widthKey;
+    // The key stands only for a read that found every shown control's box. One that read 0 (an
+    // ancestor hidden by an inline style or the `hidden` attribute, neither in the key) kept the
+    // widths from before: drawn again, the row would be judged on them.
+    if (!asRead) {
+      const allRead = own.every(({ el, unmeasured }, i) => read[i]!.w > 0
+        || !inlineIds.has(el.dataset.controlId!) || (el.dataset.hidden === 'true' && !unmeasured));
+      readKey.current = allRead ? widthKey : null;
+    }
     for (let i = 0; i < own.length; i++) {
       const id = own[i]!.el.dataset.controlId!;
       const { w, detailW } = read[i]!;
@@ -544,7 +553,17 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     // A kept row's first delivery (after the frame's layout): at the width it was kept at, it stands.
     // The frame's layout is done here, so the read costs nothing. Away, nothing of hidden Home is
     // read: the notice is owed to the return, which measures, so the kept start is over.
-    const ro = new ResizeObserver(() => {
+    const ro = new ResizeObserver((entries) => {
+      // One of the row's own controls drew at another width: what its natural width depends on may
+      // have changed outside the key (a style sheet added later, an inline style above it), so the
+      // next measure reads every control again. Its first report only records the width.
+      for (const entry of entries) {
+        if (entry.target.parentElement !== bar || !(entry.target as HTMLElement).dataset.controlId) continue;
+        const w = entry.contentRect.width;
+        const was = controlBoxes.current.get(entry.target);
+        controlBoxes.current.set(entry.target, w);
+        if (was !== undefined && was !== w) readKey.current = null;
+      }
       if (!shownRef.current) { owed.current = true; keeper.dropKeptStart(); return; }
       if (keeper.standsAt(() => bar.parentElement?.getBoundingClientRect().width)) return;
       schedule();

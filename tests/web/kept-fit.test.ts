@@ -86,8 +86,14 @@ class HeldResizeObserver {
   disconnect() { observers = observers.filter((o) => o !== this.o) }
 }
 
-/** Each observer's first delivery, after the frame's layout. */
-const deliver = () => { for (const o of [...observers]) o.cb(o.els.map((target) => ({ target })) as unknown as ResizeObserverEntry[], o as unknown as ResizeObserver) }
+/** An element's box as the fake page draws it: nothing under a hidden element, a control `controlWidth` wide when set. */
+const boxWidth = (el: Element) => (el.closest?.('[hidden]') ? 0 : controlWidth !== null && el.closest?.('.composer-control') ? controlWidth : width)
+/** Each observer's delivery, after the frame's layout: every element it watches, with its box (`only`: those it keeps). */
+const deliver = (only: (el: Element) => boolean = () => true) => {
+  for (const o of [...observers]) {
+    o.cb(o.els.filter(only).map((target) => ({ target, contentRect: { width: boxWidth(target), height: 20 } })) as unknown as ResizeObserverEntry[], o as unknown as ResizeObserver)
+  }
+}
 /** A frame, then the delivery of <html> (after-layout.ts), where a kept value's confirm step runs. */
 const afterLayoutFrame = () => {
   for (const f of frames.splice(0)) f()
@@ -131,7 +137,7 @@ beforeAll(() => {
   proto.getBoundingClientRect = function (this: Element) {
     reads++
     if (this.closest?.('.composer-control')) controlReads++
-    const w = controlWidth !== null && this.closest?.('.composer-control') ? controlWidth : width
+    const w = boxWidth(this)
     return { x: 0, y: 0, top: 0, left: 0, bottom: 20, right: w, width: w, height: 20 }
   }
   // The row's content box: rowRoom reads it.
@@ -230,10 +236,15 @@ describe('a composer row drawn again, in the page', () => {
     await unmount()
   })
 
+  // It shows the controls read more than 0 times before and 0 times now, not the exact count of before
+  // (4 on 8ad4c95fba: each control read with and without its detail).
   it('a later measure of a row drawn as its last read left it reads its room, not its controls again', async () => {
     __resetKeptFits()
     width = 60
+    // The controls keep their own width as the row grows, as a browser draws them at max-content.
+    controlWidth = 20
     await mount()
+    deliver()
     const before = maps(keptFit<Shape>(key)!)
     controlReads = 0
     width = 90
@@ -248,6 +259,8 @@ describe('a composer row drawn again, in the page', () => {
 
   // A web font laid out before document.fonts says it loaded: its 'loadingdone' is a task of its own,
   // and a rendering can draw the controls in the new font, and its observers measure the row, first.
+  // This states the rule (no kept width while a font loads); it does not reproduce a browser's order of
+  // events, and the app's controls draw in system fonts only today.
   it('a web font drawn before its load is heard: the next measure reads the controls at the widths drawn now', async () => {
     __resetKeptFits()
     width = 60
@@ -263,6 +276,51 @@ describe('a composer row drawn again, in the page', () => {
     fonts.status = 'loaded'
     expect(controlReads, 'the controls read again').toBeGreaterThan(0)
     expect(maps(keptFit<Shape>(key)!), 'at the widths the font draws').not.toEqual(before)
+    await unmount()
+    width = 60
+  })
+
+  // A control's width changed with its key the same (a style sheet added later restyling the pills):
+  // the observer reports that control at another width, and its kept width must not stand.
+  it('a control the observer reports at another width with the same key: the next measure reads the controls again', async () => {
+    __resetKeptFits()
+    width = 60
+    controlWidth = 20
+    await mount()
+    deliver()
+    await runFrames()
+    const before = maps(keptFit<Shape>(key)!)
+    controlWidth = 30
+    controlReads = 0
+    width = 90
+    deliver()
+    await runFrames()
+    expect(controlReads, 'the controls read again').toBeGreaterThan(0)
+    expect(maps(keptFit<Shape>(key)!), 'at the widths drawn now').not.toEqual(before)
+    await unmount()
+    width = 60
+  })
+
+  // The row redrawn under a hidden ancestor (the `hidden` attribute, not in the key): its read finds no
+  // box, so it keeps the widths of before. Shown again, it must read them, not trust the key of that read.
+  // The observer's report of the controls is left out, so this rule is tested alone.
+  it('a read that found no box for a shown control does not keep its key: shown again, the controls read again', async () => {
+    __resetKeptFits()
+    width = 60
+    controlWidth = 20
+    await mount()
+    deliver()
+    await runFrames()
+    at.setAttribute('hidden', '')
+    controlWidth = 30
+    await act(async () => { root!.render(draw('Ask')) })
+    at.removeAttribute('hidden')
+    controlReads = 0
+    width = 90
+    deliver((el) => !el.closest('.composer-control'))
+    await runFrames()
+    expect(controlReads, 'the controls read again').toBeGreaterThan(0)
+    expect(JSON.parse(maps(keptFit<Shape>(key)!))[0], 'at the widths drawn now').toEqual([['model', 30], ['mode', 30]])
     await unmount()
     width = 60
   })
