@@ -169,4 +169,47 @@ describe('cards soon', () => {
     const next = ['a', 'b', 'c'].map((k) => soon.take(k))
     expect(next.map((p) => soon.drawn(p))).toEqual([true, true, false])
   })
+
+  it('a list that comes back for one card opens on that card: its cards take new places, the asked one and the ones after it drawn at once and the rest after, never every card it once drew', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 2, 1)
+    const keys = Array.from({ length: 6 }, (_, i) => `c${i}`)
+    const before = keys.map((k) => soon.take(k))
+    soon.committed()
+    soon.start()
+    while (f.run());
+    expect(before.every((p) => soon.drawn(p)), 'the whole list is drawn').toBe(true)
+    // The list left the page (its Tree stood in its place); it comes back for a card.
+    soon.reopen()
+    const after = keys.map((k) => soon.take(k))
+    expect(after.map((p) => soon.drawn(p)), 'none of its first cards in the frame of his press').toEqual([false, false, false, false, false, false])
+    expect(before.every((p) => soon.drawn(p)), 'a card still on the page keeps what it drew').toBe(true)
+    // The card asked for, deep in the list, with the cards after it.
+    soon.drawFrom(after[4]!, 2)
+    expect(after.map((p) => soon.drawn(p))).toEqual([false, false, false, false, true, true])
+    soon.committed()
+    soon.start()
+    while (f.run());
+    expect(after.every((p) => soon.drawn(p))).toBe(true)
+    // A group opened after that is a new list again: its first cards at once.
+    const group = ['g0', 'g1', 'g2'].map((k) => soon.take(k))
+    expect(group.map((p) => soon.drawn(p))).toEqual([true, true, false])
+  })
+
+  it('a reopen while cards still wait ends their frames, and the next cards start their own', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 1, 1)
+    soon.take('a'); soon.take('b'); soon.take('c')
+    soon.committed()
+    soon.start()
+    expect(f.size()).toBe(1)
+    soon.reopen()
+    expect(f.size(), 'the frames of the list that left are over').toBe(0)
+    const again = ['a', 'b', 'c'].map((k) => soon.take(k))
+    expect(again.map((p) => soon.drawn(p))).toEqual([false, false, false])
+    soon.committed()
+    soon.start()
+    while (f.run());
+    expect(again.every((p) => soon.drawn(p))).toBe(true)
+  })
 })

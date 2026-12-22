@@ -15,6 +15,14 @@
  * it is drawn again (StrictMode, a move to another group), and a drawn card stays drawn. A list
  * outside a CardsSoon (a card above the chat) draws everything at once.
  *
+ * A list that comes back for one card (a row of its Tree, a link from outside while the Tree stood in
+ * its place: thread-cards-tree.tsx) opens on that card (`reopen`): the card asked for and the cards
+ * after it at once, as for any link, and every other card a few a frame, the ones on screen first.
+ * Not its first cards: the jump takes him to the asked card, and each card made in the frame of his
+ * press is time he waits. Its cards left the page with the list, and "a drawn card stays drawn" made
+ * every one of them again in the one commit that brought the list back (2026-12-22, a list of about
+ * 90 cards: the card he pressed a row for came a second or more after the press).
+ *
  * What he sees comes first: stand-ins on screen (the list scrolled while it fills, a link that
  * brought a card deep in the list into view) draw as the list's observer reports them, before the
  * next frame and before the cards above or below the view, a frame's share at once and the rest in
@@ -26,7 +34,7 @@
  * above the view grow, the list's scroll keeper holds the row he reads, a stand-in as well as a
  * card (useThreadsHold.ts THREAD_CARD_ROWS).
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 /** Cards drawn in the click's frame: more than a window shows. */
 export const FIRST = 6;
@@ -57,6 +65,8 @@ export interface Soon {
   drawFrom(place: number, n: number): void;
   /** The card at `place` draws now (a press on its stand-in). */
   drawNow(place: number): void;
+  /** The list comes back for one card: every card that comes after this takes a new place and waits its turn, but the one asked for (drawFrom). Cards on the page keep theirs. */
+  reopen(): void;
 }
 
 export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): Soon {
@@ -69,6 +79,8 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
   const wanted = new Set<number>();
   let cancel: (() => void) | null = null;
   let opening = false;
+  // The next cards that come are a list back for one card (reopen).
+  let forCard = false;
   const listeners = new Set<() => void>();
   const notify = () => { for (const fn of [...listeners]) fn(); };
   const drawn = (place: number) => place < released || early.has(place);
@@ -108,8 +120,10 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       // draw at once. The window stays open for the whole draw, until it reaches the page (a draw
       // React splits into slices takes its places across tasks).
       if (!cancel && !opening && released >= taken) {
-        released = Math.max(released, taken + first);
+        // A list back for one card draws none of its first cards at once (reopen).
+        released = Math.max(released, taken + (forCard ? 0 : first));
         opening = true;
+        forCard = false;
       }
       places.set(key, taken);
       return taken++;
@@ -123,6 +137,16 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
     want,
     drawNow(place) {
       if (drawEarly(place)) notify();
+    },
+    reopen() {
+      cancel?.();
+      cancel = null;
+      opening = false;
+      places.clear();
+      wanted.clear();
+      // No card waits: the next one that comes opens a window of its own (take), with nothing drawn at once.
+      released = taken;
+      forCard = true;
     },
     drawFrom(place, n) {
       let any = false;
@@ -179,6 +203,12 @@ export function CardsSoon({ children }: { children: ReactNode }) {
   const [list] = useState(createSoonList);
   useEffect(() => () => list.soon.stop(), [list]);
   return <SoonContext.Provider value={list}>{children}</SoonContext.Provider>;
+}
+
+/** The list's `reopen` (Soon), for what brings the list back for one card; nothing outside a CardsSoon. */
+export function useReopenSoon(): () => void {
+  const soon = useContext(SoonContext)?.soon ?? null;
+  return useCallback(() => soon?.reopen(), [soon]);
 }
 
 const ALWAYS = () => true;

@@ -42,6 +42,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
 import { CARD_HEAD, askThreadFocus, whileSettling } from './thread-focus';
+import { useReopenSoon } from './cards-soon';
 // The tree's rows and counts (org-requests.css).
 import '@/styles/org-requests.css';
 
@@ -251,6 +252,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // The last row he went to a card from: the Tree's mark.
   const [picked, setPicked] = useState<{ node: string; id: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const reopenCards = useReopenSoon();
   // Every way out of a view goes through here: the view he leaves has its place saved first.
   const go = useLeanCallback<Go>((to, row, forCard = false) => {
     if (to === shown) return;
@@ -266,11 +268,14 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       places.current = { ...placesOf(places.current, node), [shown]: at };
     }
     unreached.current = null;
-    // A view he comes to for a card is placed by that card's own jump, never by the place saved.
+    // A view he comes to for a card is placed by that card's own jump, never by the place saved, and
+    // the list is drawn as one that opens on that card: the card and the ones after it at once, the
+    // rest after (cards-soon.tsx reopen), never every card it once drew in the commit of his press.
     entering.current = { view: to, restore: !forCard };
+    if (forCard && to === 'list') reopenCards();
     if (row) setPicked({ node, id: row.id });
     setView(to);
-  }, [shown, node, setView]);
+  }, [shown, node, setView, reopenCards]);
   // A jump to a card shows the list first; on the list it changes nothing.
   const toList = useLeanCallback(() => go('list', undefined, true), [go]);
   const from = tree ? cameFrom(rows, picked && picked.node === node ? picked.id : null) : null;
