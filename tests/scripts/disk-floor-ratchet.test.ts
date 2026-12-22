@@ -26,6 +26,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
+import { ownGroups } from '../helpers/own-process-group'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -427,10 +428,11 @@ $SIG{TERM} = 'IGNORE';
 open(my $f, ">", "${dir}/pid"); print $f "$$\\n"; close $f;
 sleep 1 while 1;
 `, { mode: 0o755 })
-      const caller = spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env, stdio: 'ignore' })
+      const own = ownGroups(dir)
+      const caller = own.started(spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env, stdio: 'ignore' }))
       expect(await until(() => read('pid') !== '')).toBe(true)
       const cmd = Number(read('pid'))
-      process.kill(-caller.pid!, 'SIGKILL')
+      expect(own.signal(caller.pid!, 'SIGKILL')).toBe(true)
       expect(await until(() => !alive(cmd), 4000)).toBe(true)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
@@ -440,6 +442,7 @@ sleep 1 while 1;
   it('the command starts only once its group\'s guard is in that group: a SIGKILL of the caller\'s group before the guard joins leaves nothing running', async () => {
     const { dir, at, read, env, setFree } = setup()
     const groupAlive = (g: number) => { try { process.kill(-g, 0); return true } catch { return false } }
+    const own = ownGroups(dir)
     let g = 0
     try {
       setFree(30)
@@ -453,16 +456,16 @@ sleep 1 while 1;
       // up to 98 ms before its guard joined): the guard dies with the caller's group there.
       // The script before this case had no such hook, so there the cases that use it fail at the wait
       // for the hold file; with only the hook added to that script, they failed at the checks after it.
-      const caller = spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold') }, stdio: 'ignore' })
+      const caller = own.started(spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold') }, stdio: 'ignore' }))
       expect(await until(() => /\n$/.test(read('hold')))).toBe(true)
       g = Number(read('hold').split(' ')[0])
       // The command's own group exists, so the caller's group no longer holds it.
       expect(await until(() => groupAlive(g))).toBe(true)
-      process.kill(-caller.pid!, 'SIGKILL')
+      expect(own.signal(caller.pid!, 'SIGKILL')).toBe(true)
       expect(await until(() => !groupAlive(g), 4000)).toBe(true)
       expect(read('pid')).toBe('')
     } finally {
-      if (g > 1 && groupAlive(g)) process.kill(-g, 'SIGKILL')
+      if (g > 1) own.signal(g, 'SIGKILL')
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })

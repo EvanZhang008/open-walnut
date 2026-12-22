@@ -168,7 +168,6 @@ const BEFORE: Record<string, number> = {
   'tests/providers/workspace-core-fixture.ts': 1,
   'tests/scripts/bridge-monitor/lifecycle.test.ts': 1,
   'tests/scripts/dev-prod-launcher.test.ts': 3,
-  'tests/scripts/disk-floor-ratchet.test.ts': 1,
   'tests/scripts/kill-scan.ts': 1,
   'tests/scripts/no-pattern-kill-ratchet.test.ts': 1,
   'tests/scripts/onboarding-test-ratchet.test.ts': 2,
