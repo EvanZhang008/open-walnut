@@ -51,19 +51,24 @@ export interface TurnRetryTraits {
   keepsPhase: boolean
   /** The session is mid-work between turns: a switch or a move of it waits (turn-end-wait.ts turnHold). */
   midWork: boolean
+  /** A request sent to it while this holds goes to the nearest working task above (stopped-target.ts):
+   *  a wait with no end Walnut can see. False: it continues soon or at a known time, so the request waits for it. */
+  requestGoesUp: boolean
 }
 
 export const TURN_RETRY_TRAITS: { readonly [R in TurnRetryReason]: TurnRetryTraits } = {
   // Waits on the clock or the machine; the session can be switched or moved meanwhile.
-  usage_limit: { keepsPhase: true, midWork: false },
-  endpoint_wait: { keepsPhase: true, midWork: false },
-  restart_recovery: { keepsPhase: true, midWork: false },
+  // A usage limit ends at a known reset; the endpoint (or a Claude Code too old for its model) is back
+  // only when something outside the session changes, so its requests go up meanwhile.
+  usage_limit: { keepsPhase: true, midWork: false, requestGoesUp: false },
+  endpoint_wait: { keepsPhase: true, midWork: false, requestGoesUp: true },
+  restart_recovery: { keepsPhase: true, midWork: false, requestGoesUp: false },
   // A retry in a few minutes: the task reads Waiting on Walnut in NEED_ACTION (user-status.ts), and
   // the held notices replay if the retry never starts (session-auto-continue.ts holdUntilRetried).
-  auto_continue: { keepsPhase: false, midWork: false },
+  auto_continue: { keepsPhase: false, midWork: false, requestGoesUp: false },
   // Working on the session itself (a model change and a resend, a compaction and a resend).
-  safeguard_switch: { keepsPhase: true, midWork: true },
-  context_recovery: { keepsPhase: true, midWork: true },
+  safeguard_switch: { keepsPhase: true, midWork: true, requestGoesUp: false },
+  context_recovery: { keepsPhase: true, midWork: true, requestGoesUp: false },
 }
 
 /** The retrier's own state a reader gets with the reason (for its words). */

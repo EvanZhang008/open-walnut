@@ -93,11 +93,15 @@ async function route(sessionId: string, taskId: string, input: AskUserQuestionIn
     log.session.info('worker question sent to its leader', {
       sessionId, taskId, leaderTaskId: leader.id, requestId: sent.requestId, delivery: sent.delivery,
     });
+    // Its leader's session stands on an error Walnut cannot wait out: the question went to the task above (stopped-target.ts).
+    const { stoppedTargetAnswerLine } = await import('./stopped-target-words.js');
+    const up = sent.stoppedTarget?.outcome === 'hand_up' ? sent.stoppedTarget.handedTo : undefined;
     return {
       requestId: sent.requestId,
-      leaderTaskId: leader.id,
+      leaderTaskId: up?.taskId ?? leader.id,
       message: `In this team your questions go to your leader, "${leader.title}" (task ${leader.id}), not to the user. `
-        + `Your question was sent to it${sent.requestId ? ` as request ${sent.requestId}` : ''}, and its answer `
+        + (sent.stoppedTarget ? `${stoppedTargetAnswerLine(sent.stoppedTarget)} ` : '')
+        + `Your question was sent to ${up ? `"${up.title}" (task ${up.taskId})` : 'it'}${sent.requestId ? ` as request ${sent.requestId}` : ''}, and its answer `
         + 'arrives in this session as a reply. Do not ask the user. Carry on with what does not depend on the '
         + 'answer, or ' + OWN_WAIT_TURN_END + '.',
     };

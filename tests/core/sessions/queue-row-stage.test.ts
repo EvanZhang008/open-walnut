@@ -257,7 +257,7 @@ const INTERNAL_QUEUE_READS: Record<string, number> = {
   'core/sessions/auto-recover-env.ts': 3,
   'core/sessions/subtask-notices.ts': 1,
   'core/sessions/event-rows.ts': 1, // queuedEventRow: news of a key still waiting to go (its pending-row look moved here from subtask-notices)
-  'core/sessions/session-send-core.ts': 1,
+  'core/sessions/session-send-core.ts': 2, // the peer queue cap, and the same cap on a task a request to a stopped one goes up to (stopped-target.ts); nothing is listed
   'core/sessions/undelivered-requests.ts': 2,
   'core/sessions/undelivered-tell.ts': 1, // rowHere: whether a parked message is still in this server's queue, to word its sender's tell; nothing is listed to a person
   'core/sessions/folder-gone.ts': 3,

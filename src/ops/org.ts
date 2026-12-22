@@ -3,6 +3,7 @@ import { defineOp } from './registry.js';
 import { startTask, THREAD_HANDOFF_ARG } from './task-execution.js';
 import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js';
 import { NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, withOutcome } from './outcome.js';
+import { stoppedTargetAnswerLine } from '../core/sessions/stopped-target-words.js';
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { fitPage, line, nextPageCall, objOf, pageBudget, pageOf, pageWords, pick, receiptBase } from './org-answer-shapes.js';
 import { OwnRefusalError, badInput } from './own-refusal.js';
@@ -126,7 +127,11 @@ defineOp({
       // The contact's host did not take its last message in time: this one waits behind it.
       const waiting = sendBehindSlowHostLine(sent?.waiting, sent?.requestId, sent?.messageId);
       const moved = sent?.thread_handoff ? ` ${handOffLine(sent.thread_handoff as HandOffResult)}` : '';
-      return withOutcome({ ...(sent ?? {}), contact }, `Message queued for ${who}. Do NOT resend.${waiting ? ` ${waiting}` : ''}${moved}`,
+      // Its session stands on an error: since when and why, and where a request went instead (stopped-target.ts).
+      const stopped = sent?.stoppedTarget ? ` ${stoppedTargetAnswerLine(sent.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '';
+      const queuedFor = (sent?.stoppedTarget as { outcome?: string } | undefined)?.outcome === 'hand_up'
+        ? `${String(sent.targetTitle ?? sent.targetTaskId)} (${String(sent.targetTaskId)})` : who;
+      return withOutcome({ ...(sent ?? {}), contact }, `Message queued for ${queuedFor}. Do NOT resend.${stopped}${waiting ? ` ${waiting}` : ''}${moved}`,
         asked ? `You asked for a reply (${sent.requestId}). ${REPLY_ARRIVES_HINT}` : NO_REPLY_ASKED);
     };
     if (contact.started) return send();

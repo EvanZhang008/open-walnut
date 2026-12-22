@@ -202,6 +202,42 @@ export class MachineStops {
     return this.stops.filter((s) => s.host === host)
   }
 
+  /**
+   * The open fault this session's turns meet, or null: one that enough sessions of its machine share
+   * (never one a single request opened, reportChain). A session on an error meets it when that error is
+   * the fault's; any other when the very model it runs stands on it (every model, for an endpoint) and
+   * ended no turn cleanly there since the latest failure.
+   */
+  async faultFor(rec: SessionRecord): Promise<MachineStop | null> {
+    await this.loaded
+    const host = rec.host || OWN_HOST
+    const open = this.stops.filter((s) => s.host === host && s.sessions >= SESSIONS_FOR_A_MACHINE)
+    if (!open.length) return null
+    const keyOf = async (r: SessionRecord): Promise<{ key: string; at: number } | null> => {
+      const one = await this.standing(r)
+      const sig = one && stopSignature(one.stop, await this.deps.ownError(r))
+      return one && sig ? { key: `${one.stop.host}|${sig}`, at: failedAt(r, one.stop) } : null
+    }
+    if (rec.process_status === 'error') {
+      const own = await keyOf(rec)
+      return own ? open.find((s) => s.key === own.key) ?? null : null
+    }
+    const model = modelKey(modelOf(rec))
+    for (const s of open) {
+      let latest = 0
+      let mine = s.cause === 'endpoint'
+      for (const r of await this.deps.errorSessions()) {
+        if ((r.host || OWN_HOST) !== host) continue
+        const k = await keyOf(r)
+        if (k?.key !== s.key) continue
+        latest = Math.max(latest, k.at)
+        if (model && modelKey(modelOf(r)) === model) mine = true
+      }
+      if (latest && mine && !ranSince(this.clean, host, modelOf(rec), latest)) return s
+    }
+    return null
+  }
+
   /** The fault that speaks for this machine's log alarms now. Not for good: one nobody ends within hours no longer does. */
   async holdsInvestigations(): Promise<MachineStop | null> {
     return (await this.openOn(OWN_HOST)).find((s) => this.deps.now() - s.openedAt < HOLDS_INVESTIGATIONS_MS) ?? null
@@ -422,8 +458,14 @@ export class MachineStops {
       const now = this.deps.now()
       const byKey = new Map<string, Standing[]>()
       for (const sid of new Set(input.sessionIds)) {
-        const one = await this.standing(await this.deps.getSession(sid))
-        if (!one) continue
+        const rec = await this.deps.getSession(sid)
+        const one = await this.standing(rec)
+        if (!one) {
+          // Not on an error yet, but its next turn meets an open fault: the request waits on that one.
+          const met = rec && await this.faultFor(rec)
+          if (met && !byKey.has(met.key)) byKey.set(met.key, [])
+          continue
+        }
         const { stop } = one
         // Its own error too (a limit, a refusal): the line still has nobody who can answer.
         const key = `${stop.host}|${stopSignature(stop, false) ?? `error:${stop.reason.slice(0, 120)}`}`

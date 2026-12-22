@@ -10,6 +10,7 @@ import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult 
 import { startTask, TASK_START_INPUT, THREAD_HANDOFF_ARG } from './task-execution.js';
 import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js';
 import { deliveryWaitLine, NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, withOutcome } from './outcome.js';
+import { stoppedTargetAnswerLine } from '../core/sessions/stopped-target-words.js';
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js';
 import { WORK_PLACE_RULE } from '../core/work-place.js';
@@ -143,7 +144,8 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
   if (delivery === 'held') {
     return withOutcome(
       { ...b },
-      `Note held for ${b.targetTaskId || target}: it asks for no reply, so it starts no turn at once; it rides that task's next message (folded with your other such notes), or goes on its own within 15 minutes (to a task that waits on the user or is snoozed: in a turn that moves nothing on its board, its session resumed if stopped). Do NOT resend.`,
+      `Note held for ${b.targetTaskId || target}: it asks for no reply, so it starts no turn at once; it rides that task's next message (folded with your other such notes), or goes on its own within 15 minutes (to a task that waits on the user or is snoozed: in a turn that moves nothing on its board, its session resumed if stopped). Do NOT resend.`
+        + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : ''),
       'Nothing to wait for: no reply comes back.',
     );
   }
@@ -173,8 +175,10 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
     { ...b },
     delivery === 'deferred'
       ? `Message queued for ${target}: it is parked on a human permission prompt, so the text lands after the human answers. Do NOT resend.`
+        + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
       : `Message queued for ${b.targetTaskId || b.taskId || target}${args.force === true ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
         + (waiting ? ` ${waiting}` : '') + (said ? ` ${said}` : '')
+        + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
         + (typeof b.targetDeliverable === 'string' && b.targetDeliverable && !args.in_reply_to
           ? ` Its deliverable: "${b.targetDeliverable}". If what you sent is other work, tell it to drop that and task_create it.`
           : ''),

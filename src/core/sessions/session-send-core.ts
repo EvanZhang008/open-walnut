@@ -134,6 +134,8 @@ export interface SessionSendInput {
   /** This message answers the target's open question to the user, in the user's place
    *  (sessions/ask-answer.ts): only from a task above it, its lead or VP, Main, or the person. */
   answersAsk?: boolean;
+  /** This send must reach its own target even when it stands on an error (an answer for the user it asked for): never handed up (stopped-target.ts). */
+  keepTarget?: boolean;
   /** With answersAsk: the user withdrew this ask for good, until they bring it up again. */
   withdrawAsk?: boolean;
   /** With answersAsk on an ask only the user approves: their own words it acts on. */
@@ -192,6 +194,14 @@ export interface SessionSendResult {
   queueDepth?: number;
   /** Present when expect_reply registered a request. */
   requestId?: string;
+  /** The target stood on an error (sessions/stopped-target.ts): since when, why, and what the send did. */
+  stoppedTarget?: import('./stopped-target.js').StoppedSession & {
+    outcome: Exclude<import('./stopped-target.js').StoppedPlan['kind'], 'none'>;
+    passed?: import('./stopped-target.js').StoppedSession[];
+    handedTo?: { taskId: string; title: string; sessionId: string };
+    /** Every task above was stopped too: whether the machine-stop watch told the user ('unknown': it did not answer in time). */
+    userTold?: boolean | 'unknown';
+  };
   /** The requests this ask handed on (`hands_on`), and the ones it could not, with why. */
   handedOn?: string[];
   handOnRefused?: { id: string; reason: string }[];
@@ -990,7 +1000,7 @@ export async function performSessionSend(input: SessionSendInput): Promise<Sessi
   try {
     // An answer is always delivered: wake=false was refused above. Never held, so never 'held'.
     result = await performPlainSend({
-      ...input, answersAsk: false, wake: undefined, ...(liveOnly ? { liveOnly } : {}),
+      ...input, answersAsk: false, keepTarget: true, wake: undefined, ...(liveOnly ? { liveOnly } : {}),
       // Its task waits on the user's answer: it never waits for a cold session's next wake (cold-hold.ts).
       wakeReason: 'an answer to the session\'s ask of the user',
       text: input.text?.trim() ? `${prepared.line}\n\n${input.text}` : prepared.line,
@@ -1091,7 +1101,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     }
     throw err;
   }
-  const targetSid = target.session.claudeSessionId;
+  let targetSid = target.session.claudeSessionId;
   if (caller.kind === 'session' && caller.record.taskId) {
     const { mayShareTaskContext } = await import('../router/context-sharing.js');
     if (!await mayShareTaskContext(caller.record.taskId, target.taskId ?? target.session.taskId)) {
@@ -1114,6 +1124,32 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   // admitCompleteTarget leads the text with its reason only when this send reopens a COMPLETE task.
   const reopens = body !== admitted;
 
+  // A target standing on an error (sessions/stopped-target.ts): the sender hears since when and why in
+  // this answer, and a request goes instead to the nearest working task above it.
+  // The throttle counts this send on the session it names: the same words to two stopped tasks may both go up.
+  const sentTo = targetSid;
+  const sentToTask = target.taskId ?? target.session.taskId;
+  let stoppedPlan = await stoppedTargetPlan(caller, input, target, text);
+  if (stoppedPlan.kind === 'hand_up') {
+    const up = stoppedPlan;
+    const above = await resolveSendTarget(up.to.taskId).catch(() => null);
+    // The task above must still be the session the plan judged, with room in its queue; anything
+    // else stays where it was sent.
+    const full = above && caller.kind !== 'human'
+      ? (await (await import('../session-message-queue.js')).getQueue(above.session.claudeSessionId).catch(() => [])).length >= PEER_PENDING_CAP
+      : false;
+    if (above && above.session.claudeSessionId === up.to.sessionId && !full) {
+      target = above;
+      targetSid = above.session.claudeSessionId;
+      log.session.info('session_send: the target stands on an error; the request goes to the task above', {
+        stoppedSessionId: up.stopped.sessionId, stoppedTaskId: up.stopped.taskId,
+        toTaskId: up.to.taskId, toSessionId: targetSid, since: up.stopped.since, cause: up.stopped.cause,
+      });
+    } else {
+      stoppedPlan = { kind: 'told', stopped: up.stopped };
+    }
+  }
+
   // Envelope + throttle apply exactly when the SPEAKER is not the human:
   // another session (named peer-note) or an unidentified process (anonymous).
   const walnutSends = caller.kind === 'human' && !!input.source && !isPersonSource(input.source);
@@ -1130,7 +1166,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       ? caller.record.claudeSessionId
       : programOwner ? ownerThrottleKey(programOwner)
       : `external@${input.callerHost?.trim().slice(0, 64) || 'local'}`;
-    const decision = sharedThrottle.admit(senderKey, targetSid, text, input.messageId, programOwner ? OWNER_SEND_MAX_PER_WINDOW : undefined);
+    const decision = sharedThrottle.admit(senderKey, sentTo, text, input.messageId, programOwner ? OWNER_SEND_MAX_PER_WINDOW : undefined);
     if (!decision.allowed) {
       // A repeat says what it is, apart from the sender's rate; a second copy of the very message (same id)
       // says that: a held journal's replay drops the copy and never retries a repeat (offline-handover.ts).
@@ -1138,8 +1174,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       throw new SendError('throttled', `peer send throttled${why} — do not retry in a loop`, 429,
         { retryAfterMs: decision.retryAfterMs, ...(decision.repeat ? { repeat: true } : {}), ...(decision.duplicate ? { duplicate: true } : {}) });
     }
-    const at = sharedThrottle.admittedAt(senderKey, targetSid, text);
-    throttled.undo = () => sharedThrottle.forget(senderKey, targetSid, text, at);
+    const at = sharedThrottle.admittedAt(senderKey, sentTo, text);
+    throttled.undo = () => sharedThrottle.forget(senderKey, sentTo, text, at);
     const { getQueue } = await import('../session-message-queue.js');
     const queueDepth = (await getQueue(targetSid)).length;
     if (queueDepth >= PEER_PENDING_CAP) {
@@ -1210,6 +1246,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       targetTitle: target.session.title ?? null,
       ...(heldTaskId ? { targetTaskId: heldTaskId } : {}),
       target: { handle: sessionHandle(target.session.title, targetSid), sessionId: targetSid, ...(heldTaskId ? { taskId: heldTaskId } : {}) },
+      ...(stoppedPlan.kind !== 'none' ? { stoppedTarget: { ...stoppedPlan.stopped, outcome: 'told' as const } } : {}),
     };
   }
 
@@ -1229,8 +1266,9 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   const rowId = input.messageId ?? (await import('../session-queue-store.js')).generateId();
   // A note up the org (to its own leader, its VP, or Main) reports: no request unless asked for one
   // (reply-direction.ts). A hand-off keeps its asker's request.
+  // Read for the task it was sent to: one handed up asks what it asked there.
   const reportsUp = directionDecides(input) && caller.kind === 'session'
-    && await (await import('./reply-direction.js')).goesUp(caller.record.taskId, target.taskId ?? target.session.taskId).catch(() => false);
+    && await (await import('./reply-direction.js')).goesUp(caller.record.taskId, sentToTask).catch(() => false);
   if (asksReply(input, reportsUp)) {
     if (caller.kind !== 'session') {
       if (input.handsOn) throw new SendError('bad_request', 'hands_on needs a session caller: only a session owes a request');
@@ -1287,6 +1325,10 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
           } : {}),
       }, { title: input.title });
   }
+  if (stoppedPlan.kind === 'hand_up') {
+    const { handedUpNote } = await import('./stopped-target.js');
+    enqueueText = `${buildWalnutNote(handedUpNote(stoppedPlan, !!request))}\n${enqueueText}`;
+  }
   // One `\n`, one line, and only when a request exists to answer.
   // The asker's other open requests to this target ride the same line: one answer settles all.
   if (request) enqueueText = `${enqueueText}\n${buildReplyTrailer(request, await sameAskerOpen(request))}`;
@@ -1303,7 +1345,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     const fromLeader = await callerLeads(caller, taskId);
     // wake=true, an answer the asker waits on, or a note that hands work goes now even to a cold
     // session (sessions/cold-hold.ts).
-    const wakeReason = input.wakeReason ?? (input.wake === true ? 'the sender asked to wake it now (wake=true)' : undefined)
+    const wakeReason = (stoppedPlan.kind === 'hand_up' ? 'the task it was sent to stands on an error' : undefined) ?? input.wakeReason ?? (input.wake === true ? 'the sender asked to wake it now (wake=true)' : undefined)
       // A forced wake=false note is delivered as any message (send-rules.ts holdsQuietly), so a reopen
       // goes now whatever its wake says.
       ?? (input.wake === undefined || reopens ? await handsWorkReason(caller, taskId, reopens) : undefined);
@@ -1352,7 +1394,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     ...(caller.kind === 'session' && caller.record.taskId ? { fromTaskId: caller.record.taskId } : {}),
     ...(input.title ? { title: input.title } : {}), ...(request ? { requestId: request.id } : {}),
   })).catch(() => {});
-  const targetDeliverable = caller.kind === 'session' ? await workTargetDeliverable(caller.record.taskId, taskId) : '';
+  // A request handed up is not new work for the task above: no word about its deliverable.
+  const targetDeliverable = caller.kind === 'session' && stoppedPlan.kind !== 'hand_up' ? await workTargetDeliverable(caller.record.taskId, taskId) : '';
   return {
     delivery,
     targetSessionId: targetSid,
@@ -1368,6 +1411,108 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     ...(request?.carries?.length ? { handedOn: request.carries } : {}),
     ...(request?.handOnRefused?.length ? { handOnRefused: request.handOnRefused } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(await stoppedTargetAnswer(stoppedPlan, request?.id ?? messageId ?? rowId, caller, input.title, !!request).catch(() => ({}))),
+  };
+}
+
+/** What a send does about a target standing on an error; never fails the send. */
+async function stoppedTargetPlan(
+  caller: CallerIdentity, input: SessionSendInput, target: Awaited<ReturnType<typeof resolveSendTarget>>, text: string,
+): Promise<import('./stopped-target.js').StoppedPlan> {
+  try {
+    const st = await import('./stopped-target.js');
+    const deps = st.livePlanDeps((task) => admitsAsTarget(caller, input, text, task.id));
+    if (!st.stoppedSession(target.session) && !await deps.faultOf(target.session)) return { kind: 'none' };
+    // Only a session's own message to a TASK, one that would start a turn there, may move: a send by session id, a restart (task_start),
+    // an answer for the user, a forced send or a note stays with the session it names.
+    const byTask = target.taskId;
+    // Whether it asked for a reply says nothing of whether it waits: on 2026-12-22 a question for a VP's
+    // decision and 17 of a worker's questions asked for none, and each sat in a stopped session's queue.
+    const moves = caller.kind === 'session' && !!byTask && !holdsQuietly(input) && !input.force && !input.keepTarget
+      && input.replyKind !== 'start' && !input.liveOnly;
+    const senders: string[] = [];
+    if (caller.kind === 'session' && caller.record.taskId) senders.push(caller.record.taskId);
+    // A request handed on (hands_on) never goes back to its own asker: that asker decides.
+    if (input.handsOn) {
+      const handed = await getSessionRequest(input.handsOn).catch(() => null);
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      const askerTask = handed ? (await getSessionByClaudeId(handed.fromSessionId).catch(() => null))?.taskId : undefined;
+      if (askerTask) senders.push(askerTask);
+    }
+    return await st.planStoppedTarget({
+      target: target.session,
+      ...(byTask ? { targetTaskId: byTask } : {}),
+      senders, moves,
+    }, deps);
+  } catch (err) {
+    log.session.warn('session_send: could not read whether the target stands on an error', {
+      targetSessionId: target.session.claudeSessionId, error: err instanceof Error ? err.message : String(err),
+    });
+    return { kind: 'none' };
+  }
+}
+
+/** The send's own gates, for a task it would hand a request up to: each refusal counts it out. */
+async function admitsAsTarget(caller: CallerIdentity, input: SessionSendInput, text: string, taskId: string): Promise<boolean> {
+  try {
+    await refuseSendToCompleteParent(caller, taskId);
+    await refuseOrgNodeWhileOff(caller, input.source, taskId);
+    await admitRetiredLead(caller, taskId, input, text);
+    if (caller.kind === 'session' && caller.record.taskId) {
+      const { mayShareTaskContext } = await import('../router/context-sharing.js');
+      if (!await mayShareTaskContext(caller.record.taskId, taskId)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** How long a send waits for the machine-stop watch to take a stopped chain before it answers. */
+const CHAIN_TELL_WAIT_MS = 2_000;
+
+/**
+ * The answer's words about a stopped target. Every task above stopped too: the machine-stop watch
+ * tells the user (machine-stop.ts reportChainStopped), and the answer says whether it did. Runs after
+ * delivery, so nothing here may fail the send.
+ */
+async function stoppedTargetAnswer(
+  plan: import('./stopped-target.js').StoppedPlan, requestId: string, caller: CallerIdentity, title: string | undefined, asked: boolean,
+): Promise<Pick<SessionSendResult, 'stoppedTarget'>> {
+  if (plan.kind === 'none') return {};
+  const passed = plan.kind === 'told' ? [] : plan.passed;
+  let userTold: boolean | 'unknown' | undefined;
+  if (plan.kind === 'all_stopped' && plan.stopped.taskId) {
+    const toTaskId = plan.stopped.taskId;
+    const told = (async () => {
+      const [{ reportChainStopped }, { chainSessionIds }] = await Promise.all([import('./machine-stop.js'), import('./stopped-target.js')]);
+      return (await reportChainStopped({
+        sessionIds: chainSessionIds(plan),
+        request: {
+          id: requestId, toTaskId,
+          ...(caller.kind === 'session' && caller.record.taskId ? { fromTaskId: caller.record.taskId } : {}),
+          ...(title ? { title } : {}),
+        },
+      })).told;
+    })().catch((err) => {
+      log.session.warn('session_send: the machine-stop watch could not be told of a stopped chain', {
+        requestId, error: err instanceof Error ? err.message : String(err),
+      });
+      return 'unknown' as const;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    userTold = await Promise.race([told, new Promise<'unknown'>((r) => { timer = setTimeout(() => r('unknown'), CHAIN_TELL_WAIT_MS); })]);
+    clearTimeout(timer);
+  }
+  return {
+    stoppedTarget: {
+      ...plan.stopped,
+      ...(asked ? { asked: true } : {}),
+      outcome: plan.kind,
+      ...(passed.length ? { passed } : {}),
+      ...(plan.kind === 'hand_up' ? { handedTo: plan.to } : {}),
+      ...(userTold !== undefined ? { userTold } : {}),
+    },
   };
 }
 
