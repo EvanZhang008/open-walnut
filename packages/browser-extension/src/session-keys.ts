@@ -29,6 +29,7 @@ export const SESSION_KEYS = {
   agentGroupUsed: { lost: 'when an agent last used each task\'s tabs: after a reload the sweep counts a held group quiet from then (agent-group-sweep.ts)' },
   keeperWindows: { lost: 'the keeper windows made (profile-keeper.ts): after a reload each is found again by its own page' },
   keeperDeclined: { lost: 'the person closed the keeper: after a reload one may be made again, once' },
+  agentBeat: { lost: 'when the poll loop last beat: the write is the event that keeps the background loaded (agent-alive.ts)' },
   agentAlive: { lost: 'the mark that storage.session was not cleared: a reload clearing it is what it tells' },
   vaultSession: { lost: 'the unlock mark: a token an earlier run left counts only under Walnut\'s own setting (walnut-api.ts)' },
   lastActive: { lost: 'the auto-lock clock, which starts again with the next use' },

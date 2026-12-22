@@ -32,7 +32,7 @@ async function letIdleGo(tabId: number): Promise<void> {
   await mark(tabId, false); await forgetAgentMade(tabId); await stopRecording(tabId)
 }
 
-/** One pass (the agent alarm, once a minute): the tabs let go. */
+/** One pass (the agent alarm, twice a minute): the tabs let go. */
 export async function releaseIdle(release: (tabId: number) => Promise<void> = letIdleGo, now = Date.now()): Promise<number[]> {
   let win: number | undefined
   // Not known which window is the agent's (a read failed): no pass, never one that takes the agent window's tabs.

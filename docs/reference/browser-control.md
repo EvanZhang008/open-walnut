@@ -827,7 +827,16 @@ that holds it. Only the extension's own pairing makes a device named `extension-
 tab owners (restored from the extension's own report after a server restart), the site list
 (`WALNUT_HOME/browser-control.json`) and the approvals; the extension checks every command's
 tab against its own agent-tab list and the page's real address against the allowed sites the
-command carries, so a server mistake cannot reach your tabs either. Code:
+command carries, so a server mistake cannot reach your tabs either.
+
+The poll loop keeps the extension's background loaded while agents are on
+(`packages/browser-extension/src/agent-alive.ts`). Safari unloads a background page 30 s after
+the last event it delivered to it, and a poll in flight, a timer or an extension call do not
+count (2026-12-22, Safari 27.3: the background lived half of every minute, and an agent's `open`
+never made a window). So every 10 s the loop writes a time to `storage.session`: the change comes
+back to the background as a `storage.onChanged` event, which counts in Safari and Firefox, and is
+an extension call for Chrome's service worker. A background unloaded anyway is loaded again by
+the agent alarm, every 30 s. Code:
 `src/core/browser-control/` (hub, sites, the CLI), `src/web/routes/browser-v1.ts`,
 `src/ops/browser.ts`, `packages/browser-extension/src/agent.ts` (commands and tabs),
 `agent-page.ts` (page actions, frames, new tabs), `agent-shot.ts`, `agent-downloads.ts`,

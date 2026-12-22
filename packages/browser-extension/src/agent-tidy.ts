@@ -68,7 +68,7 @@ function leaveTaskGroup(tabId: number): Promise<void> {
   }, undefined)
 }
 
-/** One pass (the agent alarm, once a minute): the tabs closed. */
+/** One pass (the agent alarm, twice a minute): the tabs closed. */
 export function tidyLeftovers(now = Date.now()): Promise<number[]> {
   return change(async (made) => {
     const win = await agentWindowId()
