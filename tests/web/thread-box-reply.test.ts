@@ -54,6 +54,7 @@ let active: Element | null = null
   // The decision's own field reads its element class on his typing (stay-said.tsx fieldAtPress).
   g.HTMLElement = dom.window.HTMLElement
   g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
   // The server: what it takes in a send, and each write it is asked for.
   g.fetch = async (url: unknown, init?: { method?: string; body?: string }) => {
@@ -223,6 +224,18 @@ describe('a reply from a box while the card waits on his decision', () => {
       expect(writes).toHaveLength(1)
       expect(writes[0]!.body).toMatchObject({ text: 'And for the tulips?', thread: ID, threadRe: OLD, owner: BELOW.task_id })
       expect(Object.keys(writes[0]!.body).filter((k) => k === 'ask_id' || k === 'card_seen')).toEqual([])
+    }
+  })
+
+  it('with the keys at the bottom (threads_keys_below) the decision\'s field is at the card\'s end: its Reply goes there, never a second field', async () => {
+    flags.threads_keys_below = true
+    for (const which of CARDS) {
+      await draw(which, STATUSES.decide)
+      const box = boxes().find((b) => b.dataset.kind === 'decision')!
+      await press(keysOf(box)[0]!)
+      expect(document.activeElement?.localName, which).toBe('textarea')
+      expect(box.querySelectorAll('textarea'), which).toHaveLength(0)
+      expect(host.querySelectorAll('textarea'), `${which}: the card's one field`).toHaveLength(1)
     }
   })
 

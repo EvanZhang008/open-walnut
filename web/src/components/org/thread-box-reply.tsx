@@ -60,12 +60,12 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box, text: strin
 
 const fieldIn = (el: Element | null | undefined) => el?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
 
-/** The card's resting field, when a send from it files under this box now and he can type in it: the card's one field, or the decision's own inside its box. */
+/** The card's resting field, when a send from it files under this box now and he can type in it: the card's one field, or the decision's own: in its box, or at the end of a card of a task below (threads_keys_below). */
 function restingField(key: HTMLElement, b: Box): HTMLTextAreaElement | null {
   const card = key.closest('[data-testid="org-thread"]');
   const under = b.kind === 'decision' ? 'decision' : b.key;
   const one = Array.from(card?.querySelectorAll<HTMLElement>('.is-card-field[data-files-under]') ?? []).find((f) => f.dataset.filesUnder === under);
-  const field = fieldIn(one) ?? (b.kind === 'decision' ? fieldIn(key.closest('[data-testid="org-thread-entry"]')) : null);
+  const field = fieldIn(one) ?? (b.kind === 'decision' ? fieldIn(key.closest('[data-testid="org-thread-entry"]')) ?? fieldIn(card?.querySelector('.is-popped .ask-card > .ask-card-answer')) : null);
   return field && getComputedStyle(field).visibility !== 'hidden' ? field : null;
 }
 
