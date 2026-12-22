@@ -27,10 +27,15 @@ const ROOT = path.resolve(__dirname, '../..')
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf-8')
 
 beforeEach(async () => {
-  // A write the last test's events started finishes before the wipe, or it puts that test's letters back.
-  await listLetters().catch(() => {})
-  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  // A write the last test's events started (a reply's delivery) can land after the wipe and put that
+  // test's letters back: wipe until a read finds none.
+  for (let i = 0; i < 5; i++) {
+    await listLetters().catch(() => {})
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    const [open, closed] = await Promise.all([listLetters(), listLetters({ archived: true })])
+    if (!open.letters.length && !closed.letters.length) break
+  }
 })
 
 describe('every kind of Walnut letter says what the same matter is', () => {
