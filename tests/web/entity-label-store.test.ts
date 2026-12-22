@@ -8,6 +8,7 @@ import {
   resolveTaskToken,
   registerSessionTitle,
   resetEntityLabelsForTesting,
+  sessionRecordTitle,
   shownTaskTitle,
   subscribeEntityLabels,
   syncTasks,
@@ -111,6 +112,27 @@ describe('entity-label-store', () => {
     registerSessionTitle('s-1', 'Renamed');
     expect(getEntityLabelsVersion()).toBe(v + 1);
     expect(lookupSessionTitle('s-1')).toBe('Renamed');
+  });
+
+  it('sessionRecordTitle: a title the store was told after the record was fetched is the one shown', () => {
+    // 2026-12-22: a popped-out chat's window and a session finder's row hold a record from one
+    // fetch, and the record's own title won, so a rename never reached them.
+    const record = { claudeSessionId: 's-1', title: 'Morning round' };
+    // The store knows no title: the record's own.
+    expect(sessionRecordTitle(record)).toBe('Morning round');
+    // The fetch that brought the record told the store the same title.
+    registerSessionTitle('s-1', 'Morning round');
+    expect(sessionRecordTitle(record)).toBe('Morning round');
+    // A rename, or a later fetch of the record: who holds the old record is told, and reads the new name.
+    const v = getEntityLabelsVersion();
+    registerSessionTitle('s-1', 'Evening round');
+    expect(getEntityLabelsVersion()).toBe(v + 1);
+    expect(sessionRecordTitle(record)).toBe('Evening round');
+    // A record with no title of its own reads the store's, as before.
+    expect(sessionRecordTitle({ claudeSessionId: 's-1' })).toBe('Evening round');
+    // An ask's placeholder, named after its project, still reads as the project's display name.
+    registerSessionTitle('s-ask', 'Ask Walnut');
+    expect(sessionRecordTitle({ claudeSessionId: 's-ask', title: 'Ask Walnut', project: 'Ask Walnut' })).toBe('Quick question');
   });
 
   it('registerSessionTitle ignores empty/missing titles', () => {

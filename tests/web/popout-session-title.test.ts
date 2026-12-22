@@ -13,6 +13,13 @@
  * that counts its draws: the task list comes after the record, the task is renamed, and each time
  * the title is the new name and the panel has not drawn. The desktop app's window takes its title
  * from `document.title` (desktop/main.swift observes the web view's title); that side is not run here.
+ *
+ * A session with no task is named by its own title, and that one went stale another way: the
+ * record this window fetched once kept its old title, and the record's title won over the one the
+ * label store was told since (review of the range, finding 1). The store's title is the one
+ * shown now (sessionRecordTitle). A rename reaches the store by two ways, held with the app's own
+ * code in tests/web/api/session-title-told.test.ts: the header's rename in this window tells it
+ * at once, and a rename made in another window comes with the panel's next read of the record.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -108,6 +115,25 @@ describe('a popped-out chat\'s window title is its session\'s name, and stays so
 
     await act(async () => { labels.syncTasks([lead('Orchard lead')]) })
     expect(document.title).toBe('Orchard VP · Walnut')
+    expect(page.panelDraws, 'the chat panel\'s draws').toBe(drawn)
+  })
+
+  it('a session with no task is renamed, here or in another window: the title follows, and the panel does not draw', async () => {
+    page.record = { claudeSessionId: SID, title: 'Morning round' }
+    // The read of the record tells the store its title (the app's fetchSession; this file's stand-in does not).
+    labels.registerSessionTitle(SID, 'Morning round')
+    await open(SID)
+    expect(document.title).toBe('Morning round \u00b7 Walnut')
+    const drawn = page.panelDraws
+
+    // Renamed in this window's header: the store is told before the server answers.
+    await act(async () => { labels.registerSessionTitle(SID, 'Evening round') })
+    expect(document.title).toBe('Evening round \u00b7 Walnut')
+    // Renamed in another window: the panel's next read of the record tells the store. The record
+    // the title's own part fetched when the window opened still says "Morning round".
+    await act(async () => { labels.registerSessionTitle(SID, 'Night round') })
+    expect(document.title).toBe('Night round \u00b7 Walnut')
+    expect(page.fetched, 'the title asks for the record once').toEqual([SID])
     expect(page.panelDraws, 'the chat panel\'s draws').toBe(drawn)
   })
 

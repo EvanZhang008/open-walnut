@@ -301,7 +301,10 @@ export function lookupSessionTitle(id: string): string | undefined {
 
 /** The shown title of a session record the caller already holds (a search hit, a popout): its
  *  owning task, when the store knows it, names the CEO's or a VP's session; else the record's own
- *  project names an ask's placeholder. Records the id as observed; never notifies. */
+ *  project names an ask's placeholder. The title is the one the store was told last, and the
+ *  record's own only while the store knows none: a record is held from one fetch, and a rename or
+ *  a later fetch of it tells the store (api/sessions.ts renameSession, seedSessionTitle), so the
+ *  record's own title would keep the old name on show. Records the id as observed; never notifies. */
 export function sessionRecordTitle(record: { claudeSessionId: string; title?: string; taskId?: string; project?: string }): string | undefined {
   read(record.claudeSessionId);
   const ownerId = record.taskId || sessionOwner.get(record.claudeSessionId);
@@ -309,7 +312,7 @@ export function sessionRecordTitle(record: { claudeSessionId: string; title?: st
   if (ownerId) read(ownerId);
   const owner = ownerId ? taskLabels.get(ownerId) : undefined;
   if (owner?.src.org_role === 'main' || owner?.src.org_role === 'lead') return owner.label.title;
-  const title = record.title || sessionTitles.get(record.claudeSessionId);
+  const title = sessionTitles.get(record.claudeSessionId) || record.title;
   return title ? sessionDisplayName(title, owner?.src ?? { project: record.project }) : undefined;
 }
 
