@@ -23,6 +23,7 @@ import { isPendingKey, landingCorrection, landingTarget, needsFallbackJump, type
 import { flashRange } from '@/utils/pin-highlights';
 import { log } from '@/utils/log';
 import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
+import { passageRectBack } from '@/components/sessions/release-offscreen-layers';
 
 export const PASSAGE_GONE_TEXT = "Couldn't find the exact passage. Showing the answer it came from.";
 
@@ -131,7 +132,8 @@ function rowOf(el: HTMLElement, msgId: string): HTMLElement | null {
 }
 
 function rangeTop(el: HTMLElement, range: Range | null): number | undefined {
-  const rect = range?.getBoundingClientRect();
+  // A row WebKit's layer release has out comes back first: read empty, the passage counted as gone.
+  const rect = passageRectBack(el, range);
   if (!rect || (!rect.width && !rect.height)) return undefined;
   return rect.top - el.getBoundingClientRect().top;
 }

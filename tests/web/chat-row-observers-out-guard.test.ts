@@ -104,7 +104,7 @@ const OBSERVERS: Record<string, Entry> = {
 
   // The box or the rows.
   'components/sessions/reader-anchor.ts': { kinds: ['the box or its rows'], note: 'rows and the box; a delivery of rows all out is skipped', users: ['components/sessions/SessionChatHistory.tsx'] },
-  'components/sessions/release-offscreen-layers.ts': { kinds: ['the box or its rows'], note: 'the box\'s width', users: ['components/sessions/SessionChatHistory.tsx', 'components/sessions/late-draw-hold.ts', 'components/sessions/reader-anchor.ts', 'components/sessions/useLineAnchor.ts'] },
+  'components/sessions/release-offscreen-layers.ts': { kinds: ['the box or its rows'], note: 'the box\'s width', users: ['components/sessions/SessionChatHistory.tsx', 'components/sessions/late-draw-hold.ts', 'components/sessions/reader-anchor.ts', 'components/sessions/useLineAnchor.ts', 'hooks/useThreadLanding.ts'] },
   'components/sessions/SessionChatHistory.tsx': { kinds: ['the box or its rows', 'the box or its rows'], note: 'the rows while a reply streams (no release then) and the box', users: ['components/dock/FocusDock.tsx', 'components/notes/NotesSessionChat.tsx', 'components/sessions/SessionPanel.tsx', 'components/sessions/SessionReaderPane.tsx', 'components/sessions/SideQuestionDrawer.tsx', 'components/sessions/TreeSplitLeft.tsx', 'components/tasks/AgentSearchFollowUp.tsx'] },
   'components/sessions/useLineAnchor.ts': { kinds: ['the box or its rows'], note: 'the box', users: ['components/sessions/SessionChatHistory.tsx'] },
   'components/sessions/PassageCommentMarks.tsx': { kinds: ['the box or its rows'], note: 'the box', users: ['components/sessions/SessionChatHistory.tsx'] },

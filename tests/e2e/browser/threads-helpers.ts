@@ -154,7 +154,9 @@ export async function openQuestionList(page: Page, panel: Locator): Promise<Loca
 async function whenRowBack<T extends { out: boolean } | null>(read: () => Promise<T>, what: string): Promise<T> {
   let got = await read()
   if (!got?.out) return got
-  await expect.poll(async () => { got = await read(); return !!got?.out }, { message: `${what}: its row stays out of the layout` }).toBe(false)
+  // Seen out for up to 2.9 s at once on a loaded box (2026-12-21, load average near 180): the
+  // default 5 s left no room for a slower frame.
+  await expect.poll(async () => { got = await read(); return !!got?.out }, { message: `${what}: its row stays out of the layout`, timeout: 15_000 }).toBe(false)
   return got
 }
 

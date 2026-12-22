@@ -199,7 +199,7 @@ import { registerSessionFind } from '@/utils/session-find';
 import { planSkipsForReveal, resolveSkips, turnStart, type RenderSkip, type ResolvedSkip } from './render-skips';
 import { foldKey, openMessageFolds } from './message-fold';
 import { RenderSkipDivider } from './RenderSkipDivider';
-import { useReleaseOffscreenLayers } from './release-offscreen-layers';
+import { passageRectBack, useReleaseOffscreenLayers } from './release-offscreen-layers';
 import { keepTiledProps } from '@/utils/webkit-layer-tiling';
 import { selectionInside } from './timeline-rows';
 import { publishRecallRows } from '@/components/chat/prompt-recall';
@@ -2432,7 +2432,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           // its paint doesn't exist yet — re-derive before asking for the Range.
           quotePaint.relocate();
           const range = quotePaint.locatePin({ msgId, quote });
-          const rect = range?.getBoundingClientRect();
+          // Its row out for a frame (the layer release) comes back first: read empty, the jump fell back to the row.
+          const rect = passageRectBack(el, range);
           if (range && rect && (rect.width || rect.height)) {
             // To the middle of the room, never of the box: its top part lies under a thread's card.
             const delta = roomMiddleShift(rect, chatRoom(el));
@@ -5089,7 +5090,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!passage || !el) return;
     const box = el.getBoundingClientRect();
     const range = quotePaint.locatePin(passage);
-    const r = range?.getBoundingClientRect();
+    const r = passageRectBack(el, range);
     const drawn = !!range && !!r && (r.width > 0 || r.height > 0);
     const onScreen = drawn && r.top >= box.top && r.bottom <= box.bottom - 40;
     // ONE move, after React has committed the switch (folds, the card's place)
@@ -5107,7 +5108,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       requestAnimationFrame(() => {
         if (!current()) return;
         const at = quotePaint.locatePin(passage);
-        const rr = at?.getBoundingClientRect();
+        const rr = passageRectBack(el, at);
         if (!at || !rr || !(rr.width || rr.height)) {
           // Folded away by the switch itself: the jump unfolds it first.
           jumpToPlace(passage.msgId, passage.quote, `card:${via}`, { armBack: false, onLanded: release, stillWanted: current });

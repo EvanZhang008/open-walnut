@@ -18,6 +18,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   CARD_GROWN_HEADROOM, CARD_GROWN_WIDTH, placeCard, placeCardOver, type CardAnchorRect, type CardGrown, type CardPlacement,
 } from '@/utils/thread-card';
+import { LAYER_RELEASE_ATTR, passageOut } from '@/utils/layer-release-mark';
 
 export interface UseThreadCardPlaceArgs {
   /** The card is open on this key (null: closed). */
@@ -91,6 +92,10 @@ export function useThreadCardPlace(args: UseThreadCardPlaceArgs): ThreadCardPlac
       }
       overLock.current = null;
       const target = argsRef.current.locate();
+      // Its row out of the layout for a frame (WebKit's layer release, release-offscreen-layers.ts):
+      // the passage reads no rect and is where it was, so the card stays where it is (read as no
+      // passage, it went to the top of the view); it is placed again once the row is back.
+      if (target && passageOut(target)) return;
       const r = target ? anchorRectOf(target) : null;
       let anchor: CardAnchorRect;
       if (r) {
@@ -120,7 +125,8 @@ export function useThreadCardPlace(args: UseThreadCardPlaceArgs): ThreadCardPlac
     let raf = 0;
     const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; measure(); }); };
     const mo = new MutationObserver(later);
-    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    // And a row back from the layer release (its passage kept its card meanwhile).
+    mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [LAYER_RELEASE_ATTR] });
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
     ro?.observe(el);
     // Over a review card: it moves by its own style.top (the sidebar writes it)

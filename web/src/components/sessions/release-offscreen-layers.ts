@@ -30,7 +30,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { isMacDesktopWebKit } from '@/utils/webkit-engine';
-import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite } from '@/utils/layer-release-mark';
+import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite, passageOut } from '@/utils/layer-release-mark';
 import { isTimelineRow, selectionInside } from './timeline-rows';
 import { KEPT_ATTR } from '@/utils/kept-element';
 import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
@@ -175,6 +175,16 @@ const rowsOut = new WeakMap<HTMLElement, () => void>();
  */
 export function endLayerRelease(box: HTMLElement): void {
   rowsOut.get(box)?.();
+}
+/**
+ * A passage's box for a move to it (a jump, a landing, a card opening): a row a pass has out reads
+ * no rect, which read as a passage gone (the move landed on its row, or said the passage could not
+ * be found), so the pass puts its rows back first. Null with no range.
+ */
+export function passageRectBack(box: HTMLElement, range: Range | null | undefined): DOMRect | null {
+  if (!range) return null;
+  if (passageOut(range)) endLayerRelease(box);
+  return range.getBoundingClientRect();
 }
 /** A pass has rows of `box` out of the layout now. */
 export function layerReleaseOut(box: HTMLElement): boolean {

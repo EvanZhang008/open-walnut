@@ -30,3 +30,15 @@ export function isLayerReleaseStyleWrite(r: MutationRecord): boolean {
 export function insideLayerRelease(el: Element): boolean {
   return el.closest(`[${LAYER_RELEASE_ATTR}]`) != null;
 }
+
+/**
+ * A passage (a Range over a chat row's text, or an element in it) inside a row whose content is out
+ * for this frame: it reads no rect then, and is where it was. A measure that keeps a place keeps
+ * what it had (hooks/useReviewSidebar.ts, hooks/useThreadCardPlace.ts); a one-time move to it
+ * brings the row back first (release-offscreen-layers.ts passageRectBack).
+ */
+export function passageOut(target: Range | Node): boolean {
+  const node = 'startContainer' in target ? target.startContainer : target;
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return !!el && insideLayerRelease(el);
+}
