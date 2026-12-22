@@ -40,6 +40,7 @@ import { clock } from './thread-card-text';
 import { compactOwnKey, foldView, partAcked, partHead, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
 import { useAckStaysFor } from './ack-stay-store';
+import { useKeysBelow } from './keys-below';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
@@ -60,6 +61,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   reply: BoxReplyTo | null;
 }) {
   const partsId = useId();
+  const below = useKeysBelow();
   // Opened for one look: a card drawn again starts with its replies folded.
   const [foldOpen, setFoldOpen] = useState(false);
   // The reply the box stands in the place of: the one rule foldView reads too.
@@ -76,7 +78,8 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   const view = foldView(fold);
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
-      {status && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
+      {status && !below && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
+      {below && view.above.length > 0 && <span className="org-thread-box-who">You</span>}
       {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
       {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}
@@ -100,7 +103,10 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
           ))}
         </ol>
       )}
+      {/* threads_keys_below: its status in its last row, beside its keys, as every message's. */}
+      {below && <i className="org-thread-box-last" aria-hidden="true" />}
       <div className="org-thread-entry-meta">
+        {below && status}
         <span className="org-thread-entry-by" title={newest.at ? fullTime(newest.at) : undefined}>{newest.at ? clock(newest.at, now) : ''}</span>
         <span className="org-thread-box-end">
           {reply.key}
