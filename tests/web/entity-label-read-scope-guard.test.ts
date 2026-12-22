@@ -142,8 +142,8 @@ describe('every read of the entity-label store on the render path is some reader
   })
 
   it('a helper that is held passes nothing on, so who names it is listed with it', () => {
-    // One more unit that names it may call it as it draws: a read outside every scope that the list above would not show.
-    expect(scan.heldBy, 'a held helper is called from one more place: read it through a reader there, or add the caller to its namedBy and say why it is no render').toEqual(Object.fromEntries(Object.entries(HELD).filter(([, held]) => held.namedBy).map(([unit, held]) => [unit, held.namedBy])))
+    // One more naming of it, in a new unit or in one listed, may be a call as the unit draws: a read outside every scope that the list above would not show.
+    expect(scan.heldBy, 'a held helper is named in one more place: read it through a reader there, or add the caller to its namedBy (once for each time it names it) and say why it is no render').toEqual(Object.fromEntries(Object.entries(HELD).filter(([, held]) => held.namedBy).map(([unit, held]) => [unit, held.namedBy])))
     expect([...heldHelpers].sort()).toEqual(Object.keys(scan.heldBy).sort())
   })
 
@@ -229,6 +229,9 @@ describe('every read of the entity-label store on the render path is some reader
       'export function OwnerName({ id }: { id: string }) { const labels = useLabelReader(); return <span>{labels.read(() => titleOf(id))}</span> }',
     ), ['utils/names.ts: titleOf'])
     expect(scoped.heldBy).toEqual({ 'utils/names.ts: titleOf': ['components/Owner.tsx: OwnerName', 'utils/names.ts: shout'] })
+    // A unit that names it twice is listed twice: a call as it draws beside the click that was listed.
+    const twice = page(owner('import { titleOf } from \'@/utils/names\';', 'export function OwnerName({ id }: { id: string }) { return <span onClick={() => alert(titleOf(id))}>{titleOf(id)}</span> }'), ['utils/names.ts: titleOf'])
+    expect(twice.heldBy).toEqual({ 'utils/names.ts: titleOf': ['components/Owner.tsx: OwnerName', 'components/Owner.tsx: OwnerName', 'utils/names.ts: shout'] })
     // A held name that is no unit of the tree is in no list: the guard above compares the two.
     expect(page({}, ['utils/names.ts: gone']).heldBy).toEqual({})
   })

@@ -19,7 +19,7 @@
  * component, a hook or a file's own code cannot pass it on: there the read is either inside
  * `labels.read(...)`, or the unit is reported, with what it reads. A helper the caller holds
  * (`held`) is reported the same way and passes nothing on; the units that name it are reported
- * with it (`heldBy`), since one of them may be a render.
+ * with it, once for each time (`heldBy`), since one of those may be a render.
  *
  * A reader is another object after a name it read changed, so what keeps a value made through it
  * has to know: a hook that is handed a list (useMemo, useEffect, any other, `React.useMemo` too)
@@ -72,7 +72,7 @@ export interface LabelReadScan {
   unscoped: Record<string, string[]>
   /** `file:line` of each of those reads, with what is read. */
   sites: string[]
-  /** `file: unit` of each held helper to the units that name it, sorted. */
+  /** `file: unit` of each held helper to the units that name it, a unit once for each time it names it, sorted. */
   heldBy: Record<string, string[]>
   /** `file:line name`: a hook keeps a value made through the reader `name` and does not know when it is another (its list leaves `name` out, or it has none). */
   missingDeps: string[]
@@ -216,8 +216,9 @@ export function scanLabelReads(held: ReadonlySet<string> = new Set(), page?: Rec
   const heldBy: Record<string, string[]> = {}
   for (const [unit, { rel, refs: list }] of refs) {
     if (isHeld(unit)) heldBy[shown(unit)] ??= []
-    // Who names a held helper, inside a scope or not: it passes nothing on, so each is read here.
-    for (const to of new Set(list.map((r) => r.to))) if (isHeld(to)) (heldBy[shown(to)] ??= []).push(shown(unit))
+    // Who names a held helper, inside a scope or not, once for each time it names it: the helper
+    // passes nothing on, so each naming is read here, and one more in a unit already listed shows.
+    for (const r of list) if (isHeld(r.to)) (heldBy[shown(r.to)] ??= []).push(shown(unit))
     if (passesOn(unit)) continue
     const found = list.filter((r) => !r.scoped && reading.has(r.to))
     if (found.length === 0) continue
