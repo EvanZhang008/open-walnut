@@ -138,6 +138,7 @@ import { permissionRequestStore } from '@/stores/permission-request-store';
 import { isMergeableHistoryTool } from './SessionMessage';
 import { SessionEnvelopeSegments } from './SessionProvenanceCard';
 import { leadingRidersOf, trailingRidersOf } from './row-riders';
+import { openingRowIndex } from './opening-message';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { ReplyThreadContext, useReplyThreadLineOn } from './reply-thread-line';
 import { answerThreads } from '@open-walnut/reply-thread';
@@ -1965,6 +1966,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Read only once this session's own transcript is in hand from its start: the
   // chat's earlier part goes above the first row, so it has nowhere to go before.
   const chatEarlier = useChatEarlier(sessionId, !!chatLane && historyComplete);
+  // The received message that started this session stands at its top, never in a fold
+  // (opening-message.ts). A chat that goes on from an earlier session began there, not here.
+  const heldFromStart = olderHidden === 0 && !olderWindowed && !olderUnavailable && chatEarlier.length === 0;
+  const openingIndex = useMemo(() => openingRowIndex(messages, { fromStart: heldFromStart }), [messages, heldFromStart]);
+  const isOpeningPart = (part: HistoryPart): boolean => part.kind === 'msg' && part.globalIndex === openingIndex;
+  // Not in the transcript yet (a session just started): the first message on its way to it. Only
+  // when that transcript was read: a failed read holds no rows either, of a chat with many.
+  const openingOnItsWay = useMemo(
+    () => heldFromStart && historyComplete && !error && !stale && !messages.some(isHistorySentRow),
+    [heldFromStart, historyComplete, error, stale, messages],
+  );
 
   /** Tree Mode (the stack) vs Conversation Mode (the default). Only a session WITH
    *  questions (or an Ask pending) has a stack; one without renders exactly as
@@ -4117,6 +4129,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [rootPageWindow, hiddenCount, messages, windowAnchors]);
   /** The pinned Initial Prompt card stands for the first turn in a find (its
    *  row id) only when it is that turn: held, not drawn, the same typed words. */
+  // A received message (another task's, a trigger's) reads as its card here too, never as its raw tags.
+  const initialEnvelopes = useMemo(() => {
+    const segments = initialPrompt ? parseSessionEnvelopes(typedUserText(initialPrompt)) : null;
+    return isEnvelopeOnly(segments) ? segments : null;
+  }, [initialPrompt]);
   const firstRow = messages[0];
   const initialPromptFindProps: Record<string, string> = hiddenCount > 0 && olderHidden === 0 && !olderWindowed
     && !!initialPrompt && firstRow?.role === 'user' && (firstRow.msgId ?? firstRow.walnutMessageId)
@@ -4463,7 +4480,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // send's source (OptimisticMessage.sentBy); a person's row never folds, and nor
   // does anything with words besides the cards. Neighbours share one row, in
   // stack and Conversation Mode too while they are filed under one question.
+  // The one that starts the session stands in its own words, as its saved row will.
+  const openingQueueId = openingOnItsWay
+    ? (launchHead[0] ?? timeline.find((x): x is Extract<TimelineItem, { kind: 'user' }> => x.kind === 'user')?.msg)?.queueId
+    : undefined;
   const isAgentCard = (m: OptimisticMessage) => m.sentBy === 'agent' && m.status !== 'failed' && editingId !== m.queueId
+    && m.queueId !== openingQueueId
     && isEnvelopeOnly(parseSessionEnvelopes(m.text ?? ''));
   // What each timeline item is to the step groups (stream-step-groups.ts): steps
   // and agent cards with nothing a person reads between them are one row.
@@ -4595,7 +4617,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     while (s > 0) {
       const part = historyParts[s - 1];
       if (convMode && partThreadKey(part) !== liveTailKey) break;
-      const isInbound = part.kind === 'msg' && part.m.role === 'user' && part.globalIndex !== forkBoundaryIndex
+      const isInbound = part.kind === 'msg' && part.m.role === 'user' && part.globalIndex !== forkBoundaryIndex && !isOpeningPart(part)
         && !gapAt.has(part.globalIndex) && isHistorySentRow(part.m) && !isHistoryUserTurn(part.m);
       const isContext = !isInbound && isContextPart(part);
       // The runtime's own lines (an API error, a retry) are steps too (fold-rows.ts).
@@ -4610,7 +4632,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // message that started this turn, never a previous turn's tail.
     const stopAt = historyParts[s - 1];
     // In Conversation Mode only the live turn's own question's message starts it.
-    const personStart = stopAt?.kind === 'msg' && isHistoryUserTurn(stopAt.m) && (!convMode || partThreadKey(stopAt) === liveTailKey);
+    const personStart = stopAt?.kind === 'msg' && (isHistoryUserTurn(stopAt.m) || isOpeningPart(stopAt)) && (!convMode || partThreadKey(stopAt) === liveTailKey);
     if (inbound || (leadingGroup.cards > 0 && s < historyParts.length && personStart)) return s;
     // Notes that came after the person's words open the live turn's row (pushVisible carries them).
     if (personStart && alwaysShowAdded && stopAt.kind === 'msg' && trailingRidersOf(stopAt.m.text ?? '').length > 0) return s;
@@ -4618,7 +4640,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // where the answered turn's fold starts too (pushTurnFold), so the row keeps
     // its key and open state when the turn ends. After words mid-turn it would not.
     const stop = historyParts[s - 1];
-    if (context && stop?.kind === 'msg' && isHistoryUserTurn(stop.m) && (!convMode || partThreadKey(stop) === liveTailKey)) return s;
+    if (context && stop?.kind === 'msg' && (isHistoryUserTurn(stop.m) || isOpeningPart(stop)) && (!convMode || partThreadKey(stop) === liveTailKey)) return s;
     // Otherwise the quiet rows at history's end (the walk stops at words, which fold too
     // when they are on the way: fold-rows.ts beforeEnd) open the row, as `lead` below:
     // the steps of a running turn are one row wherever history and the stream meet
@@ -5625,7 +5647,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
               : noActionSet.has(globalIndex) ? <NoActionMark /> : null}
           </>
         ) : (
-          <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
+          <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} {...(isOpeningPart(part) ? { opening: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
         )}
         {hiddenAfterLast(part)}
       </div>
@@ -5681,6 +5703,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       case 'run': return processToolsOf(part) !== null ? 'calls' : 'other';
       case 'msg':
         if (part.m.role === 'system') return 'system';
+        if (part.globalIndex === openingIndex) return 'opening';
         if (isInboundPart(part)) return 'received';
         if (isContextPart(part)) return 'context';
         if (isThinkingPart(part)) return 'thinking';
@@ -6234,6 +6257,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // The one read of a row's turn, live and after a reload alike (fold-rows.ts placeRead).
     const quietRow = joinsQuiet(placeRead(t, g, {
       role: rowRoleOf(item),
+      opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
       narration: isWordsPart(item.part) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
@@ -6701,7 +6725,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     return (
       <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
         {turnLabelFor(optimisticRowId, 'user')}
-        <SessionMessage message={m} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
+        <SessionMessage message={m} opening={m.queueId === openingQueueId} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
         {queuedBehind && (
           <QueueNote closeKey={`${m.queueId}|${answeringTitle}`}>Waits for “{answeringTitle}” to finish.</QueueNote>
         )}
@@ -7564,7 +7588,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           // The find reads this card as the first turn when it is that turn's
           // words and that turn is not drawn below (the card shows only while it
           // is not); otherwise it is a copy out of transcript order, skipped.
-          <div className="session-msg session-msg-user session-initial-prompt" {...initialPromptFindProps}>
+          <div className={`session-msg ${initialEnvelopes ? 'session-msg-envelope' : 'session-msg-user'} session-initial-prompt`} {...initialPromptFindProps}>
             <div className="session-msg-header">
               <span className="session-initial-prompt-label">Initial Prompt</span>
             </div>
@@ -7573,7 +7597,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
                   Walnut prepended, and this preview has no room to fold one.
                   Markdown, not raw text: a URL the user typed into their prompt
                   is a link here exactly as it is in the full bubble below. */}
-              <StableMarkdownBody text={typedUserText(initialPrompt)} cwd={sessionCwd} host={initialPromptRender.host} inlineImages={initialPromptRender.images} />
+              {initialEnvelopes
+                ? <SessionEnvelopeSegments segments={initialEnvelopes} opening />
+                : <StableMarkdownBody text={typedUserText(initialPrompt)} cwd={sessionCwd} host={initialPromptRender.host} inlineImages={initialPromptRender.images} />}
             </div>
           </div>
         )}
@@ -7637,7 +7663,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         {!onQuestionPage && launchHead.map((m) => (
           <div key={`launch-${m.queueId}`} data-launch-prompt="">
-            <SessionMessage message={m} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
+            <SessionMessage message={m} opening={m.queueId === openingQueueId} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
             <OptimisticImagePreviews images={m.images} />
           </div>
         ))}

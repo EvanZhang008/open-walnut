@@ -7,6 +7,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower, role } from '../../core/server-role.js'
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, isHistoryUserTurn, isQuestionTurnRow, mainLineRows, questionTurnIds, type HistoryQuestionAnchor, type HistoryRowIds, type HistoryTurnRow } from '../../lib/history-turn-window.js'
+import { NATIVE_PEER_TAGS } from '../../lib/history-session-envelope.js'
 import {
   emitSessionStatusChanged,
   getRecentSessions,
@@ -1533,6 +1534,18 @@ sessionsRouter.patch('/:sessionId', async (req: Request, res: Response, next: Ne
   }
 })
 
+const DELIVERY_OPENER = new RegExp(`<(walnut-message|${NATIVE_PEER_TAGS.join('|')})[\\s>]`, 'g')
+/** The cap on a first message this route sends with every full read. A message another task or
+ *  Claude Code session sent is one tag (`<walnut-message …>words</walnut-message>`): cut inside it,
+ *  the tag is closed again, so the chat still reads it as that message's card and not as raw markup. */
+export function capInitialText(text: string, max = 10_000): string {
+  if (text.length <= max) return text
+  // Never half a closing tag at the cut.
+  const cut = `${text.slice(0, max).replace(/<\/?[\w-]*$/, '')}…`
+  const open = [...cut.matchAll(DELIVERY_OPENER)].pop()
+  return open && !cut.includes(`</${open[1]}>`, open.index) ? `${cut}\n</${open[1]}>` : cut
+}
+
 /** First user message of the FULL parse — a ?tail= payload may not contain it,
  *  and the client used to fake one from its window head (the pinned "Initial
  *  Prompt" bubble showed a recent message instead of the session's real first
@@ -1543,7 +1556,7 @@ function initialUserTextOf(messages: Array<{ role?: string; text?: string }>): s
   if (!first?.text) return undefined
   // Cap: this rides EVERY full history response; a pasted-novel first prompt
   // shouldn't tax them all.
-  return first.text.length > 10_000 ? `${first.text.slice(0, 10_000)}…` : first.text
+  return capInitialText(first.text)
 }
 
 // GET /api/sessions/:sessionId/permission-decisions

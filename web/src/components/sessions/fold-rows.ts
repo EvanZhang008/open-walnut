@@ -6,7 +6,8 @@
  * a line the runtime wrote such as an API error or a retry) joins the stretch of
  * quiet steps around it, in every kind of turn and across every turn boundary,
  * and each stretch is ONE folded row. Only a row the person reads ends a stretch:
- * words, the person's own message, a question's labelled row, a question to the
+ * words, the person's own message, the message that started the session
+ * (opening-message.ts), a question's labelled row, a question to the
  * person, a plan or an agent's card, a fork or gap divider, an Asked-from list.
  * A call still running is a step too (its fold's row breathes while the turn
  * runs; the phone folds it the same way). A failure is not one of them: the fold's header counts it in
@@ -45,6 +46,8 @@ export const MSG_KIND_ROLE = {
   system: 'step',
   /** A message or notice sent in with no person's words in it. */
   received: 'step',
+  /** The received message that started the session (opening-message.ts): what it is about. */
+  opening: 'reads',
   /** Context the CLI put in (a loaded skill, a hook's context). */
   context: 'step',
   thinking: 'step',
@@ -92,6 +95,8 @@ export interface PlaceRead {
   turn: TurnKind | null;
   /** The person's own message that opened its turn. */
   personStart: boolean;
+  /** The received message that started the session: it shows as a person's first message does. */
+  opening?: boolean;
   /** A question's own row in Conversation Mode (it carries the label). */
   labelled: boolean;
   /** An answered turn's row before its answer. */
@@ -109,6 +114,7 @@ export interface PlaceRead {
 /** What the timeline (SessionChatHistory `place`) knows of a row beyond its turn's shape. */
 export interface RowFacts {
   role: RowRole;
+  opening?: boolean;
   labelled: boolean;
   narration: boolean;
   /** Its turn renders open whatever its shape: an Asked-from list hangs off one of its rows, or
@@ -134,6 +140,7 @@ export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): Pla
     role: f.role,
     turn,
     personStart: !!t && t.byPerson && g === t.start,
+    ...(f.opening ? { opening: true } : {}),
     labelled: f.labelled,
     beforeAnswer: turn === 'answered' && !!read?.beforeAnswer,
     afterPerson: f.personAt !== undefined && g >= f.personAt,
@@ -201,7 +208,7 @@ const narrationOf = memoByText((text): boolean => {
  *  folded under "Sent 1 · Ran 2 tools" because one short line came after it: "why
  *  this get auto collpes this si nto right"). */
 export function joinsQuiet(r: PlaceRead): boolean {
-  if (r.personStart || r.labelled) return false;
+  if (r.personStart || r.opening || r.labelled) return false;
   // Narration with more of its turn after it folds with the steps around it, in a turn
   // that has its answer and in one that has none yet (2026-11-11, the user, of a running
   // turn whose short line between steps split its fold in two: "If they are togter they

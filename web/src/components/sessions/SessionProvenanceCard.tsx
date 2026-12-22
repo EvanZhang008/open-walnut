@@ -33,7 +33,7 @@
  * nothing to fold.
  */
 import { matchIdRef } from '../../../../src/lib/id-ref';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   envelopeDirectionGlyph,
   envelopeDirectionLabel,
@@ -52,16 +52,19 @@ import {
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { useTaskLabel } from '@/hooks/useEntityLabels';
 import { AgentText } from '@/components/common/AgentText';
+import { TextFold } from '@/components/common/TextFold';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { copyTextRobust } from '@/utils/clipboard';
 import { log } from '@/utils/log';
 import { useHostDisplayLabels } from '@/hooks/useHostDisplayLabel';
 import { fallbackTitle, foldKey, foldSummary, noticeText, noticeTitle, useMessageFold } from './message-fold';
 import { CardMain, CardWho } from './MessageCard';
+import { openingSegment } from './opening-message';
 import { StepIcon, envelopeStepIcon } from './StepIcon';
 import { disclosureIds, useDetailsDisclosure } from './row-disclosure';
 import '@/styles/provenance-quote.css';
 import '@/styles/provenance-fold.css';
+import '@/styles/opening-message.css';
 
 /** '__local__' is the wire value; the envelope prints 'local'. */
 function hostLabel(host: string | undefined): string | undefined {
@@ -325,7 +328,21 @@ function EnvelopeDetails({ envelope, sessionId }: { envelope: SessionEnvelope; s
   );
 }
 
-function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
+/**
+ * The words of the message that started the session, under its head: cut to a dozen lines with
+ * "Show more", so a long hand-over never fills the screen. A copy of what the open card holds, so
+ * find counts them there (as it does the summary) and opens the card to land on them.
+ */
+function OpeningWords({ children }: { children: ReactNode }) {
+  return (
+    <div className="opening-message" data-find-skip="">
+      <TextFold className="opening-message-words" testId="opening-message-words" toggleClassName="opening-message-toggle">{children}</TextFold>
+    </div>
+  );
+}
+
+/** `opening`: the message that started the session; closed, it shows its words, not a summary of them. */
+function ProvenanceCard({ envelope, opening = false }: { envelope: SessionEnvelope; opening?: boolean }) {
   const resolved = useResolvedPeer(envelope.peer, envelope.source);
   const writer = peerTextSource(envelope.peer, resolved.fullId);
   const taskLabel = useTaskLabel(resolved.taskId);
@@ -345,6 +362,9 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
   }
 
   const title = foldTitle(envelope);
+  // Its own words where it is what the session is about: not while open (they are in the detail),
+  // nor for a card with no words past its head.
+  const wordsShown = opening && !open && !!(envelope.body?.trim() || envelope.detail?.trim() || envelope.quote?.length);
 
   // A trigger comes from a routine, not a session: no peer to resolve, no chips.
   // The fold line names the routine (and says when it was a plain scheduled run),
@@ -365,7 +385,8 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
           taskIds={[]}
           fallback={<span className="op-card-to-text">{name}</span>}
         />
-        <CardMain title={title} titleCopy={titleCopy} summary={cardSummary(envelope, title)} open={open} onToggle={toggle} />
+        <CardMain title={wordsShown && titleCopy ? undefined : title} titleCopy={titleCopy} summary={wordsShown ? undefined : cardSummary(envelope, title)} open={open} onToggle={toggle} />
+        {wordsShown && envelope.body !== undefined && <OpeningWords><EnvelopeBody body={envelope.body} source={NO_WRITER} /></OpeningWords>}
         {open && (
           <div className="op-card-detail">
             {envelope.body !== undefined && <EnvelopeBody body={envelope.body} source={NO_WRITER} />}
@@ -413,6 +434,17 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
   const status = envelope.statusLine && kind === 'notification' ? noticeText(envelope.statusLine) : envelope.statusLine;
   const statusIsTitle = kind === 'notification' && !envelope.title && title === status;
 
+  const words = (
+    <>
+      {envelope.quote?.map((section, i) => (
+        <NoticeQuote key={i} section={section} source={writer} />
+      ))}
+      {/* A notice's own text (its lines, its body) is Walnut's, not the session it is about; every other body is the peer's. */}
+      {envelope.detail !== undefined && <EnvelopeBody body={envelope.detail} source={NO_WRITER} />}
+      {envelope.body !== undefined && <EnvelopeBody body={envelope.body} source={kind === 'notification' ? NO_WRITER : writer} />}
+    </>
+  );
+
   return (
     <div
       className="provenance-card"
@@ -424,10 +456,12 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
     >
       <InboundWho envelope={envelope} resolved={resolved} sender={sender} senderTitle={headline} />
       <CardMain
-        title={title}
+        // A title made from the words below it says them twice; a notice's is its outcome, said nowhere else.
+        title={wordsShown && !envelope.title && kind !== 'notification' ? undefined : title}
         // Derived (no sender title) and the open card shows its source: a copy.
         titleCopy={!envelope.title && !statusIsTitle}
-        summary={cardSummary(envelope, title)} open={open} onToggle={toggle} />
+        summary={wordsShown ? undefined : cardSummary(envelope, title)} open={open} onToggle={toggle} />
+      {wordsShown && <OpeningWords>{words}</OpeningWords>}
       {open && (
         <div className="op-card-detail">
           {envelope.askedPreview && (
@@ -437,12 +471,7 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
             </div>
           )}
           {status && !statusIsTitle && <div className="provenance-status">{status}</div>}
-          {envelope.quote?.map((section, i) => (
-            <NoticeQuote key={i} section={section} source={writer} />
-          ))}
-          {/* A notice's own text (its lines, its body) is Walnut's, not the session it is about; every other body is the peer's. */}
-          {envelope.detail !== undefined && <EnvelopeBody body={envelope.detail} source={NO_WRITER} />}
-          {envelope.body !== undefined && <EnvelopeBody body={envelope.body} source={kind === 'notification' ? NO_WRITER : writer} />}
+          {words}
           {envelope.replyRequest && (
             <div className="provenance-reply-request">
               <span className="provenance-reply-request-label">Reply requested</span>
@@ -466,16 +495,19 @@ function ProvenanceCard({ envelope }: { envelope: SessionEnvelope }) {
  * Render a parsed message: ordinary text stays ordinary (a batched delivery can
  * put a human message and an envelope in one bubble), each envelope becomes a card.
  */
-export function SessionEnvelopeSegments({ segments, plainSource }: {
+export function SessionEnvelopeSegments({ segments, plainSource, opening = false }: {
   segments: EnvelopeSegment[];
   /** The plain runs' writer when the row names one; never passed to a card. */
   plainSource?: AgentTextSource;
+  /** The row that started the session: its message shows its words (opening-message.ts). */
+  opening?: boolean;
 }) {
+  const shown = opening ? openingSegment(segments) : -1;
   return (
     <div className="provenance-segments">
       {segments.map((segment, i) => (segment.kind === 'text'
         ? <PlainSegment key={`t-${i}`} text={segment.text} source={plainSource ?? NO_WRITER} />
-        : <ProvenanceCard key={`e-${i}`} envelope={segment.envelope} />))}
+        : <ProvenanceCard key={`e-${i}`} envelope={segment.envelope} opening={i === shown} />))}
     </div>
   );
 }

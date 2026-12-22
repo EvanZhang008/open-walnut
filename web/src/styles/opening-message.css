@@ -1,0 +1,26 @@
+/* The message that started the session (SessionProvenanceCard.tsx OpeningWords): its words under
+   its head, a dozen lines at most until "Show more", so a long hand-over never fills the screen. */
+:root .session-history .provenance-card > .opening-message {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  margin: 2px 0 6px 24px;
+}
+
+.opening-message-words {
+  max-height: min(18.6em, 40vh); /* 12 lines of 1.55, less in a short window */
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  line-height: 1.55;
+}
+
+.opening-message-words.is-whole { max-height: none; }
+
+.opening-message-words.is-folded {
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+}
+
+.opening-message-words > .provenance-body.markdown-body:first-child { margin-top: 2px; }

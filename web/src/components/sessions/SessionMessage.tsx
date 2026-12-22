@@ -286,6 +286,8 @@ interface SessionMessageProps {
   ridersFolded?: boolean;
   /** The notes after the person's words are drawn by the fold right below this row. */
   trailingFolded?: boolean;
+  /** The received message that started the session (opening-message.ts): it shows its words. */
+  opening?: boolean;
   /** Only the last assistant output renders copy actions, keeping middle rows compact. */
   showCopyActions?: boolean;
   /** An answer's thread when the row itself carries none: the thread of the message it answers,
@@ -1429,7 +1431,7 @@ export const SessionMessage = memo(function SessionMessage(props: SessionMessage
   return <SessionMessageBubble {...props} />;
 });
 
-function SessionMessageBubble({ message, assistantLabel = 'Claude Code', sessionId, sessionCwd, sessionHost, suppressTools, answerOnly, noHiddenLines, ridersFolded, trailingFolded, showCopyActions = false, noActions = false, replyThread, onSessionClick, onFileOpen }: SessionMessageProps) {
+function SessionMessageBubble({ message, assistantLabel = 'Claude Code', sessionId, sessionCwd, sessionHost, suppressTools, answerOnly, noHiddenLines, ridersFolded, trailingFolded, opening = false, showCopyActions = false, noActions = false, replyThread, onSessionClick, onFileOpen }: SessionMessageProps) {
   // One count per drawn message row, by session, for the specs only (render-count.ts; a row is too
   // small a part for the main-thread tracer's list): a chat that draws its rows again for an answer
   // that changed nothing shows here (org-home-redraw-budget.spec.ts).
@@ -1762,7 +1764,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           <InjectedBannerRow key={`${banner.name}-${i}`} banner={banner} disclosureId={disclosureIds.added(`${message.walnutMessageId ?? message.msgId ?? message.timestamp}-${banner.name}-${i}`)} />
         ))}
         {bodyText && envelopeSegments ? (
-          <SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} />
+          <SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} />
         ) : bodyText && searchAnswer ? (
           <>
             {searchAnswer.before && <RichMarkdown text={searchAnswer.before} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />}
@@ -1895,7 +1897,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const hintsLine = isUser && inPlace.on && !noHiddenLines && message.hints?.length
     ? <HiddenHintsFold hints={message.hints} disclosureId={disclosureIds.hints(message.walnutMessageId ?? message.msgId ?? message.timestamp)} /> : null;
   const userLine = threadLine || hintsLine ? <>{threadLine}{hintsLine}</> : null;
-  const leadShown = !!riderSegments && !(personWords && (!showAdded || ridersFolded));
+  const leadShown = !!riderSegments && !ridersFolded && !(personWords && !showAdded);
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.
   // A row with no words of the person shows them as they are: they are the message.
@@ -1917,7 +1919,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     <>
       {leadShown && (
         <div className="session-msg session-msg-envelope session-msg-riders" data-testid="session-rider-row">
-          {personWords ? (
+          {personWords || opening ? (
             <RiderFold foldId={id} segments={riderSegments!}>{cardsOf(riderSegments!)}</RiderFold>
           ) : cardsOf(riderSegments!)}
         </div>
@@ -1926,7 +1928,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
       {userLine}
       {trailShown && (
         <div className="session-msg session-msg-envelope session-msg-riders" data-testid="session-rider-row">
-          {personWords ? (
+          {personWords || opening ? (
             <RiderFold foldId={`${id}:after`} segments={trailSegments!}>{cardsOf(trailSegments!)}</RiderFold>
           ) : cardsOf(trailSegments!)}
         </div>

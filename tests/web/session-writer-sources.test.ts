@@ -72,14 +72,14 @@ describe('entry files render with their own writer', () => {
     for (const u of inFn(f, 'PlainSegment')) expect(u.spreads, `${f}:${u.line}`).toEqual(['source'])
     // Only the plain runs take the row's writer, and only when it names one; a card never does.
     expect(src(f)).toContain('source={plainSource ?? NO_WRITER}')
-    expect(src(f)).toContain('<ProvenanceCard key={`e-${i}`} envelope={segment.envelope} />')
+    expect(src(f)).toContain('<ProvenanceCard key={`e-${i}`} envelope={segment.envelope} opening={i === shown} />')
     // The bubble names the primary for a user row's plain runs; Walnut's riders name nobody.
     const bubble = src('components/sessions/SessionMessage.tsx')
-    expect(bubble).toContain('<SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} />')
+    expect(bubble).toContain('<SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} />')
     // Riders, before the words or after them (the bubble's cards, the history's folds), name nobody.
     expect(bubble).toContain('<SessionEnvelopeSegments segments={segments} />')
     const history = src('components/sessions/SessionChatHistory.tsx')
-    expect(history.match(/<SessionEnvelopeSegments [^>]*\/>/g)).toEqual(['<SessionEnvelopeSegments segments={c.riders} />', '<SessionEnvelopeSegments segments={riders} />'])
+    expect(history.match(/<SessionEnvelopeSegments [^>]*\/>/g)).toEqual(['<SessionEnvelopeSegments segments={c.riders} />', '<SessionEnvelopeSegments segments={riders} />', '<SessionEnvelopeSegments segments={initialEnvelopes} opening />'])
     // The trigger's delivery and a notice's own text have no writer; a notice's quote is its peer's.
     expect(src(f)).toMatch(/kind === 'trigger'[\s\S]*?<EnvelopeBody body=\{envelope\.body\} source=\{NO_WRITER\} \/>/)
     expect(src(f)).toContain("source={kind === 'notification' ? NO_WRITER : writer}")
