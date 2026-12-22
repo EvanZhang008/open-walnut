@@ -9,7 +9,7 @@ const context = {
   canonical: async (host: string) => host === 'legacybox' ? 'cloudbox' : host === 'local' ? '__local__' : host,
 }
 const letter = (credentialAsk: LetterRecord['credentialAsk'], over: Partial<LetterRecord> = {}) => ({
-  id: 'lt-example-000001', archived: false, credentialAsk, ...over,
+  id: 'lt-example-000001', createdAt: Date.now(), archived: false, credentialAsk, ...over,
 } as LetterRecord)
 
 describe('credential owner is not its login target', () => {

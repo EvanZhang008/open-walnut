@@ -189,6 +189,13 @@ export function renewalStepLineOf(subject: string | undefined | null, body: stri
   return null;
 }
 
+/** A letter's title is about signing in: it names the login command, a sign-in or a credential. */
+export function subjectAsksSignIn(subject: string, loginWords: readonly string[] = []): boolean {
+  return namesLoginCommand(subject, loginWords) || SIGN_IN_TITLE.test(subject);
+}
+/** A sign-in or a credential, named (Chinese: log in, certificate, credential). */
+const SIGN_IN_TITLE = /\b(?:log-?ins?|sign-?ins?|(?:log|sign)\s(?:back\s)?in|re-?auth\w*|sso|credentials?|cookies?|certificates?|certs?)\b|\u767b\u5f55|\u767b\u5165|\u8bc1\u4e66|\u51ed\u636e|\u51ed\u8bc1/iu;
+
 /** What Walnut knows of the user's sign-in now. */
 export interface SignInState {
   /**
@@ -333,8 +340,12 @@ export async function openTaskSignInLetter(): Promise<TaskSignInLetter | null> {
   const { getConfig } = await import('./config-manager.js');
   const words = loginCommandWords((await getConfig().catch(() => ({}) as { ssh_login_hint?: string })).ssh_login_hint);
   const { storedCredentialAskOf, credentialAskContext, asksMacSignIn } = await import('./human-inbox/credential-ask.js');
+  const { inSignInRound } = await import('./human-inbox/sign-in-round.js');
+  const { credentialScopes } = await import('./human-inbox/credential-ask.js');
+  const now = Date.now();
+  // A letter of an earlier round, left open, is not where he is asked now (sign-in-round.ts).
   const open = (await openLettersShared())
-    .filter((l) => awaitsUserDecision(l) && !!l.sender?.taskId && (!l.credentialAsk || asksMacSignIn(l.credentialAsk)))
+    .filter((l) => (l.credentialAsk ? credentialScopes(l.credentialAsk) : [undefined]).some((s) => inSignInRound(l, s, now)) && awaitsUserDecision(l) && !!l.sender?.taskId && (!l.credentialAsk || asksMacSignIn(l.credentialAsk)))
     .sort((a, b) => a.createdAt - b.createdAt);
   const context = await credentialAskContext();
   for (const l of open) {

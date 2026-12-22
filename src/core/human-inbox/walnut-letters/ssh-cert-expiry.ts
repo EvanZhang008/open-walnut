@@ -9,6 +9,7 @@
 import type { ByLang, LetterLang } from './languages.js';
 import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
+import { certTimeWords } from './cert-time.js';
 
 export interface SshCertExpiryParams {
   hosts: string[];
@@ -72,10 +73,7 @@ const WORDS: ByLang<Words> = {
   },
 };
 
-/** The time as the letter prints it: UTC, to the minute. */
-export function certTimeWords(ms: number): string {
-  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
+export { certTimeWords };
 
 /** The step as a clause: trimmed, no trailing period (either script). */
 function stepOf(hint: string | undefined, generic: string): string {

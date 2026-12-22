@@ -194,7 +194,7 @@ describe('a letter about several machines is the sign-in place of each', () => {
 
 describe('a renewal step is a step for the user now, not news, a plan or a condition', () => {
   // The store's own path: the gate and the parser agree (resolveCredentialAsk).
-  const ask = async (markdown: string) => resolveCredentialAsk({ subject: 'Report', markdown })
+  const ask = async (markdown: string) => resolveCredentialAsk({ subject: 'Sign in again', markdown })
   it('reads a step after its label, in English and Chinese', async () => {
     expect((await ask('- cloudbox: run acmelogin on cloudbox'))?.host).toBe('cloudbox')
     expect((await ask('- Mac\uff1a\u5728 Mac \u4e0a\u8dd1 acmelogin\uff0c\u8dd1\u5b8c\u544a\u8bc9\u6211'))?.host).toBe('__local__')
@@ -222,7 +222,7 @@ describe('a renewal step is a step for the user now, not news, a plan or a condi
 })
 
 describe('the fold rule over several machines', () => {
-  const letter = (credentialAsk: CredentialAsk, over: Partial<LetterRecord> = {}) => ({ id: 'lt-example-000002', archived: false, credentialAsk, ...over } as LetterRecord)
+  const letter = (credentialAsk: CredentialAsk, over: Partial<LetterRecord> = {}) => ({ id: 'lt-example-000002', createdAt: Date.now(), archived: false, credentialAsk, ...over } as LetterRecord)
   it('an open letter takes an ask of any machine it names; one the user closed only the same ask again', () => {
     const mac = { host: '__local__', kind: 'ssh-certificate', expiresAt: MAC_EXPIRY } as const
     expect(findCredentialLetter(mac, [letter(STRUCTURED)])?.id).toBe('lt-example-000002')

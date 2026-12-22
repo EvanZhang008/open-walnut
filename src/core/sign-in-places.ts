@@ -92,6 +92,8 @@ export async function readSignInPlaces(everything: readonly Task[]): Promise<Sig
   // Letters: open and unanswered, that ask to sign in (their credential scope, or their words).
   try {
     const { listLetters, getLetter } = await import('./human-inbox/store.js');
+    const { inSignInRound } = await import('./human-inbox/sign-in-round.js');
+    const now = Date.now();
     for (const l of (await listLetters({ archived: false })).letters) {
       if (l.answered) continue;
       const legacyCert = /^ssh-cert-expiry:/.test(l.createdByOp ?? '');
@@ -102,7 +104,10 @@ export async function readSignInPlaces(everything: readonly Task[]): Promise<Sig
       if (!line && !l.credentialAsk && !legacyCert) continue;
       const scope = ctx ? await storedCredentialAskOf(l, body, ctx).catch(() => undefined) : undefined;
       // A letter that asks for several machines' sign-in (credentialAsk.also) is the place of each.
-      for (const host of scope ? credentialScopes(scope).map((s) => s.host) : [null]) {
+      for (const part of scope ? credentialScopes(scope) : [undefined]) {
+        // One of an earlier round, left open, holds back no ask of now (sign-in-round.ts).
+        if (!inSignInRound(l, part, now)) continue;
+        const host = part?.host ?? null;
         out.push({
           kind: 'letter', host, ...(l.sender?.taskId ? { taskId: l.sender.taskId } : {}),
           title: (l.sender?.taskId && byId.get(l.sender.taskId)?.title) || l.subject, words: line ?? l.subject, letterId: l.id,

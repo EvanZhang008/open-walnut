@@ -116,6 +116,8 @@ async function handleLetterEvent(data: HumanInboxLetterEvent): Promise<void> {
     const updated = await updateLetterNotification(data.letterId, {
       // An empty preview leaves the previous body alone rather than blanking it.
       ...(preview ? { body: preview } : {}),
+      // A fold can change what the letter is about, and so its subject (human-inbox/sign-in-round.ts).
+      ...(data.subject ? { title: envelopeFor(data).title } : {}),
       read: false,
       bump: true,
     });
@@ -133,6 +135,16 @@ async function handleLetterEvent(data: HumanInboxLetterEvent): Promise<void> {
     letterId: data.letterId, kind: data.kind, notificationId: record.id,
   });
   await broadcast('notification:new', record);
+}
+
+/** The letter's subject changed with no new words (a machine it asked for is done): the card says the same. Never throws. */
+export async function mirrorLetterTitle(letter: Pick<HumanInboxLetterEvent, 'letterId' | 'subject' | 'originKind' | 'originName'>): Promise<void> {
+  try {
+    const updated = await updateLetterNotification(letter.letterId, { title: envelopeFor(letter as HumanInboxLetterEvent).title });
+    if (updated) await broadcast('notification:updated', updated);
+  } catch (err) {
+    log.notif.warn('human-inbox bridge: failed to mirror letter title', { letterId: letter.letterId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /**

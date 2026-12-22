@@ -1,5 +1,6 @@
 import type { LetterRecord, NewLetter } from './types.js'
-import { loginCommandWords, notAStepNow, renewalStepLineOf, signInLineOf } from '../sign-in-ask.js'
+import { loginCommandWords, notAStepNow, renewalStepLineOf, signInLineOf, subjectAsksSignIn } from '../sign-in-ask.js'
+import { inSignInRound } from './sign-in-round.js'
 
 /** One machine's part of a sign-in ask: the machine holding the credential, not the remote machine it signs in to. */
 export interface CredentialScope {
@@ -92,7 +93,7 @@ function kindIn(text: string): CredentialKind | undefined {
  * Older callers still work: only an explicit execution location in the renewal sentence counts.
  * A letter that hands each of several machines its own step names every one of them (`also`).
  */
-export async function credentialAskOf(input: Pick<NewLetter, 'subject' | 'markdown' | 'html' | 'text' | 'credentialAsk' | 'credential_ask'>,
+export async function credentialAskOf(input: Pick<NewLetter, 'subject' | 'markdown' | 'html' | 'text' | 'credentialAsk' | 'credential_ask' | 'actions'>,
   context: CredentialAskContext): Promise<CredentialAsk | undefined> {
   const explicit = input.credentialAsk ?? input.credential_ask
   if (explicit !== undefined) {
@@ -106,6 +107,12 @@ export async function credentialAskOf(input: Pick<NewLetter, 'subject' | 'markdo
   const body = String(input.markdown ?? input.html ?? input.text ?? '')
   const command = loginCommandWords(context.hint)
   // Insertion order is the order the letter names them in: its subject first.
+  // A bare step ("- <box>: run <command>", no "please") is this letter's ask only when its title is
+  // about signing in: a deploy decision that lists one as an option's first step is no sign-in letter
+  // (2026-12-22: a rolled-back deploy's letter read as its dev box's sign-in).
+  const about = !input.subject || subjectAsksSignIn(input.subject, command)
+  // A decision about something else is never folded away with its buttons, whatever step it names.
+  if (!about && input.actions?.length) return undefined
   const locations = new Map<string, CredentialKind | undefined>()
   const owners = new Map<string, CredentialKind | undefined>()
   const note = (into: Map<string, CredentialKind | undefined>, host: string, kind: CredentialKind | undefined) => {
@@ -114,8 +121,8 @@ export async function credentialAskOf(input: Pick<NewLetter, 'subject' | 'markdo
   for (const sentence of [input.subject, ...body.split(/\n|(?<=[.!?])\s+/u)]) {
     const line = signInLineOf(null, sentence, command)
       // Its label cut ("- <box>: run ..."), unless what is cut makes it a condition or a plan.
-      ?? (typeof sentence === 'string' && !notAStepNow(sentence.replace(/[,;:]\s*run\s[\s\S]*$/i, '')) ? signInLineOf(null, sentence.replace(/^.*?[,;:]\s*(?=run\s)/i, ''), command) : null)
-      ?? renewalStepLineOf(null, sentence, command)
+      ?? (about && typeof sentence === 'string' && !notAStepNow(sentence.replace(/[,;:]\s*run\s[\s\S]*$/i, '')) ? signInLineOf(null, sentence.replace(/^.*?[,;:]\s*(?=run\s)/i, ''), command) : null)
+      ?? (about ? renewalStepLineOf(null, sentence, command) : null)
     if (!line) continue
     const clean = line.replace(/[`*_]/g, '').toLowerCase()
     // A sentence gives one step, on the machine it names first: "run <login> on this Mac so tasks in
@@ -230,7 +237,7 @@ export async function storedCredentialAskOf(letter: LetterRecord, body: string, 
   if (letter.credentialAsk) return canonicalAsk(letter.credentialAsk, context.canonical)
   const cert = /^ssh-cert-expiry:(\d+)/.exec(letter.createdByOp ?? '')
   if (cert) return { host: '__local__', kind: 'ssh-certificate', expiresAt: Number(cert[1]) }
-  return credentialAskOf({ subject: letter.subject, markdown: body }, context)
+  return credentialAskOf({ subject: letter.subject, markdown: body, actions: letter.actions }, context)
 }
 
 /**
@@ -239,12 +246,13 @@ export async function storedCredentialAskOf(letter: LetterRecord, body: string, 
  * the expiry: the user has not acted on it, so a later expiry is the same sign-in still to do
  * (2026-11-27: an 11-07 letter, told of the 11-26 expiry in a reply but still holding an older
  * expiry, let a task's ask of the 11-26 expiry make a second letter; 2026-12-20: a letter asking
- * for two machines' sign-in took no ask about its second machine). One the user archived or
+ * for two machines' sign-in took no ask about its second machine), as long as it is of this round
+ * (sign-in-round.ts: a letter left open for weeks takes none). One the user archived or
  * answered takes only an ask of its own machine alone, of its kind and the same known expiry (no
  * repeat after a restart): the other machines it named are not proven done when its own sender
  * closed it, so their asks make a new letter, as does any ask after its sender or a rule closed it.
  */
-export function findCredentialLetter(ask: CredentialAsk, letters: readonly LetterRecord[]): LetterRecord | undefined {
+export function findCredentialLetter(ask: CredentialAsk, letters: readonly LetterRecord[], now = Date.now()): LetterRecord | undefined {
   // The newest first: an ask lands on the thread the user reads now.
   const ordered = [...letters].sort((x, y) => (Number(y.createdAt) || 0) - (Number(x.createdAt) || 0))
   const asked = credentialScopes(ask)
@@ -253,7 +261,7 @@ export function findCredentialLetter(ask: CredentialAsk, letters: readonly Lette
     if (!scope) return false
     if (!letter.archived && !letter.answered) {
       const held = credentialScopes(scope)
-      return asked.some((s) => held.some((h) => h.host === s.host))
+      return asked.some((s) => held.some((h) => h.host === s.host && inSignInRound(letter, h, now, s)))
     }
     // Closed by its sender or a rule (settled, archived with a reason) is not the user having seen it.
     if (letter.settled || (letter.archived && letter.archivedReason)) return false
