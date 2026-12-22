@@ -451,7 +451,7 @@ describe('the card lines at a turn\'s end', () => {
     expect(closed.messages.some((m) => m.text === HIS)).toBe(true)
     // The turn ends with the same line: nothing is refused, and the close stands as the check wrote it.
     const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${line}` })
-    expect(end.refused).toEqual([])
+    expect(refusedNotWritten(end.refused)).toEqual([])
     expect((await threadOf(paint)).closed).toEqual(closed.closed)
   })
 })

@@ -91,7 +91,7 @@ describe('a merge line beside an answered line of the same thread, in one messag
     const rows = await cliTakes()
     const poles = await cardOf(rows[0])
     expect(poles).not.toBe(seeds)
-    const first = `Wire lasts longer, wood looks better.\n\n<${CARD_TAG_NAME} thread="${poles}" state="needs" ask="Wire or wood for the bean poles?" options="Wire (recommended); Wood" kind="user_own" why="He picks the look" latest="Waits on him"/>`
+    const first = `Wire lasts longer, wood looks better. Once you pick, I order those poles and set them in the bed.\n\n<${CARD_TAG_NAME} thread="${poles}" state="needs" ask="Wire or wood for the bean poles?" options="Wire (recommended); Wood" kind="user_own" why="He picks the look" latest="Bean poles: wire or wood, waits on him"/>`
     const last = `<${CARD_TAG_NAME} thread="${poles}" merge="${seeds}"/>`
     await streamMessage(first, rows)
     await stopHook(first)
