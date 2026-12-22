@@ -38,7 +38,7 @@ const WRITES: Record<string, string> = {
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':
     'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
-  'thread-cards-tree.tsx: const put = (): boolean => { tellKeeperOf(box); markProgrammaticScroll(box); box.scrollTop = to; return box.scrollTop >= to - 1; };':
+  'thread-cards-tree.tsx: if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }':
     'List and Tree share one box and each keeps its place: the view he comes back to by the switch takes the place saved when he left it (thread-cards-tree-model.ts restoredTop), the box\'s keeper told; never while a close holds a placed copy in the box, and never for a view he came to for a card',
   'OrgChannelList.tsx: if (top) el.scrollTop = top;':
     'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',

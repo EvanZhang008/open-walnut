@@ -21,7 +21,7 @@ const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, thread
 const tid = (k: string) => `th-0f${k}`.padEnd(15, '0')
 /** A named parent (a name, no card of its own) with one sub-thread. */
 export const PARENT = { id: 'tp-0f00000000aa', name: 'Move the shed', child: tid('f1') }
-export const T = { frame: tid('a1'), barrel: tid('a2'), hedge: tid('b1'), pond: tid('c1'), posts: tid('d1'), netting: tid('d2'), beds: Array.from({ length: 14 }, (_, i) => tid(`e${i.toString(16)}`)) }
+export const T = { frame: tid('a1'), barrel: tid('a2'), hedge: tid('b1'), pond: tid('c1'), posts: tid('d1'), netting: tid('d2'), beds: Array.from({ length: 40 }, (_, i) => tid(`e${i.toString(16)}`)) }
 
 export interface Look { project: string; lead: string; child: string; childTitle: string; made: string[]; release?: RestoreServerFlags }
 
