@@ -557,7 +557,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
 
         <KeyHints className="file-mention-hint" hints={recentsMode
           ? [['↑↓', 'move'], ['⏎', 'open folder'], ['⌘⏎', 'select'], ['esc', 'close']]
-          : [['↑↓', 'move'], ['→/⏎', 'open dir'], ['←', 'parent'], ['⌘⏎', 'select'], ['@?', 'find folders'], ['esc', 'close']]} />
+          : [['↑↓', 'move'], ['→/⏎', 'open dir'], ['←', 'parent'], ['⌘⏎', 'select'], ['@?', 'find folders', 'typed'], ['esc', 'close']]} />
       </div>
     );
   },

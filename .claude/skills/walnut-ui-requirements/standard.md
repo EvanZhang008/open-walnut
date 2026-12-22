@@ -119,7 +119,8 @@ list names the height it needs on a phone (`phoneMinHeight`, `useMenuPlacement`)
 pill when the room by it is less, and carries its own close key; a composer's menu stays in the
 room above the composer. What names a key (a key hint, a foot of hints, a cap beside a control,
 words such as "Shift+Tab") is `wn-key-hint` or `wn-keyboard-only`: on a touch screen
-(`pointer: coarse`) it takes no room, and the words that say what a tap does stay
+(`pointer: coarse`) it takes no room. The words that say what a tap does stay, and so does a hint
+for words to type ("@?": KeyHints' `'typed'`), which a touch keyboard has
 (`tests/web/keyboard-only-touch.test.ts`). Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that

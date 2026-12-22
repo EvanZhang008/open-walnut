@@ -216,6 +216,7 @@ describe('one key-hint footer', () => {
    *  ("⌘↵ to send"), or a hint inside a row or a toolbar. */
   const NOT_A_FOOTER: Record<string, string> = {
     'wn-key-hint': 'one hint inside a KeyHints footer',
+    'wn-typed-hint': 'one hint for words to type inside a KeyHints footer',
     'chat-recall-hint': "the composer's line over a recalled message, inside the composer",
     'tree-path-hint': "a key hint inside the thread path bar's toolbar",
     'qb-mode-row-hint': "a quick bar mode row's own line, inside the row",

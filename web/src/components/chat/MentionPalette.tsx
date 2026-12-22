@@ -662,7 +662,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
           tabs.length <= 1 && entitiesEnabled && filesEnabled && ['⇥', 'group'],
           ['⏎', 'reference'],
           onAll && filesEnabled && ['←', 'parent'],
-          onAll && filesEnabled && ['@?', 'recents'],
+          onAll && filesEnabled && ['@?', 'recents', 'typed'],
           ['esc', 'close'],
         ]} />
       </div>

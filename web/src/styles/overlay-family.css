@@ -283,8 +283,10 @@ html .wn-menu-foot {
   color: var(--fg-muted);
 }
 
-/* One hint: its key, then the word for what it does (KeyHints.tsx). */
-html .wn-key-hint {
+/* One hint: its key, then the word for what it does (KeyHints.tsx). A hint for words to type
+   ("@?") looks the same and is no key: it stays on a touch screen. */
+html .wn-key-hint,
+html .wn-typed-hint {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -310,7 +312,7 @@ html .wn-key {
 }
 
 /* What names a key shows only where keys are. On a touch screen (`pointer: coarse`, the app's one
-   sign of it: chat/touch-return.ts) a key hint, a foot that holds nothing but hints (KeyHints marks
+   sign of it: chat/touch-return.ts) a key hint, a foot that holds nothing but keys (KeyHints marks
    it) and any cap or words marked wn-keyboard-only take no room: a finger has no arrows, Tab or Esc
    to press (2026-12-22: at 393 px the mention palette and a draft's folder picker each ended in two
    lines of key hints, 51 px). !important: a view's own display rule must not bring a key back.

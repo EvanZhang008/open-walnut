@@ -1,6 +1,7 @@
 /**
  * The scan behind tests/web/keyboard-only-touch.test.ts: every .tsx of web/src by its syntax tree,
- * for a `<kbd>` and for words inside JSX that name a key, with where each ends up.
+ * for a `<kbd>` and for words inside JSX that name a key, with where each ends up, and for the
+ * words of every hint handed to KeyHints as `'typed'`.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -69,13 +70,14 @@ export function placeOf(n: ts.Node): 'mark' | 'cap' | 'pair' | 'not-drawn' | 'dr
   return inJsx ? 'drawn' : 'outside'
 }
 
-export interface Found { caps: Record<string, number>; words: Record<string, string[]> }
+export interface Found { caps: Record<string, number>; words: Record<string, string[]>; typed: Record<string, string[]> }
 export function scan(): Found {
   const caps: Record<string, number> = {}
   const words: Record<string, string[]> = {}
+  const typed: Record<string, string[]> = {}
   for (const file of walk(WEB, '.tsx')) {
     const src = fs.readFileSync(file, 'utf-8')
-    if (!src.includes('<kbd') && !KEY_WORDS.test(src)) continue
+    if (!src.includes('<kbd') && !KEY_WORDS.test(src) && !src.includes('typed')) continue
     const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const name = rel(file)
     const visit = (n: ts.Node) => {
@@ -83,9 +85,14 @@ export function scan(): Found {
       if (o && o.tagName.getText() === 'kbd' && placeOf(n) !== 'mark') caps[name] = (caps[name] ?? 0) + 1
       const text = ts.isJsxText(n) || ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n) ? n.text : undefined
       if (text !== undefined && KEY_WORDS.test(text) && placeOf(n) === 'drawn') (words[name] ??= []).push(text.trim().slice(0, 40))
+      // A hint triple whose third word is 'typed': KeyHints keeps it on a touch screen.
+      if (ts.isArrayLiteralExpression(n) && n.elements.length === 3) {
+        const [first, , kind] = n.elements
+        if (ts.isStringLiteral(kind) && kind.text === 'typed') (typed[name] ??= []).push(ts.isStringLiteral(first) ? first.text : first.getText())
+      }
       ts.forEachChild(n, visit)
     }
     visit(sf)
   }
-  return { caps, words }
+  return { caps, words, typed }
 }

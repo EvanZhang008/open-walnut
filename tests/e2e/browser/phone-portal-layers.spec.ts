@@ -288,9 +288,9 @@ test('a draft\'s model picker is a phone layer: its engine keys and rows take a 
   await expectFingerTargets(page, '.model-picker', 'the model picker at 320 px')
 })
 
-/** What is in sight and names a key: a cap, a hint, or anything under the keyboard-only mark. */
+/** What is in sight and names a key: a cap, a hint, or anything under the keyboard-only mark. Words to type ("@?") are no key. */
 const keyNamesInSight = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('kbd, .wn-key-hint, .wn-keyboard-only'))
-  .filter((el) => el.getClientRects().length > 0)
+  .filter((el) => el.getClientRects().length > 0 && !el.closest('.wn-typed-hint'))
   .map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(' ')[0]} "${(el.textContent ?? '').trim().slice(0, 24)}"`))
 
 // 2026-12-22, measured at 393 px on a touch screen: the mention palette and the folder picker each
@@ -303,8 +303,12 @@ test('a touch screen shows nothing that names a key: the mention palette, the fi
   await input.pressSequentially('@')
   const palette = page.locator('.mention-palette')
   await expect(palette).toBeVisible()
-  await expect(palette.locator('.wn-menu-foot')).toHaveCount(1)
-  await expect(palette.locator('.wn-menu-foot')).toBeHidden()
+  // Its foot keeps one hint, the words to type for recent folders: a touch keyboard has those.
+  const foot = palette.locator('.wn-menu-foot')
+  await expect(foot).toHaveCount(1)
+  await expect(foot.locator('.wn-typed-hint')).toHaveText(/recents/)
+  await expect(foot.locator('.wn-typed-hint')).toBeVisible()
+  expect((await foot.boundingBox())!.height, 'one line, where two lines of keys were').toBeLessThanOrEqual(34)
   // A group still says what a tap on its rows does; the key before the words is gone.
   const verb = palette.locator('.mention-group-verb').first()
   await expect(verb).toBeVisible()
@@ -316,7 +320,9 @@ test('a touch screen shows nothing that names a key: the mention palette, the fi
   await input.pressSequentially('@?')
   const files = page.locator('.file-mention-popup')
   await expect(files).toBeVisible()
+  // Its foot holds keys only here: the whole foot is gone.
   await expect(files.locator('.wn-menu-foot')).toHaveCount(1)
+  await expect(files.locator('.wn-menu-foot')).toBeHidden()
   expect(await keyNamesInSight(page), 'the file popup').toEqual([])
   await input.fill('')
 
