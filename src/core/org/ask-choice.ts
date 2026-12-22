@@ -57,7 +57,10 @@ export interface PickedChoice { label: string; detail?: string }
 /** A label that is only a name or a time: "Option B", "Plan A", "12/19-12/27", "Morning", a letter or number. */
 const ONLY_A_NAME = /^(?:(?:option|plan|choice|variant|version|way|path|route|tier|level|draft)\s*[\w.-]{0,6}|[\w.-]{1,3}|[\d\s/:.,\u2013\u2014-]+(?:am|pm)?|morning|afternoon|evening|tonight|today|tomorrow|now|later)$/i;
 /** The verb an English label starts with when it says what its tap does ("Delete the 3 clusters"). */
-const EN_ACTION = /^(?:send|post|publish|delete|remove|keep|merge|ship|land|take|book|buy|order|pay|cancel|stop|start|run|open|close|use|switch|move|add|approve|reject|decline|accept|wait|hold|skip|retry|restart|turn|enable|disable|warn|set|leave|go|fix|file|create|reply|answer|ask|tell|show|write|install|upgrade|roll|revert|undo|pause|resume|try|test|deploy|release|schedule|sign|grant|revoke|rotate|reset|update|change|make|do|let|not|don't|no|drop|archive|forward|share|invite|mail|email|call|text|notify|remind|snooze|mark|pin|unpin|tag|assign|hand|give|sell|return|refund|renew|extend|join|leave|rename|replace|retire|split|combine|review|check|read|watch|ship|push|pull|build|clean|free|clear|mute|unmute|hide|plan|ignore|report|sync|back|restore|lock|unlock|log|pick|choose|stay|press|click|tap|scan|plug|charge|power|reboot|come|bring|print|upload|download|connect|disconnect|delay|postpone|confirm|deny|allow|block|cover|swap|trade|water|plant|mow|feed)$/i;
+const EN_ACTION = /^(?:send|post|publish|delete|remove|keep|merge|ship|land|take|book|buy|order|pay|cancel|stop|start|run|open|close|use|switch|move|add|approve|reject|decline|accept|wait|hold|skip|retry|restart|turn|enable|disable|warn|set|leave|go|fix|file|create|reply|answer|ask|tell|show|write|install|upgrade|roll|revert|undo|pause|resume|try|test|deploy|release|schedule|sign|grant|revoke|rotate|reset|update|change|make|do|let|not|don't|no|drop|archive|forward|share|invite|mail|email|call|text|notify|remind|snooze|mark|pin|unpin|tag|assign|hand|give|sell|return|refund|renew|extend|join|leave|rename|replace|retire|split|combine|review|check|read|watch|ship|push|pull|build|clean|free|clear|mute|unmute|hide|plan|ignore|report|sync|back|restore|lock|unlock|log|pick|choose|stay|press|click|tap|scan|plug|charge|power|reboot|come|bring|print|upload|download|connect|disconnect|delay|postpone|confirm|deny|allow|block|cover|swap|trade|water|plant|mow|feed|fill|empty|compute)$/i;
+/** A verb of any kind with its object after it: "Repaint it now", "Reuse the cracked ones". A number after it is no object:
+ * "Bed 4" and "Motor 2" are names. */
+const VERB_OBJECT = /^(?!(?:both|all|only|just|with|without|in|on|at|for|from|to|of|by|after|before|and|or|as|than|like|about|over|under|the|this|that|these|those|is|are|was|has|have|half|twice|some|any|every|each|either|neither|when|if|until|till|per|via|maybe|once)\b)[a-z][a-z-]{2,} (?:it|them|the|a|an|this|that|these|those|my|your|his|her|their|our|all|both|another)\b/i;
 /** An action word in a Chinese label ("send", "delete", "keep", "take off", "not yet", ...). */
 const ZH_ACTION = /\u53d1|\u505a|\u5220|\u7559|\u5f00|\u5173|\u6539|\u505c|\u4f11|\u9009|\u7b49|\u4fdd\u7559|\u53d6\u6d88|\u5408\u5e76|\u4e0a\u7ebf|\u53d1\u5e03|\u63d0\u4ea4|\u91cd\u542f|\u63d2|\u4e70|\u4ed8|\u9000|\u52a0|\u8bd5|\u8dd1|\u56de|\u7ea6|\u8ba2|\u6362|\u88c5|\u62cd|\u544a\u8bc9|\u5904\u7406|\u4fee|\u4ea4|\u7b7e|\u767b|\u626b|\u6309|\u70b9|\u63d0\u9192|\u7533\u8bf7|\u8f6c|\u653e|\u8df3\u8fc7|\u7ee7\u7eed|\u6682\u505c|\u6062\u590d|\u540c\u610f|\u62d2\u7edd|\u6279\u51c6|\u5173\u95ed|\u6253\u5f00|\u91cd\u5f00|\u4fdd\u6301|\u7ef4\u6301|\u64a4\u9500|\u52a8|\u642c|\u5b58|\u5199|\u6d4b|\u8bbe/;
 
@@ -69,10 +72,16 @@ const ZH_ACTION = /\u53d1|\u505a|\u5220|\u7559|\u5f00|\u5173|\u6539|\u505c|\u4f1
 export function namesAnAction(label: string): boolean {
   const l = label.replace(/[(\uff08\u3010][^)\uff09\u3011]{0,20}[)\uff09\u3011]/g, ' ').replace(/[^\p{L}\p{N}\s/:.,\u2013\u2014-]+/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!l || ONLY_A_NAME.test(l)) return false;
+  if (VERB_OBJECT.test(l)) return true;
   if (/[\u3400-\u9fff]/.test(l)) return ZH_ACTION.test(l);
   const words = l.split(' ').filter((w) => /\p{L}/u.test(w));
   // Any word of it, its -s, -ed or -ing off: "I signed in again, push it now", "Stay on the free tier".
-  return words.length >= 2 && words.some((w) => EN_ACTION.test(w) || EN_ACTION.test(w.replace(/(?:ing|ed|es|s)$/i, '')) || EN_ACTION.test(w.replace(/(?:ing|ed)$/i, 'e')));
+  return words.length >= 2 && words.some((w) => EN_ACTION.test(w) || (w.length > 5 && EN_ACTION.test(w.replace(/^re-?/i, ''))) || (w.length > 4 && (EN_ACTION.test(w.replace(/(?:ing|ed|s)$/i, '')) || EN_ACTION.test(w.replace(/(?:ing|ed)$/i, 'e')))));
+}
+
+/** A choice's own line says something beyond the mark that it is the pick ("Recommended", "My pick"). Pure. */
+function saysMore(detail: string | undefined): boolean {
+  return (detail ?? '').replace(/\b(?:recommended|recommend|my pick|your pick|default|pick)\b|\u63a8\u8350|\u5efa\u8bae|\u9ed8\u8ba4/gi, '').replace(/[^\p{L}\p{N}]+/gu, '').length > 0;
 }
 
 /**
@@ -91,7 +100,9 @@ export function choiceCardRefusal(question: string, text: string, choices: reado
       + 'your pick first and marked recommended, and say what happens after each pick and who does it '
       + '("Once you pick, I send the request and show you the reply"), so they answer in one tap.';
   }
-  if (choices.every((c) => (c.detail ?? '').trim().length > 0 || namesAnAction(c.label))) return null;
+  // One button on a card that asks no choice confirms a step of his own hand ("Done", "I am here"): nothing to pick.
+  if (choices.length === 1 && !asksChoice(question)) return null;
+  if (choices.every((c) => saysMore(c.detail) || namesAnAction(c.label))) return null;
   const all = [text, ...choices.map((c) => `${c.label}\n${c.detail ?? ''}`)].join('\n').slice(0, 8000);
   if (AFTER.test(all)) return null;
   return 'Not sent to the user: it does not say what happens after they pick, or who does it. Write it on the card '

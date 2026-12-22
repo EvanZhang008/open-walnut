@@ -60,14 +60,24 @@ describe('a choice asked with no buttons is refused', () => {
 describe('a choice card says what follows a pick and who does it', () => {
   // A label that says what its tap does says it on its own (escaped Chinese: send it for review, take
   // 19-27 Dec off, not this time); a name, a letter or a time does not.
-  it.each(['Warn at 20% (recommended)', 'Delete the 3 clusters', 'Keep them a week', '\u53d1\u5e03\u9001\u5ba1\uff08\u63a8\u8350\uff09', '\u4f11 12/19\u201312/27', '\u8fd9\u6b21\u4e0d\u4f11'])('"%s" names an action', (l) => {
+  it.each(['Warn at 20% (recommended)', 'Delete the 3 clusters', 'Keep them a week', 'Repaint it now', 'Prune it before the frost', 'Reuse the cracked ones', 'Name it Juniper', 'I am here, resend the code', '\u53d1\u5e03\u9001\u5ba1\uff08\u63a8\u8350\uff09', '\u4f11 12/19\u201312/27', '\u8fd9\u6b21\u4e0d\u4f11'])('"%s" names an action', (l) => {
     expect(namesAnAction(l)).toBe(true)
   })
-  it.each(['Option B', 'Plan A (recommended)', 'A', '12/19\u201312/27', 'Morning', '\u65b9\u6848\u4e00', 'Tuesday morning', 'The blue one', 'Monday 9am', '\u770b\u4e00\u4e0b'])('"%s" names no action', (l) => {
+  it.each(['Option B', 'Plan A (recommended)', 'A', '12/19\u201312/27', 'Morning', '\u65b9\u6848\u4e00', 'Tuesday morning', 'The blue one', 'Monday 9am', 'Bed 4', 'Motor 2', 'Both of them', 'Cool blue', 'South bed', '\u770b\u4e00\u4e0b'])('"%s" names no action', (l) => {
     expect(namesAnAction(l)).toBe(false)
   })
   it('labels that say what their tap does pass', () => {
     expect(choiceCardRefusal(EN_Q, `${EN_Q}\n${EN_BODY}`, [{ label: 'Warn at 20% (recommended)' }, { label: 'Warn at 0%' }])).toBeNull()
+  })
+  // Two real letters the rule refused in the e2e suites (2026-12-22): a hand step with one button to confirm it.
+  it('one button confirming a step of his own hand is no choice; on a question that asks one, it still must say what follows', () => {
+    expect(choiceCardRefusal('Sign in on the Mac so the hosts come back', 'Run acmelogin -o on the Mac.', [{ label: 'Done' }])).toBeNull()
+    expect(choiceCardRefusal('Locker code: tap when you are here', 'The code goes only to your phone.', [{ label: 'I am here, resend the code' }])).toBeNull()
+    expect(choiceCardRefusal('Should I close the garden account?', 'It is still open and costs nothing.', [{ label: 'Yes' }])).toMatch(NO_AFTER)
+  })
+  it('a detail that only marks the pick says nothing of what follows', () => {
+    expect(choiceCardRefusal('Which bed for the squash?', 'Both were dug.', [{ label: 'South bed', detail: '(Recommended)' }, { label: 'East bed', detail: '' }])).toMatch(NO_AFTER)
+    expect(choiceCardRefusal('Which bed for the squash?', 'Both were dug.', [{ label: 'South bed', detail: 'Recommended: I plant them there today' }, { label: 'East bed', detail: 'I plant them there today' }])).toBeNull()
   })
   it('buttons with no word of what follows are refused', () => {
     expect(choiceCardRefusal(EN_Q, `${EN_Q}\n${EN_BODY}`, PICKS)).toMatch(NO_AFTER)
@@ -150,5 +160,14 @@ describe('the class guard: no door skips it', () => {
     expect(code(() => updateThread(f.file, f.thread.id, { state: 'needs', ask: EN_Q, reply: EN_BODY, ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z'))).toBe('needs_options')
     const asked = updateThread(f.file, f.thread.id, { state: 'needs', ask: 'Turn on the sensor warning at 20%?', reply: `${EN_BODY} ${AFTER_EN}`, options: [{ label: 'Turn it on at 20%' }, { label: 'Leave it off' }], ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z').file
     expect(code(() => updateThread(asked, f.thread.id, { ask: EN_Q, options: [] }, 'task:lead-1', '2026-12-22T00:02:00.000Z'))).toBe('needs_options')
+
+    // Only its summary changes: its stored buttons are read with their own lines, not by their labels alone (2026-12-22).
+    const lined = [{ label: '20%', detail: 'I set it and test it on the sensor' }, { label: '0%', detail: 'I change nothing' }]
+    const waiting = updateThread(f.file, f.thread.id, { state: 'needs', ask: EN_Q, reply: EN_BODY, options: lined, ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z').file
+    expect(code(() => updateThread(waiting, f.thread.id, { reply: `${EN_BODY} It fell to 11% today.` }, 'task:lead-1', '2026-12-22T00:02:00.000Z'))).toBe('passed')
+
+    // A fact he answers in words (a name for a label), handed with no buttons, reworded: still no buttons asked (review 2026-12-22).
+    const fact = openThread(emptyThreads('lead-1'), { title: 'Seed order delivery name', text: 'Which name should the seed shop print on the delivery label? The order ships Friday; none is on file.', from: 'node', user_kind: 'user_info', user_kind_why: 'only he knows the name he wants on it' }, 'task:lead-1', '2026-12-22T00:00:00.000Z')
+    expect(code(() => updateThread(fact.file, fact.thread.id, { ask: 'Which name goes on the seed delivery label?' }, 'task:lead-1', '2026-12-22T00:01:00.000Z'))).toBe('passed')
   })
 })
