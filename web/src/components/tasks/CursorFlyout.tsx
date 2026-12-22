@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
@@ -60,7 +61,9 @@ const insideFlyout = (target: EventTarget | null) =>
   !!(target as HTMLElement | null)?.closest?.(FLYOUT_SELECTOR);
 
 export function useCursorFlyout<T>(): CursorFlyoutHandle<T> {
-  const [state, setState] = useState<CursorFlyoutState<T> | null>(null);
+  // Closed again by whatever may close it (a scroll, a press elsewhere), mostly while it is closed
+  // already: a set of the state held is no set (useSetOnChange.ts).
+  const [state, setState] = useSetOnChange<CursorFlyoutState<T> | null>(null);
   const noTrigger = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   trigger.current = state?.follows ? state.origin ?? null : null;
