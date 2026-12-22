@@ -12,7 +12,7 @@
  *   3. a reply with a line for the thread his message just opened and one for an existing thread
  *      (its line repeating what is stored): both;
  *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row;
- *   5. a line for an existing thread that waits on his decision (refused `waits`): listed on no row;
+ *   5. a line for an existing thread that waits on his decision: written and listed as any other;
  *   6. a write that throws part way (the reply's part answers could not be filed): its written lines are
  *      listed all the same, and a line whose words the store refused is not.
  *
@@ -221,7 +221,7 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await listedOnce('tool shelf', ids, [shed], next, [gone])
   }, 60_000)
 
-  it('a line for an existing thread that waits on his decision (refused as waits) is listed on no row', async () => {
+  it('a line for an existing thread that waits on his decision is written and listed as any other', async () => {
     const gate = await hisMessage('which way should the garden gate swing?')
     await replies([part(gate, 'Either way fits the post.', 'Either way fits')])
     await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
@@ -230,9 +230,10 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await writeChat([{ type: 'user', text: peerNote('Look at the gate hinges.') }])
     const ids = await replies([`${part(gate, 'The gate swings inward now.', 'Swings inward')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
     await settleStatusQuestion(SID, 10_000)
-    expect((await threads()).find((t) => t.id === gate)?.state).toBe('needs')
     const next = await nextTurn('waits')
-    await listedOnce('gate hinges', ids, [shed], next, [gate])
+    await listedOnce('gate hinges', ids, [gate, shed], next)
+    // The turn's lines are written after its end (listedOnce waited for them): the line moved the card.
+    expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered')
   }, 60_000)
 
   it('a write that throws part way still lists its written lines, and not one whose words the store refused', async () => {

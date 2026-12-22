@@ -58,29 +58,31 @@ describe('a join on a thread waiting on him', () => {
     expect([...q.refs.values()].map((r) => r.joined)).toEqual([f.threads[0].messages[1].id])
   })
 
-  it('a split takes his other subject off the decision card, which stays waiting on him; a line for it writes nothing', async () => {
+  it('a split takes his other subject off the decision card; a line for it moves the card as it says', async () => {
     const { f, id } = decisionWithJoin()
     await seed(f)
     const { refs } = await threadQuestionFor(node)
     await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | answered | The gate is fixed.\nFOR_USER_THREAD_SPLIT: t1 | Compost order | working | Ordering compost for the raised beds.', refs))
     const threads = await get()
     const gate = threads.find((t) => t.id === id)!
-    expect(gate).toMatchObject({ state: 'needs', reply: 'Repairing the hinge costs 40, a new gate 180; I recommend the repair.' })
+    // A thread waiting on him takes a line as any other (2026-12-21: the node moves its card as it sees fit).
+    expect(gate).toMatchObject({ state: 'answered', reply: 'The gate is fixed.' })
     expect(gate.messages.map((m) => m.text)).toEqual(['the garden gate sticks when it rains'])
     expect(threads.find((t) => t.id !== id)).toMatchObject({ title: 'Compost order', state: 'working' })
   })
 
-  it('an answer without the split takes the mark off: his words show on the decision card, and it is not asked again', async () => {
+  it('an answer without the split takes the mark off: his words show on the card, and it is not asked again', async () => {
     const { f, id } = decisionWithJoin()
     await seed(f)
     const { refs } = await threadQuestionFor(node)
     await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | answered | The gate is fixed.', refs))
     const gate = (await get()).find((t) => t.id === id)!
-    expect(gate.state).toBe('needs')
+    expect(gate.state).toBe('answered')
     expect(gate.messages.every((m) => !m.joined)).toBe(true)
     expect(cardMessages(gate).map((m) => m.text)).toHaveLength(2)
+    // The card is answered now, so it may be asked for a line again; its join is not asked again.
     const again = await threadQuestionFor(node)
-    expect(again.refs.size).toBe(0)
+    expect([...again.refs.values()].filter((r) => r.joined)).toEqual([])
     expect(again.block).not.toContain(NEEDS_JOIN_WORDS)
   })
 })

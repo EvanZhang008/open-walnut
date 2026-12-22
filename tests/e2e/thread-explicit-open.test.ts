@@ -108,8 +108,10 @@ describe('a thread for his chat is opened by one call', () => {
     expect(t.latest).toBe('Weekly; one metre wide is fine.')
     expect(t.description).toBe('Turning and sizing the compost heap.')
     // Only a title is needed: its tldr and description are the agent's to add later.
-    const bare = await create({ from: 'chat', title: 'Mulch' })
+    const bare = await create({ from: 'chat', title: 'Bark chips' })
     expect(bare.status, JSON.stringify(bare.json)).toBe(201)
+    // Closed again, so the later steps see the node's open threads as before.
+    await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare.json.thread.id}`, { state: 'done' })
   }, 30_000)
 
   it('(d2) a message he sent while the turn runs, still in the queue, is not taken', async () => {
