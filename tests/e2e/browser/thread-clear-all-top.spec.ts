@@ -33,7 +33,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies } from './thread-close-copies'
 import { PROD, RAIL, cardSel, openCard, openLead, overlap, preparePage, type View } from './thread-leave-stay-helpers'
-import { acknowledge, bar, boxOf, card, countKey, focusNow, greyed, hx, placeAfter, plainOf, rail, row, scroller, shotOf, swept, threadsOf, topKey } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, acknowledge, bar, boxOf, card, countKey, focusNow, greyed, hx, placeAfter, plainOf, rail, row, rowInner, scroller, shotOf, swept, threadsOf, topKey } from './thread-clear-all-top-helpers'
 import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -352,13 +352,19 @@ test('with threads_sweep on too: one row, the count at the left and the key at t
   const key = topKey(both)
   await expect(key).toHaveText(`${CLEAR_ALL_WORD} (1)`, { timeout: 30_000 })
   await expect(countKey(both)).toHaveText(/^\d+ (to acknowledge|new)$/)
-  // One row: the count's line and the key stand side by side, the count at the left, the key at the right edge.
+  // One row, the count at its left, the key at its right edge: side by side from the keys' threshold
+  // up, the key on the line under the count's in a narrower row (the row's width alone decides: thread-list-bar.css).
   await expect(row(both)).toHaveCount(1)
   await expect(row(both).getByTestId('thread-sweep')).toHaveCount(1)
   const r = await boxOf(row(both)), c = await boxOf(countKey(both)), k = await boxOf(key)
-  expect(Math.abs((c.y + c.height / 2) - (k.y + k.height / 2)), 'the count and the key are on one line').toBeLessThanOrEqual(3)
+  const inner = await rowInner(both)
+  if (inner >= KEYS_BESIDE) {
+    expect(Math.abs((c.y + c.height / 2) - (k.y + k.height / 2)), `a row ${inner} px wide: the count and the key are on one line`).toBeLessThanOrEqual(3)
+    expect(c.x + c.width, 'the count ends before the key').toBeLessThan(k.x)
+  } else {
+    expect(k.y, `a row ${inner} px wide: the key is on the line under the count's`).toBeGreaterThanOrEqual(c.y + c.height - 1)
+  }
   expect(c.x - r.x, 'the count is at the row\'s left').toBeLessThanOrEqual(12)
-  expect(c.x + c.width, 'the count ends before the key').toBeLessThan(k.x)
   expect(k.x + k.width, 'the key is at the row\'s right').toBeGreaterThanOrEqual(r.x + r.width - 12)
   expect(k.x + k.width, 'the key is inside the row').toBeLessThanOrEqual(r.x + r.width + 0.5)
   // The count's jump: on to a card he has not seen, its top below the row, the row still at the top.
