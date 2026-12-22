@@ -1,5 +1,6 @@
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type Modifier } from '@dnd-kit/core';
@@ -114,7 +115,9 @@ export function HomeBoardSheet() {
   const pointerHeld = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [moving, setMoving] = useState(false);
-  const [moveError, setMoveError] = useState<string | null>(null);
+  // Cleared whenever the board leaves the screen or changes its view, mostly with no error to
+  // clear: a set of the value held is no set (useSetOnChange.ts).
+  const [moveError, setMoveError] = useSetOnChange<string | null>(null);
   const retryMove = useRef<{ ids: string[]; tier: string } | null>(null);
   const moveInFlight = useRef(false);
   const moveEpoch = useRef(0);
