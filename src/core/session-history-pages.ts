@@ -31,8 +31,14 @@ const PAGE_READ_BUDGET_MS = 3_000;
 /** What a window's first timestamp is read from: a head, far less than the window. */
 const HEAD_BYTES = 64 * 1024;
 const MAX_INDEXED_SESSIONS = 50;
-/** Largest file on another host an older page reads whole: about 3 s over the tunnel. */
-const REMOTE_FULL_READ_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * Largest file an older page reads whole, on any host: about 3 s over the tunnel, and on this machine
+ * what one page may parse. Until 2026-12-22 a local file was read whole up to the byte ceiling: the parse
+ * cache holds only a few such files, so a script paging 176 sessions back (1,054 older pages in three
+ * minutes) parsed whole files page after page, and the server reached 6.7 GB with 3.1 GB live at 16:41Z,
+ * though only two builds ran at once (transcript-build-slots.ts).
+ */
+const FULL_READ_MAX_BYTES = 8 * 1024 * 1024;
 
 interface WindowIndex {
   /** File incarnation the offsets belong to; a different one starts over. */
@@ -78,9 +84,10 @@ function indexFor(key: string, epoch: string | undefined): WindowIndex {
  * or 'windows-only' (past DaemonFileReader's byte ceiling, the full read would
  * only serve the tail again). 'full' when it cannot tell.
  *
- * A file on another host past REMOTE_FULL_READ_MAX_BYTES pages in windows too:
- * the full read is the whole file over the tunnel, about 10 s for the 25 MB one
- * of 2026-11-16, so its first page missed the route's 5 s deadline every time.
+ * A file past FULL_READ_MAX_BYTES pages in windows too. On another host the full
+ * read is the whole file over the tunnel, about 10 s for the 25 MB one of
+ * 2026-11-16, so its first page missed the route's 5 s deadline every time; on
+ * this one it parses the whole file for one page.
  */
 export async function olderPageRead(
   sessionId: string, cwd: string | undefined, host: string | undefined,
@@ -90,7 +97,7 @@ export async function olderPageRead(
   const probe = await readSessionHistoryRange(sessionId, cwd, host, 0, 0).catch(() => null);
   if (!probe) return 'full';
   const { DaemonFileReader } = await import('./daemon-file-reader.js');
-  const how = olderPageReadFor(probe.fileSize, host, DaemonFileReader.maxReadBytes());
+  const how = olderPageReadFor(probe.fileSize, DaemonFileReader.maxReadBytes());
   return how === 'full' && opts?.windowsOver !== undefined && probe.fileSize > opts.windowsOver ? 'windows' : how;
 }
 
@@ -110,14 +117,10 @@ export function holdsTurnStartBy(messages: readonly SessionHistoryMessage[], rea
   return false;
 }
 
-/** olderPageRead's choice for a file of this size on this host, under this byte ceiling. */
-export function olderPageReadFor(
-  fileSize: number, host: string | undefined, ceiling: number,
-): 'full' | 'windows' | 'windows-only' {
+/** olderPageRead's choice for a file of this size, under this byte ceiling: the same on every host. */
+export function olderPageReadFor(fileSize: number, ceiling: number): 'full' | 'windows' | 'windows-only' {
   if (fileSize > ceiling) return 'windows-only';
-  // The same test as hosts/remote-read-bound.ts isRemoteHost, without its imports.
-  const remote = host !== undefined && host !== '' && host !== '__local__';
-  return remote && fileSize > REMOTE_FULL_READ_MAX_BYTES ? 'windows' : 'full';
+  return fileSize > FULL_READ_MAX_BYTES ? 'windows' : 'full';
 }
 
 /** Test seam: forget every window index. */

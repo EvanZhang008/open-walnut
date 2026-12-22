@@ -922,7 +922,7 @@ async function buildSessionTranscriptNow(
   /** An older page read in bounded windows, set when that read answered. */
   let older: { messages: typeof history; reachedStart: boolean } | null = null
   // Past the full read's byte ceiling the full read only serves the same tail
-  // again, and a large file on another host is too slow to read whole for one
+  // again, and a large file on any host costs too much to read whole for one
   // page (session-history-pages.ts olderPageRead): both page in bounded windows.
   const pages = opts?.before !== undefined && !acp ? await import('./session-history-pages.js') : null
   const before = opts?.before

@@ -400,16 +400,14 @@ describe('an older page starts no window that would end past its budget', () => 
 });
 
 describe('olderPageRead: which read an older page takes', () => {
-  it('a large file on another host pages in windows; a local one or a small one reads whole', async () => {
+  it('a large file pages in windows wherever it is; a small one reads whole', async () => {
     const { olderPageReadFor } = await import('../../src/core/session-history-pages.js');
     const MB = 1024 * 1024;
-    expect(olderPageReadFor(25 * MB, 'devbox', 32 * MB)).toBe('windows');
-    expect(olderPageReadFor(5 * MB, 'devbox', 32 * MB)).toBe('full');
-    expect(olderPageReadFor(25 * MB, undefined, 32 * MB)).toBe('full');
-    expect(olderPageReadFor(25 * MB, '__local__', 32 * MB)).toBe('full');
-    expect(olderPageReadFor(25 * MB, '', 32 * MB)).toBe('full');
-    expect(olderPageReadFor(40 * MB, undefined, 32 * MB)).toBe('windows-only');
-    expect(olderPageReadFor(40 * MB, 'devbox', 32 * MB)).toBe('windows-only');
+    // The choice takes no host: a local file read whole for each page held the server at 6.7 GB (2026-12-22).
+    expect(olderPageReadFor.length).toBe(2);
+    expect(olderPageReadFor(25 * MB, 32 * MB)).toBe('windows');
+    expect(olderPageReadFor(5 * MB, 32 * MB)).toBe('full');
+    expect(olderPageReadFor(40 * MB, 32 * MB)).toBe('windows-only');
   });
 });
 

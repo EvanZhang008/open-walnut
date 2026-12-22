@@ -14,6 +14,8 @@
  *   one    one readLastTurn, on a session read by nothing before
  *   edge   the readers one turn end runs at once (the request watch, the report's phase, the turn-end
  *          ask, a handoff): readLastTurn twice, readLastWords, readLastTurnWroteWords
+ *   pages  LAST_SESSIONS sessions paged back to their start in turn, one page of each at a time, as an
+ *          agent's script reads many tasks' history (tests/core/sessions/older-pages-read.test.ts)
  *
  * Prints one JSON line. The parent gives it an empty HOME (OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR
  * inside it) and removes it after.
@@ -82,7 +84,7 @@ const t0 = Date.UTC(2026, 10, 1);
 function writeTranscript(file: string, bytes: number, tail: number): number {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const fd = fs.openSync(file, 'w');
-  let pos = bytes - tail, size = 0, n = 0, chunk: string[] = [];
+  let pos = Math.max(1, bytes - tail), size = 0, n = 0, chunk: string[] = [];
   const flush = () => { const b = Buffer.from(chunk.join('')); fs.writeSync(fd, b, 0, b.length, pos); pos += b.length; chunk = []; };
   const push = (o: unknown) => { const l = JSON.stringify(o) + '\n'; chunk.push(l); size += Buffer.byteLength(l); };
   const base = { sessionId: 'any', cwd: CWD, version: '2.1.300', isSidechain: false, userType: 'external' };
@@ -107,16 +109,18 @@ function writeTranscript(file: string, bytes: number, tail: number): number {
 }
 
 // Each session its own task (a task has one active session).
-for (const k of [0, 1, 2]) {
+let turnsOf = 0;
+const SESSIONS = Number(process.env.LAST_SESSIONS ?? 3);
+for (let k = 0; k < SESSIONS; k++) {
   const { task } = await addTask({ title: `Water bed row ${k}` });
-  writeTranscript(fileOf(k), TRANSCRIPT_MB * MB, TAIL_MB * MB);
+  turnsOf = writeTranscript(fileOf(k), TRANSCRIPT_MB * MB, TAIL_MB * MB);
   await createSessionRecord(sid(k), task.id, 'garden', CWD);
 }
 const rss = () => process.memoryUsage().rss;
 const mbOf = (b: number) => Math.round(b / MB);
 
 // Warm the modules and every path, on a session measured by nothing below.
-const warm = await notify.readLastTurn(sid(2));
+const warm = await notify.readLastTurn(sid(Math.min(2, SESSIONS - 1)));
 const out: Record<string, unknown> = { mode: MODE, transcriptMb: TRANSCRIPT_MB, tailMb: TAIL_MB, warmWords: !!warm?.words?.text };
 const k = MODE === 'one' ? 0 : 1;
 const at = rss(); const r0 = io.reads, b0 = io.bytes;
@@ -124,6 +128,27 @@ const t = performance.now();
 if (MODE === 'one') {
   const got = await notify.readLastTurn(sid(k));
   out.words = got?.words?.text?.slice(0, 40);
+} else if (MODE === 'pages') {
+  const { buildSessionTranscript } = await import(path.join(ROOT, 'src/core/session-projection.ts'));
+  type Row = { role: string; text: string; timestamp: string; msgId?: string; kind?: string };
+  const place = new Map<number, { before: string; beforeId?: string }>();
+  const said = new Map<number, Set<string>>();
+  let pages = 0;
+  const open = new Set(Array.from({ length: SESSIONS }, (_, i) => i));
+  while (open.size) {
+    for (const i of [...open]) {
+      const at0 = place.get(i);
+      const page = await buildSessionTranscript(sid(i), { visible: 200, ids: true, ...(at0 ?? {}) }) as { messages: Row[]; truncated?: boolean };
+      pages++;
+      const words = said.get(i) ?? new Set<string>();
+      for (const m of page.messages) if (m.role === 'user' && !m.kind) words.add(m.text);
+      said.set(i, words);
+      const first = page.messages[0];
+      if (!first || !page.truncated || (at0 && first.timestamp === at0.before && first.msgId === at0.beforeId)) { open.delete(i); continue; }
+      place.set(i, { before: first.timestamp, ...(first.msgId ? { beforeId: first.msgId } : {}) });
+    }
+  }
+  Object.assign(out, { pages, turns: turnsOf, said: [...said.values()].map((w) => w.size) });
 } else {
   // The readers of one turn end run after its triage noted that end (session-hooks/builtins.ts noteTurnEnd).
   noteTurnEnd(sid(k), Date.now() - 1_000);
