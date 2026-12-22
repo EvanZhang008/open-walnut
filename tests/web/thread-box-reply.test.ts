@@ -67,10 +67,11 @@ let active: Element | null = null
   // The focus as a browser keeps it: on the element focused while it is on the page, else on the body
   // (an element taken off the page takes the focus with it).
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
-  // A textarea shows its first words (React writes them as its default value, which this DOM keeps apart from its text).
+  // A textarea as a browser keeps it: its default words show until its value is set, and never after.
   const area = Object.getPrototypeOf(dom.document.createElement('textarea')) as object
-  Object.defineProperty(area, 'value', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { this.textContent = v } })
-  Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { this.textContent = v } })
+  const set = new WeakSet<object>()
+  Object.defineProperty(area, 'value', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { set.add(this); this.textContent = v } })
+  Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { if (!set.has(this)) this.textContent = v } })
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
 }
