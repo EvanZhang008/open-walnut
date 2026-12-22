@@ -1,11 +1,11 @@
 /**
  * Organize at the top of one node's Threads (experiment threads_organize): the Organize key among
- * the keys of the list's one bar row, after Clear all, and under that row the panel of the run on
+ * the keys of the list's one bar row, and under that row the panel of the run on
  * its way or just ended. Off, nothing of it exists: the list's bar row is drawn without the key.
  *
  * The list draws its bar row: `bar` is handed the key (or nothing) and returns that row
  * (the Threads list, OrgThreads.tsx; ThreadListBar.tsx), so the list has one row whatever is on: the sweep's count,
- * Clear all, this key. The key and the panel share one run, kept per node (useThreadOrganize.ts).
+ * List / Tree, this key. The key and the panel share one run, kept per node (useThreadOrganize.ts).
  */
 import type { ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';

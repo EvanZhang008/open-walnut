@@ -3,7 +3,7 @@
    the prompt dialog and the Outdated line of a card. Tokens only; the menu and the dialog are the
    overlay family's own surfaces (overlay-family.css), the keys the button family's (buttons.css). */
 
-/* The key: among the keys of the list's one bar row (ThreadListBar.tsx, thread-list-bar.css), after Clear all. */
+/* The key: among the keys of the list's one bar row (ThreadListBar.tsx, thread-list-bar.css). */
 /* One width whatever it says: its words keep the room of "Organizing" (`.btn-reserve`, buttons.css),
    and the caret's place, as wide as the small spinner (spinner.css), holds the spinner while a run is
    on its way, so List / Tree beside it never moves when a run starts or ends. */

@@ -36,8 +36,8 @@
 /* EVERY LINE UNDER THE COUNT is one line whatever it says (an Acknowledge the server refused, the
    older cards, the batch with its Undo, what an Undo could not bring back, why a press failed): its
    words, each a span of the line, give way and are cut with an ellipsis; what he presses keeps its
-   size. Written once, by the line's place in the sweep and not by its name: a new line has it with
-   no rule of its own. */
+   size. Written once, by the line's place in the sweep and not by its name: a new line, a p as every
+   line is, has it with no rule of its own. */
 .thread-sweep > p { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin: 0; min-width: 0; }
 .thread-sweep > p > span { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-sweep > p > .btn { flex: none; white-space: nowrap; }

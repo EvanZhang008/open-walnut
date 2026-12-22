@@ -82,6 +82,13 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(keys[0]!).toBeLessThanOrEqual(442 - 8)
   })
 
+  it('the row measures nothing to lay out its keys: its one state is whether it is kept at the list\'s top', () => {
+    // A layout picked in script from a measured width comes a frame after the width, by any name: the row grew and shrank under his press.
+    const code = read('components/org/ThreadListBar.tsx')
+    expect(code.match(/\buse(State|Reducer)\b(?=[<(])/g) ?? []).toEqual(['useState'])
+    expect(code).toMatch(/const \[atTop, setAtTop\] = useState\(true\)/)
+  })
+
   it('the row holds no Clear all and keeps no room for one', () => {
     const code = ['components/org/ThreadListBar.tsx', 'components/org/thread-list-bar-model.ts'].map(read).join('\n')
     for (const gone of ['thread-list-clear', 'thread-list-bar-room', 'clearKeyWords', 'keyMayCome', 'focusAfterClear', 'keepFocusAfterClear', 'letGoBy', 'pressLetGo', 'ClearDoor', 'StayListBar', 'useStayClear']) {
