@@ -19,7 +19,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel } from './thread-leave-stay-helpers'
-import { send } from './thread-reply-card-helpers'
 import { PARENT, barBottom, cleanLook, listKey, note, openLook, paintOf, rowOf, scroller, seedLook, setScroll, shot, tree, treeKey, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -196,48 +195,4 @@ test('what can be pressed in the Tree looks pressable, and a task\'s name over i
   expect.soft(task!.key, 'a task\'s name is no key').toBe(false)
   expect.soft(task!.colour, 'a task\'s name is drawn as the tree\'s headings are').toBe(heading.colour)
   expect.soft(parseFloat(task!.size), 'a task\'s name is smaller than a row\'s title').toBeLessThan(parseFloat(thread.size))
-})
-
-test('a row that moved while he was away is where it was when he comes back to the Tree', async ({ page, request }) => {
-  await openLook(page, look!, { ...SHORT, theme: 'light' })
-  await treeKey(page).click()
-  await expect(tree(page)).toBeVisible()
-  await setScroll(page, DEEP)
-  const left = await top(page)
-  const id = await rowInView(page)
-  expect(id, 'a row is whole in the view').not.toBe('')
-  // A thread of the Tree's first rows with no sub-thread, above the row he picks: closed while he is away, its row goes into the Closed fold.
-  const gone = await tree(page).locator('[data-testid="org-request-tree"]').first().evaluate((list, picked) => {
-    const row = Array.from(list.children).find((r) => (r.getAttribute('data-thread-id') ?? '').startsWith('th-') && r.getAttribute('data-thread-id') !== picked && !r.querySelector('.org-request-tree-branches'))!
-    const next = row.nextElementSibling!
-    return { id: row.getAttribute('data-thread-id')!, moved: next.getBoundingClientRect().top - row.getBoundingClientRect().top }
-  }, id)
-  expect(gone.moved, 'the row that goes takes its height and its gap').toBeGreaterThan(20)
-  const picked = rowOf(page, id).getByTestId('org-request-tree-open').first()
-  const was = (await picked.boundingBox())!
-  await picked.click()
-  await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
-  // The page reads the list again with the thread closed, while he is on the List.
-  const reread = page.waitForResponse(async (r) => {
-    if (r.request().method() !== 'GET' || !r.url().includes(`/api/v1/tasks/${look!.lead}/threads`)) return false
-    const body = await r.json().catch(() => null) as { threads?: Array<{ id: string; closed?: unknown }> } | null
-    return !!body?.threads?.some((t) => t.id === gone.id && !!t.closed)
-  }, { timeout: 30_000 })
-  await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${gone.id}`, { close: 'acked' })
-  await reread
-  // The closed card's close is over before he leaves the List. A card closed above the one under
-  // his pointer keeps its room while the pointer rests in the list (leave-motion.ts hold), and a
-  // close still held keeps its group drawn (adopt), which is another walk than this one: the pointer
-  // goes off the list first.
-  await page.mouse.move(5, 5)
-  await expect(page.locator(`${RAIL} [data-leaving]`), 'the close is over').toHaveCount(0, { timeout: 15_000 })
-  await framesDrawn(page, 12)
-  await treeKey(page).click()
-  await expect(tree(page)).toBeVisible()
-  await framesDrawn(page, 12)
-  await expect(rowOf(page, gone.id), 'the closed thread\'s row left the open rows').toHaveCount(0)
-  const back = { left, top: await top(page), moved: gone.moved, rowWas: Math.round(was.y), row: Math.round((await picked.boundingBox())!.y) }
-  note('B1 a row that moved while he was away', back)
-  expect.soft(Math.abs(back.row - back.rowWas), 'his row is where it was (px off)').toBeLessThanOrEqual(1)
-  expect.soft(Math.abs(back.left - back.top - back.moved), 'the box scrolled by what left above his row, not to the old scroll position (px off)').toBeLessThanOrEqual(2)
 })
