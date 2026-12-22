@@ -64,6 +64,8 @@ async function draw(bar: Record<string, unknown>, cards: ReactNode[] = [], keys:
 const q = (list: HTMLElement, id: string) => list.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 /** The row itself, the list's bar or only its room (the same element: named `thread-list-bar` only while it is the bar). */
 const rowOf = (list: HTMLElement) => list.querySelector(`.${BAR_ROW}`) as HTMLElement | null
+/** What the row holds for him: its children but its two size marks, which draw nothing (ThreadListBar.tsx). */
+const parts = (row: Element): Element[] => Array.from(row.children).filter((c) => !c.matches('.thread-list-bar-wide, .thread-list-bar-tall'))
 const click = async (el: Element | null) => { await act(async () => { el!.dispatchEvent(new dom.window.Event('click', { bubbles: true })) }) }
 const card = (id: string, greyed: boolean) => createElement('div', { key: id, className: 'org-thread', 'data-testid': 'org-thread', 'data-thread-id': id, ...(greyed ? { 'data-ack-stay': '' } : {}) }, `Card ${id}`)
 
@@ -83,7 +85,7 @@ describe('the row is drawn when anything is in it', () => {
     const list = await draw({ clear: { n: 2, run: () => {} } })
     const row = q(list, 'thread-list-bar')!
     expect(row.className).toBe(BAR_ROW)
-    expect(row.children.length).toBe(1)
+    expect(parts(row).length).toBe(1)
     expect(row.firstElementChild).toBe(q(list, 'thread-list-bar-keys'))
     expect(q(list, 'thread-sweep')).toBeNull()
     expect(q(list, 'thread-list-clear')!.textContent).toBe('Clear all (2)')
@@ -92,7 +94,7 @@ describe('the row is drawn when anything is in it', () => {
   it('only the sweep: the row holds the count and no slot of keys', async () => {
     const list = await draw({ sweep: sweepOf() })
     const row = q(list, 'thread-list-bar')!
-    expect(row.children.length).toBe(1)
+    expect(parts(row).length).toBe(1)
     expect(row.firstElementChild).toBe(q(list, 'thread-sweep'))
     expect(q(list, 'thread-list-bar-keys')).toBeNull()
     expect(q(list, 'thread-list-clear')).toBeNull()
@@ -102,7 +104,7 @@ describe('the row is drawn when anything is in it', () => {
     const list = await draw({ sweep: sweepOf(), clear: { n: 1, run: () => {} } })
     expect(list.querySelectorAll('[data-testid="thread-list-bar"]').length).toBe(1)
     const row = q(list, 'thread-list-bar')!
-    expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
+    expect(parts(row).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
     expect(q(list, 'thread-sweep-key')!.textContent).toBe('3 to acknowledge')
     expect(q(list, 'thread-list-clear')!.textContent).toBe('Clear all (1)')
   })
@@ -240,7 +242,7 @@ describe('the row\'s place', () => {
     const row = rowOf(list)!
     expect(row.getAttribute('data-testid')).toBe('thread-list-bar-room')
     expect(q(list, 'thread-list-bar')).toBeNull()
-    expect(row.children.length).toBe(0)
+    expect(parts(row).length).toBe(0)
     expect(row.hasAttribute(LIST_BAR)).toBe(false)
     expect(listBarOf(list)).toBeNull()
     expect(list.firstElementChild).toBe(row)
@@ -259,7 +261,7 @@ describe('the row\'s place', () => {
     expect(rowOf(list)).toBe(row)
     expect(q(list, 'thread-list-bar')).toBeNull()
     expect(row.hasAttribute(LIST_BAR)).toBe(false)
-    expect(row.children.length).toBe(0)
+    expect(parts(row).length).toBe(0)
   })
 
   it('the sweep\'s count in a row where Clear all may come: the same row, the list\'s bar, with the keys\' line kept, nothing in it', async () => {
@@ -267,7 +269,7 @@ describe('the row\'s place', () => {
     const row = q(list, 'thread-list-bar')!
     expect(row.hasAttribute(LIST_BAR)).toBe(true)
     // The keys' line is there before the key: in a narrow row it is a line of its own (thread-list-bar.css), so the key's coming adds no line.
-    expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
+    expect(parts(row).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
     expect(q(list, 'thread-list-bar-keys')!.children.length).toBe(0)
     // Nothing unseen stands in for the key: no copy of it out of the accessibility tree.
     expect(row.querySelector('[aria-hidden="true"]')).toBeNull()
@@ -323,7 +325,7 @@ describe('in a list that greys', () => {
   it('a list with a card keeps the row\'s room while nothing is greyed', async () => {
     const list = await inList(null, { cards: true })
     const row = rowOf(list)!
-    expect(row.children.length).toBe(0)
+    expect(parts(row).length).toBe(0)
     expect(row.hasAttribute(LIST_BAR)).toBe(false)
   })
 

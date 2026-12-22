@@ -166,8 +166,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   };
   return (
     <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
-      <span ref={wideRef} className="thread-list-bar-wide" aria-hidden="true" />
-      <span className="thread-list-bar-tall" aria-hidden="true"><span ref={tallRef} /></span>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {/* The keys' line: there under a count while Clear all may come too, nothing in it, so the key's coming adds no line to a narrow row. */}
       {(more.length > 0 || clear || (swept && kept)) && (
@@ -176,6 +174,9 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
           {more}
         </div>
       )}
+      {/* The row's size marks, after everything he reads or presses: they draw nothing and take no place in the row's grid. */}
+      <span ref={wideRef} className="thread-list-bar-wide" aria-hidden="true" />
+      <span className="thread-list-bar-tall" aria-hidden="true"><span ref={tallRef} /></span>
     </div>
   );
 }
