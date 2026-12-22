@@ -48,7 +48,7 @@
  * Not a close: a card removed with others (several at once: a filter, another node shown), a list
  * holding more than one card removed whole (a fold), or a removal right after a click outside every
  * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
- * or a hidden page: nothing plays here. And nothing of a change of the view is held in the page
+ * or a hidden page: nothing plays here. And a change of the view is never put back around a copy
  * (viewChange: what React removed still holds a live card, or follows that click): a copy inside it,
  * fading or staying, goes with it at once, so a group he folds, a view he leaves or a filter takes its
  * room with it. Only what React removes around a copy and nothing else (its group, empty once its

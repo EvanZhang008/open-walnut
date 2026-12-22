@@ -101,6 +101,25 @@ describe('nothing of a change of the view is held in the page', () => {
     })
   }
 
+  it('a group removed with its one live card and a copy that stays: the copy goes at once, the group plays the live card\'s close alone', async () => {
+    const d = listOf(2, 'vo-')
+    const run = motion.attachLeaveMotion(d.root, { went: () => ({ word: 'Closed' }) })
+    d.ul.children[0]!.remove()
+    await flush()
+    expect(d.root.querySelector('[data-leaving][data-ack-stay]'), 'the first card stays as its line').toBeTruthy()
+    // React drops the group with its last live card in it (no click of his).
+    d.section.remove()
+    await flush()
+    await frames(2)
+    expect(d.root.querySelector('[data-ack-stay]'), 'the line went with the group').toBeNull()
+    // The group is back as the copy of its one live card, on its way out: one copy, no stay held in it.
+    expect(d.section.isConnected).toBe(true)
+    expect(d.section.hasAttribute('data-leaving')).toBe(true)
+    expect(d.section.querySelectorAll('li').length, 'only the card that closes is in it').toBe(1)
+    run.stop()
+    d.root.remove()
+  })
+
   it('a group with no card left but copies, removed right after his click outside every card: not put back', async () => {
     const d = listOf(1, 'vc-')
     const run = motion.attachLeaveMotion(d.root, { went: () => ({ word: 'Closed' }) })
