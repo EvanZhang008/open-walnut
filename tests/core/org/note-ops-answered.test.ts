@@ -12,7 +12,7 @@ import '../../../src/ops/index.js'
 import { opNames } from '../../../src/ops/registry.js'
 import { walnutOpAnswered, isWalnutOwnToolUse } from '../../../src/providers/acp-permission-posture.js'
 import { walnutCoordinationAllowRules } from '../../../src/providers/claude-walnut-allow.js'
-import { NOTE_REASONS, endedLine, threadRecheckMessage } from '../../../src/core/org/thread-recheck.js'
+import { NOTE_REASONS, threadRecheckMessage } from '../../../src/core/org/thread-recheck.js'
 import { unseenLine } from '../../../src/core/org/thread-unseen-ask.js'
 
 const ops = new Set(opNames())
@@ -24,9 +24,7 @@ const called = (words: string): string[] => [...words.matchAll(/mcp__walnut__([a
 const sampleLine = unseenLine({ id: 'th-00000000b001', title: 'Water the beans' }, { batch: 'b', count: 3, newestAt: '2026-12-01T10:00:00.000Z', node: 'task-garden', openings: ['Sown.', 'Sprouted.', 'Flowering.'] }, '5 minutes ago')
 
 describe('the ops a thread note names', () => {
-  // A reason that goes alone has no head line: its notice is its lines (a sample ended line here).
-  const endedSample = endedLine({ id: 'th-00000000b002', title: 'Net the beans', state: 'answered', messages: [] } as never, { kind: 'task', at: '2026-12-01T09:00:00.000Z', taskId: 'task-net', taskTitle: 'Net the beans', allEnded: true, tasks: 1, open: 0 }, Date.parse('2026-12-01T10:00:00.000Z'))
-  it.each(Object.entries(NOTE_REASONS).map(([reason, r]) => ({ reason, words: 'alone' in r ? r.alone([endedSample]) : reason === 'unseen' ? `${r.head}\n${sampleLine}` : r.head })))('$reason: every op it names is answered by Walnut, and none is the generic api op', ({ words }) => {
+  it.each(Object.entries(NOTE_REASONS).map(([reason, r]) => ({ reason, words: reason === 'unseen' ? `${r.head}\n${sampleLine}` : r.head })))('$reason: every op it names is answered by Walnut, and none is the generic api op', ({ words }) => {
     expect(words).not.toMatch(/\bapi op\b|POST \/api\//)
     for (const op of named(words)) expect(walnutOpAnswered(op), op).toBe(true)
   })

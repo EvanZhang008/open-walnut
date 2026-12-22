@@ -709,15 +709,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_work_ended_tell',
-    name: 'An agent hears when the work of one of its threads ended',
-    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, on the next pass of the thread reminder (every 5 minutes), in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and nothing else finds such a thread.',
-    summary: 'An agent is told on the next pass, in a notice of its own, when the work of one of its threads ended.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
   id: 'ack_means_known',
   name: 'Acknowledge means you know',
   description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',
@@ -1284,7 +1275,9 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 
 /**
  * Experiments of Threads that were removed (2026-12-18, the simpler Threads design; 2026-12-20,
- * threads_related, threads_one_id and threads_request_view, never turned on by their own switch): the
+ * threads_related, threads_one_id and threads_request_view, never turned on by their own switch;
+ * 2026-12-21, threads_work_ended_tell: a listed task's merge or completion no longer wakes the
+ * thread's owner, who hears that task's news through its own channels): the
  * behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
@@ -1293,7 +1286,7 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
-  'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home',
+  'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
 ];
 
 /**

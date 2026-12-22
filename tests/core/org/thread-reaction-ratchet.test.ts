@@ -101,12 +101,8 @@ describe('a reaction is durable news provenance, not a state', () => {
     const same = model.setAnswers(r.file, new Map([['tm-aaaaaa', { text: 'The explanation.', at: at(2) }]]));
     expect(shownToHim(same.file.threads[0], new Set(), Date.parse(at(4)))).toBe(false);
     const marked = model.markRechecked(same.file, new Map([['th-aaaaaa', { since: at(2), at: at(6), why: 'reply' as const }]]));
-    // Nor the mark of a note about its work's end (thread-work-ended.ts): it changes nothing he reads.
-    const told = model.markEndedTold(marked, new Map([['th-aaaaaa', { end: at(5), at: at(6) }]]));
-    expect(shownToHim(told.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
-    expect(told.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
     // Nor the mark of an ask about his unread replies (thread-unseen-ask.ts).
-    const asked = model.markUnseenTold(told, new Map([['th-aaaaaa', { batch: 'tm-aaaaaa@x#y', at: at(6) }]]));
+    const asked = model.markUnseenTold(marked, new Map([['th-aaaaaa', { batch: 'tm-aaaaaa@x#y', at: at(6) }]]));
     expect(shownToHim(asked.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
     expect(asked.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
     const flipped = model.updateThread(marked, 'th-aaaaaa', { state: 'answered' }, by, at(7));
@@ -256,11 +252,10 @@ describe('a reaction is durable news provenance, not a state', () => {
       // credentialFreeTitles writes titles alone (a code or a password masked: credential-text.ts).
       // sentToSession writes a message's sid alone (the session his relayed reply went to).
       // closeQuoteOf writes nothing: where the words a close quoted are, for the close updateThread writes (ThreadClosed.quoted).
-      // markEndedTold writes `endedTold` alone (Walnut told the node its work ended: no clock moves, checked above).
       // markUnseenTold writes `unseenTold` alone (Walnut asked the node about his unread replies: no clock moves, checked above).
       // withHisWordsFrom files a copy of his message, at the time he wrote it, under the thread his words close or combine (another node's write): as carryHisWords.
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
-      'markEndedTold', 'markRechecked', 'markUnseenTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
+      'markRechecked', 'markUnseenTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisWordsFrom',
     ].sort());

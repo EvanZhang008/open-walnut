@@ -6,11 +6,12 @@
  * leader is left without it.
  *
  * The server side that makes it more than words: the six-hourly sweep closes a pending card whose
- * work ended (thread-ended.ts).
+ * work ended (thread-ended.ts). The rule names no event to re-read on: "whenever its work moves" had
+ * a lead rewrite both threads a task was listed on at every merge of that task (2026-12-21).
  */
-export const THREADS_UPKEEP_RULE = 'Keep every open thread of yours true without waiting for the user to point one out: whenever '
-  + 'its work moves, and at least once a day for all of them, read each again; rewrite a summary that is no longer accurate, close '
-  + 'one whose work is finished (done), and bring a quiet one up to where it stands now.';
+export const THREADS_UPKEEP_RULE = 'Keep every open thread of yours true without waiting for the user to point one out: at least '
+  + 'once a day for all of them, read each again; rewrite a summary that is no longer accurate, close one whose work is finished '
+  + '(done), and bring a quiet one up to where it stands now.';
 
 /** Words the rule must keep: a rewording that drops one fails tests/core/org/thread-upkeep-rule.test.ts. */
 export const THREADS_UPKEEP_MARKS = [

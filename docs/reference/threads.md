@@ -2348,67 +2348,23 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 `tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
 `tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
 leave the same requests), `tests/e2e/thread-organize.test.ts`.
-### threads_work_ended_tell: a thread's owner hears when its work ended
+### A listed task's progress wakes no one (threads_work_ended_tell, retired 2026-12-21)
 
-When the work a thread is with ends, the node whose Threads hold it is told once, on the next pass
-of the thread reminder, in a notice of its own (`thread-work-ended-notice.ts`: one line per ended work, which thread and what
-ended, then the threads' usual ending; outcome `thread-work-ended`, sent by the thread reminder's
-pass under its source), to close the thread or bring it up to date in one line. It never waits for
-the note of overdue threads and is never a line inside it (until 2026-12-18 it was, and a thread
-the reply clock named there for an answer it owed him had its end only marked told, never said).
-Its own switch, off by default, never turned on by "Every experiment on"; off, nothing is sent. The rule is `src/core/org/thread-work-ended.ts`:
+A task listed on a thread of another node (a lead's, Main's) never makes Walnut wake or nudge that
+node about the thread: not its turn ends, not a merged, closed or deployed change, not its
+completion. Until 2026-12-21 the experiment `threads_work_ended_tell` sent the node a notice on each
+such end ("close the thread or bring it up to date"), so a task listed on two of a lead's threads
+asked the lead for two thread writes at every merge, though nothing the threads wait on changed.
 
-- **The thread**: open, the node's own (not one of a task below), not waiting on his decision, not
-  put aside, and worded by the node (never a letter, a Board choice or a task's ask). With a word
-  of his left open on it (`hisWordOpen`: his message with no answer, or his question on holding
-  words) the end is told as `owed`: the line asks for his answer first and never says close. (A
-  thread set aside as handed on is on no reply clock, so nothing else would name it.)
-- **Its work**: the tasks it lists and the tasks an answer on it handed his request to
-  (`threadWorkTaskIds`), never the node itself. A thread with no task, on a node that does its own
-  work (`backingNode`), is with that node's own changes only while it is the node's one open
-  thread of its own (`sole`): with several, which thread a change belongs to is not recorded.
-- **An end**: a task entering an ended phase, or a change of such a task read merged, closed, or
-  deployed to the end. The change watcher stamps those reads on the snapshot
-  (`ChangeSnapshot.ends`, `src/core/changes/ends.ts`), in the write that stores the state change;
-  a change already ended on its first read has no stamp, since when it ended is not known. The
-  review's stamp names the end state it is of (`reviewIs`): the same end read again after a
-  provider's answer flapped keeps its first time, a review closed, reopened and then merged is
-  stamped again at the merge, and a stamp of the other end state is no end. A change's end is read
-  only while the change status experiment is on; a task completing needs nothing else.
-- **When**: the latest end after the node last wrote the thread (`nodeWroteMs`: its summary, its
-  answers, the thread's start, and `updatedAt` only when the node made that write; his own act on
-  the card moves `updatedAt` and hides no end), at least 5 minutes old (`WORK_END_GRACE_MS`: the
-  turn the event itself starts usually writes the thread first) and at most a day
-  (`WORK_END_MAX_AGE_MS`: an older one is left to the closes, and the first pass after the switch
-  is turned on names only the last day's ends).
-- **Once per end**: the thread keeps `endedTold` (`end`, `at`, `pending` before the send is
-  confirmed), a mark of its own beside `recheck`, written without moving `updatedAt`. A later end
-  is told again; a note that did not go in is tried again after 10 minutes.
-
-The line says "close it now" only when every task the thread is with has ended. With a task still
-open (a change merged while its task runs on), or with no task, it asks for one line on what ended
-and what still runs. The notice names at most 8 threads; more wait for the next pass. A pass that
-sends it sends that node nothing else (one note, one turn): the overdue note and the other lines
-wait, unmarked, for the next pass. A thread it names has its overdue stretch recorded as woken with
-it (unless the node's own work carries that quiet thread on), so the next note leaves it out: a
-thread that also owes him an answer is told of the end in the `owed` form, his answer first. A
-notice not delivered leaves the overdue note of that pass as it was. While the node's session is in a turn of its own (running only for
-background work is no turn), the notice waits, unmarked, for the first pass that finds it between
-turns: that turn is often the one the same event started, and it writes its threads at its end.
-The lines that are not overdue ones are a table, `NOTE_REASONS` in `thread-recheck.ts`: one entry
-per reason with its switch, its due rule, its line and its mark; a reason with `alone` builds the
-notice its lines go in by itself, and the others give the overdue note a head line and an `about`.
-
-Three tables keep the class whole, each read by `tests/core/org/thread-work-ended.test.ts`:
-`PHASE_ENDS_WORK` places every task phase, `REVIEW_STATE_ENDS_WORK` every review state of a
-change, and `WORK_END_EVENTS` every source name the code knows (a task's end, a change's end, a
-request's answer, the node's own turn, or no end). The test reads the source names from three
-lists: `QUEUE_HINT_SOURCES`, `INTERRUPTING_SEND_SOURCES` in `task-wait-resume.ts`, and every
-exported `..._SOURCE` string constant under `src/`. A new phase, state or source fails that test
-until it is placed. Tests: `tests/core/org/thread-recheck-reasons.test.ts` (the line and the notice),
-`tests/core/changes/change-ends.test.ts` (the stamp), `tests/core/org/thread-ended-told-store.test.ts`
-(the mark on both stores), `tests/e2e/thread-work-ended.test.ts`.
-
+The node already hears that task's news where it belongs: its subtask notice and status line (a
+worker's leader), or the reply to its request (a task it sent work to). Walnut's own closes take a
+thread whose tasks completed (`thread-ended.ts`, and `thread-follow.ts` with
+`threads_complete_task_closes`). What still names a thread in the thread reminder is
+the thread's own state: overdue, a word of his, unread replies (`NOTE_REASONS` in
+`thread-recheck.ts`, each of whose rules reads the thread, never a listed task's progress).
+The id is in `RETIRED_THREADS_EXPERIMENTS`; a stored `endedTold` mark or a change snapshot's `ends`
+stamp from an older version is left as it is and read by nothing.
+Test: `tests/e2e/thread-listed-task-quiet.test.ts`.
 
 ### threads_compact_ask: the agent decides first how its unread replies are shown
 

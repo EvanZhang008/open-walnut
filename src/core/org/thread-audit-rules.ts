@@ -11,7 +11,6 @@ import crypto from 'node:crypto';
 import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
-import { isOpen, notItsWords } from './thread-work-ended.js';
 import { firstSentence } from './ask-clarity.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 import { oneLayer } from './thread-under.js';
@@ -39,8 +38,10 @@ export interface AuditFinding {
   why: string;
 }
 
-// Open, and worded by the node itself: one definition, shared with the rule that tells a node its thread's work ended.
-export { isOpen, notItsWords };
+/** A thread that is neither closed nor moved away. */
+export const isOpen = (t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean => !t.closed && !t.movedTo;
+/** A card the node does not word itself: the task's own ask, another task's ask, a letter, a Board choice. */
+export const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwner || t.letter || t.choice);
 const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, taskTitle?: string): AuditCard =>
   ({ id: t.id, title: t.title, state: t.state, taskId, ...(taskTitle ? { taskTitle } : {}) });
 

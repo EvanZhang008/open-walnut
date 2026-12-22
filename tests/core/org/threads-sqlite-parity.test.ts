@@ -56,7 +56,6 @@ async function scenario(): Promise<unknown[]> {
   await step('merge', () => store.mergeThread(NODE, r2.thread.id, r1.thread.id, 'human'))
   await step('split', () => store.splitThread(NODE, r1.thread.id, r4.message.id, 'human'))
   await step('rechecked', () => store.noteThreadsRechecked(NODE, new Map([[t3.id, { since: now(), at: now(), why: 'reply' as const }]])))
-  await step('told its work ended', () => store.noteThreadsEndedTold(NODE, new Map([[t3.id, { end: now(), at: now(), pending: true as const }]])))
   await step('buzzed', () => store.markNeedsBuzzed(NODE, t3.id, now()))
   await step('he closes one', () => store.patchThread(NODE, r1.thread.id, { close: 'acked' }, 'human'))
   await step('closes told', () => store.noteClosesTold(NODE, [r1.thread.id]))

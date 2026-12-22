@@ -28,8 +28,7 @@
  * Pure but for the switches the boxes read.
  */
 import { COMPACT_AUTO_MIN, compactPlan, partMark, type CompactPart, type CompactThread } from './thread-compact.js';
-import type { ThreadUnseenTold } from './threads-model.js';
-import { isOpen, type OwnedThread } from './thread-work-ended.js';
+import type { OrgThread, ThreadUnseenTold } from './threads-model.js';
 import { cutEnd } from '../text-cut.js';
 
 /** The experiment's id (experimental.ts). */
@@ -56,14 +55,15 @@ export function replyOpening(text: string): string {
   return one.length <= UNSEEN_OPENING_CHARS ? one : `${one.slice(0, cutEnd(one, UNSEEN_OPENING_CHARS - 1)).trimEnd()}\u2026`;
 }
 
-type AskThread = OwnedThread & CompactThread & { unseenTold?: ThreadUnseenTold };
+/** One of a task below carries that task as its `owner` (thread-view.ts). */
+type AskThread = OrgThread & { owner?: { task_id: string; title: string } } & CompactThread & { unseenTold?: ThreadUnseenTold };
 
 /** The name of a batch: its newest reply, the time of its words and their mark (a reply written anew is a new batch). Pure. */
 export const batchOf = (newest: Pick<CompactPart, 'id' | 'at' | 'text'>): string => `${newest.id}@${newest.at}#${partMark(newest.text)}`;
 
 /** The batch on this thread now, or null. `node`: the task whose Threads hold it. */
 export function unseenBatchOf(t: AskThread, node: string, shared: ReadonlySet<string>, now: number): UnseenBatch | null {
-  if (!isOpen(t) || t.owner || t.state === 'needs') return null;
+  if (t.closed || t.movedTo || t.owner || t.state === 'needs') return null;
   const plan = compactPlan(t, shared, now, UNSEEN_ASK_MIN, false);
   if (plan.why || plan.parts.length < UNSEEN_ASK_MIN) return null;
   const newest = plan.parts[plan.parts.length - 1]!;

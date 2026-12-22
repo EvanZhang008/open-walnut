@@ -1512,11 +1512,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
-  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines, alone }, held, leftOver, target, wakes, unsettled }],
+  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:
   what the thread reminder's next pass would send, counted and never sent (no note, no mark on a thread; ids and
-  counts only). `due` holds a count per reason beside the overdue clock (`ended`: a thread whose work
-  ended); `named.alone` (additive, 2026-12-18) counts the lines of a reason sent in a notice of its own (`ended`), and `totals.lines` includes them; `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
+  counts only). `due` holds a count per reason beside the overdue clock (`unseen`: a thread with several
+  replies he has not read; the `ended` reason and `named.alone` were removed 2026-12-21); `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
   the rows out; `at` counts the pass as if it ran then (the threads are read as they are now); `target` is `none`,
   `stopped`, `in_turn` or `between_turns`. `held` lines wait for the end of the node's turn, so on a copy of a home
   (sessions as they were when copied) the nodes a switch would wake are `nodesWoken` plus `nodesHeld`. The overdue

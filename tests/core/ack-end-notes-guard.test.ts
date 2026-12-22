@@ -21,7 +21,7 @@ type Entry =
   | { why: string }
 
 const SOURCES: Record<string, Entry> = {
-  'thread-recheck': { builders: ['src/core/org/thread-recheck.ts', 'src/core/org/thread-work-ended-notice.ts'] },
+  'thread-recheck': { builders: ['src/core/org/thread-recheck.ts'] },
   'thread-audit': { why: 'older queued rows only: the retired thread check sent its notes under it, and nothing sends under it now' },
   'card-check': { builders: ['src/core/org/card-owed.ts'] },
   'organize-stale': { builders: ['src/core/org/organize/stale.action.ts'] },
