@@ -139,7 +139,7 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  */
 export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply whether they are worth tracking. '
-  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr: the thread in one short line, what it is and where it stands, no cause the replies did not give; the latest= of each of your lines rewrites it, so write it so), which first lists your open threads when you hold any (call it again with into: the one it belongs to, or separate_reason), then answers its id and takes his messages of this turn; '
+  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr: the thread in one short line, what it is and where it stands, no cause the replies did not give; the latest= of each of your lines rewrites it, so write it so), which answers its id, takes his messages of this turn and lists your other open threads (merge it into one if one matter); '
   + 'more of an open thread: your lines for it, which take his messages of this turn when they write one thread; neither: they stay chat. '
   + 'Keep tldr and description current (thread_update). Never a thread per message; time decides nothing; never his words on a thread waiting on his decision';
 /** The head's clause that AGENT_OPENS_TAG_RULE says otherwise: it leaves with it. */

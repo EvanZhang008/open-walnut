@@ -10,8 +10,8 @@
  *   (b) the turn ends on the new thread's lines: the card stays one, his message on it.
  *   (c) his follow-up: the reply writes that thread's lines only, so the follow-up joins it.
  *   (d) thread_update writes tldr and description; a create missing its title or tldr is refused by name.
- *   (d2) on a node with open threads the first create opens nothing and lists every open one; again
- *       with separate_reason it opens.
+ *   (d2) on a node with open threads the first create opens (no reason asked) and its receipt lists
+ *       every other open one; a reason given is kept as apart.
  *   (e) a create with no message of his waiting opens a thread of its own, its first post the description.
  *   (g) a create naming `into` puts his message of this turn on that open thread; a closed one is refused.
  *
@@ -127,21 +127,16 @@ describe('a thread for his chat is opened by one call', () => {
     expect(offered).toContain(compost)
     await asSession('PATCH', `/tasks/${flow.taskId}/threads/${other.json.thread.id}`, { state: 'done' })
     const kitchen = { from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' }
-    // The node holds open threads: the first call opens nothing and lists every one, his held chat none of them.
-    const first = await create(kitchen)
-    expect(first.status, JSON.stringify(first.json)).toBe(200)
-    expect(first.json.listed).toBe(true)
-    expect(first.json.thread).toBeUndefined()
-    expect(first.json.open_threads).toContain(`${compost} answered "Compost": Weekly; one metre wide is fine.`)
-    for (const id of waiting) expect(JSON.stringify(first.json.open_threads)).not.toContain(id)
-    expect(first.json.words).toContain('"separate_reason"')
-    expect(await chatOnlyIds(), 'nothing taken by the list').toEqual(waiting)
-    // A reason too short to say anything is no reason: the list again.
-    expect((await create({ ...kitchen, separate_reason: 'new' })).json.listed).toBe(true)
-    const r = await create({ ...kitchen, separate_reason: 'Kitchen scraps are not about turning the heap.' })
+    // Freedom first (the user, 12-21): beside open threads the first call opens it, no reason asked; its
+    // receipt lists the other open threads (his held chat none of them) so the node may merge it.
+    const r = await create(kitchen)
     expect(r.status, JSON.stringify(r.json)).toBe(201)
-    // Its reason is kept: the node's word that it is apart from the threads it was shown.
-    expect((await thread(r.json.thread.id))!.apart).toMatchObject({ reason: 'Kitchen scraps are not about turning the heap.', from: expect.arrayContaining([compost]) })
+    expect(r.json.listed).toBeUndefined()
+    expect(r.json.open_threads).toContain(`${compost} answered "Compost": Weekly; one metre wide is fine.`)
+    for (const id of waiting) expect(JSON.stringify(r.json.open_threads)).not.toContain(id)
+    expect(JSON.stringify(r.json.open_threads)).not.toContain(r.json.thread.id)
+    expect(r.json.words).toContain(`thread_update {"id":"${r.json.thread.id}","merge_into":"<its id>"}`)
+    expect((await thread(r.json.thread.id))!.apart).toBeUndefined()
     expect((await thread(r.json.thread.id))!.messages.map((m) => m.text)).toEqual(['what about eggshells?'])
     const left = (await readThreads(flow.taskId)).threads.find((t) => t.chatOnly && t.messages.some((m) => m.text === 'and coffee grounds?'))
     expect(left, 'the queued one stays his own until the turn that reads it').toBeTruthy()
@@ -152,6 +147,8 @@ describe('a thread for his chat is opened by one call', () => {
     const r = await create({ from: 'chat', title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.', separate_reason: 'Mulching the beds is its own matter.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const t = (await thread(r.json.thread.id))!
+    // A reason given, beside open threads, is kept as the node's word that it is apart from them.
+    expect(t.apart).toMatchObject({ reason: 'Mulching the beds is its own matter.', from: expect.arrayContaining([compost]) })
     expect(t.messages).toEqual([])
     expect(t.opener?.text).toBe('Whether to mulch the beds with the finished compost.')
     expect(t.state).toBe('working')
@@ -213,9 +210,6 @@ describe('a thread for his chat is opened by one call', () => {
     const [held] = await chatOnlyIds()
     expect(held).toBeTruthy()
     const mulch = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Mulch' && !t.closed)!.id
-    const first = await create({ from: 'chat', title: 'Wet mulch', tldr: 'Damp, not soaked.', description: 'How wet the mulch should be.' })
-    expect(first.json.listed).toBe(true)
-    expect(JSON.stringify(first.json.open_threads)).toContain(mulch)
     // The compost thread he closed in (e2) is no thread to put it on.
     const closed = await create({ from: 'chat', into: compost })
     expect(closed.status, JSON.stringify(closed.json)).toBe(409)

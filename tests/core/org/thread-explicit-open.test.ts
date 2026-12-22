@@ -107,17 +107,18 @@ describe('the one line', () => {
 })
 
 describe('the rule and the note', () => {
-  it('the card rule says thread_create, and its list first', () => {
+  it('the card rule says thread_create, and its receipt\'s list of the other open threads', () => {
     const text = withAgentFiles(`x ${ONE_MATTER_TAG_RULE} y`)
     expect(text).toContain(AGENT_OPENS_TAG_RULE)
     expect(text).not.toContain('offered id')
-    expect(AGENT_OPENS_TAG_RULE).toContain('first lists your open threads')
+    expect(AGENT_OPENS_TAG_RULE).toContain('lists your other open threads')
+    expect(AGENT_OPENS_TAG_RULE).not.toContain('call it again')
   })
   it('a running session is told once, within the note cap; the chat-first note is gone', () => {
     const note = MIGRATION_NOTES.find((n) => n.id === 'threads_explicit_open')!
     expect(note.rule).toBe(AGENT_OPENS_MARK)
     expect(Buffer.byteLength(note.text)).toBeLessThanOrEqual(MIGRATION_NOTE_MAX_BYTES)
-    expect(note.text).toContain('into or separate_reason')
+    expect(note.text).toContain('it opens at once')
     expect(note.flags).toEqual(['threads'])
     expect(MIGRATION_NOTES.find((n) => n.id === 'threads_chat_first')).toBeUndefined()
   })
@@ -225,11 +226,10 @@ describe('a chat open on a node with open threads lists them first', () => {
     const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch' } as Partial<OrgThread>)])
     expect(line).toBe('th-000009 needs (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
   })
-  it('the words name both ways on, and only a reason that says something opens apart', () => {
-    expect(chatChoiceWords(2)).toContain('"into":"<its id>"')
-    expect(chatChoiceWords(2)).toContain('"separate_reason"')
-    expect(chatChoiceWords(1)).toContain('1 open thread ')
-    expect(chatChoiceWords(2, 'thread_file')).toContain('call thread_file again with "thread":"<its id>"')
+  it('the receipt\'s words name the merge, never a call again; only a reason that says something is kept as apart', () => {
+    expect(chatChoiceWords(2, 'th-000042')).toContain('thread_update {"id":"th-000042","merge_into":"<its id>"}')
+    expect(chatChoiceWords(1, 'th-000042')).toContain('1 other open thread ')
+    expect(chatChoiceWords(2, 'th-000042')).not.toMatch(/again|separate_reason/)
     expect(separateReasonGiven('new matter')).toBe(true)
     expect(separateReasonGiven(' short ')).toBe(false)
     expect(separateReasonGiven(undefined)).toBe(false)

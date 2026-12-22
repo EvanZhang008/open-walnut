@@ -103,7 +103,6 @@ import { namedPlace, ownThreadOnly, threadIdNowOrBelow } from '../../core/org/th
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
-import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
@@ -709,29 +708,22 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: r.thread, message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return
   }
-  // threads_one_matter: a node's filing of his free words onto a decision waiting on him is refused (thread-one-matter.ts).
-  const onto = thread ? (await readThreads(task.id)).threads.find((t) => t.id === thread) : undefined
-  const refused = onto ? fileRefusal(onto, await writerOf(req)) : null
-  if (refused) throw new ThreadError('bad_input', 409, refused)
-  // A session filing his words as a new thread goes through the same list first as a chat open
-  // (thread_create from chat, core/org/thread-explicit-open.ts): with open threads here and no
-  // separate_reason it answers them all and files nothing (review 2026-12-20 B6). His own post is his.
+  // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
   const filer = await writerOf(req)
-  if (!thread && filer !== 'human' && filer !== 'agent' && !askOnly) {
-    const open = await import('../../core/org/thread-explicit-open.js')
-    const choices = open.chatOpenChoices((await readThreads(task.id)).threads)
-    if (choices.length && !open.separateReasonGiven(b.separate_reason)) {
-      res.json({ task_id: task.id, listed: true, open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length, 'thread_file') })
-      return
-    }
-  }
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
     // Who wrote it: his post here is his new words (a request's readable version); an agent's never as his.
     writer: await writerOf(req),
   })
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
-  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: out.thread, message: out.message, created: out.created, duplicate: out.duplicate })
+  // A session's new thread: its receipt lists the other open threads, so it may merge it if it judges them one matter.
+  const others = out.created && filer !== 'human' && filer !== 'agent' && !askOnly
+    ? await import('../../core/org/thread-explicit-open.js').then((open) => readThreads(task.id).then((f) => {
+      const choices = open.chatOpenChoices(f.threads).filter((t) => t.id !== out.thread.id)
+      return choices.length ? { open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length, out.thread.id).trim() } : {}
+    }))
+    : {}
+  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: out.thread, message: out.message, created: out.created, duplicate: out.duplicate, ...others })
 }))
 
 /** The paths of the pictures a reply carries as uploads or inline, saved in the images folder. */
@@ -849,8 +841,8 @@ function chatPick(raw: unknown): number[] | undefined {
 }
 
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
-  const [open, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
-    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-label-check.js'),
+  const [open, { isHeldReplay }, { labelNote }] = await Promise.all([
+    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/thread-label-check.js'),
   ])
   const sid = source?.sid ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : undefined
   // The drain's replay of a held call: its turn is over, so it takes none of his messages (offline-merge/held-replay-mark.ts).
@@ -872,22 +864,19 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', ...(given?.trim() ? { description: given } : {}) }
   const refused = open.chatOpenRefusal(input)
   if (refused) throw new RouteError(400, 'bad_request', refused)
+  // Freedom first (the user, 12-21): it always opens on its first call; its receipt lists the other open
+  // threads, so the session merges it if it judges them one matter. A reason given is kept as its word
+  // that it is apart from those (OrgThread.apart); none is asked for.
   const reasoned = open.separateReasonGiven(b.separate_reason)
   const choices = open.chatOpenChoices((await readThreads(taskId)).threads)
-  // The first call on a node with open threads opens nothing: every open thread, once, so it picks where his message goes.
-  if (!reasoned && !replay && choices.length) {
-    log.task.info('org chat open listed the open threads first', { taskId, open: choices.length })
-    res.json({ task_id: taskId, listed: true, open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length) })
-    return
-  }
-  // Its reason is kept as the node's word that it is apart from those it was shown (OrgThread.apart).
   const apart = reasoned && choices.length ? { apart: { reason: str(b, 'separate_reason')!, from: choices.map((t) => t.id) } } : {}
   const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart }, by, sid, replay, pick))
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
-  // A replay saw no list: what the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
-  const held = replay ? await createdAnswerFor(taskId, opened.thread, []) : null
+  // The other open threads, the same lines a list gave, so it judges itself whether the new one repeats one.
+  const others = choices.filter((t) => t.id !== opened.thread.id)
+  const held = others.length ? { open_threads: open.chatChoiceLines(others) } : null
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: open.chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: `${open.chatOpenedWords(opened, input.tldr)}${others.length ? open.chatChoiceWords(others.length, opened.thread.id) : ''}`, ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }
 
 /**

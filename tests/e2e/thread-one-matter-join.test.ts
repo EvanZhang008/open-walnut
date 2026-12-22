@@ -156,11 +156,10 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect((await thread(tall)).closed).toBeUndefined()
     expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })
     expect((await thread(decision.id)).options).toHaveLength(2)
-    // The node filing his free chat words onto the decision is refused the same way.
+    // The node filing his free chat words onto the decision goes through (the user, 12-21: freedom first).
     const filed = await asSession('thread_file', { text: 'We can borrow it, I think', thread: decision.id })
-    expect(filed.ok).toBe(false)
-    expect((filed as { message: string }).message).toContain(`Thread ${decision.id} waits on his decision, so his chat words are not filed onto it`)
-    expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })
+    expect(filed.ok, JSON.stringify(filed)).toBe(true)
+    expect((await thread(decision.id)).messages.map((m) => m.text)).toContain('We can borrow it, I think')
   }, 90_000)
 
   it('switch off: today\'s note, his question its own thread and no join offered', async () => {

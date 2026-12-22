@@ -8,13 +8,11 @@
  * where a line does two jobs at once; everything else is a call.
  *
  * thread_create {from: "chat", title, tldr, description}:
- *  - on a node with open threads, the first call opens nothing: it answers with every open thread (id,
- *    state, title, TL;DR; one compact line each, no cap of a list) so the session decides where his
- *    message goes with all of them in sight (2026-12-19, QA on his data: 357 messages opened 250 threads
- *    and 190 were merged later; the per-message note named no open thread). The call again with `into`
- *    (the open thread it belongs to) puts his messages of this turn there; with `separate_reason` (10+
- *    characters: why it is a new matter) it opens the thread. A node with no open thread opens at once,
- *    and so does a replayed held call (its turn is over: nobody would read the list);
+ *  - always opens on its first call (the user, 12-21: freedom first, restrictions later; a call that
+ *    fails its first try costs him). Its receipt lists every other open thread (id, state, title, TL;DR;
+ *    one compact line each) so the session merges it if it judges them one matter. `into` (an open
+ *    thread) puts his messages of this turn there instead; a `separate_reason` given is kept as its word
+ *    that the new one is apart (OrgThread.apart), never asked for;
  *  - takes his chat message of this turn still on no thread: the provisional thread Walnut filed it
  *    on (`forNow` + `chatOnly`), of the calling session, already read by it (its queue row gone or
  *    taken: reply-queued.ts waitingRowIds), and still as a turn end would remove it (thread-chat-first.ts
@@ -171,14 +169,9 @@ export function chatChoiceLines(threads: readonly OrgThread[]): string[] {
   return lines;
 }
 
-/**
- * What the first call answers: nothing opened, and the two ways on. `door`: the call that asked
- * (thread_create from chat names the thread with `into`, thread_file with `thread`). Pure.
- */
-export function chatChoiceWords(n: number, door: 'thread_create' | 'thread_file' = 'thread_create'): string {
-  const into = door === 'thread_file' ? 'thread' : 'into';
-  return `Nothing ${door === 'thread_file' ? 'filed' : 'opened'} yet: you hold ${n} open thread${n === 1 ? '' : 's'} (open_threads). If his message belongs to one, call ${door} again with "${into}":"<its id>"; `
-    + `if it is a new matter, call it again with "separate_reason":"<why it is none of these, ${SEPARATE_REASON_MIN}+ characters>".`;
+/** The receipt's words on the other open threads it lists (open_threads), and the merge if they are one matter. Pure. */
+export function chatChoiceWords(n: number, newId: string): string {
+  return ` You hold ${n} other open thread${n === 1 ? '' : 's'} (open_threads): if it is one of their matters, thread_update {"id":"${newId}","merge_into":"<its id>"}.`;
 }
 
 /** The words the session reads after his messages went on an open thread (`into`). Pure. */

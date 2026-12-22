@@ -97,17 +97,6 @@ export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'
 }
 
 /**
- * With the switch on, a node filing his free chat words onto a thread that waits on his decision
- * (thread_file with thread) is refused the same way: free words are never read as his answer to a
- * decision. His own Follow up or button on that card is his answer and stays (by "human"), and so
- * does Walnut's own filing. Null: it may be filed. Pure but for the switch.
- */
-export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter): string | null {
-  if (!oneMatterNow() || by === 'human' || by === 'agent' || !waitsOnHisDecision(into)) return null;
-  return `Thread ${into.id} waits on his decision, so his chat words are not filed onto it: file them without thread (their own thread), and if they answer that decision, say so on ${into.id}.`;
-}
-
-/**
  * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): when
  * its session asked card lines (`asksLines`: the condition its turn end settles under, reply-card.ts
  * turnEndedWith), it is chat only (`chatOnly`, thread-chat-first.ts) and unplaced (`forNow`): the one

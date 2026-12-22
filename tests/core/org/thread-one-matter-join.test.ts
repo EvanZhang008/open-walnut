@@ -7,7 +7,7 @@
  * garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { fileRefusal, joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
+import { joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { mergedState } from '../../../src/core/org/thread-question.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -103,10 +103,6 @@ describe('the join in the reply that answers it', () => {
     // A thread the node opened that holds a reply of his is his words too (review 2026-11-30).
     expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toMatch(/waits on his decision/)
     expect(joinRefusal({ ...his, messages: [], opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
-    // A node filing his free words onto it: refused; his own Follow up and Walnut's filing: not.
-    expect(fileRefusal(ladder, 'task:node-garden')).toMatch(/his chat words are not filed onto it/)
-    expect(fileRefusal(ladder, 'human')).toBeNull()
-    expect(fileRefusal(ladder, 'agent')).toBeNull()
-    expect(fileRefusal(thread('th-eeeeeeeeeeee'), 'task:node-garden')).toBeNull()
+    // A node filing his free words onto it goes through (the user, 12-21: freedom first): thread_file has no refusal.
   })
 })
