@@ -4,6 +4,7 @@
  * rule without importing the waiter (which imports it back for its send source).
  */
 import { classifyTurnError } from '../../providers/daemon-core.js'
+import { readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
 import { matchesEndpointUnreachable, matchesEndpointDropped, endpointWaitEnabled } from './endpoint-unreachable.js'
 
 /** The fields of a session:result this rule reads. */
@@ -19,9 +20,13 @@ export interface EndpointResultFacts {
 /** The codes that say the connection was never made, whatever wrapper carries them. */
 const NEVER_REACHED = /\bECONNREFUSED\b|connection refused|\bENOTFOUND\b|\bEAI_AGAIN\b|getaddrinfo|\bEHOSTUNREACH\b|\bENETUNREACH\b|\bEHOSTDOWN\b|\bENETDOWN\b/i
 
-/** Why the endpoint wait owns this error text: never reached, or dropped mid-request; null when it does not. */
-export function endpointWaitCause(text: string | null | undefined): 'unreachable' | 'dropped' | null {
-  if (!text || classifyTurnError(text) !== 'retryable') return null
+/** Why the endpoint wait owns this error text: never reached, dropped mid-request, or refused because the
+ *  machine's Claude Code is too old for its model; null when it does not. */
+export function endpointWaitCause(text: string | null | undefined): 'unreachable' | 'dropped' | 'outdated' | null {
+  if (!text) return null
+  // No retry changes this answer, an update does: read before the retry class, which calls it terminal.
+  if (readCliVersionRefusal(text)) return 'outdated'
+  if (classifyTurnError(text) !== 'retryable') return null
   // A reset inside a loose wrapper ("Unable to connect to API (ECONNRESET)", "fetch failed ...
   // ECONNRESET") is a drop: only a refusal, a name that does not resolve or no route is unreachable.
   if (matchesEndpointDropped(text) && !NEVER_REACHED.test(text)) return 'dropped'

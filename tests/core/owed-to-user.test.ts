@@ -194,7 +194,7 @@ const SITES: Record<string, { closes: number; gates: number; why?: string }> = {
   'src/core/triage/runs.ts': { closes: 2, gates: 0, why: 'an inbox triage run closing itself; its asks are its own letters' },
   'src/core/plugins/plugin-walnut-writes.ts': { closes: 1, gates: 0, why: 'a plugin\'s own task close through its API (moved from server-api.ts with the plugin task writes), no session caller' },
   'src/integrations/microsoft-todo.ts': { closes: 1, gates: 0, why: 'a sync pull: the list was deleted on the remote service' },
-  'src/core/health-monitor/fix-task.ts': { closes: 1, gates: 0, why: 'the health monitor puts back a finished fix task it just reopened when starting it failed (a server timer, no session caller): it was COMPLETE a moment before' },
+  'src/core/health-monitor/fix-task.ts': { closes: 2, gates: 0, why: 'a fix task whose only sessions stopped on the error it was started to fix is closed once another one took over (closeStoppedFixTask); and the health monitor puts back a finished fix task it just reopened when starting it failed (a server timer, no session caller): it was COMPLETE a moment before' },
 }
 
 function walk(dir: string, out: string[] = []): string[] {

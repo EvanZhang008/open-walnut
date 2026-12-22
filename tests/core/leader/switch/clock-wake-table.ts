@@ -103,6 +103,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/session-channel/host-door.ts': [UNREAD],
   'src/core/session-channel/leader-issue.ts': [UNREAD],
   'src/core/session-channel/listener-door.ts': [UNREAD],
+  'src/core/sessions/machine-stop.ts': [['light', 'each minute one filter of the sessions in error, usually none; the letter and the task are written only while several stand on one error']],
   'src/core/session-health-monitor.ts': [['turn', 'runPeriodic(\'health-monitor.check\' or \'health-monitor.reaps\'), first in the order']],
   'src/core/session-hooks/dispatcher.ts': [UNREAD],
   'src/core/session-queue-spool.ts': [UNREAD],

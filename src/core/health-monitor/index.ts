@@ -106,6 +106,7 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
     fixMode,
     autoFix: async (id, labels) => (actionsOn ? runAutoFix(id, dataDir, labels) : { ok: false, detail: 'actions are off on an isolated server' }),
     openFixTask,
+    machineStop: async () => (await import('../sessions/machine-stop.js')).ownMachineStop(),
     isTaskOpen,
     taskState,
     tellTask: async (input) => (actionsOn ? tellTask(input) : { delivered: false, started: false, detail: 'actions are off on an isolated server' }),

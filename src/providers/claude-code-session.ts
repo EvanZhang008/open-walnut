@@ -6232,6 +6232,18 @@ export class ClaudeCodeSession {
     return t?.quietForRespawn ? t.quietForRespawn() : Promise.resolve(false)
   }
 
+  /**
+   * Stopping this CLI cuts nothing (RemoteSessionManager.nothingToCut), asked with the daemon's list of
+   * its work read first: an attach a moment ago does not know yet what started before it. A session with
+   * no process here has nothing to cut.
+   */
+  async nothingToCut(): Promise<boolean> {
+    const t = this._transport as { nothingToCut?: () => Promise<boolean> } | null | undefined
+    if (!t) return true
+    if (this._adoptDaemonTasks) await this.adoptDaemonWorkAfterAttach()
+    return t.nothingToCut ? t.nothingToCut() : false
+  }
+
   /** Side questions and control requests sent to the CLI and not answered yet (a respawn would cut them). */
   get controlRequestsPending(): number { return this._pendingSideQuestions.size + this._pendingControlAcks.size }
 
@@ -18717,6 +18729,33 @@ export class SessionRunner {
     // Respawned on the prompt built above (its CLI sends it now or from its next compaction), or (its store failed) on the stored one.
     if (!fresh) return 'respawned'
     return launchedOn === fresh ? 'respawned' : 'not-due'
+  }
+
+  /**
+   * Respawn an idle session, with no turn, so its process runs the Claude Code installed now: the one
+   * it runs was refused as too old for its model (sessions/endpoint-wait.ts). False when it gave way:
+   * a turn, a permission prompt or work that outlives the turn holds the process, by this server's view
+   * and the daemon's, or either cannot say. A cron it armed does not: no turn can run on that process, and
+   * the resume arms the cron again from the conversation. Never an ACP session (its engine brings its own).
+   */
+  async respawnOnNewCli(sessionId: string): Promise<boolean> {
+    if (this.nativeSessionReinitializations.has(sessionId)) return false
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const record = await getSessionByClaudeId(sessionId)
+    if (!record || isAcpEngine(record.engine) || this.nativeSessionReinitializations.has(sessionId)) return false
+    let respawned = false
+    const operation = this.performNativeReinitialize(sessionId, undefined, {
+      by: 'system',
+      quietCheck: (t) => t.nothingToCut(),
+      stillWanted: () => {
+        const live = this.findSessionByClaudeId(sessionId)
+        return (respawned = !this.activeProcessing.has(sessionId) && !!live && !live.inTurn && live.controlRequestsPending === 0
+          && live.outlivingWorkKnown && !live.workOutlivesTurn && live.getPendingPermissionRequests().length === 0)
+      },
+    })
+    this.trackReinitialize(sessionId, operation)
+    await operation
+    return respawned
   }
 
   private async performNativeReinitialize(

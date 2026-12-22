@@ -1510,6 +1510,29 @@ export class RemoteSessionManager implements SessionManager {
   }
 
   /**
+   * The daemon's word that stopping this CLI cuts nothing, for a move onto a newer Claude Code: it is
+   * gone, or between turns with only a cron armed (the resume arms that again from the conversation).
+   * Also true when this manager never bound a sid (a respawn whose start failed, as stop() reads it):
+   * else that one failure would leave the session waiting for good. False when the daemon cannot say.
+   */
+  async nothingToCut(): Promise<boolean> {
+    if (this._bindsPending > 0) return false
+    if (this._startRefused || !this._sid) return true
+    try {
+      const conn = await this.ensureConnected()
+      const r = await conn.send('getState', { sid: this._sid, memoryOnly: true }, 5_000) as DaemonGetStateResult & { snapshotAvailable?: boolean }
+      if (!r.ok) return false
+      if (r.alive === false || (r.alive === undefined && r.snapshotAvailable === false)) return true
+      const q = r.quiet
+      // The protection names one source, a cron before a team or a task: those are asked for by name.
+      return !!q && !q.turnActive && !q.lineAwaitingAnswer && !q.promptOpen && (!r.protection?.source || r.protection.source === 'cron')
+        && !r.taskState?.derivedRunning && !r.snapshot?.teamActive
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * cli-holder-v1, on the link this session starts through: whether any CLI of `sid` runs on the
    * host (the start's own claim rules, a terminal's `claude -r` included) and which Walnut the
    * spawn journal says started it. `too-old`: the daemon cannot say; `unknown`: no answer.

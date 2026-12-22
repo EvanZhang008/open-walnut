@@ -79,8 +79,16 @@ export function endpointWords(w: Pick<SessionEndpointWait, 'url' | 'where'>): st
 }
 
 /** What the session waits on while the wait is open, in a person's words. Pure. */
-export function endpointWaitingWords(w: Pick<SessionEndpointWait, 'url' | 'where' | 'cause'> & { probeError?: string }): string {
+export function endpointWaitingWords(w: Pick<SessionEndpointWait, 'url' | 'where' | 'cause' | 'needs' | 'ran' | 'installed' | 'updated' | 'respawnError'> & { probeError?: string }): string {
   if (w.probeError === 'host offline') return `${w.where.charAt(0).toUpperCase()}${w.where.slice(1)}, to connect again: Walnut continues the turn by itself when it does`
+  if (w.cause === 'outdated' && w.updated) {
+    return w.respawnError
+      ? `The session to start on the updated Claude Code on ${w.where}, which failed (${w.respawnError}): Walnut tries again by itself`
+      : `What still runs in this session on ${w.where} to finish: Walnut then restarts it on the updated Claude Code and continues the turn by itself`
+  }
+  if (w.cause === 'outdated') {
+    return `Claude Code on ${w.where}${w.installed ?? w.ran ? ` (${w.installed ?? w.ran})` : ''} to be updated to ${w.needs ?? 'a newer version'} or newer, which its model needs (run claude update there): Walnut then restarts the session and continues the turn by itself`
+  }
   if (w.cause === 'dropped') {
     return `The connection from ${w.where} to its model endpoint, which keeps dropping mid-request: Walnut tries the turn again by itself`
   }
@@ -89,7 +97,16 @@ export function endpointWaitingWords(w: Pick<SessionEndpointWait, 'url' | 'where
 }
 
 /** What the user is asked once the wait gave up. Pure (user-status.ts and the error card say the same). */
-export function endpointGaveUpWords(w: Pick<SessionEndpointWait, 'url' | 'where' | 'since' | 'resumes' | 'gaveUpWhy' | 'cause'> & { probeError?: string }): string {
+export function endpointGaveUpWords(w: Pick<SessionEndpointWait, 'url' | 'where' | 'since' | 'resumes' | 'gaveUpWhy' | 'cause' | 'needs' | 'installed' | 'respawnError'> & { probeError?: string }): string {
+  if (w.cause === 'outdated' && w.respawnError) {
+    return `Claude Code on ${w.where} is updated${w.installed ? ` (${w.installed})` : ''}, but the session could not be started on it: ${w.respawnError}. Fix that, then Retry the session.`
+  }
+  if (w.cause === 'outdated' && !w.installed) {
+    return `The Claude Code this session runs on ${w.where} is too old for its model, which needs ${w.needs ?? 'a newer version'} or newer. Update it there, then Retry the session.`
+  }
+  if (w.cause === 'outdated') {
+    return `Claude Code on ${w.where} reads ${w.installed ?? 'new enough'} now, but its turns were still refused as too old (${w.resumes} tries; the model needs ${w.needs ?? 'a newer version'}). Check which claude its sessions start there, then Retry the session.`
+  }
   const what = endpointWords(w)
   const head = what.charAt(0).toUpperCase() + what.slice(1)
   const since = w.since.slice(0, 16).replace('T', ' ')

@@ -282,6 +282,16 @@ export function probeModelEndpoint(host: string, opts: { cwd?: string; timeoutMs
   return call<ModelEndpointProbe>(host, MODEL_ENDPOINT_CAPABILITY, 'host.endpoint', opts.cwd ? { cwd: opts.cwd } : {}, opts.timeoutMs ?? 10_000)
 }
 
+/** The Claude Code version a session started on `host` now would run; undefined when it has none or it does not say. */
+export async function hostClaudeVersion(host: string, opts: { timeoutMs?: number } = {}): Promise<string | undefined> {
+  // The host's `shell_setup` runs first, as a session's spawn does: it may be what puts claude on PATH.
+  const { getConfig } = await import('../config-manager.js')
+  const hosts = (await getConfig().catch(() => null))?.hosts ?? {}
+  const setup = Object.hasOwn(hosts, host) ? hosts[host]?.shell_setup?.trim() : undefined
+  const r = await call<{ claude?: { found?: boolean; version?: unknown } }>(host, 'preflight-v1', 'host.preflight', setup ? { shellSetup: setup } : {}, opts.timeoutMs ?? 15_000)
+  return r.claude?.found && typeof r.claude.version === 'string' ? r.claude.version : undefined
+}
+
 export interface WritePartOptions {
   path: string; offset: number; data: Buffer | string; final?: boolean; size?: number; sha256?: string
   /** A private stage part ('transfer-private-v1'): the attempt's 32-hex token. */

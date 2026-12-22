@@ -77,6 +77,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/session-queue-store.ts': 3,
   'core/session-requests.ts': 1,
   'core/sessions/ask-walnut-launch.ts': 1,
+  'core/sessions/machine-stop.ts': 1,
   'core/sessions/op-call-log.ts': 1,
   'core/sessions/saved-messages.ts': 1,
   'core/sessions/user-asks.ts': 1,

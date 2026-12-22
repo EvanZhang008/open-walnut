@@ -22,6 +22,7 @@ const WRITERS: Record<string, 'reads joined' | string> = {
   'src/core/hosts/host-auth-alert.ts': 'Walnut\'s sign-in alert holds the letter it lands in on purpose (alert-held.ts lends) and closes it through archiveAlertLetter (store.ts), which keeps another sender\'s letter about several machines',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'reads joined',
   'src/core/hosts/local-network-alert.ts': 'Walnut\'s local network letter may join an open letter about the same block (letter-fold.ts); it holds that id for the phone only and closes through archiveAlertLetter, which keeps another sender\'s letter',
+  'src/core/sessions/machine-stop.ts': 'Walnut\'s letter about a stopped machine may join an open one about it (letter-fold.ts); it keeps that id only to close it through archiveAlertLetter, which keeps another sender\'s letter',
   'src/core/battery-alert.ts': 'Walnut\'s low battery letter may join an open letter about the Mac\'s battery (letter-fold.ts); it holds that id for the phone only and closes through archiveAlertLetter, which keeps another sender\'s letter',
   'src/core/hosts/host-exec-grant.ts': 'Walnut\'s host grant ask asks no sign-in, so it joins nothing',
   'src/core/router/service.ts': 'a router\'s letter of one mail item under its op key, never a sign-in ask',

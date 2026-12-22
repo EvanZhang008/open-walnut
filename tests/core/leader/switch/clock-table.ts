@@ -111,6 +111,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/session-channel/leader-issue.ts': [['stopped', 'stopped by stopServer before the final batch', '(await channels)?.()']],
   'src/core/session-channel/listener-door.ts': [['none', 'Reads only: stillValid() (device token check) and listenerDoorWalnut() (backup-leader status, memory). A failure closes the socket and forgets the in-memory listener row.']],
   'src/core/session-channel/old-leader-watch.ts': [['not-server', 'Host replica only: startOldLeaderWatch from startHostSessions (host-boot.ts:286). Not the leader.']],
+  'src/core/sessions/machine-stop.ts': [['gated', 'Every minute (and shortly after a failed turn) looks for a machine whose sessions all stopped on one error: a letter, one fix task, and local/machine-stops.json (machine-local); each look asks first.']],
   'src/core/session-health-monitor.ts': [['stopped', 'stopped by stopServer before the final batch', 'healthMonitor.stop(']],
   'src/core/session-hooks/dispatcher.ts': [['none', 'Memory only: every 60 s payloadBuilder.prune() deletes expired entries from an in-memory Map (session-hooks/payload.ts:82-88). (Hook actions triggered by bus events are separate and not timer driven.)']],
   'src/core/session-queue-spool.ts': [['gated', 'Every 30 s it only checks fs.existsSync of session-message-queue.json.spool;']],

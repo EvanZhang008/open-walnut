@@ -16,21 +16,48 @@ import { randomUUID } from 'node:crypto'
 import { LOG_DIR, WALNUT_HOME, WALNUT_PACKAGE_ROOT, WALNUT_REPO_URL } from '../../constants.js'
 import type { FixTaskInput, TellTaskInput, TellTaskResult } from './engine.js'
 import type { TaskState } from './types.js'
+import type { FixPlace } from '../sessions/machine-stop-model.js'
 
 export const FIX_PROJECT = 'Walnut'
 export const FIX_SEND_SOURCE = 'health-alarm'
 
-export async function openFixTask(input: FixTaskInput): Promise<{ taskId: string; started: boolean }> {
+/**
+ * Where a fix task's session starts: this machine on its default model, unless its sessions are stopped on
+ * an error (sessions/machine-stop.ts); then a machine and model that still work, never the ones that
+ * stopped. Throws when none is known, so the monitor tries again later. Every start in this file goes
+ * through here (tests/core/sessions/machine-stop.test.ts).
+ */
+async function startPlace(given?: FixPlace): Promise<{ host?: string; model?: string }> {
+  const place = given ?? await (await import('../sessions/machine-stop.js')).placeForFix()
+  if (place === null) throw new Error('sessions of this machine are stopped on one error, and no other machine or model is known to work')
+  return place ? { ...(place.host !== '__local__' ? { host: place.host } : {}), ...(place.model ? { model: place.model } : {}) } : {}
+}
+
+/** On another machine the source checkout, the data and the logs below are not local. */
+function elsewhereNote(host: string | undefined): string[] {
+  return host ? ['', `You run on ${host}, not on the machine named here: reach its files and commands with the host_exec tool (host "__local__").`] : []
+}
+
+/** A fix task whose session stopped before it could work, closed for the one that takes over elsewhere. */
+export async function closeStoppedFixTask(taskId: string, why: string): Promise<void> {
+  const { addNote, updateTask } = await import('../task-manager.js')
+  await addNote(taskId, why)
+  await updateTask(taskId, { phase: 'COMPLETE' }, { source: 'agent' })
+}
+
+export async function openFixTask(input: FixTaskInput, given?: FixPlace): Promise<{ taskId: string; started: boolean }> {
   if (input.mode === 'record') {
     const { addTask } = await import('../task-manager.js')
     const { task } = await addTask({ title: input.title, project: FIX_PROJECT, description: input.brief })
     return { taskId: task.id, started: false }
   }
   const { quickStartSession } = await import('../sessions/quick-start.js')
+  const at = await startPlace(given)
   const { message, cwd } = await withWhere(input.brief)
   const task = await quickStartSession({
-    message,
-    cwd,
+    message: [message, ...elsewhereNote(at.host)].join('\n'),
+    cwd: at.host ? '~' : cwd,
+    ...at,
     taskTitle: input.title,
     project: FIX_PROJECT,
     projectFromFolder: false,
@@ -90,7 +117,11 @@ export async function tellTask(input: TellTaskInput): Promise<TellTaskResult> {
     const { startSessionForTask } = await import('../sessions/task-start.js')
     const { message, cwd } = await withWhere(input.text)
     // A task filed with no place runs where Walnut's source checkout is: this machine.
-    await startSessionForTask({ taskIdPrefix: task.id, message, ...(task.cwd ? {} : { cwd, host: '__local__' }), source: FIX_SEND_SOURCE })
+    const at = await startPlace()
+    await startSessionForTask({
+      taskIdPrefix: task.id, message: [message, ...elsewhereNote(at.host)].join('\n'),
+      ...(at.host ? { cwd: '~' } : task.cwd ? {} : { cwd, host: '__local__' }), ...at, source: FIX_SEND_SOURCE,
+    })
     return { delivered: false, started: true, detail: `started a session on its task ${name}` }
   }
   return { delivered: false, started: false, detail: `its task ${name} has no running session to tell` }

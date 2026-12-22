@@ -92,6 +92,7 @@ describe('every retry kind is a reason with a row', () => {
     const NOT_RETRIES: Record<string, string> = {
       'src/providers/claude-code-session.ts': 'the runner itself: it delivers what others send',
       'src/core/sessions/lane-turn.ts': 'a side conversation redelivers its own question, not the task turn',
+      'src/core/sessions/machine-stop.ts': 'its send is a letter to the user about a machine; it sends nothing into a session',
       'src/core/sessions/idle-compaction.ts': 'a quiet compaction of an idle session: no turn failed',
       'src/core/sessions/ack-on-person.ts': 'a turn that ended fine but answered his words with the agent-ack line alone: one new message asking for the answer, never the turn again',
     };

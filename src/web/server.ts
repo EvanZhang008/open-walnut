@@ -6193,6 +6193,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const offBatteryAlert = await startBatteryAlert({ enabled: !hostFixtureMode() })
     const offBeforeBattery = unsubscribeHostPhase
     unsubscribeHostPhase = () => { offBeforeBattery?.(); offBatteryAlert() }
+    // Several sessions of one machine stopped on the same error: ONE letter and one fix task, on a
+    // machine and model that still work (sessions/machine-stop.ts).
+    const { startMachineStops } = await import('../core/sessions/machine-stop.js')
+    const offMachineStops = await startMachineStops()
+    const offBeforeMachineStops = unsubscribeHostPhase
+    unsubscribeHostPhase = () => { offBeforeMachineStops?.(); offMachineStops() }
     // A found host that cannot be added or cannot connect is ONE Notifications entry, never a
     // block on Home; one that is not Linux is marked and never dialled again (found-host-alert.ts).
     const { startFoundHostAlert } = await import('../core/hosts/found-host-alert.js')

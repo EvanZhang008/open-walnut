@@ -46,7 +46,7 @@ import { log } from '../logging/index.js'
 import { classifyTurnError } from '../providers/daemon-core.js'
 
 import { endpointWaitEnabled, matchesEndpointUnreachable, matchesEndpointDropped } from './sessions/endpoint-unreachable.js'
-import { endpointWaitTakes, isEndpointUnreachableError, type EndpointResultFacts } from './sessions/endpoint-wait-takes.js'
+import { endpointWaitCause, endpointWaitTakes, isEndpointUnreachableError, type EndpointResultFacts } from './sessions/endpoint-wait-takes.js'
 import { noteTurnAttempt, type TurnRetrier } from './sessions/turn-run.js'
 import { isQuietTurn } from './sessions/quiet-turn.js'
 
@@ -173,6 +173,8 @@ export class SessionAutoContinue {
         // marker even when the result text is generic); fall back to text matching
         // for emitters that don't stamp it.
         if (!d.retryExhausted && !matchesRetryExhaustion(d.result) && !isEndpointUnreachableError(d.result)) return
+        // Refused as too old for its model: only an update changes that answer, never a retry.
+        if (endpointWaitCause(d.result) === 'outdated') return
         this.schedule(d.sessionId, d.taskId)
         break
       }
@@ -223,6 +225,7 @@ export class SessionAutoContinue {
   willResume(sessionId: string, result: string | null | undefined, retryExhausted?: boolean, facts?: EndpointResultFacts): boolean {
     if (!this.cfg.enabled || this.cfg.maxPerHour <= 0) return false
     // A turn the endpoint wait takes is the wait's; without the result's facts, any unreachable text is.
+    if (endpointWaitCause(result) === 'outdated') return false
     const unreachable = isEndpointUnreachableError(result)
     if (unreachable && (facts ? endpointWaitTakes({ ...facts, isError: true, result }) : endpointWaitEnabled())) return false
     if (!retryExhausted && !matchesRetryExhaustion(result) && !unreachable) return false

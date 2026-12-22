@@ -1,0 +1,128 @@
+/**
+ * When several sessions of one machine stop on the same error, that is one fault of the machine, not
+ * one per session. What counts as such a stop, which error is the same error, and where work about it
+ * can still run. Pure; the watcher that keeps, tells and fixes them is machine-stop.ts.
+ */
+import { claudeCliFloorFor, claudeVersionAtLeast } from '../hosts/claude-version-floor.js'
+import { readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
+import { foldMessage } from '../health-monitor/signature.js'
+import { classifyTurnError } from '../../providers/daemon-core.js'
+import { shortModelId } from '../../providers/context-window.js'
+import type { SessionRecord } from '../types.js'
+import { isContextFullText } from './context-full.js'
+import { endpointWaitCause } from './endpoint-wait-takes.js'
+import { modelFamilyOf, modelName, pickFallbackModel, type ModelRow } from './safeguard-stop.js'
+
+export type StopCause = 'cli_outdated' | 'endpoint' | 'error'
+
+export interface SessionErrorStop {
+  /** The session's host key (`__local__` for the server's own machine). */
+  host: string
+  /** When it stopped (ISO): its wait's first failed turn, else when its record turned to error. */
+  since: string
+  /** The error in the engine's words. */
+  reason: string
+  cause: StopCause
+}
+
+/** This session stands on an error: from when, on what, and why. Null for every other state, a person's Stop included. */
+export function sessionErrorStop(
+  rec: Pick<SessionRecord, 'process_status' | 'archived' | 'host' | 'errorMessage' | 'endpointWait' | 'statusUpdatedAt' | 'last_status_change' | 'usageLimit'> | null | undefined,
+): SessionErrorStop | null {
+  if (!rec || rec.archived || rec.process_status !== 'error') return null
+  const w = rec.endpointWait
+  const reason = rec.errorMessage || w?.error || ''
+  return {
+    host: rec.host || '__local__',
+    since: w?.since ?? (rec.statusUpdatedAt || rec.last_status_change || new Date(0).toISOString()),
+    reason,
+    cause: causeOf(reason),
+  }
+}
+
+export function causeOf(reason: string): StopCause {
+  const c = endpointWaitCause(reason)
+  return c === 'outdated' ? 'cli_outdated' : c ? 'endpoint' : 'error'
+}
+
+/**
+ * The key two sessions share when the same thing stopped them; null for an error of the session's own
+ * (its conversation is too long, the model refused it, its own limit), which says nothing of its machine.
+ */
+export function stopSignature(stop: Pick<SessionErrorStop, 'reason' | 'cause'>, own: boolean): string | null {
+  if (own || !stop.reason.trim() || isContextFullText(stop.reason)) return null
+  if (stop.cause === 'cli_outdated') return `cli_outdated:${readCliVersionRefusal(stop.reason)?.need ?? ''}`
+  if (stop.cause === 'endpoint') return 'endpoint'
+  return `error:${foldMessage(stop.reason)}`
+}
+
+/** Sessions of one machine on one error before it counts as the machine's. */
+export const SESSIONS_FOR_A_MACHINE = 3
+/** They stopped within this of each other: old, unrelated errors never add up to one. */
+export const FORM_WINDOW_MS = 60 * 60_000
+/** An error that passes by itself (an endpoint, an overload) is the user's news only once it lasted this long. */
+export const PASSING_GRACE_MS = 15 * 60_000
+
+/** How long this error may stand before the user is told: nothing for one that no wait ends. */
+export function graceOf(stop: Pick<SessionErrorStop, 'reason' | 'cause'>): number {
+  if (stop.cause === 'cli_outdated') return 0
+  return stop.cause === 'endpoint' || classifyTurnError(stop.reason) === 'retryable' ? PASSING_GRACE_MS : 0
+}
+
+/** A machine and a model (modelKey) that ended a turn cleanly, and when last (epoch ms). */
+export interface CleanRun { host: string; model: string; family: string; at: number }
+
+/** One spelling of a model: an init line says `global.anthropic.claude-opus-5-6[1m]`, a turn's end `claude-opus-5-6`. */
+export function modelKey(model: string | null | undefined): string | undefined {
+  return model ? shortModelId(model).replace(/\[1m\]$/i, '').toLowerCase() : undefined
+}
+
+/**
+ * The same model ended a turn cleanly on that machine after this failure: what stopped it is over, and the
+ * session only reads error because nobody wrote to it since. The exact model, never its family: one the
+ * machine still runs (Opus 5.5) says nothing of the next (Opus 5.6).
+ */
+export function ranSince(clean: readonly CleanRun[], host: string, model: string | undefined, failedAt: number): boolean {
+  const key = modelKey(model)
+  return !!key && clean.some((c) => c.host === host && c.model === key && c.at > failedAt)
+}
+/** A clean turn older than this proves nothing about now. */
+export const PROVEN_FOR_MS = 24 * 60 * 60_000
+
+export interface FixPlace { host: string; model?: string; family?: string; /** The model as the user reads it. */ label?: string }
+
+/**
+ * Where a task about a stopped machine can run: never the machine and model family that stopped, never a
+ * place already tried. Only a family that ended a turn cleanly there lately: first on this server's own
+ * machine (its source and logs are there), then on another connected one. Null when none is known to work.
+ */
+export function pickFixPlace(input: {
+  own: string
+  now: number
+  /** Every open stop: the families that fail on each machine; `all` when nothing on it can answer (its endpoint). */
+  stopped: ReadonlyArray<{ host: string; families: readonly string[]; all: boolean; needs?: string }>
+  clean: readonly CleanRun[]
+  tried: ReadonlyArray<{ host: string; family?: string }>
+  connected: readonly string[]
+  menus: Readonly<Record<string, ReadonlyArray<ModelRow>>>
+  installed?: string
+}): FixPlace | null {
+  const usable = (r: CleanRun): boolean => input.now - r.at < PROVEN_FOR_MS
+    && (r.host === input.own || input.connected.includes(r.host))
+    && !input.stopped.some((s) => s.host === r.host && (s.all || s.families.includes(r.family)))
+    && !input.tried.some((t) => t.host === r.host && (t.family ?? r.family) === r.family)
+  const runs = input.clean.filter(usable)
+  for (const host of [input.own, ...input.connected.filter((h) => h !== input.own)]) {
+    const families = new Set(runs.filter((r) => r.host === host).map((r) => r.family))
+    if (!families.size) continue
+    const rows = (input.menus[host] ?? []).filter((row) => {
+      const family = modelFamilyOf(row.resolvedModel) ?? modelFamilyOf(row.id)
+      if (!family || !families.has(family)) return false
+      const floor = host === input.own ? claudeCliFloorFor(row.resolvedModel ?? row.id) : null
+      return !floor || claudeVersionAtLeast(input.installed, floor.minVersion) !== false
+    })
+    const pick = pickFallbackModel(rows, { family: null }, [])
+    if (pick) return { host, model: pick.row.id, family: pick.family, label: modelName(pick.row) }
+  }
+  return null
+}

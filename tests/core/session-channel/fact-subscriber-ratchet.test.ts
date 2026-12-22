@@ -20,6 +20,7 @@ const GATE = /\b(judgeOf|judgingHostOf|judgeOfRecord|judgedHere|judgedHereOnly|j
 
 /** Subscribers that keep the leader's own data from the forwarded facts: no judge needed. */
 const LEADER_DATA_ONLY: Record<string, string> = {
+  'src/core/sessions/machine-stop.ts': 'machine faults: the leader counts the stopped sessions of each machine, writes the letter and files the one fix task; it touches no session',
   'src/core/session-hooks/dispatcher.ts': 'session hooks: the leader runs its hooks on the forwarded turn ends',
   'src/core/user-status-sync.ts': "the user's status: derived on the leader from the forwarded facts",
   'src/core/push-notification.ts': 'push: the leader tells the phone',
@@ -173,6 +174,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/routines/clock-placement-watch.ts': 'merges',
   'src/core/routines/run-start-deps.ts': 'merges',
   'src/core/ai/ai-agent.ts': 'merges',
+  // A clean turn counts from when it ran (event.timestamp); a failure is read off the session's row.
+  'src/core/sessions/machine-stop.ts': 'own time',
   'src/core/sessions/lane-turn.ts': 'merges',
   'src/core/sessions/lane-turn-gate.ts': 'merges',
   'src/core/sessions/launch-prompts.ts': 'merges',

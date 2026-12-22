@@ -67,6 +67,8 @@ export interface RouterWakeDeps {
   reconcile?(areaId: string): Promise<void>;
   /** The id of the router's wake still waiting in its queue under `key` (event-rows.ts queuedEventRow); absent = none. */
   queuedWake?(sessionId: string, key: string): Promise<string | undefined>;
+  /** Walnut continues this session's turn by itself once what stopped it is over (turn-run.ts); absent = never. */
+  heldByWait?(sessionId: string): Promise<boolean>;
   /** Hands each pending item that names its own owner (a GitHub run a task started) to it, before the router (run-owner-pass.ts); absent = none. */
   routeNamedOwners?(areaId: string, routerTaskId: string, sources: readonly RouterSource[]): Promise<number>;
 }
@@ -93,6 +95,11 @@ function defaultDeps(): RouterWakeDeps {
     async send(sessionId, message, messageId, taskId) {
       const { sendMessageToSession } = await import('../session-message-queue.js');
       await sendMessageToSession(sessionId, message, { source: ROUTER_RUNTIME_SOURCE, taskId, messageId });
+    },
+    async heldByWait(sessionId) {
+      const [{ getSessionByClaudeId }, { turnWaitOf }] = await Promise.all([import('../session-tracker.js'), import('../sessions/turn-run.js')]);
+      const wait = await turnWaitOf(await getSessionByClaudeId(sessionId));
+      return wait?.reason === 'endpoint_wait' || wait?.reason === 'usage_limit';
     },
     async start(taskId) {
       const { startSessionForTask } = await import('../sessions/task-start.js');
@@ -350,6 +357,10 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
     return { status: 'error', error: 'The router session is not its isolated router session; nothing was sent.' };
   }
   if (!started && record.process_status === 'running') return { status: 'ok', summary: 'The router is already processing.' };
+  // Its last turn was stopped by its machine or its usage limit, and so would this one be: Walnut continues
+  // it once that is over, and the next fire lists what still waits (2026-12-22: 92 wakes in nine hours into
+  // a session whose Claude Code was too old for its model, each refused the same way).
+  if (!started && await deps.heldByWait?.(sessionId)) return { status: 'ok', summary: `The router waits for its machine or its usage limit; nothing was sent.${handed}` };
   const pending = await pendingSources(fresh.file, fresh.area, deps);
   if (pending.length === 0) return { status: 'ok', summary: 'No incoming item awaits this router.' };
   const window = wakeWindow(pending, cursors.get(fresh.area.id) ?? 0);

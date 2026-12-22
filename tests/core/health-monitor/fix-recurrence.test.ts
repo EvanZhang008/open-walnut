@@ -378,7 +378,13 @@ describe('no other way to a new fix task', () => {
       }
     }
     walk(root)
-    expect(callers).toEqual(['core/health-monitor/fix-tasks.ts'])
+    // A machine whose sessions all stopped is no alarm: its one task is kept by machine-stop.ts, which asks its last one first.
+    expect(callers.sort()).toEqual(['core/health-monitor/fix-tasks.ts', 'core/sessions/machine-stop.ts'])
+    const stops = fs.readFileSync(path.join(root, 'core/sessions/machine-stop.ts'), 'utf8')
+    expect(stops.match(/this\.deps\.openFixTask\(/g)).toHaveLength(1)
+    const openFix = stops.slice(stops.indexOf('private async openFix('))
+    expect(openFix.indexOf('this.goOnInLast(')).toBeGreaterThan(0)
+    expect(openFix.indexOf('this.goOnInLast(')).toBeLessThan(openFix.indexOf('this.deps.openFixTask('))
     const src = fs.readFileSync(path.join(root, 'core/health-monitor/fix-tasks.ts'), 'utf8')
     const body = src.slice(src.indexOf('async fixTask('))
     expect(body.indexOf('this.lastFixOf(')).toBeGreaterThan(0)

@@ -234,6 +234,16 @@ export class FixTasks {
     const mode = await this.deps.fixMode()
     // Not a done action: switching fix tasks back on files one at the next retry.
     if (mode === 'off') { this.record(inst, done, { ok: false, detail: 'fix tasks are off (health_monitor.fix_tasks)' }, now); return }
+    // This machine's sessions all stopped on one error: that fault has its one fix task, and the log lines
+    // it writes ring here too (2026-12-22: three investigations of one fault). Asked again after RETRY_MS.
+    const fault = isInvestigation(inst.id) ? await this.deps.machineStop?.().catch(() => null) : null
+    if (fault) {
+      this.record(inst, done, {
+        ok: false, detail: `waiting: sessions of this machine are stopped on one error, which ${fault.taskId ? 'has its own fix task' : 'the user was told about'}`,
+        ...(fault.taskId ? { taskId: fault.taskId } : {}),
+      }, now)
+      return
+    }
     const last = this.lastFixOf(inst, owner)
     // A read that fails proves nothing: never a second task on a guess, tried again after RETRY_MS.
     const lastOpen = last ? await this.deps.isTaskOpen(last.taskId).catch(() => null) : false

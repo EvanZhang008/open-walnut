@@ -47,6 +47,7 @@ const SEES_QUIET_TURNS: Record<string, string> = {
   'src/web/session-event-sse.ts': 'the phone stream\'s mapping of a turn edge to its frames: the panel must see the compaction end',
   'src/core/session-channel/companion-listener.ts': 'the companion forwards a host session\'s turn edge to the phone\'s stream and forgets the open turn; it sends nothing into the session',
   'src/core/session-projection.ts': 'refreshes the session\'s projection: its status really changed',
+  'src/core/sessions/machine-stop.ts': 'notes that a model ran on a machine, which a quiet turn proves as well; it sends nothing and writes no phase',
   'src/core/search.ts': 'reindexes the transcript, which really changed',
   'src/core/search/wiring.ts': 'reindexes the transcript, which really changed',
   'src/core/session-changes-prewarm.ts': 'warms the Changed tab cache: harmless',

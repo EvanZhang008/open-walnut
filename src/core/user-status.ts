@@ -349,7 +349,7 @@ export interface UserStatusInput {
   /** Its last turn could not reach the model endpoint (SessionRecord.endpointWait): Walnut waits for
    *  it and continues the turn (sessions/endpoint-wait.ts), so it waits on its machine, not the user,
    *  until the wait gives up. The sync passes it only while no turn runs. */
-  endpointWait?: Pick<SessionEndpointWait, 'state' | 'url' | 'where' | 'since' | 'resumes' | 'gaveUpWhy' | 'probeError' | 'cause'> | null;
+  endpointWait?: Pick<SessionEndpointWait, 'state' | 'url' | 'where' | 'since' | 'resumes' | 'gaveUpWhy' | 'probeError' | 'cause' | 'needs' | 'ran' | 'installed' | 'updated' | 'respawnError'> | null;
   /** Its last turn hit the subscription's usage limit (SessionRecord.usageLimit): Walnut continues it
    *  at the reset (sessions/usage-limit-wait.ts), so it waits on the reset, not the user, unless the
    *  user turned that off or the wait gave up. The sync passes it only while no turn runs. */

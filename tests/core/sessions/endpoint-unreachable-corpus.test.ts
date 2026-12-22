@@ -8,6 +8,8 @@
  *              answers (sessions/endpoint-wait.ts); the task waits on its machine
  *   drop       the connection to the endpoint dropped mid-request (2026-11-08): the endpoint wait
  *              too, trying again on a widening clock; the task waits on its machine
+ *   outdated   the machine's Claude Code is too old for its model (2026-12-22): the endpoint wait
+ *              looks for the update and then restarts the session on it; no retry changes it
  *   retry      reached and failed in passing (timeouts, 5xx, overload): the daemon's turn retry and
  *              session-auto-continue
  *   terminal   an answer that a retry cannot change (auth, refusal, too long, quota, a cancel)
@@ -27,7 +29,7 @@ import { isEndpointUnreachableError, endpointWaitTakes } from '../../../src/core
 import { endpointWaitCause } from '../../../src/core/sessions/endpoint-wait-takes.js'
 import { matchesRetryExhaustion } from '../../../src/core/session-auto-continue.js'
 
-type Handling = 'wait' | 'drop' | 'retry' | 'terminal'
+type Handling = 'wait' | 'drop' | 'outdated' | 'retry' | 'terminal'
 
 /** Real texts first (where seen), then the shapes each pattern exists for. Names and ids neutral. */
 const CORPUS: Array<[string, Handling]> = [
@@ -76,6 +78,9 @@ const CORPUS: Array<[string, Handling]> = [
   ['API Error: Network error while streaming', 'retry'],
   ['API Error: Premature close', 'retry'],
   ['API Error: terminated', 'retry'],
+  // Claude Code itself is too old for the model.
+  ["API Error: 400 bedrock: Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.", 'outdated'], // 2026-12-22, 32 sessions of one Mac
+  ['API Error: 400 Claude Code 2.1.252 does not support this model; version 2.1.255 or newer is required.', 'outdated'],
   // An answer a retry cannot change.
   ["API Error: Fable 5 can't help with this. Start a new session to continue.", 'terminal'], // real
   // The subscription's usage limit: the usage-limit wait continues it at the reset (sessions/usage-limit-wait.ts).
@@ -115,7 +120,8 @@ function handlingOf(text: string): Handling {
   const cause = endpointWaitCause(text)
   if (cause === 'unreachable') return 'wait'
   if (cause === 'dropped') return 'drop'
-  // isEndpointUnreachableError is the wait's whole territory: both classes.
+  if (cause === 'outdated') return 'outdated'
+  // isEndpointUnreachableError is the wait's whole territory: every class.
   expect(isEndpointUnreachableError(text)).toBe(false)
   return classifyTurnError(text) === 'retryable' ? 'retry' : 'terminal'
 }
@@ -144,7 +150,7 @@ describe('every known turn error text is handled as listed', () => {
   it.each(CORPUS)('%s → %s', (text, handling) => {
     expect(handlingOf(text)).toBe(handling)
     // The endpoint wait takes exactly the wait texts at a real turn end, and nothing else.
-    expect(endpointWaitTakes({ isError: true, result: text })).toBe(handling === 'wait' || handling === 'drop')
+    expect(endpointWaitTakes({ isError: true, result: text })).toBe(handling === 'wait' || handling === 'drop' || handling === 'outdated')
     // Auto-continue keeps the retries and leaves the wait texts to the endpoint wait.
     expect(matchesRetryExhaustion(text)).toBe(handling === 'retry')
   })

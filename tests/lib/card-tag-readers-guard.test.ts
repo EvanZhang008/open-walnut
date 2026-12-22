@@ -423,7 +423,7 @@ function resultReads(file: string): number {
 const ERROR_TEXT = 'reads only an error turn\'s text, to tell what kind of error it is (retry, compact, wait for the endpoint) or to keep it as the error shown: never a reply, so it holds no card line'
 const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: string }> = {
   'src/core/push-notification.ts': { lines: 1, drops: 'stripInternalLines' },
-  'src/core/session-auto-continue.ts': { lines: 2, fine: ERROR_TEXT },
+  'src/core/session-auto-continue.ts': { lines: 3, fine: ERROR_TEXT },
   'src/core/session-channel/host-resend.ts': { lines: 1, fine: 'hands the turn end to the retriers, which read only an error turn\'s text to tell its kind; nothing shows it' },
   // Three reads: the turn's words handed to the card write, at a turn's end and at a follow-up end
   // while work is still held open (org/reply-card.ts turnEndedWith reads the lines and shows

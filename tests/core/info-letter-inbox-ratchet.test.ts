@@ -62,6 +62,7 @@ const SITES: Record<string, string> = {
   'src/core/usage/session-budget.ts': 'budget paused: review (its kind)',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'ssh certificate expiry: review (its kind)',
   'src/core/hosts/local-network-alert.ts': 'local network blocked: review (its kind)',
+  'src/core/sessions/machine-stop.ts': 'a machine\'s sessions all stopped: review (its kind)',
   'src/core/battery-alert.ts': 'Mac battery low: review (its kind)',
   'src/core/hosts/host-auth-alert.ts': 'host sign-in: review (its kind)',
   'src/core/hosts/host-exec-grant.ts': 'host exec ask: action_required (its kind)',

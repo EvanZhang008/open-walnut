@@ -49,6 +49,7 @@ export const WALNUT_LETTER_KIND_WORDS: Readonly<Record<string, WordsRule>> = {
   'local-network-blocked': { outside: null, why: 'Walnut\'s words around a host name' },
   'ssh-cert-expiry': { outside: null, why: 'Walnut\'s words, a host name and the SSH error line of the user\'s own machine' },
   'leader-takeover': { outside: null, why: 'Walnut\'s words around two machine ids and the moment of the standby copy' },
+  'machine-stopped': { outside: null, why: 'Walnut\'s words around a host name and the engine\'s own error line' },
   'mac-battery-low': { outside: null, why: 'Walnut\'s words around the Mac\'s charge and macOS\'s estimate' },
 };
 

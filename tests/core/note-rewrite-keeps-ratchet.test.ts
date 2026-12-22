@@ -123,7 +123,7 @@ describe('every caller of a task note writer is known for what it is', () => {
     'src/core/plugins/plugin-walnut-writes.ts': ['keeps', 'entry'],
     // entry: the old title, kept before the summary renames the task (keepTitleBeforeRename).
     'src/core/session-hooks/builtins.ts': ['entry', 'summary'],
-    'src/core/health-monitor/fix-task.ts': ['entry', 'entry'],
+    'src/core/health-monitor/fix-task.ts': ['entry', 'entry', 'entry'],
   }
   /** A sync plugin's own updateNote (a push outward) is another function of the same name. */
   const OUTWARD = /\bsync\.updateNote\(|\basync updateNote\(|\bupdateNote\(task: Task/

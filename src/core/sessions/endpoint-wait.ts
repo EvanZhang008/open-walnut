@@ -22,15 +22,25 @@
  * message to the session ends the wait: whoever sent it drives the session now, and a turn it starts
  * that fails the same way opens a new one.
  *
+ * A third cause, OUTDATED (2026-12-22: the Mac's settings moved to a newer model, its Claude Code stayed
+ * behind, and 30 sessions answered every message for nine hours with "Claude Code 2.1.322 does not
+ * support this model; version 2.1.323 or newer is required"). The probe asks the host which claude is
+ * installed. Once it is new enough, the session's process, which still runs the old one, is respawned
+ * (never while its work runs on, claude-code-session.ts respawnOnNewCli) and the turn continues. No
+ * time cap: only an update ends it, whenever it comes; one look serves every waiting session of a host.
+ *
  * The wait lives on the session record (`endpointWait`, a field no status write touches), so a
  * server restart (the reboot that usually brings the endpoint back) picks it up again. Primary only.
  */
 import { judgedHereOnly, judgedHereRecords } from './judge-of.js'
-import { hostWords } from '../own-machine.js'
+import { isAcpEngine } from '../agents/engine-registry.js'
+import { hostWords, isOwnMachineHost } from '../own-machine.js'
 import { bus, EventNames } from '../event-bus.js'
 import type { BusEvent } from '../event-bus.js'
 import type { SessionRecord, SessionEndpointWait } from '../types.js'
 import { log } from '../../logging/index.js'
+import { clearCliVersionRefusal, noteCliVersionRefusal, readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
+import { claudeVersionAtLeast } from '../hosts/claude-version-floor.js'
 import { isEndpointUnreachableError, endpointWaitTakes, endpointWaitCause, type EndpointResultFacts } from './endpoint-wait-takes.js'
 import { endpointWaitEnabled, endpointGaveUpWords } from './endpoint-unreachable.js'
 
@@ -96,10 +106,18 @@ export const turnRetrier: TurnRetrier<'endpoint_wait'> = {
     // Before the waiter has written it, the error text opens it (the result and a reader race at a turn end).
     return { reason: 'endpoint_wait', endpointWait: rec.endpointWait ?? {
       state: 'waiting', host: rec.host ?? '__local__', where: hostWords(rec.host), since: rec.statusUpdatedAt || rec.last_status_change || new Date().toISOString(), resumes: 0,
-      ...(endpointWaitCause(rec.errorMessage) === 'dropped' ? { cause: 'dropped' as const } : {}),
+      ...causeFacts(rec.errorMessage),
     } }
   },
   stop: (rec) => endpointWaitEnabled() && rec.endpointWait?.state === 'gave_up' ? { reason: 'endpoint_wait', endpointWait: rec.endpointWait } : null,
+}
+
+/** What the error text says of the wait's cause, as its record keeps it. */
+function causeFacts(text: string | null | undefined): Pick<SessionEndpointWait, 'cause' | 'needs' | 'ran'> {
+  const cause = endpointWaitCause(text)
+  if (cause === 'dropped') return { cause }
+  const refusal = cause === 'outdated' ? readCliVersionRefusal(text ?? '') : null
+  return refusal ? { cause: 'outdated', needs: refusal.need, ...(refusal.have ? { ran: refusal.have } : {}) } : {}
 }
 
 export type EndpointProbeAnswer =
@@ -116,6 +134,12 @@ export interface EndpointWaitDeps {
   /** Write the record's wait (null removes it); returns the record after. */
   patchWait: (sid: string, fn: (cur: SessionEndpointWait | undefined) => SessionEndpointWait | null) => Promise<void>
   probe: (host: string, cwd: string | undefined) => Promise<EndpointProbeAnswer>
+  /** The Claude Code version a session on `host` would start now; undefined when it cannot be read. */
+  cliVersion?: (host: string) => Promise<{ kind: 'read'; version?: string } | { kind: 'offline' }>
+  /** Move the session onto the installed Claude Code with no turn; false while its process must not be stopped. */
+  respawn?: (sid: string) => Promise<boolean>
+  /** This server's machine was refused as too old (`refusal`), or its Claude Code is new enough again (null): Settings reads it. */
+  cliRefused?: (rec: SessionRecord, refusal: { need: string; have?: string } | null) => void
   send: (sid: string, text: string, opts: { source: string; taskId?: string; messageId?: string }) => Promise<unknown>
   /** The row id a continue of `key` goes out under (event-rows.ts wakeRowId: the one still queued, else a new one). */
   wakeRowId?: (sid: string, key: string) => Promise<string>
@@ -145,6 +169,9 @@ export class EndpointWaiter {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Sessions with a continue of ours on its way: its own send events are not someone else's. */
   private readonly sending = new Set<string>()
+
+  /** Respawns onto an updated Claude Code go one at a time: one update frees every session of the machine at once. */
+  private respawns: Promise<unknown> = Promise.resolve()
 
   private readonly t: EndpointWaitTiming
 
@@ -228,11 +255,16 @@ export class EndpointWaiter {
         ...(open?.url ? { url: open.url } : {}),
         error: text.slice(0, 200),
         // The latest turn's words decide: a drop after a refusal is a path that cuts requests now.
-        ...(endpointWaitCause(text) === 'dropped'
-          ? { cause: 'dropped' as const, droppedAt: nowIso, dropTries: open?.cause === 'dropped' ? open.dropTries ?? 0 : 0 }
-          : {}),
+        ...causeFacts(text),
+        // What its last look read: still refused on it, the give-up says so instead of asking for an update.
+        ...(open?.installed && endpointWaitCause(text) === 'outdated' ? { installed: open.installed } : {}),
+        ...(endpointWaitCause(text) === 'dropped' ? { droppedAt: nowIso, dropTries: open?.cause === 'dropped' ? open.dropTries ?? 0 : 0 } : {}),
       }
-      if (next.resumes >= ENDPOINT_WAIT_MAX_RESUMES) {
+      // Another cause starts its own count of continues.
+      if (open && open.cause !== next.cause && next.cause === 'outdated') next.resumes = 0
+      if (next.cause === 'outdated') this.deps.cliRefused?.(rec, { need: next.needs!, ...(next.ran ? { have: next.ran } : {}) })
+      // An ACP engine brings its own Claude Code: the one installed here says nothing of it.
+      if (next.resumes >= ENDPOINT_WAIT_MAX_RESUMES || (next.cause === 'outdated' && isAcpEngine(rec.engine))) {
         await this.giveUp(rec, next, 'resumes')
         return
       }
@@ -254,6 +286,8 @@ export class EndpointWaiter {
       // A gave-up wait stays until someone else's message (its words are the user's ask).
       if (rec.endpointWait.state === 'gave_up' && why === 'other-error') return
       await this.deps.patchWait(sid, () => null)
+      // Its turn ran: the version refusal no longer holds for this model here.
+      if (rec.endpointWait.cause === 'outdated' && why === 'turn-ran') this.deps.cliRefused?.(rec, null)
       log.session.info('endpoint wait: closed', { sessionId: sid, taskId: rec.taskId, why })
       // A hand-back the wait held goes ahead now, unless a new turn took the session over (turn-run.ts).
       turnRetryEnded(sid, 'endpoint_wait')
@@ -281,9 +315,10 @@ export class EndpointWaiter {
       }
       // A turn runs: someone else resumed it, and its own end decides; look again in case it never ends one.
       if (rec.process_status === 'running') { this.schedule(sid, this.t.resumeCheckMs); return }
+      if (w.cause === 'outdated') { await this.cliTick(rec, w); return }
       const now = this.deps.now()
       const elapsed = now - Date.parse(w.since)
-      if (!(elapsed < this.t.maxWaitMs)) { await this.giveUp(rec, w, 'time'); return }
+      if (!(elapsed < this.t.maxWaitMs)) { await this.giveUp({ ...rec, endpointWait: w }, w, 'time'); return }
 
       const answer = await this.deps.probe(w.host, rec.cwd || undefined)
       const checkedAt = new Date(this.deps.now()).toISOString()
@@ -320,6 +355,56 @@ export class EndpointWaiter {
     }
   }
 
+  /** An outdated wait's look: is the installed Claude Code new enough now? Then onto it, and continue. */
+  private async cliTick(rec: SessionRecord, w: SessionEndpointWait): Promise<void> {
+    const sid = rec.claudeSessionId
+    const look = this.deps.cliVersion ? await this.deps.cliVersion(w.host) : { kind: 'read' as const }
+    const checkedAt = new Date(this.deps.now()).toISOString()
+    const { probeError: _was, updated: _up, ...rest } = w
+    const seen: SessionEndpointWait = {
+      ...rest, checkedAt,
+      ...(look.kind === 'offline' ? { probeError: HOST_OFFLINE } : look.version ? { installed: look.version } : {}),
+    }
+    const again = this.deps.now() - Date.parse(w.since) < this.t.fastForMs ? this.t.fastMs : this.t.slowMs
+    if (look.kind === 'offline' || claudeVersionAtLeast(look.version, w.needs) !== true) {
+      await this.deps.patchWait(sid, (cur) => cur && cur.state === 'waiting' && cur.since === w.since ? seen : cur ?? null)
+      this.schedule(sid, again)
+      return
+    }
+    this.deps.cliRefused?.(rec, null)
+    const turn = this.respawns.then(async () => {
+      // Its place in the line may come much later: only while the wait this look read still stands.
+      const now = await this.deps.getSession(sid)
+      const cur = now?.endpointWait
+      if (!now || !cur || cur.state !== 'waiting' || cur.since !== w.since) return 'gone' as const
+      // Stopped by a person, or its task closed, while it stood in line: never started again over that.
+      const off = await this.deps.holdsOff(now)
+      if (off) { await this.end(sid, off); return 'gone' as const }
+      try {
+        return !this.deps.respawn || await this.deps.respawn(sid) ? 'on it' as const : 'busy' as const
+      } catch (err) { return { failed: (err instanceof Error ? err.message : String(err)).slice(0, 200) } }
+    })
+    this.respawns = turn.catch(() => undefined)
+    const went = await turn
+    if (went === 'gone') return
+    if (went === 'busy') {
+      await this.deps.patchWait(sid, (cur) => cur && cur.state === 'waiting' && cur.since === w.since ? { ...seen, updated: true } : cur ?? null)
+      this.schedule(sid, this.t.slowMs)
+      return
+    }
+    const { respawnFails: fails = 0, respawnError: _last, ...clean } = seen
+    if (went !== 'on it') {
+      const failed: SessionEndpointWait = { ...clean, updated: true, respawnFails: fails + 1, respawnError: went.failed }
+      log.session.warn('endpoint wait: respawn on the updated Claude Code failed', { sessionId: sid, taskId: rec.taskId, host: w.host, fails: fails + 1, error: went.failed })
+      // A start that fails every time (its folder gone, its host removed) is the user's, never a loop.
+      if (fails + 1 >= ENDPOINT_WAIT_MAX_RESUMES) { await this.giveUp({ ...rec, endpointWait: w }, failed, 'resumes'); return }
+      await this.deps.patchWait(sid, (cur) => cur && cur.state === 'waiting' && cur.since === w.since ? failed : cur ?? null)
+      this.schedule(sid, this.t.slowMs)
+      return
+    }
+    await this.resume(rec, clean, false)
+  }
+
   /**
    * A dropped wait's next try: due ENDPOINT_BLIND_TRIES_MS[tries] after the latest drop (never after
    * the wait began, which a long turn or an earlier refusal may have put far back), and counted as a
@@ -351,7 +436,9 @@ export class EndpointWaiter {
     log.session.info('endpoint wait: endpoint answers, continuing the turn', {
       sessionId: sid, taskId: rec.taskId, host: w.host, url: w.url, blind, resumes: next.resumes,
     })
-    this.deps.note(sid, rec.taskId, w.cause === 'dropped'
+    this.deps.note(sid, rec.taskId, w.cause === 'outdated'
+      ? `Claude Code on ${w.where} is ${w.installed} now, new enough for this session's model: Walnut restarted the session on it and continues the turn it refused.`
+      : w.cause === 'dropped'
       ? `Trying the turn again on ${w.where}: its connection to the model endpoint dropped mid-request.`
       : blind
       ? `Trying the model endpoint again on ${w.where}: continuing the turn it cut off.`
@@ -418,6 +505,22 @@ export function __setEndpointWaitForTesting(opts: { probe?: EndpointWaitDeps['pr
 
 export function getEndpointWaiter(): EndpointWaiter | null { return instance }
 
+/** How long one look at a host's Claude Code serves every session that waits on it. */
+const LOOK_SHARED_MS = 25_000
+
+/** One look per host at a time, reused for LOOK_SHARED_MS (32 sessions wait on one update). A failed one is not kept. */
+export function sharedLook<T>(look: (host: string) => Promise<T>, now: () => number = Date.now): (host: string) => Promise<T> {
+  const kept = new Map<string, { at: number; answer: Promise<T> }>()
+  return (host) => {
+    const k = kept.get(host)
+    if (k && now() - k.at < LOOK_SHARED_MS) return k.answer
+    const answer = look(host)
+    kept.set(host, { at: now(), answer })
+    answer.catch(() => { if (kept.get(host)?.answer === answer) kept.delete(host) })
+    return answer
+  }
+}
+
 function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
   return {
     now: () => Date.now(),
@@ -462,6 +565,28 @@ function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
     send: async (sid, text, opts) => {
       await noteTurnAttempt(sid, 'endpoint_wait')
       return (await import('../session-message-queue.js')).sendMessageToSession(sid, text, opts)
+    },
+    cliVersion: sharedLook(async (host) => {
+      const { hostClaudeVersion, TransferHostOfflineError, TransferServerStoppingError } = await import('../transfer/daemon-transfer-client.js')
+      const { DaemonNeedsUpgradeError } = await import('../daemon-file-reader.js')
+      try {
+        const { noLinkWait } = await import('../transfer/link-wait.js')
+        const version = await noLinkWait(() => hostClaudeVersion(host))
+        return { kind: 'read', ...(version ? { version } : {}) }
+      } catch (err) {
+        if (err instanceof TransferServerStoppingError) throw err
+        if (err instanceof TransferHostOfflineError) return { kind: 'offline' }
+        if (err instanceof DaemonNeedsUpgradeError) return { kind: 'read' }
+        throw err
+      }
+    }),
+    respawn: async (sid) => (await import('../../providers/claude-code-session.js')).sessionRunner.respawnOnNewCli(sid),
+    // The learned floor is this machine's own (hosts/claude-cli-outdated.ts): another host's says nothing of it.
+    cliRefused: (rec, refusal) => {
+      if (!isOwnMachineHost(rec.host)) return
+      const asked = `session:${rec.model ?? ''}`
+      if (refusal) noteCliVersionRefusal(asked, refusal, { binary: 'session', ...(rec.model ? { ran: rec.model } : {}) })
+      else clearCliVersionRefusal(asked)
     },
     wakeRowId,
     note: (sid, taskId, message) => {

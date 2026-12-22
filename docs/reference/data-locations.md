@@ -262,6 +262,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/leader-switch/` | machine | no | The leader switch of this home: its steps and lock, the handed-over marker, the promotion record, permission log |
 | `~/.open-walnut/local/restore-drill.json` | machine | no | The last restore drill of this machine's backups: when, which backup, each check |
 | `~/.open-walnut/local/health-monitor/` | machine | no | Walnut Health records of this machine |
+| `~/.open-walnut/local/machine-stops.json` | machine | no | Machines whose sessions all stopped on one error, the letter and fix task of each, and where turns ran lately |
 | `~/.open-walnut/local/feature-nodes/` | machine | no | Connection journal of feature nodes |
 | `~/.open-walnut/local/runtime/` | machine | no | The runtime tree of this install |
 | `~/.open-walnut/local/running-switches/` | machine | no | Engine switches this server is running |

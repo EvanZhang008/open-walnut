@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-endpoint-
 import { EventNames } from '../../../src/core/event-bus.js'
 import type { BusEvent } from '../../../src/core/event-bus.js'
 import {
-  EndpointWaiter, ENDPOINT_WAIT_MAX_RESUMES, type EndpointWaitDeps, type EndpointProbeAnswer, recordInEndpointWait, endpointContinueKey,
+  EndpointWaiter, ENDPOINT_WAIT_MAX_RESUMES, type EndpointWaitDeps, type EndpointProbeAnswer, recordInEndpointWait, endpointContinueKey, sharedLook,
 } from '../../../src/core/sessions/endpoint-wait.js'
 import { eventRowId, isEventRowOf } from '../../../src/core/sessions/event-rows.js'
 import { AUTO_CONTINUE_SOURCE } from '../../../src/core/session-auto-continue.js'
@@ -81,7 +81,7 @@ function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<Endpoi
     await flush()
   }
   const result = (r: Record<string, unknown>) => emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: 'task-1', ...r })
-  return { rec, sent, ids, queued, notes, gaveUp, waiter, advance, emit, result, probes: () => probes }
+  return { deps, rec, sent, ids, queued, notes, gaveUp, waiter, advance, emit, result, probes: () => probes }
 }
 
 /** The status a task with this session reads (worker of a lead, its turn handed back). */
@@ -90,7 +90,7 @@ function statusOf(rec: SessionRecord, hasLeader = true) {
   return deriveUserStatus({
     phase: 'NEED_ACTION', hasSession: true, hasLeader, processStatus: rec.process_status,
     errorMessage: rec.errorMessage, errorReason: 'api_error',
-    endpointWait: w ? { state: w.state, url: w.url, where: w.where, since: w.since, resumes: w.resumes, gaveUpWhy: w.gaveUpWhy, probeError: w.probeError, cause: w.cause } : null,
+    endpointWait: w ? { state: w.state, url: w.url, where: w.where, since: w.since, resumes: w.resumes, gaveUpWhy: w.gaveUpWhy, probeError: w.probeError, cause: w.cause, needs: w.needs, ran: w.ran, installed: w.installed, updated: w.updated, respawnError: w.respawnError } : null,
   })
 }
 
@@ -399,6 +399,146 @@ describe('the endpoint wait', () => {
     expect(r.rec.endpointWait).toBeUndefined()
     expect(recordInEndpointWait(r.rec)).toBe(false)
     delete process.env.WALNUT_ENDPOINT_WAIT
+  })
+})
+
+describe('a Claude Code too old for its model', () => {
+  const OLD = "API Error: 400 bedrock: Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required. Run 'claude update', or update the Claude desktop app, then try again."
+  function oldRig() {
+    const r = rig()
+    const at = { version: '2.1.322' as string | undefined, offline: false, busy: false }
+    const respawns: string[] = []
+    const refused: Array<string | null> = []
+    r.deps.cliVersion = async () => at.offline ? { kind: 'offline' } : { kind: 'read', ...(at.version ? { version: at.version } : {}) }
+    r.deps.respawn = async (sid) => { if (at.busy) return false; respawns.push(sid); return true }
+    r.deps.cliRefused = (_rec, refusal) => { refused.push(refusal?.need ?? null) }
+    r.rec.errorMessage = OLD
+    return { ...r, at, respawns, refused }
+  }
+
+  it('waits for the update however long it takes, then restarts the session on it and continues once', async () => {
+    const r = oldRig()
+    await r.result({ isError: true, result: OLD })
+    expect(r.rec.endpointWait).toMatchObject({ state: 'waiting', cause: 'outdated', needs: '2.1.323', ran: '2.1.322' })
+    await r.advance(9 * 60 * MIN)
+    expect(r.sent).toEqual([])
+    expect(r.gaveUp).toEqual([])
+    expect(r.probes()).toBe(0)
+    const s = statusOf(r.rec)
+    expect(s).toMatchObject({ state: 'waiting', kind: 'machine' })
+    expect(s.waitingOn).toMatch(/Claude Code on this Mac \(2\.1\.322\) to be updated to 2\.1\.323 or newer/)
+    r.at.version = '2.1.355'
+    await r.advance(3 * MIN)
+    expect(r.respawns).toEqual([SID])
+    expect(r.sent).toEqual([{ text: 'continue', source: AUTO_CONTINUE_SOURCE }])
+    expect(r.notes.at(-1)).toContain('2.1.355')
+    await r.result({ isError: false, result: 'done' })
+    expect(r.rec.endpointWait).toBeUndefined()
+    expect(r.refused.at(0)).toBe('2.1.323')
+    expect(r.refused.at(-1)).toBeNull()
+  })
+
+  it('never cuts work that runs on in the old process, nor sends into it', async () => {
+    const r = oldRig()
+    await r.result({ isError: true, result: OLD })
+    r.at.version = '2.1.355'; r.at.busy = true
+    await r.advance(30 * MIN)
+    expect(r.sent).toEqual([])
+    expect(statusOf(r.rec).waitingOn).toMatch(/still runs in this session/)
+    r.at.busy = false
+    await r.advance(3 * MIN)
+    expect(r.sent).toHaveLength(1)
+  })
+
+  it('a restart that failed once is tried again; one that fails every time is handed to the user', async () => {
+    const r = oldRig()
+    await r.result({ isError: true, result: OLD })
+    r.at.version = '2.1.355'
+    const ok = r.deps.respawn!
+    let fails = 1
+    r.deps.respawn = async (sid) => { if (fails-- > 0) throw new Error('folder is gone'); return ok(sid) }
+    await r.advance(6 * MIN)
+    expect(r.respawns).toEqual([SID])
+    expect(r.sent).toHaveLength(1)
+    expect(r.gaveUp).toEqual([])
+
+    const never = oldRig()
+    await never.result({ isError: true, result: OLD })
+    never.at.version = '2.1.355'
+    let tries = 0
+    never.deps.respawn = async () => { tries++; throw new Error('folder is gone') }
+    await never.advance(60 * MIN)
+    expect(tries).toBe(3)
+    expect(never.gaveUp).toHaveLength(1)
+    expect(never.gaveUp[0]).toContain('folder is gone')
+    expect(never.sent).toEqual([])
+  })
+
+  it('an unreadable version or a host that is away is no update', async () => {
+    const r = oldRig()
+    await r.result({ isError: true, result: OLD })
+    r.at.version = undefined
+    await r.advance(10 * MIN)
+    r.at.version = '2.1.355'; r.at.offline = true
+    await r.advance(10 * MIN)
+    expect(r.sent).toEqual([])
+    r.at.offline = false
+    await r.advance(3 * MIN)
+    expect(r.sent).toHaveLength(1)
+    expect(r.rec.endpointWait?.probeError).toBeUndefined()
+  })
+
+  it('a message that ended the wait while its restart was in line is never followed by a continue', async () => {
+    const r = oldRig()
+    await r.result({ isError: true, result: OLD })
+    r.at.version = '2.1.355'
+    const respawn = r.deps.respawn!
+    r.deps.respawn = async (sid) => { await r.emit(EventNames.SESSION_SEND, { sessionId: SID }, 'ui'); return respawn(sid) }
+    await r.advance(3 * MIN)
+    expect(r.sent).toEqual([])
+  })
+
+  it('a person\'s Stop while its restart stands in line wins: no restart, no continue', async () => {
+    let off: string | null = null
+    const r = oldRig()
+    r.deps.holdsOff = async () => off
+    await r.result({ isError: true, result: OLD })
+    r.at.version = '2.1.355'
+    const look = r.deps.cliVersion!
+    r.deps.cliVersion = async (h) => { off = 'person-stopped'; return look(h) }
+    await r.advance(3 * MIN)
+    expect(r.respawns).toEqual([])
+    expect(r.sent).toEqual([])
+    expect(r.rec.endpointWait).toBeUndefined()
+  })
+
+  it('an ACP session is not waited for: the Claude Code installed here is not the one it runs', async () => {
+    const r = oldRig()
+    ;(r.rec as { engine?: string }).engine = 'codex'
+    await r.result({ isError: true, result: OLD })
+    expect(r.gaveUp[0]).toContain('needs 2.1.323 or newer')
+    await r.advance(30 * MIN)
+    expect(r.respawns).toEqual([])
+  })
+
+  it('one look at a host serves every session that waits on it, and a failed one is not kept', async () => {
+    let now = 0; let looks = 0; let fail = true
+    const look = sharedLook(async (h: string) => { looks++; if (fail) throw new Error('no link'); return h }, () => now)
+    await expect(look('a')).rejects.toThrow('no link')
+    fail = false
+    expect(await Promise.all([look('a'), look('a'), look('b')])).toEqual(['a', 'a', 'b'])
+    expect(looks).toBe(3)
+    now = 60_000
+    await look('a')
+    expect(looks).toBe(4)
+  })
+
+  it('gives up when the new version is still refused, naming what to check', async () => {
+    const r = oldRig()
+    r.at.version = '2.1.355'
+    for (let i = 0; i <= ENDPOINT_WAIT_MAX_RESUMES; i++) { await r.result({ isError: true, result: OLD }); await r.advance(3 * MIN) }
+    expect(r.sent).toHaveLength(ENDPOINT_WAIT_MAX_RESUMES)
+    expect(r.gaveUp[0]).toContain('still refused as too old')
   })
 })
 

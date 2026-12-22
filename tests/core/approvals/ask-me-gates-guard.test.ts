@@ -55,6 +55,7 @@ const GATES: Record<string, Gate> = {
   'src/core/hosts/host-auth-alert.ts': { asks: 1, kept: 'Walnut\'s sign-in letter: a step only the person can take (a sign-in), not an agent\'s step waiting for a yes' },
   'src/core/hosts/ssh-cert-expiry-alert.ts': { asks: 1, kept: 'Walnut\'s certificate letter: the same, a renewal only the person can do' },
   'src/core/hosts/local-network-alert.ts': { asks: 1, kept: 'Walnut\'s local network letter: a macOS permission only the person grants' },
+  'src/core/sessions/machine-stop.ts': { asks: 1, kept: 'Walnut\'s letter that a machine\'s sessions all stopped: it tells the person, nothing waits on an approval' },
   'src/core/battery-alert.ts': { asks: 1, kept: 'Walnut\'s low battery letter: only the person can plug the Mac in' },
   'src/core/leader/switch/takeover-settle.ts': { asks: 1, kept: 'Walnut\'s takeover letter: a report of what changed, not an ask' },
   'src/core/org/morning-report.ts': { asks: 1, kept: 'the scheduled report the person set up: a report, not an ask' },

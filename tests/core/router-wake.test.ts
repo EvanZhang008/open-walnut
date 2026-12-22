@@ -178,6 +178,21 @@ describe('current cached delivery', () => {
     expect(file.items.filter((one) => one.areaId === 'personal')).toHaveLength(3)
   })
 
+  it('sends nothing into a session Walnut continues by itself once its machine or limit lets it, and wakes it after', async () => {
+    const file = areas(3)
+    const fake = deps({ file, sessions: [routerSession('error')] })
+    let held = true
+    const asked: string[] = []
+    fake.heldByWait = async (sid) => { asked.push(sid); return held }
+    const executor = createRouterWakeExecutor(fake)
+    for (let i = 0; i < 3; i++) expect(await executor.run(await wakeJob(), ref, '')).toMatchObject({ status: 'ok', summary: expect.stringContaining('nothing was sent') })
+    expect(fake.sent).toEqual([])
+    expect(asked).toHaveLength(3)
+    held = false
+    expect(await executor.run(await wakeJob(), ref, '')).toMatchObject({ status: 'ok' })
+    expect(fake.sent).toHaveLength(1)
+  })
+
   it('the newly confirmed version of the same message still wakes, the replaced one does not', async () => {
     const file = areas(2)
     file.items.push({ source: v2('INBOX:1:0'), areaId: 'personal' })

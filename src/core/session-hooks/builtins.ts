@@ -35,6 +35,8 @@ import { engineCaps, isAcpEngine } from '../agents/engine-registry.js';
 import { linkMadeHook } from '../link-made-hook.js';
 import { realUseHook } from '../usage-watch/session-hook.js';
 import { toDisplayedUserText } from '../sessions/reference-cards.js';
+import { isEndpointUnreachableError } from '../sessions/endpoint-wait-takes.js';
+import { endpointWaitEnabled } from '../sessions/endpoint-unreachable.js';
 import { isAwaitingTurnEnd } from '../sessions/self-complete-stop.js';
 import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentMemoryField, splitAgentMemory } from '../sessions/agent-memory.js';
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
@@ -2349,6 +2351,12 @@ export const sessionErrorNotifyHook: SessionHookDefinition = {
   enabled: true,
   handler: async (payload) => {
     const p = payload as OnTurnErrorPayload;
+    // An error its endpoint wait owns is waited out and continued (sessions/endpoint-wait.ts), and a
+    // machine whose sessions all stop on it is told once (sessions/machine-stop.ts): not one warning per turn.
+    if (endpointWaitEnabled() && isEndpointUnreachableError(p.error)) {
+      log.session.info('session hook: turn stopped by its machine, waiting', { sessionId: p.sessionId, taskId: p.taskId, error: p.error?.slice(0, 200) });
+      return;
+    }
     log.session.warn('session hook: turn error detected', {
       sessionId: p.sessionId,
       taskId: p.taskId,

@@ -3076,8 +3076,18 @@ export interface SessionEndpointWait {
   resumedAt?: string;
   gaveUpAt?: string;
   gaveUpWhy?: 'time' | 'resumes';
-  /** Why the turn ended: the endpoint was never reached (absent, older records), or the connection dropped mid-request. */
-  cause?: 'unreachable' | 'dropped';
+  /** 'outdated': the installed one is new enough now, and only the session's restart onto it is left. */
+  updated?: true;
+  /** 'outdated': restarts onto it that failed in a row, and the last one's error. */
+  respawnFails?: number;
+  respawnError?: string;
+  /** Why the turn ended: the endpoint was never reached (absent, older records), the connection dropped
+   *  mid-request, or the machine's Claude Code is older than its model needs ('outdated'). */
+  cause?: 'unreachable' | 'dropped' | 'outdated';
+  /** An 'outdated' wait: the version the refusal asked for, the one that was refused, and the one installed at the last look. */
+  needs?: string;
+  ran?: string;
+  installed?: string;
   /** When the latest dropped turn ended: the next try of a dropped wait counts from it. */
   droppedAt?: string;
   /** Tries of a dropped wait so far (its place on ENDPOINT_BLIND_TRIES_MS). */

@@ -128,6 +128,7 @@ const LOCAL_ENTRIES: readonly HomeEntry[] = [
   mach('local.leader-switch', 'local/leader-switch', 'dir', 'The leader switch of this home: its steps and lock, the handed-over marker, the promotion record, permission log'),
   mach('local.restore-drill', 'local/restore-drill.json', 'file', 'The last restore drill of this machine\'s backups: when, which backup, each check'),
   mach('local.health-monitor', 'local/health-monitor', 'dir', 'Walnut Health records of this machine'),
+  mach('local.machine-stops', 'local/machine-stops.json', 'file', 'Machines whose sessions all stopped on one error, the letter and fix task of each, and where turns ran lately'),
   mach('local.feature-nodes', 'local/feature-nodes', 'dir', 'Connection journal of feature nodes'),
   mach('local.runtime', 'local/runtime', 'dir', 'The runtime tree of this install'),
   mach('local.running-switches', 'local/running-switches', 'dir', 'Engine switches this server is running'),

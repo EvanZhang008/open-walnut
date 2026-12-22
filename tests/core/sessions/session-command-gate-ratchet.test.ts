@@ -113,7 +113,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   // Probes (status, acpState) answer a host-judged session from the mirror; the reconnect scan takes judgedHereRecords.
   'src/providers/daemon-connection.ts': { acpState: ['gated', 2], getState: ['gated', 1], 'line.fate': ['gated', 1], status: ['gated', 4] },
   'src/providers/remote-session-manager.ts': {
-    appendUserMarker: ['legacy-only', 1], attach: ['legacy-only', 5], 'cli.holder': ['legacy-only', 1], getState: ['legacy-only', 2],
+    appendUserMarker: ['legacy-only', 1], attach: ['legacy-only', 5], 'cli.holder': ['legacy-only', 1], getState: ['legacy-only', 3],
     rename: ['legacy-only', 1], send: ['legacy-only', 5], sendRaw: ['legacy-only', 2], setMode: ['legacy-only', 1], start: ['legacy-only', 4],
     status: ['legacy-only', 2], stop: ['legacy-only', 3],
   },
