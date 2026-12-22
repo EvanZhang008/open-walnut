@@ -119,15 +119,21 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 /** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
 const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
 
-/** Every row of the list `root` that is a thread's card, title or folded line, in the order drawn (never a Watching copy, nor a list drawn inside a card). */
-const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]), li.org-thread-folded[data-thread-id]:not([data-copy])';
+/**
+ * Every row of the list `root` that is a thread's card, title or folded line, in the order drawn:
+ * never a Watching copy, a list drawn inside a card, or a merged record's line (it takes no place in
+ * the staged drawing, cards-soon.tsx, so the list cannot come back at it).
+ */
+const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]):not(.is-merged), li.org-thread-folded[data-thread-id]:not([data-copy])';
+/** The task below a row's record is from (a thread moved down keeps a pointer here under the same id). */
+const ownerOfRow = (el: Element): string | undefined => el.getAttribute('data-owner') ?? undefined;
 const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
 
 /** The card he reads in the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
-function cardRead(root: Element, edge: number): { id: string; offset: number } | null {
+function cardRead(root: Element, edge: number): { id: string; offset: number; owner?: string } | null {
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
-  const row = firstShown(cardRowsOf(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-thread-id')!, top: r.top, bottom: r.bottom }; }), below);
-  return row ? { id: row.id, offset: row.top - edge } : null;
+  const row = firstShown(cardRowsOf(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-thread-id')!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below);
+  return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
 }
 
 /** How he goes to a view: by the switch, or for a card (a row of the Tree with its key, or a jump from outside). */
@@ -279,7 +285,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       const short = unreached.current;
       const kept = short && short.node === node && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
       // The row the place is read by: the Tree's, the row he pressed; the List's, the card he reads.
-      const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge } : shown === 'list' && root.current ? cardRead(root.current, edge) : null;
+      // Not a List at its very start (what lands above its first card while he is away shows when he
+      // is back), nor one that stands where a restore fell short (the place kept is the one he left).
+      const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge }
+        : shown === 'list' && !kept && box.scrollTop > 0.5 && root.current ? cardRead(root.current, edge) : null;
       const at: ViewPlace = { ...(kept ?? { root: seen }), ...(by ? { row: by } : {}) };
       places.current = { ...placesOf(places.current, node), [shown]: at };
     }
@@ -287,9 +296,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
     // The List comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
-    // by the switch the card he left at. With no card saved it is drawn as it was.
-    const left = forCard ? null : placesOf(places.current, node).list?.row;
-    if (to === 'list' && (forCard || left)) cards?.reopen(left ? cardKey(left.id) : undefined);
+    // by the switch the card he left at.
+    // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
+    const left = forCard ? null : placesOf(places.current, node).list;
+    if (to === 'list' && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
     if (row) setPicked({ node, id: row.id });
     setView(to);
   }, [shown, node, setView, cards]);
@@ -314,7 +324,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       const id = CSS.escape(place.row.id);
       const line = shown === 'tree'
         ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${id}"] > .org-request-tree-line`)
-        : root.current ? cardRowsOf(root.current).find((el) => el.getAttribute('data-thread-id') === place.row!.id) : null;
+        : root.current ? cardRowsOf(root.current).find((el) => el.getAttribute('data-thread-id') === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what

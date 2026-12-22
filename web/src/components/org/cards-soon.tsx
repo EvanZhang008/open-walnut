@@ -16,7 +16,8 @@
  * outside a CardsSoon (a card above the chat) draws everything at once.
  *
  * A list that comes back (thread-cards-tree.tsx: its Tree stood in its place) comes back AT one card
- * (`reopen`): the card a row or a link asked for, or by the switch the card he left at. That card and
+ * (`reopen`): the card a row or a link asked for, or by the switch the card he left at (left at its
+ * very start, it comes back as a new list: its first cards). That card and
  * the cards after it draw at once, as for any link, and every other card a few a frame, the ones on
  * screen first. Not its first cards: he is taken to that card, and each card made in the frame of his
  * press is time he waits. Its cards left the page with the list, and "a drawn card stays drawn" made
@@ -65,11 +66,12 @@ export interface Soon {
   /** The card at `place` draws now (a press on its stand-in). */
   drawNow(place: number): void;
   /**
-   * The list comes back at one card: in the draw that comes next every card takes a new place and
-   * waits its turn, but the card `at` (its key) with the cards after it, and one a link asks for
-   * (drawFrom). Over when that draw reaches the page (`committed`). Cards on the page keep theirs.
+   * The list comes back: in the draw that comes next every card takes a new place and waits its
+   * turn, but the card `at` (its key) with the cards after it, and one a link asks for (drawFrom).
+   * `start`: it comes back at its start, so its first cards draw at once as a new list's do. Over
+   * when that draw reaches the page (`committed`). Cards on the page keep theirs.
    */
-  reopen(at?: string): void;
+  reopen(at?: string, start?: boolean): void;
 }
 
 export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): Soon {
@@ -84,7 +86,7 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
   let opening = false;
   // The draw that brings the list back at one card (reopen), until it reaches the page: the key of
   // that card when the caller knows it, and the place it took in this draw.
-  let back: { at: string | null; from: number } | null = null;
+  let back: { at: string | null; from: number; start: boolean } | null = null;
   const listeners = new Set<() => void>();
   const notify = () => { for (const fn of [...listeners]) fn(); };
   const drawn = (place: number) => place < released || early.has(place);
@@ -125,7 +127,7 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       // React splits into slices takes its places across tasks).
       if (!cancel && !opening && released >= taken) {
         // A list back at one card draws none of its first cards at once (reopen).
-        released = Math.max(released, taken + (back ? 0 : first));
+        released = Math.max(released, taken + (back && !back.start ? 0 : first));
         opening = true;
       }
       const place = taken++;
@@ -147,7 +149,7 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
     drawNow(place) {
       if (drawEarly(place)) notify();
     },
-    reopen(at) {
+    reopen(at, start = false) {
       cancel?.();
       cancel = null;
       opening = false;
@@ -155,7 +157,7 @@ export function createSoon(frame: Frame, first = FIRST, perFrame = PER_FRAME): S
       wanted.clear();
       // No card waits: the next one that comes opens a window of its own (take), with nothing drawn at once.
       released = taken;
-      back = { at: at ?? null, from: -1 };
+      back = { at: at ?? null, from: -1, start };
       // A card still on the page that waited (one drawn over the list by its search) is drawn by that: told now, no step is left to tell it.
       notify();
     },

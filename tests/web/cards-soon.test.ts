@@ -254,4 +254,17 @@ describe('cards soon', () => {
     expect(back.map((p) => soon.drawn(p))).toEqual([false, true, true, false])
     expect(soon.drawn(soon.take('x4')), 'a card that comes after that draw takes its turn').toBe(false)
   })
+
+  it('a list left at its start comes back as a new list: its first cards at once, the rest after, never every card it once drew', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 2, 1)
+    const keys = ['a', 'b', 'c', 'd']
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.start()
+    while (f.run());
+    soon.reopen(undefined, true)
+    const after = keys.map((k) => soon.take(k))
+    expect(after.map((p) => soon.drawn(p))).toEqual([true, true, false, false])
+  })
 })
