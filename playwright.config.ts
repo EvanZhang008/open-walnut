@@ -9,6 +9,8 @@ import { engageGate } from './tests/e2e/browser/pw-gate.js'
 import { CHROMIUM_SILENT } from './tests/e2e/browser/pw-silence.js'
 // Proof videos: recorded at the page's own size, with a pointer, encoded to MP4.
 import { VIDEO_USE, withVideoReporter } from './tests/e2e/browser/pw-video.js'
+// A run with event-start.ts's trial switch set never ends as a success.
+import { trialTeardown } from './tests/e2e/browser/event-start-trial.js'
 // Linux WebKit paints on the CPU: its GL painting threads crash the page on software GL.
 import './tests/e2e/browser/pw-webkit-paint.js'
 import { sideConfigSpecs } from './tests/e2e/browser/side-config-specs.js'
@@ -18,6 +20,8 @@ import { prepareTestSpa, spaMode } from './tests/e2e/browser/test-spa.js'
 import { bunCommand } from './tests/helpers/bun-runtime.js'
 
 const testPort = Number(process.env.PW_TEST_PORT ?? 3457)
+// Before the gate and the build below: a trial that may not run is refused at once.
+const globalTeardown = trialTeardown()
 
 const workers = perRunWorkers()
 // One fixture server per worker slot, from testPort up (pw-fixture-servers.ts); in a worker,
@@ -102,6 +106,7 @@ export default defineConfig({
   // Overrides: PW_WORKERS (per run), PW_NO_GATE=1 (skip the port lease).
   workers,
   reporter: withVideoReporter('list'),
+  globalTeardown,
   // A CI runner has 4 cores and runs 4 workers: one cold load of the dev mode fixture
   // (about 1,700 module requests) took 12 to 14 s there, so a test that loads the app
   // twice ran out of 30 s with nothing wrong (2026-11-01: about 9 of 21 failures of one

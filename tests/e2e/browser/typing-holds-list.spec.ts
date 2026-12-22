@@ -72,7 +72,7 @@ import {
   ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, longTasks, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, widestKeyGap, type Counts, type KeySummary,
 } from './typing-hold-page'
 import { anchorSend, endWithoutConclusion, listenerNote, unconcluded } from './event-start'
-import { MAX_BUDGET_SCALE, gapCause, roundUse, timeIsJudged, type GapCause } from './typing-round-judge'
+import { MAX_BUDGET_SCALE, gapCause, roundUse, timeIsJudged, type GapCause, worstKey } from './typing-round-judge'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 // No try again (review r3 R3-I3c): the config tries a failed test twice more in CI, and a draws
@@ -168,10 +168,7 @@ test('keys typed while the server writes the task list draw neither Home nor the
     const after = await draws(page)
     const { times, upper, fromListener } = await keyTimes(page, anchor)
     const keys = keySummary(times, budget)
-    // From the listener a key's own time leaves out its wait behind the page, which is what tells a
-    // stall of the page from one of the runner: its upper bound keeps it (review r1 B2).
-    const upperMax = fromListener > 0 ? Math.round(Math.max(0, ...upper.filter((t) => t >= 0))) : undefined
-    const worstKeyMs = upperMax !== undefined && Number.isFinite(upperMax) ? upperMax : keys.max
+    const { worstKeyMs, upperMax } = worstKey(keys.max, upper, fromListener)
     const cause = gapCause({ widestGapMs: gap, worstKeyMs, longestTaskMs: longestTask, keyGapMs: KEY_GAP_MS })
     const bounds = fromListener > 0 ? { overHereUpper: keySummary(upper, budget).overHere, upperMax } : {}
     const round: Round = { writes, fromListener, ...bounds, ...keys, reference, budget, quiet: calm, timeJudged, gap, longestTask, gapCause: cause, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }

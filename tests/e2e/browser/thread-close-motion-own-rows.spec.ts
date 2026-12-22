@@ -26,7 +26,8 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { noCrossing, pressAndRecord, stillUntilOut } from './thread-own-rows-helpers'
-import { untilGone } from './thread-close-motion-helpers'
+import { framesAfterPress, untilGone } from './thread-close-motion-helpers'
+import { apart, boundsFrom, endWithoutConclusion, judgeUnder } from './event-start'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -186,8 +187,9 @@ test('his Acknowledge of the one answer that kept a card at work in For your inf
   const fromTop = (await card.boundingBox())!.y
   const tracks = { ...(await tracksOf(page, cardSel(T.one), 'thread-leaving')), '~answer copy': '[data-testid="thread-entry-leaving"]', '~card copy': '[data-testid="thread-leaving"]' }
   const { r, rows, changes, boxes, copyStart } = await press(page, entry.getByTestId('org-thread-entry-ack'), tracks, 'thread-leaving', fromTop)
-  const after = r.frames.filter((f) => f.at > r.t0)
-  const cardFrame = after.findIndex((f) => f.cards['~card copy'] !== null)
+  const { lower: after, upper: afterSent } = framesAfterPress(r)
+  const firstCopy = (frames: typeof after) => frames.findIndex((f) => f.cards['~card copy'] !== null)
+  const cardFrame = firstCopy(after)
   const cardGone = [...after].reverse().find((f) => f.cards['~card copy'] !== null)
   const answerCopy = after.filter((f) => f.cards['~answer copy'] !== null).length
   // Its close clock against his press: two readings of the one click on the page's own clock.
@@ -202,15 +204,18 @@ test('his Acknowledge of the one answer that kept a card at work in For your inf
   expect(answerCopy, 'no copy of the answer alone: what he acknowledged is the card').toBe(0)
   // The whole card is the grey box in the first frames after his press (a count of frames, not a time).
   expect(cardFrame, 'the whole card is the grey box from his click').toBeGreaterThanOrEqual(0)
-  expect(cardFrame, 'the whole card is the grey box from his click').toBeLessThanOrEqual(2)
+  const reasons: string[] = []
+  judgeUnder(reasons, 'the whole card is the grey box from his click', { lower: cardFrame, upper: firstCopy(afterSent) }, 3, 'frames')
   // Its hold is counted from his click, not from when the server's answer came (about 340 ms later).
   expect(clockFromClick, 'its close clock read').not.toBeNull()
-  expect(Math.abs(clockFromClick!), 'its close clock starts at his click').toBeLessThan(100) // wall-clock-ok: two readings of one click on the page's clock (the copy's fade start and the press)
+  // Two readings of one click on the page's clock: the copy's fade start and the press.
+  judgeUnder(reasons, 'its close clock starts at his click', apart(boundsFrom({ t0: r.t0, from: r.t0From }, copyStart!, r.sentAt)), 100)
   expect(said, `one report row, the card's (${JSON.stringify(rows)})`).toHaveLength(1)
   expect(said[0], 'the report row: his own close of the card').toMatchObject({ kind: 'his', ended: 'done' })
   expect(said[0]!.part, 'a card\'s row, not an answer\'s').toBeUndefined()
   noCrossing(boxes)
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 // 2026-12-05, a live recording in dark: the commit of his Acknowledge ended after the frame had

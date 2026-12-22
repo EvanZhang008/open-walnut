@@ -27,9 +27,10 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { setReport } from './agent-text-entry-helpers'
 import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
+import { clickAt, endWithoutConclusion, judgeUnder } from './event-start'
 import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, goneBounds, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -117,8 +118,9 @@ async function wrapOf(page: Page): Promise<{ copy: string; inGroup: boolean; par
  * The common bar every surface meets: no copy left at the end, `still` never moved, no grey layer and
  * the copy in its place, only growing fainter, until the glide; where frames are judged (framesJudged)
  * gone by closeEnd, `below` still until the copy is faint and never over about 20 px a frame.
+ * `reasons`: event-start.ts's, for endWithoutConclusion at the test's end.
  */
-function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string): Record<string, unknown> {
+function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string, reasons: string[]): Record<string, unknown> {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-${name}.json`, JSON.stringify(r))
   expect(r.frames.at(-1)!.ghosts.length, 'no copy left at the end').toBe(0)
@@ -139,7 +141,7 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
   const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
   const lateMs = Math.max(0, longestFrame(r) - 50)
   const bound = closeEnd(r, below) + lateMs
-  expect(gone, `gone by ${Math.round(bound)} ms for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`).toBeLessThan(bound)
+  judgeUnder(reasons, `${name}: gone by the end of its plan, for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`, goneBounds(r), bound)
   return {
     // The longest the page went without a frame from his action on (its own render work: the motion
     // is timed, so a late frame shows it as far as it has come).
@@ -227,19 +229,21 @@ for (const glass of [false, true]) {
       const ack = top.getByTestId('org-thread-ack')
       await ack.hover()
       await watchFrames(page, chat())
-      await ack.click()
+      const sentAt = await clickAt(page, ack)
       await untilGone(page, 10_000)
       await afterRest(page, 27)
-      return stopFrames(page)
+      return stopFrames(page, sentAt)
     }, (x) => movingWindows(x, closeEnd(x, ['first', 'last'])))
     await video.hold(800)
     await expect(top).toHaveCount(0)
     expect(r.frames.at(-1)!.ghosts.length).toBe(0)
-    const m = expectClose(r, ['first', 'last'], ['chip', 'composer'], glass ? 'chat-top-glass' : 'chat-top')
+    const reasons: string[] = []
+    const m = expectClose(r, ['first', 'last'], ['chip', 'composer'], glass ? 'chat-top-glass' : 'chat-top', reasons)
     measured[glass ? 'chatTopGlass' : 'chatTop'] = m
     console.log(`close motion, the only card above the chat${glass ? ' on glass' : ''}`, JSON.stringify(m))
     await video.stop(glass ? 'close-motion-chat-top-glass' : 'close-motion-chat-top')
     expect(errors).toEqual([])
+    endWithoutConclusion(test, reasons)
   })
 }
 
@@ -279,18 +283,20 @@ test('a task row\'s card in the lead\'s Tasks: it fades in place with its sectio
     const pick = card.getByTestId('org-answer-option').first()
     await pick.hover()
     await watchFrames(page, { next: '[data-cm="next"]', '~head': '[data-cm="head"]', rail: '[data-testid="org-rail"]' })
-    await pick.click()
+    const sentAt = await clickAt(page, pick)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
-    return { r: await stopFrames(page), marked }
+    return { r: await stopFrames(page, sentAt), marked }
   }, (x) => movingWindows(x.r, closeEnd(x.r, ['next'])))
   await video.hold(800)
   await expect(card).toHaveCount(0)
-  const m = expectClose(r, marked.next ? ['next'] : [], ['rail'], 'task-row')
+  const reasons: string[] = []
+  const m = expectClose(r, marked.next ? ['next'] : [], ['rail'], 'task-row', reasons)
   measured.taskRow = { ...m, section: marked }
   console.log('close motion, a task row\'s card', JSON.stringify(measured.taskRow))
   await video.stop('close-motion-task-row')
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 /** The task's page is its Threads, grouped by state (Threads only). */
@@ -384,12 +390,13 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
     const ack = card(read[1]!).getByTestId('org-thread-ack')
     await ack.hover()
     await watchFrames(page, { needs: cardSel(made3.needs), above: cardSel(read[0]!), below: cardSel(read[2]!), readHead: `${GROUP(group)} [data-testid="org-thread-group-head"]` })
-    await ack.click()
+    const sentAt = await clickAt(page, ack)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
-    return { r: await stopFrames(page), group, read }
+    return { r: await stopFrames(page, sentAt), group, read }
   }, (x) => movingWindows(x.r, closeEnd(x.r, ['below'])))
-  measured.groupedCard = expectClose(a.r, ['below'], ['needs', 'above', 'readHead'], 'grouped-card')
+  const reasons: string[] = []
+  measured.groupedCard = expectClose(a.r, ['below'], ['needs', 'above', 'readHead'], 'grouped-card', reasons)
   console.log('close motion, Threads only, a card of a group', JSON.stringify(measured.groupedCard))
   // b. The last card of a group: its head fades with it in one box, then the group below glides up.
   await video.caption('The last card of Needs you leaves: its head fades with it, then Done glides up')
@@ -400,11 +407,11 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
     const pick = card(made3.needs).getByTestId('org-answer-option').first()
     await pick.hover()
     await watchFrames(page, { first: cardSel(a.read[0]!), readHead: `${GROUP(a.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
-    await pick.click()
+    const sentAt = await clickAt(page, pick)
     const how = await wrapOf(page)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
-    return Object.assign(await stopFrames(page), { how })
+    return Object.assign(await stopFrames(page, sentAt), { how })
   }, (x) => movingWindows(x, closeEnd(x, ['first', 'readHead'])))
   // React takes the group away a commit after the card (its list empty then): the motion put it back
   // around the card's copy (adopt), and it left the flow as one, its keeper (a height with a part of a
@@ -418,7 +425,7 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
   else expect(rb.how.keeper).toBe(false)
   await video.hold(800)
   await expect(view.locator(GROUP('needs'))).toHaveCount(0)
-  measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last')
+  measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last', reasons)
   // The head: where it stood until it was faint, and fading on the box's own curve, never alone.
   if (framesJudged()) {
     const head = rb.frames.filter((f) => typeof f.cards['~needsHead'] === 'number' && f.ghosts.length)
@@ -434,6 +441,7 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
   await video.stop('close-motion-grouped')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 test('Threads only under the see-through header: the card nearest the top leaves under the glass, never over it', async ({ page, request }) => {
@@ -465,13 +473,14 @@ test('Threads only under the see-through header: the card nearest the top leaves
     const ack = view.locator(CARD(first)).getByTestId('org-thread-ack')
     await ack.hover()
     await watchFrames(page, { second: cardSel(read[1]!), header: glass }, { box: '[data-testid="threads-only-view"]', glass })
-    await ack.click()
+    const sentAt = await clickAt(page, ack)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
-    return { r: await stopFrames(page), at }
+    return { r: await stopFrames(page, sentAt), at }
   }, (x) => movingWindows(x.r, closeEnd(x.r, ['second'])))
   await video.hold(800)
-  const m = expectClose(r, ['second'], ['header'], 'under-glass')
+  const reasons: string[] = []
+  const m = expectClose(r, ['second'], ['header'], 'under-glass', reasons)
   const checked = r.frames.flatMap((f) => f.ghosts).filter((g) => g.under !== null && g.under !== undefined)
   if (framesJudged()) expect(checked.length, 'frames with the copy under the header').toBeGreaterThan(3)
   expect(checked.every((g) => g.under), 'the copy is drawn under the glass at every frame').toBe(true)
@@ -481,4 +490,5 @@ test('Threads only under the see-through header: the card nearest the top leaves
   await video.stop('close-motion-under-glass')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })

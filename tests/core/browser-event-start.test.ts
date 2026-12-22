@@ -7,10 +7,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  COARSE_MS, EVENT_START_SCRIPT, STAMP_AHEAD_MS, STAMP_RATE_SHARE, anchoredUppers, endWithoutConclusion, eventStart, eventStartTrial, startNote, unconcluded, upperFromAnchor,
+  COARSE_MS, EVENT_START_SCRIPT, STAMP_AHEAD_MS, STAMP_RATE_SHARE, anchoredUppers, apart, boundsFrom, endWithoutConclusion, eventStart, judgeUnder, startNote, unconcluded, upperFromAnchor,
   type EventStart, type PageEventStart,
 } from '../e2e/browser/event-start'
-import { gapCause } from '../e2e/browser/typing-round-judge'
+import { parseTrial } from '../e2e/browser/event-start-trial'
+import { gapCause, worstKey } from '../e2e/browser/typing-round-judge'
 
 /** EVENT_START_SCRIPT run as the page runs it, on a page whose clock reads `now`, with a trial switch as installEventStart sets it. */
 function pageStart(now: number, trial?: { shift?: number; stallAfter?: number }): (e: { timeStamp: number }) => PageEventStart {
@@ -42,11 +43,8 @@ describe('an event\'s start on the page\'s clock', () => {
   }
 
   it('the trial switch moves the page\'s stamps a clock away, so the start is the listener\'s', () => {
-    const trial = eventStartTrial('foreign')
-    expect(trial).toEqual({ shift: 1e12, stallBefore: 0, stallAfter: 0 })
+    const trial = parseTrial('foreign')
     expect(pageStart(5_000, trial)({ timeStamp: 4_990 })).toEqual({ t0: 5_000, from: 'listener', stamp: 4_990 + 1e12 })
-    expect(eventStartTrial('foreign, stall-before=400,stall-after=250')).toEqual({ shift: 1e12, stallBefore: 400, stallAfter: 250 })
-    expect(eventStartTrial(undefined)).toEqual({ shift: 0, stallBefore: 0, stallAfter: 0 })
   })
 })
 
@@ -94,7 +92,9 @@ describe('an upper bound for an input timed from the listener', () => {
     // The gap by the stamps is right on another clock: its offset cancels.
     expect(widest).toBe(900 + KEY_GAP)
     const lowerWorst = Math.max(...keys.map((k) => k.at - k.t0))
-    const upperWorst = Math.max(...anchoredUppers(keys, anchor))
+    // What typing-holds-list.spec.ts gives gapCause: the same function.
+    const { worstKeyMs: upperWorst } = worstKey(lowerWorst, anchoredUppers(keys, anchor), keys.length)
+    expect(worstKey(40, [40, 30], 0), 'every key from the event: its own time').toEqual({ worstKeyMs: 40 })
     // From the listener's times alone the page's stall reads as the runner's, and the round would be typed again and thrown away.
     expect(gapCause({ widestGapMs: widest, worstKeyMs: lowerWorst, longestTaskMs: 0, keyGapMs: KEY_GAP })).toBe('runner')
     expect(gapCause({ widestGapMs: widest, worstKeyMs: upperWorst, longestTaskMs: 0, keyGapMs: KEY_GAP })).toBe('page')
@@ -135,6 +135,31 @@ describe('a budget held only on lower bounds has no conclusion', () => {
     endWithoutConclusion(api, reasons)
     expect(t.skipped).toMatch(/^NO CONCLUSION on the budget, read from the listener: home>org drawn: .*"shownUpper":180/)
     expect(t.annotations[0]?.type).toBe('no-conclusion')
+  })
+
+  it('a click that waited 150 ms before its handler and drew 60 ms after it, with 200 ms allowed: no conclusion from the listener, red from the event', () => {
+    const listener: string[] = []
+    // Sent at 1000, handled at 1150, drawn at 1210.
+    judgeUnder(listener, 'the copy', boundsFrom({ t0: 1_150, from: 'listener' }, 1_210, 1_000), 200)
+    expect(listener).toHaveLength(1)
+    expect(listener[0]).toContain('60 to 211 ms, under 200 ms')
+    expect(() => judgeUnder([], 'the copy', boundsFrom({ t0: 1_000, from: 'event' }, 1_210, 1_000), 200)).toThrow(/210/)
+    // Slow after the handler: red from the listener too, and no reason added.
+    const slow: string[] = []
+    expect(() => judgeUnder(slow, 'the copy', boundsFrom({ t0: 1_150, from: 'listener' }, 1_400, 1_000), 200)).toThrow(/250/)
+    expect(slow).toEqual([])
+    // Inside at both ends: judged, nothing added. No read before the send: never passed.
+    const quick: string[] = []
+    judgeUnder(quick, 'the copy', boundsFrom({ t0: 1_010, from: 'listener' }, 1_070, 1_000), 200)
+    expect(quick).toEqual([])
+    judgeUnder(quick, 'the copy', boundsFrom({ t0: 1_010, from: 'listener' }, 1_070, undefined), 200)
+    expect(quick).toHaveLength(1)
+  })
+
+  it('how far a time is from the input, either side of it: the nearest and the farthest its bounds allow', () => {
+    expect(apart({ lower: -5, upper: 12 })).toEqual({ lower: 0, upper: 12 })
+    expect(apart({ lower: 30, upper: 42 })).toEqual({ lower: 30, upper: 42 })
+    expect(apart({ lower: -150, upper: -120 })).toEqual({ lower: 120, upper: 150 })
   })
 
   it('failed at the easy end (the lower bound over the budget): a red, and no reason added', () => {

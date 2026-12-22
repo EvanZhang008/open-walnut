@@ -34,8 +34,8 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
-import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectFadesInPlace, frameControl, framesDrawn, freezeMidFade, untilRecorded, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { clickAt, endWithoutConclusion, judgeUnder, installEventStart, sayStart, unconcluded, type EventStartFrom, type EventStartPage } from './event-start'
+import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectFadesInPlace, frameControl, framesAfterPress, framesDrawn, freezeMidFade, untilRecorded, framesJudged, goneAt, goneBounds, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS } from '../../../web/src/components/org/close-motion'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
 import { copiesHeld, holdCopyClocks, leaveFlowNow, releaseCopyClocks } from './thread-close-motion-clocks'
@@ -155,10 +155,10 @@ async function watchBack(page: Page, card: string): Promise<void> {
 }
 const backOf = (page: Page) => page.evaluate(() => (window as unknown as { __back: { backAt: number | null; greyGoneAt: number | null; greySeen: boolean; greyAtBack: boolean } }).__back)
 
-async function untilClosed(page: Page, restFrames = 27): Promise<Rec> {
+async function untilClosed(page: Page, restFrames = 27, sentAt?: number): Promise<Rec> {
   await untilGone(page, 10_000)
   await afterRest(page, restFrames)
-  return stopFrames(page)
+  return stopFrames(page, sentAt)
 }
 
 test('his Acknowledge: the card fades in its place at once, never a grey box, then the cards below glide up; nothing above moves', async ({ page, request }) => {
@@ -176,8 +176,8 @@ test('his Acknowledge: the card fades in its place at once, never a grey box, th
     await ack.hover()
     await startFrames(page, [above!, target!, below!])
     const from = await page.locator(CARD(target!)).boundingBox()
-    await ack.click()
-    return { r: await untilClosed(page), above: above!, below: below!, from: from! }
+    const sentAt = await clickAt(page, ack)
+    return { r: await untilClosed(page, 27, sentAt), above: above!, below: below!, from: from! }
   }, (x) => movingWindows(x.r, closeEnd(x.r, [x.below])))
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-ack.json`, JSON.stringify(r))
@@ -195,11 +195,14 @@ test('his Acknowledge: the card fades in its place at once, never a grey box, th
   for (const f of r.frames.filter((x) => x.ghosts.length && x.ghosts[0]!.opacity > 0.15)) {
     expect(Math.abs((f.cards[below] ?? start) - start), `the card below at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
   }
+  const reasons: string[] = []
   const gone = goneAt(r, below)
-  expect(gone, 'gone and at rest by its plan\'s end').toBeLessThan(closeEnd(r, [below]) + Math.max(0, longestFrame(r) - 50))
+  // The allowance has the frame the press waited in, so from the listener the wait is in the limit and
+  // not in the reading: judged at both ends.
+  judgeUnder(reasons, 'gone and at rest by its plan\'s end', goneBounds(r, below), closeEnd(r, [below]) + Math.max(0, longestFrame(r) - 50))
   expect(gone, 'never before the fade').toBeGreaterThan(FADE_AT_MS)
   expect(errors).toEqual([])
-  if (!framesJudged()) return
+  if (!framesJudged()) return endWithoutConclusion(test, reasons)
   // From his press it fades steadily, never standing still.
   const fading = r.frames.filter((f) => f.ghosts.length && since(r, f) > FADE_AT_MS + 20 && since(r, f) < FADE_MS - 20).map((f) => f.ghosts[0]!.opacity)
   expect(fading.length).toBeGreaterThanOrEqual(2)
@@ -207,6 +210,7 @@ test('his Acknowledge: the card fades in its place at once, never a grey box, th
   const step = expectGlide(r, below)
   measured.ack = { longestFrameMs: Math.round(longestFrame(r)), held, glide: step, goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
   console.log('close motion, his Acknowledge', JSON.stringify(measured.ack))
+  endWithoutConclusion(test, reasons)
 })
 
 test('a close from the server above the card under his pointer keeps that card still until he leaves', async ({ page, request }) => {
@@ -402,10 +406,10 @@ async function ackSecond(page: Page, request: Parameters<typeof fresh>[0], label
   const ack = page.locator(CARD(target!)).getByTestId('org-thread-ack')
   await ack.hover()
   await startFrames(page, [above!, target!, below!])
-  await ack.click()
-  if (waitMs === null) return { r: await untilClosed(page, 18), above: above!, target: target!, below: below! }
+  const sentAt = await clickAt(page, ack)
+  if (waitMs === null) return { r: await untilClosed(page, 18, sentAt), above: above!, target: target!, below: below! }
   await untilRecorded(page, waitMs)
-  return { r: await stopFrames(page), above: above!, target: target!, below: below! }
+  return { r: await stopFrames(page, sentAt), above: above!, target: target!, below: below! }
 }
 
 test('Reduce Motion: it only fades where it is and nothing slides', async ({ page, request }) => {
@@ -426,11 +430,13 @@ test('Reduce Motion: it only fades where it is and nothing slides', async ({ pag
   expect(tops.size, 'the card below is where it was, then where it goes: never in between').toBeLessThanOrEqual(2)
   expect(errors).toEqual([])
   if (!framesJudged()) return
+  const reasons: string[] = []
   const gone = goneAt(r, below)
   expect(gone).toBeGreaterThan(FADE_AT_MS)
-  expect(gone).toBeLessThan(FADE_AT_MS + 250)
+  judgeUnder(reasons, 'gone and the list set at once after the fade', goneBounds(r, below), FADE_AT_MS + 250)
   measured.reduced = { belowPlaces: tops.size, goneMs: Math.round(gone), held }
   console.log('close motion, Reduce Motion', JSON.stringify(measured.reduced))
+  endWithoutConclusion(test, reasons)
 })
 
 test('the switch off: the card is gone in the frame of his action, as before', async ({ page, request }) => {
@@ -449,10 +455,16 @@ test('the switch off: the card is gone in the frame of his action, as before', a
   expect(errors).toEqual([])
   if (!framesJudged()) return
   expect(r.frames.every((f) => f.ghosts.length === 0), 'no card on its way out').toBe(true)
-  const firstAfter = r.frames.find((f) => since(r, f) > 0)!
-  expect(firstAfter.cards[target], 'gone in the first frame after the press').toBeNull()
+  const after = framesAfterPress(r)
+  const goneFirst = (frames: typeof r.frames) => frames[0]?.cards[target] === null
+  expect(after.lower[0]!.cards[target], 'gone in the first frame after the press').toBeNull()
+  // From the listener the frames drawn while the press waited are not after it: gone in the first one
+  // after the press was sent, or not known.
+  const reasons: string[] = []
+  unconcluded(reasons, 'gone in the first frame after the press', goneFirst(after.lower), goneFirst(after.upper), `${after.upper.length - after.lower.length} frame(s) between the press sent and its handler`)
   measured.off = { ghosts: 0, goneInFirstFrame: true, longestFrameMs: Math.round(longestFrame(r)) }
   console.log('close motion, switch off', JSON.stringify(measured.off))
+  endWithoutConclusion(test, reasons)
 })
 
 interface TopFrame { at: number; ghost: { opacity: number; fill: number | null; top: number; height: number } | null; card: string | null; cardShown: boolean | null; chat: number | null }

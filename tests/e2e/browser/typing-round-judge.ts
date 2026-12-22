@@ -42,6 +42,18 @@ export function gapCause(r: { widestGapMs: number; worstKeyMs: number; longestTa
 }
 
 /**
+ * The longest a key of the round took, for gapCause. From the listener a key's own time (`max`)
+ * leaves out its wait behind the page, which is what tells a stall of the page from one of the
+ * runner: its upper bound keeps it. `upper`: every key's (event-start.ts anchoredUppers), -1 for one
+ * with no frame. With no bound known (Infinity) it is the keys' own time.
+ */
+export function worstKey(max: number, upper: readonly number[], fromListener: number): { worstKeyMs: number; upperMax?: number } {
+  if (fromListener === 0) return { worstKeyMs: max }
+  const upperMax = Math.round(Math.max(0, ...upper.filter((t) => t >= 0)))
+  return { worstKeyMs: Number.isFinite(upperMax) ? upperMax : max, upperMax }
+}
+
+/**
  * Whether a round is judged or typed again, and why.
  *  - No gap, and nothing reached the page's task list that the spec did not send: judged.
  *  - A gap the runner left, or frames the spec did not send: typed again. It was not the round

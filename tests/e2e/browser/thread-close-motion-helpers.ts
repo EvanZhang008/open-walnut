@@ -6,7 +6,7 @@
 import os from 'node:os'
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
-import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
+import { boundsFrom, installEventStart, sayStart, type Bounds, type EventStartFrom, type EventStartPage } from './event-start'
 import { COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, SETTLE_MAX_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -54,8 +54,11 @@ export interface Frame {
   /** How opaque each tracked thing is drawn (its opacity times its boxes'). */
   opacity?: Record<string, number | null>
 }
-/** `t0From`: where the press's time was read (event-start.ts); from 'listener' the times from it are lower bounds. */
-export interface Rec { t0: number; t0From?: EventStartFrom; frames: Frame[] }
+/**
+ * `t0From`: where the press's time was read (event-start.ts); from 'listener' the times from it are
+ * lower bounds. `sentAt`: the page's clock just before the press was sent (clickAt), for the upper one.
+ */
+export interface Rec { t0: number; t0From?: EventStartFrom; sentAt?: number; frames: Frame[] }
 
 /**
  * Page side, for any surface: every frame (read at its rAF stamp), the top of the first element each
@@ -155,19 +158,28 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
     requestAnimationFrame(tick)
   }, { tracks, box: opts.box ?? null, scrollOf: opts.scrollOf ?? null, glass: opts.glass ?? null, focusIn: opts.focusIn ?? null })
 }
-export async function stopFrames(page: Page): Promise<Rec> {
+/** Ends the record; `sentAt`, what clickAt gave for the press that started it. */
+export async function stopFrames(page: Page, sentAt?: number): Promise<Rec> {
   const rec = await page.evaluate(() => {
     const r = (window as unknown as { __cm: Rec & { stop: boolean } }).__cm
     r.stop = true
     return { t0: r.t0, t0From: r.t0From, frames: r.frames }
   })
   sayStart('the close motion\'s frames', rec.t0From)
+  if (sentAt !== undefined) Object.assign(rec, { sentAt })
   // The page records the fill as the browser wrote it; the one colour reader turns it into sRGB here.
   for (const f of rec.frames) for (const g of f.ghosts ?? []) g.color = g.paint ? cssColorToRgba(g.paint).slice(0, 3) : null
   return rec
 }
 
 export const since = (r: Rec, f: Frame) => f.at - r.t0
+/** A frame's time from the press at both ends of what is known of it (no upper bound: NaN, no conclusion). */
+export const sinceBounds = (r: Rec, f: Frame): Bounds => boundsFrom({ t0: r.t0, from: r.t0From }, f.at, r.sentAt)
+/** The frames after the press at both ends: from the listener, `lower` starts at its handler and `upper` at the read before the send, so what was drawn while the press waited is in it. */
+export function framesAfterPress(r: Rec): { lower: Frame[]; upper: Frame[] } {
+  const lower = r.frames.filter((f) => since(r, f) > 0)
+  return { lower, upper: r.t0From === 'listener' ? r.frames.filter((f) => f.at > (r.sentAt ?? -Infinity)) : lower }
+}
 export const maxMove = (r: Rec, id: string) => {
   const tops = r.frames.map((f) => f.cards[id]).filter((x): x is number => typeof x === 'number')
   return tops.length ? Math.max(...tops.map((t) => Math.abs(t - tops[0]!))) : 0
@@ -213,12 +225,14 @@ export function expectGlide(r: Rec, id: string): { peakPxMs: number; planPxMs: n
   return { peakPxMs: +peak.toFixed(3), planPxMs: +plan.toFixed(3) }
 }
 /** When the close was over: no copy left and the card below at rest. */
-export function goneAt(r: Rec, below?: string): number {
+export const goneAt = (r: Rec, below?: string): number => goneBounds(r, below).lower
+/** The same at both ends of what is known of the press's time. */
+export function goneBounds(r: Rec, below?: string): Bounds {
   const end = r.frames.at(-1)!
   const rest = below ? end.cards[below] : null
   const i = r.frames.findIndex((f, k) => k > 0 && f.ghosts.length === 0 && (rest == null || Math.abs((f.cards[below!] ?? NaN) - rest) < 0.5)
     && r.frames.slice(k).every((g) => g.ghosts.length === 0))
-  return i < 0 ? Infinity : since(r, r.frames[i]!)
+  return i < 0 ? { lower: Infinity, upper: Infinity } : sinceBounds(r, r.frames[i]!)
 }
 /**
  * When a close is over at the latest: the copy fades from his press (OUT_MS), then the glide

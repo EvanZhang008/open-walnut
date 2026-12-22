@@ -36,16 +36,15 @@
  * The specs' listeners run inside the page (an init script or page.evaluate), where nothing can be
  * imported: `installEventStart` puts `window.__walnutEventStart(e)` on the page, and the listener
  * calls it first thing. Ratchet: tests/core/browser-event-start-ratchet.test.ts (no other read of
- * an event's `.timeStamp` under tests/e2e). The same rule in the product: web/src/utils/input-time.ts.
+ * an event's `.timeStamp` under tests/e2e), and browser-event-start-verdict-ratchet.test.ts beside it (no
+ * time limit from an input judged on its lower bound alone). The same rule in the product:
+ * web/src/utils/input-time.ts.
  *
- * Test-only trial switch, PW_EVENT_START_TRIAL (to prove the listener path on Linux, where every
- * stamp is on the page's clock): `foreign` moves every stamp a clock away; `stall-before=<ms>`
- * holds the page's main thread that long from just after the anchor read, so the input waits for
- * it before its handler (the case a lower bound cannot see); `stall-after=<ms>` holds it that long
- * inside the listener, after the start is read (a slow handler, which a lower bound does see).
- * Comma separated; unset in every real run.
+ * Test-only trial switch: PW_EVENT_START_TRIAL (event-start-trial.ts), which proves the listener path
+ * on Linux; a run with it set never ends as a success.
  */
-import type { Locator, Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { runningTrial, trialOn, trialVerdict } from './event-start-trial'
 
 /** Where a start was read: the event's own time stamp, or performance.now() in the listener. */
 export type EventStartFrom = 'event' | 'listener'
@@ -81,12 +80,8 @@ export const EVENT_START_SCRIPT = `window.__walnutEventStart = (e) => {
   return { t0: start.t0, from: start.from, stamp };
 };`
 
-/** The trial switch, read from PW_EVENT_START_TRIAL (see the header). */
-export function eventStartTrial(spec: string | undefined = process.env.PW_EVENT_START_TRIAL): { shift: number; stallBefore: number; stallAfter: number } {
-  const parts = new Map((spec ?? '').split(',').map((p) => p.trim()).filter(Boolean).map((p) => [p.split('=')[0]!, Number(p.split('=')[1] ?? 0)]))
-  // A clock a long way ahead: past any page's performance.now(), as macOS WebKit's stamps are.
-  return { shift: parts.has('foreign') ? 1e12 : 0, stallBefore: parts.get('stall-before') ?? 0, stallAfter: parts.get('stall-after') ?? 0 }
-}
+/** This run's trial (event-start-trial.ts): all zero in a real run. */
+const trialHere = () => runningTrial(trialOn() ? test.info().config.globalTeardown : null)
 
 const onEveryLoad = new WeakSet<Page>()
 
@@ -96,7 +91,7 @@ const onEveryLoad = new WeakSet<Page>()
  * one runs after it).
  */
 export async function installEventStart(page: Page): Promise<void> {
-  const trial = eventStartTrial()
+  const trial = trialHere()
   const script = `window.__walnutEventTrial = ${JSON.stringify(trial)};\n${EVENT_START_SCRIPT}`
   if (!onEveryLoad.has(page)) {
     onEveryLoad.add(page)
@@ -114,25 +109,23 @@ export async function anchorSend(page: Page): Promise<number> {
     const at = performance.now()
     if (stall > 0) setTimeout(() => { const until = performance.now() + stall; while (performance.now() < until) { /* the trial's stall */ } }, 0)
     return at
-  }, eventStartTrial().stallBefore)
+  }, trialHere().stallBefore)
 }
 
 /**
  * A click on `target` sent the cheapest way, for an upper bound that counts as little of the tool
  * as can be: the target scrolled into view and visible first, then the anchor read, then
  * page.mouse.click on its middle (what locator.click clicks, without its waits after the anchor).
- * Returns the anchor.
+ * The pointer moves there after the anchor, as part of the click: work its hover starts delays the
+ * press as it does under locator.click, and is in both bounds (review r2 S1). Returns the anchor.
  */
 export async function clickAt(page: Page, target: Locator): Promise<number> {
   await target.scrollIntoViewIfNeeded()
   await target.waitFor({ state: 'visible' })
   const box = await target.boundingBox()
   if (!box) throw new Error('the target has no box to click')
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-  await page.mouse.move(x, y)
   const at = await anchorSend(page)
-  await page.mouse.click(x, y)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   return at
 }
 
@@ -187,7 +180,32 @@ export function anchoredUppers(inputs: ReadonlyArray<{ t0: number; from: EventSt
  * reading, and it never adds anything.
  */
 export function unconcluded(reasons: string[], what: string, holdsAtEasyEnd: boolean, holdsAtHardEnd: boolean, readings: string): void {
-  if (holdsAtEasyEnd && !holdsAtHardEnd) reasons.push(`${what}: holds on the lower bounds (the start read in the listener: the event's timeStamp was on another clock) but not on the upper bounds (from a read just before the tool sent the input), so it is not known: ${readings}`)
+  if (holdsAtEasyEnd && !holdsAtHardEnd) reasons.push(`${what}: holds at one end of the readings' bounds and not at the other (lower: the start read in the listener, the event's timeStamp being on another clock; upper: from a read just before the tool sent the input), so it is not known: ${readings}`)
+}
+
+/** A time from an input at both ends: the same number twice where the start was the event's own; `upper` NaN or Infinity where no bound is known. */
+export interface Bounds { lower: number; upper: number }
+
+/** The time from an input whose start was read as `start` to `at`, at both ends; `anchor`, the page's clock just before it was sent. */
+export function boundsFrom(start: { t0: number; from?: EventStartFrom }, at: number, anchor: number | undefined): Bounds {
+  const lower = at - start.t0
+  return { lower, upper: start.from === 'listener' ? upperFromAnchor(at, anchor ?? Number.NaN) : lower }
+}
+
+/** How far from the input a time is, before it or after: the nearest and the farthest its bounds let it be. */
+export function apart(read: Bounds): Bounds {
+  return { lower: read.lower > 0 ? read.lower : read.upper < 0 ? -read.upper : 0, upper: Math.max(Math.abs(read.lower), Math.abs(read.upper)) }
+}
+
+/**
+ * A time limit from an input, judged whole: red when `read.lower` is not under `limit`, passed when
+ * `read.upper` is too, and otherwise a reason in `reasons` (end the test with endWithoutConclusion).
+ * `unit`: what is counted, where it is not ms (frames).
+ */
+export function judgeUnder(reasons: string[], what: string, read: Bounds, limit: number, unit = 'ms'): void {
+  const readings = `${Math.round(read.lower)} to ${Math.round(read.upper)} ${unit}, under ${Math.round(limit)} ${unit}`
+  expect(read.lower, `${what} (${readings})`).toBeLessThan(limit)
+  unconcluded(reasons, what, read.lower < limit, read.upper < limit, readings)
 }
 
 /**
@@ -196,7 +214,7 @@ export function unconcluded(reasons: string[], what: string, holdsAtEasyEnd: boo
  */
 export function endWithoutConclusion(t: { info(): { errors: unknown[]; annotations: Array<{ type: string; description?: string }> }; skip(condition: boolean, description: string): void }, reasons: readonly string[]): void {
   if (reasons.length === 0) return
-  const why = `NO CONCLUSION on the budget, read from the listener: ${reasons.join(' | ')}`
+  const why = `NO CONCLUSION on the budget, read from the listener: ${reasons.join(' | ')}${trialOn() ? ` (${trialVerdict()})` : ''}`
   console.log(`EVENT-START ${why}`)
   t.info().annotations.push({ type: 'no-conclusion', description: why })
   if (t.info().errors.length === 0) t.skip(true, why)

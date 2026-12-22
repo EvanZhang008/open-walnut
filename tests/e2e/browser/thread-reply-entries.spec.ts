@@ -51,7 +51,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
+import { boundsFrom, clickAt, endWithoutConclusion, judgeUnder, installEventStart, sayStart, type EventStartFrom, type EventStartPage } from './event-start'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
@@ -799,7 +799,7 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   const ack = mid.getByTestId('org-thread-entry-ack')
   await ack.hover()
   await watchEntry(page, 'tm-00000000e813')
-  await ack.click()
+  const sentAt = await clickAt(page, ack)
   await page.mouse.move(4, 450)
   // Never held for a still: a fade held still lets the close's own clocks run on, so the answer below
   // would glide up under a copy held half faint (freezeMidFade); the motion is judged as it plays.
@@ -820,7 +820,8 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   expect(first, 'the answer\'s copy').toBeTruthy()
   // On a loaded machine a frame waits in the CPU queue (over 400 ms measured), so the wall time is judged on
   // a quiet one (cpu-reference.ts); the copy's place and size are judged always.
-  if (quiet) expect(since(first!), 'within about 100 ms of his press').toBeLessThan(200)
+  const reasons: string[] = []
+  if (quiet) judgeUnder(reasons, 'the copy within about 100 ms of his press', boundsFrom({ t0: r.t0, from: r.t0From }, first!.at, sentAt), 200)
   expect(Math.abs(first!.ghost!.top - was.y)).toBeLessThanOrEqual(1)
   expect(Math.abs(first!.ghost!.bottom - first!.ghost!.top - was.height)).toBeLessThanOrEqual(1)
   // Nothing drawn over it, and one fade where it stands: as drawn it only grows fainter until it is gone.
@@ -846,6 +847,7 @@ test('with the close motion: the answer he acknowledged alone fades where it sta
   await expect.poll(() => rows.find((x) => x.part === 'entry'), { timeout: 10_000 }).toMatchObject({ played: true, kind: 'his', part: 'entry', threadId: T.motion, ended: 'done' })
   console.log('close motion, one answer', JSON.stringify({ copyAtMs: Math.round(since(first!)), faintest: +low.toFixed(2), row: rows.find((x) => x.part === 'entry') }))
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 test('with the close motion: when the card leaves while its answer still fades, only the card\'s close plays', async ({ page }) => {

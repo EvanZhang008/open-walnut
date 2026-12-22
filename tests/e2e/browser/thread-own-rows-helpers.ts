@@ -6,6 +6,7 @@
  * and thread-card-boxes-close-motion.spec.ts.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
+import { clickAt } from './event-start'
 import { afterRest, listDrawnWhole, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
 
@@ -74,7 +75,7 @@ export async function pressAndRecord(page: Page, root: string, control: Locator,
     mo.observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-testid', 'style', 'data-folded', 'data-user-folded'] })
     setTimeout(() => mo.disconnect(), 1_000) // fixed-sleep-ok: the page's own record of its first second, never a wait of the test
   }, root)
-  await control.click()
+  const sentAt = await clickAt(page, control)
   await page.locator(`[data-testid="${copy}"]`).waitFor({ timeout: 5_000 })
   // Where the copy's own close clock starts (its box's fade), on the page's clock: his click, or later.
   const copyStart = await page.locator(`[data-testid="${copy}"]`).first().evaluate((el) => {
@@ -85,7 +86,7 @@ export async function pressAndRecord(page: Page, root: string, control: Locator,
   await afterRest(page, 12)
   const changes = await page.evaluate(() => (window as unknown as { __rowsChanged: string[] }).__rowsChanged)
   const boxes = crossingsAfterOut(await stopBoxes(page))
-  return { r: await stopFrames(page), rows, changes, boxes, copyStart }
+  return { r: await stopFrames(page, sentAt), rows, changes, boxes, copyStart }
 }
 
 /** No two rows' words drawn over each other from the frame the copy left the flow until the page is at rest. */

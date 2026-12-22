@@ -22,7 +22,8 @@
  *
  * What the scan does not see, said so here (none of them is under tests/e2e as of 2026-12-22, by
  * git grep): a read through Reflect.get(e, 'timeStamp'), a key held in a variable (e[k]), or
- * Object.getOwnPropertyDescriptor on Event.prototype; Event Timing entries (PerformanceObserver type
+ * Object.getOwnPropertyDescriptor on Event.prototype; an assignment pattern
+ * (`({ timeStamp: t } = e)`), or page text without the dot (`'const { timeStamp } = e'`); Event Timing entries (PerformanceObserver type
  * 'event' or 'first-input': their startTime and processingStart are on the event's own clock too);
  * files outside tests/e2e; and the product's own readings a spec may judge (web/src reads the raw
  * stamp into its client budgets, e.g. KeyboardCommandsHost's `until('newTask', e.timeStamp, ...)`,
