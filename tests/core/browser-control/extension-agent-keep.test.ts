@@ -35,6 +35,10 @@ const b = {
   nextId: 500,
   scriptLate: [] as number[],
   queryHangs: 0,
+  /** Ends a `tabs.query` that hangs (queryHangs), in the order they were asked. */
+  release: [] as Array<() => void>,
+  /** The tabs a script was put into. */
+  scripts: [] as number[],
 }
 const PAGE = 'chrome-extension://walnut/agent-window.html'
 const area = (name: 'session' | 'local') => ({
@@ -76,7 +80,10 @@ const fake = {
     get: async (id: number) => { const t = b.tabs.get(id); if (!t) throw new Error('No tab'); return { ...t } },
     create: async (o: { url: string; windowId: number }) => { const t = { id: b.nextId++, windowId: o.windowId, url: o.url }; b.tabs.set(t.id, t); return { ...t } },
     update: async (id: number, o: { url?: string; active?: boolean }) => { const t = b.tabs.get(id)!; if (o.url) t.url = o.url; return { ...t } },
-    query: async () => (b.queryHangs-- > 0 ? new Promise<Tab[]>(() => {}) : [...b.tabs.values()].map((t) => ({ ...t }))),
+    query: async () => {
+      const now = () => [...b.tabs.values()].map((t) => ({ ...t }))
+      return b.queryHangs-- > 0 ? new Promise<Tab[]>((r) => { b.release.push(() => r(now())) }) : now()
+    },
     remove: async (id: number) => { b.removed.push(id); b.tabs.delete(id) },
     ungroup: async (id: number) => { b.tabs.get(id)!.groupId = -1 },
     onAttached: ev(listeners.attached), onCreated: ev(listeners.tabCreated), onRemoved: ev(listeners.tabRemoved), onMoved: ev(listeners.tabMoved), onUpdated: ev(listeners.tabUpdated),
@@ -86,6 +93,7 @@ const fake = {
   scripting: {
     executeScript: async (o: { target: { tabId: number }; args: [string] }) => {
       const t = b.tabs.get(o.target.tabId)
+      b.scripts.push(o.target.tabId)
       if (!t || t.noScript) throw new Error('Cannot access contents of the page')
       if (o.args[0]) t.mark = o.args[0]
       const result = t.mark ?? ''
@@ -140,7 +148,7 @@ function reload(): void {
 }
 
 beforeEach(() => {
-  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500; b.scriptLate = []; b.queryHangs = 0
+  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500; b.scriptLate = []; b.queryHangs = 0; b.release = []; b.scripts = []
   reload()
 })
 afterEach(() => { vi.useRealTimers(); keep._resetKeepForTesting() })
@@ -558,6 +566,42 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     expect((b.local[keep.KEPT] as { reloading?: number }).reloading).toBeGreaterThan(0)
   })
 
+  it('the write right before a reload has its own time limit: the reload never waits on a call that does not answer', async () => {
+    working()
+    await keep.startKeep(api, true)
+    vi.useFakeTimers()
+    b.queryHangs = 1
+    let ended = false
+    void keep.keepForReload(api).then(() => { ended = true })
+    await vi.advanceTimersByTimeAsync(2 * keep.WRITE_MS + 10)
+    expect(ended).toBe(true)
+  })
+
+  // The class: the mirror on disk is the latest write's. A write that hung read the agents' tabs as
+  // they were; waking after a later one, it would name a page the person took since as the agents'.
+  it('a write that hung and wakes after a later one marks no page and writes nothing', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    const before = (b.local[keep.KEPT] as { window: { mark: string } }).window.mark
+    vi.useFakeTimers()
+    b.queryHangs = 1
+    void keep.keepForReload(api)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(b.release).toHaveLength(1)
+    // The person takes the agents' page over, in place.
+    ;(b.session.agentTabs as Record<string, Record<string, unknown>>)[31].taken = true
+    void keep.keepForReload(api)
+    await vi.advanceTimersByTimeAsync(keep.WRITE_MS + keep.MARK_MS + 10)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+    const at = (b.local[keep.KEPT] as { at: number }).at
+    b.release.shift()!()
+    await vi.advanceTimersByTimeAsync(keep.WRITE_MS + keep.MARK_MS + 10)
+    expect((b.local[keep.KEPT] as { window?: unknown; at: number })).toMatchObject({ at })
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+    expect(b.tabs.get(31)!.mark).toBe(before)
+  })
+
   it('a page dragged out of the agent window loses the mark at once, before the mirror is written again', async () => {
     working()
     await keep.startKeep(api, true)
@@ -568,12 +612,83 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     for (const f of listeners.attached) f(31)
     await vi.waitFor(() => expect(b.tabs.get(31)!.mark).not.toBe(mark), { timeout: 1000, interval: 5 })
     expect((b.local[keep.KEPT] as { window: { mark: string } }).window.mark).toBe(mark)
+    // A tab that holds no mark (one of the person's, between their windows) gets no script.
+    b.scripts = []
+    // (The listener decides before it returns: a script would have been put in by now.)
+    for (const f of listeners.attached) f(11)
+    expect(b.scripts).not.toContain(11)
+  })
+
+  // The class: a page that stops being the agents' holds no mark the mirror on disk names, from that moment.
+  it.each<[string, () => Promise<void>]>([
+    ['an agent took it for the person (taken)', async () => { await fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', taken: true, history: [] } } }) }],
+    ['the person was handed it', async () => { await fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', handed: 'github.com', history: [] } } }) }],
+    ['the person drives it', async () => { await fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', driving: 5, history: [] } } }) }],
+    ['the person took it back with Stop', async () => { await fake.storage.session.set({ agentTabs: {}, agentMade: {} }) }],
+    ['the person opened a tab of theirs beside it', async () => { b.tabs.set(38, { id: 38, windowId: 3, url: 'https://news.example.com/' }); for (const f of listeners.tabCreated) f({ id: 38, windowId: 3 }) }],
+  ])('the page loses its mark at once, before the mirror is written again, when %s', async (_name, change) => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    const mark = (b.local[keep.KEPT] as { window: { mark: string } }).window.mark
+    expect(b.tabs.get(31)!.mark).toBe(mark)
+    vi.useFakeTimers()
+    await change()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(b.tabs.get(31)!.mark).not.toBe(mark)
+    expect((b.local[keep.KEPT] as { window?: { mark: string } }).window?.mark).toBe(mark)
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + keep.MARK_MS)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+  })
+
+  it('a change that leaves every page the agents\' puts no script into them before the next write', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    vi.useFakeTimers()
+    b.scripts = []
+    await fake.storage.session.set({ agentFilled: { 9: ['https://github.com'] } })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(b.scripts).toEqual([])
+  })
+
+  it('a write under way when a page is dragged out does not put the mark back', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    vi.useFakeTimers()
+    b.queryHangs = 1
+    void keep.keepForReload(api)
+    await vi.advanceTimersByTimeAsync(10)
+    b.tabs.get(31)!.windowId = 1
+    for (const f of listeners.attached) f(31)
+    await vi.advanceTimersByTimeAsync(10)
+    const cleared = b.tabs.get(31)!.mark
+    // The write under way read the tabs before the drag (its answer comes now, as they were then).
+    b.tabs.get(31)!.windowId = 3
+    b.release.shift()!()
+    b.tabs.get(31)!.windowId = 1
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + keep.MARK_MS + 10)
+    expect(b.tabs.get(31)!.mark).toBe(cleared)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
   })
 
   it('the mark lives in the extension\'s own world of the page, which the page cannot read or write: never the page\'s own (MAIN)', () => {
-    const code = fs.readFileSync(path.join(process.cwd(), 'packages/browser-extension/src/agent-keep.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    expect(code).toMatch(/executeScript\(/)
-    expect(code).not.toMatch(/\bworld\b/)
+    const SRC = path.join(process.cwd(), 'packages/browser-extension/src')
+    // (Comments out, those at a line's end too: a word in one is no option.)
+    const code = (f: string) => fs.readFileSync(path.join(SRC, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    expect(code('agent-keep.ts')).toMatch(/executeScript\(/)
+    expect(code('agent-keep.ts')).not.toMatch(/\bworld\b|\bMAIN\b/)
+    // The class: the page's own world is used only where listed, each for what the page itself must see.
+    const main: Record<string, string> = {
+      'agent-api.ts': 'only the type of the call (no call of its own)',
+      'agent-passkey.ts': 'the passkey watch reads what the page asks of the browser',
+      'agent-popups.ts': 'the popup patch replaces the page\'s own window.open',
+      'page-leave-ask.ts': 'the leave-page ask is the page\'s own handler',
+      'bg-passkey.ts': 'the passkey page script answers the page\'s own calls',
+    }
+    const found = fs.readdirSync(SRC).filter((f) => f.endsWith('.ts') && /['"`]MAIN['"`]/.test(code(f)))
+    expect(found.sort()).toEqual(Object.keys(main).sort())
   })
 
   it('the same sites in another order are not that window', async () => {

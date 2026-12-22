@@ -862,7 +862,9 @@ minute), so an extension that was off for a while never takes a window of the pe
 agents'. The same sites in a row prove nothing by themselves (a window of the person's on the site
 an agent just left): each mirror puts a new mark into every page it writes down, in the
 extension's own world of the page, which Safari keeps through the update, and the window found
-must hold that mark in every page. After
+must hold that mark in every page. A page that stops being the agents' (taken, handed over,
+given back, driven, dragged out) loses the mark at once, and a mirror write that a later one has
+passed marks and writes nothing. After
 such an update no message reaches a page that was loaded before it, whatever is put into the page
 (a new load mends it): in Safari `reachPage` (`page-reach.ts`) loads an agents' own page again,
 once, at the address it has then, when the script it put in ran and still nothing answers, and

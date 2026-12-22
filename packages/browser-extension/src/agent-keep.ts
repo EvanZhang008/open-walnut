@@ -42,9 +42,13 @@
  *     an extension that was off for a while did not see which windows were closed and opened,
  *     and a window of the person's with the same sites in it is never taken for the agents'.
  *     A change of the agent window's tabs (one made, closed, moved, on another address, loaded)
- *     writes the mirror again at once there, so what is left is a page of the agents' that the
- *     person took back in the last MIRROR_MS before the update (it still holds the mark). An old
- *     agent window that was not found (two alike, a page loaded since) stays the person's to close.
+ *     writes the mirror again at once there, and a page that stops being the agents' (taken,
+ *     handed over, given back with Stop, driven, dragged out, a tab of the person's beside it)
+ *     loses its mark the moment the change is seen (`unmarkLeft`), before that write. The
+ *     mirror's writes run one after the other, and one that a later write has passed (it hung,
+ *     or a page left the agents' while it ran) marks no page and writes nothing, so the mirror
+ *     on disk never names a page by what was true before. An old agent window that was not
+ *     found (two alike, a page loaded since) stays the person's to close.
  *   - Nothing here focuses a window or changes a tab: it reads ids and writes storage.
  */
 import { ext, isSafari } from './ext'
@@ -122,7 +126,7 @@ function tabIdsOf(values: Kept['values']): number[] {
   return [...ids].filter(Number.isInteger)
 }
 
-async function snapshot(api: KeepApi): Promise<Kept> {
+async function snapshot(api: KeepApi, current: () => boolean = () => true): Promise<Kept> {
   const values = await api.storage.session.get([...KEPT_KEYS]) as Kept['values']
   const tabs: Kept['tabs'] = {}
   for (const id of tabIdsOf(values)) {
@@ -134,7 +138,7 @@ async function snapshot(api: KeepApi): Promise<Kept> {
   for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const { history: _h, ...rest } = asMap(rec); holdings[k] = rest }
   // Only where an update gives new ids (`relocated`): no other browser reads it.
   state.window = typeof values.agentWindow === 'number' ? values.agentWindow : undefined
-  const window = state.renumbers ? await agentWindowPages(api, values) : undefined
+  const window = state.renumbers ? await agentWindowPages(api, values, current) : undefined
   return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs, ...(window ? { window } : {}) }
 }
 
@@ -164,7 +168,37 @@ async function pageMark(api: KeepApi, tabId: number, set = ''): Promise<string> 
  * mark, and nothing is written: that window is then never found again by its pages, so no page of
  * the person's becomes an agents' leftover that the tidy closes.
  */
-async function agentWindowPages(api: KeepApi, values: Kept['values']): Promise<Kept['window']> {
+async function agentWindowPages(api: KeepApi, values: Kept['values'], current: () => boolean): Promise<Kept['window']> {
+  const found = await agentsPages(api, values)
+  // A write whose turn has passed (`writeMirror`) read the agents' tabs as they were: it marks nothing.
+  if (!current()) return undefined
+  if (!found) { state.marked = new Set(); return undefined }
+  // A new mark each time: a page that left the agents' since (the person took it) keeps an old one.
+  const mark = crypto.randomUUID()
+  const took = await Promise.all(found.ids.map((id) => pageMark(api, id, mark)))
+  if (!current()) return undefined
+  const all = took.every((m) => m === mark)
+  state.marked = new Set(all ? found.ids : [])
+  return all ? { origins: found.origins, mark } : undefined
+}
+
+/**
+ * A page that holds the mark of the mirror on disk and is no longer one of the agent window's own
+ * (the person took it, was handed it, got it back with Stop, drives it, or put a tab of theirs
+ * beside it) loses the mark now, not at the next write a moment later; a write under way is past.
+ */
+async function unmarkLeft(api: KeepApi): Promise<void> {
+  if (!state.marked.size) return
+  const found = await agentsPages(api, await api.storage.session.get([...KEPT_KEYS]) as Kept['values'])
+  const still = new Set(found?.ids ?? [])
+  const left = [...state.marked].filter((id) => !still.has(id))
+  if (!left.length) return
+  state.turn++
+  for (const id of left) { state.marked.delete(id); void pageMark(api, id, crypto.randomUUID()) }
+}
+
+/** The agent window's pages, when every tab there is the agents' (above): their sites in the order of the tabs, and their tabs. */
+async function agentsPages(api: KeepApi, values: Kept['values']): Promise<{ origins: string[]; ids: number[] } | undefined> {
   const windowId = values.agentWindow
   if (typeof windowId !== 'number') return undefined
   const tabs = await Promise.resolve().then(() => api.tabs.query?.({ windowId })).catch(() => undefined)
@@ -183,11 +217,7 @@ async function agentWindowPages(api: KeepApi, values: Kept['values']): Promise<K
     origins.push(originOf(u))
     ids.push(t.id)
   }
-  if (!origins.length) return undefined
-  // A new mark each time: a page that left the agents' since (the person took it) keeps an old one.
-  const mark = crypto.randomUUID()
-  const took = await Promise.all(ids.map((id) => pageMark(api, id, mark)))
-  return took.every((m) => m === mark) ? { origins, mark } : undefined
+  return origins.length ? { origins, ids } : undefined
 }
 
 /**
@@ -314,6 +344,10 @@ const state = {
   window: undefined as number | undefined,
   /** The mirror's writes, one after the other: each puts its own mark into the pages (`agentWindowPages`). */
   writing: Promise.resolve() as Promise<void>,
+  /** The write whose turn it is: one given up on (WRITE_MS), or begun before a page left the agents', is past. */
+  turn: 0,
+  /** The tabs whose pages hold the mark of the mirror on disk. */
+  marked: new Set<number>(),
   /** What a restore wrote, while a browser start may still say those ids were the run before's. */
   restored: undefined as Record<string, unknown> | undefined,
   firstChangeAt: 0,
@@ -324,9 +358,19 @@ const state = {
 /** Resolves once the kept state is back (or known to be gone): every reader of the agent's state awaits it. */
 export const keptReady = (): Promise<void> => state.ready
 
+/**
+ * One write of the mirror, after the one before it (or WRITE_MS after that one began, when it never
+ * ends). A write that a later one has passed read the agents' tabs as they were then: when it
+ * wakes it marks no page and writes nothing, so the mirror on disk is always the latest write's.
+ */
 function writeMirror(api: KeepApi, extra: Partial<Kept> = {}): Promise<void> {
-  const write = state.writing.then(async () => { await api.storage.local.set({ [KEPT]: { ...(await snapshot(api)), ...extra } }) })
-  state.writing = within(write.catch(() => undefined), WRITE_MS, undefined).then(() => undefined)
+  const write = state.writing.then(async () => {
+    const turn = ++state.turn
+    const kept = await snapshot(api, () => turn === state.turn)
+    if (turn === state.turn) await api.storage.local.set({ [KEPT]: { ...kept, ...extra } })
+  })
+  // (Its time runs from when it begins, not from when it was asked for behind another.)
+  state.writing = state.writing.then(() => within(write.catch(() => undefined), WRITE_MS, undefined)).then(() => undefined)
   return write
 }
 
@@ -393,15 +437,26 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
     state.wake?.(false)
     if (state.restored) void dropRestored(api)
   })
-  api.storage.onChanged?.addListener((changes, area) => { if (area === 'session' && KEPT_KEYS.some((k) => k in changes)) mirrorSoon(api) })
-  // A tab the person dragged to another window: where it is now. Where pages are marked, its page
-  // loses the mark the mirror on disk names at once (one of the agents' still there gets the next).
-  api.tabs.onAttached?.addListener((tabId) => { if (renumbers) void pageMark(api, tabId, crypto.randomUUID()); mirrorSoon(api) })
+  api.storage.onChanged?.addListener((changes, area) => {
+    if (area !== 'session' || !KEPT_KEYS.some((k) => k in changes)) return
+    void unmarkLeft(api).catch(() => undefined)
+    mirrorSoon(api)
+  })
+  // A tab the person dragged to another window: where it is now. A page that holds the mark of the
+  // mirror on disk loses it at once, and a write under way is past (it would put the mark back).
+  api.tabs.onAttached?.addListener((tabId) => {
+    if (state.marked.delete(tabId)) { state.turn++; void pageMark(api, tabId, crypto.randomUUID()) }
+    mirrorSoon(api)
+  })
   if (renumbers) {
     // The agent window's pages changed with no kept key changing (the person closed a page there
     // and opened one of their own, a page went to another site, tabs were put in another order):
     // the mirror's sites are the ones there now, not the ones of a minute ago.
-    const inAgentWindow = (windowId: number | undefined) => { if (windowId !== undefined && windowId === state.window) mirrorSoon(api) }
+    const inAgentWindow = (windowId: number | undefined) => {
+      if (windowId === undefined || windowId !== state.window) return
+      void unmarkLeft(api).catch(() => undefined)
+      mirrorSoon(api)
+    }
     api.tabs.onCreated?.addListener((tab) => inAgentWindow(tab?.windowId))
     api.tabs.onRemoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
     api.tabs.onMoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
@@ -422,11 +477,12 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
 export async function keepForReload(api: KeepApi = ext as unknown as KeepApi): Promise<void> {
   await state.ready
   clearTimeout(state.timer)
-  await writeMirror(api, { reloading: Date.now() })
+  // (Its own time limit: the reload that follows must not wait on a browser call that never answers.)
+  await within(writeMirror(api, { reloading: Date.now() }), 2 * WRITE_MS, undefined)
 }
 
 export function _resetKeepForTesting(): void {
   clearTimeout(state.timer)
   clearInterval(state.every)
-  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, every: undefined, writing: Promise.resolve(), installed: false, started: false, renumbers: false, window: undefined, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
+  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, every: undefined, writing: Promise.resolve(), turn: 0, marked: new Set<number>(), installed: false, started: false, renumbers: false, window: undefined, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
 }
