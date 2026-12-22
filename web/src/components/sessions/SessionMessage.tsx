@@ -1080,8 +1080,8 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
   const expandedJsonHtml = useMemo(() => {
     if (!open) return '';
     const jsonStr = JSON.stringify(safeInput, null, 2);
-    return labels.read(() => injectJsonIdLinks(escapeHtml(jsonStr)));
-  }, [safeInput, open, labels]);
+    return injectJsonIdLinks(escapeHtml(jsonStr));
+  }, [safeInput, open]);
 
   // Result rendering with image detection (base64 content blocks + file paths)
   const { resultImages, resultTextHtml } = useMemo<{
