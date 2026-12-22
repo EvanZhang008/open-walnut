@@ -144,7 +144,7 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
-import { CardIdWordsOf, TitleWords, useRowWords, messageRowsOf } from './card-id-words';
+import { CardIdWordsOf, TitleWords, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -362,7 +362,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
-  const footAck = cardAckKept(boxed, boxes);
+  const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords));
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
   // Acknowledge, reading exactly the unread words drawn (never a close, a state or a decision). None on the compact card (it draws one entry).
   const everySeen = everyOn && replyCard && !boxed && !compact && !live ? everyCardAckSeen(t, { entries, holding }, { ackEach: entryAcks(t, { entries: entries.length, holding: holding.length, needs }), decision: needs, cardAck: cardAck && showsAcknowledge(t) && !!ackPatch }) : null;

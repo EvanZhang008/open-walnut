@@ -386,13 +386,11 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
-  // The card's only box is its body, never a card inside the card (thread-card-boxes.css data-only-box).
-  const only = !earlierRow && !line && (head ? 1 : 0) + shown.length === 1;
   const descriptionRow = description ? <ThreadDescriptionRow threadId={t.id} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}
-    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})} {...(only ? { 'data-only-box': '' } : {})}>
+    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
       {/* The thread's own first post, above everything else, never folded (QA round 2 of 2026-12-20). */}
       {head && <ol className="org-thread-boxes is-head" data-testid="org-thread-head-box">{row(head.b, head.earlier)}</ol>}
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold

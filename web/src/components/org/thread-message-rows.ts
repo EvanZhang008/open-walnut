@@ -32,8 +32,14 @@ export function ownWordsOf(text: string | null | undefined, card: CardWords): st
 export function messageRowOf(b: RowBox, card: CardWords): MessageRow {
   if (b.kind === 'decision') return { who: 'ai', asks: 'decide', drawn: true };
   const words = !!b.live || !!ownWordsOf(b.text, card);
-  const ai = words && !(b.kind === 'opener' && card.hisOpener);
-  return { who: ai ? 'ai' : 'him', asks: ai && b.ack ? 'read' : null, drawn: words || b.messages.length > 0 || !!b.handedTo?.length };
+  // His: an opener he wrote, or his messages with no words for him under them.
+  const his = (b.kind === 'opener' && !!card.hisOpener) || (!words && b.messages.length > 0);
+  return { who: his ? 'him' : 'ai', asks: !his && words && b.ack ? 'read' : null, drawn: words || b.messages.length > 0 || !!b.handedTo?.length };
+}
+
+/** Some row of the card is the AI's (drawn or said by the head): the card's own Acknowledge has words to read. */
+export function saysToHim(boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, card: CardWords): boolean {
+  return [boxes.decision, ...boxes.open, ...boxes.earlier].some((b) => !!b && messageRowOf(b, card).who === 'ai');
 }
 
 /** The card's boxes as its rows draw them: a row not drawn is gone, a row that asks no read has no Acknowledge. */

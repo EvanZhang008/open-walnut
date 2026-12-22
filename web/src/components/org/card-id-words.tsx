@@ -15,7 +15,7 @@ import { withoutThreadIds } from './thread-id-words';
 import { CardIds, useCardIds } from './card-ids';
 import type { CardWords } from './thread-message-rows';
 
-export { messageRowsOf } from './thread-message-rows';
+export { messageRowsOf, saysToHim } from './thread-message-rows';
 
 /** What the card's rich words draw of a text (AgentTextWords): its ids out under the switch, kept as links with thread_id_links on. */
 function useRichIds(id: string): ((text: string) => string) | null {

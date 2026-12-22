@@ -10,7 +10,7 @@
  * and a reply, AI words alone, a holding line, two replies, with numbered requests in every state. Fails
  * when a box draws a state word, when a box with no words of its own is drawn, when an Acknowledge
  * stands over no AI words for him, when the card's "Acknowledge n replies" counts other than its boxes'
- * Acknowledges, or when the card's only box keeps a frame of its own. The chat card reads the same rule
+ * Acknowledges. The chat card reads the same rule
  * (its Acknowledge only over words of its own): its source, read here. Invented garden data.
  */
 import fs from 'node:fs'
@@ -163,8 +163,6 @@ function wrongOf(card: Element, name: string): string[] {
   if (HIS.includes(name) && card.querySelector('[data-testid="org-thread-ack"]')) out.push(`${name}: the card's Acknowledge over none of the AI's words`)
   const all = card.querySelector('[data-testid="org-thread-ack-all"]')
   if (all && Number(all.getAttribute('data-n')) !== acks) out.push(`${name}: "Acknowledge ${all.getAttribute('data-n')} replies" over ${acks} box Acknowledges`)
-  const ground = card.querySelector('[data-testid="org-thread-boxes"]')
-  if (boxes.length === 1 && ground && !ground.querySelector('[data-testid="org-thread-history"]') && !ground.hasAttribute('data-only-box')) out.push(`${name}: its only box keeps a frame of its own`)
   return out
 }
 
@@ -194,14 +192,14 @@ describe('one row per message: no state word in a box, no empty box, an Acknowle
 })
 
 describe('the model itself (pure)', async () => {
-  const { messageRowOf, messageRowsOf } = await import('../../web/src/components/org/thread-message-rows')
+  const { messageRowOf, messageRowsOf, saysToHim } = await import('../../web/src/components/org/thread-message-rows')
   const card = { title: TITLE, description: DESC, hisOpener: false }
   const box = (more: Record<string, unknown>) => ({ key: 'k', ackId: 'k', kind: 'answer', messages: [], at: at(5), ack: { id: 'k', at: at(5) }, ...more }) as never
   it('who and what each row asks', () => {
     expect(messageRowOf(box({ kind: 'decision', ack: null }), card)).toEqual({ who: 'ai', asks: 'decide', drawn: true })
     expect(messageRowOf(box({ text: 'Five centimetres.' }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })
-    expect(messageRowOf(box({ kind: 'opener', text: TITLE }), card)).toEqual({ who: 'him', asks: null, drawn: false })
-    expect(messageRowOf(box({ kind: 'opener', text: ` ${DESC} ` }), card)).toEqual({ who: 'him', asks: null, drawn: false })
+    expect(messageRowOf(box({ kind: 'opener', text: TITLE }), card)).toEqual({ who: 'ai', asks: null, drawn: false })
+    expect(messageRowOf(box({ kind: 'opener', text: ` ${DESC} ` }), card)).toEqual({ who: 'ai', asks: null, drawn: false })
     expect(messageRowOf(box({ kind: 'opener', text: 'Find the mulch.' }), { ...card, hisOpener: true })).toEqual({ who: 'him', asks: null, drawn: true })
     expect(messageRowOf(box({ kind: 'waiting', messages: [{ id: 'tm-1' }] }), card)).toEqual({ who: 'him', asks: null, drawn: true })
     expect(messageRowOf(box({ live: true }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })
@@ -211,5 +209,9 @@ describe('the model itself (pure)', async () => {
     expect(messageRowsOf(kept, card)).toBe(kept)
     const b = messageRowsOf({ decision: null, open: [box({ kind: 'opener', text: '' }), box({ kind: 'waiting', messages: [{ id: 'tm-1' }] })], earlier: [] }, card)
     expect(b.open.map((x: { kind: string; ack: unknown }) => [x.kind, x.ack])).toEqual([['waiting', null]])
+  })
+  it('the card\'s own Acknowledge has AI words to read: an opener that is only the title is the AI\'s (the head says it), his words alone are not', () => {
+    expect(saysToHim({ decision: null, open: [box({ kind: 'opener', text: TITLE })], earlier: [] }, card)).toBe(true)
+    expect(saysToHim({ decision: null, open: [box({ kind: 'opener', text: 'Find the mulch.' }), box({ kind: 'waiting', messages: [{ id: 'tm-1' }] })], earlier: [] }, { ...card, hisOpener: true })).toBe(false)
   })
 })
