@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import {
   VALID_SESSION_EFFORT_IDS,
   VALID_SESSION_MODEL_IDS,
@@ -745,7 +746,7 @@ export async function createForkSiblingTask(
     const placeholderTitle = newTitle;
     const prompt = opts.prompt;
     const titleSource = `${opts.source}-title`;
-    void (async () => {
+    void keepStoreWork((async () => {
       try {
         const { summarizeForkPrompt } = await import('../fork-title.js');
         const label = await summarizeForkPrompt(prompt);
@@ -771,7 +772,7 @@ export async function createForkSiblingTask(
           taskId: forkId, error: err instanceof Error ? err.message : String(err),
         });
       }
-    })();
+    })());
   }
 
   return { task, ...(forkGroupId ? { groupId: forkGroupId } : {}) };

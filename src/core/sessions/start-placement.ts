@@ -25,6 +25,7 @@ import type { SessionEngine, Task } from '../types.js';
 import type { PackReply } from '../transfer/daemon-transfer-client.js';
 import { clause } from '../../utils/format.js';
 import { TASK_DIR_MARKER } from '../../lib/task-dir.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import { HERE_TAG_WORDS, macLackSentence, macToolsHead, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError, type MacToolsNeed } from '../hosts/mac-tools-place.js';
 
 export interface StartPlacement {
@@ -63,7 +64,8 @@ class PlacementTimeout extends Error {}
 async function within<T>(work: Promise<T>, deadline: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
+    // Work past the budget goes on with nobody waiting: kept, so a test's end waits it out.
+    return await Promise.race([keepStoreWork(work), new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new PlacementTimeout(`${what} took longer than the placement budget`)), Math.max(0, deadline - Date.now()));
       timer.unref?.();
     })]);

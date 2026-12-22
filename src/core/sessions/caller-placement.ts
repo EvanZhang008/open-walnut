@@ -61,6 +61,7 @@ import { CLOUD_MODE } from '../../constants.js';
 import { bus, EventNames } from '../event-bus.js';
 import { isCompanion } from '../server-role.js';
 import { log } from '../../logging/index.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import type { Task } from '../types.js';
 
 /** The caller's task, as placement needs it. */
@@ -562,7 +563,7 @@ export async function joinOrCreateSiblingFolder(
     }, ['web-ui'], { source: opts.eventSource });
     const gid = r.group_id;
     const titles = opts.refineTitles ?? [source.title];
-    void (async () => {
+    void keepStoreWork((async () => {
       try {
         const { summarizeGroupLabel } = await import('../fork-title.js');
         const label = await summarizeGroupLabel(titles);
@@ -575,7 +576,7 @@ export async function joinOrCreateSiblingFolder(
           groupId: gid, error: err instanceof Error ? err.message : String(err),
         });
       }
-    })();
+    })());
     return { groupId: gid, label: r.label, created: true, ...(r.parent_id ? { parentId: r.parent_id } : {}) };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);

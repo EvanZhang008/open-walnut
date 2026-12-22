@@ -5,6 +5,7 @@
  * A person's own pick is never undone.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 
@@ -53,7 +54,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const s of stops) s(); stops = [];
   resetQuietTurnsForTest();
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 });

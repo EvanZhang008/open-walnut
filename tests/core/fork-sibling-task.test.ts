@@ -8,6 +8,7 @@
  * whether the background refine is allowed to run at all.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 import fs from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
@@ -44,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // Let any fire-and-forget refine settle before the store is wiped under it.
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   closeDb();
   // The refine also renames the fork's SESSION (fork-session-title.ts), which
   // opens the session store in this temp home — close it, or its WAL files are

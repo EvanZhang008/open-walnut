@@ -3,6 +3,7 @@ import { isPersonSource } from './sessions/send-sent-by.js';
 import { RECENT_OPENED_KEY } from './recent-opened-list.js';
 import { log } from '../logging/index.js';
 import { ambientTestRun } from './test-run.js';
+import { keepStoreWork } from '../lib/kept-work.js';
 
 /** How long a create or send waits for its touch to save; tests that read the file right after wait it out. */
 export const recentTouchWait = { ms: 1000 };
@@ -10,14 +11,14 @@ export const recentTouchWait = { ms: 1000 };
 /**
  * Every touch save still running: a send waits at most recentTouchWait for its own and a message
  * capture never waits, so a save can go on after its caller. A test's teardown awaits them
- * (_settleRecentTouchesForTesting) before its store goes; else the late save writes
+ * (_settleRecentTouchesForTesting, or endKeptWork as for any kept work) before its store goes; else the late save writes
  * config/share/ui-prefs.json into a home already removed (2026-12-01, host-resume.test.ts).
  */
 const saving = new Set<Promise<unknown>>();
 function tracked<T>(work: Promise<T>): Promise<T> {
   saving.add(work);
   void work.finally(() => saving.delete(work)).catch(() => {});
-  return work;
+  return keepStoreWork(work);
 }
 
 export function recordRecentTaskTouch(taskId: string | null | undefined, source: string | undefined, at = new Date().toISOString()): Promise<void> {

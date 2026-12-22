@@ -30,6 +30,7 @@ import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
 import { endedByPerson } from './ended-since.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -256,7 +257,8 @@ export async function changeSessionMode(
     return updated;
   }
 
-  void applySessionModeControl(existingRecord, sessionId, mode).catch((err: unknown) => {
+  // Nobody awaits it, and it reads the session store: kept, so a test's end waits it out.
+  void keepStoreWork(applySessionModeControl(existingRecord, sessionId, mode)).catch((err: unknown) => {
     log.session.warn('live permission mode apply failed after persist; mode takes effect next turn', {
       sessionId, mode, error: err instanceof Error ? err.message : String(err),
     });
@@ -296,11 +298,11 @@ async function applyAcpModeLive(record: SessionRecord, sessionId: string, mode: 
   });
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   if (!sessionRunner.findAcpSession(sessionId)) {
-    void applySessionModeControl(record, sessionId, mode).catch(logFailure);
+    void keepStoreWork(applySessionModeControl(record, sessionId, mode)).catch(logFailure);
     return;
   }
   const { AcpModeRefusedError } = await import('../../providers/acp-permission-posture.js');
-  const applying = applySessionModeControl(record, sessionId, mode).then(() => undefined, (err: unknown) => err ?? new Error('mode apply failed'));
+  const applying = keepStoreWork(applySessionModeControl(record, sessionId, mode)).then(() => undefined, (err: unknown) => err ?? new Error('mode apply failed'));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), ACP_MODE_APPLY_BOUND_MS); });
   const outcome = await Promise.race([applying, late]);

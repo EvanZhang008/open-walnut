@@ -12,6 +12,7 @@
  * The reverse: a switch keeps the settings picked in the session while it waited (keptSettings).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -65,7 +66,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 });

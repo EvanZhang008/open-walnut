@@ -128,7 +128,7 @@ afterEach(async () => {
   bus.clear()
   closeDb()
   _resetSessionTrackerForTesting()
-  await new Promise((r) => setTimeout(r, 100))
+  await endKeptWork()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })
 

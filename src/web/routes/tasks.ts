@@ -6,7 +6,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
 import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
-import { armKept, keptWork } from '../../lib/kept-work.js'
+import { armKept, keepStoreWork, keptWork } from '../../lib/kept-work.js'
 import { VALID_PHASES, phaseWriteFields } from '../../core/phase.js'
 import { OrgNodeDirectorError, parseDirectorInput } from '../../core/task-director.js'
 import {
@@ -1379,7 +1379,7 @@ tasksRouter.post('/groups', async (req: Request, res: Response, next: NextFuncti
     if (!label?.trim()) {
       const gid = result.group_id
       const ids = result.member_ids
-      void (async () => {
+      void keepStoreWork((async () => {
         try {
           const titles: string[] = []
           for (const id of ids) {
@@ -1393,7 +1393,7 @@ tasksRouter.post('/groups', async (req: Request, res: Response, next: NextFuncti
         } catch (err) {
           log.web.warn('group label refine failed', { groupId: gid, error: err instanceof Error ? err.message : String(err) })
         }
-      })()
+      })())
     }
     res.json(result)
   } catch (err) {

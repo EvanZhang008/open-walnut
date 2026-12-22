@@ -9,6 +9,7 @@
  * time) keeps pointing at a freshly wiped directory.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -55,7 +56,7 @@ afterEach(async () => {
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
       break;
     } catch {
-      await new Promise((r) => setTimeout(r, 50));
+      await endKeptWork();
     }
   }
 });

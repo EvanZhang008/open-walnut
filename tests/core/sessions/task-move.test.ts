@@ -11,6 +11,7 @@
  * the old host is untouched; a failed start puts the task back where it was.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -339,7 +340,7 @@ afterEach(async () => {
   __setOwnerViewForTesting(null);
   __setTransferConnectionResolverForTesting(null);
   __setPathsCheckerForTesting(null);
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 });

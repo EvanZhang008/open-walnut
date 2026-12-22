@@ -259,7 +259,7 @@ describe('validators and pickers all derive from the registry', () => {
     expect(applyAt).toBeGreaterThan(-1)
     expect(persistAt).toBeLessThan(applyAt)          // persist happens first
     expect(body).not.toMatch(/await applySessionModeControl/) // and CLI is never awaited
-    expect(body).toMatch(/void applySessionModeControl/)
+    expect(body).toMatch(/void keepStoreWork\(applySessionModeControl/)
   })
 
   it('the transport mode field uses the registry type, not a re-declared union', () => {

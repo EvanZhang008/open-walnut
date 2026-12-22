@@ -15,6 +15,7 @@
  * drop the lane on a live instance).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
@@ -63,7 +64,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   bus.clear();
   closeTaskDb();
   (await import('../../src/core/session-db.js')).closeDb();

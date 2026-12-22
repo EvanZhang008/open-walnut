@@ -7,6 +7,7 @@
  * and open requests go, and that a failed start puts everything back.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
 vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import fsp from 'node:fs/promises';
@@ -163,7 +164,7 @@ beforeEach(async () => {
 afterEach(async () => {
   __setOwnerViewForTesting(null);
   _setSwitchTurnStopMsForTesting();
-  await new Promise((r) => setTimeout(r, 30));
+  await endKeptWork();
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 });

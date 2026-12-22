@@ -16,6 +16,7 @@
  *     with the CLI's own default model.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { endKeptWork } from '../../helpers/end-kept-work.js';
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -316,7 +317,7 @@ afterEach(async () => {
   _skipEngineCheckForTest(false)
   _resetLightSubagentsForTest()
   __setTransferConnectionResolverForTesting(null)
-  await new Promise((r) => setTimeout(r, 30))
+  await endKeptWork()
   closeTaskDb(); closeSessionDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
 })

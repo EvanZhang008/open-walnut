@@ -24,6 +24,7 @@ import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord } from '../types.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
+import { armKept, keepRunning, keptWork } from '../../lib/kept-work.js';
 
 export const TURN_END_POLL_MS = 30_000;
 
@@ -123,13 +124,17 @@ export interface TurnEndWaitSpec<T> {
 interface Entry<T> {
   data: T;
   backgroundSince?: number;
-  timer?: ReturnType<typeof setTimeout>;
-  /** Ends the promise `settled()` holds for a look due within a settle (set with `timer`). */
+  /** Cancels the look due next; unset while none is. */
+  cancelLook?: () => void;
+  /** Ends the promise `settled()` holds for a look due within a settle (set with `cancelLook`). */
   release?: () => void;
   checking?: boolean;
   /** A status change came while a look was reading: that look's answer is older than it. */
   changedDuringLook?: boolean;
 }
+
+/** The looks of every wait, due and running (src/lib/kept-work.ts): none outlives the test that set it off. */
+const lookWork = keptWork('turnEndLooks');
 
 /** Every waiter made, by name: the ratchet reads it (lifecycle-waits.ts). */
 export const TURN_END_WAITERS = new Map<string, TurnEndLimits>();
@@ -156,7 +161,7 @@ export class TurnEndWait<T> {
     const prev = this.entries.get(sessionId);
     if (prev) this.disarm(prev);
     this.entries.set(sessionId, { data });
-    this.track(this.subscribe().then(() => this.look(sessionId, this.spec.firstLookMs ?? 0)).catch((err: unknown) => log.session.warn(`${this.spec.name}: watching the turn failed`, {
+    this.trackKept(this.subscribe().then(() => this.look(sessionId, this.spec.firstLookMs ?? 0)).catch((err: unknown) => log.session.warn(`${this.spec.name}: watching the turn failed`, {
       sessionId, error: err instanceof Error ? err.message : String(err),
     })));
   }
@@ -166,6 +171,11 @@ export class TurnEndWait<T> {
   private track(run: Promise<unknown>): void {
     trackInFlight(this.work, run);
   }
+  /** A look reads the task and session stores: a test's end waits it out before they go. */
+  private trackKept<R>(run: Promise<R>): Promise<R> {
+    this.track(run);
+    return keepRunning(lookWork, run);
+  }
 
   /** Tests only: every look started or due within a settle has ended (a wait still held by its turn stays; its poll is not waited for). */
   async settled(): Promise<void> {
@@ -173,8 +183,9 @@ export class TurnEndWait<T> {
   }
 
   private disarm(e: Entry<T>): void {
-    if (e.timer) clearTimeout(e.timer);
-    e.timer = undefined;
+    const cancel = e.cancelLook;
+    e.cancelLook = undefined;
+    cancel?.();
     e.release?.();
     e.release = undefined;
   }
@@ -216,14 +227,18 @@ export class TurnEndWait<T> {
     this.disarm(e);
     // A look due within a settle is part of the work a test waits on (settled()); a poll is not.
     if (ms <= (this.spec.settleMs ?? TURN_END_SETTLE_MS)) this.track(new Promise<void>((r) => { e.release = r }));
-    e.timer = setTimeout(() => {
-      e.timer = undefined;
+    e.cancelLook = armKept(lookWork, ms, async () => {
+      e.cancelLook = undefined;
       const release = e.release;
       e.release = undefined;
-      if (!homeWritesStopped()) this.track(this.look(sessionId, 0, settled));
+      const look = homeWritesStopped() ? undefined : this.trackKept(this.look(sessionId, 0, settled));
       release?.();
-    }, ms);
-    e.timer.unref?.();
+      await look;
+    }, () => {
+      // Its own disarm took it off first; a test's end did not: the wait is over with it.
+      if (!e.cancelLook) return;
+      this.drop(sessionId, e);
+    });
   }
 
   /** Look (after `delayMs`) and act, or keep waiting. Never throws. */
