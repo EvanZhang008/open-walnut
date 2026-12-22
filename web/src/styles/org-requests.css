@@ -24,6 +24,4 @@
    Tree after its card) is the list's selected row: the light accent fill, under the key, in the key's corner. */
 .org-request-tree-line { display: flex; min-width: 0; border-radius: var(--radius-sm); }
 .org-request-tree-line:has(> [aria-current='true']) { background: var(--accent-subtle); }
-/* The switch's holder (thread-cards-tree.tsx): no box of its own in the bar row. */
-.org-threads-view-key { display: contents; }
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .org-request-tree-open.btn { min-height: 44px; align-items: center; } }

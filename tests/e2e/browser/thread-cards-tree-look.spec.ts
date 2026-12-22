@@ -89,8 +89,8 @@ for (const theme of ['light', 'dark'] as const) {
     note(`B2 keys the Tab key left under the bar (${theme})`, { keys: n, under })
     expect.soft(under, 'keys the Tab key landed on under the bar row').toEqual([])
 
-    // Each view keeps its own place: the List he left at 300 is there again, and the Tree he left at its end.
-    await setScroll(page, 100_000)
+    // Each view keeps its own place: the List he left at 300 is there again, and the Tree where he leaves it now.
+    await setScroll(page, 150)
     const treeEnd = await top(page)
     await listKey(page).click()
     await expect(page.locator(`${RAIL} [data-testid="org-thread-groups"]`)).toBeVisible()

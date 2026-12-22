@@ -230,9 +230,10 @@ export interface CardsTree {
 /**
  * `node`: what the choice is kept by (the list's fold node); `owner`: the task
  * whose cards a row brings into view (none: no switch); `all`: the node's threads (null: not read
- * yet); `failed`: the read failed (the list says so above: no loading line here).
+ * yet); `failed`: the read failed (the list says so above: no loading line here); `root`: the list's
+ * own element, by which the box both views scroll in is found.
  */
-export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, failed: boolean): CardsTree {
+export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, failed: boolean, root: RefObject<HTMLElement | null>): CardsTree {
   const switchOn = useExperimental('threads_cards_tree');
   const layersOn = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
@@ -247,11 +248,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // The last row he went to a card from: the Tree's mark.
   const [picked, setPicked] = useState<{ node: string; id: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const keyRef = useRef<HTMLSpanElement>(null);
   // Every way out of a view goes through here: the view he leaves has its place saved first.
   const go = useLeanCallback<Go>((to, row, forCard = false) => {
     if (to === shown) return;
-    const box = scrollBoxOf(treeRef.current ?? keyRef.current);
+    const box = scrollBoxOf(root.current);
     if (box) {
       const at: ViewPlace = { top: box.scrollTop, ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - box.getBoundingClientRect().top } } : {}) };
       places.current = { ...placesOf(places.current, node), [shown]: at };
@@ -271,7 +271,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     const come = entering.current;
     if (!come || come.view !== shown || !ready) return;
     entering.current = null;
-    const box = come.restore ? scrollBoxOf(treeRef.current ?? keyRef.current) : null;
+    const box = come.restore ? scrollBoxOf(root.current) : null;
     // A close in motion holds the box: its copies are placed by the scroll (leave-scroll.ts), so the view stays where it is.
     if (!box || box.querySelector(`[${PLACED_ATTR}]`)) return;
     const place = placesOf(places.current, node)[shown];
@@ -297,8 +297,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   }, [shown, ready, node]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
   const key = useMemo(() => (on ? (
-    // The span is only a handle on the bar row, to find the box the views scroll in (display: contents).
-    <span key="cards-view" ref={keyRef} className="org-threads-view-key"><SegmentedControl<CardsView> size="sm" aria-label="Show threads as" value={view} onChange={(v) => go(v)} options={OPTIONS} /></span>
+    <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={view} onChange={(v) => go(v)} options={OPTIONS} />
   ) : null), [on, view, go]);
   const body = useMemo(() => (tree ? <TreeBody treeRef={treeRef} all={all} failed={failed} rows={rows} nav={nav} node={node} /> : null), [tree, all, failed, rows, nav, node]);
   return { key, tree, body, toList };
