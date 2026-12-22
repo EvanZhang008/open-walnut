@@ -111,7 +111,10 @@ final class SessionOpenSpeedUITests: XCTestCase {
                       "the session page did not open")
     }
 
-    /// The app's `perf: session open` lines once there are `count` of them, each as its fields.
+    /// The app's `perf: session open` lines of this test's session once there are `count` of them,
+    /// each as its fields. Only its session's: the simulator's log also holds the lines of other
+    /// runs on it (2026-12-21, lane B: `SessionOpenClockTests` ran first on the same simulator,
+    /// and its clock's line for session "s1" was read as this test's first open).
     private func waitForOpens(_ count: Int, timeout: TimeInterval = 40) throws -> [[String: String]] {
         let end = Date().addingTimeInterval(timeout)
         var opens: [[String: String]] = []
@@ -119,6 +122,7 @@ final class SessionOpenSpeedUITests: XCTestCase {
             opens = UITestAppLog.shared.text().split(separator: "\n")
                 .filter { $0.contains("perf: session open") }
                 .map(Self.fields)
+                .filter { $0["sessionId"] == BigSession.sessionID }
             if opens.count >= count { return opens }
             _ = UITestAppLog.shared.waitForBatch(after: Date(), timeout: 2)
         } while Date() < end
