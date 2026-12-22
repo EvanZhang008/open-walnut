@@ -14,13 +14,14 @@
  * drills, uses the typed folder, or creates it (path-selector/enter-action.ts); a
  * tab with no history leads its home listing with Quick access (quick-access.ts).
  */
-import { ICON_CHECK, ICON_RETURN } from '@/components/common/Icons';
+import { ICON_CHECK, ICON_CLOSE, ICON_RETURN } from '@/components/common/Icons';
 import { knownHomeOf, rememberHostHome } from '@/utils/home-folder';
 import { homeFromListing, keptFieldPath, resolvedFieldPath, shownFieldPath } from './path-selector/field-home';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import type { WorkingDirEntry } from '@/api/sessions';
 import type { SessionEffort, SessionMode, TaskPriority } from '@open-walnut/core';
@@ -180,10 +181,16 @@ export function SessionPathSelector({
   // the overlay hard-rules implementation: measure the real panel → flip
   // up/down from the anchor → clamp into the viewport → maxHeight cap.
   // onAnchorLost closes (trigger unmounted/hidden while open).
+  // Popped out it hangs on the body, outside the app shell: on a phone it joins the phone layer, so
+  // the shell's finger-sized keys, chips and rows reach it.
+  const phone = usePhoneLayout();
   const popoutPlacement = useMenuPlacement(open && !!popoutAnchor, popoutAnchor ?? popoverRef, popoverRef, {
     gap: 6,
     margin: 12,
     minHeight: 320,
+    // A phone: the room above the pill is a third of the window, two rows of folders. The picker
+    // keeps the height its phone rule gives it (phone-session.css) and lands over the pill.
+    phoneMinHeight: 460,
     // Spread evenly around the pill (user: centered on it, fanning out to both
     // sides) — the panel's
     // midpoint sits on the pill's midpoint, clamped at the viewport edges.
@@ -876,7 +883,7 @@ export function SessionPathSelector({
 
   const panel = (
     <div
-      className={`session-path-selector wn-overlay${popoutAnchor ? ' sps-popout' : ''}`}
+      className={`session-path-selector wn-overlay${popoutAnchor ? ' sps-popout' : ''}${popoutAnchor && phone ? ' is-phone-layer' : ''}`}
       ref={popoverRef}
       // Popout: fixed position from useMenuPlacement (top/right/maxHeight),
       // portalled below. Classic mode keeps the stylesheet's anchored geometry.
@@ -889,6 +896,11 @@ export function SessionPathSelector({
         <span className="sps-header-hint">
           The session runs in this folder once you start it.
         </span>
+        {/* A phone has no Escape, and there the picker lands over the pill it opened from: its own
+            close key, which leaves as an outside press does (a picked path is kept). */}
+        {popoutAnchor && phone && (
+          <button type="button" className="btn btn-icon btn-sm sps-close" aria-label="Close" onClick={handleDismiss}>{ICON_CLOSE}</button>
+        )}
       </div>
       <div className="sps-search" style={{ '--sps-status-w': statusBtnWidth ? `${statusBtnWidth + 20}px` : '0px' } as React.CSSProperties}>
         <GhostTextInput
@@ -921,7 +933,7 @@ export function SessionPathSelector({
         {editMode && editingPath && (
           <button
             ref={statusBtnRef}
-            className={`wn-text-icon sps-status-btn sps-status-${validity}`}
+            className={`wn-text-icon sps-status-btn sps-status-${validity} wn-finger-target`}
             disabled={validity === 'missing' && !createOption}
             onClick={confirmCurrent}
             title={

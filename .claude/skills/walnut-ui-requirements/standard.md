@@ -113,7 +113,11 @@ phone the key keeps its size and takes the family's 44 px target: an overlay por
 joins the phone layer (`is-phone-layer`) for it, a sheet whose root has a class of its own too
 (`tests/web/portal-root-phone-layer.test.ts`). A family rule written for a phone names both scopes,
 `:is(.app-shell-navigation, .is-phone-layer)`, so a chip, a box's keys and a field are the same in a
-sheet as on a page (`tests/web/phone-finger-targets.test.ts`). Other keys: a chip's, pill's or row's remove draws
+sheet as on a page (`tests/web/phone-finger-targets.test.ts`). A picker that pops out by its pill (a
+draft's folder picker, the model picker) is a phone layer too. One with a box of its own over a
+list names the height it needs on a phone (`phoneMinHeight`, `useMenuPlacement`), lands over its
+pill when the room by it is less, and carries its own close key; a composer's menu stays in the
+room above the composer. Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it

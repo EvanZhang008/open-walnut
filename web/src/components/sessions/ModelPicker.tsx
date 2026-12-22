@@ -1,6 +1,7 @@
 import { ICON_WARNING, ICON_CHECK, ICON_CLOSE, ICON_PHASE_TODO, ICON_STATE_DOT, ICON_REFRESH } from '@/components/common/Icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import {
@@ -711,6 +712,8 @@ export function ModelPicker({
   // below the filter state.
   const popRef = React.useRef<HTMLDivElement>(null);
   const popped = !!anchorRef;
+  // Popped out it hangs on the body, outside the app shell: on a phone it joins the phone layer.
+  const phoneLayer = usePhoneLayout() && popped;
   // Inside the pill's own session column when it fits there, never over the task list beside it
   // (2026-11-21 audit at 1280 px: the picker reached 49 px past the column's left edge); the hook
   // falls back to the window when the column is too narrow for it.
@@ -1115,7 +1118,7 @@ export function ModelPicker({
                   data-no-draft="search"
                   className="model-picker-filter is-sm"
                   type="text"
-                  placeholder={`Filter ${acpAllFamilies.length} models…`}
+                  placeholder={phoneLayer ? 'Filter…' : `Filter ${acpAllFamilies.length} models…`}
                   value={acpQuery}
                   onChange={(e) => setAcpQuery(e.target.value)}
                   // Escape is the overlay layer's (it clears the query first); the
@@ -1244,7 +1247,7 @@ export function ModelPicker({
   const acpPaneClass = !isAcpPane || !onAcpSwitch ? '' : acpGrouped ? ' model-picker-acp model-picker-acp-grouped' : ' model-picker-acp';
   const panel = (
     <div
-      className={popped ? `model-picker wn-overlay model-picker-popout${acpPaneClass}` : `model-picker wn-overlay${acpPaneClass}`}
+      className={popped ? `model-picker wn-overlay model-picker-popout${acpPaneClass}${phoneLayer ? ' is-phone-layer' : ''}` : `model-picker wn-overlay${acpPaneClass}`}
       ref={popRef}
       style={popped ? menuPlacementStyle(placement) : undefined}
       // Portal menus still bubble React events into the host row's drag

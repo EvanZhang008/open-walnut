@@ -51,9 +51,11 @@ const WRAPPED_OK: Record<string, string> = {
   'ext-chip-page': 'the browser extension popout, outside the app shell the phone rule is for',
 }
 
-interface Found { rows: Set<string>; wrappedNew: string[] }
+interface Found { rows: Set<string>; chips: Set<string>; wrappedNew: string[] }
 function scan(): Found {
   const rows = new Set<string>()
+  /** The class names a Chip is given where it is drawn (`<Chip className="sps-host-tab">`). */
+  const chips = new Set<string>()
   const wrappedNew: string[] = []
   for (const file of walk(WEB, '.tsx')) {
     const src = fs.readFileSync(file, 'utf-8')
@@ -62,6 +64,7 @@ function scan(): Found {
     const visit = (n: ts.Node) => {
       const o = openingOf(n)
       if (o && o.tagName.getText() === 'Chip') {
+        classTokens(o).filter((t) => t.includes('-') && !/^(is|wn)-/.test(t)).forEach((t) => chips.add(t))
         const parent = enclosing(n)
         const po = parent && openingOf(parent)
         if (po) {
@@ -90,7 +93,7 @@ function scan(): Found {
     }
     visit(sf)
   }
-  return { rows, wrappedNew }
+  return { rows, chips, wrappedNew }
 }
 
 /** Rules that set a row gap on a row of chips with two or more classes in their selector, outside a min-width query. */
@@ -133,6 +136,14 @@ function strongGapRules(rows: Set<string>): string[] {
 
 describe('wrapped rows of chips sit a finger apart on a phone', () => {
   const found = scan()
+  const allCss = () => walk(WEB, '.css').flatMap((file) => scanCss(path.relative(WEB, file), fs.readFileSync(file, 'utf-8')))
+  type Decls = ReturnType<typeof allCss>
+  const onPhone = (d: Decls[number]) => d.atRules.some((a) => /max-width:\s*768px/.test(a))
+  const lastCompound = (sel: string) => sel.split(/\s+|>|\+|~/).filter(Boolean).pop() ?? ''
+  /** The names of `names` that a rule of `list` ends on. */
+  const endOn = (names: Set<string>, list: Decls) => new Set(list
+    .flatMap((d) => d.selectors.map((sel) => [...names].find((t) => new RegExp(`\\.${t}(?![\\w-])`).test(lastCompound(sel)))))
+    .filter((t): t is string => !!t))
 
   it('the phone rule reaches a ChipGroup and any row a chip sits in directly', () => {
     const css = fs.readFileSync(path.join(WEB, 'styles/choice-controls.css'), 'utf-8')
@@ -149,12 +160,9 @@ describe('wrapped rows of chips sit a finger apart on a phone', () => {
   // the 10 px a chip's target reaches past its box: the first row took a 34 px tap, and the last
   // row's target made the list scroll by 10 px.
   it('a row of chips that clips keeps the room of a chip target inside it on a phone', () => {
-    const all = walk(WEB, '.css').flatMap((file) => scanCss(path.relative(WEB, file), fs.readFileSync(file, 'utf-8')))
-    const last = (sel: string) => sel.split(/\s+|>|\+|~/).filter(Boolean).pop() ?? ''
-    const rowOf = (sel: string) => [...found.rows].find((t) => new RegExp(`\\.${t}(?![\\w-])`).test(last(sel)))
-    const named = (list: typeof all) => new Set(list.flatMap((d) => d.selectors.map(rowOf)).filter((t): t is string => !!t))
-    const clips = named(all.filter((d) => /^overflow(-y)?$/.test(d.prop) && /auto|scroll|hidden|clip/.test(d.value)))
-    const roomy = named(all.filter((d) => d.atRules.some((a) => /max-width:\s*768px/.test(a)) && /^padding(-block)?$/.test(d.prop) && parseFloat(d.value) >= 10))
+    const all = allCss()
+    const clips = endOn(found.rows, all.filter((d) => /^overflow(-y)?$/.test(d.prop) && /auto|scroll|hidden|clip/.test(d.value)))
+    const roomy = endOn(found.rows, all.filter((d) => onPhone(d) && /^padding(-block)?$/.test(d.prop) && parseFloat(d.value) >= 10))
     expect(clips.has('mail-setup-options'), 'the scan sees the mail account dialog\'s chips').toBe(true)
     // What may clip as it is, with why. The list only shrinks.
     const CLIPS_AS_IS: Record<string, string> = {
@@ -166,6 +174,46 @@ describe('wrapped rows of chips sit a finger apart on a phone', () => {
     const missing = [...clips].filter((t) => !roomy.has(t))
     expect(missing.filter((t) => !(t in CLIPS_AS_IS)), 'give the row padding-block: 10px under the phone query').toEqual([])
     expect(Object.keys(CLIPS_AS_IS).filter((t) => !missing.includes(t)), 'it has its room now: drop it from the list').toEqual([])
+  })
+
+  // 2026-12-22: the folder picker's host tabs set `min-width: 0` on their chips with two classes in
+  // the selector, so the phone rule's 44 px lost to it: "All" was 31 px wide in a phone layer.
+  it('a rule that narrows a chip gives it its 44 px back on a phone', () => {
+    const all = allCss()
+    const names = new Set([...found.chips, 'wn-chip'])
+    // Classes, attributes and states in the selector. Two or more: the rule ties with the phone
+    // rule (choice-controls.css, two classes) or wins over it.
+    const strength = (sel: string) => (sel.match(/\.[a-zA-Z_][\w-]*|\[[^\]]+\]|(?<!:):(?!is\(|where\(|not\(|has\()[a-z-]+/g) ?? []).length
+    // A chip's own name, or the whole selector of a rule that ends on the family's `.wn-chip`.
+    const keyOf = (sel: string) => {
+      const name = [...names].find((t) => new RegExp(`\\.${t}(?![\\w-])`).test(lastCompound(sel)))
+      return name === 'wn-chip' ? sel.replace(/\s+/g, ' ').trim() : name
+    }
+    /** Each chip the rules of `list` end on, with the strongest such rule's strength. */
+    const keys = (list: Decls) => {
+      const out = new Map<string, number>()
+      for (const d of list) for (const sel of d.selectors) {
+        const key = keyOf(sel)
+        if (key) out.set(key, Math.max(out.get(key) ?? 0, strength(sel)))
+      }
+      return out
+    }
+    // Narrow: any min-width that is not 44 px or more (0, a small length, `auto`, a variable).
+    const narrow = new Map([...keys(all.filter((d) => d.prop === 'min-width' && !(parseFloat(d.value) >= 44) && !onPhone(d)))].filter(([, s]) => s >= 2))
+    const wide = keys(all.filter((d) => d.prop === 'min-width' && parseFloat(d.value) >= 44 && onPhone(d)))
+    /** The phone rule that gives the chip its width back, at least as strong as the one that narrowed it. */
+    const givenBack = (t: string, s: number) => [...wide].some(([w, ws]) => ws >= s && (w === t || w.endsWith(` ${t}`)))
+    expect(narrow.has('sps-host-tab'), 'the scan sees the folder picker\'s host tabs').toBe(true)
+    // What may stay narrow, with why. The list only shrinks.
+    const NARROW_AS_IS: Record<string, string> = {
+      '.ext-chip-page > .wn-chip': 'the browser extension popout, outside the phone scopes',
+      '.session-worker-item > .wn-chip': 'a worker under a lead\'s chat shrinks to cut its name: not measured on a phone yet',
+      'session-server-chip-open': 'the servers strip is one line whose chips shrink to fit: not measured on a phone yet',
+      '.org-threads-origin .wn-chip': 'a thread\'s origin chip shrinks to cut its title: not measured on a phone yet',
+    }
+    const missing = [...narrow].filter(([t, s]) => !givenBack(t, s)).map(([t]) => t)
+    expect(missing.filter((t) => !(t in NARROW_AS_IS)), 'give the chip min-width: 44px under the phone query, in a rule as strong as the one that narrows it').toEqual([])
+    expect(Object.keys(NARROW_AS_IS).filter((t) => !missing.includes(t)), 'it is 44 px wide now: drop it from the list').toEqual([])
   })
 
   it('no stylesheet sets a row gap on a row of chips that would win over the phone rule', () => {

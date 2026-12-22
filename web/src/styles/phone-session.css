@@ -472,6 +472,35 @@
   html body .btn-icon.model-picker-close { position: relative; margin-block: 10px; }
   html body .model-picker-close::after { content: ''; position: absolute; inset: -10px; }
 
+  /* A draft's folder picker and a composer's model picker pop out to the body: on a phone they
+     are phone layers (2026-12-22, measured at 393 px: the folder list showed two 30 px rows, the
+     host chips and the path key had no target, the engine keys were 40 px wide). The family
+     sizes the box, the rows, the chips and the keys; these are the pickers' own parts. The folder
+     picker, a box over a list, is taller than the room above its pill and lands over it
+     (useMenuPlacement's phoneMinHeight), so it has a close key of its own. The model picker
+     stays in the room above the composer, as every menu of a composer does. */
+  .is-phone-layer.session-path-selector.sps-popout { height: min(72vh, 460px); }
+  .is-phone-layer.session-path-selector .sps-host-filter { padding-block: 10px; }
+  .is-phone-layer.session-path-selector .sps-host-tab { min-width: 44px; }
+  /* The row the arrows are on shows its whole path from the top; one line is centred in 44 px. */
+  .is-phone-layer .sps-path-item.sps-expanded { align-items: center; }
+  /* A typed path's completion lies on the box's words: the box is 46 px tall with 16 px words
+     here, and the ghost kept its 14 px at the box's top ("p" floated over "/tm"). */
+  :is(.app-shell-navigation, .is-phone-layer) .sps-ghost-overlay {
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+    font-size: var(--input-phone-text);
+  }
+  /* The folder picker's close key, at its head's right end; the head's words keep clear of it. */
+  .is-phone-layer .sps-header { position: relative; padding-right: 48px; }
+  /* 10 px from the picker's edges: its 44 px target ends at them, and the picker clips what is outside. */
+  .is-phone-layer .sps-close { position: absolute; top: 10px; right: 10px; }
+  /* The path key stays where it is drawn, at the box's right end (the target's own rule would
+     place it in the line). */
+  :is(.app-shell-navigation, .is-phone-layer) .sps-status-btn.wn-finger-target { position: absolute; }
+  .is-phone-layer.model-picker { --model-picker-rail-narrow: 61px; }
+
 }
 
 /* Touch screens of any width (the iPad's portrait desktop columns too, C37,

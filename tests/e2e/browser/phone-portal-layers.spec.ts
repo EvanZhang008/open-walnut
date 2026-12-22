@@ -205,3 +205,85 @@ test('a chip in a phone layer takes a finger: the mail account dialog and its sc
   await expectFingerTargets(page, '[data-testid="mail-add-dialog"]', 'the dialog at 320 px')
   await page.keyboard.press('Escape')
 })
+
+/** A new draft on the phone's session page: the folder picker and the model picker open from it. */
+async function openDraft(page: Page) {
+  await boot(page)
+  await page.locator('.new-launcher-btn').first().click()
+  const draft = page.locator('.main-page-session-column.is-mobile-active .draft-session-panel')
+  await expect(draft).toBeVisible({ timeout: 15_000 })
+  return draft
+}
+
+// 2026-12-22, measured at 393 px: popped out to the body, a draft's two pickers stood off the phone
+// layer. The folder list showed two 30 px rows in the 257 px above its pill, its host chips and
+// its path key had no target; the model picker's engine keys were 40 px wide.
+test('a draft\'s folder picker is a phone layer: its rows, chips and path key take a finger, and it shows its list', async ({ page }) => {
+  const draft = await openDraft(page)
+  // Opened, a path typed and cleared: nothing is started and no folder is made.
+  await draft.locator('.draft-composer-bar .session-action-chip').first().click()
+  const picker = page.locator('.session-path-selector.is-phone-layer')
+  await expect(picker).toBeVisible()
+  await expectFingerTargets(page, '.session-path-selector', 'the folder picker')
+  // Taller than the room above its pill, inside the window: its list holds four rows at least.
+  const box = (await picker.boundingBox())!
+  expect(box.y + box.height, 'its foot is inside the window').toBeLessThanOrEqual(PHONE.viewport.height - 11)
+  expect(box.height, 'the height its phone rule gives it, not the room above its pill').toBeGreaterThanOrEqual(440)
+  expect((await picker.locator('.sps-path-list').boundingBox())!.height, 'room for four rows').toBeGreaterThanOrEqual(176)
+  const tabs = await picker.locator('.sps-host-tab').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().width)))
+  expect(tabs.length, 'the host tabs').toBeGreaterThan(0)
+  expect(tabs.filter((w) => w < 44), `each host tab is a finger wide: ${tabs.join(' ')}`).toEqual([])
+
+  // The pointer rests on the box, not where the pill was: a row under a resting pointer becomes
+  // the active one, and the completion's ghost is the first row's.
+  await picker.locator('input').first().hover()
+  await picker.locator('input').first().fill('/tm')
+  await expect(picker.locator('.sps-status-btn')).toBeVisible()
+  await expect(picker.locator('.sps-path-item').first()).toBeVisible()
+  const rows = await picker.locator('.sps-path-item').evaluateAll((all) => all.map((r) => Math.round(r.getBoundingClientRect().height)))
+  expect(rows.filter((h) => h < 44), `each row is a finger tall: ${rows.join(' ')}`).toEqual([])
+  await expectFingerTargets(page, '.session-path-selector', 'the folder picker with a path typed')
+  // The completion's ghost lies on the typed words: the same type size, the same line, the same start.
+  await expect(picker.locator('.sps-ghost-overlay')).toBeVisible()
+  const ghost = await picker.evaluate((el) => {
+    const input = el.querySelector('input')!
+    const typed = el.querySelector('.sps-ghost-typed')!
+    const i = input.getBoundingClientRect()
+    const t = typed.getBoundingClientRect()
+    const ci = getComputedStyle(input)
+    return {
+      type: [ci.fontSize, getComputedStyle(typed).fontSize],
+      line: Math.abs(i.top + i.height / 2 - (t.top + t.height / 2)),
+      start: Math.abs(i.left + parseFloat(ci.borderLeftWidth) + parseFloat(ci.paddingLeft) - t.left),
+    }
+  })
+  expect(ghost.type[1], 'the ghost\'s type size').toBe(ghost.type[0])
+  expect(ghost.line, 'the ghost\'s line against the box\'s middle').toBeLessThanOrEqual(1.5)
+  expect(ghost.start, 'where the ghost\'s words start').toBeLessThanOrEqual(1)
+  await picker.locator('input').first().fill('')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expectFingerTargets(page, '.session-path-selector', 'the folder picker at 320 px')
+  // It covers the pill it opened from: its own close key leaves it.
+  await picker.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(picker).toBeHidden()
+})
+
+test('a draft\'s model picker is a phone layer: its engine keys and rows take a finger', async ({ page }) => {
+  const draft = await openDraft(page)
+  // Opened and looked at: no model is picked.
+  await draft.locator('.composer-model-pill').first().click()
+  const picker = page.locator('.model-picker.is-phone-layer')
+  await expect(picker).toBeVisible()
+  await expectFingerTargets(page, '.model-picker', 'the model picker')
+  const keys = await picker.locator('.model-picker-rail :is(.wn-tab, .provider-rail-item)').evaluateAll((all) => all.map((k) => Math.round(k.getBoundingClientRect().width)))
+  expect(keys.length, 'the engine rail').toBeGreaterThan(0)
+  expect(keys.filter((w) => w < 44), `each engine key is a finger wide: ${keys.join(' ')}`).toEqual([])
+  const box = (await picker.boundingBox())!
+  expect(box.y + box.height, 'its foot is inside the window').toBeLessThanOrEqual(PHONE.viewport.height - 11)
+  // Another engine's models come with a filter where it has many: its words fit its column.
+  await picker.locator('.model-picker-rail .wn-tab').nth(1).click()
+  const filter = picker.locator('.model-picker-filter')
+  if (await filter.count()) await expect(filter).toHaveAttribute('placeholder', 'Filter…')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expectFingerTargets(page, '.model-picker', 'the model picker at 320 px')
+})

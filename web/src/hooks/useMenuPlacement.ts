@@ -85,6 +85,12 @@ export interface MenuPlacementOptions {
    */
   minHeight?: number;
   /**
+   * On a phone a menu stays by its anchor, so `minHeight` counts for 132 px at most there. A picker
+   * that is a phone layer of its own (a field over a list) names the least height it needs on a
+   * phone instead: with less room by its anchor it lands over it, inside the window.
+   */
+  phoneMinHeight?: number;
+  /**
    * Anchor at a viewport point instead of the trigger element — used by the
    * right-click-a-task-row path, which opens the menu at the cursor. Must be
    * referentially stable (keep it in state), since it is a dependency.
@@ -382,7 +388,7 @@ export function useMenuPlacement(
   options: MenuPlacementOptions = {},
 ): MenuPlacement | null {
   const {
-    gap = 2, margin = 8, minHeight = 180, anchorPoint = null, align = 'right', preferSide = 'down',
+    gap = 2, margin = 8, minHeight = 180, phoneMinHeight, anchorPoint = null, align = 'right', preferSide = 'down',
     edgeOverflow = 'flip', verticalAnchorRef, onAnchorLost, boundsRef, beside = false, anchorKey, heightCap, followHolders = false,
   } = options;
   const bounds = options.bounds ?? (isPhoneLayout() ? 'visual' : 'layout');
@@ -545,7 +551,7 @@ export function useMenuPlacement(
           : bounds === 'visual'
             ? (() => { const b = visualBounds(); return { viewportHeight: b.height, topInset: b.top }; })()
             : { viewportHeight: window.innerHeight }),
-        gap, margin, minHeight: bounds === 'visual' ? Math.min(minHeight, 132) : minHeight,
+        gap, margin, minHeight: bounds === 'visual' ? phoneMinHeight ?? Math.min(minHeight, 132) : minHeight,
         align: beside ? 'center' : sideOfHost?.align ?? align, preferSide, edgeOverflow: sideOfHost ? 'clamp' : edgeOverflow,
         forceSide: sideRef.current,
         ...(heightCap ? { heightCap } : {}),
@@ -657,7 +663,7 @@ export function useMenuPlacement(
       document.removeEventListener('transitionend', onScrollOrResize, true);
       if (bounds === 'visual') window.visualViewport?.removeEventListener('resize', onScrollOrResize);
     };
-  }, [open, triggerRef, menuRef, gap, margin, minHeight, anchorPoint, align, preferSide, edgeOverflow, verticalAnchorRef, bounds, boundsRef, beside, anchorKey, followHolders]);
+  }, [open, triggerRef, menuRef, gap, margin, minHeight, phoneMinHeight, anchorPoint, align, preferSide, edgeOverflow, verticalAnchorRef, bounds, boundsRef, beside, anchorKey, followHolders]);
 
   return placement;
 }

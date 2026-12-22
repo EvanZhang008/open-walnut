@@ -267,12 +267,10 @@ describe('a key draws no ::before of its own', () => {
  * (`is-phone-layer`, as OrgSettingsMenu and TaskDetailModal do). 2026-11-29 review: both Calendar
  * popovers' keys took a 28 px tap at 390 px wide. The overlays below were written before this check
  * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails). The file viewer
- * and the model picker hand their root as a variable, which this check could not read until
- * 2026-12-22 (portalLayers): measured at 393 px then, the picker's rail keys are 40 px wide.
+ * hands its root as a variable, which this check could not read until 2026-12-22 (portalLayers).
  */
 const PORTAL_WITHOUT_PHONE_LAYER = new Set([
   'components/common/FileViewer.tsx',
-  'components/sessions/ModelPicker.tsx',
   'components/sessions/QuotePinSelectionBar.tsx',
 ]);
 
@@ -282,8 +280,7 @@ const PORTAL_WITHOUT_PHONE_LAYER = new Set([
  * off the phone layer unseen (choice rows 24 px, keys with no target). Every portalled layer that is
  * not a menu joins the phone layer. The ones below were written before this check and none was
  * measured on a phone yet: the list only shrinks. A menu (`wn-menu`) is left out here: its rows are
- * not family keys. The folder picker's root is a variable, read since 2026-12-22: measured at
- * 393 px then (its box 34 px, its host chips 24 px), not fixed yet.
+ * not family keys.
  */
 const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/common/MicPopover.tsx',
@@ -296,7 +293,6 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/sessions/ProjectStartFlyout.tsx',
   'components/sessions/SessionBrowserChip.tsx',
   'components/sessions/SessionHeaderLabels.tsx',
-  'components/sessions/SessionPathSelector.tsx',
   'components/sessions/SessionServersChip.tsx',
   'components/sessions/SessionTerminal.tsx',
   'components/settings/PluginProvenanceFlyout.tsx',
