@@ -49,7 +49,6 @@ const NOT_A_TRAP: Record<string, string> = {
   'web/src/components/chat/ChatInput.tsx': 'Tab takes a completion or a mention, Shift+Tab steps the mode: the composer keeps the focus',
   'web/src/components/common/ContextMenu.tsx': 'Tab steps the highlighted row, an index and not the focus; its focus() calls put the focus on the menu and back on the row it came from',
   'web/src/components/hosts/MachinePicker.tsx': 'Tab closes the picker',
-  'web/src/components/org/thread-list-bar-model.ts': 'Tab is only noted: a focus his Tab brought under the bar row is scrolled clear of it; its focus() calls place the focus after Clear all',
   'web/src/components/notes/NoteZoom.tsx': "Tab goes to the zoom's one key, Close",
   'web/src/components/notes/NotesEditor.tsx': "Tab indents a list item or moves through a table: the editor's own key",
   'web/src/components/notes/slash-commands/NoteLinkPanel.tsx': 'Tab picks the highlighted note, as Enter does',
