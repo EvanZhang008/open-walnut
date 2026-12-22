@@ -72,9 +72,12 @@ const DIP_TRAIL_S = 0.5;
 /**
  * Where a held piece goes on from is looked for this much sound before the place the voice is
  * taken to be at. The place is worked out from the share of the sound played, every word one beat
- * (read-position.ts): just after a long word it is ahead of the voice by part of that word, and a
- * clause taken for said then would be left out. Half a second is more than a long word's worth; the
- * price is one more clause said twice when the hold came within half a second of a clause's start.
+ * (read-position.ts), and it runs ahead of the voice where a clause ends: measured 2026-12-22 on
+ * the speech of the sound-card harness (a piece of 227 characters, 12.7 s), the place passed each
+ * of its four marks 0.4 to 0.55 s before the voice had said the last word in front of it (in a
+ * second piece it was within 0.2 s). Going on from the next clause then would leave those words
+ * out. The price is one more clause said twice when the hold came within half a second of a
+ * clause's start.
  */
 const RESUME_BEHIND_S = 0.5;
 
