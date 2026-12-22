@@ -30,6 +30,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from '#ws'
 import { callArgsIn, callNamesNoOwnSession, hostCallAllowed, hostCallArgs } from './host-calls.js'
+import { sendJson } from './host-json-answer.js'
 import { checkPermissionAnswer } from './host-permission.js'
 import { isChannelFrame, type HostChannel } from './channel.js'
 import { HAND_ID, HOST_CHANNEL_PATH, HOST_SESSIONS_OFF, HOST_SESSIONS_PATH, NOT_OWN_SESSION, type CallBody, type QueuedLine, type StartBody } from './host-api.js'
@@ -146,15 +147,9 @@ export interface HostSessionRoutes {
   close(): void
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(text) })
-  res.end(text)
-}
-
 /** The answer of every route of a host whose switch is off (or that has no routes at all). */
 export function answerHostSessionsOff(res: ServerResponse): void {
-  sendJson(res, 503, { ok: false, error: HOST_SESSIONS_OFF })
+  sendJson(res, 503, { ok: false, error: HOST_SESSIONS_OFF }, null)
 }
 
 /** The same answer to a channel upgrade: a plain HTTP response on the socket, then closed. */
@@ -408,22 +403,22 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
 
   async function serve(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     try {
-      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, null)
       if (pathname === HOST_CREDENTIAL_PATH || pathname === HOST_DOORS_PATH) {
-        if (!o.credential) { req.resume(); return sendJson(res, 404, { ok: false, error: 'not_found' }) }
+        if (!o.credential) { req.resume(); return sendJson(res, 404, { ok: false, error: 'not_found' }, null) }
         const r = await (pathname === HOST_CREDENTIAL_PATH ? answerCredentialRoute : answerDoorsRoute)(await readJson(req), o.credential)
-        return sendJson(res, r.status, r.body)
+        return sendJson(res, r.status, r.body, null)
       }
       const op = pathname.slice(HOST_SESSIONS_PATH.length + 1)
       // The switch decides only where a NEW session runs: a session this host already runs keeps
       // taking its sends, interrupts and calls, and keeps reporting, after the switch went off.
       if (op === 'start' && !(await o.enabled())) { req.resume(); return answerHostSessionsOff(res) }
       const r = await route(op, await readJson(req))
-      sendJson(res, r.status, r.body)
+      sendJson(res, r.status, r.body, req)
     } catch (err) {
       const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500
       o.log?.('warn', 'host sessions: a route failed', { path: pathname, error: errText(err) })
-      if (!res.headersSent) sendJson(res, status, { ok: false, error: errText(err) })
+      if (!res.headersSent) sendJson(res, status, { ok: false, error: errText(err) }, null)
     }
   }
 

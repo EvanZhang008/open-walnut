@@ -1553,6 +1553,21 @@ or may not have reached the host's server, and those are never sent twice. A hos
 manager lacks the capability is asked as before. `tests/providers/stream-early-data.test.ts`
 counts the crossings.
 
+**A large answer of a host's session routes crosses the link gzipped.** A stream sends 256 KiB before
+its far end acknowledged (`lib/link-window.ts`), so an answer over that waited for acknowledgements
+to cross the link before the rest went: one more round trip, or two. A read's answer is a
+transcript's text, often larger. 2026-12-22, after the change above: no answer of 200,000
+characters or more crossed in under 227 ms on a link whose small answers took 68 (45 of the 116
+reads that took over 0.3 s in six hours). The leader now says it takes gzip on every call over a
+stream (`leader-links.ts` `requestOverStream`), and the host packs an answer of 16 KiB of characters
+or more on zlib's own threads (`host-json-answer.ts` `sendJson`); the leader unpacks it off its event
+loop (`lib/gunzip-capped.ts`: 1 MiB chunks, since each chunk is a turn of a loop that may be busy).
+Fewer bytes cross, so fewer windows are waited for; a page of several megabytes is still more than
+one window packed.
+Either end alone talks as before: a host that does not pack answers plain, a leader that does not
+ask is answered plain. `tests/core/session-channel/host-call-gzip.test.ts` holds both ends and
+counts the crossings of a made-up answer three windows long.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)

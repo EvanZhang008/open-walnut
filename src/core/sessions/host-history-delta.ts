@@ -298,8 +298,9 @@ export function _resetSlowLinesForTesting(): void { slowLogged.clear() }
  * their difference, in opposite directions; their sum is exact): `outMs` the ask's way to the host's
  * answer code, `backMs` the answer's way back, `hostWaitMs` the host's own time in that code besides
  * its read and encoding (its row lookup, a delta's search, parking, its bases). The host's route on
- * either side of that code (its request parse before, the answer's JSON and send after, and any wait
- * for its event loop) counts in outMs and backMs. Absent for a host that does not stamp its answers.
+ * either side of that code (its request parse before, the answer's JSON, its gzip and send after,
+ * and any wait for its event loop) counts in outMs and backMs, and so does this leader's unpacking
+ * of a gzipped answer (backMs). Absent for a host that does not stamp its answers.
  */
 function linkLegs(steps: ReadSteps): { outMs?: number; backMs?: number; hostWaitMs?: number } {
   const h = steps.host

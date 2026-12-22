@@ -22,8 +22,8 @@
  * transcript. Both keep their existing first paint (a kept view, else the preview).
  */
 
-import zlib from 'node:zlib';
 import { log } from '../logging/index.js';
+import { gunzipCapped } from '../lib/gunzip-capped.js';
 import type { SessionRecord } from './types.js';
 import { HISTORY_CACHE_SCHEMA, rewindCutsKey, type SessionHistoryMessage } from './history-parse.js';
 import { legacyHintCutoff } from './sessions/legacy-hint-lines.js';
@@ -200,15 +200,6 @@ export async function readyKeysOf(
   }));
   return out;
 }
-
-/** Gunzip with a hard cap on what comes out: a broken or hostile answer never decodes past it. */
-const gunzipCapped = (buf: Buffer, maxBytes: number): Promise<Buffer> => new Promise((resolve, reject) => {
-  zlib.gunzip(buf, { maxOutputLength: maxBytes }, (err, out) => {
-    if (err) reject(err);
-    else if (out.length > maxBytes) reject(new Error('ready view rows over the byte cap'));
-    else resolve(out);
-  });
-});
 
 const ROLES = new Set(['user', 'assistant', 'system']);
 /** Rows as the parser makes them, at least in the fields every reader relies on. */

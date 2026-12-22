@@ -20,83 +20,14 @@ import { describe, it, expect, vi } from 'vitest'
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { createStreamRelay } from '../../src/providers/stream-relay-core.js'
-import { createStreamEndpoint, streamOpenFailure, StreamOpenTimeoutError, type IncomingStreamInfo, type StreamEndpoint } from '../../src/lib/link-stream.js'
+import { streamOpenFailure, StreamOpenTimeoutError } from '../../src/lib/link-stream.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { EARLY_DATA_STREAM_PURPOSES, IMMEDIATE_STREAM_PURPOSES, PACED_STREAM_PURPOSES } from '../../src/providers/ssh-upload-budget.js'
 import { LINK_PIECE, STREAM_WINDOW } from '../../src/lib/link-window.js'
 import { HOST_CALL_ALLOWLIST } from '../../src/core/session-channel/host-calls.js'
 import { HostRequestNotSent, isSessionRead, requestOverStream } from '../../src/core/session-channel/leader-links.js'
 import { HOST_SESSIONS_PATH } from '../../src/core/session-channel/host-api.js'
-
-type Frame = Record<string, unknown>
-type Link = { name: 'leader' | 'server'; ep: StreamEndpoint | null }
-type Queue = 'leader>daemon' | 'daemon>leader' | 'daemon>server' | 'server>daemon'
-
-function rig(opts: {
-  /** The daemon holds early data (the capability the leader read in its hello). */
-  early?: boolean
-  accept?: (info: IncomingStreamInfo) => ((s: Duplex) => void) | null | Promise<((s: Duplex) => void) | null>
-  openTimeoutMs?: number
-} = {}) {
-  const q: Record<Queue, Frame[]> = { 'leader>daemon': [], 'daemon>leader': [], 'daemon>server': [], 'server>daemon': [] }
-  /** Every frame that crossed, by its queue: `leader>daemon stream.open`. */
-  const crossed: string[] = []
-  const leader: Link = { name: 'leader', ep: null }
-  const server: Link = { name: 'server', ep: null }
-  const relay = createStreamRelay<Link>({
-    send: (link, ev, data) => { q[link === leader ? 'daemon>leader' : 'daemon>server'].push({ ev, ...data }) },
-    log: () => {},
-  })
-  leader.ep = createStreamEndpoint({
-    send: (frame) => { q['leader>daemon'].push(frame) },
-    openTimeoutMs: opts.openTimeoutMs ?? 5_000,
-    openWhileHearingMs: 0,
-    ...(opts.early ? { earlyData: (purpose: string) => EARLY_DATA_STREAM_PURPOSES.has(purpose) } : {}),
-  })
-  server.ep = createStreamEndpoint({ send: (frame) => { q['server>daemon'].push(frame) }, accept: opts.accept ?? (() => null) })
-  /** Everything waiting in `name` now is delivered; what that sets off waits in its own queue. */
-  const deliver = (name: Queue): number => {
-    const frames = q[name].splice(0)
-    for (const frame of frames) {
-      crossed.push(`${name} ${String(frame.cmd ?? frame.ev)}`)
-      if (name === 'daemon>leader') leader.ep!.handle(frame)
-      else if (name === 'daemon>server') server.ep!.handle(frame)
-      else {
-        const from = name === 'leader>daemon' ? leader : server
-        const cmd = String(frame.cmd)
-        if (cmd === 'stream.open') relay.open(from, frame.sid, from === leader ? server : null, { from: 'primary', ...(typeof frame.purpose === 'string' ? { purpose: frame.purpose } : {}) }, 'nobody there')
-        else relay.frame(from, cmd.slice('stream.'.length), frame)
-      }
-    }
-    return frames.length
-  }
-  /** Let streams and promises settle (a write's callback, an awaited open), without moving a frame. */
-  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r)) }
-  /** Move frames until none waits anywhere. */
-  const drain = async () => {
-    for (let round = 0; round < 200; round++) {
-      await settle()
-      let moved = 0
-      for (const name of Object.keys(q) as Queue[]) moved += deliver(name)
-      if (moved === 0) return
-    }
-    throw new Error('frames never stopped moving')
-  }
-  /** Move frames until `work` ends (a request whose far end answers in its own time). */
-  const run = async <T>(work: Promise<T>): Promise<T> => {
-    let over = false
-    work.then(() => { over = true }, () => { over = true })
-    for (let round = 0; !over; round++) {
-      if (round > 2_000) throw new Error('the work never ended')
-      await settle()
-      for (const name of Object.keys(q) as Queue[]) deliver(name)
-    }
-    return work
-  }
-  /** Where `line` first crossed, in the order of all crossings (-1: never). */
-  const firstAt = (line: string, from = 0) => crossed.indexOf(line, from)
-  return { q, crossed, relay, leader, server, deliver, settle, drain, run, firstAt }
-}
+import { streamRig as rig } from '../helpers/stream-rig.js'
 
 /** A server end that collects what it is sent. */
 function collector() {
@@ -265,7 +196,7 @@ describe('a read goes with its open', () => {
 
 describe('the daemon holds only the opener\'s bytes, and only a window of them', () => {
   const raw = () => {
-    const sent: Array<[string, string, Frame]> = []
+    const sent: Array<[string, string, Record<string, unknown>]> = []
     const a = { name: 'a' }
     const b = { name: 'b' }
     const relay = createStreamRelay<{ name: string }>({ send: (link, ev, data) => { sent.push([link.name, ev, data]) }, log: () => {} })

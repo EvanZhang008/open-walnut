@@ -17,6 +17,7 @@ import { HOST_CHANNEL_PATH, HOST_SESSIONS_PATH } from './host-api.js'
 import { READS_ROWS_PARTS } from './channel.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { noteWireText } from '../observability/wire-text.js'
+import { gunzipCapped } from '../../lib/gunzip-capped.js'
 
 export const SESSION_LINK_KINDS = ['leader-dialed', 'host-dialed'] as const
 export type SessionLinkKind = typeof SESSION_LINK_KINDS[number]
@@ -141,7 +142,7 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
   if (refused) throw new HostRequestNotSent(hostKey, refused)
   let res: Response
   try {
-    res = await requestOver(stream, 'POST', route, Buffer.from(JSON.stringify(body ?? {})), timeoutMs)
+    res = await requestOver(stream, 'POST', route, Buffer.from(JSON.stringify(body ?? {})), timeoutMs, CALL_HEADERS)
   } catch (err) {
     // A read sent with its open whose stream got no accept: the open failed, as one that waited
     // for the accept fails above.
@@ -149,7 +150,7 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
     if (open) throw new HostRequestNotSent(hostKey, open)
     throw err
   }
-  const text = await res.text()
+  const text = await answerText(res)
   // 2026-12-10: these answers were 304 MB of one host's stream data in a server's first 20 minutes,
   // and only the route says which call brought them.
   // A session call names its member (sessions/call carries every allowlisted member, host-calls.ts).
@@ -158,4 +159,27 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
   const what = typeof member === 'string' ? ` ${typeof target === 'string' ? `${target}.` : ''}${member}` : ''
   noteWireText('host-call', `${hostKey} ${route.split('?')[0]}${what}`, text.length)
   return answerOf(res.status, text)
+}
+
+/**
+ * What every call over a stream says of itself: its body is JSON, and its answer may come gzipped
+ * (host-routes.ts sendJson packs a large one: a transcript's text over a stream's window waits for
+ * acknowledgements, one more round trip of the link or two). A host that does not pack answers as before.
+ */
+const CALL_HEADERS = { 'content-type': 'application/json', 'accept-encoding': 'gzip' }
+/**
+ * The most an answer may unpack to: four bytes a character of the largest answer a host makes
+ * (a read's, 32 MiB of characters: sessions/host-history-delta.ts HOST_ANSWER_MAX_CHARS).
+ */
+const ANSWER_MAX_BYTES = 128 * 1024 * 1024
+
+/** The answer's text, unpacked off the event loop when it came gzipped. */
+async function answerText(res: Response): Promise<string> {
+  if (res.headers.get('content-encoding') !== 'gzip') return res.text()
+  const packed = Buffer.from(await res.arrayBuffer())
+  let out: Buffer
+  try { out = await gunzipCapped(packed, ANSWER_MAX_BYTES) } catch (err) {
+    throw new Error(`the host's answer could not be unpacked: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return out.toString('utf8')
 }
