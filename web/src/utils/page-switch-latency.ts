@@ -25,6 +25,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { clientBudgets, type UntilMeasure } from './client-budgets';
 import { inputPressedAt } from './input-time';
 import { isHomePath } from './home-path';
+import { routeOf } from './page-shape';
 
 /** How recent the last press must be to start a switch it did not visibly move. */
 const LAST_INPUT_MS = 1_000;
@@ -95,6 +96,15 @@ export function pageOf(pathname: string): string {
   if (isHomePath(pathname)) return '';
   const first = pathname.split('/').filter(Boolean)[0];
   return first ?? '';
+}
+
+/**
+ * A switch's `from` and `to` on its over-budget line: the page's name when it is one of the app's
+ * (page-shape.ts ROUTES), `home`, else `other`. A path's first part is whatever was typed or linked
+ * (`/<anything>` reaches the catch-all), so it is never written as it is.
+ */
+export function switchData(from: string, to: string): { from: string; to: string } {
+  return { from: routeOf(`/${from}`), to: routeOf(`/${to}`) };
 }
 
 /** The page's own box: Home's wrapper on show, else the routed page's (App.tsx `.app-routed-page`). */
@@ -198,7 +208,6 @@ export function usePageSwitchLatency(pathname: string): void {
     const from = prev.current;
     prev.current = page;
     const now = performance.now();
-    const name = (p: string) => (p === '' ? 'home' : p);
     const start = switchStart(moves, lastInput, from, page, now);
     moves = start.moves;
     const before = last;
@@ -209,7 +218,7 @@ export function usePageSwitchLatency(pathname: string): void {
     before?.measure.stop(plan.left);
     if (!plan.measure) return;
     const measure = clientBudgets().until('pageSwitch', plan.at, readyFor(page), {
-      data: { from: name(plan.from), to: name(page) },
+      data: switchData(plan.from, page),
       committed: now,
       // Home stays mounted behind the other pages: it is complete as it shows (and a busy element
       // of one of its chats would hold a look over all of it every frame).

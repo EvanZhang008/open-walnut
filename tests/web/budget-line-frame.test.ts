@@ -15,7 +15,9 @@ import { parseHTML } from 'linkedom'
 import { createClientBudgets, MAX_LINES_PER_MIN } from '../../web/src/utils/client-budgets'
 import { frameCause, markFrameCause } from '../../web/src/utils/frame-cause'
 import { describeScript, fileName, invokerName, loafRec, readFrameTiming, setFrameTimingForTests, type FrameSpan, type LoafRec } from '../../web/src/utils/frame-timing'
-import { lineViolations } from '../../web/src/utils/line-fields'
+import { lineLeaves, lineViolations, PRE_EXISTING } from '../../web/src/utils/line-fields'
+import { createClickLatency } from '../../web/src/utils/click-latency'
+import { switchData } from '../../web/src/utils/page-switch-latency'
 import { initInputLatencyMonitor, keyClass, keyDetail, type KeyStart } from '../../web/src/utils/input-latency-monitor'
 import { nodesClass, pageShape, resetPageShapeForTests, routeOf, textClass } from '../../web/src/utils/page-shape'
 import { fitLine, LINE_MAX } from '../../web/src/utils/line-fit'
@@ -136,6 +138,31 @@ describe('budget lines are capped a minute, and what the cap held is counted', (
     h.b.start('send', clock).done()
     h.frame(clock + 300)
     expect(h.notes.at(-1)!.message).toBe('send over budget')
+  })
+
+  it('each kind has its own count: a minute of held keys never holds back a slow send or a page that never showed', () => {
+    // Review r2 of the fix: one shared count let a second of a held Backspace turn a 2.5 s send 20 s later into a `+1`.
+    clock += 10_000
+    const h = harness()
+    for (let i = 0; i < MAX_LINES_PER_MIN + 5; i++) {
+      h.b.start('key', clock).done()
+      h.frame(clock + 60)
+      clock += 30
+    }
+    clock += 20_000
+    h.b.start('send', clock).done()
+    h.frame(clock + 2_500)
+    // A page switch that never showed (until: given up after 10 s).
+    h.b.until('pageSwitch', clock, () => false, { data: { from: 'home', to: 'org' } })
+    for (let i = 0; i < 12; i++) h.frame(clock + 1_000)
+    const messages = h.notes.map((n) => n.message)
+    expect(messages.filter((m) => m === 'key over budget')).toHaveLength(MAX_LINES_PER_MIN)
+    expect(messages).toContain('send over budget')
+    expect(messages).toContain('pageSwitch never ready')
+    h.b.noteHidden()
+    const held = h.notes.at(-1)!
+    expect(held).toEqual({ message: 'budget lines not logged', data: { count: 5, by: { 'key over budget': 5 } } })
+    expect(lineViolations(held.data)).toEqual([])
   })
 })
 
@@ -267,55 +294,150 @@ describe('nothing typed reaches a line', () => {
       .toBe('event-listener TEXTAREA.oninput')
   })
 
-  it('every string of a line built from entries and a page that answer every string with his words is one its field allows', () => {
-    // Secrets in each shape: bare, after a dot, after a colon, between ] and [, a URL's last segment with and without an extension.
+  /**
+   * The browser's entries and a page that answer every string with his words, set for the real
+   * readers: secrets in each shape (bare, after a dot, after a colon, between ] and [, a URL's last
+   * segment with and without an extension), and any string property read later is seeded too.
+   */
+  function seedPage() {
     const shapes = ['Zebra', 'DIV#note.Zebra.onclick', 'DIV#task:Zebra.onclick', 'IMG[src="/f/a]Zebra[b.png"].onload', 'https://x.test/notes/Zebra.md', 'https://x.test/tasks/Zebra', 'https://other.test/assets/Zebra.js', 'Zebra fn']
     let n = 0
     const secret = () => shapes[n++ % shapes.length]!
     const NUMBERS: Record<string, number> = { startTime: 100, duration: 90, blockingDuration: 40, renderStart: 150, styleAndLayoutStart: 160, styleDuration: 3, layoutDuration: 4, presentationTime: 200, paintTime: 195, sourceCharPosition: 9, forcedStyleAndLayoutDuration: 2, executionStart: 101, pauseDuration: 0 }
-    // Any string property read later is seeded too, with no change here.
     const seeded = (extra: Record<string, unknown>): unknown => new Proxy({}, {
       get: (_t, prop) => (typeof prop !== 'string' ? undefined : prop in extra ? extra[prop] : prop in NUMBERS ? NUMBERS[prop] : secret()),
     })
     const scripts = Array.from({ length: 8 }, (_, i) => seeded({ duration: 10 + i, invokerType: i % 2 ? 'event-listener' : 'classic-script' }))
     vi.stubGlobal('location', { ...PAGE, pathname: '/tasks/Zebra' })
     setFrameTimingForTests({ event: true, loaf: true },
-      [{ name: 'keydown', start: 100, procStart: 102, procEnd: 120, duration: 96 }],
+      [{ name: 'keydown', start: 100, procStart: 102, procEnd: 120, duration: 96 }, { name: 'click', start: 100, procStart: 103, procEnd: 130, duration: 150 }],
       [loafRec(seeded({ scripts }) as PerformanceEntry), loafRec(seeded({ scripts: scripts.slice(3) }) as PerformanceEntry)])
     const { document } = parseHTML(`<!DOCTYPE html><html><head><title>Zebra</title></head><body>
-      <div class="session-panel wnm-Zebra" data-session-id="Zebra"><textarea class="chat-input-textarea wnm-Zebra" id="Zebra" placeholder="Zebra"></textarea></div></body></html>`)
+      <div class="session-panel wnm-Zebra" data-session-id="Zebra"><textarea class="chat-input-textarea wnm-Zebra" id="Zebra" placeholder="Zebra"></textarea>
+      <div class="session-panel-header-actions"><button class="session-panel-expand wnm-Zebra" id="Zebra" title="Zebra" aria-label="Zebra" data-testid="Zebra">Zebra</button></div></div></body></html>`)
     const box = document.querySelector('textarea')!
     ;(box as unknown as { value: string }).value = 'Zebra '.repeat(40)
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => box })
     vi.stubGlobal('document', document)
-    clock += 10_000
     vi.spyOn(performance, 'now').mockImplementation(() => clock)
-    const notes: Array<Record<string, unknown>> = []
+    return { button: document.querySelector('button')! }
+  }
+
+  /** The budgets as the page has them (real cause and page readers), each line fitted as the logger gets it. */
+  function seededBudgets() {
+    const notes: Array<{ message: string; data: Record<string, unknown> }> = []
     const frames: Array<() => void> = []
     const tasks: Array<() => void> = []
     const b = createClientBudgets({
-      note: (_m, data) => { notes.push(fitLine(data)) }, now: () => clock, raf: (cb) => { frames.push(cb) }, task: (cb) => { tasks.push(cb) },
+      note: (message, data) => { notes.push({ message, data: fitLine(data) }) }, now: () => clock, raf: (cb) => { frames.push(cb) }, task: (cb) => { tasks.push(cb) },
       hidden: () => false, send: () => {}, timing: (sp, then) => then(readFrameTiming(sp)),
     })
+    const frame = (at: number, draw = 10) => {
+      clock = at
+      for (const cb of frames.splice(0)) cb()
+      clock = at + draw
+      for (const cb of tasks.splice(0)) cb()
+    }
+    return { b, notes, frame }
+  }
+
+  /** Every string a rule allows, and none of his words outside the strings these lines held before (PRE_EXISTING). */
+  function expectAllowed(line: Record<string, unknown>) {
+    expect(lineViolations(line)).toEqual([])
+    const ours = lineLeaves(line).filter(([p]) => !PRE_EXISTING.has(p))
+    expect(JSON.stringify(ours)).not.toMatch(/Zebra|zebra/)
+  }
+
+  it('a key line built from entries and a page that answer every string with his words holds only what its fields allow', () => {
+    seedPage()
+    const h = seededBudgets()
     const k: KeyStart = { at: 100, handledAt: 102, kind: keyClass({ key: 'Z' }), dispatchedAt: 121 }
     clock = 100
-    b.start('key', k.at, keyDetail(k)).done()
-    clock = 160
-    for (const cb of frames.splice(0)) cb()
-    clock = 190
-    for (const cb of tasks.splice(0)) cb()
-    expect(notes).toHaveLength(1)
-    const line = notes[0]!
+    h.b.start('key', k.at, keyDetail(k)).done()
+    h.frame(160, 30)
+    expect(h.notes).toHaveLength(1)
+    const line = h.notes[0]!.data
     expect(line).toMatchObject({ key: 'char', page: { route: 'tasks', field: 'composer' }, eventTiming: { delay: 2 } })
     expect((line.loafs as unknown[]).length).toBeGreaterThan(0)
-    expect(lineViolations(line)).toEqual([])
+    expectAllowed(line)
     expect(JSON.stringify(line)).not.toMatch(/Zebra|zebra/)
+  })
+
+  it('so does a send line', () => {
+    seedPage()
+    const h = seededBudgets()
+    clock = 100
+    const m = h.b.start('send', 100)
+    clock = 280
+    m.mark('rpc')
+    m.done()
+    h.frame(300, 40)
+    expect(h.notes.map((n) => n.message)).toEqual(['send over budget'])
+    const line = h.notes[0]!.data
+    expect(line).toMatchObject({ steps: { rpc: 180 }, page: { route: 'tasks' } })
+    expect((line.loafs as unknown[]).length).toBeGreaterThan(0)
+    expectAllowed(line)
+  })
+
+  it('so does each until line: a page switch over budget, one left before it showed, a Cmd+N that never did', () => {
+    seedPage()
+    const h = seededBudgets()
+    // A switch from a page whose path is his words: committed at 50 ms, shown at 350, filled at 510.
+    clock = 100
+    let shown = false
+    let filled = false
+    h.b.until('pageSwitch', 100, () => shown, { data: switchData('Zebra', 'tasks'), committed: 150, filled: () => filled })
+    shown = true
+    h.frame(440)
+    filled = true
+    h.frame(600)
+    // A switch to such a page, left after 410 ms before it showed.
+    clock = 1_000
+    const left = h.b.until('pageSwitch', 1_000, () => false, { data: switchData('tasks', 'Zebra') })
+    h.frame(1_400)
+    left.stop(true)
+    // A Cmd+N whose composer never came.
+    clock = 2_000
+    h.b.until('newTask', 2_000, () => false)
+    for (let at = 3_000; at < 14_000; at += 1_000) h.frame(at)
+    expect(h.notes.map((n) => n.message)).toEqual(['pageSwitch over budget', 'pageSwitch left before shown', 'newTask never ready'])
+    expect(h.notes[0]!.data).toMatchObject({ ms: 350, from: 'other', to: 'tasks', steps: { commit: 50, present: 290, paint: 10 }, filled: 510 })
+    expect(h.notes[1]!.data).toMatchObject({ from: 'tasks', to: 'other', waitedMs: 410 })
+    for (const { data } of h.notes) expectAllowed(data)
+  })
+
+  it('so does a click line', () => {
+    const { button } = seedPage()
+    const notes: Array<Record<string, unknown>> = []
+    const frames: Array<() => void> = []
+    const paints: Array<(at: number, frameAt: number) => void> = []
+    const c = createClickLatency({
+      now: () => clock, raf: (cb) => { frames.push(cb) }, afterPaint: (then) => { paints.push(then) }, afterDispatch: () => () => {},
+      recordClick: () => {}, chatDraws: () => ({ n: 0, renderMs: 0, commitMs: 0 }), hidden: () => false, record: () => {},
+      note: (_m, data) => { notes.push(fitLine(data)) },
+      cause: (since) => { const mark = markFrameCause(since, true); return () => frameCause(mark) },
+      timing: readFrameTiming,
+    })
+    clock = 102
+    c.onClick({ timeStamp: 100, target: button as unknown as EventTarget, isTrusted: true })
+    clock = 250
+    paints.splice(0).forEach((then) => then(250, 160))
+    for (let i = 0; i < 30 && notes.length === 0; i++) { clock += 16; frames.splice(0).forEach((cb) => cb()) }
+    expect(notes).toHaveLength(1)
+    const line = notes[0]!
+    expect(line).toMatchObject({ paintMs: 150, page: { route: 'tasks' } })
+    expect((line.loafs as unknown[]).length).toBeGreaterThan(0)
+    expectAllowed(line)
   })
 
   it('a field with no rule fails the line check', () => {
     expect(lineViolations({ ms: 60, budget: 50, newField: 'x' })).toEqual(['newField: no rule'])
     expect(lineViolations({ ms: 60, key: 'q' })).toEqual(['key: "q"'])
     expect(lineViolations({ ms: 60, loafs: [{ at: 0, topScript: 'event-listener DIV.Zebra.onclick (9ms)' }] })).toEqual(['loafs[].topScript: "event-listener DIV.Zebra.onclick (9ms)"'])
+    // A record of numbers is checked by its keys too.
+    expect(lineViolations({ ms: 60, steps: { rpc: 10, 'Zebra plan': 5 } })).toEqual(['steps.<key>: "Zebra plan"'])
+    expect(lineViolations({ count: 2, by: { 'key over budget': 1, Zebra: 1 } })).toEqual(['by.<key>: "Zebra"'])
+    expect(lineViolations({ ms: 400, from: 'Zebra', to: 'tasks' })).toEqual(['from: "Zebra"'])
   })
 
   it('the page shape of a page full of his words names none of them', () => {

@@ -114,6 +114,19 @@ async function arm(page: Page, cause: Cause, holdMs: number): Promise<void> {
   }, [cause, holdMs] as const)
 }
 
+/**
+ * The style cause taken away once its line is in (review r2, N7): its rows, its sheet and the class
+ * its key left on the body, then two frames, so the next cause runs on the page as it was.
+ */
+async function disarmStyle(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    document.getElementById('pw-restyle-load')?.remove()
+    document.getElementById('pw-restyle')?.remove()
+    document.body.classList.remove('pw-restyle')
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  })
+}
+
 /** The largest of the key's parts and its frame. */
 function largest(l: KeyLine): string {
   const all: Array<[string, number]> = [['delay', l.parts.delay], ['handlers', l.parts.handlers ?? -1], ['toFrame', l.parts.toFrame], ['frame', l.frame]]
@@ -146,6 +159,7 @@ test('a slow key on the heavy Home names the kind of thing that held it', async 
       await page.keyboard.press('Backspace')
       await expect.poll(() => backspaces().length, { timeout: 20_000, message: `the ${cause} key's line` }).toBe(before + 1)
       results[cause] = backspaces()[before]!
+      if (cause === 'style') await disarmStyle(page)
       // Typed back, so every cause finds the same text.
       await page.keyboard.type(WORD.slice(-1))
       await expect(box).toHaveValue(WORD)

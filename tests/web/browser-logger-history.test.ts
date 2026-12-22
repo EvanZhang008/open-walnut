@@ -72,12 +72,14 @@ describe('browser-logger history ring', () => {
   it('a line written before the last beacon (a slow key still waiting for its frame report) goes in that beacon', async () => {
     const sent: Blob[] = [];
     vi.stubGlobal('navigator', { sendBeacon: (_url: string, body: Blob) => { sent.push(body); return true; } });
+    const remove = beforeLogBeacon(() => console.info('[budget] key over budget', { ms: 90, key: 'char' }));
     try {
-      beforeLogBeacon(() => console.info('[budget] key over budget', { ms: 90, key: 'char' }));
       beaconFlush();
       const bodies = await Promise.all(sent.map((b) => b.text()));
       expect(bodies.join('\n')).toContain('{\\"ms\\":90,\\"key\\":\\"char\\"}');
     } finally {
+      // Taken away again, so no later beacon in this file writes it.
+      remove();
       vi.unstubAllGlobals();
     }
   });

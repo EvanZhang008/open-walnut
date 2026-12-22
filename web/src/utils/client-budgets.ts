@@ -37,11 +37,15 @@ import { MODEL_NAME_PREFIX } from './model-names';
 
 const FLUSH_MS = 60_000;
 /**
- * The most budget lines (over budget, filled late, never ready, left) one page writes a minute; the
- * rest are counted, and the count is written once the minute ends, when the page hides and before
- * its last beacon. Clicks have their own cap (click-latency.ts). Once budget lines were no longer
- * folded into one (browser-logger.ts), a held key on a slow page wrote 30 a second and pushed
- * everything else out of the logger's ring.
+ * The most budget lines of one kind (its message: `key over budget`, `send over budget`,
+ * `pageSwitch never ready`, ...) one page writes a minute; the rest of that kind are counted, and
+ * the count is written once the minute ends, when the page hides and before its last beacon. Clicks
+ * have their own cap (click-latency.ts). Once budget lines were no longer folded into one
+ * (browser-logger.ts), a held key on a slow page wrote 30 a second and pushed everything else out
+ * of the logger's ring. Each kind has its own count, so a held key never holds back a slow send or a
+ * page that never showed (review r2 of the fix, 2026-12-22: with one shared count, a second of a
+ * held Backspace left a 2.5 s send 20 s later as a `+1`). The kinds are a fixed few (BudgetName by
+ * four endings), so a minute's lines stay bounded.
  */
 export const MAX_LINES_PER_MIN = 30;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
@@ -189,7 +193,8 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
   let hiddenAt = -Infinity;
   const hiddenSince = (t0: number) => deps.hidden() || hiddenAt >= t0;
   let lineWindow = -Infinity;
-  let lines = 0;
+  /** This minute's lines, by kind (message). */
+  let lines: Record<string, number> = {};
   let held: Record<string, number> = {};
   /** The lines the cap held back, as one line, and a new count. */
   const writeHeld = () => {
@@ -199,9 +204,10 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
   };
   const noteLine = (message: string, data: Record<string, unknown>) => {
     const now = deps.now();
-    if (now - lineWindow >= 60_000) { writeHeld(); lineWindow = now; lines = 0; }
-    if (lines >= MAX_LINES_PER_MIN) { held[message] = (held[message] ?? 0) + 1; return; }
-    lines++;
+    if (now - lineWindow >= 60_000) { writeHeld(); lineWindow = now; lines = {}; }
+    const n = lines[message] ?? 0;
+    if (n >= MAX_LINES_PER_MIN) { held[message] = (held[message] ?? 0) + 1; return; }
+    lines[message] = n + 1;
     deps.note(message, data);
   };
   const startOf = (startedAt: number | undefined) => {

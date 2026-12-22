@@ -8,8 +8,10 @@
  */
 const hooks: Array<() => void> = [];
 
-export function beforeLogBeacon(write: () => void): void {
+/** Adds `write` (once); the function it returns takes it away again. */
+export function beforeLogBeacon(write: () => void): () => void {
   if (!hooks.includes(write)) hooks.push(write);
+  return () => { const i = hooks.indexOf(write); if (i >= 0) hooks.splice(i, 1); };
 }
 
 /** Called by the logger first thing in its beacon flush. */

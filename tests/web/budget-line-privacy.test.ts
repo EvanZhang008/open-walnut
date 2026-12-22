@@ -70,6 +70,8 @@ describe('a slow frame\'s longest script names code only', () => {
       } as unknown as PerformanceEntry
       setFrameTimingForTests({ event: false, loaf: true }, [], [loafRec(entry)])
       const out = JSON.stringify(readFrameTiming({ t0: 100, frameAt: 150, painted: 200 }))
+      // The longest script is named (or there would be nothing to check), whichever one it is.
+      expect(out).toContain('"topScript"')
       if (out.includes('Zebra')) leaks.push(out.slice(out.indexOf('topScript')))
     }
     expect(leaks).toEqual([])
