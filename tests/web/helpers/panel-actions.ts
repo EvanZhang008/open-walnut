@@ -634,8 +634,6 @@ export function allowancesKept(): string[] {
 export const HELD_AT_REST: Readonly<Record<string, number>> = {
   // The folder registry's three states, set with a function that hands back the record it was given (web/src/hooks/useTasks.ts).
   TasksProvider: 3,
-  // The sheet's width range, measured again to the same range (web/src/components/sessions/SheetWidthEdges.tsx).
-  SheetWidthEdges: 1,
   // While a confirm dialog is up (web/src/components/common/ConfirmDialog.tsx).
   ConfirmDialog: 1,
   // A composer's controls row measured at its mount to what it holds (web/src/components/chat/ComposerControlsBar.tsx).

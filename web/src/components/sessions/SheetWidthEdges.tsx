@@ -10,10 +10,11 @@
  * tests/e2e/browser/sheet-width-edges.spec.ts drags it.
  */
 import { insideAwayHome } from '@/utils/home-away';
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { REVIEW_OPEN_ATTR, UNDER_SHEET_ATTR } from '@/hooks/useSheetMark';
+import { useHeldState } from '@/hooks/held-state';
 import '@/styles/sheet-width.css';
 
 /**
@@ -221,9 +222,14 @@ function Edge({ side, panelRef, range, widthKey }: {
  * keep their own. `wide`: an App is open beside the chat (Drawing): its sheet takes the whole page
  * area (sheet-width.css, data-sheet-wide) until the user drags it, and keeps a width of its own.
  */
+/** The range held when the one measured says the same. */
+const sameRangeKept = (held: Range | null, next: Range | null): Range | null =>
+  (held && next && (Object.keys(next) as Array<keyof Range>).every((k) => held[k] === next[k]) ? held : next);
+
 export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefObject<HTMLElement | null>; holdMargin: boolean; wide: boolean }) {
   const widthKey = wide ? APP_KEY : KEY;
-  const [range, setRange] = useState<Range | null>(null);
+  // Measured at every move of the sheet, and mostly to the range held: that is no set (held-state.ts).
+  const [range, , setRange] = useHeldState<Range | null>(null, sameRangeKept);
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
@@ -244,10 +250,7 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     // STILL_FRAMES frames. Never every frame for as long as the sheet is open: that read forced a
     // full style and layout of the page at every frame while the page's animations ran (2026-12-10,
     // the Mac app's page on Org: a quarter of its main thread; tests/e2e/browser/idle-frame-loops.spec.ts).
-    const measure = () => setRange((r) => {
-      const n = rangeOf(panel);
-      return r && (Object.keys(n) as Array<keyof Range>).every((k) => r[k] === n[k]) ? r : n;
-    });
+    const measure = () => setRange(rangeOf(panel));
     measure();
     let seen = '';
     let frame = 0;
