@@ -82,6 +82,19 @@ import { mutateStore, readQueueFileFresh } from '../../src/core/session-queue-st
 import { repairCancelledTaken } from '../../src/core/session-queue-lines.js'
 import { sessionStops } from '../../src/core/sessions/session-stop.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
+// What a send and a Retry load on their first call, loaded while the file is collected, where no test
+// limit applies: with it the double click test took 5 s, and 14 to 20 s of its 30 on a loaded host; its
+// own work takes about 1 s (2026-12-22).
+import '../../src/core/task-manager.js'
+import '../../src/core/hints/hint-send.js'
+import '../../src/core/org/org-store.js'
+import '../../src/core/org/lead-traffic.js'
+import '../../src/core/sessions/instruction-notice.js'
+import '../../src/core/sessions/status-push.js'
+import '../../src/core/sessions/app-state.js'
+import '../../src/core/sessions/personal-ai-lane.js'
+import '../../src/core/sessions/held-notices.js'
+import '../../src/core/sessions/start-placement.js'
 
 /** Every SESSION_SEND / SESSION_START the retry emits (a turn can only start
  *  through one of these two). */
