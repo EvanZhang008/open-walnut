@@ -15,6 +15,8 @@
 import type { OrganizeActionId, OrganizeActionRow, OrganizeMergeList, OrganizePreview, OrganizeResults, OrganizeWho } from '@/api/org-organize';
 
 export const ORGANIZE_WORDS = 'Organize';
+/** The key's words while a run is on its way: the wider of the two, whose room the key keeps (ThreadOrganizeKey.tsx). */
+export const ORGANIZE_BUSY_WORDS = 'Organizing';
 export const ORGANIZE_MENU_HEADING = 'Organize this view';
 /** The menu's last line: what no action here ever does. */
 export const NONE_SEEN_WORDS = 'None of these marks anything as seen.';

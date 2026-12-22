@@ -33,7 +33,7 @@ import { COMPACT_ID } from '../../../../src/core/org/thread-compact';
 import { ThreadOrganizeMenu, type OrganizeMenuData } from './ThreadOrganizeMenu';
 import { ThreadOrganizePrompt } from './ThreadOrganizePrompt';
 import { RunAllConfirm, StaleConfirm } from './ThreadOrganizeRun';
-import { CONFIRM_STALE_TITLE, ORGANIZE_WORDS, requestOf, runAllSteps, runAllWords } from './thread-organize-model';
+import { CONFIRM_STALE_TITLE, ORGANIZE_BUSY_WORDS, ORGANIZE_WORDS, requestOf, runAllSteps, runAllWords } from './thread-organize-model';
 import { REPLACE_TITLE, replaceWords } from './thread-organize-undo';
 import type { OrganizeRunHandle } from './useThreadOrganize';
 import '@/styles/thread-organize.css';
@@ -87,8 +87,11 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
         data-testid="thread-organize-key"
         onClick={() => setMenuOpen(!menuOpen)}
       >
-        {handle.busy && <span className="wn-spinner wn-spinner-sm" />}
-        {handle.busy ? 'Organizing' : ORGANIZE_WORDS} <MenuCaret />
+        {/* One width at rest and while a run is on its way, so the keys beside it stay where they are:
+            the words keep the room of the wider of the two (`.btn-reserve`, buttons.css), and the
+            spinner stands in the caret's own place (thread-organize.css). */}
+        <span className="btn-reserve" data-r1={ORGANIZE_BUSY_WORDS}><span>{handle.busy ? ORGANIZE_BUSY_WORDS : ORGANIZE_WORDS}</span></span>
+        <span className="org-organize-mark">{handle.busy ? <span className="wn-spinner wn-spinner-sm" /> : <MenuCaret />}</span>
       </button>
       {menuOpen && (
         <ThreadOrganizeMenu

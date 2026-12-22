@@ -4,6 +4,7 @@
  * key, his Acknowledge on a card, where the focus is and where it belongs after a press on the key,
  * and a card's place read frame by frame after a press. Invented garden data only.
  */
+import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { framesDrawn, maxMove, since, stopFrames, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { RAIL, cardSel } from './thread-leave-stay-helpers'
@@ -20,6 +21,18 @@ export const plainOf = (stamp: string) => (id: string, title: string, minAgo: nu
 })
 export const threadsOf = async (request: APIRequestContext, task: string) =>
   ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []
+
+/**
+ * The row's two thresholds, read where they are written once (thread-list-bar-model.ts): the width
+ * of the row inside its padding from which the keys stand beside the count, and the one from which
+ * the older cards' key stands beside its words.
+ */
+const BAR_MODEL = fs.readFileSync('web/src/components/org/thread-list-bar-model.ts', 'utf8')
+const barPx = (name: string): number => { const found = [...BAR_MODEL.matchAll(new RegExp(`export const ${name} = (\\d+);`, 'g'))]; return found.length === 1 ? Number(found[0]![1]) : NaN }
+export const KEYS_BESIDE = barPx('BAR_KEYS_BESIDE_PX')
+export const OLDER_BESIDE = barPx('BAR_OLDER_BESIDE_PX')
+/** The width of the bar row in `root` inside its padding (px): what its layout follows. */
+export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
 
 export const rail = (p: Page) => p.getByTestId('org-rail')
 /** The list's bar row, its keys and its Clear all, in `root`; `bar`: the row while it is the list's bar (something in it: kept at the top). */

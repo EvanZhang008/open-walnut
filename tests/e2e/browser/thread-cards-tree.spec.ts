@@ -27,6 +27,7 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { cardBefore, holdSweepMoment } from './thread-sweep-helpers'
+import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -199,12 +200,15 @@ async function walk(page: Page, project: string): Promise<void> {
   // at its one definition): the row stands that tall and centres the shorter keys beside it.
   const mids = tops.map(([top, bottom]) => (top + bottom) / 2)
   for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
-  // The sweep's count key at the row's left: on the keys' middle line in a wide row, on its own line
-  // above them in a narrow one (the row's width alone decides: thread-list-bar.css).
+  // The sweep's count key at the row's left: on the keys' middle line in a row from the keys'
+  // threshold up, on its own line above them in a narrower one (the row's width alone decides, and
+  // says which of the two this row must be: thread-list-bar-model.ts barNarrow).
   const count = await page.getByTestId('thread-sweep-key').boundingBox()
   const keysTop = Math.min(...tops.map(([top]) => top))
+  const inner = await page.getByTestId('thread-list-bar-keys').evaluate((el) => { const row = el.parentElement!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
   // Soft from here: one layout run reports every rule of the row it breaks, not only the first.
-  if (count) expect.soft(Math.abs(count.y + count.height / 2 - mids[0]!) < 2 || count.y + count.height <= keysTop + 1, 'the count key shares the keys\' middle line, or stands on its own line above them').toBe(true)
+  if (count && inner >= KEYS_BESIDE) expect.soft(Math.abs(count.y + count.height / 2 - mids[0]!), `a row ${inner} px wide: the count key shares the keys' middle line (px apart)`).toBeLessThan(2)
+  if (count && inner < KEYS_BESIDE) expect.soft(count.y + count.height, `a row ${inner} px wide: the count key stands on its own line above the keys`).toBeLessThanOrEqual(keysTop + 1)
   const seg = (await treeKey(page).boundingBox())!
   const phone = (page.viewportSize()?.width ?? 1440) < 768
   if (phone) expect(seg.height >= 44, 'a phone draws the segment 44 px tall').toBe(true)

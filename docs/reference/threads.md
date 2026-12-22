@@ -2166,24 +2166,41 @@ alone.
   brought a "1 decision open" key; it wrapped under the count, the row kept at the top grew from 72 to
   95 px, and the card under the pointer went down with it. Earlier fixes each took one case (a kept
   unseen room for Clear all, a measured fit of the keys with a band, the widest label's room); all of
-  them are gone. Now no line wraps by what it says: the count's line keeps the count key (or the words
-  in its place) and the decisions key at their size and cuts its note with an ellipsis; the keys are
-  one line, at the row's right, Clear all the first of them (it comes, and gains a digit, at the left
-  of the keys that are always there); and where a part goes to a line of its own is decided by the
-  row's width alone, in two container queries on the row (`thread-list-bar.css`, each threshold
-  written once with the sum it comes from): under a count the keys stand at the right of the count's
-  line from the keys' threshold up and on the line under it below that; the older cards' key stands
-  beside its words from its own threshold up and under them below that. The keys' line is there
-  before any key is while Clear all may come, so its coming adds no line. On a phone each line with
-  keys is a finger tall, so the targets of two lines never meet. The rule is about the lines that
-  stand while he reads (the count's line, the keys, the older cards' line). The lines that say what a
-  press of his own on the row did come and go with that press; two of them (what an Undo could not
-  bring back, why a press failed) wrap, so that he reads them whole.
+  them are gone. Now no line wraps by what it says: the count's line keeps the count key and the
+  decisions key at their size, cuts its note with an ellipsis and, in a row too narrow for the rest,
+  the words that stand in the count key's place; the keys are one line, at the row's right, Clear all
+  the first of them (it comes, and gains a digit, at the left of the keys that are always there), and
+  in a row narrower than its keys only Clear all's words are cut, never a key (its name for a screen
+  reader stays whole); Organize keeps one width at rest and while it runs. Where a part goes to a line
+  of its own is decided by the row's width alone: the row carries one mark, `data-narrow`, written
+  from its width before the row is painted (`ThreadListBar.tsx`, one observer on a mark inside the
+  row), and the style sheet reads only that mark. The two thresholds are written once, each with the
+  sum it comes from (`thread-list-bar-model.ts` `barNarrow`): under a count the keys stand at the
+  right of the count's line from the keys' threshold up and on the line under it below that; the
+  older cards' key stands beside its words from its own threshold up and under them below that. The
+  row is no CSS query container: a size container inside a scroller loses the scroller's place in
+  WebKit when an ancestor is hidden and shown again (`tests/web/scroller-size-container.test.ts`,
+  `tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts`). The keys' line is there before any
+  key is while Clear all may come, so its coming adds no line. On a phone every line of the row is a
+  finger tall, by one rule for all of them, so the targets of two lines never meet.
+  The rule holds for every line of the row, by the line's place and not by its name (a new line has
+  it with no rule of its own): each is one line, its words cut with an ellipsis, its keys at their
+  size. Which lines the row has is the one thing besides its width that moves its height, and not
+  every line follows a press on the row: the older cards' line is there while cards from before the
+  switch are unread and goes when the last of them is read, wherever that happened; the line that
+  says a batch was acknowledged takes its place after his press and leaves with its Undo, or by
+  itself 15 minutes later, when the server keeps the batch no more; the line of an Acknowledge the
+  server refused comes when the answer does, after the sweep has moved on, and stays until he goes
+  back to the card or dismisses it; what an Undo could not bring back and why a press failed stay
+  until his next press there.
 
 Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-list-bar-model.test.ts` (the tables),
 `tests/web/thread-sweep-bar-top-guard.test.ts` (the row's place and layer),
+`tests/web/thread-list-bar-one-rule-guard.test.ts` (the rule as it is written down),
 `tests/e2e/browser/thread-list-bar-one-height.spec.ts` (the guard of the rule: every wording at every
-width, and every part of those lines drawn with six times its words),
+width, every line the row can have, and every part of them drawn with six times its words),
+`tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts` (the list keeps its place in WebKit when
+an ancestor is hidden and shown again),
 `tests/e2e/browser/thread-clear-all-top.spec.ts` (the Threads list),
 `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for 4.5 s after
 the press; the focus after a press by Enter, Space and the mouse, the sweep off and on).

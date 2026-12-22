@@ -16,39 +16,42 @@
    for the words that stand in the count key's place and the decisions key (the narrowest side pane,
    with three digits of older cards), those words give way, never a key. */
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: nowrap; column-gap: 8px; min-width: 0; min-height: 28px; }
-.thread-sweep-top > .btn, .thread-sweep-said, .thread-sweep-open { flex: none; white-space: nowrap; }
-.thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.thread-sweep-top > .btn, .thread-sweep-open { flex: none; white-space: nowrap; }
+.thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; }
 .thread-sweep-top .thread-sweep-open > .btn { white-space: nowrap; }
-/* What stands in the key's place once nothing recent is left: plain words behind a small check. */
-.thread-sweep-said { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
-.thread-sweep-said svg { flex: none; }
+/* What stands in the key's place once nothing recent is left, and what says a batch was acknowledged:
+   plain words behind a small check, one line, cut with an ellipsis as the note is (a block of text
+   with the check in its line: the words of a flex box would be cut mid letter). */
+.thread-sweep-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
+.thread-sweep-said svg { margin-right: 6px; vertical-align: middle; }
 /* The decisions key's place in the row, after the count key or the words; the dot before it reads as the words do. */
 .thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
 .thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
 .thread-sweep-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
-/* An Acknowledge the server refused on a card the sweep has left: which card (its title gives way,
-   never the key), and the key back to it. */
-.thread-sweep-refused { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
-.thread-sweep-refused-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The cards unread from before the switch: one quiet line under the key, on a soft ground of its own
-   (the ground a card has), so it reads as one thing apart from the cards under it. Its words and its
-   key are two wholes with a gap between them (no dot that a wrap could leave alone at a line's end):
-   in a narrow row the words take the first line, cut with an ellipsis, and the key the line under
-   them; from the row's own threshold (thread-list-bar.css) both stand on one line. Neither wraps
-   inside itself. The line that says what was acknowledged takes its place after his press, its Undo
-   beside its words (they fit one line in the narrowest row). */
-.thread-sweep-older {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
-  margin: 0; padding: 6px 10px; border-radius: var(--radius-sm);
+/* EVERY LINE UNDER THE COUNT is one line whatever it says (an Acknowledge the server refused, the
+   older cards, the batch with its Undo, what an Undo could not bring back, why a press failed): its
+   words, each a span of the line, give way and are cut with an ellipsis; what he presses keeps its
+   size. Written once, by the line's place in the sweep and not by its name: a new line has it with
+   no rule of its own. */
+.thread-sweep > p { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin: 0; min-width: 0; }
+.thread-sweep > p > span { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sweep > p > button { flex: none; white-space: nowrap; }
+/* The cards unread from before the switch, and the line that says they were acknowledged, which takes
+   its place after his press: one quiet line under the key, on a soft ground of its own (the ground a
+   card has), so it reads as one thing apart from the cards under it. */
+.thread-sweep > .thread-sweep-older {
+  gap: 12px; padding: 6px 10px; border-radius: var(--radius-sm);
   background: var(--bg-secondary); color: var(--fg-secondary);
 }
-.thread-sweep-older-words { flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-sweep-older > .btn-link.btn-link-inline { flex: none; white-space: nowrap; }
+/* The line that asks (`thread-sweep-older-ask`): its words and its key are two wholes with a gap
+   between them (no dot left alone at a line's end), on one line; in a row under the older line's
+   threshold the words are the first line and the key the line under them, by the row's width alone
+   and never by what the words say (thread-list-bar.css). */
 .thread-sweep-older:focus { outline: none; }
 /* What an Undo could not bring back: quiet words under the line. */
-.thread-sweep-undone { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 0 0 10px; color: var(--fg-secondary); }
+.thread-sweep > .thread-sweep-undone { padding: 0 0 0 10px; color: var(--fg-secondary); }
 
 /* Which cards "Acknowledge all before" reads: two rows of a menu (the family's quiet full-width key
    with role=menuitem: lit where the keyboard or the pointer is, the whole width to press), each what

@@ -4,7 +4,11 @@
    overlay family's own surfaces (overlay-family.css), the keys the button family's (buttons.css). */
 
 /* The key: among the keys of the list's one bar row (ThreadListBar.tsx, thread-list-bar.css), after Clear all. */
+/* One width whatever it says: its words keep the room of "Organizing" (`.btn-reserve`, buttons.css),
+   and the caret's place, as wide as the small spinner (spinner.css), holds the spinner while a run is
+   on its way, so List / Tree beside it never moves when a run starts or ends. */
 .org-organize-key { display: inline-flex; align-items: center; gap: 4px; }
+.org-organize-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 10px; }
 
 /* The menu: the family's box, wide enough for a name over its line beside "View prompt". */
 .org-organize-menu {

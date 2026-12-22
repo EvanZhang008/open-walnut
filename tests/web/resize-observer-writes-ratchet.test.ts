@@ -44,6 +44,7 @@ const SELF_ONLY: Record<string, { count: number; why: string }> = {
   'web/src/components/common/useShiftClickGuard.ts': { count: 1, why: 'data-settling, which changes opacity only' },
   'web/src/components/org/thread-focus.ts': { count: 1, why: 'a scroll margin and a scroll into view, no size' },
   'web/src/hooks/useSheetInHost.ts': { count: 1, why: 'variables on the sheet, an absolutely placed box inside the observed host' },
+  'web/src/components/org/ThreadListBar.tsx': { count: 1, why: 'data-narrow on the row, from the width of a mark inside it that has no height: the write changes the row\'s height and never the mark\'s size; the row\'s height is read from a second mark one box deeper, delivered in the same pass, and the view is watched by its border box' },
   'web/src/components/sessions/useSessionHeaderFit.ts': { count: 1, why: 'paints at once only when the row itself resized (its items, deeper, are delivered in the same pass); an item that resized waits a frame' },
 }
 
