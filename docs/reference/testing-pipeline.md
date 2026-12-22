@@ -30,7 +30,7 @@ Layers chosen so the one you run most often is the one that costs least. Run `bu
 | Layer | Command | Scope | Time | When |
 |---|---|---|---|---|
 | **L0 local** | `bun run test` / `test:local` | the tests of your change: its own tests, the fast direct importers, every fast test naming a changed file, the cheapest scan tests | about a minute | every code change |
-| **Land** | `bun run test:land` | every test the change needs, run to the end: its own tests (quick and slow tier), every quick test importing or naming a changed file, the scan tests up to 6 s; no timer, no budget | a few minutes | before a land; the land check runs it |
+| **Land** | `bun run test:land` | every test the change needs, run to the end: its own tests (quick and slow tier), every quick test importing or naming a changed file, the scan tests up to 6 s, and the few slower scans listed in `LAND_LISTED_SCANS` (`scripts/test-layers.mjs`) whenever the change reaches what they read; no timer, no budget | a few minutes | before a land; the land check runs it |
 | **L1 quick** | `bun run test:quick` | the whole quick tier, ~3,200 files | ~10 min at 8 workers, much longer at 1 | when a change reaches far; the push gate runs it on GitHub |
 | **L2 focus** | `bun run test:focus <path>` | whatever you name | 0.3 to 30 s | while working on one module |
 | **L3 pre-commit** | `bun run test:pre-commit` | the tiers your diff can break | 1 to 6 min | before a larger commit |
