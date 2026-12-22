@@ -111,7 +111,9 @@ class only places it (a margin, a position, a negative block margin where its ro
 and names it for tests: it never gives the key a size, a fill, a colour or a cross of its own. On a
 phone the key keeps its size and takes the family's 44 px target: an overlay portalled to the body
 joins the phone layer (`is-phone-layer`) for it, a sheet whose root has a class of its own too
-(`tests/web/portal-root-phone-layer.test.ts`). Other keys: a chip's, pill's or row's remove draws
+(`tests/web/portal-root-phone-layer.test.ts`). A family rule written for a phone names both scopes,
+`:is(.app-shell-navigation, .is-phone-layer)`, so a chip, a box's keys and a field are the same in a
+sheet as on a page (`tests/web/phone-finger-targets.test.ts`). Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it

@@ -847,6 +847,11 @@
 
 /* The service chips (a ChipGroup) wrap; a long list scrolls inside its own height. */
 .mail-setup-options { max-height: 132px; overflow-y: auto; }
+/* On a phone a chip's 44 px target reaches 10 px past its 24 px box (choice-controls.css), and a
+   scroller clips what reaches past its edge: it keeps that room inside, and shows four rows. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .mail-setup-options { padding-block: 10px; max-height: 176px; }
+}
 /* A pick (SegmentedControl) keeps its own width in the field's column. */
 .mail-setup-pick { align-self: flex-start; }
 

@@ -24,15 +24,37 @@ async function boot(page: Page) {
 
 const settled = (page: Page, root: string) => page.locator(root).evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))).then(() => undefined))
 
-/** No tap under 44 px in `root`, and none whose centre a neighbour's target takes (a neighbour in the
- *  same dialog too: each of these sheets is one). */
+/** No tap under 44 px in `root`, and none whose centre a neighbour's target takes. */
 async function expectFingerTargets(page: Page, root: string, where: string) {
   await settled(page, root)
-  const small = await findSmallTargets(page, root, undefined, { covered: true, sameLayer: true })
+  const small = await findSmallTargets(page, root, undefined, { covered: true })
   expect(small, `${where}: ${JSON.stringify(small)}`).toEqual([])
 }
 
 const BOARD = '[data-testid="home-board"]'
+
+test('the hit test tells a neighbour in the same dialog from a layer above the page', async ({ page }) => {
+  // A MADE-UP page. In the dialog, First's target reaches over Second's centre: a stolen tap.
+  // Third's target reaches over the centre of Under, a key of the page the dialog is drawn over:
+  // another layer, no defect of the page.
+  await page.setContent(`<style>
+    body { margin: 0 }
+    button { all: unset; display: block; box-sizing: border-box; width: 120px; background: #ccc }
+    [role=dialog] { position: fixed; left: 0; top: 0; width: 300px; height: 200px; background: #fff }
+    #first { position: relative; height: 20px; margin: 30px 0 2px 20px }
+    #first::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; height: 44px }
+    #second { height: 16px; margin-left: 20px }
+    #third { position: absolute; left: 160px; top: 60px; height: 20px }
+    #third::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 70px }
+    #under { position: absolute; left: 160px; top: 100px; height: 44px }
+  </style>
+  <button id="under">Under</button>
+  <div role="dialog"><button id="first">First</button><button id="second">Second</button><button id="third">Third</button></div>`)
+  const found = await findSmallTargets(page, 'body', undefined, { covered: true })
+  const said = found.map((t) => `${t.tag} "${t.label}"`)
+  expect(said, 'a neighbour in the same dialog takes the tap').toContain('button covered by button "Second" by "First"')
+  expect(said.filter((s) => s.includes('"Under')), 'a dialog over the page is a layer above it').toEqual([])
+})
 
 test('the Home board is a phone layer: its keys, its field and its cards take a finger', async ({ page }) => {
   await boot(page)
@@ -136,6 +158,15 @@ test('a letter in its reader is a phone layer: its tools, its option rows and it
   await expect(reader).toBeVisible()
   await expect(reader).toHaveClass(/is-phone-layer/)
   await expectFingerTargets(page, '.hib-reader-overlay', 'the reader')
+  // The reply box's keys are drawn as on a page: a 44 px tap, a 36 px circle 4 px clear of the box.
+  const reply = reader.getByPlaceholder('Reply to this letter…')
+  await reply.fill('zz')
+  const send = reader.locator('.wn-input-send').first()
+  await expect(send).toBeEnabled()
+  await expect(send).toHaveCSS('padding-top', '4px')
+  expect((await send.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+  await expectFingerTargets(page, '.hib-reader-overlay', 'the reader with words in its reply')
+  await reply.fill('')
   // At a phone's usual width the head still shows Pin and Archive beside the close key.
   await expect(reader.getByRole('button', { name: 'Pin', exact: true })).toBeVisible()
   await expect(reader.getByRole('button', { name: 'Archive', exact: true })).toBeVisible()
@@ -155,4 +186,22 @@ test('a letter in its reader is a phone layer: its tools, its option rows and it
   // The note under the option rows, scrolled to the middle of the body: its keys and the reply bar's stay apart.
   await reader.getByPlaceholder('Optional note to send with your choice').evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await expectFingerTargets(page, '.hib-reader-overlay', 'the reader at 320 px, the note in sight')
+})
+
+test('a chip in a phone layer takes a finger: the mail account dialog and its scroller of services', async ({ page }) => {
+  await boot(page)
+  await openDrawer(page)
+  await page.getByTestId('sidebar-core-app-mail').click()
+  // The dialog is opened and closed: nothing is typed, nothing is added.
+  await page.getByTestId('mail-add-account').first().click()
+  const dialog = page.getByTestId('mail-add-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(page.locator('.app-modal-overlay.is-phone-layer')).toBeVisible()
+  await expect(dialog.locator('.mail-setup-options .wn-chip').first()).toBeVisible()
+  await expectFingerTargets(page, '[data-testid="mail-add-dialog"]', 'the dialog')
+  // The services' scroller holds its rows whole: a chip's target makes nothing to scroll.
+  expect(await dialog.locator('.mail-setup-options').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expectFingerTargets(page, '[data-testid="mail-add-dialog"]', 'the dialog at 320 px')
+  await page.keyboard.press('Escape')
 })

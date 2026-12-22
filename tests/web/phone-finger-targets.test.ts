@@ -119,6 +119,24 @@ describe('each shared control has its phone finger rule at its definition', () =
     expect(px44(find(list, /summary:not\(\.markdown-body summary, \.markdown summary\)$/, 'min-height')?.value)).toBe(true);
   });
 
+  // 2026-12-22: a chip, a box's keys and a field's words were sized for the app shell alone, so in a
+  // phone layer portalled out of it (a dialog, a sheet, a letter's reader) a chip took a 24 px tap
+  // and a reply box drew 44 px circles from edge to edge.
+  it('a family rule for a phone names both phone scopes, the app shell and a phone layer', () => {
+    // box-mic.css also holds two rules of the Tasks page's own toolbar, which no layer draws.
+    const pageOwn = /\.todo-panel-toolbar\b/;
+    const oneScope = ['styles/buttons.css', 'styles/input-box.css', 'styles/choice-controls.css', 'styles/box-mic.css', 'styles/overlay-family.css', 'styles/pick-and-nav.css']
+      .flatMap((rel) => phoneDecls(rel))
+      .flatMap((d) => d.selectors.filter((s) => !pageOwn.test(s) && /\.app-shell-navigation\b/.test(s) !== /\.is-phone-layer\b/.test(s)).map((s) => `${d.file}:${d.line} ${s}`));
+    expect([...new Set(oneScope)], 'write :is(.app-shell-navigation, .is-phone-layer)').toEqual([]);
+    // The check reads the rules it is about: the chip's target and a box's keys are in both scopes.
+    const both = (list: Decl[], sel: RegExp, prop: string) => !!find(list, sel, prop)?.selectors.every((s) => /^:is\(\.app-shell-navigation,\s*\.is-phone-layer\)\s/.test(s));
+    expect(both(phoneDecls('styles/choice-controls.css'), /\.wn-chip::before$/, 'height'), 'the chip target').toBe(true);
+    expect(both(phoneDecls('styles/choice-controls.css'), /:has\(> \.wn-chip\)$/, 'row-gap'), 'a row of chips').toBe(true);
+    expect(both(phoneDecls('styles/input-box.css'), /\.wn-input-send$/, 'background-clip'), 'a box key drawn 36 px').toBe(true);
+    expect(both(phoneDecls('styles/input-box.css'), /\.wn-field > :is\(input, textarea\)$/, 'font-size'), 'a field: 16 px words').toBe(true);
+  });
+
   it('a field: at least 44 px wide', () => {
     const list = phoneDecls('styles/input-box.css');
     expect(px44(list.find((d) => d.prop === 'min-width' && d.selectors.some((x) => /:where\(input:not/.test(x)))?.value)).toBe(true);

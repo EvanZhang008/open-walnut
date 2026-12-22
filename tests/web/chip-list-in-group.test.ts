@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { scanCss } from './css-scan'
 
 const WEB = path.resolve(__dirname, '../../web/src')
 const walk = (dir: string, ext: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -135,13 +136,36 @@ describe('wrapped rows of chips sit a finger apart on a phone', () => {
 
   it('the phone rule reaches a ChipGroup and any row a chip sits in directly', () => {
     const css = fs.readFileSync(path.join(WEB, 'styles/choice-controls.css'), 'utf-8')
-    expect(css).toMatch(/\.app-shell-navigation \.wn-chips,\s*\.app-shell-navigation :has\(> \.wn-chip\) \{\s*row-gap: 20px;/)
+    expect(css).toMatch(/:is\(\.app-shell-navigation, \.is-phone-layer\) \.wn-chips,\s*:is\(\.app-shell-navigation, \.is-phone-layer\) :has\(> \.wn-chip\) \{\s*row-gap: 20px;/)
     // The scan sees the rows: the workers line is one of them.
     expect(found.rows.has('session-working-row')).toBe(true)
   })
 
   it('every chip in a wrapper of its own sits in a row the phone rule reaches', () => {
     expect(found.wrappedNew, 'put the row in a <ChipGroup> (web/src/components/controls/Chip.tsx), or say in WRAPPED_OK why it never wraps').toEqual([])
+  })
+
+  // 2026-12-22: the mail account dialog's service chips sit in a scroller of their own. It clipped
+  // the 10 px a chip's target reaches past its box: the first row took a 34 px tap, and the last
+  // row's target made the list scroll by 10 px.
+  it('a row of chips that clips keeps the room of a chip target inside it on a phone', () => {
+    const all = walk(WEB, '.css').flatMap((file) => scanCss(path.relative(WEB, file), fs.readFileSync(file, 'utf-8')))
+    const last = (sel: string) => sel.split(/\s+|>|\+|~/).filter(Boolean).pop() ?? ''
+    const rowOf = (sel: string) => [...found.rows].find((t) => new RegExp(`\\.${t}(?![\\w-])`).test(last(sel)))
+    const named = (list: typeof all) => new Set(list.flatMap((d) => d.selectors.map(rowOf)).filter((t): t is string => !!t))
+    const clips = named(all.filter((d) => /^overflow(-y)?$/.test(d.prop) && /auto|scroll|hidden|clip/.test(d.value)))
+    const roomy = named(all.filter((d) => d.atRules.some((a) => /max-width:\s*768px/.test(a)) && /^padding(-block)?$/.test(d.prop) && parseFloat(d.value) >= 10))
+    expect(clips.has('mail-setup-options'), 'the scan sees the mail account dialog\'s chips').toBe(true)
+    // What may clip as it is, with why. The list only shrinks.
+    const CLIPS_AS_IS: Record<string, string> = {
+      'todo-filter-footer': 'one line that scrolls sideways: its chips are 44 px tall there themselves (phone-pages.css)',
+      'ext-chips': 'the extension panel\'s composer row: no phone scope reaches it, so its chips draw no target',
+      'side-thread-chips': 'the side question\'s threads: not measured on a phone yet',
+      'side-thread-archived': 'the side question\'s archived shelf: not measured on a phone yet',
+    }
+    const missing = [...clips].filter((t) => !roomy.has(t))
+    expect(missing.filter((t) => !(t in CLIPS_AS_IS)), 'give the row padding-block: 10px under the phone query').toEqual([])
+    expect(Object.keys(CLIPS_AS_IS).filter((t) => !missing.includes(t)), 'it has its room now: drop it from the list').toEqual([])
   })
 
   it('no stylesheet sets a row gap on a row of chips that would win over the phone rule', () => {

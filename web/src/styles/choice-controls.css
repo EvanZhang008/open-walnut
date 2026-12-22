@@ -1051,18 +1051,20 @@ fieldset.wn-group {
    reason, in a ChipGroup or in any row a chip sits in directly (2026-11-25: the workers line under a
    lead's chat stacked 13 chips with no gap, and the first one's target took the tap meant for the
    toggle above it). Every Chip gets it here, at its one definition, not screen by screen
-   (tests/web/chip-list-in-group.test.ts finds the rows and a narrower rule that would undo it). */
+   (tests/web/chip-list-in-group.test.ts finds the rows and a narrower rule that would undo it), in
+   the app shell and in a phone layer portalled out of it (2026-12-22: a chip in a dialog or a
+   sheet took a 24 px tap). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .app-shell-navigation .wn-chips,
-  .app-shell-navigation :has(> .wn-chip) {
+  :is(.app-shell-navigation, .is-phone-layer) .wn-chips,
+  :is(.app-shell-navigation, .is-phone-layer) :has(> .wn-chip) {
     row-gap: 20px;
   }
-  .app-shell-navigation .wn-chip {
+  :is(.app-shell-navigation, .is-phone-layer) .wn-chip {
     position: relative;
     min-width: 44px; /* a short word ("All") is 44 wide for real, as a key is (buttons.css) */
     justify-content: center;
   }
-  .app-shell-navigation .wn-chip::before {
+  :is(.app-shell-navigation, .is-phone-layer) .wn-chip::before {
     content: '';
     position: absolute;
     left: 0;

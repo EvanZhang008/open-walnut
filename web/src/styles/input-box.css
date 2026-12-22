@@ -173,14 +173,15 @@
 .wn-input-send.chat-stop-btn-icon { background-color: var(--fg-muted); color: var(--bg); }
 
 /* A phone: each key is a finger's 44 px to tap but drawn 36 px, 4 px clear of the box's edge,
-   so a key never fills the box from edge to edge. */
+   so a key never fills the box from edge to edge; in the app shell and in a phone layer
+   portalled out of it (2026-12-22: a letter's reply box in its reader drew 44 px circles). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .app-shell-navigation .wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach),
-  .app-shell-navigation .wn-input > :is(.mic-btn, .picture-attach),
-  .app-shell-navigation .wn-input > .box-mic .mic-btn,
-  .app-shell-navigation .wn-field > .box-mic .mic-btn,
-  .app-shell-navigation .wn-field-key,
-  .app-shell-navigation .wn-input-send {
+  :is(.app-shell-navigation, .is-phone-layer) .wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach),
+  :is(.app-shell-navigation, .is-phone-layer) .wn-input > :is(.mic-btn, .picture-attach),
+  :is(.app-shell-navigation, .is-phone-layer) .wn-input > .box-mic .mic-btn,
+  :is(.app-shell-navigation, .is-phone-layer) .wn-field > .box-mic .mic-btn,
+  :is(.app-shell-navigation, .is-phone-layer) .wn-field-key,
+  :is(.app-shell-navigation, .is-phone-layer) .wn-input-send {
     padding: 4px;
     background-clip: content-box;
     border-radius: var(--input-key-hit-radius);
@@ -346,9 +347,9 @@ input[list]::-webkit-list-button { display: none !important; opacity: 0; }
    one-line field a finger's height (46 px), whatever height its row gives it on a desktop. Low
    specificity, so a field box's own words (`.wn-field > input`) keep no height of their own. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .app-shell-navigation .wn-field > :is(input, textarea) { font-size: var(--input-phone-text); }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-field > :is(input, textarea) { font-size: var(--input-phone-text); }
   /* The magnifier grows with the 46 px field, small fields (`is-sm`) too. */
-  .app-shell-navigation .wn-field-icon svg { width: 16px; height: 16px; }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-field-icon svg { width: 16px; height: 16px; }
   :is(.app-shell-navigation, .is-phone-layer) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='image']), select) {
     min-height: var(--input-line);
   }

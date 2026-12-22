@@ -87,7 +87,7 @@
     ".chat-thread-card-words > :last-child"
   ],
   "styles/choice-controls.css": [
-    ".app-shell-navigation :has(> .wn-chip)",
+    ":is(.app-shell-navigation, .is-phone-layer) :has(> .wn-chip)",
     ":where(.app-shell-navigation, .is-phone-layer) :where(summary:not(.markdown-body summary, .markdown summary))",
     ":where(.wn-menu-caret)",
     ":where(details[open] > summary)::before",

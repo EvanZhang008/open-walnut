@@ -26,11 +26,11 @@ const EXEMPT_SELECTOR = '.markdown a, .markdown-body a, .note-body a'
 
 /** `covered`: also report a target whose centre another target's ::before reaches over from outside
  *  its own box (the neighbour takes its tap); by default such a target is skipped as on another layer.
- *  `sameLayer`: a coverer inside a dialog or a menu counts when the target is in that dialog or menu
- *  too. Without it every coverer in a dialog is read as a layer above the page, so a check rooted in
- *  a dialog reports none (2026-12-22, a design review of the three sheets of phone-portal-layers). */
-export async function findSmallTargets(page: Page, root = 'body', selector = TARGET_SELECTOR, opts: { covered?: boolean; sameLayer?: boolean } = {}): Promise<SmallTarget[]> {
-  return page.evaluate(({ sel, exempt, rootSel, covered, sameLayer }) => {
+ *  A coverer inside a dialog or a menu is a layer above the page, except when the target is in that
+ *  dialog or menu too: there it is a neighbour (2026-12-22: every coverer in a dialog read as a
+ *  layer above, so a check rooted in a dialog or a sheet reported none). */
+export async function findSmallTargets(page: Page, root = 'body', selector = TARGET_SELECTOR, opts: { covered?: boolean } = {}): Promise<SmallTarget[]> {
+  return page.evaluate(({ sel, exempt, rootSel, covered }) => {
     const out: SmallTarget[] = []
     const scope = document.querySelector(rootSel) ?? document.body
     const vw = window.innerWidth
@@ -63,7 +63,7 @@ export async function findSmallTargets(page: Page, root = 'body', selector = TAR
         }
         // A coverer in a dialog or a menu is a layer above the page, unless the target is in it too.
         const layer = by?.closest('dialog, [role=dialog], [role=menu]')
-        const above = !!layer && !(sameLayer && layer.contains(el))
+        const above = !!layer && !layer.contains(el)
         if (covered && by && outset && shown && by !== el && !by.contains(el) && !by.closest('[aria-hidden="true"], [inert]') && !above) {
           const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)
           const byLabel = (by.getAttribute('aria-label') || by.textContent || '').trim().slice(0, 30)
@@ -112,7 +112,7 @@ export async function findSmallTargets(page: Page, root = 'body', selector = TAR
       out.push({ tag: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? `.${el.className.split(' ')[0]}` : ''), label, width: Math.round(r.width), height: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top) })
     }
     return out
-  }, { sel: selector, exempt: EXEMPT_SELECTOR, rootSel: root, covered: !!opts.covered, sameLayer: !!opts.sameLayer })
+  }, { sel: selector, exempt: EXEMPT_SELECTOR, rootSel: root, covered: !!opts.covered })
 }
 
 export interface SmallText { text: string; size: number; tag: string }

@@ -353,7 +353,7 @@
     ".hii-selector footer > div"
   ],
   "styles/input-box.css": [
-    ".app-shell-navigation .wn-field-icon svg",
+    ":is(.app-shell-navigation, .is-phone-layer) .wn-field-icon svg",
     ".wn-field-icon svg",
     ".wn-field-key svg",
     ".wn-input-send svg"

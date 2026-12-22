@@ -33,8 +33,8 @@ it('the shared mic owns its phone-sized target outside overlay-only page styles'
   // A search field's clear and mic are its keys (SearchField): one phone rule sizes both.
   const box = read('styles/input-box.css');
   const boxMobile = box.slice(box.indexOf(`@media ${query} {`));
-  expect(boxMobile).toContain('.app-shell-navigation .wn-field-key,');
-  expect(boxMobile).toContain('.app-shell-navigation .wn-field > .box-mic .mic-btn,');
+  expect(boxMobile).toContain(':is(.app-shell-navigation, .is-phone-layer) .wn-field-key,');
+  expect(boxMobile).toContain(':is(.app-shell-navigation, .is-phone-layer) .wn-field > .box-mic .mic-btn,');
   // The board's and the notes' searches are SearchFields too: no clear-key offsets of their own.
   for (const clear of ['.kanban-search-clear', '.notes-search-clear']) expect(css).not.toContain(clear);
   expect(mobile).toContain('min-width: 148px;');
