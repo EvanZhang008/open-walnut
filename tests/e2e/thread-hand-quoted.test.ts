@@ -215,7 +215,7 @@ describe('the production order: a burst of two threads quoted to one task', () =
     expect(sent.status).toBe(202)
     expect(sent.json.thread_handoff?.moved).toEqual([])
     expect(sent.json.thread_handoff?.linked.map((l) => [l.id, l.quoted]).sort()).toEqual([[a.id, true], [b.id, true]].sort())
-    expect(handOffLine(sent.json.thread_handoff)).toContain('When your turn ends it goes with the work as if you had named it')
+    expect(handOffLine(sent.json.thread_handoff)).toContain('When your turn ends it is handed on as if you had named it')
     for (const t of [a, b]) {
       expect(await copiesOf(t.id)).toEqual({ open: [vp.taskId], closed: [] })
       expect((await on(t.id)).tasks).toEqual([fence.taskId])
@@ -377,12 +377,13 @@ describe('where the named path sends it at the turn end', () => {
     await runThreadFollowPass()
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     expect((await on(a.id, walnut)).state).toBe('answered')
-    // Something new hands it on: the lead names it for the shed task, and it goes to that task's lead, the keep gone.
+    // The lead names it for the shed task: a hand-off moves nothing (2026-12-22, a thread is global), so it stays on the lead, listing the task.
     const named = await api<Sent>('POST', '/messages', { to: shed.taskId, title: 'The press', text: 'The press booking is yours now.', thread: a.id }, walnut.sid)
     expect(named.status).toBe(202)
-    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
-    expect((await on(a.id, vp)).quoteKept).toBeUndefined()
-    await answerAll(vp)
+    expect(named.json.thread_handoff?.linked.map((l) => l.id)).toEqual([a.id])
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    expect((await on(a.id, walnut)).tasks).toEqual([shed.taskId])
+    await answerAll(walnut)
   }, 60_000)
 })
 

@@ -753,7 +753,7 @@ defineOp({
     if (handoff && (handoff.moved.length || handoff.linked.length)) {
       launch.thread_handed = true
       // Its first message says which thread the work is and where it lives (thread-handoff-line.ts handedTaskLines).
-      const lines = handedTaskLines(handoff, id)
+      const lines = handedTaskLines(handoff)
       if (lines) launch.message = `${typeof launch.message === 'string' ? launch.message : `Working on task: ${String(task.title ?? '')}`}\n\n${lines}`
     }
     // Not handed (a create on the companion or a host's own server reads no Threads): the thread rides the

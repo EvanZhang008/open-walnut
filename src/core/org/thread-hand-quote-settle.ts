@@ -2,8 +2,9 @@
  * A quoted hand-off is settled after its sender's turn (experiment threads_hand_quoted,
  * thread-hand-quote.ts). The send only listed the task on the thread his quoted words are on and
  * marked it (OrgThread.handQuoted, kept in the thread's own record, so a restart keeps it; an older
- * version keeps it unread and never moves the thread by it). Each marked thread then goes on as if
- * the sender had named it (thread-handoff-run.ts handOne, the named path) when quoteSettleDecision
+ * version keeps it unread). Each marked thread then is handed on as if the sender had named it
+ * (thread-handoff-run.ts handOne, the named path: it stays here, and the replies under his quoted
+ * messages are the hand-off's holding words) when quoteSettleDecision
  * says the turn left it to the one task quoted to; otherwise it stays on the sender with its chips.
  * The marks are taken off under the lock first (takeHandQuoted), so a second turn end, a redelivered
  * send's settle or the pass below settles each once. When:
@@ -55,10 +56,11 @@ const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.par
 
 /**
  * Settle the marks `pick` chooses on `taskId`'s threads (and any past its longest life). Returns how
- * many threads moved. `judged`: his messages a verdict was reached on (none since the answered check
- * was removed: the follow pass gives an empty set); given, a thread moves only when one of the
- * messages its marks quote is among them (a message keeps its id through a merge), else it stays
- * `unjudged`. With the switch off it reads nothing and the
+ * many threads were handed on (handOne: the thread stays here, lists the task, its replies held).
+ * `judged`: his messages a verdict was reached on (none since the answered check was removed: the
+ * follow pass gives an empty set); given, a thread is handed on only when one of the messages its marks
+ * quote is among them (a message keeps its id through a merge), else it stays `unjudged`. With the
+ * switch off it reads nothing and the
  * marks stay. Never throws.
  */
 async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now(), judged?: ReadonlySet<string>): Promise<number> {
@@ -97,16 +99,15 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
       if (d.move && target) {
-        const to = follow.handOffTo(from, target, p);
         const quoted = [...new Set(marks.flatMap((m) => m.messages))];
-        await handOne({ from, target, p, to, writer: `task:${from.id}`, named: true, tellFrom: true, quoted }, thread, out);
-        n += out.moved.length;
+        await handOne({ from, target, writer: `task:${from.id}`, quoted }, thread, out);
+        n += out.linked.length;
       }
       if (!d.move && KEPT.has(d.stay)) await keep(thread);
       // One row per thread settled: ids and the reason only, never his words.
       log.task.info('org threads: quoted hand-off settled', {
         taskId, thread: thread.id, quotedTo: [...new Set(marks.map((m) => m.task))], byQuote: true,
-        ...(d.move ? { moved: out.moved.map((m) => m.to.task) } : { stay: d.stay }),
+        ...(d.move ? { handed: out.linked.map((l) => l.id) } : { stay: d.stay }),
       });
     }
     return n;

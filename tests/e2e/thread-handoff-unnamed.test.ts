@@ -188,13 +188,13 @@ describe('a guess never moves his card', () => {
     await answered(main.taskId, filed)
   }, 60_000)
 
-  it('Main hands his ask to a VP: the VP is never listed on the thread, and the answer names the call that hands the thread over', async () => {
+  it('Main hands his ask to a VP: the VP is never listed on the thread, and the answer says to name the thread to it', async () => {
     const filed = await fileHisWords(main.taskId, 'ask the walnut team when the harvest starts')
     const sent = await send(main, walnut.taskId)
     expect(sent.status).toBe(202)
     expect(sent.json.requestId).toMatch(/^rq-/)
     expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: walnut.taskId, node: true, threads: [{ id: filed.id, title: filed.title }] } })
-    expect(handOffLine(sent.json.thread_handoff)).toContain(`thread_move {"id":"${filed.id}","to":"${walnut.taskId}"}`)
+    expect(handOffLine(sent.json.thread_handoff)).toContain(`name it in your next message to that node ("thread":"${filed.id}")`)
     const now = await threadOf(main.taskId, filed.id)
     expect(now.tasks ?? []).toEqual([])
     expect(now.movedTo).toBeUndefined()

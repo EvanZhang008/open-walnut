@@ -134,6 +134,6 @@ describe('a named hand-off to a task of the team', () => {
     // The handing message names the thread, where it lives and that the task's updates go there.
     const handed = (queued.get(fence.sid) ?? []).find((m) => m.includes('He asked for the gate')) ?? ''
     expect(handed).toContain(`This work is thread ${filed.id}`)
-    expect(handed).toContain('on my Threads, which list you')
+    expect(handed).toContain('on my Threads: write your updates')
   }, 60_000)
 })

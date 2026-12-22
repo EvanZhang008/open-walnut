@@ -176,7 +176,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     const move = at(settle, 'await handOne(', 'the settle hands on through the named path')
     expect(take).toBeLessThan(decide)
     expect(decide).toBeLessThan(move)
-    expect(settle.slice(move, move + 240)).toContain('named: true')
+    expect(settle.slice(move, move + 240)).toContain('quoted')
     // At the turn end once the lines are written, and in the follow pass for a turn end that never came.
     const card = code(read('src/core/org/reply-card.ts'))
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
@@ -209,21 +209,20 @@ describe('work handed on with no thread named still puts the task on his card (t
    * named path); each goes through holdForHandOff, the one place that holds such replies, before it
    * moves or lists anything. A new mover fails until it does and is listed.
    */
-  it('every path that moves a thread by a hand-off holds the replies under his waiting messages first, in one place', () => {
+  it('no hand-off moves a thread (2026-12-22: a thread is global), and every hand-off holds the replies under his waiting messages first, in one place', () => {
     const run = code(read('src/core/org/thread-handoff-run.ts'))
     const one = run.slice(at(run, 'export async function handOne(', 'handOne'), at(run, 'async function quotedHere(', 'after handOne'))
-    // Every move of kind 'hand' anywhere is in handOne (thread_move by hand writes moveThread itself: not a hand-off of work).
+    // No hand-off moves a thread: handOne lists the task (thread_move by hand writes moveThread itself: not a hand-off of work).
     const MOVES: Record<string, string> = {
-      'src/core/org/thread-handoff-run.ts': 'handOne: the named path (a named thread, hands_on, a quoted hand-off settled)',
       'src/core/org/thread-follow.ts': 'the follow rule, kind work: no hand-off of a turn',
     }
     expect(callersOf('runMove').filter((f) => !f.startsWith('src/providers/')).sort()).toEqual(Object.keys(MOVES).sort())
     const kinds = (f: string) => [...code(read(f)).matchAll(/runMove\([\s\S]*?, '(\w+)'\)/g)].map((m) => m[1])
     expect([...new Set(kinds('src/core/org/thread-follow.ts'))]).toEqual(['work'])
-    expect(run.slice(0, run.indexOf('export async function handOne(')).match(/runMove\(/g) ?? []).toEqual([])
+    expect(run.match(/runMove\(|moveThread\(/g) ?? []).toEqual([])
     // handOne holds first, before its first move, listing or link.
     const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}), ...(c.at ? { at: c.at } : {}) });', 'handOne holds first')
-    for (const later of ['runMove(', 'patchThread(', 'link()']) expect(hold, later).toBeLessThan(at(one, later, later))
+    for (const later of ['patchThread(', 'out.linked.push(']) expect(hold, later).toBeLessThan(at(one, later, later))
     // The callers of the named path: handOffThread (a named thread, hands_on) and the quoted settle, which hands its quoted messages on.
     expect(callersOf('handOne').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-handoff-run.ts'])
     const settle = code(read('src/core/org/thread-hand-quote-settle.ts'))

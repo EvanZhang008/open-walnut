@@ -117,7 +117,7 @@ describe('a lead hands its card to a task of its team', () => {
     expect(card.closed).toBeUndefined()
     const handed = (queued.get(CHILD_SID) ?? []).find((m) => m.includes('apple trees to be pruned')) ?? ''
     expect(handed).toContain(`This work is thread ${CARD}`)
-    expect(handed).toContain('on my Threads, which list you')
+    expect(handed).toContain('on my Threads: write your updates')
     expect(handed).toContain('not on a new one')
   })
 

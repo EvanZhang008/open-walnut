@@ -18,12 +18,12 @@ import { API_ERROR_OPENING } from './own-refusal.js'
 type Call = Parameters<NonNullable<WalnutOp['handler']>>[1]
 
 /**
- * One of the caller's Threads (Main or a lead) handed on with this work (core/org/thread-follow.ts):
- * it goes to the receiver's node when that is another node, else it lists the task.
+ * One of the caller's Threads (Main or a lead) handed on with this work (core/org/thread-handoff-run.ts):
+ * it stays on the caller's Threads, lists the task, and the task is told its id.
  */
 export const THREAD_HANDOFF_ARG = z.string().regex(/^th-[a-f0-9]{6,32}$/).optional().describe(
-  'Main or a lead: the thread of yours (th-...) this work is for. When the task is in another node\'s team (another VP, Main), the thread moves to that node\'s Threads with everything on it '
-  + 'and closes on yours, so the user hears the result from the one doing the work; in your own team it stays on yours and lists the task. Either way the task is told the thread and updates it there. Name it whenever you hand one of his asks on')
+  'Main or a lead: the thread of yours (th-...) this work is for. It stays on your Threads and lists the task, in your team or another; the task is told its id and writes its updates there. '
+  + 'Name it whenever you hand one of his asks on')
 
 export const TASK_START_INPUT = {
   message: z.string().trim().min(1).optional().describe(`Instruction for the task; defaults to its description or title. ${DELEGATE_WORDS_SHORT}`),
