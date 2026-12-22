@@ -866,12 +866,25 @@ const cache = new Map<string, { texts: string[]; pos: number[]; until: number; c
  * for every node on the live server). A node's view takes about two bytes per char of its text.
  */
 const CACHE_CHARS = 16 * 1024 * 1024
+/**
+ * The bound grows past CACHE_CHARS when a node let go is read again within REREAD_MS, up to this: a
+ * reader that goes round every node misses all of them once they no longer fit, the least recently
+ * used going first. 2026-12-22 17:20Z on the Mac the nodes first passed 16 M chars, and by 18:44Z
+ * 270,000 nodes had been let go and loaded again on the loop, 1.6 GB read from threads.sqlite in ten
+ * minutes (about 10 MB before).
+ */
+const CACHE_CHARS_MAX = 64 * 1024 * 1024
+const REREAD_MS = 10 * 60_000
+/** When each node the bound pushed out went, until it is loaded again. */
+const letGoAt = new Map<string, number>()
 let cacheBound = CACHE_CHARS
 let cacheChars = 0
 /** For tests: a smaller bound (undefined: CACHE_CHARS). */
 export function _setThreadsCacheBoundForTesting(chars?: number): void {
   cacheBound = chars ?? CACHE_CHARS
+  letGoAt.clear()
 }
+export const _threadsCacheBoundForTesting = (): number => cacheBound
 /** A node the bound pushed out is said at most this often, with the count since the last line. */
 const EVICTED_SAID_EVERY_MS = 10 * 60_000
 let evictedSaidAt = -Infinity
@@ -884,7 +897,7 @@ registerMemoryHolder({
   name: 'threads.texts',
   // The texts (two bytes a char) and their views: the views' strings (about the text's chars) and
   // their cells, counted from the text when parsed (2026-12-16: chars alone missed the view's objects).
-  budgetBytes: CACHE_CHARS * 8,
+  budgetBytes: CACHE_CHARS_MAX * 8,
   read: () => {
     let viewChars = 0
     let cells = 0
@@ -924,6 +937,12 @@ function putCache(node: string, file: ThreadsFile, pos: number[], texts: string[
   const chars = texts.reduce((n, t) => n + t.length, 0)
   cache.set(node, { texts, pos, until, chars })
   cacheChars += chars
+  const went = letGoAt.get(node)
+  if (went !== undefined) {
+    letGoAt.delete(node)
+    // A bound below CACHE_CHARS is a test's own: it grows from there all the same.
+    if (Date.now() - went < REREAD_MS) cacheBound = Math.max(cacheBound, Math.min(CACHE_CHARS_MAX, cacheBound + chars))
+  }
   for (const old of cache.keys()) {
     if (cacheChars <= cacheBound || old === node) break
     // Over the bound: the node used longest ago goes (it loads in place when read again).
@@ -936,6 +955,7 @@ function putCache(node: string, file: ThreadsFile, pos: number[], texts: string[
       evictedSince = 0
     }
     dropEntry(old)
+    letGoAt.set(old, Date.now())
   }
 }
 

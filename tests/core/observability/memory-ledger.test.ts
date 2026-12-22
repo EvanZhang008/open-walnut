@@ -281,8 +281,8 @@ describe('nudgeGcUnderPressure', () => {
       expect(gc).toHaveBeenCalledTimes(3);
       // Garbage: the footprint fell 800 MB after the ask, so the next still climb asks again at once.
       stillAsk(t0 + 1_000_000);
-      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 2100, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 1_080_000, gc, 2100 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 2600, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 1_080_000, gc, 2600 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(3);
     } finally { info.mockRestore(); }
   });

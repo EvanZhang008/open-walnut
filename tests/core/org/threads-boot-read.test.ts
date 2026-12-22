@@ -1072,3 +1072,24 @@ describe('another connection writes the database after the read began', () => {
     expect(stats()).toMatchObject({ bootReads: 1, seeded: 5, stale: 0, dropped: 0, inPlace: 0 })
   })
 })
+
+describe('a reader that goes round more nodes than the bound holds', () => {
+  it('misses them once, then the bound has grown to hold them and no round loads again', async () => {
+    const names = ['row-a', 'row-b', 'row-c', 'row-d', 'row-e', 'row-f']
+    await home(names.map((n) => node(n, 5)))
+    const want = base(...names)
+    const chars = (name: string): number => want.get(name)!.texts.reduce((sum, t) => sum + t.length, 0)
+    const all = names.reduce((sum, n) => sum + chars(n), 0)
+    // Room for about half: every node of a round is gone again before the next round reaches it.
+    sync._setThreadsCacheBoundForTesting(Math.floor(all / 2))
+    const round = async (): Promise<number> => {
+      const before = stats().inPlace
+      for (const n of names) expect(await sync.dbReadThreads(n), n).toStrictEqual(want.get(n)!.file)
+      return stats().inPlace - before
+    }
+    await round()
+    await round()
+    expect(await round(), 'a third round').toBe(0)
+    expect(sync._threadsCacheBoundForTesting()).toBeGreaterThanOrEqual(all)
+  })
+})
