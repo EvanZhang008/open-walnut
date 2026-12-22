@@ -32,12 +32,14 @@
 
 import { composeHinted, renderHintBlock } from '../hints/hint-format.js';
 
-/** The `voice-reply` hint's text (src/core/hints/hint-registry.ts). */
-export const VOICE_REPLY_TEXT =
-  'the user is talking to you by voice and hears what you write read aloud as it streams. '
-  + 'When the answer needs tools or other work, first write one short sentence in the language they spoke, '
-  + 'before any tool call, saying you heard them and what you will do. '
-  + 'Between tool calls write one short sentence or nothing. '
+const HEARD = 'the user is talking to you by voice and hears what you write read aloud as it streams. ';
+const OWN_ACK = 'When the answer needs tools or other work, first write one short sentence in the language they spoke, '
+  + 'before any tool call, saying you heard them and what you will do. ';
+/** Walnut says the first sentence itself (voice-ack.ts): one from the session too would be heard twice, seconds apart. */
+const WALNUT_ACK = 'Walnut itself tells them aloud, in one short sentence, that you heard them and are on it: do not write that sentence. '
+  + 'Start with the work, or with the answer. ';
+const REST =
+  'Between tool calls write one short sentence or nothing. '
   + 'Begin your final message with the answer itself, said the way you would say it '
   + 'to them in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
   + 'or say what you did, and what you need from them next. '
@@ -47,9 +49,29 @@ export const VOICE_REPLY_TEXT =
   + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
   + 'This overrides the output style for this reply.';
 
+/** The `voice-reply` hint's text (src/core/hints/hint-registry.ts). */
+export const VOICE_REPLY_TEXT = HEARD + OWN_ACK + REST;
+/** The same for a client that has Walnut say the acknowledgement: it asks for the hint with `VOICE_ACKED_ARG`. */
+export const VOICE_REPLY_ACKED_TEXT = HEARD + WALNUT_ACK + REST;
+export const VOICE_ACKED_ARG = 'acked';
+
 /** The hint block a voice send carries. */
 export function voiceReplyBlock(): string {
   return renderHintBlock('voice-reply', VOICE_REPLY_TEXT);
+}
+
+/** Every block a voice send may carry: with the session's own first sentence, and with Walnut's. */
+export function voiceReplyBlocks(): string[] {
+  return [voiceReplyBlock(), renderHintBlock('voice-reply', VOICE_REPLY_ACKED_TEXT, VOICE_ACKED_ARG)];
+}
+
+/** Where the voice block that ends `text` begins, or -1: what is added to a voice message goes before it. */
+export function trailingVoiceBlockAt(text: string): number {
+  for (const block of voiceReplyBlocks()) {
+    const at = text.lastIndexOf(block);
+    if (at >= 0 && !text.slice(at + block.length).trim()) return at;
+  }
+  return -1;
 }
 
 /**

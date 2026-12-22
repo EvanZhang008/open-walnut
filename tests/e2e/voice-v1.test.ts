@@ -13,6 +13,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-voice-v1'))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { clearTtsCache } from '../../src/core/tts/index.js'
+import { setVoiceAckModel } from '../../src/core/sessions/voice-ack.js'
 import { getConfig, updateConfig } from '../../src/core/config-manager.js'
 
 let server: HttpServer
@@ -37,7 +38,8 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
   port = typeof addr === 'object' && addr ? addr.port : 0
-})
+  // A loaded machine takes its time to start a server.
+}, 120_000)
 
 afterAll(async () => {
   globalThis.fetch = realFetch
@@ -115,6 +117,24 @@ describe('/api/v1/voice', () => {
     expect(streamed.headers.get('cache-control')).toBe('no-store, no-transform')
     expect([...new Uint8Array(await streamed.arrayBuffer())]).toEqual([0xff, 0xf3, 1, 2])
     expect(upstream[1]!.body).not.toHaveProperty('stream')
+  })
+
+  it('ack: the short sentence said while the session starts, only where a model can write it', async () => {
+    expect((await (await realFetch(url('/api/v1/voice/status'))).json()).ack).toBe(false)
+    const asked: string[] = []
+    setVoiceAckModel(async (_system, input) => { asked.push(input); return '{"kind":"work","say":"Looking at the deploy."}' })
+    try {
+      expect((await (await realFetch(url('/api/v1/voice/status'))).json()).ack).toBe(true)
+      const res = await post('/api/v1/voice/ack', { text: 'did the deploy work', before: 'It started.', said: ['One moment.'], busy: true })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ kind: 'work', say: { text: 'Looking at the deploy.', language: 'en-US' } })
+      expect(asked[0]).toContain('did the deploy work')
+      expect(asked[0]).toContain('busy, this comes after')
+      setVoiceAckModel(async () => { throw new Error('down') })
+      expect(await (await post('/api/v1/voice/ack', { text: 'again' })).json()).toEqual({ kind: 'none', say: null, failed: true })
+      expect((await post('/api/v1/voice/ack', { text: '  ' })).status).toBe(400)
+      expect((await post('/api/v1/voice/ack', { text: 'x', said: 'y' })).status).toBe(400)
+    } finally { setVoiceAckModel(null) }
   })
 
   it('an engine failure answers in words, and bad input is 400', async () => {

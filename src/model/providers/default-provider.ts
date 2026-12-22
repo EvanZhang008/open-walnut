@@ -52,6 +52,11 @@ export function hasExplicitBedrockConfig(config: Config): boolean {
   return !!config.provider?.bedrock_bearer_token;
 }
 
+/** Bedrock can sign in with what is set on purpose: Walnut's config, or this process's environment (not a bare ~/.aws). */
+export function bedrockCredentialed(config: Config, env: NodeJS.ProcessEnv = process.env): boolean {
+  return hasExplicitBedrockConfig(config) || !!(env.AWS_ACCESS_KEY_ID || env.AWS_PROFILE || env.AWS_BEARER_TOKEN_BEDROCK);
+}
+
 /**
  * The provider name background calls should use. Pass `claudeInstalled` to
  * bypass the filesystem probe (tests, or callers that already know).

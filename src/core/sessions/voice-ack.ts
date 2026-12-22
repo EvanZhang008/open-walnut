@@ -1,0 +1,238 @@
+/**
+ * Voice mode's quick acknowledgement: the one short sentence the person hears right after they
+ * stop talking, while the session they talk to is already at work on the message.
+ *
+ * The session itself is too slow for it: measured on real use (2026-12-20 and 22, 23 rounds), its
+ * first written sentence came 7 s after the send in the middle and 22 s at worst, because it thinks
+ * over a long conversation first, or is in the middle of a tool. So a small model writes the
+ * sentence from the person's own words, beside the send and never in front of it: nothing here
+ * delays the message or the session's work.
+ *
+ * What it may say is held narrow, since it speaks before anything is known: what it heard and that
+ * it is being looked at. Never a result, a time, or that something is done (the prompt, with
+ * `saysTooMuch` and `withoutSoon` as the net under it). The client says it only once the session has the message
+ * (web/src/voice/quick-ack.ts), and `busy` words it for a session that finishes a step first.
+ *
+ *   work    the session has to look or do something: say the sentence
+ *   answer  it can be answered from what is known: said only when the answer does not come at once
+ *   none    thanks, a goodbye, a bare yes: nothing is said
+ */
+
+import { log } from '../../logging/index.js'
+import { prepareSpokenPiece, type SpokenText } from '../tts/spoken-text.js'
+import type { Config } from '../types.js'
+import { replyLanguageText } from './output-mode.js'
+
+export type VoiceAckKind = 'work' | 'answer' | 'none'
+
+export interface VoiceAckAsk {
+  /** What the person just said. */
+  words: string
+  /** The last thing read aloud to them, for what "that" means. */
+  before?: string
+  /** The acknowledgements said lately, newest last: this one is worded another way. */
+  said?: string[]
+  /** The session is in the middle of a turn: it gets to the message after its current step. */
+  busy?: boolean
+}
+
+export interface VoiceAck {
+  kind: VoiceAckKind
+  /** What to say; null with `none`, or when the model wrote nothing that may be said. */
+  say: SpokenText | null
+}
+
+/** An acknowledgement later than this is no use; the model is given up on. */
+export const ACK_CAP_MS = 4_000
+/** Longest sentence said (characters). A longer one is no acknowledgement any more. */
+const MAX_SAY_CHARS = 140
+/** The Claude Code CLI's name for its small model. */
+const CLI_MODEL = 'haiku'
+const MAX_WORDS_CHARS = 2_000
+const MAX_BEFORE_CHARS = 600
+const MAX_SAID = 5
+
+type Ask = (system: string, input: string) => Promise<string>
+let override: Ask | null = null
+
+/** Test servers put a scripted model here; a test run never reaches a real one. */
+export function setVoiceAckModel(fn: Ask | null): void {
+  override = fn
+}
+
+/** A model can write the acknowledgement here (voice status `ack`): the client then asks for it, and tells the session not to write its own. */
+export async function voiceAckAvailable(config: Config): Promise<boolean> {
+  if (override) return true
+  const { backgroundAiDisabled } = await import('../cheap-model.js')
+  if (backgroundAiDisabled()) return false
+  const { directUnconfigured } = await import('../ai/ai-direct.js')
+  return !(await directUnconfigured())
+}
+
+/** One text for every call, so a Claude Code login keeps one booted child for it. */
+export function voiceAckSystem(config: Config): string {
+  const language = replyLanguageText(config)
+  return [
+    'You are an assistant a person talks to by voice. Your real answer takes a while, so you first say one short sentence that shows you heard them. Write only that sentence, as "I"; do not answer them.',
+    'Answer with one JSON object and nothing else: {"kind":"work"|"answer"|"none","say":"..."}',
+    'kind: "work" when you must look something up, check, change or make something; "answer" when you can reply from what you know (an opinion, an explanation, small talk with a question in it); "none" for thanks, a goodbye, or a remark that asks for nothing (then say is ""). A yes to a question in what they heard last starts that work: "work".',
+    'say: one sentence, the way a colleague would say it out loud, at most 20 Chinese characters or 12 English words. Name the thing they talked about, in their own words, so they know they were heard. Address them informally.',
+    'The message says where you stand. "starting now": say you are looking at it or thinking about it ("The deploy from yesterday, let me look."). "busy": you finish the step you are on first, so say that this comes after it ("The font size, right after this step."), never that you are on it now.',
+    'You know nothing yet: never give a result, a guess, an opinion, or that anything is done, found, sent, noted or saved. Never say how soon: no "right away", "immediately", "in a moment", nor their like in any language. When they ask for an action (send, delete, publish, deploy, change) or say yes to one, never say you do it, only that you look at it ("The mail to Tom, let me look at it."). Never ask a question.',
+    'No markdown, no emoji, no quotes inside say.',
+    language
+      ? `Language of say: follow this setting of theirs, whatever language they spoke: ${language}`
+      : 'Language of say: the language they spoke.',
+  ].join('\n')
+}
+
+export function voiceAckInput(ask: VoiceAckAsk): string {
+  const before = ask.before?.trim().slice(-MAX_BEFORE_CHARS)
+  const said = (ask.said ?? []).map((s) => s.trim().slice(0, MAX_SAY_CHARS)).filter(Boolean).slice(-MAX_SAID)
+  return [
+    ...(before ? [`What they heard last, for context only:\n${before}`] : []),
+    ...(said.length ? [`Said lately; open and word this one differently:\n${said.map((s) => `- ${s}`).join('\n')}`] : []),
+    `Where you stand: ${ask.busy ? 'busy, this comes after the step you are on' : 'starting now'}`,
+    `They just said:\n${ask.words.trim().slice(0, MAX_WORDS_CHARS)}`,
+  ].join('\n\n')
+}
+
+/** One clause of the sentence: a claim is excused only by a question in its own clause. */
+const CLAUSE = /[\uff0c\u3002\uff01\uff1f\uff1b\u3001,.!?;:\u2014]+/
+const ASKED = /\u662f\u4e0d\u662f|\u6709\u6ca1\u6709|\u662f\u5426|\u6ca1\u6709?$|\b(?:whether|if)\b/i
+/** "already ...ed", "fixed it", "sent": something is over, and nothing has begun. */
+const DONE = new RegExp([
+  '\\u5df2\\u7ecf?(?:[^\\u7684]*\\u4e86(?!\\u7684)|\\u4fee\\u597d|\\u641e\\u5b9a|\\u53d1\\u9001|\\u53d1\\u51fa|\\u5b8c\\u6210|\\u4fee\\u590d|\\u5904\\u7406|\\u5220\\u9664|\\u66f4\\u65b0|\\u90e8\\u7f72|\\u4fdd\\u5b58|\\u8bb0\\u5f55|\\u63d0\\u4ea4)',
+  '(?:\\u67e5|\\u641e|\\u5f04|\\u505a|\\u4fee|\\u53d1|\\u5220|\\u6539|\\u5904\\u7406|\\u8bb0|\\u8c03|\\u5b58|\\u627e\\u5230|\\u4fee\\u590d|\\u5b8c\\u6210|\\u90e8\\u7f72|\\u5220\\u9664|\\u66f4\\u65b0|\\u53d1\\u9001|\\u63d0\\u4ea4|\\u4fdd\\u5b58)(?:\\u5230|\\u5b9a|\\u597d|\\u5b8c|\\u6389|\\u51fa\\u53bb|\\u4e0b|\\u4e0b\\u6765)*\\u4e86(?!\\u4ec0\\u4e48|\\u591a\\u5c11|\\u7684)',
+  "\\b(?:i|i've|i have|we|we've)\\s+(?:already\\s+|just\\s+|now\\s+)*(?:done|did|fixed|sent|found|finished|checked|completed|deleted|updated|changed|deployed|saved|noted)\\b",
+  "(?:\\b(?:is|are|was|were|has been|have been|been)|'s|'re)\\s+(?:already\\s+|just\\s+|now\\s+|all\\s+)*(?:done|fixed|sent|found|finished|checked|completed|deleted|updated|changed|deployed|saved|noted|ready|set)\\b",
+  '^\\s*(?:all\\s+)?(?:done|fixed|sent|finished|completed|deleted|updated|deployed|saved|noted)\\b',
+].join('|'), 'i')
+/** The action itself under way ("sending it"): only the session knows whether it does that at all. Looking at it is true. */
+const DOING = new RegExp([
+  '(?:\\u6b63\\u5728|\\u8fd9\\u5c31|\\u6211\\u6765|\\u6211\\u53bb|\\u6211\\u5c31|\\u9a6c\\u4e0a\\u5c31?|\\u73b0\\u5728\\u5c31)(?:\\u7ed9[^\\uff0c]{0,8}?|\\u5e2e\\u4f60|\\u628a[^\\uff0c]{0,16}?)?(?:\\u53d1|\\u5220|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001)',
+  "(?:\\bi'm|\\bi am|^)\\s*(?:now\\s+)?(?:sending|deleting|publishing|deploying|merging|submitting|pushing|removing)\\b",
+].join('|'), 'i')
+/** Under way now: false for a session that finishes another step first. */
+const NOW = /\u6b63\u5728|\bon it\b|\b(?:looking|checking|working|thinking)\b[^,.]*\bnow\b/i
+
+/** The sentence says something that is not known, or not so: a thing done, an action under way, or (`busy`) that it is looked at already. */
+export function saysTooMuch(say: string, busy = false): boolean {
+  return say.replace(/[\u2018\u2019]/g, "'").split(CLAUSE).some((clause) => !ASKED.test(clause) && (DONE.test(clause) || DOING.test(clause) || (busy && NOW.test(clause))))
+}
+
+/**
+ * Words that promise how soon are taken out where they only do that: before what "I" do next, or at
+ * the sentence's ends. In the matter itself they stay ("the certificate that is about to expire").
+ */
+const SOON_ZH = /(?:\u9a6c\u4e0a|\u7acb\u523b|\u7acb\u5373|\u73b0\u5728)\u5c31?(?=\u53bb|\u6765|\u5f00\u59cb|\u770b|\u67e5|\u5904\u7406|\u529e|\u6309|\u7167|\u5f04|\u7ed9\u4f60|\u5e2e\u4f60)/g
+const SOON_EN = /^(?:right away|immediately|at once)\s*,\s*|\s*,?\s*\b(?:right away|immediately|at once|in a (?:moment|second|minute))(?=[.!]?$)/gi
+export function withoutSoon(say: string): string {
+  return say.trim().replace(SOON_ZH, '').replace(SOON_EN, '').trim()
+}
+
+/** The model's answer as an acknowledgement. Out of shape is a `failed` one, so a client stops counting on it. */
+export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: boolean } {
+  const failed = { kind: 'none' as const, say: null, failed: true }
+  const json = /\{[\s\S]*\}/.exec(raw)?.[0]
+  if (!json) return failed
+  let row: { kind?: unknown; say?: unknown }
+  try { row = JSON.parse(json) as typeof row } catch { return failed }
+  if (row.kind === 'none') return { kind: 'none', say: null }
+  if ((row.kind !== 'work' && row.kind !== 'answer') || typeof row.say !== 'string') return failed
+  const kind = row.kind
+  const say = withoutSoon(row.say.replace(/\s+/g, ' '))
+  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(say, busy)) return { kind, say: null }
+  return { kind, say: prepareSpokenPiece(say) }
+}
+
+/**
+ * Where the direct API answers: the main provider when it is one, else the direct route beside a
+ * Claude Code login, but only with credentials set for it. Null: the Claude Code CLI's warm child.
+ * (cheap-model.ts takes a Bedrock route for granted when no provider is configured; without
+ * credentials every acknowledgement of such an install failed first and then met a cold child.)
+ */
+async function directRoute(config: Config): Promise<{ provider?: string; model?: string } | null> {
+  const { fastCallRoute, fastModelFor, fastModelRidesCli } = await import('../cheap-model.js')
+  if (!fastModelRidesCli(config)) return { model: fastModelFor(config) }
+  const route = fastCallRoute(config)
+  if (!route) return null
+  const { bedrockCredentialed } = await import('../../model/providers/default-provider.js')
+  return Object.keys(config.providers ?? {}).length || bedrockCredentialed(config) ? route : null
+}
+
+/**
+ * The model: the direct API when there is one (it answers in about a second); on a Claude Code
+ * login the warm micro child (about two), never a `claude -p` spawned for it (5 s and up).
+ */
+async function askModel(config: Config, system: string, input: string, signal: AbortSignal): Promise<string> {
+  if (override) return override(system, input)
+  const { backgroundAiDisabled } = await import('../cheap-model.js')
+  if (backgroundAiDisabled()) throw new Error('no model may be called here')
+  const route = await directRoute(config)
+  if (route) {
+    const [{ sendMessage }, { directRouteBroken, fastCallText, fastModelRidesCli, noteDirectRouteFailed }] =
+      await Promise.all([import('../../model/model.js'), import('../cheap-model.js')])
+    try {
+      return fastCallText(await sendMessage({
+        system,
+        messages: [{ role: 'user', content: input }],
+        // A cap this small also turns thinking off for a model that thinks by default (model.ts): a person waits on this line.
+        config: { maxTokens: 1000, ...(route.provider ? { provider: route.provider } : {}), ...(route.model ? { model: route.model } : {}) },
+        signal,
+        usage: { source: 'voice-ack', agentId: 'voice-ack' },
+      }), ACK_CAP_MS)
+    } catch (err) {
+      // A route that does not work here is left alone for some minutes: the next one asks the CLI, which boots meanwhile.
+      if (route.provider && fastModelRidesCli(config) && !signal.aborted && directRouteBroken(err)) {
+        noteDirectRouteFailed(route.provider)
+        void warmVoiceAck(config)
+      }
+      throw err
+    }
+  }
+  const { runMicroClaude } = await import('../../providers/micro-claude.js')
+  const run = await runMicroClaude({ system, prompt: input, model: CLI_MODEL, timeoutMs: ACK_CAP_MS, warm: true, signal })
+  try {
+    const { usageTracker } = await import('../usage/index.js')
+    usageTracker.record({ source: 'voice-ack', agentId: 'voice-ack', model: CLI_MODEL, external_cost_usd: run.costUsd ?? 0, duration_ms: run.durationMs, ...(run.sessionId ? { sessionId: run.sessionId } : {}) })
+  } catch { /* accounting never fails the call */ }
+  return run.response
+}
+
+/** The acknowledgement for `ask`, within ACK_CAP_MS. Never throws: with no sentence the person simply hears the answer first. */
+export async function writeVoiceAck(config: Config, ask: VoiceAckAsk): Promise<VoiceAck & { ms: number; failed?: boolean }> {
+  const since = Date.now()
+  const cap = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { cap.abort(); reject(new Error(`no acknowledgement within ${ACK_CAP_MS} ms`)) }, ACK_CAP_MS)
+  })
+  try {
+    const work = askModel(config, voiceAckSystem(config), voiceAckInput(ask), cap.signal)
+    work.catch(() => {})
+    const raw = await Promise.race([work, late])
+    const ack = parseVoiceAck(raw, !!ask.busy)
+    const ms = Date.now() - since
+    log.web.info('voice ack written', { kind: ack.kind, chars: ack.say?.text.length ?? 0, busy: !!ask.busy, ms, ...(ack.failed ? { unreadable: true } : ack.kind !== 'none' && !ack.say ? { refused: true } : {}) })
+    return { ...ack, ms }
+  } catch (err) {
+    const ms = Date.now() - since
+    log.web.warn('voice ack failed', { ms, error: err instanceof Error ? err.message : String(err) })
+    return { kind: 'none', say: null, ms, failed: true }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Voice mode opened: on a Claude Code login the micro child boots now, so the first acknowledgement does not wait for it. */
+export async function warmVoiceAck(config: Config): Promise<void> {
+  try {
+    if (override || !(await voiceAckAvailable(config))) return
+    if (await directRoute(config)) return
+    const { prewarmMicroClaude } = await import('../../providers/micro-claude-warm.js')
+    prewarmMicroClaude({ system: voiceAckSystem(config), model: CLI_MODEL, tools: [] })
+  } catch (err) {
+    log.web.warn('voice ack warm-up failed', { error: err instanceof Error ? err.message : String(err) })
+  }
+}

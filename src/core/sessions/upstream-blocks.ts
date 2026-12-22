@@ -7,10 +7,10 @@
  * show it as his text; it names the app in the relay frame instead (cloud-session-send.ts).
  */
 import { allSentFromBlocks } from './sent-from.js';
-import { voiceReplyBlock } from './voice-reply.js';
+import { voiceReplyBlocks } from './voice-reply.js';
 
 /** Every block an upstream sender may compose into a person's message. */
 export function upstreamPersonBlocks(): string[] {
-  return [voiceReplyBlock(), ...allSentFromBlocks()];
+  return [...voiceReplyBlocks(), ...allSentFromBlocks()];
 }
 

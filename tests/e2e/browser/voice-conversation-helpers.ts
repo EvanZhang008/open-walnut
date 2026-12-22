@@ -39,10 +39,10 @@ function silentL16(ms: number): Buffer {
   return Buffer.alloc(Math.round(24 * ms) * 2)
 }
 
-interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
+interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: { text?: string; busy?: boolean }[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean }): Promise<Captured> {
-  const captured: Captured = { sends: [], speaks: [], streamAsked: [], cuts: [] }
+async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null } }): Promise<Captured> {
+  const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: [], cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
   await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: true })
@@ -63,7 +63,9 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
         if (parsed.type === 'req' && parsed.method === 'session:send') {
           ;(window as unknown as { __voiceSends: unknown[] }).__voiceSends ??= []
           ;(window as unknown as { __voiceSends: unknown[] }).__voiceSends.push(parsed.payload ?? parsed.params ?? parsed.data)
-          setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: { messageId: `m-${Date.now()}` } }) })), 20)
+          const messageId = `m-${Date.now()}`
+          ;((window as unknown as { __voiceIds?: string[] }).__voiceIds ??= []).push(messageId)
+          setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: { messageId } }) })), 20)
           return
         }
       } catch { /* not JSON */ }
@@ -80,7 +82,13 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
   })
   await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: 'What is on today?', durationMs: 900, recordingId: 'rec-voice-1' } }))
   // Opening voice mode asks the warm-up (it answers with the status); an older server only has the status.
-  await page.route((url) => url.pathname === '/api/v1/voice/status' || url.pathname === '/api/v1/voice/warmup', (route) => route.fulfill({ json: { engine: opts.serverVoice ? 'elevenlabs' : 'device', engines: [] } }))
+  await page.route((url) => url.pathname === '/api/v1/voice/status' || url.pathname === '/api/v1/voice/warmup', (route) => route.fulfill({ json: { engine: opts.serverVoice ? 'elevenlabs' : 'device', engines: [], ...(opts.ack ? { ack: true } : {}) } }))
+  // The quick acknowledgement (only a server that says it has one is asked).
+  await page.route('**/api/v1/voice/ack', async (route) => {
+    captured.acks.push(JSON.parse(route.request().postData() ?? '{}'))
+    const text = opts.ack?.say ?? null
+    await route.fulfill({ json: { kind: opts.ack?.kind ?? 'none', say: text === null ? null : { text, language: 'en-US', truncated: false, chunks: [text] } } })
+  })
   await page.route('**/api/v1/voice/speak', async (route) => {
     const asked = JSON.parse(route.request().postData() ?? '{}')
     captured.speaks.push(asked.text)
@@ -101,6 +109,13 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
 
 async function sends(page: Page) {
   return page.evaluate(() => (window as unknown as { __voiceSends?: { message?: string; hints?: unknown }[] }).__voiceSends ?? [])
+}
+
+/** The session has the last message sent (the server's own event for it). */
+async function delivered(page: Page) {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __voiceIds?: string[] }).__voiceIds?.length ?? 0), { timeout: 10_000 }).toBeGreaterThan(0)
+  const id = await page.evaluate(() => (window as unknown as { __voiceIds: string[] }).__voiceIds.at(-1)!)
+  await injectEvent(page, 'session:messages-delivered', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: [id] })
 }
 
 const rampPeaks = (page: Page) => page.evaluate(() => (window as unknown as { __rampPeaks?: number[] }).__rampPeaks ?? [])
@@ -501,6 +516,87 @@ export function registerVoiceConversationScenarios(): void {
     await column.getByTestId('voice-replay').click()
     await expect.poll(() => captured.speaks.length, { timeout: 20_000 }).toBe(8)
     expect(captured.speaks.slice(4)).toEqual(captured.speaks.slice(0, 4))
+  })
+
+  // 2026-12-22, the user, by voice: it should answer as soon as it can, "OK, working on it", with the work already running behind it.
+  test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }) => {
+    const ACK = 'Let me look at your day.'
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect.poll(() => captured.acks.length, { timeout: 10_000 }).toBe(1)
+    expect(captured.acks[0]).toMatchObject({ text: 'What is on today?', busy: false })
+    // The session is told that the first sentence is said for it.
+    expect(JSON.stringify((await sends(page))[0])).toContain('"voice-reply":{"arg":"acked"}')
+    // Not said while the message is still on its way: nobody works on it yet (its timing: tests/web/voice/quick-ack.test.ts).
+    expect(captured.speaks).toEqual([])
+    await delivered(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
+    await expect.poll(() => captured.speaks).toEqual([ACK])
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+
+    const final = 'Two meetings. The first is at ten.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-ack', taskId: '' })
+    await answer(page, final)
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(`${ACK} ${final}`)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    // Replay reads the answer, not the acknowledgement.
+    captured.speaks.length = 0
+    await column.getByTestId('voice-replay').click()
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(final)
+
+    // Stopped with a tap while it is said: no answer was cut, so the session is told of none, and the answer is still read.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    captured.speaks.length = 0
+    await talkAndPause(page)
+    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
+    await expect.poll(() => captured.acks.length, { timeout: 10_000 }).toBe(2)
+    await delivered(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 10_000 })
+    const later = 'Nothing else is on.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: later, msgId: 'msg-voice-ack-2', taskId: '' })
+    await answer(page, later)
+    await expect.poll(() => captured.speaks.at(-1), { timeout: 30_000 }).toBe(later)
+    expect(captured.cuts).toEqual([])
+  })
+
+  test('an answer that comes at once has nothing said in front of it', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'answer', say: 'Thinking about your day.' } })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await delivered(page)
+    const final = 'You are free all day.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-fast', taskId: '' })
+    await answer(page, final)
+    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([final])
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    expect(captured.speaks).toEqual([final])
+  })
+
+  test('an acknowledgement whose sound has not come gives way to the answer', async ({ page }) => {
+    const ACK = 'Let me look at your day.'
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
+    // Its audio never comes. `asked`: every text as it is asked for.
+    const asked: string[] = []
+    await page.route('**/api/v1/voice/speak', async (route) => {
+      const { text } = JSON.parse(route.request().postData() ?? '{}') as { text: string }
+      asked.push(text)
+      if (text !== ACK) await route.fallback()
+    })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
+    await delivered(page)
+    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK])
+    const first = 'You are free all day.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: first, msgId: 'msg-voice-g', taskId: '' })
+    await answer(page, first)
+    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK, first])
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
   // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.

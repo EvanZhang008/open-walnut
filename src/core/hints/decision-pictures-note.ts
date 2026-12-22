@@ -10,7 +10,7 @@
  * About 300 bytes, only on a picture send from a thread whose letter or Board choice is open.
  */
 import { renderHintBlock } from './hint-format.js';
-import { voiceReplyBlock } from '../sessions/voice-reply.js';
+import { trailingVoiceBlockAt } from '../sessions/voice-reply.js';
 
 export const DECISION_PICTURES_HINT = 'decision-pictures';
 
@@ -31,9 +31,8 @@ export function decisionPicturesBlock(decision: string): string {
  */
 export function withDecisionPicturesBlock(message: string, decision: string): string {
   const block = decisionPicturesBlock(decision);
-  const voice = voiceReplyBlock();
-  const at = message.lastIndexOf(voice);
-  return at >= 0 && !message.slice(at + voice.length).trim()
+  const at = trailingVoiceBlockAt(message);
+  return at >= 0
     ? `${message.slice(0, at)}${block}\n\n${message.slice(at)}`
     : `${message}\n\n${block}`;
 }

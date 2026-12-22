@@ -33,6 +33,7 @@ const SHORT_NO_THINKING: Record<string, string> = {
   'src/core/session-organize.ts': 'a category name',
   'src/core/session-title-backend.ts': 'a title',
   'src/core/sessions/unclear-ask.ts': 'a yes or no on a question, read before this rule existed',
+  'src/core/sessions/voice-ack.ts': 'one sentence heard while the session starts',
   'src/core/task-ledger-desc.ts': 'one sentence',
   'src/web/routes/config.ts': 'a one-token ping that tests a provider',
 }

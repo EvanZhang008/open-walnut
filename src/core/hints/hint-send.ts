@@ -25,7 +25,7 @@ import { ambientTestRun } from '../test-run.js';
 import { ambientAutomatedClient } from '../sessions/automated-client.js';
 import { requestSentFrom, sentFromArg, sentFromBlock, sentFromOfText, SENT_FROM_KIND, type SentFrom } from '../sessions/sent-from.js';
 import { composeEscaped, composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
-import { voiceReplyBlock } from '../sessions/voice-reply.js';
+import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.js';
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
 import { hookStatementVoid } from '../sessions/hook-statement.js';
@@ -495,9 +495,8 @@ export function sentFromRequested(
  */
 export function appendBeforeVoice(text: string, blocks: readonly string[]): string {
   if (!blocks.length) return text;
-  const voice = voiceReplyBlock();
-  const at = text.lastIndexOf(voice);
-  return at >= 0 && !text.slice(at + voice.length).trim()
+  const at = trailingVoiceBlockAt(text);
+  return at >= 0
     ? `${text.slice(0, at)}${blocks.join('\n')}\n${text.slice(at)}`
     : `${text}\n\n${blocks.join('\n')}`;
 }
@@ -515,7 +514,7 @@ export async function withSentFromNet(text: string, from: SentFrom | null = requ
     const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     if (!effectiveHints(config).some((h) => h.kind === SENT_FROM_KIND && h.enabled)) return text;
     // Voice mode's own block says how the words were entered.
-    const voice = text.includes(voiceReplyBlock());
+    const voice = voiceReplyBlocks().some((block) => text.includes(block));
     log.session.info('sent-from: a person\'s line reached the queue without the block, added by the net', { client: from.client });
     return appendBeforeVoice(text, [sentFromBlock(voice ? { ...from, input: 'voice' } : from)]);
   } catch {

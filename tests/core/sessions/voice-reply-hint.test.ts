@@ -5,7 +5,7 @@
  * only said the answer was in a page).
  */
 import { describe, expect, it } from 'vitest'
-import { VOICE_REPLY_TEXT, voiceReplyBlock } from '../../../src/core/sessions/voice-reply'
+import { VOICE_REPLY_ACKED_TEXT, VOICE_REPLY_TEXT, voiceReplyBlock } from '../../../src/core/sessions/voice-reply'
 import { spokenPart } from '../../../src/core/tts/spoken-text'
 
 /** The most the block may cost on one voice message. */
@@ -23,6 +23,13 @@ describe('voice-reply hint', () => {
     expect(VOICE_REPLY_TEXT).toContain('They hear only this part')
     expect(VOICE_REPLY_TEXT).toContain('never just say the answer is on screen or in a page')
     expect(VOICE_REPLY_TEXT).toContain('a line that holds only ---')
+  })
+
+  it('when Walnut says the first sentence, the session is told not to, and all else is the same', () => {
+    expect(VOICE_REPLY_ACKED_TEXT).toContain('do not write that sentence')
+    expect(VOICE_REPLY_ACKED_TEXT).not.toContain('first write one short sentence')
+    expect(VOICE_REPLY_ACKED_TEXT.slice(-600)).toBe(VOICE_REPLY_TEXT.slice(-600))
+    expect(Buffer.byteLength(VOICE_REPLY_ACKED_TEXT, 'utf8')).toBeLessThanOrEqual(MAX_BLOCK_BYTES - 80)
   })
 
   it('the line it names is the line the reader cuts at', () => {

@@ -694,6 +694,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     'send-failed': [{ type: 'send-failed', error: 'e' }],
     reply: [{ type: 'reply', spoken: 'x' }, { type: 'reply', spoken: null }, { type: 'reply', spoken: 'x', streamed: true }, { type: 'reply', spoken: null, streamed: true }, { type: 'reply', spoken: null, streamed: true, continues: true }],
     piece: [{ type: 'piece', spoken: 'x' }],
+    ack: [{ type: 'ack', spoken: 'x' }],
     'run-stopped': [{ type: 'run-stopped' }],
     replay: [{ type: 'replay', spoken: 'x' }],
     'barge-in': [{ type: 'barge-in' }],
@@ -759,5 +760,73 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
         }
       }
     }
+  })
+})
+
+describe('the quick acknowledgement', () => {
+  const sent: VoiceState = { ...openVoice().state, phase: 'waiting', turn: true, streamed: false, lastHeard: 'check the build' }
+  const acked = reduceVoice(sent, { type: 'ack', spoken: 'Looking at the build.' })
+
+  it('is said while the session works, then it waits on, and the answer follows', () => {
+    expect(acked.state.phase).toBe('speaking')
+    expect(acked.effects).toEqual([{ type: 'enqueue', text: 'Looking at the build.' }])
+    // It is no part of the answer shown or replayed.
+    expect(acked.state.lastSpoken).toBeNull()
+    const over = reduceVoice(acked.state, { type: 'speech-done' })
+    expect(over.state).toMatchObject({ phase: 'waiting', turn: true, acking: false })
+    const piece = reduceVoice(acked.state, { type: 'piece', spoken: 'It passed.' })
+    expect(piece.state).toMatchObject({ phase: 'speaking', acking: false, lastSpoken: 'It passed.' })
+    // `over`: said instead of an acknowledgement that has made no sound yet.
+    expect(piece.effects).toEqual([{ type: 'enqueue', text: 'It passed.', over: true }])
+    const next = reduceVoice(piece.state, { type: 'piece', spoken: 'All of it.' })
+    expect(next.effects).toEqual([{ type: 'enqueue', text: 'All of it.' }])
+    // An answer that never streamed is not kept waiting behind it either.
+    const whole = reduceVoice(acked.state, { type: 'reply', spoken: 'It passed.' })
+    expect(whole.effects).toEqual([{ type: 'enqueue', text: 'It passed.', over: true }])
+    expect(reduceVoice(whole.state, { type: 'speech-done' }).state.phase).toBe('listening')
+  })
+
+  it('is not said once some of the answer was, nor over the person, nor with no turn running', () => {
+    for (const from of [
+      { ...sent, streamed: true }, { ...sent, turn: false }, { ...sent, phase: 'listening' as const }, { ...sent, phase: 'transcribing' as const },
+      { ...sent, phase: 'paused' as const }, { ...sent, phase: 'speaking' as const },
+    ]) expect(reduceVoice(from, { type: 'ack', spoken: 'x' })).toEqual({ state: from, effects: [] })
+  })
+
+  it('a stop while it is said cuts no answer: the turn is not muted, and its pieces are read after a quiet take', () => {
+    for (const stop of [{ type: 'tap' }, { type: 'barge-in', cut: true }] as VoiceEvent[]) {
+      const step = reduceVoice(acked.state, stop)
+      expect(step.effects.map((e) => e.type)).toEqual(['stop-speaking', 'start-take'])
+      expect(step.effects[0]).toEqual({ type: 'stop-speaking', ack: true })
+      const { state } = run([{ type: 'piece', spoken: 'It passed.' }, { type: 'take-quiet' }], step.state)
+      expect(state).toMatchObject({ phase: 'speaking', lastSpoken: 'It passed.' })
+      // The stopped acknowledgement leaves no mark: nothing after it is said instead of a piece on its way.
+      const later = run([{ type: 'take-quiet' }, { type: 'piece', spoken: 'One.' }], step.state).state
+      expect(reduceVoice(later, { type: 'piece', spoken: 'Two.' }).effects).toEqual([{ type: 'enqueue', text: 'Two.' }])
+    }
+  })
+
+  it('a talk-over holds it: words send with nothing muted; a noise lets it go on, with what came meanwhile as the answer', () => {
+    const heldStep = reduceVoice(acked.state, { type: 'barge-in' })
+    expect(heldStep.state).toMatchObject({ hold: true, acking: true })
+    const take = heldStep.state.take
+    const words = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take, text: 'and the tests' }], heldStep.state)
+    expect(words.effects).toEqual(['finish-take', 'stop-speaking', 'send'])
+    expect(words.state).toMatchObject({ phase: 'waiting', acking: false })
+    const noise = run([{ type: 'take-quiet' }], heldStep.state)
+    expect(noise.state).toMatchObject({ phase: 'speaking', acking: true })
+    const more = run([{ type: 'piece', spoken: 'It passed.' }, { type: 'take-quiet' }], heldStep.state)
+    expect(more.state).toMatchObject({ phase: 'speaking', acking: false })
+  })
+
+  it('a stop word over it stops it alone; once some of the answer is waiting behind it, the whole answer', () => {
+    expect(reduceVoice(acked.state, { type: 'stop-word' }).effects[0]).toEqual({ type: 'stop-speaking', ack: true })
+    const heldStep = reduceVoice(acked.state, { type: 'barge-in' })
+    expect(reduceVoice(heldStep.state, { type: 'stop-word' }).effects).toEqual([{ type: 'stop-speaking', ack: true }])
+    // Never the first piece dropped and the ones after it read.
+    const begun = run([{ type: 'piece', spoken: 'It passed.' }], heldStep.state).state
+    const stopped = reduceVoice(begun, { type: 'stop-word' })
+    expect(stopped.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }])
+    expect(stopped.state).toMatchObject({ hold: false, pending: null, acking: false, lastSpoken: 'It passed.' })
   })
 })

@@ -70,15 +70,14 @@ function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
 /** True when nothing can answer a direct call: no provider picked, no Claude Code, no AWS credentials. */
 export async function directUnconfigured(): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js')
-  const { resolveMainProviderName, claudeCliAvailable, hasExplicitBedrockConfig, LEGACY_DEFAULT_PROVIDER, CLAUDE_CLI_PROVIDER } =
+  const { resolveMainProviderName, claudeCliAvailable, bedrockCredentialed, LEGACY_DEFAULT_PROVIDER, CLAUDE_CLI_PROVIDER } =
     await import('../../model/providers/default-provider.js')
   const config = await getConfig()
   const provider = resolveMainProviderName(config)
   if (provider === CLAUDE_CLI_PROVIDER) return !claudeCliAvailable()
   if (provider !== LEGACY_DEFAULT_PROVIDER || config.agent?.main_provider) return false
   // The implicit fallback: Bedrock nobody picked. It can still work through the SDK's chain.
-  const env = process.env
-  return !hasExplicitBedrockConfig(config) && !env.AWS_ACCESS_KEY_ID && !env.AWS_PROFILE && !env.AWS_BEARER_TOKEN_BEDROCK
+  return !bedrockCredentialed(config)
 }
 
 export async function runDirect(call: DirectCall): Promise<DirectAnswer> {

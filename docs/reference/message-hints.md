@@ -192,6 +192,9 @@ the answer was in a page) it also says the person hears only that part. When not
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-21:
 911 bytes, 970 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+With `arg: 'acked'` (the web's voice mode, 2026-12-22: the first sentence of a session came 7 s after
+the send in the middle, 22 s at worst) Walnut says the short first sentence itself
+(`src/core/sessions/voice-ack.ts`), and the block tells the session not to write one.
 
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person

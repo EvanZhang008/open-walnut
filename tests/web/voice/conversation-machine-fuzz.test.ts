@@ -48,6 +48,7 @@ function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
     { type: 'send-failed', error: 'offline' },
     { type: 'reply', spoken, streamed: r() < 0.5, continues: r() < 0.2 },
     { type: 'piece', spoken: spoken ?? 'One moment.' }, { type: 'piece', spoken: spoken ?? 'One moment.' },
+    { type: 'ack', spoken: 'On it.' }, { type: 'ack', spoken: 'On it.' },
     { type: 'run-stopped' },
     { type: 'replay', spoken: 'Done.' },
     { type: 'barge-in' },

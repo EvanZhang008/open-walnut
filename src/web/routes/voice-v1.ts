@@ -2,8 +2,10 @@
  * /api/v1 voice output: the words voice mode says and the speech it plays, for
  * every client (the web's voice mode, and the phone's).
  *
- *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage? }
+ *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, ack }
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
+ *   POST /voice/ack    { text, before?, said?, busy? }
+ *                                   → { kind: 'work' | 'answer' | 'none', say: { text, language, truncated, chunks } | null, failed? }
  *   POST /voice/spoken { text, piece?, language? }
  *                                   → { text, language, truncated, chunks, rest? } | { text: null }
  *   POST /voice/speak  { text, language?, previousText?, nextText?, stream?, engine?, voice? }
@@ -12,6 +14,10 @@
  *                                     Headers: X-Walnut-Tts-Engine (`<engine>/<model>`), X-Walnut-Tts-Voice, X-Walnut-Tts-Cached
  *   POST /sessions/:id/voice/cut { heard }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
+ *
+ * `ack` is the short sentence heard while the session starts on the message (src/core/sessions/voice-ack.ts);
+ * `ack: true` in the status says a model here can write it. A client asks for it beside the send, says it only
+ * once the session has the message, and sends with the `voice-reply` hint's `acked` argument.
  *
  * `spoken` turns a reply into what is said (src/core/tts/spoken-text.ts: the part
  * before `---`, no code, tables or paths, about 40 seconds at most) and cuts it in
@@ -79,6 +85,7 @@ import { prepareSpokenPiece, prepareSpokenText } from '../../core/tts/spoken-tex
 import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_ENGINE_IDS, SPEAK_DEADLINE_MS, type VoicePin } from '../../core/tts/index.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
+import { voiceAckAvailable, warmVoiceAck, writeVoiceAck } from '../../core/sessions/voice-ack.js'
 import { isFollower } from '../../core/server-role.js'
 
 export const voiceV1Router = Router()
@@ -105,7 +112,7 @@ voiceV1Router.get('/voice/status', async (_req: Request, res: Response, next: Ne
     const config = await getConfig()
     // Sets the local voice up the first time it is chosen; never waits for it.
     void kickLocalVoice(config)
-    res.json(ttsStatus(config))
+    res.json({ ...ttsStatus(config), ack: await voiceAckAvailable(config) })
   } catch (err) { next(err) }
 })
 
@@ -114,8 +121,33 @@ voiceV1Router.post('/voice/warmup', async (_req: Request, res: Response, next: N
   try {
     const { getConfig } = await import('../../core/config-manager.js')
     const config = await getConfig()
+    void warmVoiceAck(config)
     await kickLocalVoice(config, { warm: true })
-    res.json(ttsStatus(config))
+    res.json({ ...ttsStatus(config), ack: await voiceAckAvailable(config) })
+  } catch (err) { next(err) }
+})
+
+/** The one sentence said while the session starts on the message (voice-ack.ts). Asked beside the send, never before it. */
+voiceV1Router.post('/voice/ack', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { text, before, said, busy } = (req.body ?? {}) as Record<string, unknown>
+    const words = optionalString(text, MAX_PIECE_CHARS)
+    if (!words) {
+      sendError(res, 400, 'bad_request', 'text (non-empty string) is required')
+      return
+    }
+    if (said !== undefined && !(Array.isArray(said) && said.every((s) => typeof s === 'string'))) {
+      sendError(res, 400, 'bad_request', 'said must be a list of strings')
+      return
+    }
+    const { getConfig } = await import('../../core/config-manager.js')
+    const ack = await writeVoiceAck(await getConfig(), {
+      words,
+      before: typeof before === 'string' ? before : undefined,
+      said: (said as string[] | undefined)?.slice(-5),
+      busy: busy === true,
+    })
+    res.json({ kind: ack.kind, say: ack.say, ...(ack.failed ? { failed: true } : {}) })
   } catch (err) { next(err) }
 })
 

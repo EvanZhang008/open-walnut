@@ -27,7 +27,7 @@ import type {
 import {
   RICH_OUTPUT_MODE_OFF_INSTRUCTION, RICH_OUTPUT_MODE_ON_INSTRUCTION, RICH_OUTPUT_MODE_REMINDER, resolveEffectiveOutputMode,
 } from '../sessions/output-mode.js';
-import { VOICE_REPLY_TEXT } from '../sessions/voice-reply.js';
+import { VOICE_ACKED_ARG, VOICE_REPLY_ACKED_TEXT, VOICE_REPLY_TEXT } from '../sessions/voice-reply.js';
 import { voiceCutText, type VoiceCut } from '../sessions/voice-cut.js';
 import { sentFromArg, sentFromOfArg, sentFromText } from '../sessions/sent-from.js';
 import { getHintContext, hintContextText } from './hint-context.js';
@@ -171,7 +171,10 @@ const BUILT_IN: readonly HintSpec[] = [
     allowed: ['on_request'],
     defaults: { enabled: true, triggers: ['on_request'], placement: 'after' },
     identity: (i) => (i.request ? 'voice' : null),
-    render: (i) => (i.request ? { text: VOICE_REPLY_TEXT } : null),
+    render: (i) => {
+      if (!i.request) return null;
+      return i.request.arg === VOICE_ACKED_ARG ? { arg: VOICE_ACKED_ARG, text: VOICE_REPLY_ACKED_TEXT } : { text: VOICE_REPLY_TEXT };
+    },
   },
   {
     kind: 'voice-interrupted',

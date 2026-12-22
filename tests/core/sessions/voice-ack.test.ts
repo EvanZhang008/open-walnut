@@ -1,0 +1,103 @@
+/**
+ * The quick acknowledgement's words (src/core/sessions/voice-ack.ts): it speaks before anything is
+ * known, so a sentence that claims a result is never said, and a session that is busy is never said
+ * to be on it already.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { ACK_CAP_MS, parseVoiceAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
+import type { Config } from '../../../src/core/types'
+
+const config = {} as Config
+afterEach(() => setVoiceAckModel(null))
+
+describe('voice ack', () => {
+  it('reads the model\'s answer; anything out of shape is a failure, so a client stops counting on it', () => {
+    expect(parseVoiceAck('```json\n{"kind":"work","say":"Looking at the deploy."}\n```')).toMatchObject({ kind: 'work', say: { text: 'Looking at the deploy.' } })
+    // "Let me look at yesterday's deploy." in Chinese is said in a Chinese voice.
+    expect(parseVoiceAck('{"kind":"answer","say":"\\u6211\\u770b\\u4e00\\u4e0b\\u6628\\u5929\\u7684\\u90e8\\u7f72"}').say?.language).toBe('zh-CN')
+    for (const raw of ['', 'Sure!', '{"kind":"work"', '{"kind":"other","say":"x"}', '{"kind":"work"}']) {
+      expect(parseVoiceAck(raw), raw).toEqual({ kind: 'none', say: null, failed: true })
+    }
+    // Thanks, and a sentence too long to be one: read well, nothing to say.
+    expect(parseVoiceAck('{"kind":"none","say":"You are welcome."}')).toEqual({ kind: 'none', say: null })
+    expect(parseVoiceAck(`{"kind":"work","say":"${'a'.repeat(200)}"}`)).toEqual({ kind: 'work', say: null })
+  })
+
+  it('never says something is done, or that the action itself is under way', () => {
+    for (const say of [
+      "I've already fixed it.", 'It is done.', 'It\u2019s done.', "I've just sent the mail.", 'I had a look, it\'s fixed.', 'I fixed the font.', 'The deploy is fixed.', 'Saved.', 'Done, the font is bigger.',
+      'Sending the mail now.', "I'm deleting the old files.",
+      '\u6211\u5df2\u7ecf\u67e5\u8fc7\u4e86', // I have already checked
+      '\u6211\u770b\u8fc7\u90e8\u7f72\u4e86\uff0c\u5df2\u7ecf\u4fee\u597d\u4e86', // I looked at the deploy, it is already fixed
+      '\u4fee\u597d\u4e86', // fixed it
+      '\u90ae\u4ef6\u53d1\u51fa\u53bb\u4e86', // the mail went out
+      '\u90ae\u4ef6\u5df2\u53d1\u9001', // mail sent
+      '\u597d\uff0c\u8bb0\u4e0b\u4e86', // ok, noted
+      '\u597d\uff0c\u6211\u8fd9\u5c31\u628a\u90ae\u4ef6\u53d1\u51fa\u53bb', // ok, I send the mail now
+      '\u6b63\u5728\u5220\u90a3\u51e0\u4e2a\u6587\u4ef6', // deleting those files
+      '\u6211\u4fee\u590d\u4e86\u5b57\u4f53', // I fixed the font
+      '\u90e8\u7f72\u5b8c\u6210\u4e86', // the deploy finished
+      '\u65e7\u65e5\u5fd7\u5220\u9664\u4e86', // the old logs are deleted
+      '\u6211\u627e\u5230\u4e86\u90a3\u4e2a\u95ee\u9898', // I found the problem
+      '\u6ca1\u95ee\u9898\uff0c\u5df2\u4fee\u597d', // no problem, fixed
+      '\u6211\u8fd9\u5c31\u628a\u90ae\u4ef6\u53d1\u7ed9 Tom', // I send the mail to Tom now
+      '\u6b63\u5728\u53d1\u7ed9 Tom', // sending it to Tom
+      '\u9a6c\u4e0a\u7ed9 Tom \u53d1\u90ae\u4ef6', // mailing Tom at once
+      '\u6211\u73b0\u5728\u5c31\u90e8\u7f72', // I deploy it now
+    ]) {
+      expect(saysTooMuch(say), say).toBe(true)
+      expect(parseVoiceAck(JSON.stringify({ kind: 'work', say })).say, say).toBeNull()
+    }
+    for (const say of [
+      'Checking whether it is done.', 'Looking at the build now.', 'The mail to Tom, let me look at it.', 'The font size, right after this step.',
+      '\u6211\u770b\u770b\u662f\u4e0d\u662f\u5df2\u7ecf\u4fee\u597d\u4e86', // let me see whether it is already fixed
+      '\u597d\uff0c\u6211\u53bb\u67e5\u4e00\u4e0b\u90e8\u7f72', // ok, I will check the deploy
+      '\u53d1\u7ed9 Tom \u7684\u90a3\u5c01\u90ae\u4ef6\uff0c\u6211\u8fd9\u5c31\u53bb\u770b\u770b', // that mail to Tom, I go and look
+      '\u767b\u5f55\u7684 bug\uff0c\u6211\u8fd9\u5c31\u53bb\u67e5\u5b83\u4fee\u597d\u6ca1\u6709', // the login bug, I go and see whether it is fixed
+      '\u6628\u5929\u90a3\u4e2a\u90e8\u7f72\uff0c\u6211\u770b\u770b\u6210\u6ca1\u6210', // yesterday's deploy, let me see whether it worked
+      '\u90a3\u4e2a\u4fee\u597d\u4e86\u7684\u767b\u5f55\u9875\uff0c\u6211\u53bb\u770b\u770b', // that login page that was fixed, let me look
+      '\u597d\uff0c\u90e8\u7f72\u5230\u6d4b\u8bd5\u73af\u5883\u8fd9\u4e8b\uff0c\u6211\u53bb\u770b\u770b', // ok, the deploy to test, let me look at it
+    ]) expect(saysTooMuch(say), say).toBe(false)
+  })
+
+  it('a busy session is never said to be on it already', () => {
+    for (const say of ['Looking at the font now.', "I'm on it.", '\u6b63\u5728\u770b\u5b57\u4f53']) { // looking at the font
+      expect(saysTooMuch(say, true), say).toBe(true)
+      expect(saysTooMuch(say, false), say).toBe(false)
+    }
+    expect(saysTooMuch('The font size, right after this step.', true)).toBe(false)
+  })
+
+  it('never says how soon: those words are taken out, and only where they promise', () => {
+    // (What is said ends with a full stop: prepareSpokenPiece.)
+    for (const [say, out] of [
+      ['Looking at the font, right away.', 'Looking at the font.'],
+      ['Right away, looking at the font.', 'looking at the font.'],
+      ['\u597d\uff0c\u6211\u9a6c\u4e0a\u53bb\u770b\u90e8\u7f72', '\u597d\uff0c\u6211\u53bb\u770b\u90e8\u7f72\u3002'], // ok, I will (at once) look at the deploy
+      ['\u9a6c\u4e0a\u5230\u671f\u7684\u8bc1\u4e66\uff0c\u6211\u770b\u770b', '\u9a6c\u4e0a\u5230\u671f\u7684\u8bc1\u4e66\uff0c\u6211\u770b\u770b\u3002'], // the certificate about to expire, let me look
+      ['The font size, right after this step.', 'The font size, right after this step.'],
+    ]) expect(parseVoiceAck(JSON.stringify({ kind: 'work', say })).say?.text).toBe(out)
+  })
+
+  it('tells the model where the session stands, what was said lately and the language setting', () => {
+    expect(voiceAckInput({ words: 'check it', busy: true })).toContain('busy, this comes after')
+    expect(voiceAckInput({ words: 'check it' })).toContain('starting now')
+    const input = voiceAckInput({ words: 'check it', before: 'The deploy failed.', said: ['One.', 'Two.'] })
+    expect(input).toContain('The deploy failed.')
+    expect(input).toContain('- Two.')
+    expect(voiceAckSystem({ session: { reply_language: 'Talk to me in Chinese.' } } as Config)).toContain('Talk to me in Chinese.')
+    expect(voiceAckSystem(config)).toContain('the language they spoke')
+  })
+
+  it('a test run has no model; a model that fails says nothing and never throws', async () => {
+    expect(await voiceAckAvailable(config)).toBe(false)
+    // Refused at once: no real model is ever reached from a test.
+    const none = await writeVoiceAck(config, { words: 'hi' })
+    expect(none).toMatchObject({ say: null, failed: true })
+    expect(none.ms).toBeLessThan(ACK_CAP_MS)
+    setVoiceAckModel(async () => '{"kind":"work","say":"Looking at the deploy."}')
+    expect(await voiceAckAvailable(config)).toBe(true)
+    expect((await writeVoiceAck(config, { words: 'hi' })).say?.text).toBe('Looking at the deploy.')
+    expect(ACK_CAP_MS).toBeLessThanOrEqual(4000)
+  })
+})
