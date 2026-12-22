@@ -494,16 +494,19 @@ serveSearchWorker(port, workerData.file, workerData.drop);
   });
 
   it('a read dropped while a real worker reads it: the worker stops at its next statement, the read rejects at once, and the same worker answers the next', async () => {
+    // The reader ends a worker whose read passes its deadline (5 s when none is given), and a loaded machine
+    // can take that long to run this worker (2026-12-22): neither read's deadline comes within the test.
+    const deadlineMs = 600_000;
     const r = searchReader(index.db, { entry: entryFile('wait-for-drop', 'wait-for-drop'), maxWorkers: 1 });
     try {
       expect(await r.warm()).toBe(true);
       const reading = new AbortController();
-      const first = r.read({ op: 'keyword', typed: q(), options: { limit: 30 } }, { signal: reading.signal }).catch((e: unknown) => e);
+      const first = r.read({ op: 'keyword', typed: q(), options: { limit: 30 } }, { signal: reading.signal, deadlineMs }).catch((e: unknown) => e);
       await eventually('the worker reads the request', () => fs.existsSync(path.join(dir, 'wait-for-drop.reading')));
       reading.abort();
       expect(await first).toBeInstanceOf(Error);
       // A worker that did not stop at the drop would read on for ten minutes: this read would outlast the test.
-      const next = await r.read({ op: 'cards', ids: [1] });
+      const next = await r.read({ op: 'cards', ids: [1] }, { deadlineMs });
       expect(next).toHaveLength(1);
       expect(r.state.started).toBe(1);
     } finally {
