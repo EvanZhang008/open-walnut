@@ -74,6 +74,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { SEPARATE, STAMP, WHY, call } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
@@ -1329,10 +1330,13 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
     const x = (await clear.boundingBox())!
     const k = (await key(page).boundingBox())!
     const mid = (r: { y: number; height: number }) => r.y + r.height / 2
-    expect(Math.abs(mid(c) - mid(k)), 'the count and the Organize key are on one line').toBeLessThanOrEqual(3)
+    // The keys beside the count from the keys' threshold up, on the line under it in a narrower row (thread-list-bar.css).
+    const inner = await bar.evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
+    if (inner >= KEYS_BESIDE) expect(Math.abs(mid(c) - mid(k)), `a row ${inner} px wide: the count and the Organize key are on one line`).toBeLessThanOrEqual(3)
+    else expect(k.y, `a row ${inner} px wide: the Organize key is on the line under the count's`).toBeGreaterThanOrEqual(c.y + c.height - 1)
     expect(Math.abs(mid(x) - mid(k)), 'Clear all and the Organize key are on one line').toBeLessThanOrEqual(3)
     expect(c.x - b.x, 'the count is at the row\'s left').toBeLessThanOrEqual(12)
-    expect(c.x + c.width, 'the count ends before Clear all').toBeLessThan(x.x)
+    if (inner >= KEYS_BESIDE) expect(c.x + c.width, 'the count ends before Clear all').toBeLessThan(x.x)
     expect(x.x + x.width, 'Clear all ends before the Organize key').toBeLessThanOrEqual(k.x)
     expect(b.x + b.width - (k.x + k.width), 'the Organize key is at the row\'s right end').toBeLessThanOrEqual(12)
     expect(k.x + k.width, 'the Organize key is inside the row').toBeLessThanOrEqual(b.x + b.width + 0.5)

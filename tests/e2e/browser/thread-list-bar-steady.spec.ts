@@ -82,6 +82,9 @@ const rowPlaces = (page: Page, root: string) => page.evaluate((sel) => {
   const put = (name: string, el: Element | null) => { if (el) { const r = el.getBoundingClientRect(); out[name] = `${r.left.toFixed(1)} + ${r.width.toFixed(1)}` } }
   put('row', row)
   put('count', row.querySelector('[data-testid="thread-sweep-key"]'))
+  // The words in the count key's place (nothing recent unseen): they name how many older cards are left, so only where they start is read.
+  const said = row.querySelector('[data-testid="thread-sweep-said"]')
+  if (said) out.said = `${said.getBoundingClientRect().left.toFixed(1)} +`
   put('decisions', row.querySelector('[data-testid="thread-sweep-open"]'))
   put('list', row.querySelector('[data-testid="org-threads-view-list"]'))
   put('tree', row.querySelector('[data-testid="org-threads-view-tree"]'))
@@ -196,8 +199,13 @@ test('the bar row moves nothing when only Clear all\'s number changes: no key, (
   await openLead(page, PROJECT, A[A.length - 1]!)
   const key = topKey(page)
   await expect(key).toHaveCount(0)
+  await expect(page.locator(`${RAIL} .thread-sweep-top`), 'the sweep draws its line').toBeVisible({ timeout: 30_000 })
   const before = await rowPlaces(page, RAIL)
-  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['count', 'list', 'tree', 'key 0']))
+  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['list', 'tree', 'key 0']))
+  // The sweep is on: its place at the row's left holds the count key, or, in a list whose cards are all from
+  // before the switch (this one), the words that stand in the key's place. One of the two, and it is read.
+  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-key"], ${RAIL} [data-testid="thread-sweep-said"]`)).toHaveCount(1)
+  expect(['count', 'said'].filter((k) => k in before.places), 'the count key, or the words in its place, is in the row').toHaveLength(1)
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
   for (let n = 1; n <= 10; n++) {
     await acknowledge(page, A[A.length - n]!)

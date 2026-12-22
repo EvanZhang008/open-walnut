@@ -2,8 +2,10 @@
  * "Clear all" on a card cut by the top edge of the Threads list (experiments threads_ack_stays,
  * threads_ack_clear and threads_sweep, on a formal card: threads_conversation_status). Invented garden
  * data: one long list whose first card is taller than the list's view and holds five unread replies.
- * He scrolls by the wheel until the card's top stands 40 to 60 px above the list's top edge and its
- * first unread box starts just under the bar row, presses that box's Acknowledge (the box greys where
+ * He scrolls by the wheel until its first unread box starts just under the bar row kept at the list's
+ * top, where that row stands in the page (its height follows the pane's width: thread-list-bar.css),
+ * so the card's top is cut from his view by 40 px or more: by the list's top edge, or by the bar row
+ * over it. He presses that box's Acknowledge (the box greys where
  * it is, the card stays, Clear all comes into the bar row), then presses Clear all. The greyed box
  * goes behind the card's Earlier line, a row drawn where the boxes start: the card gets shorter by
  * the box in the commit of his press and taller by that line in a second layout step of the same
@@ -67,8 +69,12 @@ const WATCH_MS = 3_000
  * on a loaded host drew 4 frames in 3 s while the box faded at 390 px (2026-12-21).
  */
 const FRAMES_READ = 11
-/** How far above the list's top edge the card's top stands at his presses (px): between these, the first box 12 px under the bar row when that fits. */
-const CUT = { least: 40, most: 60, underBar: 12 } as const
+/**
+ * Where the card stands at his presses (px): its first box `underBar` under the bar row as that row is
+ * measured in the page (never a height written here: the row is taller in a narrower pane), which
+ * leaves `least` or more of the card's top out of his view, above the bar row's bottom edge.
+ */
+const CUT = { least: 40, underBar: 4 } as const
 
 /** The tall card: five unread replies, each a box of several lines. */
 const TALL = `th-${hx(0xc0a0)}`
@@ -229,8 +235,9 @@ async function wheelTo(page: Page, cut: number): Promise<Shape> {
 }
 /** The wheel again, to where the card's first box starts just under the bar row as it stands kept at the list's top. */
 async function wheelUnderBar(page: Page): Promise<Shape> {
-  const s = await wheelTo(page, (CUT.least + CUT.most) / 2)
-  return wheelTo(page, Math.min(CUT.most, Math.max(CUT.least, Math.round(s.boxes[0]!.top - s.top - Math.max(0, s.bar) - CUT.underBar))))
+  // First far enough for the bar row to be kept at the list's top, then to where the box clears the row as measured there.
+  const s = await wheelTo(page, CUT.least)
+  return wheelTo(page, Math.round(s.boxes[0]!.top - s.top - Math.max(0, s.bar) - CUT.underBar))
 }
 
 /** His press on `sel`'s first match: by the mouse where it stands (no scroll of the test's own), or by Enter with the focus on it. */
@@ -275,8 +282,7 @@ for (const { shape, way, motion } of WALKS) {
     expect(cut.first, 'the tall card is the list\'s first').toBe(true)
     expect(cut.bottom - cut.top, 'the card is taller than the list\'s view').toBeGreaterThan(cut.view)
     expect(cut.boxes.length, 'the card\'s unread boxes').toBeGreaterThanOrEqual(4)
-    expect(-cut.top, 'the card\'s top above the list\'s top edge (px)').toBeGreaterThanOrEqual(CUT.least - 2)
-    expect(-cut.top, 'the card\'s top above the list\'s top edge (px)').toBeLessThanOrEqual(CUT.most + 2)
+    expect(cut.bar - cut.top, 'the card\'s top is cut from his view: above the bottom of the bar row kept at the list\'s top (px)').toBeGreaterThanOrEqual(CUT.least)
     expect(cut.bar, 'the bar row is kept at the list\'s top').toBeGreaterThan(0)
     expect(cut.boxes[0]!.top - cut.bar, 'the first unread box starts just under the bar row (px)').toBeGreaterThanOrEqual(0)
     expect(cut.boxes[0]!.top - cut.bar, 'the first unread box starts just under the bar row (px)').toBeLessThanOrEqual(40)
