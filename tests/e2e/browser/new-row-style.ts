@@ -7,8 +7,9 @@
  * `insertClonedRows` puts a copy of every row of one open chat into that chat's own history, has
  * the engine style them, and takes them out again in the same task (nothing is drawn): the same
  * elements, under the same ancestors, against the same style sheets as a real arrival, with no
- * server and no React in the way. `traceSelectorStats` reads Chrome's own count of the rules it
- * tried for them (DevTools' selector stats), so a guard can judge work, not time.
+ * server and no React in the way. `insertMessageRow` has one message enter, where the chat draws
+ * its next row. `traceSelectorStats` reads Chrome's own count of the rules it tried for them
+ * (DevTools' selector stats), so a guard can judge work, not time.
  */
 import type { Page } from '@playwright/test'
 
@@ -27,17 +28,36 @@ export const ROWS_IN = 'new-rows-in'
 export const ROWS_STYLED = 'new-rows-styled'
 
 /**
- * Copies of every row of the chat in `panel` join its history `copies` times over and are styled
- * and laid out, timed in the page; then they are taken out. Rows holding a frame are left out (a
- * copied frame would load its page). `last`: copies of the chat's last `last` rows only (1: one
- * row enters, as when a turn streams).
+ * Copies of every child of the history of the chat in `panel` join that history, at its end,
+ * `copies` times over and are styled and laid out, timed in the page; then they are taken out.
+ * Children holding a frame are left out (a copied frame would load its page). `last`: copies of
+ * the history's last `last` children only. The history's children are its rows and what it draws
+ * around them: with `last` 1 what enters is its last child, the key that scrolls to the bottom
+ * where a chat draws one, not a message (`insertMessageRow` is that step).
  */
 export async function insertClonedRows(page: Page, panel: string, copies = 1, last?: number): Promise<InsertCost> {
-  return page.evaluate(({ panel, copies, last, marks }) => {
+  return insertCopies(page, panel, { copies, last })
+}
+
+/**
+ * One message enters the chat in `panel` as the app has it enter: a copy of the chat's last
+ * message row (`[data-msg-role]`, SessionChatHistory) is put right after that row, which is where
+ * the chat draws its next one, before what the history draws under its rows (the key that scrolls
+ * to the bottom). Styled, laid out and taken out as `insertClonedRows` does it.
+ */
+export async function insertMessageRow(page: Page, panel: string): Promise<InsertCost> {
+  return insertCopies(page, panel, { copies: 1, messageRow: true })
+}
+
+async function insertCopies(page: Page, panel: string, how: { copies: number; last?: number; messageRow?: boolean }): Promise<InsertCost> {
+  return page.evaluate(({ panel, how, marks }) => {
+    const { copies, last } = how
     const history = document.querySelector<HTMLElement>(`${panel} .session-history`)
     if (!history) throw new Error(`no chat history under ${panel}`)
     const drawn = [...history.children].filter((r) => r.tagName !== 'IFRAME' && !r.querySelector('iframe'))
-    const rows = last === undefined ? drawn : drawn.slice(-last)
+    const message = how.messageRow ? drawn.filter((r) => r.hasAttribute('data-msg-role')).pop() : undefined
+    if (how.messageRow && !message) throw new Error(`the chat under ${panel} has no message row to copy`)
+    const rows = message ? [message] : last === undefined ? drawn : drawn.slice(-last)
     const frag = document.createDocumentFragment()
     for (let c = 0; c < copies; c++) for (const r of rows) frag.append(r.cloneNode(true))
     const added = [...frag.children]
@@ -46,7 +66,8 @@ export async function insertClonedRows(page: Page, panel: string, copies = 1, la
     // The page's own pending style and layout first, outside the timing.
     void document.body.offsetHeight
     const t0 = performance.now()
-    history.append(frag)
+    if (message) message.after(frag)
+    else history.append(frag)
     const t1 = performance.now()
     console.timeStamp(marks[0])
     // A computed value of a new row: the engine styles every element that has no style yet.
@@ -58,7 +79,7 @@ export async function insertClonedRows(page: Page, panel: string, copies = 1, la
     for (const r of added) r.remove()
     void document.body.offsetHeight
     return { rows: added.length, elements, insertMs: t1 - t0, styleMs: t2 - t1, layoutMs: t3 - t2 }
-  }, { panel, copies, last, marks: [ROWS_IN, ROWS_STYLED] as const })
+  }, { panel, how, marks: [ROWS_IN, ROWS_STYLED] as const })
 }
 
 export interface SelectorCost {

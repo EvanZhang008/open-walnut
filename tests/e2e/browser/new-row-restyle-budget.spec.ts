@@ -1,9 +1,11 @@
 /**
- * A row that enters a chat has the engine style that row, and nothing that was there before it.
+ * A message that enters a chat has the engine style its row, and next to nothing that was there
+ * before it.
  *
- * 2026-12-22, the heavy Home: one new row of 3 elements had the engine style 55 elements on Home
- * and 70 with the chat in full screen, where it styles 4 now. The rest were elements that were
- * there before the row, styled again for two rules that had nothing to do with a chat row:
+ * 2026-12-22, the heavy Home: one message's row entering a chat, 22 elements, had the engine style
+ * 78 elements on Home and 93 with the chat in full screen, where it styles 27 now. The rest were
+ * elements that were there before the row, styled again for two rules that had nothing to do with
+ * a chat:
  *  - a rule whose subject names no element, with a `:has()` in it
  *    (`:where(:has(> .label[data-mark]))`): the engine tries it on every element, so every element
  *    is marked as one a `:has()` was asked of;
@@ -11,24 +13,38 @@
  *    (`.column:has(.draft-panel)`): the engine tries the argument on everything under the box, and
  *    marks each element it tried.
  * An element that enters under a marked parent starts a walk up its marked ancestors, and each one
- * a `:has()` was asked of is styled again. With the first rule's subject named and the second
- * asking the box's children only (`:has(> .draft-panel)`) the walk does not start. In a long chat
- * it was paid on every row a turn streams.
+ * a `:has()` was asked of is styled again: the history, the panel, its column and every box above
+ * them up to the root (the engine's invalidation tracking names each, "Affected by :has()"), and
+ * then what the sheets hang on those. With the first rule's subject named and the second asking
+ * the box's children only (`:has(> .draft-panel)`) the walk does not start, and the tracking names
+ * the entering row alone. It was paid on every row that entered a chat.
  *
  * This is that guard, on the built page, by the work the engine does and not by the clock: Home at
- * the user's weight (four long working chats, heavy-page-fixture.ts, the production bundle), a copy
- * of one chat's last row put into its history (new-row-style.ts), and Chrome's own count of the
- * elements the style recalc that follows computed, on Home and with that chat in full screen.
- * Chromium only: WebKit keeps no such count.
+ * the user's weight (four long working chats, heavy-page-fixture.ts, the production bundle), and
+ * Chrome's own count of the elements the style recalc computed after something entered one chat's
+ * history (new-row-style.ts), on Home and with that chat in full screen. Chromium only: WebKit
+ * keeps no such count. Two things enter, each held to its own reading:
+ *  - a message's row, the step a turn takes: a copy of the chat's last message row (22 elements
+ *    here, a message with its words rendered) put right after it, where the chat draws its next
+ *    row, before the key that scrolls to the bottom;
+ *  - that key, the history's last child (3 elements), a copy of it appended at the history's end.
+ *    No step of the app: it is what this spec entered at first, under the name of a row, and what
+ *    each of the two rules alone was first read with (52 and 67 elements beside it with the first
+ *    rule alone, 19 and 34 with the second alone, 1 now). Kept as the smallest thing that can
+ *    enter there.
  *
  * What it catches is the class, whatever sheet the rule stands in: a rule that makes the engine
  * style what was already there when a row enters. tests/web/css-subject-keys.test.ts and
  * tests/web/css-crowd-tag-subjects.test.ts name such a rule of web/src by its text; this one also
  * sees a package's, and one whose text those readers do not know.
  *
- * The second test, in both engines, holds what the second rule now stands on: a draft's panel is
- * drawn right under its column of Home, so the column that asks its children finds it. A panel
- * drawn one element deeper would lose the two rows of its header beside other columns.
+ * The second test, in both engines, holds what the second rule now stands on: a column's own
+ * draft, the one New task opens in Home's strip, is drawn right under its column, so the column
+ * that asks its children finds it. A draft drawn deeper in a column is not the column's own and
+ * is not matched, on purpose. One is drawn there today: the Drawing app's assistant in a session's
+ * App pane (SessionPluginAppPane, DrawingAssistant, AskObjectDrawer). It is a plain chat, which
+ * has no session header, so nothing of it read what the column says
+ * (tests/web/pane-head-guard.test.ts holds that it is one).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -36,7 +52,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, DRAFT_PANEL, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
 import { census } from './heavy-page'
-import { insertClonedRows, traceSelectorStats } from './new-row-style'
+import { insertClonedRows, insertMessageRow, traceSelectorStats } from './new-row-style'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.setTimeout(300_000)
@@ -45,15 +61,27 @@ const COLUMNS = [...HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS[0]]
 const PANEL = `.main-page-session-column .session-panel[data-session-id="${COLUMNS[0]}"]`
 
 /**
- * Elements the engine may style beside the new row's own when one row enters: 1 (read 2026-12-22,
- * Chromium 145, on Home and in full screen: 4 styled for a row of 3). It only goes down. A rule
- * that marks the row's ancestors has them styled again on top (51 and 66 more with the two above).
+ * What may enter, and the elements the engine may style beside its own. Each limit is the reading
+ * plus one (2026-12-22, Chromium 145), and only goes down.
+ *
+ * Why one above the reading and not at it: builds that held either rule above read one more
+ * element on some page loads (6 of 21 that day; on such a load at every step, for the row and for
+ * the key alike, and with the same elements named by the engine's tracking), why was not found,
+ * and a spec that holds a speed budget may not go red for a cause nobody knows. It did not show
+ * once on the 40 page loads read of the build without the two rules. A rule that marks the
+ * ancestors is far above either limit: beside a message's row 56 and 71 with the first rule above,
+ * alone or with the second, and 22 and 37 as read with the second alone.
  */
-const BEYOND_THE_ROW_BUDGET = 1
-/** Steps in each place. The first is not judged: it is the first row the page sees enter that chat there. */
+const ENTERS = [
+  // 27 styled for the row's 22, at every step read.
+  { what: 'a message row', budget: 6, enter: (page: Page) => insertMessageRow(page, PANEL) },
+  // 4 styled for the key's 3, at every step read.
+  { what: 'the key that scrolls to the bottom', budget: 2, enter: (page: Page) => insertClonedRows(page, PANEL, 1, 1) },
+] as const
+/** Steps of each thing in each place. The first is not judged: it is the first of its kind the page sees enter that chat there. */
 const STEPS = 6
 
-interface Step { newElements: number; styled: number; recalcs: number }
+interface Step { what: string; newElements: number; styled: number; recalcs: number }
 
 /** The page holds still in size: each chat's window is fully drawn (it grows a step a frame). */
 async function heldStill(page: Page): Promise<void> {
@@ -61,7 +89,7 @@ async function heldStill(page: Page): Promise<void> {
   await expect.poll(async () => { const n = (await census(page)).nodes; const still = n === last; last = n; return still }, { timeout: 120_000, intervals: [2_500] }).toBe(true)
 }
 
-test('one row that enters a chat has the engine style the row and one element more, on Home and in full screen', async ({ page, browserName }) => {
+test('a message that enters a chat has the engine style its row and next to nothing beside it, on Home and in full screen', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'the count of styled elements is Chrome\'s trace')
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
@@ -73,32 +101,38 @@ test('one row that enters a chat has the engine style the row and one element mo
   await heldStill(page)
   const c = await census(page)
   const panel = page.locator(PANEL)
-  const read: Record<'Home' | 'full screen', Step[]> = { 'Home': [], 'full screen': [] }
+  const read: Record<'Home' | 'full screen', Step[][]> = { 'Home': [], 'full screen': [] }
   for (const place of ['Home', 'full screen'] as const) {
     if (place === 'full screen') {
       await panel.locator('.session-panel-expand').click()
       await expect(panel).toHaveClass(/open-walnut-fullscreen/)
       await heldStill(page)
     }
-    for (let k = 0; k < STEPS; k++) {
-      // A count needs no selector list: the trace costs the recalc next to nothing.
-      const stop = await traceSelectorStats(page, undefined, undefined, false)
-      const cost = await insertClonedRows(page, PANEL, 1, 1)
-      const stats = await stop()
-      expect(cost.rows, `${place}, step ${k}: one row entered`).toBe(1)
-      read[place].push({ newElements: cost.elements, styled: stats.elements, recalcs: stats.recalcs })
+    for (const { what, enter } of ENTERS) {
+      const steps: Step[] = []
+      for (let k = 0; k < STEPS; k++) {
+        // A count needs no selector list: the trace costs the recalc next to nothing.
+        const stop = await traceSelectorStats(page, undefined, undefined, false)
+        const cost = await enter(page)
+        const stats = await stop()
+        expect(cost.rows, `${place}, ${what}, step ${k}: one thing entered`).toBe(1)
+        steps.push({ what, newElements: cost.elements, styled: stats.elements, recalcs: stats.recalcs })
+      }
+      read[place].push(steps)
     }
   }
-  const facts = { census: c, budget: BEYOND_THE_ROW_BUDGET, ...read }
+  const facts = { census: c, budgets: ENTERS.map((e) => [e.what, e.budget]), ...read }
   console.log('NEW-ROW-RESTYLE ' + JSON.stringify(facts))
   test.info().annotations.push({ type: 'new-row-restyle', description: JSON.stringify(facts) })
-  // The fixture is at the user's weight, and the recalc read is the one that styled the new row.
+  // The fixture is at the user's weight, and the recalc read is the one that styled what entered.
   expect(c.panels, JSON.stringify(facts)).toBeGreaterThanOrEqual(COLUMNS.length)
   for (const place of ['Home', 'full screen'] as const) {
-    for (const [k, step] of read[place].entries()) {
-      if (k === 0) continue
-      expect(step.styled, `${place}, step ${k}: the recalc styled the new row: ${JSON.stringify(facts)}`).toBeGreaterThanOrEqual(step.newElements)
-      expect(step.styled - step.newElements, `${place}, step ${k}: elements styled beside the new row's own ${step.newElements} (budget ${BEYOND_THE_ROW_BUDGET}). A rule has the engine style what was already there when a row enters: a :has() it tries on every element (name the rule's subject), or a :has() that looks through a box holding a chat (ask its children, :has(> .x), or have the component mark the box). ${JSON.stringify(facts)}`).toBeLessThanOrEqual(BEYOND_THE_ROW_BUDGET)
+    for (const [i, { what, budget }] of ENTERS.entries()) {
+      for (const [k, step] of read[place][i]!.entries()) {
+        if (k === 0) continue
+        expect(step.styled, `${place}, ${what}, step ${k}: the recalc styled what entered: ${JSON.stringify(facts)}`).toBeGreaterThanOrEqual(step.newElements)
+        expect(step.styled - step.newElements, `${place}, ${what}, step ${k}: elements styled beside its own ${step.newElements} (budget ${budget}). A rule has the engine style what was already there when a row enters: a :has() it tries on every element (name the rule's subject), or a :has() that looks through a box holding a chat (ask its children, :has(> .x), or have the component mark the box). ${JSON.stringify(facts)}`).toBeLessThanOrEqual(budget)
+      }
     }
   }
 })

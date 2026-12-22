@@ -60,7 +60,7 @@ const SPEED_BUDGET_SPECS = [
   'home-to-org-commit-reads.spec.ts', // a page switch forces no layout inside its commit
   'home-to-org-commit-reads.webkit.spec.ts', // the same in WebKit
   'idle-frame-loops.spec.ts', // a page left alone asks for no frame per frame
-  'new-row-restyle-budget.spec.ts', // one row entering a chat has the engine style that row and one element more
+  'new-row-restyle-budget.spec.ts', // a message entering a chat has the engine style its row and next to nothing beside it
   'org-home-redraw-budget.spec.ts', // a status write on Org and Home draws only what changed
   'org-send-redraw-budget.spec.ts', // a send from an Org node's chat draws each big part a few times
   'org-threads-read-storm.spec.ts', // a busy team does not flood the page with reads
