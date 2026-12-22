@@ -45,6 +45,12 @@
  * installer put in, and what packages put in at run time. Under each theme it also reads the
  * colour a selection is painted in on a code block, on a PDF's text layer and anywhere else: the
  * one bare ::selection rule reads it from the element the text is in (--selection-wash).
+ *
+ * The sixth takes the first test's step with the chat in full screen, where it draws every row it
+ * has: the same rows join it, and the styles resolved for one new element stay within the limit
+ * Home is held to. A rule that has the rows already there styled again at each new row would
+ * cost a chat that long the most. No such rule stands today, so the test puts one into the page
+ * and has its own reading go over the limit with it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -514,4 +520,47 @@ test('no rule of the page stands under a selector before a highlight pseudo-elem
     expect.soft({ span: wash.pdfSpan, lineBreak: wash.pdfBreak }, `a selection in a PDF's text, on a run of text and on a line break (--selection-wash, pdf-preview.css). ${said}`).toEqual({ span: wash.pdfWash, lineBreak: wash.pdfWash })
     expect.soft({ reply: wash.reply, pdfLayer: wash.pdfLayer, pdfOther: wash.pdfOther }, `a selection anywhere else, the text layer itself and an element in it pdf.js does not make included, is painted in the page's colour. ${said}`).toEqual({ reply: wash.accentMix, pdfLayer: wash.accentMix, pdfOther: wash.accentMix })
   }
+})
+
+/**
+ * A rule that has every row already in a chat styled again when a row joins them: a place counted
+ * from the end, standing before the element the rule styles (how the engine comes to that:
+ * tests/web/css-positional-subject-ratchet.test.ts). No style sheet holds it. The test below puts
+ * it into the page to show that its reading sees such a rule.
+ */
+const STYLES_OLD_ROWS_AGAIN = '.session-history > :nth-last-child(n + 2) span { outline-color: currentColor; }'
+
+test('a chat in full screen styles its new rows alone, as its column on Home does', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the count of styled elements is Chrome\'s')
+  await openHeavyHome(page)
+  const panel = page.locator(PANEL)
+  /** The chat's last `rows` rows join it once more (every row it draws when none is named): the styles resolved for one new element. */
+  const step = async (rows?: number) => {
+    const stop = await traceSelectorStats(page, undefined, undefined, false)
+    const cost = await insertClonedRows(page, PANEL, 1, rows)
+    const styled = (await stop()).elements
+    return { rows: cost.rows, newElements: cost.elements, styledElements: styled, stylesPerNewElement: Math.round((styled / Math.max(1, cost.elements)) * 100) / 100 }
+  }
+  const home = await step()
+  await panel.locator('.session-panel-expand').click()
+  await expect(panel).toHaveClass(/open-walnut-fullscreen/)
+  // In full screen the chat draws every row it has, a step a frame: the page holds still in size.
+  let last = -1
+  await expect.poll(async () => { const n = (await census(page)).nodes; const still = n === last; last = n; return still }, { timeout: 120_000, intervals: [2_500] }).toBe(true)
+  const drawn = await panel.locator('.session-history > *').count()
+  // The step Home took: the same count of rows, the chat's last ones.
+  const full = await step(home.rows)
+  await page.addStyleTag({ content: STYLES_OLD_ROWS_AGAIN })
+  const withOldRowsStyledAgain = await step(home.rows)
+  const facts = { home, rowsDrawnInFullScreen: drawn, full, withOldRowsStyledAgain }
+  console.log('NEW-ROW-FULL-SCREEN ' + JSON.stringify(facts))
+  test.info().annotations.push({ type: 'new-row-full-screen', description: JSON.stringify(facts) })
+  const said = JSON.stringify(facts)
+  expect(home.newElements, `the chat has rows to copy: ${said}`).toBeGreaterThan(1_000)
+  expect(drawn, `in full screen the chat draws more rows than its column did, so there are rows a new one could have styled again: ${said}`).toBeGreaterThan(home.rows * 2)
+  expect(full.rows, `the step in full screen is the step on Home: ${said}`).toBe(home.rows)
+  expect(full.styledElements, `the recalc styled the new elements: ${said}`).toBeGreaterThanOrEqual(full.newElements)
+  expect.soft(home.stylesPerNewElement, `styles resolved per new element, the chat in its column on Home (limit ${LIMIT.stylesPerNewElement}): ${said}`).toBeLessThanOrEqual(LIMIT.stylesPerNewElement)
+  expect.soft(full.stylesPerNewElement, `styles resolved per new element, the chat in full screen (limit ${LIMIT.stylesPerNewElement}, the one Home is held to): over it, a new row has rows already in the chat styled again, and in full screen the chat draws every row it has. ${said}`).toBeLessThanOrEqual(LIMIT.stylesPerNewElement)
+  expect(withOldRowsStyledAgain.stylesPerNewElement, `the reading sees a rule that styles the rows already there again (\`${STYLES_OLD_ROWS_AGAIN}\`, put into the page): ${said}`).toBeGreaterThan(LIMIT.stylesPerNewElement)
 })
