@@ -1,8 +1,8 @@
 /**
- * What the specs of "Clear all" at the top of the Threads list share (thread-clear-all-top.spec.ts,
- * thread-clear-all-top-keys.spec.ts): the seeds of a plain result card, the list's bar row and its
- * key, his Acknowledge on a card, where the focus is and where it belongs after a press on the key,
- * and a card's place read frame by frame after a press. Invented garden data only.
+ * What the specs of "Clear all" in the Threads list share (thread-clear-all-top.spec.ts,
+ * thread-clear-all-top-keys.spec.ts, and the bar row's specs): the seeds of a plain result card, the
+ * list's bar row, a greyed card's own Clear all, his Acknowledge on a card, where the focus is, and a
+ * card's place read frame by frame after a press. Invented garden data only.
  */
 import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -38,13 +38,16 @@ export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
 export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
 
 export const rail = (p: Page) => p.getByTestId('org-rail')
-/** The list's bar row, its keys and its Clear all, in `root`; `bar`: the row while it is the list's bar (something in it: kept at the top). */
+/** The list's bar row in `root`; `bar`: the row while it is the list's bar (something in it: kept at the top). */
 export const row = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`)
 export const bar = (p: Page, root = RAIL) => p.locator(`${root} [data-thread-list-bar]`)
 export const scroller = (p: Page) => p.locator(`${RAIL} .org-rail-body`)
-export const topKey = (p: Page, root = RAIL) => p.locator(`${root} [data-testid="thread-list-clear"]`)
 export const countKey = (p: Page) => rail(p).getByTestId('thread-sweep-key')
 export const card = (p: Page, id: string, root = RAIL) => p.locator(cardSel(id, root))
+/** The Clear all a greyed card offers (stay-label.tsx ClearKey): in its stay's label or its tools row. */
+export const cardClear = (p: Page, id: string, root = RAIL) => card(p, id, root).getByTestId('thread-ack-stay-clear')
+/** The list's bar row holds no Clear all: it lives on the greyed cards only. */
+export const noBarClear = (p: Page, root = RAIL) => expect(p.locator(`${root} [data-testid="thread-list-clear"]`)).toHaveCount(0)
 export const greyed = (c: Locator) => expect(c).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
 export const boxOf = async (l: Locator) => (await l.boundingBox())!
 /** The card whose frame has the sweep's focus. */
@@ -75,15 +78,14 @@ export async function shotOf(p: Page, l: Locator, path: string): Promise<void> {
 }
 
 /**
- * Where the focus is (`on`, `card`, and whether it is whole in the scroller's view: `inView`), and
- * where it belongs once the key left (`first`): on the head of the first card of the list that stays
- * (not greyed, no copy) whose head is whole in the scroller's view. `barGone`: read before the press
- * that takes the key away, when the row will cover nothing; else below the bar as drawn now.
+ * Where the focus is (`on`, `card`, and whether it is whole in the scroller's view: `inView`), and the
+ * first card of the list that stays (not greyed, no copy) whose head is whole in the scroller's view,
+ * below the bar row as drawn now (`first`).
  */
-export const focusNow = (p: Page, barGone = false) => p.evaluate(({ sel, barGone }) => {
+export const focusNow = (p: Page) => p.evaluate((sel) => {
   const list = document.querySelector(`${sel} [data-testid="org-threads"]`)!
   const box = document.querySelector(`${sel} .org-rail-body`)!.getBoundingClientRect()
-  const floor = barGone ? box.top : Math.max(box.top, list.querySelector(':scope > [data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.top)
+  const floor = Math.max(box.top, list.querySelector(':scope > [data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.top)
   const whole = (el: Element) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= floor && r.bottom <= box.bottom }
   const heads = Array.from(list.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy]):not([data-ack-stay])'))
     .filter((c) => !c.closest('[data-testid="thread-leaving"]'))
@@ -91,7 +93,7 @@ export const focusNow = (p: Page, barGone = false) => p.evaluate(({ sel, barGone
     .filter((c): c is { id: string; head: HTMLElement } => !!c.head)
   const a = document.activeElement as HTMLElement | null
   return { on: a?.getAttribute('data-testid') ?? null, card: a?.closest<HTMLElement>('[data-testid="org-thread"]')?.dataset.threadId ?? null, inView: !!a && a !== document.body && whole(a), first: heads.find((c) => whole(c.head))?.id ?? null }
-}, { sel: RAIL, barGone })
+}, RAIL)
 
 /** How long a card's place is read after a press: the QA walk of 2026-12-16 saw a card move 1.5 to 3 s after it. */
 export const PLACE_WATCH_MS = 4_500

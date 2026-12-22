@@ -1,8 +1,9 @@
 /**
  * The Threads list never moves by itself after his press (2026-12-20 QA walk): a mouse click on a
  * reply box's own Acknowledge greys the box in place and the list does not scroll, with the pointer
- * resting on the key or moved away; after Clear all the cards in view stay where they were. Both in a
- * list scrolled about 3000 px, and after the bar's count key brought the sweep to a card first.
+ * resting on the key or moved away. Both in a list scrolled about 3000 px, and after the bar's count
+ * key brought the sweep to a card first. (Clear all after a box's Acknowledge, with its cards in view
+ * held still, is thread-clear-all-top-boxes.spec.ts: a greyed box offers no Clear all of its own.)
  * Every scroll the page's code asks for (scrollIntoView, a scrollTop write, scrollTo) is logged with
  * its stack, so a failure names its caller. Invented garden data only.
  */
@@ -253,8 +254,9 @@ for (const pointer of ['rest', 'away'] as const) {
   })
 }
 
-for (const where of ['swept card', 'another card', 'another card reached by a script'] as const) {
-  test(`the count key first, then a box's own Acknowledge in the ${where}, then Clear all: nothing in view moves`, async ({ browser }) => {
+// The count key, then a box in another card reached by his wheel, is the test after this loop.
+for (const where of ['swept card', 'another card reached by a script'] as const) {
+  test(`the count key first, then a box's own Acknowledge in the ${where}: the press lands and the box holds still`, async ({ browser }) => {
     const p = await openPage(browser)
     try {
       await openAll(p)
@@ -274,25 +276,13 @@ for (const where of ['swept card', 'another card', 'another card reached by a sc
         await p.mouse.move(body.x + body.width / 2, body.y + body.height / 2)
         if (bb.y + bb.height > body.y + body.height) { await p.mouse.wheel(0, bb.y + bb.height - (body.y + body.height) + 20); await p.waitForTimeout(500) }
         await box.getByTestId('org-thread-entry-ack').hover()
-      } else hit = await boxNear(p, 3000, where === 'another card' ? 'wheel' : 'script')
+      } else hit = await boxNear(p, 3000, 'script')
       const s = await ackBox(p, hit, 'rest')
       // In another card, the swept card let go above the view still moves the box (the open move, held to one line below).
       if (where === 'swept card') still(report(`key then ack in ${where}`, s), s)
       else noWorse(report(`key then ack in ${where}`, s), s)
-      const clear = p.locator(`${RAIL} [data-testid="thread-list-clear"]`)
-      await expect(clear).toBeVisible({ timeout: 15_000 })
-      const first = await p.evaluate(() => {
-        const body = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!.getBoundingClientRect()
-        const floor = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')?.getBoundingClientRect().bottom ?? body.top
-        const c = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy]):not([data-ack-stay])')).find((el) => { const r = el.getBoundingClientRect(); return r.bottom > floor && r.top < body.bottom })
-        return c?.dataset.threadId ?? null
-      })
-      expect(first, 'a card in view').not.toBeNull()
-      await watch(p, cardSel(first!))
-      await clear.click()
-      await p.waitForTimeout(3_000)
-      const c = await watched(p)
-      still(report(`clear all after ${where}`, c), c)
+      // The bar row holds no Clear all: it lives on the greyed cards.
+      await expect(p.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(0)
     } finally { await p.close() }
   })
 }
@@ -326,10 +316,9 @@ test('the count key first, then a box\'s own Acknowledge in another card: the pr
 /**
  * QA's own order (2026-12-20 walk): the wheel down and back to the top, the count key, then a scroll
  * to a box's Acknowledge that is none of his inputs (Playwright's scrollIntoViewIfNeeded, a CDP
- * scroll), hover, click, then Clear all. Neither the scroll to the box, nor the press, nor Clear all
- * may move what he sees.
+ * scroll), hover, click. Neither the scroll to the box nor the press may move what he sees.
  */
-test('QA\'s order: count key, a scroll to a deep box that is no input of his, its Acknowledge, then Clear all', async ({ browser }) => {
+test('QA\'s order: count key, a scroll to a deep box that is no input of his, then its Acknowledge', async ({ browser }) => {
   const p = await openPage(browser)
   try {
     await openAll(p)
@@ -371,19 +360,5 @@ test('QA\'s order: count key, a scroll to a deep box that is no input of his, it
     // His click lands (ackBox asserts its PATCH went); the box moves at most the open line above.
     const acked = await ackBox(p, hit, 'rest')
     noWorse(report('qa ack', acked), acked)
-    const clear = p.locator(`${RAIL} [data-testid="thread-list-clear"]`)
-    await expect(clear).toBeVisible({ timeout: 15_000 })
-    const first = await p.evaluate(() => {
-      const b = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!.getBoundingClientRect()
-      const floor = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')?.getBoundingClientRect().bottom ?? b.top
-      return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy]):not([data-ack-stay])')).find((el) => { const r = el.getBoundingClientRect(); return r.bottom > floor && r.top < b.bottom })?.dataset.threadId ?? null
-    })
-    expect(first, 'a card in view').not.toBeNull()
-    await clear.hover()
-    await watch(p, cardSel(first!))
-    await clear.click()
-    await p.waitForTimeout(3_000)
-    const c = await watched(p)
-    still(report('qa clear all', c), c)
   } finally { await p.close() }
 })

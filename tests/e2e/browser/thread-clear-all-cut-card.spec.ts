@@ -2,14 +2,16 @@
  * "Clear all" on a card cut by the top edge of the Threads list (experiments threads_ack_stays,
  * threads_ack_clear and threads_sweep, on a formal card: threads_conversation_status). Invented garden
  * data: one long list whose first card is taller than the list's view and holds five unread replies.
- * He scrolls by the wheel until its first unread box starts just under the bar row kept at the list's
- * top, where that row stands in the page (its height follows the pane's width: thread-list-bar.css),
- * so the card's top is cut from his view by 40 px or more: by the list's top edge, or by the bar row
- * over it. He presses that box's Acknowledge (the box greys where
- * it is, the card stays, Clear all comes into the bar row), then presses Clear all. The greyed box
- * goes behind the card's Earlier line, a row drawn where the boxes start: the card gets shorter by
- * the box in the commit of his press and taller by that line in a second layout step of the same
- * frame (the line is a child's own render).
+ * First he acknowledges a card of one reply further down (BED: it greys whole and offers Clear all,
+ * stay-label.tsx CardStayTools). He scrolls by the wheel until the tall card's first unread box starts
+ * just under the bar row kept at the list's top, where that row stands in the page (its height
+ * follows the pane's width: thread-list-bar.css), so the card's top is cut from his view by 40 px or
+ * more: by the list's top edge, or by the bar row over it. He presses that box's Acknowledge (the box
+ * greys where it is, the card stays), then Clear all. A greyed box offers no Clear all of its own and
+ * the bar row holds none, so the key he presses is BED's, out of his view below: by the keys, the
+ * focus put on it without a scroll and Enter. The greyed box goes behind the card's Earlier line, a
+ * row drawn where the boxes start: the card gets shorter by the box in the commit of his press and
+ * taller by that line in a second layout step of the same frame (the line is a child's own render).
  *
  * The card's top stays where it was and the list's scroll is never written: only what stood below
  * the box in the card rises. On a real list at 1256 x 775 (2026-12-21) the scroll keeper read the
@@ -17,9 +19,9 @@
  * card's top went up by the Earlier line's height (web/src/hooks/scroll-anchor-changes.ts watchHisAct,
  * useScrollAnchor.ts). Read on every frame for at least 3 s after the press, in the frame's own callback and
  * again in a task after it: a read in the callback sees the layout before that frame's resize
- * observers ran, the read after it what the frame painted. By the mouse and by the keys, at the Org
- * rail's width (its list pane 442 px wide beside the chat) and at a phone's (its Threads opened full
- * screen), with the app's motion off, and at the rail's width by the mouse with full motion (WALKS).
+ * observers ran, the read after it what the frame painted. His Acknowledge by the mouse and by the
+ * keys, at the Org rail's width (its list pane 442 px wide beside the chat) and at a phone's (its
+ * Threads opened full screen), with the app's motion off (WALKS).
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
@@ -28,7 +30,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
-import { hx, scroller, threadsOf, topKey } from './thread-clear-all-top-helpers'
+import { acknowledge, cardClear, hx, noBarClear, scroller, threadsOf } from './thread-clear-all-top-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -49,15 +51,14 @@ type Way = (typeof WAYS)[number]
 const MOTIONS = ['off', 'full'] as const
 type Motion = (typeof MOTIONS)[number]
 /**
- * The walks: each width by the mouse and by the keys with the motion off, and the Org rail by the mouse
- * with full motion. The other walks with full motion are left out: there the close motion's own rule
- * may write the list's scroll as the box leaves the flow (leave-motion-parts.ts readsBelow: the scroll
- * takes the box's room and the card's top comes down by it), which is not the keeper's step read here.
- * Seen on 2026-12-21: by the keys 155 px at 1256 px and 135 px at 390 px in Chromium, 220 to 250 ms
- * after the press, the same with and without watchHisAct; by the mouse at 390 px in WebKit 133 px in
- * one run of two, 3.4 s after the press (it drew 31 to 33 frames in 4 s there).
+ * The walks: each width, his Acknowledge by the mouse and by the keys, with the motion off. Clear all
+ * is pressed by the keys in every walk (its key stands out of his view), and with full motion a
+ * Clear all by the keys lets the close motion's own rule write the list's scroll as the box leaves the
+ * flow (leave-motion-parts.ts readsBelow: the scroll takes the box's room and the card's top comes
+ * down by it), which is not the keeper's step read here. Seen on 2026-12-21: 155 px at 1256 px and
+ * 135 px at 390 px in Chromium, 220 to 250 ms after the press, the same with and without watchHisAct.
  */
-const WALKS = SHAPES.flatMap((shape) => WAYS.flatMap((way) => MOTIONS.filter((motion) => motion === 'off' || (way === 'mouse' && shape.width > 500)).map((motion) => ({ shape, way, motion }))))
+const WALKS = SHAPES.flatMap((shape) => WAYS.flatMap((way) => MOTIONS.filter((motion) => motion === 'off').map((motion) => ({ shape, way, motion }))))
 /** One lead per walk: each presses a card nobody pressed before. */
 const PROJECT = (width: number, way: Way, motion: Motion) => `Garden orchard ${width} ${way} ${motion} ${STAMP}`
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
@@ -88,6 +89,8 @@ const tall = () => ({
 })
 /** Twelve more beds under it, a long list: two of every three with three unread replies, the third with one. */
 const IDS = Array.from({ length: 12 }, (_, i) => `th-${hx(0xc200 + i + 1)}`)
+/** The bed of one reply he acknowledges first: greyed whole, it offers the Clear all he presses. */
+const BED = IDS[2]!
 const bed = (id: string, i: number) => ({
   id, title: `Bed ${i + 1} ${STAMP}`, titled: true, state: 'answered', createdAt: at(290 - i), updatedAt: at(60 + i),
   messages: (i % 3 === 2 ? [0] : [0, 1, 2]).map((k) => ({ id: `tm-${hx(0xc400 + i * 4 + k)}`, at: at(120 + i + k * 3), text: `Is row ${k + 1} of bed ${i + 1} weeded?`, via: 'chat', readsNothing: true, answer: { text: `Yes: row ${k + 1} is weeded, the hoe run through twice and the weeds barrowed off.`, at: at(119 + i + k * 3), part: true } })),
@@ -259,7 +262,7 @@ async function pressOn(page: Page, way: Way, sel: string, before?: () => Promise
 }
 
 for (const { shape, way, motion } of WALKS) {
-  test(`${shape.name}, by the ${way}, motion ${motion}: Clear all on the first card, cut by the list's top with its cleared box under the bar row, leaves the card's top and the list's scroll where they were`, async ({ page }) => {
+  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Clear all on the first card, cut by the list's top with its cleared box under the bar row, leaves the card's top and the list's scroll where they were`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
     await preparePage(page, { width: shape.width < 500 ? 1440 : shape.width, height: shape.height < 800 ? shape.height : 775, theme: 'light' }, ON, ['threads_organize'])
     await page.addInitScript((motion) => { try { localStorage.setItem('walnut.motion', motion) } catch { /* storage blocked */ } }, motion)
@@ -275,6 +278,10 @@ for (const { shape, way, motion } of WALKS) {
     }
     await framesDrawn(page, 30)
     const card = page.locator(cardSel(TALL))
+    // First the bed of one reply, greyed whole: the Clear all he presses later is its own.
+    await acknowledge(page, BED)
+    const clearKey = cardClear(page, BED)
+    await expect(clearKey, 'the greyed bed offers Clear all').toHaveCount(1, { timeout: 30_000 })
 
     const cut = await wheelUnderBar(page)
     const pane = await page.locator(RAIL).evaluate((el) => ({ placement: el.getAttribute('data-placement'), width: Math.round(el.getBoundingClientRect().width) }))
@@ -291,23 +298,24 @@ for (const { shape, way, motion } of WALKS) {
     expect(mid, 'the middle of what he sees of the card is below the box he clears (px from the list\'s top edge)').toBeGreaterThanOrEqual(cut.boxes[0]!.bottom)
     expect(cut.key?.hit, 'the first box\'s Acknowledge is in his view, nothing drawn over it').toBe(true)
 
-    // His Acknowledge on the first box: it greys where it is, the card stays, Clear all comes into the bar row.
+    // His Acknowledge on the first box: it greys where it is, the card stays.
     const ackId = cut.boxes[0]!.ack
     const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(TALL), { timeout: 30_000 })
     await pressOn(page, way, `${cardSel(TALL)} [data-testid="org-thread-entry-ack"]`)
     expect((await answered).status()).toBe(200)
     await expect(card.locator('[data-ack-stay-box]'), 'the box greys').toHaveCount(1, { timeout: 15_000 })
     await expect(card, 'the card does not grey whole').not.toHaveAttribute('data-ack-stay', '')
-    const key = topKey(page)
-    await expect(key, 'Clear all comes into the bar row').toBeVisible({ timeout: 30_000 })
+    // The tall card offers no Clear all (a greyed box has none of its own), nor does the bar row: the key is the bed's.
+    await expect(card.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+    await noBarClear(page)
     await framesDrawn(page, 30)
     const greyed = await shapeOf(page)
     console.log(`clear-all-cut-card: ${shape.width} px, ${way}, motion ${motion}, after the Acknowledge: ${JSON.stringify(greyed)}`)
     expect(Math.abs(greyed.top - cut.top), 'the Acknowledge leaves the card where it was (px)').toBeLessThanOrEqual(1)
     expect(greyed.earlier, 'no Earlier line while the greyed box stays').toBeNull()
 
-    // His Clear all, the watch on from just before it.
-    await pressOn(page, way, `${RAIL} [data-testid="thread-list-clear"]`, () => watch(page))
+    // His Clear all on the greyed bed, by the keys (it stands out of his view, below), the watch on from just before it.
+    await pressOn(page, 'keys', `${cardSel(BED)} [data-testid="thread-ack-stay-clear"]`, () => watch(page))
     // Read until the box has gone behind the Earlier line, frames were drawn after that, and WATCH_MS have passed.
     await expect(card.getByTestId('org-thread-history'), 'the Earlier line comes').toBeVisible({ timeout: 30_000 })
     await expect(card.locator('[data-ack-stay-box]'), 'the greyed box lets go').toHaveCount(0, { timeout: 30_000 })
@@ -318,7 +326,7 @@ for (const { shape, way, motion } of WALKS) {
     console.log(`clear-all-cut-card: ${shape.width} px, ${way}, motion ${motion}, Clear all: the card's top ${Math.round(w.top * 10) / 10} px, height ${Math.round(w.height)} px, the scroll ${w.scroll} px; ${w.frames.length} frames, ${w.painted.length} painted reads`
       + `; top painted [${changes(w.painted, (f) => f.top)}]; top in the frame [${changes(w.frames, (f) => f.top)}]; height painted [${changes(w.painted, (f) => f.height)}]; scroll painted [${changes(w.painted, (f) => f.scroll)}]; writes ${JSON.stringify(w.writes)}; steps ${JSON.stringify(w.steps)}; after: ${JSON.stringify(after)}`)
 
-    await expect(key).toHaveCount(0)
+    await expect(page.locator(cardSel(BED)), 'the greyed bed lets go').toHaveCount(0)
     expect(after.boxes.map((b) => b.ack), 'the cleared box is no live box of the card').not.toContain(ackId)
     expect(after.boxes.length, 'one live box fewer').toBe(cut.boxes.length - 1)
     expect(after.earlier, 'the Earlier line is drawn').not.toBeNull()
