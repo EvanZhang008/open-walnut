@@ -33,6 +33,8 @@
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
 .thread-sweep-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
+/* With nothing to say it takes no room: not the line's gap either, which the decisions key needs in a narrow row. */
+.thread-sweep-note:empty { margin-left: -8px; }
 /* EVERY LINE UNDER THE COUNT is one line whatever it says (an Acknowledge the server refused, the
    older cards, the batch with its Undo, what an Undo could not bring back, why a press failed): its
    words, each a span of the line, give way and are cut with an ellipsis; what he presses keeps its

@@ -35,22 +35,23 @@
 .thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
 /* THE KEYS' THRESHOLD, written once: from this width of the row the keys stand at the right of the
    count's line, always; under it they are on their own line, always. It is what that line holds
-   with a count of two digits and one decision, measured in Chromium, in px:
-     120  the count key, "99 to acknowledge"
-   +   8  the line's gap
-   +  98  the decisions key, "9 decisions open"
-   +   8  the line's gap before the note (the note is always in the line; it is cut to nothing)
-   +   8  the keys' margin
-   +  81  List / Tree (94 in a phone layout, where the sum is 437 and the decisions key gives way)
-   +   6 + 95  the keys' gap, Organize at the one width it keeps (thread-organize.css)
-   = 424. The Org page's side pane, 442 px wide at his window (434 inside the row's padding), is one
-   line with 10 px to spare, so a window a little narrower or a scroll bar always drawn keeps it one.
+   with a count of two digits and one decision, in px, measured in Chromium on Linux and, wider, on
+   a Mac (his data, 2026-12-22):
+     120 / 130  the count key, "99 to acknowledge"
+   +   8        the line's gap
+   +  98 /  94  the decisions key, "9 decisions open" / "1 decision open" (the note after it takes
+                no room while it says nothing: thread-sweep.css)
+   +   8        the keys' margin
+   +  81 /  83  List / Tree (94 in a phone layout, where the decisions key gives way)
+   +   6 + 95 / 98  the keys' gap, Organize at the one width it keeps (thread-organize.css)
+   = 416 / 427. The Org page's side pane, 442 px wide at his window (434 inside the row's padding),
+   is one line with room to spare, so a window a little narrower keeps it one.
    A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
    pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
    whole words), after the note; the count key and the keys keep their size. The same holds for a
    font wider than the one measured: the row's lines are the same at every font. In the keys' line
    the count's line is as tall as the keys and centres what it holds. */
-@container thread-list-bar (min-width: 424px) {
+@container thread-list-bar (min-width: 428px) {
   .thread-sweep > .thread-sweep-top { grid-column: 1; align-self: stretch; }
   .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
 }

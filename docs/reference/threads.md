@@ -2166,7 +2166,7 @@ are gone with it.
   of its own is decided by the row's width alone, in two container queries on the row
   (`thread-list-bar.css`, each threshold written once with the sum it comes from): under a count the
   keys stand at the right of the count's line from the keys' threshold up and on the line under it
-  below that. The keys' threshold is 424 px of the row inside its padding, what the line holds, so the Org page's side pane
+  below that. The keys' threshold is 428 px of the row inside its padding, what the line holds in the wider of the fonts measured, so the Org page's side pane
   (a row 442 px wide, 434 inside) is one line with room to spare, whatever the font: a wider font cuts the decisions key, it adds no
   line. The older cards' key stands beside its words from its own threshold up and under them
   below that. The row is a size container inside the list's scroller; WebKit, which was measured
