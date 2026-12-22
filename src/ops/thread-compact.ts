@@ -14,7 +14,7 @@ import { withOutcome } from './outcome.js'
 import { ownTask } from './org-threads.js'
 import type { CompactSkip } from '../core/org/thread-compact-run.js'
 
-type Miss = { why: 'empty' | 'long' | 'lost' | 'made' | 'cause'; facts?: string[] }
+type Miss = { why: 'empty' | 'long' | 'lost' | 'made'; facts?: string[] }
 type Run = Record<string, unknown> & { compacted?: Array<{ thread: string; parts: number; model: boolean }>; skipped?: Array<{ thread: string; why: string; miss?: Miss }>; apart?: boolean }
 
 /** Why a node's own combined words were refused, and what to fix: they are checked against the replies themselves. */
@@ -24,7 +24,6 @@ function missWords(m: Miss | undefined): string {
   switch (m?.why) {
     case 'lost': return `your text leaves out ${facts || 'a number, path or link'} of the newest reply; nothing was written. Call it again with ${facts ? 'them' : 'it'} in your text`
     case 'made': return `your text names ${facts || 'a number, path or link'} that no reply on the thread gave; nothing was written. Call it again with only what the replies say (no ids or source lines of your own)`
-    case 'cause': return `your text gives a cause no reply on the thread gave (${facts}); nothing was written. Call it again with each cause as a reply gave it, or without it`
     case 'long': return 'your text is too long; nothing was written. Call it again shorter'
     default: return 'your text is empty; nothing was written'
   }

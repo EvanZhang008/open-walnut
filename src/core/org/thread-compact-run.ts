@@ -43,7 +43,6 @@ import { oneMatterOn } from './one-matter-switch.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { UNSEEN_ASK_ID, askHolds } from './thread-unseen-ask.js';
 import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, type CompactMiss, sameParts, undoneRecord, undoneRefs, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
-import { causesNoReplyGave } from './thread-compact-causes.js';
 
 /** Why a thread was left as it is: a rule (thread-compact.ts), or the run's own reasons. */
 export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'asked', 'words'] as const;
@@ -288,17 +287,13 @@ export function withoutThreadSourceLine(text: string): { text: string; named: bo
 async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip; miss?: CompactMiss }> {
   const id = x.thread.id;
   try {
-    // A node's own combined words that miss (a fact of the newest reply lost, one no reply gave, too
-    // long) are refused, not replaced by the newest reply's: the node is told what and may send them
+    // A node's own combined words that miss (a fact of the newest reply lost, a number, path or link no
+    // reply gave, too long) are refused, not replaced by the newest reply's: the node is told what and may send them
     // again fixed, or keep latest or apart (2026-12-17: a fallback dropped the facts the node meant to keep).
     const lined = c.words?.text ? withoutThreadSourceLine(c.words.text) : null;
     const given = lined ? lined.text : null;
-    // Its causes are checked here, the readback hook leaves them to this (2026-12-18: it held causes the
-    // replies gave, and let one with no "because" by): thread-compact-causes.ts.
-    const madeCauses = given ? causesNoReplyGave(given, x.parts, [x.thread.title]) : [];
-    const miss: CompactMiss | null = given === null ? null
-      : madeCauses.length ? { why: 'cause', kinds: [], count: madeCauses.length, facts: madeCauses }
-        : compactWordsMiss(x.parts, given, [x.thread.title]);
+    // A cause in its words is the node's to give (2026-12-21, the user: no wording rule on a thread write).
+    const miss: CompactMiss | null = given === null ? null : compactWordsMiss(x.parts, given, [x.thread.title]);
     if (miss) {
       log.task.info('thread compact: a node\'s own combined words were refused', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count });
       return { ok: false, why: 'words', miss };

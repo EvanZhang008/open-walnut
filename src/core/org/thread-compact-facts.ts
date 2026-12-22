@@ -222,8 +222,7 @@ export function factsOf(text: string): string[] {
  * Why words were refused. `facts`: what was lost or made, as the words wrote it, each once: for a
  * second read only, never for a log line (it is his replies' text).
  */
-/** `cause`: a node's words gave a cause no reply gave (thread-compact-causes.ts). */
-export interface CompactMiss { why: 'empty' | 'long' | 'lost' | 'made' | 'cause'; kinds: FactKind[]; count: number; facts: string[] }
+export interface CompactMiss { why: 'empty' | 'long' | 'lost' | 'made'; kinds: FactKind[]; count: number; facts: string[] }
 
 /**
  * Why the model's words were not taken (compactWords), or null when they are: `empty` (no words),
