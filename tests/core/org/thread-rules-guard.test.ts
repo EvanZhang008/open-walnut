@@ -205,7 +205,7 @@ describe('Walnut enforces it', () => {
   // 2026-11-07: a VP opened a thread asking him to decide, he wrote back "... close this thread" (72
   // characters, so not a short acknowledgement), and both of the VP's closes were refused.
   const CLOSE_ASK = "don't want to use it, can we not ask me every day, close this thread"
-  const opened = () => openThread(emptyThreads('lead-1'), { title: 'Career budget', text: 'Use the yearly budget or let it lapse?', from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(0))
+  const opened = () => openThread(emptyThreads('lead-1'), { title: 'Career budget', text: 'Use the yearly budget or let it lapse?', options: [{ label: 'Use the yearly budget' }, { label: 'Let it lapse' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(0))
 
   it('he asks in the chat to close it: the node closes it quoting him, before and after its reply is read', () => {
     const o = opened()
@@ -238,7 +238,7 @@ describe('Walnut enforces it', () => {
     expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'drop', latest: TLDR }, 'task:lead-1', at(12))).toThrow(ThreadError)
     // Words from before the node's post are no answer to it.
     const early = fileMessage(emptyThreads('lead-1'), { text: 'stop asking me about the career budget', via: 'chat', at: at(0) }).file
-    const late = openThread(early, { title: 'Career budget', text: 'The career budget pays up to $2,000 a year for courses. Use it?', from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(5))
+    const late = openThread(early, { title: 'Career budget', text: 'The career budget pays up to $2,000 a year for courses. Use it?', options: [{ label: 'Use the career budget' }, { label: 'Let it lapse' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(5))
     const lateMerged = mergeThreads(late.file, early.threads[0].id, late.thread.id, 'task:lead-1', at(6)).file
     expect(() => updateThread(lateMerged, late.thread.id, { close: 'acked', user_words: 'stop asking me about the career budget', latest: TLDR }, 'task:lead-1', at(6))).toThrow(ThreadError)
     // He asked a question, then said "close this thread", then the node answered the question: that answer is unseen.

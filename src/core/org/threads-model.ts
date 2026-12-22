@@ -63,6 +63,7 @@ import { answerBeforeAskNow, askWaitsOn, setAside, sinceAnswered, staysAside, sp
 import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
+import { NO_BUTTONS_WORDS } from './ask-choice.js';
 import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
@@ -1901,7 +1902,8 @@ export function threadCardShown(card: { title: string; ask?: string; summary?: s
 function checkHandedToUser(by: ThreadWriter, input: UserKindInput & { options?: unknown }, askWords: string, detail: string, shown: CardShown): void {
   if (by === 'human') return;
   const v = userKindVerdict({ ...input, subject: questionOfCard(shown), detail: isStr(detail) ? detail : '', labels: choiceLabels(input.options), choices: choiceShapes(input.options), shown }, { askWords });
-  if (!v.ok) throw new ThreadError('user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+  // A choice asked with no buttons is the same refusal as choices listed with none (thread-options.ts).
+  if (!v.ok) throw new ThreadError(v.message.includes(NO_BUTTONS_WORDS) ? 'needs_options' : 'user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
 }
 
 const SNOOZE_UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -2403,7 +2405,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       choiceLabels(patch.options ?? cur.options),
       isStr(patch.design_review) ? patch.design_review : showsDesign([cur.title, cur.ask, cur.reply].filter(isStr).join('\n')) ? 'small: reviewed when it was handed over' : '',
       { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options), standalone: true, shown });
-    if (unclear) throw new ThreadError('user_kind', 409, unclear.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+    if (unclear) throw new ThreadError(unclear.includes(NO_BUTTONS_WORDS) ? 'needs_options' : 'user_kind', 409, unclear.replace(/^Not sent to the user:/, 'Not handed to the user:'));
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');

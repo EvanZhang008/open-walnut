@@ -240,7 +240,7 @@ export function userKindVerdict(input: UserKindInput, opts: { askWords?: string 
   if (cited) return { ok: false, message: cited };
   // An explicit call's question must read on its own (ask-clarity.ts).
   const unclear = known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined
-    ? askClarityRefusal(input.subject, input.detail ?? '', input.labels ?? [], str(input.design_review ?? input.designReview), { ...(input.own_words !== undefined ? { ownWords: input.own_words } : {}), ...(input.choices ? { choices: input.choices } : {}), ...(input.shown ? { shown: input.shown } : {}), standalone: true }) : null;
+    ? askClarityRefusal(input.subject, input.detail ?? '', input.labels ?? [], str(input.design_review ?? input.designReview), { ...(input.own_words !== undefined ? { ownWords: input.own_words } : {}), ...(input.choices ? { choices: input.choices } : {}), ...(input.shown ? { shown: input.shown } : {}), standalone: true, freeText: kind === 'user_info' || (input as { ask_kind?: unknown }).ask_kind === 'text' }) : null;
   if (unclear) return { ok: false, message: unclear };
   if (known && why.length >= USER_KIND_WHY_MIN) return { ok: true, kind: kind as UserKind, why };
   const kinds = USER_KINDS.map((k) => `${k} (${USER_KIND_WORDS[k]})`).join('; ');

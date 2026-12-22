@@ -92,7 +92,7 @@ describe('words of his cover only what they were about', () => {
   it('words about this very CR pass, and asking alone is no citation', () => {
     const same = 'Swap in the new description of CR-1234?'
     expect(userKindVerdict({ user_kind: 'user_own', user_kind_why: why, user_kind_words: words, user_kind_about: 'CR-1234', subject: same, detail: 'The new text names the retry fix and links its diagram; the old one predates the fix.' }).ok).toBe(true)
-    expect(userKindVerdict({ user_kind: 'user_own', user_kind_why: 'The user asked to pick the date himself', subject: 'Pick a date', detail: 'The team offsite can be on May 3 or May 10; both venues hold the booking until Friday.' }).ok).toBe(true)
+    expect(userKindVerdict({ user_kind: 'user_own', user_kind_why: 'The user asked to pick the date himself', subject: 'Pick a date', detail: 'The team offsite can be on May 3 or May 10; both venues hold the booking until Friday.', labels: ['Book it for May 3', 'Book it for May 10'] }).ok).toBe(true)
     // The turn-end line has no room for the words: it is judged as before.
     expect(userKindVerdict({ user_kind: 'user_own', user_kind_why: why }).ok).toBe(true)
   })
