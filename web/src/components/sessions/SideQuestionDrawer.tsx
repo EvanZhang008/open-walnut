@@ -327,10 +327,15 @@ function SideQuestionDrawerBody({
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: fullscreenPlace, drawn: expanded });
   // Full screen hides the sheet this one opened over (fullscreen-tab.css): the popover says on that
   // sheet that it is over it, ahead of the re-check below.
-  // As the tab's full screen stands today this writes nothing: the tab has one full screen
-  // (hooks/fullscreen-owner.ts claimFullscreen, whatever was full screen before drops), this sheet
-  // and its session panel both take that one, so the panel is a column again by the time this is a
-  // sheet and no sheet is left around it. It stays for what the rule said before it read a mark,
+  // As the tab's full screen stands today no sheet is left around this one when it is drawn: the
+  // tab has one full screen (hooks/fullscreen-owner.ts claimFullscreen, whatever was full screen
+  // before drops), and this sheet and its session panel both take that one. In the commit that
+  // hands full screen from the panel to this sheet the mark is written and taken back: the popover
+  // is inside the panel, so the mark's effect runs before the panel's own class is changed (React
+  // runs a descendant's insertion effects before it changes an ancestor's element), finds the
+  // panel still a sheet and marks it, and the watch of the panel's class takes the mark off a
+  // microtask later, before a frame. The rule needs the class too, so nothing is drawn for it.
+  // The call stays for what the rule said before it read a mark,
   // `:has(.side-question-popover.open-walnut-fullscreen)` on a sheet, which matched as little: a
   // sheet that keeps a flag of its own around a session panel would be hidden by either.
   const popoverRef = useRef<HTMLDivElement>(null);
