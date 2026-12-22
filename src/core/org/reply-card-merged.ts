@@ -182,15 +182,16 @@ function carrierTarget(after: ThreadsFile, c: CardTag, merged: ReadonlySet<strin
  * end). `after`: the threads once the turn's merges are written (or, for a merge done before, as they are).
  *  - its thread is on another thread now (merged by this line, or before the turn's end by the session's own
  *    thread_update or an earlier turn): there, the thread his message is on (`to`);
- *  - its thread went to another task's Threads (thread-tree-merge.ts mergeAcrossNodes): told once, never filed
- *    (`across`: wordsAcrossTree);
+ *  - its thread went to another task's Threads (thread-tree-merge.ts mergeAcrossNodes, or a move before): where it
+ *    lives there, the thread it was merged into (`to`; reply-part-answers.ts filePartAnswers files them on that node);
  *  - the merge was refused: on the target's own plain state line of the turn's `lines`, if it has one (`to`);
  *    else filed nowhere, and the merge's refusal says so (`nowhere`: writeMerges), never silent.
  * Null for a line with no words, or no merge line. 2026-12-11, review answer-once r1 (A M2, B M1). Pure.
  */
-export function mergeWordsLand(after: ThreadsFile, c: Pick<CardTag, 'thread' | 'merge' | 'part'>, lines: readonly CardTag[]): { to: string } | { told: 'across' | 'nowhere' } | null {
+export function mergeWordsLand(after: ThreadsFile, c: Pick<CardTag, 'thread' | 'merge' | 'part'>, lines: readonly CardTag[]): { to: string } | { told: 'nowhere' } | null {
   if (!c.merge || !replyPartText(c.part)) return null;
-  if (after.threads.find((t) => t.id === c.thread)?.movedTo) return { told: 'across' };
+  const moved = after.threads.find((t) => t.id === c.thread)?.movedTo;
+  if (moved) return { to: moved.merged ?? c.thread };
   const now = threadIdNow(after, c.thread);
   if (now !== c.thread) return { to: now };
   const target = threadIdNow(after, c.merge);
@@ -208,27 +209,11 @@ export const carrierOf = (c: CardTag, to: string): CardTag => ({
 });
 
 /**
- * A merge line with words whose thread went to another task of the tree (thread-tree-merge.ts mergeAcrossNodes,
- * `on`): told once, never filed. His message went with the thread to that task's Threads, and a turn's end files
- * a reply's words only on its own task's threads, where its chat and its said places are read; the thread's
- * other lines here are told as gone the same way (cardLines). So the session hears its words reached no card
- * and can say them there (2026-12-11 r1). `decision`: the line carried a decision on its target (CardTag `rides`),
- * which is not put to him there either: told with or without words, naming it, as the store-refused merge says
- * (review r23a r2, N1). Pure.
- */
-export function wordsAcrossTree(c: CardTag, on: { task: string; title: string }, decision = false): LineRefusal[] {
-  const worded = !!replyPartText(c.part);
-  if (!worded && !decision) return [];
-  const lost = [...(decision ? [`the decision on ${c.merge} its line carried was not put to him`] : []), ...(worded ? ['the words above its merge line were not filed as his answer'] : [])].join(', and ');
-  return [refusal.unread(`${c.thread} was merged into ${c.merge} on ${on.title} (${on.task}), another task's Threads: ${lost}, as a reply's ${decision ? 'lines are written' : 'words are filed'} only on your own task's threads`, c.thread)];
-}
-
-/**
  * The turn's lines with the words of its merge lines done before the turn's end (of `turn`, every line the turn's
  * messages read: those reply-card-decision.ts mergeDoneAlready finds, left out of the lines as nothing to write) joined
  * in where mergeWordsLand says: the thread his message is on now (review answer-once r1, B M1: the session merged it
  * itself this turn, or an earlier turn did), each joined at its place in the turn (`reads`, its messages oldest first:
- * turnPlaces). (One done across the tree is no merge done here: writeMerges refuses it and tells its words.) Pure but
+ * turnPlaces). (One done on another node lands there: mergeWordsLand names the thread it lives on.) Pure but
  * for `refuse`.
  */
 export function withDoneMerges(file: ThreadsFile, cards: readonly CardTag[], reads: ReadonlyArray<{ cards: readonly CardTag[] }>, refuse: (...rs: LineRefusal[]) => void): CardTag[] {
@@ -275,8 +260,8 @@ export async function afterMerges(taskId: string, given: readonly CardTag[], eve
  * `applied` and `closing`, a refused merge to `refuse`. Returns the threads joined by their under=,
  * whose under= is then not written. Moved out of reply-card.ts to keep it under 500 lines.
  * A decision the merge line carried (CardTag `rides`, lib/card-merge-line.ts) is one unit with it: when the merge is
- * refused or goes across the tree, its thread goes into `unridden` (the decision is not written) and the words above
- * the line, the decision's, are told where they went, once, as the merge's own words are (QA r23 review r1, B 3, A L2).
+ * refused, its thread goes into `unridden` (the decision is not written) and the refusal says so (QA r23 review r1,
+ * B 3, A L2); when it goes to another node, the decision is written there, on the thread it merged into.
  */
 export async function writeMerges(x: { task: Task; sessionId: string; cards: readonly CardTag[]; turn: ReplyTurn; applied: string[]; closing: Set<string>; refuse: (...rs: LineRefusal[]) => void; unridden?: Set<string> }): Promise<ReadonlySet<string>> {
   const { task } = x;
@@ -294,18 +279,20 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // answers his question on the thread it merges (thread-question.ts mergedState).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
       const across = await mergeAcrossNodes({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
-      // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).
-      if (across) { x.refuse(...wordsAcrossTree(c, across.on, !!rider)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
+      // On another node: the words land where the thread lives now (mergeWordsLand), and a decision it carried is
+      // written there as that node's own decision line (card-line-below.ts linesForBelow), not here.
+      if (across) {
+        if (rider) { x.unridden?.add(c.thread); await (await import('./card-line-below.js')).linesForBelow(task, x.sessionId, [(({ rides: _r, ...d }) => d as CardTag)(rider)], x.refuse); }
+      } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
       merged(c.thread);
     } catch (err) {
       // Refused: its words go on the target's own line of the turn (linesAfterMerges), else nowhere, and the refusal says
-      // where (mergeWordsLand). Its thread went across the tree before this turn: its words are told once (review answer-once r2).
+      // where (mergeWordsLand). Its thread went to another node before this turn: its words land where it lives there.
       const file = await (await import('./threads-store.js')).readThreads(task.id);
       const land = mergeWordsLand(file, c, lines);
-      const on = land && 'told' in land && land.told === 'across' ? file.threads.find((t) => t.id === c.thread)?.movedTo : undefined;
       if (rider) x.unridden?.add(c.thread);
       const why = rider ? new Error(`${err instanceof Error ? err.message : String(err)}; the decision on ${c.merge} its line carried was not put to him either`) : err;
-      x.refuse(refusal.merge(c, why, land && 'to' in land ? { on: land.to } : land?.told === 'nowhere' ? 'nowhere' : undefined), ...(on ? wordsAcrossTree(c, on) : []));
+      x.refuse(refusal.merge(c, why, land && 'to' in land ? { on: land.to } : land?.told === 'nowhere' ? 'nowhere' : undefined));
     }
   }
   return joined;

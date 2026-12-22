@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { CardTag } from '../../../src/lib/card-tag.js'
-import { linesAfterMerges, mergeWordsLand, onTarget, turnPlaces, withDoneMerges, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
+import { linesAfterMerges, mergeWordsLand, onTarget, turnPlaces, withDoneMerges } from '../../../src/core/org/reply-card-merged.js'
 import type { ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const HEAP = 'th-aaaaaaaaaaaa'
@@ -146,9 +146,12 @@ describe('mergeWordsLand: where a merge line\'s words land', () => {
     expect(mergeWordsLand(apart, said, [])).toEqual({ told: 'nowhere' })
     expect(linesAfterMerges(apart, [said, { thread: HEAP, state: 'answered' }], new Set()).cards).toEqual([said, { thread: HEAP, state: 'answered', part: words }])
   })
-  it('across the tree: told; no words or no merge: nothing', () => {
-    const across = { ...after, threads: [thread(HEAP), thread(WINTER, { movedTo: { task: 'task-shed', title: 'Tool shed' } })] } as unknown as ThreadsFile
-    expect(mergeWordsLand(across, said, [])).toEqual({ told: 'across' })
+  it('on another node: where the thread lives there, the thread it was merged into (2026-12-21); no words or no merge: nothing', () => {
+    const across = { ...after, threads: [thread(HEAP), thread(WINTER, { movedTo: { task: 'task-shed', title: 'Tool shed', merged: 'th-0000000ee' } })] } as unknown as ThreadsFile
+    expect(mergeWordsLand(across, said, [])).toEqual({ to: 'th-0000000ee' })
+    // Moved there before, not merged: the thread itself, where it lives.
+    const moved = { ...after, threads: [thread(HEAP), thread(WINTER, { movedTo: { task: 'task-shed', title: 'Tool shed' } })] } as unknown as ThreadsFile
+    expect(mergeWordsLand(moved, said, [])).toEqual({ to: WINTER })
     expect(mergeWordsLand(after, mergeLine, [])).toBeNull()
     expect(mergeWordsLand(after, { thread: WINTER, state: 'answered', part: words }, [])).toBeNull()
   })
@@ -194,30 +197,6 @@ describe('words joined into one line keep the order of the turn, however the lin
       const place = turnPlaces(before, [{ cards: [held] }, { cards: [end] }])
       expect(linesAfterMerges(after, [end, held], merged, place)).toEqual({ cards: [end, held], dropped: [] })
       expect(linesAfterMerges(after, [end, said], merged, place).dropped).toEqual([{ thread: WINTER, under: HEAP }])
-    }
-  })
-})
-
-describe('a worded merge line whose thread went to another task of the tree is told once (2026-12-11 r1)', () => {
-  const on = { task: 'task-shed', title: 'Tool shed' }
-  it('words: one refusal naming the task it went to; no words: nothing told', () => {
-    const told = wordsAcrossTree({ thread: WINTER, merge: HEAP, part: words }, on)
-    expect(told).toHaveLength(1)
-    expect(told[0]).toMatchObject({ kind: 'unread', thread: WINTER })
-    expect(told[0].reason).toContain('Tool shed (task-shed)')
-    expect(wordsAcrossTree(mergeLine, on)).toEqual([])
-  })
-
-  // Review r23a r2, N1: a decision the merge line carried is not put to him on the other task either; told with or
-  // without words above the line, naming the decision, as the store-refused merge says it.
-  it('a decision riding the merge: told naming it, words or none', () => {
-    for (const c of [mergeLine, { thread: WINTER, merge: HEAP, part: words }]) {
-      const told = wordsAcrossTree(c, on, true)
-      expect(told).toHaveLength(1)
-      expect(told[0]).toMatchObject({ kind: 'unread', thread: WINTER })
-      expect(told[0].reason).toContain(`the decision on ${HEAP} its line carried was not put to him`)
-      expect(told[0].reason).toContain('Tool shed (task-shed)')
-      expect(told[0].reason.includes('not filed as his answer'), 'its words named only when it has some').toBe(!!c.part)
     }
   })
 })

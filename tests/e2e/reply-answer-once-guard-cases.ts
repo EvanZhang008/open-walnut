@@ -443,52 +443,51 @@ async function mergeAcrossNodes(o: { title: string; target: string; targetTitle:
   return { sub, ended }
 }
 
-/** The merges into another task's thread (thread-tree-merge.ts mergeAcrossNodes), run after the cases of a joins slice, with its switches. */
+/** The merges into another task's thread (thread-tree-merge.ts mergeAcrossNodes), run after the cases of a joins slice, with its switches: each lands there. */
 export function acrossTreeTests(): void {
-  // Round 1 item 3, QA r13 item 4: a worded merge line into a thread on another task of the tree (thread-tree-merge.ts
-  // mergeAcrossNodes). His message goes with the thread there; the words are filed on no request of either node and the
-  // session is told once, on its next message (reply-card-merged.ts wordsAcrossTree).
-  it('a worded merge into another task\'s thread: filed nowhere, told once', async () => {
+  // Round 1 item 3, QA r13 item 4, 2026-12-21: a worded merge line into a thread on another task of the tree (thread-tree-merge.ts
+  // mergeAcrossNodes). His message goes with the thread there, and the words are filed there, on the thread it went into, as
+  // on this node (reply-part-answers.ts filePartAnswers); nothing is told (wherever the thread lives, the write lands there).
+  it('a worded merge into another task\'s thread: filed there, on the thread it went into, nothing told', async () => {
     const target = 'th-be0000000001'
     const question = 'Separately: are cedar boards fine for the raised beds?'
     const words = 'Cedar boards in the raised beds last about ten seasons untreated.'
     const { sub, ended } = await mergeAcrossNodes({ title: 'Raised beds', target, targetTitle: 'Raised bed boards', asked: 'Which boards for the raised beds?', question, line: (x) => `${words}\n\n<walnut-card thread="${x}" merge="${target}"/>` })
     await chatReadAfter(ended, 'a worded merge into another task\'s thread')
-    // Every thread he sees on either node (the record left here once it moved is history he does not see: the chat's read
-    // may still file the whole reply there, thread-answers.ts pendingBySession, left in stage3/left-answer-once.md).
-    const nowhere = async (task: string) => (await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto).flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes('ten seasons')).map((p) => `${y.id}#${r.no}/${p.name}`)))
-    expect(await nowhere(flow.taskId), 'never filed on this node').toEqual([])
-    expect(await nowhere(sub), 'never filed on the other task').toEqual([])
-    // His message went with the thread to the other task.
-    expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)
-    // Told once, on the session's next message.
+    // Every thread he sees on either node (the record left here once it moved is history he does not see).
+    const filed = async (task: string) => (await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto).flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes('ten seasons')).map(() => y.id)))
+    expect(await filed(flow.taskId), 'never filed on this node').toEqual([])
+    expect([...new Set(await filed(sub))], 'filed on the thread it went into, on the other task').toEqual([target])
+    // His message went with the thread to the other task, and it is answered there.
+    const there = (await readThreads(sub)).threads.find((y) => y.id === target)!
+    expect(there.messages.find((m) => m.text === question)?.answer?.text).toContain('ten seasons')
+    // Nothing to tell on the session's next message.
     await say('And the paths between them?')
     const next = await cliTakes()
-    const told = next.map((r) => r.message).join('\n').split('another task\'s Threads').length - 1
-    expect(told, 'told once').toBe(1)
+    expect(next.map((r) => r.message).join('\n'), 'nothing told').not.toContain('another task\'s Threads')
     await questionAfter(await turnEnds(next, 'Bark chips for the paths.'))
   }, 120_000)
 
-  // Review r23a r2, N1: the same merge across the tree with a decision on the line and no words above it. The merge goes
-  // through (his message goes with the thread); the decision is put on neither node and the session is told once, naming
-  // it, as the store-refused merge says it (reply-card-merged.ts wordsAcrossTree `decision`).
-  it('a decision merge line into another task\'s thread, no words: the decision is named when told', async () => {
+  // Review r23a r2, N1, 2026-12-21: the same merge across the tree with a decision on the line. The merge
+  // goes through (his message goes with the thread), and the decision is put to him there, on the thread it went into, as on
+  // this node (reply-card-merged.ts writeMerges, card-line-below.ts linesForBelow); nothing is told.
+  it('a decision merge line into another task\'s thread: the decision is put there', async () => {
     const target = 'th-be0000000002'
     const question = 'Separately: should the leaf bin have a lid?'
     // An ask of its own: the cases before put NEEDS's ask on threads of this node.
     const ask = 'Lid or no lid on the leaf bin?'
-    const { sub, ended } = await mergeAcrossNodes({ title: 'Compost bins', target, targetTitle: 'Compost bin build', asked: 'Which compost bin should we build?', question, line: (x) => tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS.replace(/ask="[^"]*"/, `ask="${ask}"`)}`) })
+    const { sub, ended } = await mergeAcrossNodes({ title: 'Compost bins', target, targetTitle: 'Compost bin build', asked: 'Which compost bin should we build?', question, line: (x) => `A lid keeps the rain off the leaves; without one they get more air and rot down faster.\n\n${tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS.replace(/ask="[^"]*"/, `ask="${ask}"`)}`)}` })
     await chatReadAfter(ended, 'a decision merge line into another task\'s thread')
-    // His message went with the thread to the other task; no thread of either node waits on the decision.
-    expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)
-    for (const task of [flow.taskId, sub]) {
-      expect((await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto && (y.ask === ask || (y.id === target && y.state === 'needs'))).map((y) => y.id), 'the decision is put nowhere').toEqual([])
-    }
-    // Told once, on the session's next message, naming the decision.
+    // His message went with the thread to the other task, and its thread there waits on the decision (the words above
+    // the line are what it says beside the question: the store's own check holds there as here).
+    const there = (await readThreads(sub)).threads.find((y) => y.id === target)!
+    expect(there.messages.some((m) => m.text === question)).toBe(true)
+    expect(there).toMatchObject({ state: 'needs', ask })
+    expect((await readThreads(flow.taskId)).threads.filter((y) => !y.movedTo && !y.mergedInto && y.ask === ask).map((y) => y.id), 'nothing of it on this node').toEqual([])
+    // Nothing to tell on the session's next message.
     await say('And how big should it be?')
     const next = await cliTakes()
-    const text = next.map((r) => r.message).join('\n')
-    expect(text.split(`the decision on ${target} its line carried was not put to him`).length - 1, 'told once, naming the decision').toBe(1)
+    expect(next.map((r) => r.message).join('\n'), 'nothing told').not.toContain(`the decision on ${target} its line carried was not put to him`)
     await questionAfter(await turnEnds(next, 'About a cubic metre.'))
   }, 120_000)
 }

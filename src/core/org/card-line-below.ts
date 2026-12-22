@@ -7,7 +7,8 @@
  * TL;DR, on a card waiting on him too; a decision line as the holder's own decision line writes it
  * (reply-card-decision.ts needsPatch, the store's checks); a close on his words (state done with words,
  * his message read on this task's own Threads where he wrote it: thread-elsewhere.ts hisWordsOn); a
- * merge into any thread, on any node (thread-tree-merge.ts mergeAcrossNodes). His message stays in
+ * merge into any thread, on any node (thread-tree-merge.ts mergeAcrossNodes), its words filed as his
+ * answer on the thread it went into and a decision it carried written there. His message stays in
  * this task's chat; the holder hears what changed (thread-holder-told.ts). What stays refused is what
  * the holder's own line meets: a closed thread (one Walnut settled within the day opens again for a
  * line with news, as for the holder), a TL;DR that is no TL;DR, the store's own refusals. An id no
@@ -25,6 +26,7 @@ import { closedWhy, closesNow, needsPatch, notOpenReason } from './reply-card-de
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
+import { carrierOf } from './reply-card-merged.js';
 import type { Task } from '../types.js';
 
 /** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null for a line that is not this kind. */
@@ -83,7 +85,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   // A thread handed on keeps a moved copy here: it is written where it lives now (review 2026-12-18 F4).
   const own = new Set((await store.readThreads(task.id)).threads.filter((t) => !t.movedTo).map((t) => t.id));
   // A decision a merge line carried (`rides`) is the merge's, written with it or told with it (reply-card-merged.ts writeMerges).
-  const foreign = cards.filter((c) => !own.has(c.thread) && !c.rides);
+  // A line with words and no state (a merge's words carried to its target) is filed as his answer where the thread lives (reply-part-answers.ts filePartAnswers).
+  const foreign = cards.filter((c) => !own.has(c.thread) && !c.rides && (c.state || c.merge));
   if (!foreign.length) return cards;
   const elsewhere = await import('./thread-elsewhere.js');
   // Every foreign id of the turn in one pass (thread-holder-find.ts findThreadHolders).
@@ -95,6 +98,13 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString() };
   const now = opts.at ? Date.parse(opts.at) : Date.now();
   const taken = new Set<CardTag>();
+  // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
+  const after: CardTag[] = [];
+  const carried = (c: CardTag): void => {
+    const rider = cards.find((d) => d.rides === c.thread && d.thread === c.merge);
+    if (rider) { taken.add(rider); after.push((({ rides: _r, ...d }) => d as CardTag)(rider)); }
+    if (replyPartText(c.part)) after.push(carrierOf(c, c.merge!));
+  };
   for (const c of foreign) {
     const hit = holders.get(c.thread);
     if (!hit) continue;
@@ -119,6 +129,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
           const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
           await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, opts: c.words ? { userWords: c.words } : {} }));
         }
+        carried(c);
       } else if (closesNow(c)) {
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...(c.summary?.trim() ? { reply: c.summary } : {}) }, by, source, hisWords ? { hisWords } : {}));
         await tellHolder(node, task.id, t, after);
@@ -134,7 +145,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       else refuse(refusal.gone(c, `${c.thread} is on the Threads of ${node}; your line was not written there: ${err instanceof Error ? err.message : String(err)}`, false));
     }
   }
-  return taken.size ? cards.filter((c) => !taken.has(c)) : cards;
+  const rest = taken.size ? cards.filter((c) => !taken.has(c)) : cards;
+  return after.length ? [...rest, ...(await linesForBelow(task, sessionId, after, refuse, opts))] : rest;
 }
 
 /**

@@ -11,8 +11,10 @@
  *
  * continues: each number is a request of the line's thread (its own number first, when another node's
  * request with the same number sits there too). The place is the newest named; the others are named
- * in `for`. A number on another thread of the node is refused naming that thread (a sub-thread of this
- * one says so), an unknown one with the thread's numbers.
+ * in `for`. A line whose numbers all live on one other thread of the node (a sub-thread too) is that
+ * thread's line (requestThreadOf, read where the turn's lines are named: reply-card-decision.ts
+ * cardsNowRead); a mix of numbers here and elsewhere is refused naming that thread, an unknown one with
+ * the thread's numbers.
  * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
  * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), or a
@@ -189,13 +191,35 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
 }
 
 /**
+ * The thread the requests a line names live on, when that is another thread of the node (a sub-thread
+ * too): none of them is a request of the line's own thread, and every one is on that thread. The line
+ * is that thread's (2026-12-21: Walnut knows where a request lives, so a reply naming it is filed
+ * there). Undefined when the line names none, one of them is on its own thread, or they are on no one
+ * other thread (validateSaid names why). Pure.
+ */
+export function requestThreadOf(threads: readonly OrgThread[], thread: string, reqs: readonly number[]): string | undefined {
+  if (!reqs.length) return undefined;
+  const t = threads.find((x) => x.id === thread && !isPointerThread(x) && !movedAway(x));
+  if (t) { const e = new Edit(t); if (reqs.some((n) => keyOf(e, n))) return undefined; }
+  const homes = requestHomes(threads);
+  const where = [...new Set(reqs.map((n) => homes.get(n)?.id))];
+  return where.length === 1 && where[0] && where[0] !== thread ? where[0] : undefined;
+}
+
+/** The numbers a line's word names: its continues and the request its replaces corrects. Pure. */
+export const saidNumbers = (s: { reqs?: readonly number[]; replaces?: { req: number } }): number[] => [...(s.reqs ?? []), ...(s.replaces ? [s.replaces.req] : [])];
+
+/**
  * What validateSaid refuses of one line's word on the threads as they stand, before any write: the
  * Stop check's dry run (reply-card-stop.ts), the same check the turn's end's write runs, on the file
  * that write will start from. The line's own write adds no request and no reply of the node before
  * the check, so what holds here holds there. A thread with no numbered request yet (written before
  * threads_requests, numbered whole by its node's next write) is left to that write: none here. Pure.
  */
-export function saidRefusedNow(threads: readonly OrgThread[], said: SaidLine): SaidRefusal[] {
+export function saidRefusedNow(threads: readonly OrgThread[], given: SaidLine): SaidRefusal[] {
+  // A line naming requests that live on another thread is that thread's (requestThreadOf), as the turn's end writes it.
+  const home = requestThreadOf(threads, given.thread, saidNumbers(given));
+  const said = home ? { ...given, thread: home } : given;
   const t = threads.find((x) => x.id === said.thread && !isPointerThread(x));
   const e = t ? new Edit(t) : null;
   if (!e?.keys().length) return [];

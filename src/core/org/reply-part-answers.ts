@@ -315,6 +315,27 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
  * its parts then: these take their place (review round 1, S2). `own`: the turn's own chat messages
  * (thread-answer-write.ts earlierTurnAnswer).
  */
+/**
+ * The words of lines whose thread lives on another node now (a merge or a move took it there, with his
+ * messages): filed as his answer on that node's thread by the same write as on this one (filePartAnswers
+ * there; 2026-12-21: wherever the thread lives, the write lands there). A line whose id no node holds
+ * stays filed nowhere, as before.
+ */
+async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips: readonly PartSkip[]): Promise<void> {
+  const away = new Set(skips.filter((k) => k.why === 'no_thread' || k.why === 'moved').map((k) => k.thread));
+  const lines = x.cards.filter((c) => away.has(c.thread) && !c.merge && !closesNow(c) && replyPartText(c.part));
+  if (!lines.length) return;
+  const [{ holdersOf }, store] = await Promise.all([import('./thread-elsewhere.js'), import('./threads-store.js')]);
+  const holders = await holdersOf(x.taskId, [...new Set(lines.map((c) => c.thread))]);
+  const nodes = new Map<string, CardTag[]>();
+  for (const c of lines) {
+    const hit = holders.get(c.thread);
+    if (hit && hit.node !== x.taskId) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
+  }
+  // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
+  for (const [node, cards] of nodes) await filePartAnswers({ ...x, taskId: node, file: await store.readThreads(node), cards, blocks: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+}
+
 export async function filePartAnswers(x: {
   taskId: string; sessionId: string; file: ThreadsFile; cards: readonly CardTag[];
   saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: QueuedLines;
@@ -332,6 +353,7 @@ export async function filePartAnswers(x: {
   const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
   const all = [...parts, ...held];
+  await fileWhereTheyLive(x, skips);
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const continued = new Set(all.flatMap((p) => p.continued ?? []));
