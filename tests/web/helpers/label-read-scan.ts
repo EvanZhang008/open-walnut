@@ -28,15 +28,26 @@
  * they were first given, are handed none (`missingDeps`). A hook with no list is taken to run its
  * function each time.
  *
- * WHAT IT DOES NOT SEE. Each of these is a read outside every scope that stays unreported; none is
- * written in web/src today (review of the label readers, round 2):
- *  - a read reached through a member of an object (`kit.render(...)`), a member of what a hook
- *    returns, or a function that came by a prop;
+ * WHAT IT DOES NOT SEE. Each of these is a read outside every scope, or a value kept past its
+ * reader, that stays unreported; none is written in web/src today (review of the label readers,
+ * rounds 2 and 3):
+ *  - a read reached through a member of what a hook returns, or through a function or an object
+ *    that came by a prop (a member of an object declared at a file's top level is seen: the
+ *    object is a unit);
  *  - a namespace import used any other way than `names.titleOf`: destructured
  *    (`const { titleOf } = names`), indexed (`names['titleOf']`), handed on; `export * as names`;
- *    a dynamic `import('...')`; the parser reached through a namespace import of its package;
+ *    a dynamic `import('...')`; `require('...').titleOf(id)`; the parser reached through a
+ *    namespace import of its package;
+ *  - the parser under a second local name (`const md = marked`), destructured
+ *    (`const { parse } = marked`), or run as `marked.parser(tokens)` or `Parser.parse(tokens)`;
  *  - a function of the store that reads one of its tables and does not call `note` (today
- *    isTaskTokenMissing, whose one caller stands beside a noted read);
+ *    isTaskTokenMissing, whose one caller stands beside a noted read, and peekTaskLabel, whose
+ *    one caller is told by a subscription of its own);
+ *  - a hook that reaches its reader through a function of its component: `const make = () =>
+ *    labels.read(() => titleOf(id))`, then `useMemo(make, [id])` or `useMemo(() => make(), [id])`
+ *    (the hook's own text names no reader);
+ *  - a held helper reached through a helper that is on its list: a render that calls a helper
+ *    which calls it (`heldBy` lists who names the held helper itself, no further);
  *  - a function or an element made inside a scope and run after it has closed
  *    (`labels.read(() => (id) => titleOf(id))`, a row renderer handed to a list);
  *  - a parameter whose type is spelled LabelReader and is no reader, and a name declared again
