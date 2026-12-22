@@ -39,7 +39,8 @@ const PAGE_ON = [...PROD, 'threads_conversation_status', 'threads_requests', 'th
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
-const STATUS = { old: 'acknowledged', short: 'read', snoozed: 'wait', long: 'read', mine: 'wip' } as const
+// His newest ask holds the open decision once the store has filed it there: then it waits on his decision.
+const STATUS = { old: /^acknowledged$/, short: /^read$/, snoozed: /^wait$/, long: /^read$/, mine: /^(wip|decide)$/ } as const
 type Part = keyof typeof STATUS
 const PARTS = Object.keys(STATUS) as Part[]
 const CHOICES = ['Saturday morning', 'Sunday morning', 'After the rain']
