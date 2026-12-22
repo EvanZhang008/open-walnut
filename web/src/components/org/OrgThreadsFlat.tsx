@@ -15,6 +15,7 @@ import { ThreadsEmpty } from './OrgThreadsByState';
 import type { ThreadListFolds } from './useThreadListFolds';
 import { feedItems } from './FeedDots';
 import type { FeedHold } from './useFeedHold';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 export function OrgThreadsFlat({ folds, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
   folds: ThreadListFolds;
@@ -42,26 +43,26 @@ export function OrgThreadsFlat({ folds, name, card, feed, watching, triage, open
     {empty && (hidden.length || snoozed.length
       ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
       : <ThreadsEmpty />)}
-    {drawn(open) && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{feedItems(open, feed, (t) => card(t))}</ul>}
+    {drawn(open) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="open">{feedItems(open, feed, (t) => card(t))}</ul>}
     {foldsOn ? watching : triage}
     {snoozed.length > 0 && (
       <DisclosureButton expanded={folds.snoozed.open} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => folds.snoozed.set(!folds.snoozed.open)}>
         {snoozed.length} snoozed
       </DisclosureButton>
     )}
-    {folds.snoozed.open && drawn(snoozed) && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{feedItems(snoozed, feed, (t) => card(t))}</ul>}
+    {folds.snoozed.open && drawn(snoozed) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-snoozed" data-show="snoozed">{feedItems(snoozed, feed, (t) => card(t))}</ul>}
     {hidden.length > 0 && (
       <DisclosureButton expanded={folds.hidden.open} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => folds.hidden.set(!folds.hidden.open)}>
         {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
       </DisclosureButton>
     )}
-    {folds.hidden.open && drawn(hidden) && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{feedItems(hidden, feed, (t) => card(t))}</ul>}
+    {folds.hidden.open && drawn(hidden) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-hidden" data-show="hidden">{feedItems(hidden, feed, (t) => card(t))}</ul>}
     {closed.length > 0 && (
       <DisclosureButton expanded={folds.closed.open} className="org-threads-closed-toggle" data-testid="org-threads-closed" onClick={() => folds.closed.set(!folds.closed.open)}>
         {closed.length} closed this week
       </DisclosureButton>
     )}
-    {folds.closed.open && drawn(closed) && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{feedItems(closed, feed, (t) => card(t))}</ul>}
+    {folds.closed.open && drawn(closed) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-closed" data-show="closed">{feedItems(closed, feed, (t) => card(t))}</ul>}
     {foldsOn && triage}
   </>);
 }
