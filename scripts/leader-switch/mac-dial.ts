@@ -289,15 +289,13 @@ export class DialTransport implements Transport {
     return this.proc as unknown as ChildProcessWithoutNullStreams
   }
 
-  /** Commands of the run: the fake runs them through its inner transport (it is the operator); on the Mac only these two reach the agent. */
+  /**
+   * Commands of the run: the fake runs them through its inner transport (it is the operator); on the Mac only `true` reaches the agent
+   * (its ping). The Mac's processes are judged there, by the agent's watch (mac-watch.ts): no process list of the Mac comes here.
+   */
   async sh(script: string, o: { input?: Readable | Buffer | string; timeoutMs?: number; args?: string[] } = {}): Promise<ShResult> {
-    if (this.inner && !script.startsWith('@op:')) return this.inner.sh(script, o)
+    if (this.inner) return this.inner.sh(script, o)
     if (script === 'true') { if (!this.io) throw new Error('no agent yet'); await this.io.op('ping'); return { code: 0, out: '', err: '' } }
-    if (script.startsWith('@op:snapshot.sh')) {
-      if (!this.io) throw new Error('no agent yet')
-      const [root, ...also] = o.args ?? []
-      return { code: 0, out: await this.io.op('snapshot', root ?? '', also), err: '' }
-    }
     return { code: 2, out: '', err: `the dialed-in Mac runs no shell script of its own from here (${script.slice(0, 40)}): the operator runs it through host_exec` }
   }
 

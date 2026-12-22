@@ -66,6 +66,15 @@ describe('the stage packs Walnut\'s own SQLite or refuses', () => {
     expect(r.stderr).toMatch(/^--sqlite: no .*libsqlite3\.dylib/m)
     expect(fs.readdirSync(sd)).toEqual([])
   })
+  it('red: make-mac-stage.ts refuses a raw gate output as --gate (the Mac\'s process list never leaves the Mac), before it reads the tree or packs anything', () => {
+    const sd = tmp()
+    fs.chmodSync(sd, 0o700)
+    fs.writeFileSync(path.join(sd, 'gate.txt'), '@@ uname\nDarwin arm64\n@@ ps\n  1 0 Thu Dec  3 08:00:00 2026 0 ?? /sbin/launchd\n')
+    const r = spawnSync(process.execPath, [STAGE, sd, '--gate', path.join(sd, 'gate.txt'), '--cd', 'clouddev', '--evidence', path.join(os.tmpdir(), 'ev-x'), '--freeze-repo', '/Users/sam/w', '--task', 'b6fd2d93-10e7-5e05-a3cc-cdb59ec92da2', '--sqlite', libDir()], { encoding: 'utf8' })
+    expect(r.status, r.stderr).toBe(2)
+    expect(r.stderr).toMatch(/^--gate: this is gate\.sh's raw output \(the Mac's whole process list\), which never leaves the Mac/m)
+    expect(fs.readdirSync(sd)).toEqual(['gate.txt'])
+  })
   it('dist.tgz\'s tar carries the library and its stamp under vendor/sqlite/darwin beside dist, without Linux daemons or maps', () => {
     const repo = tmp()
     fs.mkdirSync(path.join(repo, 'dist/daemon-binaries'), { recursive: true })

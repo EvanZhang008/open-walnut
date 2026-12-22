@@ -20,7 +20,8 @@ import { launcherOps } from './launcher-ops.js'
 import { darwinProvider, listenersUnderRoot, LSOF_RECORDER, lsofProgram, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
 import { psProgram } from '../../src/utils/ps-program.js'
 import { programRegistryFile } from '../../src/providers/session-registry-path.js'
-import { dialogShaped, kindOf, snapshotFromRows } from './mac-judge.js'
+import { kindOf, snapshotFromRows } from './mac-judge.js'
+import { MAC_GATE_IN_ROOT, macWatch, type DialogAnswer, type WatchAnswer, type WatchStartArgs } from './mac-watch.js'
 import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
 
 /** This repo's root on the machine the operation runs on (its own checkout, or B's staged code). */
@@ -252,6 +253,9 @@ export function walnutProgram(exec: string, cli: string, pin: Readonly<Record<st
   return `${lines.join('\n')}\n`
 }
 
+/** A process of the run: recorded at its start (by this agent or a walnut program of the run), or running under the agent's root. */
+export const ofTheRun = (pid: number): boolean => Number.isInteger(pid) && pid > 1 && (readRecords().has(pid) || (alive(pid) && underAgentRoot(pid)))
+
 /** @internal The start records and the signal gate, for tests/scripts/machine-ops-start-record.test.ts. */
 export const startRecordForTest = { recordStart, stillOurs, recordedPids }
 
@@ -342,6 +346,35 @@ export function wallAtEdge(): number {
   let w = w0
   while (w === w0) w = Date.now()
   return w
+}
+
+/**
+ * This account's Walnut-shaped processes that are not the rehearsal's (real/snapshot.sh's twin, from `ps` and `lsof` or /proc), one
+ * line each: what a change of the machine's production is judged on (production-watch.ts). Never sent off the machine as it is: the
+ * watch judges it here (mac-watch.ts).
+ */
+function machineSnapshot(root: string, also: string[] = []): string {
+  const provider = platformProvider()
+  const rows = provider.list()
+  const uid = process.getuid?.() ?? -1
+  const resolved = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
+  const cand = rows.filter((r) => r.uid === uid && kindOf(r.cmd.slice(0, 300)))
+  return snapshotFromRows(rows, { uid, selfPid: process.pid, root: resolved, also, paths: provider.paths(cand.map((r) => r.pid)) })
+}
+
+/** The agent's one watch, over this machine and the agent's root (mac-watch.ts). */
+let watch: ReturnType<typeof macWatch> | null = null
+function agentWatch(): ReturnType<typeof macWatch> {
+  const root = process.env.WALNUT_REHEARSAL_ROOT
+  if (!root) throw new Error('the watch runs only in an agent of a rehearsal root')
+  return (watch ??= macWatch({
+    root, uid: process.getuid?.() ?? -1,
+    snapshot: (also) => machineSnapshot(root, also),
+    rows: () => platformProvider().list(),
+    listening: (pids) => (pids.length ? new Set(platformProvider().listeners(pids).map((l) => l.pid)) : new Set()),
+    gate: () => { try { return fs.readFileSync(path.join(root, MAC_GATE_IN_ROOT), 'utf8') } catch { return null } },
+    keep: (name, text, append) => { const f = path.join(root, 'run', name); if (append) fs.appendFileSync(f, text, { mode: 0o600 }); else fs.writeFileSync(f, text, { mode: 0o600 }) },
+  }))
 }
 
 export const OPS = {
@@ -590,19 +623,12 @@ export const OPS = {
   /** An answer at once: the round trip of the dialed-in agent (real/mac: the one thing `true` was over ssh). */
   ping: (): number => Date.now(),
   /**
-   * This account's Walnut-shaped processes that are not the rehearsal's (real/snapshot.sh's twin, from `ps` and `lsof` or
-   * /proc), one line each: what a change of the machine's production is judged on (production-watch.ts).
+   * The Mac's production watch and dialog watch, judged here (mac-watch.ts): only whitelisted fields come back, never a command line.
+   * The before is the GO gate the operator staged in the root (the real Mac), or a snapshot now (the fake Mac).
    */
-  snapshot: (root: string, also: string[] = []): string => {
-    const provider = platformProvider()
-    const rows = provider.list()
-    const uid = process.getuid?.() ?? -1
-    const resolved = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
-    const cand = rows.filter((r) => r.uid === uid && kindOf(r.cmd.slice(0, 300)))
-    return snapshotFromRows(rows, { uid, selfPid: process.pid, root: resolved, also, paths: provider.paths(cand.map((r) => r.pid)) })
-  },
-  /** Processes that show a dialog or make sound (mac-judge.ts DIALOG_PROGRAMS): the run stops when one is new. */
-  dialogs: () => dialogShaped(platformProvider().list()),
+  watchStart: (o?: WatchStartArgs): WatchAnswer => agentWatch().watchStart(o),
+  watchSample: (): WatchAnswer => agentWatch().watchSample(),
+  dialogWatch: (): DialogAnswer[] => agentWatch().dialogWatch(),
   /** This machine's addresses other than loopback (the NAT evidence: this computer's dials to them). */
   addresses: async (): Promise<string[]> => (await import('./isolation.js')).nonLoopbackAddresses(),
   /**

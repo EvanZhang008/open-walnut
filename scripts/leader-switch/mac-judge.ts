@@ -136,7 +136,13 @@ export function heldByRunFreeze(runner: string | null, run: string | null): bool
 /** A runner line that says a deploy is stopping or has replaced production ("deploying <sha>", "deployed <sha> ..."). */
 export const runnerDeploying = (runner: string | null): boolean => /^(?:\S+Z )?deploy(?:ing|ed) /.test((runner ?? '').trim())
 
-export interface GateVerdict { verdict: 'go' | 'wait' | 'refuse'; refuse: string[]; wait: string[]; notes: string[] }
+/**
+ * One check of the gate by a stable name (mac-gate-facts.ts sends these off the Mac, never the free text): `kind` is what a failed
+ * check does (refuse, wait) or `note` (said, never a failure; present only when it applies). `pids` and `n`: the only detail a
+ * check carries off the Mac (the processes it names, a count), never a command line, a path or a title.
+ */
+export interface GateCheck { name: string; ok: boolean; kind: 'refuse' | 'wait' | 'note'; pids?: number[]; n?: number }
+export interface GateVerdict { verdict: 'go' | 'wait' | 'refuse'; refuse: string[]; wait: string[]; notes: string[]; checks: GateCheck[] }
 
 /** What the "Mac quiet window" tool writes on the first line of ~/.config/walnut/hold: the window's end and the task that opened it (its id's first 8 characters). */
 export interface QuietWindow { untilMs: number; until: string; by: string; why: string }
@@ -182,39 +188,45 @@ export function ownQuietWindow(hold: string, by: string | undefined, nowMs: numb
 /** `rejudge`: the judge of evidence already made (judge-evidence.ts): an old gate's clock is judged with its fallback, not refused. */
 export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string; quietBy?: string; rejudge?: boolean } = {}): GateVerdict {
   const refuse: string[] = []
-  const clock = o.rejudge ? null : gateClockRefusal(f)
-  if (clock) refuse.push(clock)
   const wait: string[] = []
   const notes: string[] = []
-  const fmt = (b: number) => `${(b / GIB).toFixed(1)} GiB`
-  if (f.os !== 'Darwin') refuse.push(`this is ${f.os || 'not a Mac'}, not macOS`)
-  if (f.arch !== 'arm64') refuse.push(`the machine is ${f.arch || 'unknown'}; only arm64 is staged`)
-  if (f.rootExists) refuse.push('the root exists (an earlier run\'s?): clean it first')
-  if (!Number.isFinite(f.nowMs) || f.nowMs < CLOCK_FLOOR_MS) refuse.push('the gate\'s clock (now_ms) could not be read: the run is timed from it and a quiet window is judged by it')
-  if (f.holdFile !== null) {
-    const q = ownQuietWindow(f.holdFile, o.quietBy, f.nowMs, f.holdLines)
-    if ('own' in q) notes.push(`~/.config/walnut/hold is this run's own quiet window (until ${q.own.until}, opened by ${q.own.by}: ${q.own.why}); it keeps other tasks off the Mac for this rehearsal`)
-    else refuse.push(`~/.config/walnut/hold exists${f.holdFile ? `: ${f.holdFile.replace(/\s*\n\s*/g, ' ')}` : ''}${q.why ? ` (${q.why})` : ''}`)
+  const checks: GateCheck[] = []
+  // Each check by its name, passed or not; a failed one adds its text to refuse or wait, as before.
+  const check = (kind: 'refuse' | 'wait', name: string, failed: boolean, text: () => string, extra: { pids?: number[]; n?: number } = {}) => {
+    checks.push({ name, ok: !failed, kind, ...(failed ? extra : {}) })
+    if (failed) (kind === 'refuse' ? refuse : wait).push(text())
   }
-  if (f.nightFile && (f.hour >= 22 || f.hour < 8)) refuse.push(`~/.config/walnut/night-quiet exists and it is ${f.hour}:00 here (22:00 to 08:00)`)
-  if (!f.cltPath) refuse.push('the Command Line Tools are not installed (xcode-select -p fails): a git or python3 call would open an install dialog')
-  for (const t of ['codesign', 'sandbox-exec', 'ssh', 'tar', 'lsof', 'shasum', 'caffeinate']) if (f.tools[t] !== true) refuse.push(`${t} is not available`)
-  if (!f.hostKeyKnown) refuse.push('the ssh host key of the clouddev alias is not in known_hosts (nothing adds one)')
-  if (!Number.isFinite(f.memAvailBytes) || f.memAvailBytes < 3 * GIB) refuse.push(`${fmt(f.memAvailBytes)} of memory available, under 3 GiB`)
-  if (!Number.isFinite(f.diskAvailBytes) || f.diskAvailBytes < 9 * GIB) refuse.push(`${fmt(f.diskAvailBytes)} of disk free, under 9 GiB (3 x 3 GiB)`)
-  if (!Number.isFinite(f.ncpu) || !Number.isFinite(f.load1)) refuse.push('the load or the core count could not be read')
+  const note = (name: string, text: string, extra: { pids?: number[] } = {}) => { checks.push({ name, ok: true, kind: 'note', ...extra }); notes.push(text) }
+  const clock = o.rejudge ? null : gateClockRefusal(f)
+  if (!o.rejudge) check('refuse', 'clock-utc', clock !== null, () => clock!)
+  const fmt = (b: number) => `${(b / GIB).toFixed(1)} GiB`
+  check('refuse', 'os-macos', f.os !== 'Darwin', () => `this is ${f.os || 'not a Mac'}, not macOS`)
+  check('refuse', 'arch-arm64', f.arch !== 'arm64', () => `the machine is ${f.arch || 'unknown'}; only arm64 is staged`)
+  check('refuse', 'root-absent', f.rootExists, () => 'the root exists (an earlier run\'s?): clean it first')
+  check('refuse', 'gate-clock-read', !Number.isFinite(f.nowMs) || f.nowMs < CLOCK_FLOOR_MS, () => 'the gate\'s clock (now_ms) could not be read: the run is timed from it and a quiet window is judged by it')
+  const q = f.holdFile !== null ? ownQuietWindow(f.holdFile, o.quietBy, f.nowMs, f.holdLines) : null
+  if (q && 'own' in q) note('hold-is-own-quiet-window', `~/.config/walnut/hold is this run's own quiet window (until ${q.own.until}, opened by ${q.own.by}: ${q.own.why}); it keeps other tasks off the Mac for this rehearsal`)
+  else check('refuse', 'no-hold-file', q !== null, () => `~/.config/walnut/hold exists${f.holdFile ? `: ${f.holdFile.replace(/\s*\n\s*/g, ' ')}` : ''}${q && 'why' in q && q.why ? ` (${q.why})` : ''}`)
+  check('refuse', 'night-quiet', f.nightFile && (f.hour >= 22 || f.hour < 8), () => `~/.config/walnut/night-quiet exists and it is ${f.hour}:00 here (22:00 to 08:00)`)
+  check('refuse', 'command-line-tools', !f.cltPath, () => 'the Command Line Tools are not installed (xcode-select -p fails): a git or python3 call would open an install dialog')
+  for (const t of GATE_TOOLS) check('refuse', `tool-${t}`, f.tools[t] !== true, () => `${t} is not available`)
+  check('refuse', 'ssh-host-key', !f.hostKeyKnown, () => 'the ssh host key of the clouddev alias is not in known_hosts (nothing adds one)')
+  check('refuse', 'memory-available', !Number.isFinite(f.memAvailBytes) || f.memAvailBytes < 3 * GIB, () => `${fmt(f.memAvailBytes)} of memory available, under 3 GiB`)
+  check('refuse', 'disk-free', !Number.isFinite(f.diskAvailBytes) || f.diskAvailBytes < 9 * GIB, () => `${fmt(f.diskAvailBytes)} of disk free, under 9 GiB (3 x 3 GiB)`)
+  check('refuse', 'load-read', !Number.isFinite(f.ncpu) || !Number.isFinite(f.load1), () => 'the load or the core count could not be read')
   // Any `ps` line the parser drops is a process no snapshot would see: the format changed, so the parser is fixed and tested first.
-  if (f.psUnread.length) refuse.push(`${f.psUnread.length} ps line(s) could not be read, e.g. ${f.psUnread[0]!.trim().slice(0, 100)}`)
+  check('refuse', 'ps-read', f.psUnread.length > 0, () => `${f.psUnread.length} ps line(s) could not be read, e.g. ${f.psUnread[0]!.trim().slice(0, 100)}`, { n: f.psUnread.length })
   // Wait, not refuse: the machine is busy with its own work (the repo's gates: tests/setup/cpu-idle.ts, a load line of 2 per core, a backstop of 4).
-  if (Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4) wait.push(`load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
-  if (f.idlePct !== null && f.idlePct < 20) wait.push(`${f.idlePct}% of the CPU is idle, under 20%`)
+  check('wait', 'load-per-core', Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4, () => `load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
+  check('wait', 'cpu-idle', f.idlePct !== null && f.idlePct < 20, () => `${f.idlePct}% of the CPU is idle, under 20%`, { n: f.idlePct ?? 0 })
   // Wait, not refuse: the network and the sign-in are the person's (the first real run stopped at S3 when ssh could not reach clouddev).
-  if (f.reach && f.reach.rc !== 0) wait.push(`the Mac's BatchMode ssh to the clouddev alias failed (${f.reach.rc === 142 ? 'no answer in 30 s' : `exit ${f.reach.rc}`}${f.reach.last ? `: ${f.reach.last.slice(0, 160)}` : ''}): the ssh master would fail`)
-  if (f.pressure >= 2) wait.push(`memory pressure level ${f.pressure} (warn or worse)`)
-  if (f.pwLease.length) wait.push(`a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`)
-  if (f.simLock) wait.push(`the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)
+  check('wait', 'ssh-reach', !!f.reach && f.reach.rc !== 0, () => `the Mac's BatchMode ssh to the clouddev alias failed (${f.reach!.rc === 142 ? 'no answer in 30 s' : `exit ${f.reach!.rc}`}${f.reach!.last ? `: ${f.reach!.last.slice(0, 160)}` : ''}): the ssh master would fail`, { n: f.reach?.rc ?? 0 })
+  check('wait', 'memory-pressure', f.pressure >= 2, () => `memory pressure level ${f.pressure} (warn or worse)`, { n: f.pressure })
+  check('wait', 'playwright-lease', f.pwLease.length > 0, () => `a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`, { n: f.pwLease.length })
+  check('wait', 'simulator-lock', !!f.simLock, () => `the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)
   const own = new Set([...(o.ownPids ?? []), ...gateOwnPids(f)])
   const busy = f.rows.filter((r) => !own.has(r.pid) && BUSY_RE.test(r.cmd)).slice(0, 4)
+  checks.push({ name: 'no-other-run', ok: busy.length === 0, kind: 'wait', ...(busy.length ? { pids: busy.map((r) => r.pid) } : {}) })
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
   // A deploy of the Mac's production under way at the gate (the deploy tool's own processes, the same classifier the production verdict uses) is
   // not a state to start from: the production verdict would see it as a deploy during the run. The operator reads S1 again when it ends.
@@ -222,11 +234,19 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
   // cannot touch production: a note. Any other process in its tree, or any other line, is the wait.
   const snap = gateSnapshot(f)
   const waiting = heldByRunFreeze(f.runner, o.run ?? runOfRoot(f.root)) ? waitingDeployKeys(snap) : new Set<string>()
-  for (const d of deployUnderWay(f)) if (waiting.has(`${d.pid} ${d.tick}`)) notes.push(`a deploy waits in the Mac's deploy queue under this run's freeze (runner: ${f.runner!.slice(0, 160)}): pid ${d.pid} ${d.cmd.slice(0, 100)}`)
-  else wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
-  if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
-  return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
+  const deploys = deployUnderWay(f)
+  const held = deploys.filter((d) => waiting.has(`${d.pid} ${d.tick}`))
+  const going = deploys.filter((d) => !waiting.has(`${d.pid} ${d.tick}`))
+  for (const d of held) notes.push(`a deploy waits in the Mac's deploy queue under this run's freeze (runner: ${f.runner!.slice(0, 160)}): pid ${d.pid} ${d.cmd.slice(0, 100)}`)
+  if (held.length) checks.push({ name: 'deploy-waits-under-run-freeze', ok: true, kind: 'note', pids: held.map((d) => d.pid) })
+  checks.push({ name: 'no-deploy-under-way', ok: going.length === 0, kind: 'wait', ...(going.length ? { pids: going.map((d) => d.pid) } : {}) })
+  for (const d of going) wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
+  if (f.sshAgentKeys === 0) note('ssh-agent-empty', 'no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
+  return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes, checks }
 }
+
+/** The programs the gate's `tools` part must find (gate.sh also lists perl, which no check needs). */
+export const GATE_TOOLS: readonly string[] = ['codesign', 'sandbox-exec', 'ssh', 'tar', 'lsof', 'shasum', 'caffeinate']
 
 /** The deploy-class processes (classifyProcs `deploy`, the Mac's classes) in the gate's process list, less the gate's own job. */
 export function deployUnderWay(f: GateFacts): Array<{ pid: number; tick: string; cmd: string }> {

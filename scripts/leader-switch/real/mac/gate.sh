@@ -1,8 +1,9 @@
 #!/bin/sh
 # Rehearsal (b) on a Mac: what the machine is, read only (no write, no dialog, no walk of a guarded folder). The operator runs
-# it before anything is made (the "before"), and again after the cleanup (the "after"); mac-judge.ts parseGate reads it:
+# it before anything is made (the "before"), and again after the cleanup (the "after"); mac-judge.ts parseGate reads it, on the Mac only:
 #
-#   host_exec {host: "__local__", command: <this text>, args or env: ROOT=<root> CD=<ssh alias of clouddev>}
+#   host_exec {host: "__local__", command: <this text>, args or env: ROOT=<root> CD=<ssh alias of clouddev> OUT=<file on the Mac>}
+#   then real/mac/gate-facts.ts <OUT> on the Mac: the only part of a gate that leaves the Mac
 #
 # The 3 hour limit on the lease entries: an older one is a stale file, not a run in progress.
 # Each part starts with `@@ <name>`. Nothing here names a Keychain or a script runtime, so the host's inline-text guard has
@@ -10,6 +11,13 @@
 # BatchMode ssh (the VP's rule of 12-05).
 ROOT=${ROOT:-/private/tmp/wrb-none}
 CD=${CD:-}
+# The output is the Mac's whole process list (the person's other sessions with their prompts and work paths): it stays on the Mac.
+# OUT names the file it goes to (owner only); gate-facts.ts reads it there and prints only the whitelisted facts (mac-gate-facts.ts).
+# Without an absolute OUT nothing is read or printed; at the end one line says where the output went.
+OUT=${OUT:-}
+case "$OUT" in /*) ;; *) echo "gate: refused: OUT=<an absolute file on this Mac> is required (the gate's output never leaves the Mac)"; exit 2 ;; esac
+umask 077
+exec 3>&1 >"$OUT" || exit 2
 export LC_ALL=C
 sec() { printf '@@ %s\n' "$1"; }
 # The two large parts come first: the host keeps the END of a long answer (a cut drops the start), and the small facts below must survive it.
@@ -72,4 +80,5 @@ sec launchagents; ls -la "$HOME/Library/LaunchAgents" 2>/dev/null
 sec pwlease; d=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null); [ -d "${d}walnut-pw-lease" ] && find "${d}walnut-pw-lease" -mindepth 1 -maxdepth 1 -mmin -180 2>/dev/null
 sec simlock; [ -s /tmp/walnut-ios-sim.lock ] && head -3 /tmp/walnut-ios-sim.lock
 sec fw; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null
+echo "gate: written to $OUT" >&3
 exit 0

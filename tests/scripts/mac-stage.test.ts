@@ -33,8 +33,10 @@ describe('the rehearsal\'s task id (the quiet window\'s opener)', () => {
     const plan = buildPlan(input)
     expect(plan.task).toBe(input.task)
     const sheet = renderSheet(input, plan, ['code.tgz'])
-    expect(sheet).toContain(`judge-evidence.ts ${input.evidence} --known-written ${input.evidence}/known-written.txt --task ${input.task}`)
-    expect(sheet).toContain(`--gate ${input.evidence}/preflight.txt --task ${input.task} --sqlite <vendor/sqlite/darwin built on a Mac by scripts/build-sqlite-dylib.mjs> ...`)
+    // The judge runs on the Mac, on the Mac's own evidence folder; the stage is made from the gate's facts (gate-facts.ts), which carry the task too.
+    expect(sheet).toContain(`judge-evidence.ts /private/tmp/wrb-${input.run}.since.ev --known-written /private/tmp/wrb-${input.run}.since.ev/known-written.txt --task ${input.task}`)
+    expect(sheet).toContain(`gate-facts.ts /private/tmp/wrb-${input.run}.since.ev/preflight.txt --task ${input.task} --run ${input.run}`)
+    expect(sheet).toContain(`--gate ${input.evidence}/gate-facts.json --task ${input.task} --sqlite <vendor/sqlite/darwin built on a Mac by scripts/build-sqlite-dylib.mjs> ...`)
   })
   it('a task id that is not hex and dashes (8 or more) makes the plan refuse', () => {
     expect(() => buildPlan({ ...input, task: 'rehearsal' })).toThrow(/task id/)
@@ -101,7 +103,9 @@ describe('the sheet', () => {
     // S1 is read again after the freeze whatever the runner's line was (a short deploy seen at the first S1 may be over), and must say go;
     // a wait there follows the same 30 minutes as the runner's line, then F2 and no run.
     expect(sheet).toMatch(/\nS1r with the freeze live and the runner's line one of the three, [\s\S]*?: read S1 again \(always:/)
-    expect(sheet).toMatch(/save it over \S+\/preflight\.txt/)
+    // The GO gate's output stays on the Mac (its evidence folder, then the root), and only its facts are saved on clouddev.
+    expect(sheet).toMatch(/OUT=\/private\/tmp\/wrb-ab12cd\.since\.ev\/preflight\.txt, which prints only/)
+    expect(sheet).toMatch(/as \S+\/gate-facts\.json\)/)
     expect(sheet).toMatch(/Go on only if it says go\. A deploy process that only waits in the queue under this run's freeze \(the gate's runner\s+line is one of the two freeze lines above\) is a note there, not a wait\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
     // The first S1 (no freeze yet) waits on every queued deploy; it may go to F1 when those are its only waits, never on any other wait.
     expect(sheet).toMatch(/F1  only after S1 says go, or its only wait reasons are deploy processes \(every wait line starts "a deploy of the Mac's production\s+is under way: pid"; any other wait or a refuse stops here\)/)
@@ -124,7 +128,11 @@ describe('the sheet', () => {
     // The sandbox count is of the run's own processes: the pid list is made before the cleanup removes the root, and C2 reads it (the whole-Mac `grep -c deny` is gone).
     expect(sheet.indexOf('\nC0 ')).toBeGreaterThan(sheet.indexOf('\nR '))
     expect(sheet.indexOf('\nC0 ')).toBeLessThan(sheet.indexOf('\nC1 '))
-    expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids --spare=<pid of the ssh master job> ;')
+    expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids --spare=<pid of the ssh master job> > /private/tmp/wrb-ab12cd.since.ev/run-pids.txt ;')
+    // C0 copies the agent's full lines out of the root for the Mac's own judge (they never leave the Mac).
+    expect(sheet).toMatch(/for f in procs-before\.txt procs-during\.txt procs-changed\.txt dialogs\.txt; do \[ -e \/private\/tmp\/wrb-ab12cd\/run\/\$f \] && cp \/private\/tmp\/wrb-ab12cd\/run\/\$f \/private\/tmp\/wrb-ab12cd\.since\.ev\/\$f; done/)
+    // S2 stages the GO gate in the root, the agent's before.
+    expect(sheet).toContain('cp /private/tmp/wrb-ab12cd.since.ev/preflight.txt /private/tmp/wrb-ab12cd/run/gate.txt')
     // C0 leaves out the same ssh master C1 spares (neither it nor the broker is sandboxed; review round 2, item 1).
     expect(sheet).toContain('cleanup.ts /private/tmp/wrb-ab12cd --spare=<pid of the ssh master job>')
     expect(sheet).toContain('sandbox-denials.sh text> /private/tmp/wrb-ab12cd.since /private/tmp/wrb-ab12cd.since.pids /private/tmp/wrb-ab12cd 31000 >')
@@ -137,7 +145,7 @@ describe('the sheet', () => {
   })
   it('S0 runs R\'s exact command with --s0 on clouddev after the stage and before F1; R is that command, waited for before S2 (run 312589)', () => {
     const r = driverCommand(input)
-    expect(r).toBe('bun scripts/leader-switch-rehearsal.ts --remote --real-dial mac --real-plan /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/plan.json --real-token-file /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/token --real-gate /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/preflight.txt --real-evidence /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1 --only mac-shaped')
+    expect(r).toBe('bun scripts/leader-switch-rehearsal.ts --remote --real-dial mac --real-plan /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/plan.json --real-token-file /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/token --real-gate /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/gate-facts.json --real-evidence /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1 --only mac-shaped')
     // No work dir: the driver picks a short one (socket-room.ts), so no person sizes it at run time.
     expect(r).not.toMatch(/rehearsal\.ts \//)
     expect(sheet).toContain(`\n    ${r} --s0\n`)
@@ -165,7 +173,7 @@ describe('the sheet', () => {
   })
   it('red: the quiet window\'s commands print their operator-step line by the Mac\'s clock, saved as operator-steps.txt; F1 and F2 print none (nothing reads a freeze line)', () => {
     expect(sheet).not.toContain('operator-step freeze')
-    expect(sheet).toMatch(/go to \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/evidence\/mac-rehearsal\/r1\/operator-steps\.txt before\s+C2's judge/)
+    expect(sheet).toMatch(/go to \/private\/tmp\/wrb-ab12cd\.since\.ev\/operator-steps\.txt before\s+C2's judge/)
     expect(sheet).toContain('`; echo "operator-step quiet-on|quiet-off $(date +%s)"`')
   })
   it('S4b starts the ps broker outside the sandbox before S5, with this run\'s paths, and C1 stops its job (no system program is copied)', () => {

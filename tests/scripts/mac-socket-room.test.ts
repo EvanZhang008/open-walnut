@@ -13,6 +13,8 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem } from '../../scripts/leader-switch/socket-room.js'
 import { judgePlanSockets, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+import { gateFactsOf } from '../../scripts/leader-switch/mac-gate-facts.js'
+import { gateText } from '../helpers/mac-fixtures.js'
 import { GATE_MAX_AGE_MS, GATE_SKEW_MS, gateAgeRefusal, gateBeforeS0Refusal, productionIsThisComputer, s0Key, s0Refusal, writeS0, type S0Record } from '../../scripts/leader-switch/s0-record.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -119,7 +121,7 @@ describe('the real run\'s gate is read after S0 ended (s0-record.ts gateBeforeS0
   })
   it('the driver asks it for the real run only, after the gate\'s clock check', () => {
     const t = fs.readFileSync(path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), 'utf8')
-    expect(t).toMatch(/const clock = gateClockRefusal\(g\)[\s\S]{0,900}const stale = s0 \? null : gateBeforeS0Refusal\(evidenceRoot, g\.nowMs\)[^\n]*\n\s*if \(stale\) \{ console\.error\(`\$\{what\}: refused: --real-gate/)
+    expect(t).toMatch(/const clock = factsClockRefusal\(g\)[\s\S]{0,900}const stale = s0 \? null : gateBeforeS0Refusal\(evidenceRoot, g\.nowMs\)[^\n]*\n\s*if \(stale\) \{ console\.error\(`\$\{what\}: refused: --real-gate/)
     expect(t).toMatch(/const stale = s0 \? null : gateBeforeS0Refusal\(evidenceRoot, g\.nowMs\) \?\? gateAgeRefusal\(g\.nowMs, Date\.now\(\)\)/)
   })
 })
@@ -150,13 +152,13 @@ describe('the production watch: relaxed for the fake Mac only, never for a real 
 
 describe('the driver refuses before anything (a process; no Mac, no dial)', () => {
   const drive = (a: string[]) => spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), ...a], { cwd: REPO, encoding: 'utf8', timeout: 120_000 })
-  /** A synthetic stage: the plan as make-mac-stage.ts writes it, a token, a gate file (never read from any Mac). */
+  /** A synthetic stage: the plan as make-mac-stage.ts writes it, a token, the gate's facts (of a synthetic gate with no zone: never read from any Mac). */
   const stage = () => {
     const d = tmp()
     const plan: DialPlan = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: path.join(d, 's'), cd: 'cd', control: 24680, range: [30000, 65535], never: [3456, 3457, 3491], fixed: [30000, 32767], decoy: 31000 }
     fs.writeFileSync(path.join(d, 'plan.json'), JSON.stringify(plan))
     fs.writeFileSync(path.join(d, 'token'), 'f'.repeat(64))
-    fs.writeFileSync(path.join(d, 'gate.txt'), 'synthetic\n')
+    fs.writeFileSync(path.join(d, 'gate.txt'), JSON.stringify(gateFactsOf(gateText({ tz: null }))))
     return { d, real: ['--remote', '--real-dial', 'mac', '--real-plan', path.join(d, 'plan.json'), '--real-token-file', path.join(d, 'token'), '--real-gate', path.join(d, 'gate.txt'), '--real-evidence', path.join(d, 'e'), '--only', 'mac-shaped'] }
   }
   it('a given work dir as long as run 312589\'s: refused at once with the byte count and the path, the fake and the real run alike', () => {
@@ -191,6 +193,16 @@ describe('the driver refuses before anything (a process; no Mac, no dial)', () =
     expect(r.stderr).toMatch(/--real-dial mac --s0: refused: --real-gate .*gate\.txt: the gate printed no time zone of the Mac \(gate\.sh too old: regenerate the stage and run the gate again\)/)
     // Nothing of the fake Mac was made: no dial, no B (the REHEARSAL line, the commit, is printed first).
     expect(r.stdout).not.toMatch(/^(DIAL|REAL) /m)
+  })
+  it('red: a raw gate output given as --real-gate (the Mac\'s process list): refused by name, before anything, for S0 and the real run', () => {
+    const s = stage()
+    fs.writeFileSync(path.join(s.d, 'gate.txt'), gateText())
+    const r = drive([...s.real, '--s0'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toMatch(/--real-dial mac --s0: refused: --real-gate .*gate\.txt: this is gate\.sh's raw output \(the Mac's whole process list\), which never leaves the Mac/)
+    expect(r.stdout).not.toMatch(/^(DIAL|REAL) /m)
+    fs.writeFileSync(path.join(s.d, 'gate.txt'), JSON.stringify({ ...gateFactsOf(gateText()), ps: 'x' }))
+    expect(drive([...s.real, '--s0']).stderr).toMatch(/keys outside the gate facts' whitelist: ps/)
   })
   it('both --real-dial mac and --real-dial-fake: refused (one run, one transport)', () => {
     const s = stage()

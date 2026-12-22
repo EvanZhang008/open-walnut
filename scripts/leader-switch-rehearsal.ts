@@ -7,7 +7,7 @@
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored] [--slow-copy-back]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
- *   bun scripts/leader-switch-rehearsal.ts [<work dir>] --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <gate output> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-wait-minutes N] --only mac-shaped [--s0]
+ *   bun scripts/leader-switch-rehearsal.ts [<work dir>] --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <the gate facts JSON (real/mac/gate-facts.ts, made on the Mac)> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-wait-minutes N] --only mac-shaped [--s0]
  *   bun scripts/leader-switch-rehearsal.ts [<work dir>] --remote --real-dial-fake <folder here> [--real-evidence <dir>] --only mac-shaped
  *
  * With a Mac that dials in (or its fake) the work dir may be left out: the driver makes a short one under /tmp, and it refuses a
@@ -191,6 +191,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     const { randomBytes } = await import('node:crypto')
     // The real Mac's arguments, judged the same way for its run and for its S0 (only the transport differs).
     let realPlan: import('./leader-switch/mac-dial.js').DialPlan | null = null
+    let realGate: import('./leader-switch/mac-gate-facts.js').GateFactsPayload | null = null
     if (macDial || s0) {
       const what = s0 ? '--real-dial mac --s0' : '--real-dial mac'
       // One run only (Evan's word: run it once). A VOID or an ABORT cleans up and stops: there is no ledger and no automatic rerun.
@@ -221,12 +222,17 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (bad) { console.error(`--real-plan ${flag('--real-plan')}: ${bad}`); process.exit(2) }
       // The token and the gate are read as the real run reads them (the gate's verdict is the real run's: it is read again after F1).
       for (const f of ['--real-token-file', '--real-gate']) { try { if (!fs.readFileSync(flag(f)!, 'utf8').trim()) throw new Error('empty') } catch (err) { console.error(`${f} ${flag(f)}: ${(err as Error).message}`); process.exit(2) } }
+      // The gate is its facts, made on the Mac (real/mac/gate-facts.ts): a raw gate output (the Mac's process list) is refused, as is
+      // any key outside the facts' whitelist (mac-gate-facts.ts readGateFacts).
       // A gate whose process starts are not true UTC (gate.sh too old, or no zone) is refused here, for the run and its S0 alike: the
       // agent's snapshots are UTC, so the mid-run watch would see every long-running production process as gone and back.
       {
-        const { gateClockRefusal, parseGate } = await import('./leader-switch/mac-judge.js')
-        const g = parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8'))
-        const clock = gateClockRefusal(g)
+        const { factsClockRefusal, readGateFacts } = await import('./leader-switch/mac-gate-facts.js')
+        const read = readGateFacts(fs.readFileSync(flag('--real-gate')!, 'utf8'))
+        if ('why' in read) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${read.why}`); process.exit(2) }
+        const g = read.facts
+        realGate = g
+        const clock = factsClockRefusal(g)
         if (clock) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${clock}`); process.exit(2) }
         // The real run is judged against a gate read after S0 ended (the sheet's S1r, right before this driver starts).
         // ... and at most a few minutes before this start (gateAgeRefusal: the Mac's clock against this computer's, with a margin).
@@ -247,7 +253,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const pu = flag('--real-production-update')
       if (pu) { try { deploy = parseDeployShape(fs.readFileSync(pu, 'utf8')) } catch (err) { console.error(`--real-production-update ${pu}: ${(err as Error).message}`); process.exit(2) } }
       const evidenceDir = path.resolve(flag('--real-evidence')!, path.basename(work))
-      dialOpts = { gate: fs.readFileSync(flag('--real-gate')!, 'utf8'), deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [plan.control], ...(plan.task ? { task: plan.task } : {}) }
+      dialOpts = { gate: realGate!, deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [plan.control], ...(plan.task ? { task: plan.task } : {}) }
     } else {
       // The driver's own test: the Mac is a folder of this computer, its agent a local process that dials, the stand-in `-L` a relay here.
       bRoot = path.join(path.resolve(fakeDir!), 'b2b-real')
@@ -345,7 +351,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     if (world) await capped(world.stop(), 120_000)
     const out = (() => { try { return fs.readFileSync(path.join(evidence, 'cleanup.txt'), 'utf8') } catch { return 'none ran (nothing was made there)' } })()
     console.log(`REAL  cleanup there:\n${out.trim()}`)
-    if (operator) console.log(`OPERATOR  the agent is closed and this side is stopped: run C1 and C2 on the Mac now (design/mac-step-commands.md), save the outputs in ${evidence}, then judge them with real/mac/judge-evidence.ts; ${exit0(code, update)}`)
+    if (operator) console.log(`OPERATOR  the agent is closed and this side is stopped: run C0, C1 and C2 on the Mac now (the stage's sheet), every output saved in the Mac's own evidence folder, then judge them there with real/mac/judge-evidence.ts ${await macJudgePorts()}; ${exit0(code, update)}`)
     let exit = code
     if (update) {
       const u = updateOf?.() ?? null
@@ -356,6 +362,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     console.log(keptLine())
     process.exit(exit)
   }
+  // The run's tunnel ports (tunnels.txt here), for the Mac's own judge: the only part of this side's evidence it needs (its port check).
+  const macJudgePorts = async () => { const { runPortsOf } = await import('./leader-switch/mac-evidence.js'); const ports = [...new Set(runPortsOf((() => { try { return fs.readFileSync(path.join(evidence, 'tunnels.txt'), 'utf8') } catch { return '' } })()))]; return `--run-ports ${ports.join(',') || 'none'}` }
   const exit0 = (code: number, update: boolean) => (update ? 'a deploy of the Mac\'s production voided this run (exit 4): it is cleaned up and stopped, it proves nothing, and it is NOT run again: report to the lead' : `exit ${code}`)
   const updateLine = (u: import('./leader-switch/real-world.js').UpdateResult) => `VOIDED  production updated, voided (never a pass): daemon ${u.daemonBefore} -> ${u.daemonAfter}; runtime -> ${u.runtimeAfter.join(' ') || 'none'}; ${u.recovered} (production-update.txt)`
   // An error nothing caught ends the run the same way: the other machine is cleaned up before this process goes.
@@ -384,7 +392,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     after: async () => {
       if (!world) return
       const out = world.cleanupOut()
-      if (operator) console.log(`NOTE  the cleanup, the process diff, the files written, the launchd and listener diffs, and the dialog check of the Mac are the operator's C1 and C2 steps, judged by real/mac/judge-evidence.ts (nothing of them is in this report)`)
+      if (operator) console.log(`NOTE  the cleanup, the process diff, the files written, the launchd and listener diffs, and the dialog check of the Mac are the operator's C0 to C2 steps, judged on the Mac by real/mac/judge-evidence.ts ${await macJudgePorts()} (nothing of them is in this report, and none of their files leaves the Mac)`)
       else print({ name: `real: the cleanup on ${transport.label} ended every process of the run there by pid${has('--keep-real-root') ? '' : ' and removed its root'}`, ok: /\[exit 0\]\s*$/.test(out), detail: out.trim().split('\n').filter((l) => /^(TERM|KILL|LEFT|cleanup:)/.test(l)).slice(-6).join(' | ') })
       if (!host) {
         const hits = world.localAccess()

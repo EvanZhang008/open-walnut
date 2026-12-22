@@ -2489,6 +2489,17 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   ask for a Keychain or an administrator, every non-loopback address, any unix socket outside the run's root, and ports 3456, 3457 and 3491 (connect and bind). `prepare.sh`
   proves it on decoys (a decoy folder, port and program) before anything starts, each denial next to a control that the same thing
   works outside the sandbox; if the self test fails the run does not start.
+- **Every Mac judgement is made on the Mac; only whitelisted fields leave it.** The Mac's process list carries the person's other
+  sessions (their prompts, task ids, work paths), and no copy of that may sit on clouddev. `gate.sh` writes its output to a file on
+  the Mac (`OUT`, required) and `real/mac/gate-facts.ts` judges it there, printing one JSON object (`mac-gate-facts.ts`: the verdict,
+  each check by its stable name with pass or fail and at most pids and numbers, the numbers the stage and the driver need, the
+  gate's sha256); `make-mac-stage.ts --gate` and the driver's `--real-gate` take only that and refuse a raw gate. The GO gate is
+  staged in the root (`run/gate.txt`) as the agent's "before": its watch (`mac-watch.ts`) judges every sample there and answers
+  pid, start, version, listening and changed per production process with the verdict, and pid and kind per new dialog program.
+  A dialed-in agent answers every other operation only inside the run (`agent-dial-policy.ts`: reads inside the root, pids of the
+  run, `listenersUnder` without commands). C0 to C2 save their outputs in `/private/tmp/wrb-<run>.since.ev` on the Mac, and
+  `judge-evidence.ts` runs there, printing only each check's status and stable id (the whole report is `judge.txt` there).
+  `tests/scripts/mac-judge-on-mac.test.ts` plants user-shaped text and fails when any of it, or a key outside a whitelist, is sent back.
 - **Gate** (`gate.sh`, `mac-judge.ts judgeMacGate`): refuse (not an Apple silicon Mac, a hold file, 22:00 to 08:00 local, under
   9 GiB of disk, no Command Line Tools, an unknown ssh host key) or wait (load, memory pressure, another test or build
   running, a Playwright lease under 3 hours old, a simulator lock). A wait is never a refusal and never takes another run's
@@ -2536,8 +2547,8 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   `.gitignore` names `nat.txt` and `mac-rehearsal/`, and a test over `git ls-files` fails if either, a file named like an
   address, or an evidence file with a non-loopback address is tracked.
 - **Cleanup** is by recorded pid with the start key checked before and after (`real/mac/cleanup.ts`; no `pkill`, no
-  `killall`, no `timeout`), then the root is removed, and the operator reads `preflight.txt`, `post.txt`, `cleanup.txt`,
-  `written-since.txt` and the rest with `judge-evidence.ts`, which prints PASS, FAIL or VOID.
+  `killall`, no `timeout`), then the root is removed, and the operator judges `preflight.txt`, `post.txt`, `cleanup.txt`,
+  `written-since.txt` and the rest on the Mac with `judge-evidence.ts`, which prints PASS, FAIL, VOID or NOTE per check id.
 
 What only a real Mac shows, and the first read-only dry run (S1) is for: the exact `ps -o lstart=` and `lsof -F` text of that
 macOS, that `sandbox-exec` applies the profile as written, the Keychain and Local Network prompts that do not come, `ssh -O

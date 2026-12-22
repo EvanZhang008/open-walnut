@@ -42,7 +42,10 @@ if (!path.isAbsolute(root) || path.resolve(root).split(path.sep).filter(Boolean)
 const tick = (() => { try { return startKeyOf(process.pid) } catch (err) { console.error(`machine-agent: refusing to run: ${(err as Error).message}`); process.exit(2) } })()
 fs.appendFileSync(process.env.WALNUT_REHEARSAL_PIDS!, `${JSON.stringify({ pid: process.pid, tick, what: 'agent', argv: process.argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
 
-const { runOp, OPS, placesOutside, recordDescendants } = await import('./machine-ops.js')
+const { runOp, OPS, placesOutside, recordDescendants, ofTheRun } = await import('./machine-ops.js')
+// A dialed-in agent (the Mac, and the fake Mac): every operation in a class of agent-dial-policy.ts, and nothing of the account
+// outside the run in any answer (the Mac's processes are judged here: mac-watch.ts).
+const policy = dial ? await import('./agent-dial-policy.js') : null
 // Every process below the run's records, as it runs (machine-ops.ts descendantsOf): most of B's daemon's children end before C0
 // lists the run's processes, and each one the sandbox denies is the run's (Mac run c7a0ba). Every 2 s, never blocking an exit.
 setInterval(() => { try { recordDescendants() } catch (err) { console.error(`machine-agent: the descendant record failed: ${(err as Error).message}`) } }, 2000).unref()
@@ -85,8 +88,10 @@ input.on('data', (d: string) => {
     // A writing operation that names a place outside the root (a path of the other machine sent here) is refused.
     const outsideRoot = placesOutside(req.op, req.args ?? [], root)
     if (outsideRoot.length) { send({ id: req.id, ok: false, error: `machine-agent: refused, outside the rehearsal root ${root}: ${outsideRoot.join('; ')}` }); continue }
+    const refused = policy?.dialRefusal(req.op, req.args ?? [], root, ofTheRun) ?? null
+    if (refused) { send({ id: req.id, ok: false, error: `machine-agent: refused (a dialed-in agent): ${refused}` }); continue }
     void runOp(req.op as Parameters<typeof runOp>[0], (req.args ?? []) as never)
-      .then((value) => send({ id: req.id, ok: true, value: value ?? null }))
+      .then((value) => send({ id: req.id, ok: true, value: (policy ? policy.dialAnswer(req.op, value) : value) ?? null }))
       .catch((err: unknown) => send({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) }))
   }
 })

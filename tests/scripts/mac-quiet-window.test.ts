@@ -121,19 +121,27 @@ describe('the task id reaches the judges', () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mq-'))); dirs.push(dir)
     fs.writeFileSync(path.join(dir, 'preflight.txt'), gateText({ hold: WINDOW, nowMs: IN }))
     for (const [n, v] of [['post.txt', gateText()], ['cleanup.txt', cleanup], ['written-since.txt', '']] as const) fs.writeFileSync(path.join(dir, n), v)
-    const run = (...a: string[]) => spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), ...a], { encoding: 'utf8' })
-    expect(run(dir, '--task', TASK).stdout).toMatch(/^PASS {2}mac: the gate of this run said go/m)
-    expect(run('--task', TASK, dir).stdout).toMatch(/^PASS {2}mac: the gate of this run said go/m)
-    expect(run(dir).stdout).toMatch(/^FAIL {2}mac: the gate of this run said go/m)
+    // It prints the status and stable id of each check (what leaves the Mac); the whole report is judge.txt beside the files.
+    const run = (...a: string[]) => { const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), ...a], { encoding: 'utf8' }); return { ...r, report: fs.readFileSync(path.join(dir, 'judge.txt'), 'utf8') } }
+    const a = run(dir, '--task', TASK)
+    expect(a.stdout).toMatch(/^PASS {2}gate-said-go$/m)
+    expect(a.report).toMatch(/^PASS {2}mac: the gate of this run said go/m)
+    expect(run('--task', TASK, dir).stdout).toMatch(/^PASS {2}gate-said-go$/m)
+    const b = run(dir)
+    expect(b.stdout).toMatch(/^FAIL {2}gate-said-go$/m)
+    expect(b.report).toMatch(/^FAIL {2}mac: the gate of this run said go/m)
   })
   it('the driver reads the plan\'s task into the real world\'s gate (source ratchet: the live path needs a Mac)', () => {
     const rehearsal = fs.readFileSync(path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), 'utf8')
     const world = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real-world.ts'), 'utf8')
     expect(rehearsal).toMatch(/ports: \[plan\.control\], \.\.\.\(plan\.task \? \{ task: plan\.task \} : \{\}\)/)
-    expect(world).toMatch(/judgeMacGate\(gate, opts\.dial!\.task \? \{ quietBy: opts\.dial!\.task \} : \{\}\)/)
+    // The gate is judged on the Mac with the task (the sheet's gate-facts.ts --task); the agent's watch gets it as its run task.
+    expect(world).toMatch(/\.\.\.\(opts\.dial!\.task \? \{ task: opts\.dial!\.task \} : \{\}\)/)
+    const sheet = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real/mac/stage.ts'), 'utf8')
+    expect(sheet).toMatch(/gate-facts\.ts \$\{out\} --task \$\{i\.task\} --run \$\{i\.run\}/)
   })
   it('no task id is written in the code (the id comes from the plan)', () => {
-    for (const f of ['scripts/leader-switch/mac-judge.ts', 'scripts/leader-switch/real/mac/stage.ts', 'scripts/leader-switch/real/mac/make-mac-stage.ts', 'scripts/leader-switch/real-world.ts']) {
+    for (const f of ['scripts/leader-switch/mac-judge.ts', 'scripts/leader-switch/real/mac/stage.ts', 'scripts/leader-switch/real/mac/make-mac-stage.ts', 'scripts/leader-switch/real-world.ts', 'scripts/leader-switch/mac-gate-facts.ts', 'scripts/leader-switch/mac-watch.ts']) {
       expect(fs.readFileSync(path.join(REPO, f), 'utf8')).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)
     }
   })

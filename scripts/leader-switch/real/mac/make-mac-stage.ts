@@ -1,9 +1,12 @@
 /**
  * D1: make what the Mac pulls, on clouddev (in the dev container, from a worktree at the landed commit):
  *
- *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <preflight.txt> --cd <ssh alias> \
+ *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <gate-facts.json> --cd <ssh alias> \
  *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--task <the rehearsal's task id>] [--ports 30000-65535] [--no-node-modules] \
  *     [--sqlite <a folder holding libsqlite3.dylib and stamp.json built on a Mac; default vendor/sqlite/darwin of this checkout>]
+ *
+ * `--gate` is the gate's facts, made on the Mac (real/mac/gate-facts.ts): a raw gate output (the Mac's process list, which never
+ * leaves the Mac) is refused.
  *
  * Writes code.tgz (git archive of the commit), dist.tgz (the web build, the darwin daemon, no Linux daemons, and Walnut's own SQLite
  * for macOS at vendor/sqlite/darwin: stage-sqlite.ts; refused when missing or not the pinned build), nm.tgz,
@@ -15,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { gateClockRefusal, parseGate } from '../../mac-judge.js'
+import { factsClockRefusal, readGateFacts } from '../../mac-gate-facts.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
@@ -39,15 +42,18 @@ const sqliteRefused = sqliteStageRefusal(sqliteDir)
 if (sqliteRefused) { console.error(`--sqlite: ${sqliteRefused}`); process.exit(2) }
 const inRepo = evidenceInRepo(path.resolve(flag('--evidence')!))
 if (inRepo) { console.error(`--evidence is ${inRepo}: never`); process.exit(2) }
+// The gate's facts first (a raw gate output is refused before anything else is looked at).
+const read = (() => { try { return readGateFacts(fs.readFileSync(flag('--gate')!, 'utf8')) } catch (err) { return { why: (err as Error).message } } })()
+if ('why' in read) { console.error(`--gate: ${read.why}`); process.exit(2) }
+const gate = read.facts
+if (!gate.home.startsWith('/')) { console.error('the gate has no home: run gate.sh first'); process.exit(2) }
+// Its process starts must be true UTC (the Mac's zone printed): the driver and S0 refuse such a gate too, so a stage made from it would only be refused later.
+const clock = factsClockRefusal(gate)
+if (clock) { console.error(`--gate: ${clock}`); process.exit(2) }
 const git = (a: string[]) => execFileSync('git', ['-C', REPO, ...a], { encoding: 'utf8' }).trim()
 if (git(['status', '--porcelain', '--untracked-files=no'])) { console.error('the tree has changes: the Mac runs a landed commit only'); process.exit(2) }
 const commit = git(['rev-parse', 'HEAD'])
 try { execFileSync('git', ['-C', REPO, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']) } catch { console.error(`the commit ${commit} is not on trunk`); process.exit(2) }
-const gate = parseGate(fs.readFileSync(flag('--gate')!, 'utf8'))
-if (!gate.home.startsWith('/')) { console.error('the gate has no home: run gate.sh first'); process.exit(2) }
-// Its process starts must be true UTC (the Mac's zone printed): the driver and S0 refuse such a gate too, so a stage made from it would only be refused later.
-const clock = gateClockRefusal(gate)
-if (clock) { console.error(`--gate: ${clock}`); process.exit(2) }
 const freezeRepo = flag('--freeze-repo')!
 if (!freezeRepo.startsWith(`${gate.home}/`) || freezeRepo.split('/').includes('..')) { console.error(`--freeze-repo must be a folder under the Mac's home ${gate.home}: ${freezeRepo}`); process.exit(2) }
 const run = randomBytes(3).toString('hex')
@@ -63,7 +69,7 @@ if (!fixed) { console.error(`the range ${lo}-${hi} has no part below both epheme
 const bunVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).packageManager.replace(/^bun@/, '') as string
 // The control port and the decoy port are the Mac's own loopback ports: made up here (control below the tunnel range, 20000 to 29999;
 // the decoy in its fixed part, where the driver never picks A's or B's port), not held on the Mac at the gate, never the production's. This computer's ports do not matter for them.
-const heldOnMac = new Set(gate.listeners.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
+const heldOnMac = new Set(gate.listenPorts)
 const pick = (from: number, to: number, not: number[] = []): number => pickPort(from, to, heldOnMac, not)
 // B's daemon listens on its instance-lock port too (a port the product derives from the user id and the daemon's folder, 17000 to 28999):
 // the control port, which the Mac's master listens on, must not be it.

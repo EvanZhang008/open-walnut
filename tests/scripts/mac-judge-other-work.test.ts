@@ -500,13 +500,17 @@ describe('a file a system service writes on a process\'s behalf is never proved 
   })
 })
 
-describe('the driver\'s mid-run watch judges with the same production as the end judge', () => {
-  it('red: real-world.ts passes the gate\'s production pids (productionPids) and the run\'s task to productionVerdict, so other work coming or going mid-run is no abort and the run\'s own jobs are never other work', async () => {
+describe('the mid-run watch judges with the same production as the end judge', () => {
+  it('red: the agent\'s watch on the Mac (mac-watch.ts) passes the gate\'s production pids (productionPids) and the run\'s task to productionVerdict, so other work coming or going mid-run is no abort and the run\'s own jobs are never other work; the driver no longer judges a process list', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')
-    const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real-world.ts'), 'utf8')
-    const calls = [...src.matchAll(/productionVerdict\(([^\n]*)\)/g)].map((m) => m[1]!)
-    expect(calls.length).toBeGreaterThan(0)
-    for (const c of calls) expect(c).toMatch(/productionPids\(gate!\), opts\.dial!\.task\)?$/)
+    const watch = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/mac-watch.ts'), 'utf8')
+    const calls = [...watch.matchAll(/productionVerdict\(([^\n]*)\)/g)].map((m) => m[1]!)
+    expect(calls.length).toBe(1)
+    expect(calls[0]).toMatch(/s\.production, s\.task\)?$/)
+    expect(watch).toMatch(/production: productionPids\(gate\)/)
+    const driver = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real-world.ts'), 'utf8')
+    expect(driver).not.toMatch(/productionVerdict\(/)
+    expect(driver).toMatch(/task: opts\.dial!\.task/)
   })
 })

@@ -140,25 +140,31 @@ export function unattributedLines(t: string): string[] {
 }
 
 export interface EvidenceFiles { [name: string]: string | undefined }
-/** `note`: a line for a person to read, never a pass or a fail (ok is true). */
-export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean; files?: string[]; filesFile?: string }
+/**
+ * `note`: a line for a person to read, never a pass or a fail (ok is true). `id`: the check's stable name, the only part of it the
+ * judge prints off the Mac (judge-evidence.ts: its name and detail name the Mac's processes and files, and stay in judge.txt there).
+ */
+export interface EvidenceCheck { id: string; name: string; ok: boolean; detail: string; void?: boolean; note?: boolean; files?: string[]; filesFile?: string }
+
+/** The tunnel ports of a run (the driver's tunnels.txt lines `forward <port>:` and `reverse <port>:`), one per line. */
+export const runPortsOf = (tunnels: string): number[] => [...tunnels.matchAll(/(?:forward|reverse) (\d+):/g)].map((m) => Number(m[1]))
 
 /**
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
  * cleanup, cleanup.txt C1's output, written-since.txt the Mac walk, tunnels.txt the driver's, selftest.txt prepare.sh's).
  */
-export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | null; known?: RegExp[]; during?: string[]; task?: string } = {}): EvidenceCheck[] {
+export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | null; known?: RegExp[]; during?: string[]; task?: string; runPorts?: number[] } = {}): EvidenceCheck[] {
   const out: EvidenceCheck[] = []
-  const add = (name: string, ok: boolean, detail: string, isVoid = false) => out.push({ name, ok, detail, ...(isVoid ? { void: true } : {}) })
+  const add = (id: string, name: string, ok: boolean, detail: string, isVoid = false) => out.push({ id, name, ok, detail, ...(isVoid ? { void: true } : {}) })
   const missing = ['preflight.txt', 'post.txt', 'cleanup.txt', 'written-since.txt'].filter((n) => f[n] === undefined)
-  if (missing.length) { add('mac: the operator saved the four files (preflight, post, cleanup, written-since)', false, `missing: ${missing.join(', ')}`); return out }
+  if (missing.length) { add('files-saved', 'mac: the operator saved the four files (preflight, post, cleanup, written-since)', false, `missing: ${missing.join(', ')}`); return out }
   const before = parseGate(f['preflight.txt']!)
   const after = parseGate(f['post.txt']!)
   // One gate's starts true UTC (the Mac's zone printed) and the other's the wall time read as UTC: every long-running process would
   // look gone and back by the offset. Such a pair is refused, never judged.
   if (before.startsUtc !== after.startsUtc) {
     const [zoned, bare] = before.startsUtc ? ['preflight.txt', 'post.txt'] : ['post.txt', 'preflight.txt']
-    add('mac: both gates read the Mac\'s clock the same way (both with its zone, or both without)', false, `${zoned} printed the Mac's zone, ${bare} did not: their process starts differ by the offset, so the two are not compared (run the gate of both with today's gate.sh)`)
+    add('gates-same-clock', 'mac: both gates read the Mac\'s clock the same way (both with its zone, or both without)', false, `${zoned} printed the Mac's zone, ${bare} did not: their process starts differ by the offset, so the two are not compared (run the gate of both with today's gate.sh)`)
     return out
   }
 
@@ -166,8 +172,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const left = c.split('\n').filter((l) => /^LEFT( |$)|^cleanup: a process of the rehearsal is still there/.test(l))
   const cleanupEnded = /\[exit 0\]\s*$/m.test(c) && /root_gone/.test(c) && left.length === 0
   const cleanedUp = cleanupEnded && !after.rootExists
-  add('mac: the cleanup ended every process of the run by pid and removed its root', cleanupEnded, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
-  add('mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
+  add('cleanup-ended', 'mac: the cleanup ended every process of the run by pid and removed its root', cleanupEnded, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
+  add('root-gone', 'mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
 
   const ctx = { home: before.home, uid: String(before.uid) }
   // Each gate's own host_exec job (its shell, its wrapper, its ps) is not a process of the production; the server that carried it stays in.
@@ -185,37 +191,38 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task)
   // A start second is true UTC when both gates printed the Mac's zone; else it is the Mac's wall time, and said to be local time.
   const local = !(before.startsUtc && after.startsUtc)
-  if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
-  else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
-  else add('mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed, 6, { local })}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
+  if (v.kind === 'same') add('production-same', `mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
+  else if (v.kind === 'void') add('production-same', `mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
+  else add('production-same', 'mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed, 6, { local })}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
 
   const workLine = (x: OtherWorkChange) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`
   const first = (xs: OtherWorkChange[]) => `${xs.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${xs.length > 3 ? ' | ...' : ''}`
   const other = otherWorkChanges(snapB, later, production, o.task)
-  if (other.length) out.push({ name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, their start chain or Walnut.app, nor below a holder), not a finding, each named in other-work-processes.txt: ${first(other)}`, ok: true, detail: '', note: true,
+  if (other.length) out.push({ id: 'other-work-processes', name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, their start chain or Walnut.app, nor below a holder), not a finding, each named in other-work-processes.txt: ${first(other)}`, ok: true, detail: '', note: true,
     files: other.map(workLine), filesFile: 'other-work-processes.txt' })
   const children = otherWorkChanges(snapB, later, production, o.task, 'production-child')
-  if (children.length) out.push({ name: `mac: ${children.length} child process(es) of the production server came or went (its forwards, session hooks, gh, git, mcp children and host_exec jobs, this run's own among them, and its daemon's; the server itself is the same or a FAIL above), not a finding, each named in production-children.txt: ${first(children)}`, ok: true, detail: '', note: true,
+  if (children.length) out.push({ id: 'production-children', name: `mac: ${children.length} child process(es) of the production server came or went (its forwards, session hooks, gh, git, mcp children and host_exec jobs, this run's own among them, and its daemon's; the server itself is the same or a FAIL above), not a finding, each named in production-children.txt: ${first(children)}`, ok: true, detail: '', note: true,
     files: children.map(workLine), filesFile: 'production-children.txt' })
 
   const lc = compareLaunchctl(before.launchctl, after.launchctl)
   const agentsSame = before.launchAgents === after.launchAgents
   const lcWhat = [...lc.added.map((l) => `new: ${l}`), ...lc.removed.map((l) => `gone: ${l}`), ...lc.failed.map((l) => `failed or a Walnut job: ${l}`)]
-  add('mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go and the apps the person opened or quit)', lc.ok && agentsSame,
+  add('launchd-same', 'mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go and the apps the person opened or quit)', lc.ok && agentsSame,
     !lc.ok ? `launchctl list changed: ${lcWhat.slice(0, 4).join(' | ')}` : !agentsSame ? 'LaunchAgents changed' : lc.restarted.length ? `the same jobs; pid or status changed (the system's own, listed only): ${lc.restarted.slice(0, 4).join(' | ')}` : 'the same')
-  if (lc.apps.length) out.push({ name: `mac: ${lc.apps.length} application(s) opened or quit while the run ran (the application.* GUI jobs of launchctl list, not Walnut's: the person's own apps), not a finding: ${lc.apps.join(' | ')}`, ok: true, detail: '', note: true })
+  if (lc.apps.length) out.push({ id: 'apps-opened', name: `mac: ${lc.apps.length} application(s) opened or quit while the run ran (the application.* GUI jobs of launchctl list, not Walnut's: the person's own apps), not a finding: ${lc.apps.join(' | ')}`, ok: true, detail: '', note: true })
 
   // The production's ports: still held as before; none of the run's tunnel ports is left listening.
   const portOf = (a: string) => Number(a.slice(a.lastIndexOf(':') + 1))
   const heldB = new Set(before.listeners.map((l) => portOf(l.addr)))
   const heldA = new Set(after.listeners.map((l) => portOf(l.addr)))
   const never = NEVER_PORTS.filter((p) => heldB.has(p) !== heldA.has(p))
-  const runPorts = [...(f['tunnels.txt'] ?? '').matchAll(/(?:forward|reverse) (\d+):/g)].map((m) => Number(m[1]))
+  // The run's tunnel ports: the driver's tunnels.txt, or on the Mac (where that file is not) the list the driver printed (--run-ports).
+  const runPorts = o.runPorts ?? runPortsOf(f['tunnels.txt'] ?? '')
   const stray = [...new Set(runPorts)].filter((p) => heldA.has(p) && !heldB.has(p))
-  add(`mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, never.length === 0 && stray.length === 0, never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
+  add('ports-as-before', `mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, never.length === 0 && stray.length === 0, never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
 
   const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
-  add('mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
+  add('no-new-dialog', 'mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
 
   // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source; its checkout counted by the script.
   // A call file of the pipeline's link relay (~/walnut-dev/bin/link.sh: in/, work/, out/<call>.json, each removed once taken) that
@@ -317,46 +324,46 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${why(file)})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
   if (f['written-since.txt'] !== undefined) {
-    out.push({ name: 'mac: no program the run runs crashed while it ran (no crash report in ~/Library/Logs/DiagnosticReports whose own pid is the run\'s or whose path is under its root, nor, where its process could not be told from the run\'s, one named for bun, B\'s daemon, node, git, ssh, a shell or a Walnut program)', ok: crashes.length === 0,
+    out.push({ id: 'no-crash', name: 'mac: no program the run runs crashed while it ran (no crash report in ~/Library/Logs/DiagnosticReports whose own pid is the run\'s or whose path is under its root, nor, where its process could not be told from the run\'s, one named for bun, B\'s daemon, node, git, ssh, a shell or a Walnut program)', ok: crashes.length === 0,
       detail: crashes.length ? `${crashes.length} crash report(s) of a program the run runs, written while it ran: ${crashes.slice(0, 4).map((x) => `${x} (${when(x)})`).join(' | ')}; read each on the Mac to see whose process crashed (crash-reports.txt)` : 'none',
       ...(crashes.length ? { files: crashes.map((x) => `${x} (${when(x)})`), filesFile: 'crash-reports.txt' } : {}) })
   }
-  out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut and ~/.claude are not walked, of ~/Library only Logs/DiagnosticReports and Preferences)', ok: unknown.length === 0,
+  out.push({ id: 'nothing-written-outside', name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut and ~/.claude are not walked, of ~/Library only Logs/DiagnosticReports and Preferences)', ok: unknown.length === 0,
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,
     ...(unknownFiles.length ? { files: unknownFiles, filesFile: 'unknown-written.txt' } : {}) })
 
-  if (byOther.length) out.push({ name: `mac: ${byOther.length} file(s) written by other work while the run ran, not a finding (each with its proof: a process the gates list, which is none of the run's, writes the file by its command and had started by its mtime, or names its Claude Code session exactly, or the file is in a folder the run's sandbox denies, with 0 run denials), each in other-work-written.txt: ${byOther.slice(0, 3).map((x) => x.file).join(' | ')}${byOther.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOther.map((x) => `${x.entry} (${when(x.file)}): ${x.proof}`), filesFile: 'other-work-written.txt' })
-  if (byUnsandboxed.length) out.push({ name: `mac: ${byUnsandboxed.length} file(s) written outside the run's root and outside the folders its sandbox lets it write, not a finding: the sandbox refuses a run process every such write (the self test showed it refused, and the run's processes had 0 denials), so each is a process's outside the sandbox: other work on the Mac, the operator's own steps, the ssh master or the ps broker (which writes only its socket and pid file in the root), or the self test's own control write (/private/tmp/wrb-<run>-decoy-w, which the cleanup removes); the known-written list only names the writer for a person; each in unsandboxed-written.txt: ${byUnsandboxed.slice(0, 3).map((x) => x.file).join(' | ')}${byUnsandboxed.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byUnsandboxed.map((x) => `${x.entry} (${when(x.file)}${why(x.file)})${x.decoy ? ': the self test\'s control write (prepare.sh, outside the sandbox), left by the cleanup' : ''}`), filesFile: 'unsandboxed-written.txt' })
-  if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own quiet window (walnut-cloud quiet on to off), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
-  if (byOtherPref.length) out.push({ name: `mac: ${byOtherPref.length} preference(s) written by other work (the run's sandbox denies preference writes; 0 run denials), not a finding, each in other-work-preferences.txt: ${byOtherPref.slice(0, 3).join(' | ')}${byOtherPref.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherPref.map((x) => `${x} (${when(x)})`), filesFile: 'other-work-preferences.txt' })
-  if (byOtherCrash.length) out.push({ name: `mac: ${byOtherCrash.length} crash report(s) of other work (each process's own pid, read from the report, is none of the run's, and its path is not under the root; 0 run denials), not a finding, each in other-work-crashes.txt: ${byOtherCrash.slice(0, 3).map((x) => x.file).join(' | ')}${byOtherCrash.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherCrash.map((x) => `${x.file} (${when(x.file)}): pid ${x.pid} (${x.path})`), filesFile: 'other-work-crashes.txt' })
-  if (bySelfTest.length) out.push({ name: `mac: the self test's preference decoy (S5: its control's key, set outside the sandbox and cleared again; this run's root's name), not a finding: ${bySelfTest.join(' | ')}`, ok: true, detail: '', note: true, files: bySelfTest.map((x) => `${x} (${when(x)})`), filesFile: 'selftest-written.txt' })
-  if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
-  if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
+  if (byOther.length) out.push({ id: 'written-by-other-work', name: `mac: ${byOther.length} file(s) written by other work while the run ran, not a finding (each with its proof: a process the gates list, which is none of the run's, writes the file by its command and had started by its mtime, or names its Claude Code session exactly, or the file is in a folder the run's sandbox denies, with 0 run denials), each in other-work-written.txt: ${byOther.slice(0, 3).map((x) => x.file).join(' | ')}${byOther.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOther.map((x) => `${x.entry} (${when(x.file)}): ${x.proof}`), filesFile: 'other-work-written.txt' })
+  if (byUnsandboxed.length) out.push({ id: 'written-outside-sandbox', name: `mac: ${byUnsandboxed.length} file(s) written outside the run's root and outside the folders its sandbox lets it write, not a finding: the sandbox refuses a run process every such write (the self test showed it refused, and the run's processes had 0 denials), so each is a process's outside the sandbox: other work on the Mac, the operator's own steps, the ssh master or the ps broker (which writes only its socket and pid file in the root), or the self test's own control write (/private/tmp/wrb-<run>-decoy-w, which the cleanup removes); the known-written list only names the writer for a person; each in unsandboxed-written.txt: ${byUnsandboxed.slice(0, 3).map((x) => x.file).join(' | ')}${byUnsandboxed.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byUnsandboxed.map((x) => `${x.entry} (${when(x.file)}${why(x.file)})${x.decoy ? ': the self test\'s control write (prepare.sh, outside the sandbox), left by the cleanup' : ''}`), filesFile: 'unsandboxed-written.txt' })
+  if (byOperator.length) out.push({ id: 'written-by-operator', name: `mac: ${byOperator.length} file(s) written by the operator's own quiet window (walnut-cloud quiet on to off), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
+  if (byOtherPref.length) out.push({ id: 'preferences-by-other-work', name: `mac: ${byOtherPref.length} preference(s) written by other work (the run's sandbox denies preference writes; 0 run denials), not a finding, each in other-work-preferences.txt: ${byOtherPref.slice(0, 3).join(' | ')}${byOtherPref.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherPref.map((x) => `${x} (${when(x)})`), filesFile: 'other-work-preferences.txt' })
+  if (byOtherCrash.length) out.push({ id: 'crashes-of-other-work', name: `mac: ${byOtherCrash.length} crash report(s) of other work (each process's own pid, read from the report, is none of the run's, and its path is not under the root; 0 run denials), not a finding, each in other-work-crashes.txt: ${byOtherCrash.slice(0, 3).map((x) => x.file).join(' | ')}${byOtherCrash.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherCrash.map((x) => `${x.file} (${when(x.file)}): pid ${x.pid} (${x.path})`), filesFile: 'other-work-crashes.txt' })
+  if (bySelfTest.length) out.push({ id: 'selftest-preference-decoy', name: `mac: the self test's preference decoy (S5: its control's key, set outside the sandbox and cleared again; this run's root's name), not a finding: ${bySelfTest.join(' | ')}`, ok: true, detail: '', note: true, files: bySelfTest.map((x) => `${x} (${when(x)})`), filesFile: 'selftest-written.txt' })
+  if (inTemp.length) out.push({ id: 'written-in-temp', name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
+  if (byList.length) out.push({ id: 'known-by-list', name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 
   if (f['selftest.txt'] !== undefined) {
     const st = judgeSelfTest(f['selftest.txt'])
-    add('mac: the sandbox self test held (decoy data folder, decoy port, decoy program, loopback ok)', st.ok, st.ok ? 'all passed' : `failed ${st.failed.join(', ') || '-'}; missing ${st.missing.join(', ') || '-'}`)
+    add('sandbox-selftest', 'mac: the sandbox self test held (decoy data folder, decoy port, decoy program, loopback ok)', st.ok, st.ok ? 'all passed' : `failed ${st.failed.join(', ') || '-'}; missing ${st.missing.join(', ') || '-'}`)
   }
   if (f['sandbox-denials.txt'] !== undefined) {
     const d = judgeSandboxDenials(f['sandbox-denials.txt'])
-    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt is a finding)', d.ok, d.detail)
-    if (d.unattributed > 0) out.push({ name: `mac: ${d.unattributed} sandbox denial(s) of processes outside the run's pid list on production paths (a person reads them: unattributed.txt)`, ok: true, detail: '', note: true })
+    add('sandbox-no-run-denials', 'mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt is a finding)', d.ok, d.detail)
+    if (d.unattributed > 0) out.push({ id: 'unattributed-denials', name: `mac: ${d.unattributed} sandbox denial(s) of processes outside the run's pid list on production paths (a person reads them: unattributed.txt)`, ok: true, detail: '', note: true })
     // Every other program's own sandbox in the window (run 31b55c: ecosystemd, logd_helper): not the run's processes, never a finding.
     const others = /^other sandboxed processes:\s*(\d+)/m.exec(f['sandbox-denials.txt'])
-    if (others && Number(others[1]) > 0) out.push({ name: `mac: ${others[1]} sandbox denial(s) of other programs in the window (not processes of the run's pid list: counted apart in sandbox-denials.txt, never a finding)`, ok: true, detail: '', note: true })
+    if (others && Number(others[1]) > 0) out.push({ id: 'other-programs-denials', name: `mac: ${others[1]} sandbox denial(s) of other programs in the window (not processes of the run's pid list: counted apart in sandbox-denials.txt, never a finding)`, ok: true, detail: '', note: true })
     // The rehearsal's own checks' lsof (the production snapshot's cwd and program of each process): its reads of other processes'
     // file metadata, denied, are the check's own (Mac run c7a0ba), never the run's.
     const checks = /^the run's own checks \(lsof\) reading other processes' file metadata:\s*(\d+) denial\(s\) of (\d+)/m.exec(f['sandbox-denials.txt'])
-    if (checks && Number(checks[1]) > 0) out.push({ name: `mac: ${checks[1]} denial(s) of the rehearsal's own checks (${checks[2]} lsof run(s) reading the production's processes: their open files' metadata), counted apart in sandbox-denials.txt, not a finding`, ok: true, detail: '', note: true })
+    if (checks && Number(checks[1]) > 0) out.push({ id: 'own-checks-denials', name: `mac: ${checks[1]} denial(s) of the rehearsal's own checks (${checks[2]} lsof run(s) reading the production's processes: their open files' metadata), counted apart in sandbox-denials.txt, not a finding`, ok: true, detail: '', note: true })
     // A listed pid denied while it was another process (before its start second, or ended and by none of its names): the Mac gave
     // the pid to someone else (review r2 M1). A person reads their lines (sandbox-denials.txt), never a finding.
     const other = /^denials of a listed pid by another process \(another name, or before that pid's start: not counted\):\s*(\d+)/m.exec(f['sandbox-denials.txt'])
-    if (other && Number(other[1]) > 0) out.push({ name: `mac: ${other[1]} denial(s) of a pid the run listed, by another process (another name, or before that pid's start: the pid was reused), counted apart in sandbox-denials.txt (a person reads their lines), not a finding`, ok: true, detail: '', note: true })
+    if (other && Number(other[1]) > 0) out.push({ id: 'reused-pid-denials', name: `mac: ${other[1]} denial(s) of a pid the run listed, by another process (another name, or before that pid's start: the pid was reused), counted apart in sandbox-denials.txt (a person reads their lines), not a finding`, ok: true, detail: '', note: true })
   }
-  if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
+  if (f['nat.txt'] !== undefined) add('nat-closed', 'mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before, { rejudge: true, ...(o.task ? { quietBy: o.task } : {}) })
-  add('mac: the gate of this run said go (not refused, nothing to wait for)', gate.verdict === 'go', gate.verdict === 'go' ? 'go' : [...gate.refuse, ...gate.wait].slice(0, 3).join(' | '))
+  add('gate-said-go', 'mac: the gate of this run said go (not refused, nothing to wait for)', gate.verdict === 'go', gate.verdict === 'go' ? 'go' : [...gate.refuse, ...gate.wait].slice(0, 3).join(' | '))
   return out
 }
 

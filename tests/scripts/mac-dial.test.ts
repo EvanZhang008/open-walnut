@@ -120,7 +120,7 @@ function startAgent(w: ReturnType<typeof agentWorld>, token?: string): ChildProc
 }
 
 describe('the dial-in transport with a real agent over a real unix socket', () => {
-  it('the agent dials, says hello with the token, and answers ping, snapshot, dialogs, addresses and a validated tunnel change', async () => {
+  it('the agent dials, says hello with the token, and answers ping, the whitelisted watch, addresses and a validated tunnel change', async () => {
     const w = agentWorld()
     const logs: string[] = []
     const t = new DialTransport({ plan: w.pl, token: w.token, log: (s) => logs.push(s), fakeControlRelay: true })
@@ -136,11 +136,26 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
 
     expect((await t.sh('true')).code).toBe(0)
     expect(typeof (await io.op('ping'))).toBe('number')
-    const snap = await t.sh('@op:snapshot.sh', { args: [w.R, String(process.pid)] })
-    expect(snap.code).toBe(0)
-    expect(typeof snap.out).toBe('string')
-    expect(Array.isArray(await io.op('dialogs'))).toBe(true)
+    // The Mac's processes are judged by the agent's watch there: no operation returns its process list, and no shell script runs here.
+    expect((await t.sh('@op:snapshot.sh', { args: [w.R] })).code).toBe(2)
+    await expect(io.op('snapshot' as never)).rejects.toThrow(/in no class of agent-dial-policy/)
+    await expect(io.op('dialogs' as never)).rejects.toThrow(/in no class of agent-dial-policy/)
+    // The real Mac's watch needs the GO gate in the root, with the sha256 of the facts clouddev judged.
+    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/no gate in the root \(run\/gate\.txt\)/)
+    fs.writeFileSync(path.join(w.R, 'run', 'gate.txt'), '@@ uname\nDarwin arm64\n')
+    await expect(io.op('watchStart', { gateSha256: 'a'.repeat(64) })).rejects.toThrow(/not the one clouddev judged/)
+    const start = await io.op('watchStart', { also: [REPO] })
+    expect(Object.keys(start).sort()).toEqual(['kind', 'procs'])
+    expect(start.kind).toBe('same')
+    expect(Object.keys(await io.op('watchSample')).sort()).toEqual(['kind', 'procs'])
+    expect(Array.isArray(await io.op('dialogWatch'))).toBe(true)
     expect(Array.isArray(await io.op('addresses'))).toBe(true)
+    // A read outside the root, and a pid that is no process of the run, are refused; listeners come back by pid and address only.
+    await expect(io.op('text', '/etc/hostname')).rejects.toThrow(/reads outside the rehearsal root/)
+    await expect(io.op('processesIn', [w.R, os.homedir()])).rejects.toThrow(/reads outside the rehearsal root/)
+    await expect(io.op('procInfo', 1)).rejects.toThrow(/pid 1 is no process of the run/)
+    expect(await io.op('text', path.join(w.R, 'run', 'token'))).toBe(`${w.token}\n`)
+    for (const l of await io.op('listenersUnder', w.R)) expect(Object.keys(l).sort()).toEqual(['addr', 'pid'])
     // Any other shell script is not run from here.
     expect(await t.sh('echo hi')).toMatchObject({ code: 2 })
 

@@ -262,8 +262,11 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const t = `${text({ loose: 2 })}\n--- unattributed run-shaped denials\nSandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/a\nSandbox: git(2) deny(1) file-read-data /Users/sam/.ssh/b\n`
       for (const [n, v] of Object.entries(files({ 'sandbox-denials.txt': t }))) if (v !== undefined) fs.writeFileSync(path.join(dir, n), v)
       const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir], { encoding: 'utf8' })
-      expect(r.stdout).toContain('NOTE  mac: 2 sandbox denial(s) of processes outside the run\'s pid list on production paths (a person reads them: unattributed.txt)\n')
+      // What leaves the Mac is the status and the stable id; the whole line stays in judge.txt there.
+      expect(r.stdout).toContain('NOTE  unattributed-denials\n')
       expect(r.stdout).not.toMatch(/^FAIL/m)
+      expect(r.stdout).not.toContain('/Users/sam')
+      expect(fs.readFileSync(path.join(dir, 'judge.txt'), 'utf8')).toContain('NOTE  mac: 2 sandbox denial(s) of processes outside the run\'s pid list on production paths (a person reads them: unattributed.txt)\n')
       expect(fs.readFileSync(path.join(dir, 'unattributed.txt'), 'utf8')).toBe('Sandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/a\nSandbox: git(2) deny(1) file-read-data /Users/sam/.ssh/b\n')
       expect(fs.statSync(path.join(dir, 'unattributed.txt')).mode & 0o777).toBe(0o600)
       const dir2 = tmp()

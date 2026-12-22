@@ -10,7 +10,9 @@
  *                     Refused below the stated limits (LIMITS); a large-home run is cut to the small-data scenarios
  *                     when only its own disk limit fails, and the run says so.
  *   2. snapshot.sh    this account's processes there that are not the rehearsal's, kept to compare during the run
- *                     (every minute: a changed service ends the run at once, cleanup first) and after it.
+ *                     (every minute: a changed service ends the run at once, cleanup first) and after it. A Mac that dials in
+ *                     (and its fake) judges its own processes: the agent's watch (mac-watch.ts) holds the before (the GO gate
+ *                     the operator staged in its root) and answers each sample with whitelisted fields only.
  *   3. make-root.sh   the root, fresh and owner only, with refusing stand-ins for crontab, systemctl, ssh, claude.
  *   4. staging        the tree of the commit (`git archive`), its dist (the daemon binary of that platform, the web
  *                     build), its node_modules (search's models left out), and this Bun, by `tar` over ssh into the root.
@@ -43,7 +45,9 @@ import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSa
 import { agentEnvFor, B_MAC_ENV, DialTransport, fixedRange, macReversePorts, parseEphemeralRange, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort, sshReversePorts } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
-import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionPids, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
+import { NEVER_PORTS, type DeployShape } from './mac-judge.js'
+import { describeChecks, type GateFactsPayload } from './mac-gate-facts.js'
+import { watchLines, type WatchAnswer } from './mac-watch.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -140,8 +144,11 @@ export interface RealOptions extends WorldOptions {
    * evidence judge (real/mac/judge-evidence.ts). With `inner` (the fake world) the inner transport does that work.
    */
   dial?: {
-    /** The operator's saved output of real/mac/gate.sh (the "before"). */
-    gate: string
+    /**
+     * The gate's facts, made on the Mac from the GO gate (real/mac/gate-facts.ts, mac-gate-facts.ts): its verdict and checks by name, and
+     * the numbers the run needs. The gate's own output (the Mac's process list) stays on the Mac: the agent's watch reads it there.
+     */
+    gate: GateFactsPayload
     /** The Mac's deploy shape (design/mac-production-update.txt): a deploy of the production voids the run. */
     deploy: DeployShape | null
     /** How long to wait for the Mac's agent to dial (ms). */
@@ -150,7 +157,7 @@ export interface RealOptions extends WorldOptions {
     natFile: string
     /** The ports the run made up (none may be held on the Mac). */
     ports: number[]
-    /** The plan's task id: a quiet window that task opened is the run's own (judgeMacGate). */
+    /** The plan's task id: a quiet window that task opened is the run's own (judged on the Mac), and the run's own jobs are other work. */
     task?: string
   }
 }
@@ -236,7 +243,6 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   const dialT = t instanceof DialTransport ? t : null
   // A Mac whose operator does the work around the agent (no inner transport): the driver runs none of the scripts.
   const op = !!opts.dial && !!dialT && !dialT.inner
-  const scr = (name: string): string => (op ? `@op:${name}` : script(name))
   const log = opts.log ?? (() => {})
   const R = opts.bRoot.replace(/\/+$/, '')
   if (!path.isAbsolute(R) || R.split('/').filter(Boolean).length < 2) throw new RealRefused(`the root there must be an absolute folder at least two levels deep, not ${opts.bRoot}`)
@@ -250,18 +256,22 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   if (!t.sharedLoopback && changed('no')) throw new RealRefused(`the tree has changes: ${t.label} runs only the commit ${commit} as it is; nothing was done there`)
   const dirty = t.sharedLoopback && changed('all')
 
-  // 1. What is there, read only (a Mac that dials in: the operator's gate, read here and judged here).
-  const gate = op ? parseGate(opts.dial!.gate) : null
+  // 1. What is there, read only (a Mac that dials in: the gate the operator read there, judged there; only its facts come here).
+  const gate = op ? opts.dial!.gate : null
   let facts: Facts
   let judged: { refused: string | null; smallOnly: string | null; needGib: number }
   if (gate) {
-    evidence('preflight.txt', opts.dial!.gate)
-    const v = judgeMacGate(gate, opts.dial!.task ? { quietBy: opts.dial!.task } : {})
-    const held = portsHeld(gate, opts.dial!.ports)
+    evidence('preflight.json', `${JSON.stringify(gate, null, 2)}\n`)
+    const refuse = describeChecks(gate, 'refuse')
+    const wait = describeChecks(gate, 'wait')
+    const heldPorts = new Set(gate.listenPorts)
+    const held = opts.dial!.ports.filter((p) => heldPorts.has(p) || NEVER_PORTS.includes(p))
     facts = { uid: String(gate.uid), now_ms: String(gate.nowMs), nproc: String(gate.ncpu), load1: String(gate.load1), root_exists: gate.rootExists ? 'yes' : 'no' }
-    const why = [...v.refuse, ...(held.length ? [`port(s) ${held.join(', ')} are held on the Mac or are the production's`] : [])]
-    judged = { refused: why.length ? why.join('; ') : v.wait.length ? `WAIT, not refused: ${v.wait.join('; ')}` : null, smallOnly: null, needGib: 9 }
-    log(`gate of ${t.label}: ${v.verdict}${why.length || v.wait.length ? ` (${[...why, ...v.wait].join('; ')})` : ''}; ${v.notes.join('; ')}`)
+    // The verdict is the Mac's (each failed check by its name): a gate that is not go is refused or waits here too.
+    const why = [...(gate.verdict === 'refuse' && !refuse.length ? ['the Mac judged the gate refuse'] : refuse), ...(held.length ? [`port(s) ${held.join(', ')} are held on the Mac or are the production's`] : [])]
+    const waits = gate.verdict === 'wait' && !wait.length ? ['the Mac judged the gate wait'] : wait
+    judged = { refused: why.length ? why.join('; ') : waits.length ? `WAIT, not refused: ${waits.join('; ')}` : null, smallOnly: null, needGib: 9 }
+    log(`gate of ${t.label}: ${gate.verdict}${why.length || waits.length ? ` (${[...why, ...waits].join('; ')})` : ''}; ${describeChecks(gate, 'note').join('; ')}`)
   } else {
     const pre = await must(t.sh(script('preflight.sh'), { args: [R], timeoutMs: 60_000 }), 'preflight there')
     facts = parseFacts(pre.out)
@@ -279,7 +289,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const here = ephemeralRange() as [number, number]
     const uncovered = rangeUncovered(plan.range, { 'this computer': here, 'the Mac': gate ? gate.ephemeral : dialT.inner ? here : null }, plan.fixed)
     if (uncovered.length) throw new RealRefused(`the plan's range does not hold every port the run gets from an OS (${uncovered.join('; ')}); nothing was made there: make the stage again (make-mac-stage.ts takes the range from both)`)
-    const held = new Set((gate?.listeners ?? []).map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
+    const held = new Set(gate?.listenPorts ?? [])
     // The daemon's instance lock is the one listener of B's that no plan chooses (product code: a port from the user id and the daemon's folder).
     const lockPort = runLockPort(gate ? gate.uid : process.getuid!(), R, t.sharedLoopback)
     if (held.has(lockPort) || lockPort === plan.control) throw new RealRefused(`the daemon instance-lock port ${lockPort} of B's daemon folder is ${lockPort === plan.control ? 'the plan\'s control port' : 'held on the Mac'}; nothing was made there: make the stage again (a new run id moves it)`)
@@ -315,12 +325,13 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     reversePort = sshReversePorts(range, new Set<number>([opts.portA, opts.portB]), async (p) => (await agent!.op('probeIsolation', { listening: [], loopbackPorts: [p], timeoutMs: 3_000 })).opened.length === 0)
   }
 
-  // 2. Its production processes before.
-  const gateHeld = gate !== null && !runnerDeploying(gate.runner) && heldByRunFreeze(gate.runner, runOfRoot(gate.root))
-  const before = gate
-    ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1, paths: gate.paths, ownPids: gateJobPids(gate) }), err: '' }
-    : await must(t.sh(scr('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
-  evidence('procs-before.txt', before.out)
+  // 2. Its production processes before. A Mac that dials in: the agent's watch holds them on the Mac (watchStart, once it is up);
+  // here only its whitelisted answer (procs-before.txt). The fake Mac keeps this computer's own snapshot too, for the diff at its end.
+  const before = op
+    ? { code: 0, out: '', err: '' }
+    : await must(t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
+  if (!dialT) evidence('procs-before.txt', before.out)
+  else if (!op) evidence('procs-before-here.txt', before.out)
   // The production's own update: the folders whose new names it may write to, as they are now (read only).
   const uid = facts.uid ?? ''
   const shape = opts.productionUpdate && !t.sharedLoopback && !op ? opts.productionUpdate : null
@@ -366,7 +377,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     listen.samples++
     for (const l of ls) {
       listen.seen.add(l.addr)
-      if (!/^(127\.\d+\.\d+\.\d+|\[::1\]|\[::ffff:127\.\d+\.\d+\.\d+\]):\d+$/.test(l.addr)) listen.open.add(`${l.addr} (pid ${l.pid}: ${l.cmd})`)
+      // A dialed-in agent answers pid and address only (agent-dial-policy.ts dialAnswer).
+      if (!/^(127\.\d+\.\d+\.\d+|\[::1\]|\[::ffff:127\.\d+\.\d+\.\d+\]):\d+$/.test(l.addr)) listen.open.add(`${l.addr} (pid ${l.pid}${'cmd' in l && l.cmd ? `: ${l.cmd}` : ''})`)
     }
   }
   // One stop, whoever asks (an abort, the world's own stop, a failed start): every caller waits for that same one,
@@ -506,6 +518,14 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const io = agent
     unregister = registerMachineRoot(R, io)
     dialT?.attach(io)
+    // A Mac that dials in (and its fake): the agent's watch takes the before there (the real Mac: the GO gate the operator staged in
+    // the root, refused unless it is the one whose facts were judged here) and answers whitelisted fields only (mac-watch.ts).
+    if (dialT) {
+      const start = await io.op('watchStart', op
+        ? { gateSha256: gate!.gateSha256, deploy: opts.dial!.deploy, ...(opts.dial!.task ? { task: opts.dial!.task } : {}) }
+        : { also: opts.notProduction ?? [] })
+      evidence('procs-before.txt', watchLines(start))
+    }
 
     // Its clock (clocks.ts: kept as the run's start reading, which every cross-machine comparison is bounded against)
     // and the link's round trip (an ssh command), five each.
@@ -526,40 +546,48 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     fs.mkdirSync(path.join(root, 'machines', 'hosts', b.id), { recursive: true })
 
     // 2b. Its production services, every minute: a change ends the run (the caller stops, cleanup first).
+    // A Mac (and its fake): the agent judges each sample there (mac-watch.ts, the same productionVerdict the driver ran): a deploy of
+    // its production has a known shape (VOID), the session CLIs of the person's own work and other work are logged there, never here;
+    // a deploy whose whole tree waits under this run's freeze (the GO gate's runner line) is logged only. Only the verdict and the
+    // production processes' whitelisted fields come here; the full lines stay in the root on the Mac (C0 copies them for its judge).
+    const macSample = (a: WatchAnswer) => {
+      if (stopped) return
+      if (a.kind !== 'same' || a.procs.some((p) => p.changed)) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${watchLines(a)}`)
+      if (a.kind === 'same') return
+      evidence('procs-changed.txt', watchLines(a))
+      const kind = a.kind === 'void' ? 'update' : 'abort'
+      if (kind === 'update') updateSeen = true
+      else abortSeen = true
+      const changed = a.procs.filter((p) => p.changed).map((p) => `pid ${p.pid} start ${p.start}`)
+      opts.onProductionChange?.(`a production process on ${t.label} changed during the run: the Mac's verdict ${a.kind}${changed.length ? ` (new: ${changed.slice(0, 6).join(', ')})` : ''}; the full lines stay on the Mac (run/procs-changed.txt, C0)`, kind)
+    }
     watcher = setInterval(() => {
       void sampleListeners()
-      void t.sh(scr('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).then((now) => {
+      if (dialT) { void io.op('watchSample').then(macSample).catch(() => {}); return }
+      void t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).then((now) => {
         if (now.code !== 0 || stopped) return
         later.push(now.out)
-        // A Mac: a deploy of its production has a known shape (VOID, rerun); the session CLIs of the person's own work are logged, never a change.
-        // A deploy whose whole tree has the waiting shape (mac-judge.ts waitingDeployKeys) is logged only here while the gate's runner line
-        // was this run's freeze line: the agent's snapshots carry no runner line (its sandbox denies the queue's folder), so any other
-        // process in a deploy's tree (its build, deploy-web.sh, dev-prod.sh) stops the run; post's runner line judges the rest at the end.
-        // The production is what holds 3456, 3457 or 3491 at the gate and what is below it (mac-judge.ts): other work that comes or goes
-        // (another task's host_exec job, trunk-follow, an ssh mux) is logged, never an abort, as the end judge holds it.
-        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}, productionPids(gate!), opts.dial!.task) : null
-        const d = mac ? { lines: mac.lines, abort: mac.kind === 'same' ? [] : mac.lines } : compareSnapshots(before.out, now.out)
+        const d = compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {
           evidence('procs-changed.txt', now.out)
-          // Every change so far the production's own update (a Mac: its deploy): stop the part and judge it once it is over.
-          const kind = mac ? (mac.kind === 'void' ? 'update' : 'abort') : shape && judgeUpdate(before.out, later, shape, uid, false).shape ? 'update' : 'abort'
+          // Every change so far the production's own update: stop the part and judge it once it is over.
+          const kind = shape && judgeUpdate(before.out, later, shape, uid, false).shape ? 'update' : 'abort'
           if (kind === 'update') updateSeen = true
           else abortSeen = true
-          opts.onProductionChange?.(`a production process on ${t.label} changed during the run: ${d.abort.join('; ')}${mac?.why.length ? ` (not the deploy's shape: ${mac.why.slice(0, 3).join('; ')})` : ''}`, kind)
+          opts.onProductionChange?.(`a production process on ${t.label} changed during the run: ${d.abort.join('; ')}`, kind)
         }
       }).catch(() => {})
     }, 60_000)
-    // A Mac: a dialog or a program that makes sound that was not there at the gate stops the run (cleanup, report: never allow_prompts, never a retry).
-    if (op) {
-      const base: DialogProc[] = [...dialogShaped(gate!.rows), ...((await io.op('dialogs').catch(() => [])) as DialogProc[])]
+    // A Mac (and its fake): a dialog or a program that makes sound that was not there at the start stops the run (cleanup, report:
+    // never allow_prompts, never a retry). The agent compares (mac-watch.ts dialogWatch): pid and kind come here, nothing else.
+    if (dialT) {
       dialogWatcher = setInterval(() => {
-        void io.op('dialogs').then((now) => {
-          const fresh = newDialogs(base, now as DialogProc[])
+        void io.op('dialogWatch').then((fresh) => {
           if (!fresh.length || stopped) return
-          fs.appendFileSync(path.join(opts.evidence, 'dialogs.txt'), `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.what}`).join(' | ')}\n`)
+          fs.appendFileSync(path.join(opts.evidence, 'dialogs.txt'), `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.kind}`).join(' | ')}\n`)
           abortSeen = true
-          opts.onProductionChange?.(`a dialog or sound program appeared on ${t.label} (${fresh.map((d) => d.what.slice(0, 60)).join('; ')}): the run stops, nothing is allowed or retried`, 'abort')
+          opts.onProductionChange?.(`a dialog or sound program appeared on ${t.label} (${fresh.map((d) => `pid ${d.pid} ${d.kind}`).join('; ')}): the run stops, nothing is allowed or retried`, 'abort')
         }).catch(() => {})
       }, 10_000)
       dialogWatcher.unref?.()
@@ -654,13 +682,13 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           }
           // This computer's own dial to B's server port, made at the same moment (a real transport only: with one loopback B's server listens here).
           const dialHere = t.sharedLoopback ? null : await tryConnect('127.0.0.1', o.bServerPort)
-          // A Mac that dials in: a listener of the run that is not the plan's is named with its process (the check itself is isolation.ts).
+          // A Mac that dials in: a listener of the run that is not the plan's is named by its pid (the check itself is isolation.ts; the agent sends no command).
           const outsidePlan = dialT ? portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]) : undefined
           if (dialT) {
             const out = new Set(outsidePlan)
-            const named = ls.filter((l) => out.has(Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)))).map((l) => `${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 160)}`)
+            const named = ls.filter((l) => out.has(Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)))).map((l) => `${l.addr} pid ${l.pid}`)
             if (named.length) fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: outside the plan's range: ${named.join(' | ')}\n`)
-            fs.appendFileSync(path.join(opts.evidence, 'listeners-run.txt'), `${new Date().toISOString()} ${label}: control ${dialT.o.plan.control}\n${ls.map((l) => `  ${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 140)}`).join('\n')}\n`)
+            fs.appendFileSync(path.join(opts.evidence, 'listeners-run.txt'), `${new Date().toISOString()} ${label}: control ${dialT.o.plan.control}\n${ls.map((l) => `  ${l.addr} pid ${l.pid}`).join('\n')}\n`)
           }
           probes.push({ label, at: new Date().toISOString(), result, dialHere, ...(op ? { nat } : {}), ...(outsidePlan ? { outsidePlan } : {}) })
           fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}; inconclusive: ${result.inconclusive.join(' ') || 'none'}; dial from this computer to B's server port ${o.bServerPort}: ${dialHere ?? 'not made (one loopback)'}\n`)
