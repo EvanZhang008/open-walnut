@@ -399,12 +399,12 @@ export function fieldClasses(): FieldClasses {
   };
   for (const file of walk(WEB_SRC, ['.tsx'])) {
     const src = fs.readFileSync(file, 'utf8');
-    for (const name of ['input', 'textarea', 'select', 'MicInput', 'SearchField']) {
+    for (const name of ['input', 'textarea', 'select', 'MicInput', 'SearchField', 'ExactSearchField']) {
       for (const tag of openingTags(src, name)) {
         if (NOT_A_FIELD.test(tag)) continue;
         add(attrWords(tag, 'className'), name !== 'textarea');
         const wrapper = attrWords(tag, 'fieldClassName');
-        if (name === 'SearchField' || wrapper.includes('wn-field')) add(wrapper);
+        if (name === 'SearchField' || name === 'ExactSearchField' || wrapper.includes('wn-field')) add(wrapper);
       }
     }
     for (const m of src.matchAll(/className=\{?\s*(?:`((?:[^`$]|\$\{[^}]*\})*)`|'([^']*)'|"([^"]*)")/g)) {

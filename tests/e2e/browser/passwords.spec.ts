@@ -138,6 +138,14 @@ test('search, favorites, trash and restore', async ({ page }) => {
   await expect(page.getByTestId('pw-row')).toHaveCount(1)
   await page.getByLabel('Search passwords').fill('no such thing anywhere')
   await expect(page.getByText('Nothing matches “no such thing anywhere”')).toBeVisible()
+  // The list's search is the one search field with no mic (a vault's words are never dictated):
+  // its clear key empties the box and leaves the caret in it.
+  const field = page.locator('.pw-search')
+  await expect(field).toHaveClass(/(^|\s)wn-field(\s|$)/)
+  await expect(field.locator('.mic-btn')).toHaveCount(0)
+  await field.getByRole('button', { name: 'Clear search' }).click()
+  await expect(page.getByLabel('Search passwords')).toHaveValue('')
+  await expect(page.getByLabel('Search passwords')).toBeFocused()
   await page.getByLabel('Search passwords').fill(stamp)
   await page.getByTestId('pw-row').filter({ hasText: SITE }).click()
 

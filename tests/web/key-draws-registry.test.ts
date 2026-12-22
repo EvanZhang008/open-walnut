@@ -381,7 +381,8 @@ describe('every text box says what a key in it draws', () => {
   it('a box whose tag holds another element is still a box: the app\'s search field', () => {
     const tag = '<MicInput value={value} after={<button type="button" onClick={() => clear()}>x</button>} />'
     expect(ownAttributes(tag)).not.toContain('type="button"')
-    expect(boxSites().filter((s) => s.file === 'web/src/components/common/SearchField.tsx').length).toBe(1)
+    // Two boxes: the search field's MicInput, and the plain <input> of its twin with no mic.
+    expect(boxSites().filter((s) => s.file === 'web/src/components/common/SearchField.tsx').length).toBe(2)
     expect(home.has('components/common/SearchField.tsx'), 'and Home draws it (the task search)').toBe(true)
     expect(REGISTRY.boxes['components/common/SearchField.tsx']?.[1]).toEqual(['TodoPanel', 'TaskRowBody'])
   })

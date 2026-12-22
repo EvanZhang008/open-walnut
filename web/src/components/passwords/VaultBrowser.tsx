@@ -12,6 +12,7 @@ import '@/styles/header-fit.css'
 import '@/styles/pick-and-nav.css'
 import { log } from '@/utils/log'
 import { EmptyState, LoadingState } from '@/components/common/EmptyState'
+import { ExactSearchField } from '@/components/common/SearchField'
 import type { VaultItemType } from '../../../../src/core/vault/types'
 import { displayHost } from '../../../../src/core/vault/url-match'
 import {
@@ -27,7 +28,7 @@ import { AgentActivity } from './AgentActivity'
 import { NoticeClose } from '@/components/common/NoticeClose'
 import { RecentAgentUse } from './RecentAgentUse'
 import {
-  GridIcon, StarIcon, UserKeyIcon, ClockIcon, CodeIcon, NoteIcon, CardIcon, ShieldIcon, TrashIcon, PlusIcon, SearchIcon,
+  GridIcon, StarIcon, UserKeyIcon, ClockIcon, CodeIcon, NoteIcon, CardIcon, ShieldIcon, TrashIcon, PlusIcon,
   LockIcon, ImportIcon, DiceIcon, KeyIcon, RobotIcon,
 } from './pw-icons'
 
@@ -255,10 +256,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
           </div>
           {section !== 'trash' && <NewItemButton onPick={(t) => { setEditing({ kind: 'new', type: t }); setSelectedId('') }} />}
         </div>
-        <div className="pw-search">
-          <SearchIcon />
-          <input data-no-draft="search" type="search" placeholder="Search" aria-label="Search passwords" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </div>
+        <ExactSearchField fieldClassName="pw-search" placeholder="Search" aria-label="Search passwords" value={query} setText={setQuery} />
         <div className="pw-sort">
           <SegmentedControl aria-label="Sort" value={sort} onChange={setSort} options={SORT_OPTIONS} />
         </div>

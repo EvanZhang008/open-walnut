@@ -63,7 +63,7 @@ const EXACT: Record<string, Exact> = {
   'components/passwords/LockScreens.tsx|input id=`${idPrefix}-1`': SECRET,
   'components/passwords/LockScreens.tsx|input id=`${idPrefix}-2`': SECRET,
   'components/passwords/LockScreens.tsx|input placeholder="Master password"': SECRET,
-  'components/passwords/VaultBrowser.tsx|input placeholder="Search"': SECRET,
+  'components/passwords/VaultBrowser.tsx|ExactSearchField placeholder="Search"': SECRET,
   'components/settings/inputs/SecretInput.tsx|input data-testid=testId': SECRET,
   // An OAuth client id, and the exact address a provider's sign-in page landed on.
   'components/settings/sections/CalendarSignInClient.tsx|input data-testid=`calendar-client-id-${accountId}`': MACHINE,
@@ -172,6 +172,7 @@ const EXACT: Record<string, Exact> = {
   'components/settings/CopyDiagnostics.tsx|textarea aria-label="Diagnostics text"': READONLY,
   'components/board/board-items.frame.js|textarea class="wn-mark-note"': DOCKED,
   'components/common/CollapsibleUrlEditor.tsx|div aria-label=placeholder': WRAPPER,
+  'components/common/SearchField.tsx|input ref=setRefs': WRAPPER,
   'components/settings/sections/task-provider-parts.tsx|input data-testid=id': WRAPPER,
   'components/settings/sections/task-provider-parts.tsx|textarea ref=ref': WRAPPER,
   'components/sessions/DraftSourcePackages.tsx|input data-testid="draft-source-add-input"': MACHINE,
@@ -181,9 +182,9 @@ const EXACT: Record<string, Exact> = {
   'apps/mail/MailAccountFolders.tsx|input data-testid="mail-tail-filter"': { kind: 'search', why: 'finds a mail folder by its exact server name' },
   'components/common/FileSearchBar.tsx|input placeholder=placeholder': { kind: 'search', why: 'finds the exact characters in a file (code, logs), matched literally' },
   'components/common/PdfFind.tsx|input placeholder="Find in PDF"': { kind: 'search', why: 'finds the exact characters on a PDF page, matched literally' },
-  'components/sessions/WorkflowGraph.tsx|input placeholder="Find agents in this workflow…"': { kind: 'search', why: 'finds a workflow\'s agents by their generated names and ids' },
+  'components/sessions/WorkflowGraph.tsx|ExactSearchField placeholder="Find agents in this workflow…"': { kind: 'search', why: 'finds a workflow\'s agents by their generated names and ids' },
   'components/settings/sections/ReposSection.tsx|input placeholder="Search repositories..."': { kind: 'search', why: 'finds repositories by their exact folder name and slug' },
-  'components/settings/sections/TagsSection.tsx|input id="tags-filter"': { kind: 'search', why: 'finds tags by their exact key:value tokens' },
+  'components/settings/sections/TagsSection.tsx|ExactSearchField id="tags-filter"': { kind: 'search', why: 'finds tags by their exact key:value tokens' },
 };
 
 /** A mic the scan cannot link to its box: markers in the file show the owner writes the words in. */

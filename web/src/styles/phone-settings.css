@@ -179,6 +179,12 @@
     width: 100%;
     max-width: none;
   }
+  /* A search in a row's control (the tag filter) is a field box, not a bare input: it spans the
+     row as they do. */
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-row > .settings-row-actions > .settings-search-short {
+    width: 100%;
+    max-width: none;
+  }
 }
 
 /* Phones & Cloud for a browser signed in with a code (any width). */

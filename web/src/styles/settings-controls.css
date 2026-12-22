@@ -101,6 +101,8 @@
 }
 
 .settings-input.settings-input--short { width: 240px; }
+/* A search in a row's control (the tag filter): the search field, as wide as a short field. */
+.settings-search-short { width: 240px; max-width: 100%; }
 .settings-input.settings-input--number { width: 120px; font-variant-numeric: tabular-nums; }
 .settings-input.settings-input--long { width: 380px; }
 .settings-input.settings-input--mono { font-family: var(--font-mono); font-size: var(--font-size-md); }

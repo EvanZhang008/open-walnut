@@ -3381,12 +3381,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-overview { display: flex; min-height: 0; flex: 1; flex-direction: column; background: var(--bg-secondary); --wf-strip-card: 164; --wf-strip-card-min: 140; --wf-strip-link: 84; --wf-strip-link-min: 54; --wf-strip-pad: 20; }
 .wf-overview-tools { display: flex; padding: 10px 12px 0; }
 .wf-overview--wide .wf-overview-tools { padding: 12px 20px 0; }
-.wf-search {
-  width: 100%;
-  min-width: 0;
-  font-size: var(--font-size-md);
-}
-.wf-overview--wide .wf-search { max-width: 340px; }
+/* The agents' search is the one search field (ExactSearchField); this is its room in the tools row. */
+.wf-search-field { width: 100%; min-width: 0; }
+.wf-overview--wide .wf-search-field { max-width: 340px; }
 .wf-overview-main { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
 .wf-overview-heading { display: flex; align-items: baseline; gap: 9px; min-width: 0; padding: 12px 20px 8px; }
 .wf-overview--narrow .wf-overview-heading { padding: 10px 12px 6px; }

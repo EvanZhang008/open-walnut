@@ -14,8 +14,14 @@
  * A search still running turns the magnifier into the busy ring, in the same slot: the words keep the
  * width they have when it ends (2026-11-24: in a 25% Home panel a ring beside the keys left the
  * typed words 50 px while the search ran, 74 px once it ended).
+ *
+ * A search that matches exact characters and is never dictated (a vault's items, a workflow's
+ * agents by their generated names, a tag's token) is ExactSearchField below: the same box,
+ * magnifier and clear key, with no mic. 2026-12-22, the UI audit: Passwords drew a bar of its own
+ * (32 px, its own fill and corner, the browser's blue clear cross), the workflow overview a bare
+ * box with no magnifier.
  */
-import { useRef, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { useRef, type InputHTMLAttributes, type PointerEvent, type ReactNode, type Ref, type RefObject } from 'react';
 import { MicInput, type MicInputProps } from '@/components/common/BoxMic';
 import { ICON_CLOSE, ICON_SEARCH } from '@/components/common/Icons';
 
@@ -41,40 +47,87 @@ export interface SearchFieldProps extends Omit<MicInputProps, 'before' | 'after'
   icon?: ReactNode;
 }
 
-export function SearchField({ busy, busyClassName, count, countTitle, onClear, showClear, clearLabel = 'Clear search', clearClassName, clearTestId, small, icon = ICON_SEARCH, fieldClassName, ref, value, ...input }: SearchFieldProps) {
+type Box = RefObject<HTMLInputElement | null>;
+
+/** The field's own hold on its box, beside the caller's ref. */
+function useFieldBox(ref: Ref<HTMLInputElement> | undefined) {
   const box = useRef<HTMLInputElement | null>(null);
   const setRefs = (el: HTMLInputElement | null) => {
     box.current = el;
     if (typeof ref === 'function') ref(el);
     else if (ref) (ref as { current: HTMLInputElement | null }).current = el;
   };
-  const cls = ['wn-field', small ? 'is-sm' : '', fieldClassName].filter(Boolean).join(' ');
+  return { box, setRefs };
+}
+
+const fieldClass = (small: boolean | undefined, fieldClassName: string | undefined) => ['wn-field', small ? 'is-sm' : '', fieldClassName].filter(Boolean).join(' ');
+
+/* The field's two parts are plain functions, not components: a draw of the field draws no more
+   than it did (tests/web/row-fanout-draws-ratchet.test.ts counts the Org list's search). */
+
+/** The glyph before the words; a press on it puts the caret in the box. */
+function fieldGlyph(box: Box, glyph: ReactNode) {
   const focusBox = (e: PointerEvent) => { e.preventDefault(); box.current?.focus(); };
+  return <span className="wn-field-icon" aria-hidden="true" onPointerDown={focusBox}>{glyph}</span>;
+}
+
+/** The clear key: it runs `onClear`, then puts the caret back in the box. */
+function fieldClearKey({ box, onClear, label, className, testId }: { box: Box; onClear: () => void; label: string; className?: string; testId?: string }) {
+  return (
+    <button
+      type="button"
+      className={className ? `wn-field-key ${className}` : 'wn-field-key'}
+      aria-label={label}
+      title={label}
+      data-testid={testId}
+      onClick={() => { onClear(); box.current?.focus({ preventScroll: true }); }}
+    >
+      {ICON_CLOSE}
+    </button>
+  );
+}
+
+export function SearchField({ busy, busyClassName, count, countTitle, onClear, showClear, clearLabel = 'Clear search', clearClassName, clearTestId, small, icon = ICON_SEARCH, fieldClassName, ref, value, ...input }: SearchFieldProps) {
+  const { box, setRefs } = useFieldBox(ref);
   return (
     <MicInput
       data-no-draft="search"
       {...input}
       ref={setRefs as Ref<HTMLInputElement>}
       value={value}
-      fieldClassName={cls}
-      before={<span className="wn-field-icon" aria-hidden="true" onPointerDown={focusBox}>
-        {busy ? <span className={busyClassName ? `wn-spinner wn-field-busy ${busyClassName}` : 'wn-spinner wn-field-busy'} /> : icon}
-      </span>}
+      fieldClassName={fieldClass(small, fieldClassName)}
+      before={fieldGlyph(box, busy ? <span className={busyClassName ? `wn-spinner wn-field-busy ${busyClassName}` : 'wn-spinner wn-field-busy'} /> : icon)}
       after={<>
         {value && count != null && <span className="wn-field-count" title={countTitle}>{count}</span>}
-        {(value || showClear) && onClear && (
-          <button
-            type="button"
-            className={clearClassName ? `wn-field-key ${clearClassName}` : 'wn-field-key'}
-            aria-label={clearLabel}
-            title={clearLabel}
-            data-testid={clearTestId}
-            onClick={() => { onClear(); box.current?.focus({ preventScroll: true }); }}
-          >
-            {ICON_CLOSE}
-          </button>
-        )}
+        {(value || showClear) && onClear && fieldClearKey({ box, onClear, label: clearLabel, className: clearClassName, testId: clearTestId })}
       </>}
     />
+  );
+}
+
+export interface ExactSearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
+  value: string;
+  /** The words typed; the clear key sets none (''). */
+  setText: (text: string) => void;
+  /** 28 px tall, for a row of small buttons (a toolbar, Settings). */
+  small?: boolean;
+  /** The field's class: the box's own layout (width, flex) goes on it, as on a MicInput's. */
+  fieldClassName?: string;
+  ref?: Ref<HTMLInputElement>;
+}
+
+/**
+ * The search field for words matched as exact characters: typed, never dictated, so it has no
+ * mic (tests/web/compose-voice-guard.test.ts names each use and why). The clear key shows while
+ * there are words.
+ */
+export function ExactSearchField({ value, setText, small, fieldClassName, ref, type = 'search', ...input }: ExactSearchFieldProps) {
+  const { box, setRefs } = useFieldBox(ref);
+  return (
+    <span className={fieldClass(small, fieldClassName)}>
+      {fieldGlyph(box, ICON_SEARCH)}
+      <input data-no-draft="search" {...input} type={type} ref={setRefs} value={value} onChange={(e) => setText(e.target.value)} />
+      {value && fieldClearKey({ box, onClear: () => setText(''), label: 'Clear search' })}
+    </span>
   );
 }

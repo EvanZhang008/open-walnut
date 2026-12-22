@@ -224,6 +224,24 @@ test.describe('on the computer Walnut runs on, phone sized', () => {
     await shot(page, 'n20-sessions')
   })
 
+  test("a search in a row's control spans the row as its other fields do: the tag filter", async ({ page }) => {
+    // The filter shows from 11 tags on: a made-up list, answered in this tab only.
+    const tags = Array.from({ length: 14 }, (_, i) => ({ tag: `madeup${i + 1}:value-${i + 1}`, count: i + 1 }))
+    await page.route('**/api/tasks/meta/tags', (route) => route.fulfill({ json: { tags } }))
+    await page.goto('/settings#tags')
+    const box = page.locator('#tags-filter')
+    await expect(box).toBeVisible({ timeout: 20_000 })
+    // The search field with no mic (a tag's token is typed), as wide as the row's control.
+    const m = await box.evaluate((el) => {
+      const field = el.closest('.wn-field')?.getBoundingClientRect()
+      const actions = el.closest('.settings-row-actions')?.getBoundingClientRect()
+      return { field: field?.width ?? 0, height: field?.height ?? 0, actions: actions?.width ?? -1 }
+    })
+    expect(Math.abs(m.field - m.actions), `the tag filter is ${m.field} px wide in a control ${m.actions} px wide`).toBeLessThanOrEqual(1)
+    expect(m.height, 'and takes a finger').toBeGreaterThanOrEqual(44)
+    await shot(page, 'tag-filter')
+  })
+
   test('C39 C51 N2-36: the computer itself still makes codes; the Home Screen line is only for a Safari signed in with a token', async ({ page }) => {
     await page.goto('/')
     await openSettings(page)

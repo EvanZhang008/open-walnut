@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { ExactSearchField } from '@/components/common/SearchField';
 import type { WorkflowPhase, WorkflowAgent } from '@/hooks/useBackgroundTasks';
 import { buildLayout, NO_PHASE_OPEN, preferredPhase, visibleWorkflowAgents } from './workflow-layout';
 import { buildStages, stripMinWidth } from './workflow-stages';
@@ -168,7 +169,7 @@ export const WorkflowGraph = memo(function WorkflowGraph({ phases, agents, finis
   return (
     <div ref={rootRef} className={`wf-overview ${wide ? 'wf-overview--wide' : 'wf-overview--narrow'}`}>
       <div className="wf-overview-tools">
-        <input data-no-draft="search" className="wf-search" type="search" value={query} onChange={event => onQueryChange(event.target.value)}
+        <ExactSearchField className="wf-search" fieldClassName="wf-search-field" value={query} setText={onQueryChange}
           aria-label="Find agents" placeholder="Find agents in this workflow…" />
       </div>
       {wide && <StageStrip stages={stages} openIndex={searching ? undefined : openIndex} onChoose={choose} />}

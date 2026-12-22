@@ -20,6 +20,7 @@ import {
   SettingsSection,
 } from '../SettingsSection';
 import { EmptyState, LoadingState } from '../../common/EmptyState';
+import { ExactSearchField } from '../../common/SearchField';
 import { SegmentedControl, type SegmentedOption } from '../inputs/SegmentedControl';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { TagLinkEditor, inheritedLink, linkOwner } from './TagLinkEditor';
@@ -193,15 +194,7 @@ export function TagsSection() {
                 label="Find a tag"
                 htmlFor="tags-filter"
                 control={
-                  <input
-                    id="tags-filter"
-                    type="search"
-                    data-no-draft="search"
-                    className="settings-input settings-input--short"
-                    value={filter}
-                    placeholder="Tag or namespace"
-                    onChange={(e) => setFilter(e.target.value)}
-                  />
+                  <ExactSearchField small id="tags-filter" fieldClassName="settings-search-short" value={filter} placeholder="Tag or namespace" setText={setFilter} />
                 }
               />
             )}

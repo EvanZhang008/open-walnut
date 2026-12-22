@@ -18,7 +18,6 @@ export const CardIcon = ({ size = 18 }: P) => svg(size, <><rect x="2.5" y="5" wi
 export const ShieldIcon = ({ size = 18 }: P) => svg(size, <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" /><path d="m9 12 2 2 4-4" /></>)
 export const TrashIcon = ({ size = 18 }: P) => svg(size, <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></>)
 export const PlusIcon = ({ size = 18 }: P) => svg(size, <><path d="M12 5v14M5 12h14" /></>)
-export const SearchIcon = ({ size = 16 }: P) => svg(size, <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>)
 export const CopyIcon = ({ size = 16 }: P) => svg(size, <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></>)
 export const EyeIcon = ({ size = 16 }: P) => svg(size, <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>)
 export const EyeOffIcon = ({ size = 16 }: P) => svg(size, <><path d="M3 3l18 18" /><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>)

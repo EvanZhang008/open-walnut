@@ -294,7 +294,12 @@ placeholder). Its look is in the same file, `web/src/styles/input-box.css` ("Fie
 | Pick-one and suggestions | a `select` and an `input[list]` draw one chevron |
 
 - A search is `SearchField` (`web/src/components/common/SearchField.tsx`): the magnifier, the
-  words, a busy ring, the clear key and the mic. Never build a search bar of your own.
+  words, a busy ring, the clear key and the mic. A search for exact characters that is never
+  dictated (a vault's items, generated names and ids, a tag's token) is `ExactSearchField` beside
+  it: the same box, magnifier and clear key, no mic, each use named in
+  `tests/web/compose-voice-guard.test.ts`. Never build a search bar of your own: a bare `<input>`
+  that is a search fails `tests/web/search-field-guard.test.ts` (Passwords drew a 32 px bar of
+  its own beside the 34 px field of Org, Notes and Memory, 2026-12-22).
 - Show a hit count once: where a row below already shows it (Home's section row), the field does
   not.
 - A shortcut goes in the field's tooltip, not its placeholder ("Search tasks", not

@@ -19,8 +19,8 @@ import ts from 'typescript';
 
 export const WEB_SRC = path.resolve(import.meta.dirname, '../../web/src');
 
-/** Components that draw their own <textarea> or editable element from their caller's props. */
-export const WRAPPED_BOXES = new Set(['GrowingTextarea', 'CollapsibleUrlEditor']);
+/** Components that draw their own <textarea>, <input> or editable element from their caller's props. */
+export const WRAPPED_BOXES = new Set(['GrowingTextarea', 'CollapsibleUrlEditor', 'ExactSearchField']);
 
 /** `type` values of an <input> nobody types words into. */
 const NOT_TYPED = new Set([

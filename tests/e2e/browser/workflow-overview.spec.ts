@@ -148,7 +148,11 @@ test.describe('Workflow overview at real fan-out density', () => {
     await expect(card.locator('.wf-gnode-failed')).toHaveCount(1)
     await card.locator('.wf-search').fill('no matching agent')
     await expect(card.getByTestId('wf-empty')).toContainText('No matching agents')
-    await card.locator('.wf-search').fill('')
+    // The agents' search is the one search field with no mic: its clear key empties the box.
+    await expect(card.locator('.wf-search-field')).toHaveClass(/(^|\s)wn-field(\s|$)/)
+    await expect(card.locator('.wf-search-field .mic-btn')).toHaveCount(0)
+    await card.locator('.wf-search-field').getByRole('button', { name: 'Clear search' }).click()
+    await expect(card.locator('.wf-search')).toHaveValue('')
     await expect(card.locator('.wf-gnode-head')).toHaveCount(75)
     await card.locator('.wf-script-toggle').click()
     await expect(card.locator('.wf-script')).toContainText('deep-research')
