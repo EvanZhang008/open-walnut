@@ -158,7 +158,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     DecisionRow: card('the decision\'s one box (thread-decision-box.tsx), among the boxes by when it was asked: drawn while the card waits on his decision, by its state, never by an acknowledge (it has none)'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
     'i.org-thread-box-last': card('the mark at the end of a box\'s words (threads_keys_below): with the switch, never by an acknowledge'),
-    CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
+    CardBoxMenu: card('a box\'s "...": by the chat beside, what splits out and, with threads_keys_below, whether its message can be snoozed: his Acknowledge of his own box takes that away in his answer\'s card, held there (its menu is a portal, not a row)'),
     ThreadDescriptionRow: card('the thread\'s Description row above the stack (threads_conversation_status, thread-description.ts): the summary he read, taken out of Earlier; his Acknowledge of the summary\'s own box puts it here instead of behind Earlier, one folded line in his answer\'s card, held as the Earlier row is'),
     'org-thread-earlier-answers': card('the compact card\'s one line that opens it whole ("N earlier answers", or "Earlier · N" while Earlier holds an unread update; compactLineOf): changes or goes as the open boxes drop to one and his Acknowledge reads that update, in his answer\'s card'),
     RequestAsked: card('his messages the decision answers, under their Request\'s name (threads_request_response): by the decision, never by an acknowledge'),
@@ -184,7 +184,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LiveRoom: card('the room of its Acknowledge while the Response is written: by the stream'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
     'org-thread-entry-ack': card('the Request\'s one Acknowledge: gone only on a card that still waits for an answer, whose row keeps its height'),
-    CardBoxMenu: card('its "...": by the chat beside and what splits out, never by an acknowledge'),
+    CardBoxMenu: card('its "...": by the chat beside, what splits out and whether a Response of it can be snoozed: his Acknowledge takes that away in his answer\'s card, held there'),
   },
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {

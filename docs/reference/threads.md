@@ -372,6 +372,16 @@ yet. "Every experiment on" turns it on.
   (`thread-items-v1.ts` writeItemStamps) on the node that holds the thread, with other fields it rides
   patchThread's write (`ThreadDoor.items`, refused under the lock). Nesting's roll-up is stage 4
   (`threadStatus` takes the children's statuses, walks no tree).
+- **His Snooze of one message** (stage 3, with `threads_keys_below`): Snooze 10 min, then End snooze, in the
+  "..." of a message that asks him to read it or to decide, on a Request (every Response its Acknowledge reads) and on a card
+  of a task below too. It names exactly the stored replies that make the box say its status
+  (`conversation-status.ts` boxSnoozeOf), so the message greys where it stands with "Wait, snoozed until ..." and
+  no other one changes; it keeps its Acknowledge, a decision its choices, and "Acknowledge n replies" leaves it out
+  but keeps its room (`CardAckAll.tsx`), so nothing moves. The press sends the words as drawn (`words`): other words
+  now, and it is refused as his Acknowledge is (`thread_changed`, itemsRefusal). His press is drawn at once,
+  judged by the server's own rule (`thread-drawn-now.ts` optimistic), several out at once as one (`reads-in-flight.ts`), also on a card a stay holds as at another
+  press of his (withSnoozesOf); a snooze that ends by the page's clock is over with no reload (`waitsEnded`), a
+  server a little behind included.
 - **A line's word on its reply** (`threads_reply_said`, its own switch, off): a card line may say
   what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it

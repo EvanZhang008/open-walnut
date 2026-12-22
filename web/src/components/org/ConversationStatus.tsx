@@ -8,7 +8,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import type { AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
@@ -77,9 +77,11 @@ function useConversationsNow(t: OrgThread | undefined): ThreadConversations | nu
   return useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
 }
 
-/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). */
+/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). A message he puts aside, or brings back, says so at once all the same (withSnoozesOf). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
-  return useStayHeld(t?.id ?? '', useConversationsNow(t), { grey: true });
+  const now = useConversationsNow(t);
+  const held = useStayHeld(t?.id ?? '', now, { grey: true });
+  return useMemo(() => withSnoozesOf(held, now), [held, now]);
 }
 
 /**
@@ -87,7 +89,8 @@ export function useConversations(t: OrgThread | undefined): ThreadConversations 
  * drawn, null on a card that draws none; `cardKey`: it draws an Acknowledge of its own beside them
  * (CardBoxFootAck). While his stay greys the card or a box of it, held but for what he has done
  * (heldHeadStatus): so it is read from the thread as it is now, never from the held conversations.
- * `was`: what it said at his press, when that is another word: the new one takes its room (ThreadState).
+ * `was`: what it said at his press, when that is another word: the new one takes its room (ThreadState). With a
+ * message put aside, what it says once that comes back: his Snooze, its end and its time over move no title.
  */
 export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardKey = false): { status: HeadStatus; was?: HeadStatus } | null {
   const c = useConversationsNow(t);
@@ -103,7 +106,9 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   }, [c, below, boxes, closed, cardKey, done]);
   const atPress = useStayHeld(id, now, { grey: true });
   const status = atPress === now ? now : heldHeadStatus(atPress, now);
-  return useMemo(() => (status ? { status, ...(atPress && atPress !== status ? { was: atPress } : {}) } : null), [status, atPress]);
+  const back = below && c?.of && Object.values(c.of.status5.messages).includes('wait') ? (c.of.state === 'needs' ? 'decide' : 'read') : null;
+  const was = atPress && atPress !== status ? atPress : back;
+  return useMemo(() => (status ? { status, ...(was && was !== status ? { was } : {}) } : null), [status, was]);
 }
 
 /**

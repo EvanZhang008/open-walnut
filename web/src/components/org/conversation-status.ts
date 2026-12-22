@@ -19,6 +19,7 @@
  */
 import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
@@ -92,8 +93,8 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
   return status ? { requests, status } : null;
 }
 
-/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, and whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean }
+/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string }> }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -109,7 +110,10 @@ const requestsIn = (c: ThreadConversations, b: BoxRef): ThreadRequestView[] => {
  * conversation's by today's rule (requestBoxStatus). `until`: when a snoozed one comes back. Pure.
  */
 export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string } | null {
-  if (c.of) return servedBoxStatus(c.of, c, b);
+  if (c.of) {
+    const s = servedBoxStatus(c.of, c, b);
+    return s && { status: s.status, ...(s.until ? { until: s.until } : {}) };
+  }
   const status = requestBoxStatus(c, b);
   return status && { status };
 }
@@ -119,9 +123,44 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
  * exactly when it has a key: its own Acknowledge, or the newest update's that reads this earlier one too
  * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. Pure.
  */
-export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below }: { earlier: boolean; below: boolean }): ReturnType<typeof boxStatusOf> {
+export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean }): ReturnType<typeof boxStatusOf> {
+  return boxStatusOf(c, refOf(boxes, b, at));
+}
+
+const refOf = (boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below }: { earlier: boolean; below: boolean }): BoxRef => {
   const readKey = below && b.kind !== 'decision' ? !!((!earlier && b.ack) || readsWithOf(boxes, b)) : undefined;
-  return boxStatusOf(c, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
+  return { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
+};
+
+/** A stored message of the node a box says its status by, and its words. */
+export interface SnoozeItem { id: string; words: string }
+
+/**
+ * threads_keys_below: what a Snooze on boxes `run` (one message, or a Request's) acts on: the stored replies
+ * that make them say what they say (servedBoxStatus). Those that ask him to read or decide are put aside; none left, those
+ * put aside come back (`waits`). Each with its words as drawn, which the server holds the press to. `box`: whose line says a refusal, the one its Acknowledge names. Null with neither, or a reply written before ids. Pure.
+ */
+export function boxSnoozeOf(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, run: ReadonlyArray<{ b: CardBoxes['open'][number]; earlier: boolean }>): { items: SnoozeItem[]; waits: boolean; box?: string } | null {
+  const said = c.of ? run.flatMap(({ b, earlier }) => { const s = servedBoxStatus(c.of!, c, refOf(boxes, b, { earlier, below: true })); return s?.from?.length ? [{ status: s.status, from: s.from }] : []; }) : [];
+  const asks = said.filter((s) => s.status === 'read' || s.status === 'decide');
+  const on = asks.length ? asks : said.filter((s) => s.status === 'wait');
+  const box = [...run].reverse().find((x) => !x.earlier && !x.b.live && !!x.b.ack)?.b.ack?.id;
+  return on.length ? { items: [...new Map(on.flatMap((s) => s.from).map((x) => [x.id, x])).values()], waits: !asks.length, ...(box ? { box } : {}) } : null;
+}
+
+/**
+ * `held`, a card's conversations as at his press on one of its messages, with every message he put aside or
+ * brought back since as `now` says it: that is a press of its own, said at once. `held` itself with none. Pure.
+ */
+export function withSnoozesOf(held: ThreadConversations | null, now: ThreadConversations | null): ThreadConversations | null {
+  if (!held?.of || !now?.of || held === now) return held;
+  const was = held.of.status5.messages, is = now.of.status5.messages;
+  const moved = Object.keys(is).filter((id) => is[id] !== was[id] && (is[id] === 'wait' ? ASKS_HIM.has(was[id]!) : was[id] === 'wait' && ASKS_HIM.has(is[id]!)));
+  if (!moved.length) return held;
+  const fresh = new Map(now.requests.flatMap((r) => r.replies).map((r) => [r.id, r.snoozed]));
+  const requests = held.requests.map((r) => ({ ...r, replies: r.replies.map((x) => (x.id && moved.includes(x.id) ? { ...x, snoozed: fresh.get(x.id) } : x)) }));
+  const { opener } = now.of;
+  return { ...held, requests, of: { ...held.of, ...(opener ? { opener } : {}), status5: { ...held.of.status5, messages: { ...was, ...Object.fromEntries(moved.map((id) => [id, is[id]!])) } } } };
 }
 
 /** The statuses that ask something of him, the five-status' and today's rule's, a card's or a message's; and those of an answer on its way. */
@@ -207,23 +246,27 @@ export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null): 
  * request's. His ask with no answer yet (none, or only "on it") is WIP while its request still works. A
  * box with an Acknowledge asks him to read it, whatever its words were filed as. A reply written before
  * ids has no served key: the one rule (thread-status5.ts messageStatus) reads it. None only for words no
- * box holds and no reply says (a chat card's part not filed here: `key` empty).
+ * box holds and no reply says (a chat card's part not filed here: `key` empty). `from`: the stored replies that
+ * say it, when each has an id (boxSnoozeOf).
  */
-function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string } | null {
+function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; from?: SnoozeItem[] } | null {
   const served = t.status5.messages;
   const opener = t.opener as (OrgThread['opener'] & { id?: string; snoozed?: { until: string } }) | undefined;
+  const itemsOf = (xs: ReturnType<typeof read>[]): { from?: SnoozeItem[] } => (xs.every((x) => !!x.id && REPLY_ID_RE.test(x.id)) ? { from: xs.map((x) => ({ id: x.id!, words: (x.r.from === 'opener' ? opener?.text : undefined) ?? x.r.text })) } : {});
   const read = (r: ThreadReply, all: readonly ThreadReply[]) => {
     const post = r.from === 'opener' ? opener : undefined;
     const stands = r.kind === 'ask' && standingAsk(all, t) === r;
-    const status = served[r.id ?? post?.id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
+    const id = r.id ?? post?.id;
+    const status = served[id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
     const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
-    return { r, status, stands, ...(until ? { until } : {}) };
+    return { r, id, status, stands, ...(until ? { until } : {}) };
   };
   const urgent = (xs: ReturnType<typeof read>[]) => MESSAGE_STATUSES5.flatMap((s) => xs.filter((x) => x.status === s))[0];
   const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && (b.readKey ?? !!b.ack) ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
   if (b.kind === 'decision') {
-    const asked = urgent(c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies))));
-    return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: t.closed ? 'acknowledged' : 'decide' };
+    const standing = c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies)));
+    const asked = urgent(standing);
+    return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? { ...said(asked), ...itemsOf(standing.filter((x) => x.status === asked.status)) } : { status: t.closed ? 'acknowledged' : 'decide' };
   }
   const mine = requestsIn(c, b);
   const his = !!b.messages?.length || (b.kind === 'opener' && hisOpener(opener)) || mine.some((r) => r.messageIds.length > 0);
@@ -235,7 +278,11 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // his ask is said once, by its own box where the card draws one.
   const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
   const best = b.live ? undefined : urgent(answers);
-  if (best && !(b.readKey === false && best.status === 'read')) return said(best);
+  if (best && !(b.readKey === false && best.status === 'read')) {
+    // One answer filed under several of his messages is one message to him.
+    const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => x.r.at === best.r.at && flat(x.r.text) === words) : [];
+    return { ...said(best), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
+  }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).

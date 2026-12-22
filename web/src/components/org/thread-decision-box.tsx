@@ -45,20 +45,21 @@ export interface DecisionParts {
  * The decision box. `description`: its words drawn (thread-card-boxes.tsx DecisionRow, as a box's
  * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
  * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides;
+ * `menu`: its "..." (Snooze 10 min), after its keys as every box's;
  * `reply`: its Reply, as every box's (thread-box-reply.tsx), outside the decision's own fields' words.
  */
 /** A decision's question line when its words were only a thread id (taken out of what the card draws). */
 export const THIS_DECISION = "This thread's decision";
 
 
-export function DecisionBox({ parts, description, lead, label, stay, status, reply, when }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode } }) {
+export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);
   // On a chat card whose head says the status, its time still stands there: the row his choice is said in is the card's from the start.
   const headSays = useContext(CardHeadStatus) !== undefined;
-  const lastRow = !!reply?.key || !!cardKey || (below && (!!status || (headSays && !!when)));
+  const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || (headSays && !!when)));
   const inRow = below && lastRow;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
@@ -78,7 +79,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}{menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

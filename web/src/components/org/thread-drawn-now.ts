@@ -1,10 +1,13 @@
 /**
  * A node's threads as the page draws them before the server answers (useOrgThreads.ts): his words
  * filed (heardOn), a patch of his drawn (optimistic), the server's answer to an Acknowledge it kept
- * open (keptOpen), the queue list laid over a read (withQueued), and when the next snooze ends. Pure.
+ * open (keptOpen), the queue list laid over a read (withQueued), and when the next snooze ends
+ * (nextSnoozeEnd) and what its messages are then (waitsEnded). Pure.
  */
-import { nextWaitEnd } from '../../../../src/core/org/thread-status5';
+import { nextWaitEnd, status5Of, type Status5Thread } from '../../../../src/core/org/thread-status5';
+import type { ReplySnooze } from '../../../../src/core/org/thread-message-fields';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import type { ServedStatus5 } from './conversation-status';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { answersReadOn, type AckSeen } from './thread-left';
 import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
@@ -72,6 +75,12 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
 /** What a close, reopen, snooze, watch or a drag in Watching looks like before the server answers. `rows`: the node's threads (answers shared between them read as the server reads them). */
 export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly OrgThread[] = [t]): OrgThread {
   const at = new Date().toISOString();
+  if (patch.snooze_replies) {
+    // His reads out beside it (reads-in-flight.ts) are drawn over it.
+    const { snooze_replies: put, ...more } = patch;
+    const away = judgedAt(repliesSnoozed(t, put, at), Date.parse(at));
+    return Object.keys(more).length ? optimistic(away, more, rows) : away;
+  }
   if (patch.close) return { ...t, closed: { how: patch.close, at, by: 'human' }, updatedAt: at };
   // A watch moves no clock: its own group keeps it where it was (threads-model.ts watchOnly).
   if (patch.watch === false) { const { watched: _w, ...rest } = t; return rest; }
@@ -100,6 +109,50 @@ export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly O
     return { ...rest, updatedAt: at };
   }
   return t;
+}
+
+/** His Snooze of one message in ms (api/org-threads.ts REPLY_SNOOZE): the time drawn until the server's answer gives its own. */
+const REPLY_SNOOZE_MS = 10 * 60_000;
+
+/** What holds a message or its replies: his message, the first post, a reply (src/core/org/thread-message-fields.ts). */
+type ItemRecord = { id?: string; snoozed?: ReplySnooze; replies?: ItemRecord[] };
+
+/** The node's messages `items` name put aside from `at`, or taken back, on whichever record holds each (a reply, the first post). */
+function repliesSnoozed(t: OrgThread, items: NonNullable<OrgThreadPatch['snooze_replies']>, at: string): OrgThread {
+  const named = new Map(items.map((x) => [x.id, x.for]));
+  const until = new Date(Date.parse(at) + REPLY_SNOOZE_MS).toISOString();
+  const put = (r: ItemRecord): ItemRecord => {
+    const x = r.replies ? { ...r, replies: r.replies.map(put) } : r;
+    if (!x.id || !named.has(x.id)) return x;
+    const { snoozed: _was, ...rest } = x;
+    return named.get(x.id) ? { ...rest, snoozed: { until, at, by: 'human' } } : rest;
+  };
+  const { messages, opener } = t as unknown as { messages: ItemRecord[]; opener?: ItemRecord };
+  return { ...t, messages: messages.map(put), ...(opener ? { opener: put(opener) } : {}) } as unknown as OrgThread;
+}
+
+/** `t` with its five-status judged again at `now` by the server's own rule (status5Of), when it was served one. */
+function judgedAt(t: OrgThread & ServedStatus5, now: number): OrgThread {
+  return t.status5 ? { ...t, status5: status5Of(t as unknown as Status5Thread, now) } as OrgThread : t;
+}
+
+/**
+ * The rows with every message whose snooze ended by the page's clock back in its own status: the read at
+ * that moment (nextSnoozeEnd) may be answered by a server whose clock is a little behind, still Wait.
+ * `rows` itself when none ended. Pure.
+ */
+export function waitsEnded(rows: OrgThread[], now: number): OrgThread[] {
+  let ended = false;
+  const out = rows.map((t: OrgThread & ServedStatus5) => {
+    const waits = Object.entries(t.status5?.messages ?? {}).filter(([, s]) => s === 'wait');
+    if (!waits.length) return t;
+    const next: OrgThread & ServedStatus5 = judgedAt(t, now);
+    // By its messages alone: who works now is the server's to say, so a thread still waiting keeps its served word.
+    if (waits.every(([id]) => next.status5!.messages[id] === 'wait')) return t;
+    ended = true;
+    return next;
+  });
+  return ended ? out : rows;
 }
 
 /** The server's answer to an Acknowledge it kept open, over the listed row: no snooze of his holds it any more (his watch does, as the server keeps it). */

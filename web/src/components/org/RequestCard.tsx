@@ -27,7 +27,7 @@ import { Bubble } from './thread-bubble';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
-import { CardBoxMenu } from './thread-card-box-menu';
+import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import { opening, splitItemsOf, type CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { useChatBeside } from './thread-chat-beside';
@@ -96,11 +96,13 @@ interface RequestCardProps {
   onShow: Show;
   onGo: (id: string) => void;
   reply: BoxReplyTo | null;
+  /** What its menu puts aside or brings back: every Response its Acknowledge reads; none: no such row. */
+  snooze: BoxSnooze | null;
   /** Its way back to one line (thread-box-line.tsx). */
   fold?: ReactNode;
 }
 
-export function RequestCard({ run, heads, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, answeredIn, onShow, onGo, reply: to, fold }: RequestCardProps) {
+export function RequestCard({ run, heads, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, answeredIn, onShow, onGo, reply: to, snooze, fold }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -156,7 +158,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
             {stay.label}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
             {lead && !live && !(open && stay.on) && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), lead.ack!.id)}>Acknowledge</button>}
-            {(beside || splits.length > 0 || regroups.length > 0) && <CardBoxMenu label="More for this request" onShow={beside ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} splits={splits} regroups={regroups} />}
+            {(beside || splits.length > 0 || regroups.length > 0 || snooze) && <CardBoxMenu label="More for this request" onShow={beside ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} splits={splits} regroups={regroups} snooze={snooze} />}
           </span>
         </div>
         {reply.field}

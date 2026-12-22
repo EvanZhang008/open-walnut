@@ -22,7 +22,7 @@ import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
-import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
+import { heardOn, keptOpen, nextSnoozeEnd, optimistic, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
@@ -123,7 +123,7 @@ function redraw(taskId: string): OrgThread[] | null {
   const patched = n.read && n.pending.size
     ? n.read.map((t) => { const p = n.pending.get(t.id); return p ? optimistic(t, p, n.read!) : t; })
     : n.read;
-  n.drawn = patched && drawLeft(patched, n.left, now);
+  n.drawn = patched && drawLeft(waitsEnded(patched, now), n.left, now);
   // The lists draw the marks now: the card he acted on is theirs again (a list of the ones in progress may show it).
   let handed = false;
   for (const m of n.left.values()) if (m.card) { delete m.card; handed = true; }

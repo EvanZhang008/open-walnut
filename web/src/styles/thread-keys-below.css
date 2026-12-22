@@ -231,7 +231,7 @@
 .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-entry-by { order: -1; }
 /* Where his words go takes a line under the field; a message's last row stands above that line too. */
 .org-thread.is-keys-below.is-popped { --keys-foot: 84px; }
-.org-thread.is-keys-below .ask-card-answer .org-thread-ack-all { order: 2; }
+.org-thread.is-keys-below .ask-card-answer :is(.org-thread-ack-all, .org-thread-ack-all-room) { order: 2; }
 /* The key of the card is ink, not the blue of an open choice above it: the family's primary key in the page's words and ground. */
 .org-thread.is-keys-below .org-thread-ack-all { --btn-primary-fill: var(--fg); --btn-primary-fill-hover: var(--fg-secondary); --on-accent: var(--bg); }
 

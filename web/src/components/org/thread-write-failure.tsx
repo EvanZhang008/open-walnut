@@ -85,7 +85,7 @@ export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string)
   const how: WriteHow = patch.unack ? 'undo'
     : patch.close === 'dropped' ? 'drop'
     : patch.close || patch.ack_answers || patch.ack_answer || patch.ack_replies ? 'ack'
-    : patch.snooze !== undefined ? 'snooze'
+    : patch.snooze !== undefined || patch.snooze_replies ? 'snooze'
     : patch.watch !== undefined || patch.watch_at !== undefined ? 'watch'
     : patch.reopen ? 'reopen'
     : patch.branch_of !== undefined ? 'move'

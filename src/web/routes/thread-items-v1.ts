@@ -62,9 +62,11 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     if (typeof x.id !== 'string' || !REPLY_ID_RE.test(x.id)) throw new RouteError(400, 'bad_request', `${field}[${i}].id must be a reply id (rp-...): thread_get shows each reply's id.`)
     if (x.tldr !== undefined && x.tldr !== null && !validTldr(x.tldr)) throw new RouteError(400, 'bad_request', `${field}[${i}].tldr must be one line (no line break) of at most ${ITEM_TLDR_MAX} characters, or null to take it off.`)
     if (x.snooze !== undefined && x.snooze !== null && typeof x.snooze !== 'string') throw new RouteError(400, 'bad_request', `${field}[${i}].snooze must be an ISO time or a duration ("10m", "4h"), or null.`)
+    if (x.words !== undefined && typeof x.words !== 'string') throw new RouteError(400, 'bad_request', `${field}[${i}].words must be the message's words as the card drew them.`)
     const replyTo = refOf(x.reply_to, `${field}[${i}].reply_to`)
     return {
       id: x.id,
+      ...(x.words !== undefined ? { words: x.words } : {}),
       ...(x.tldr !== undefined ? { tldr: x.tldr as string | null } : {}),
       ...(replyTo !== undefined ? { replyTo } : {}),
       ...(x.snooze !== undefined ? { snooze: x.snooze === null ? null : { until: parseSnoozeUntil(x.snooze as string, at) } } : {}),
@@ -96,13 +98,14 @@ function onceEach(key: string, list: ReadonlyArray<{ id: string }> | undefined):
  * The thread PATCH's `snooze_replies` (threads_conversation_status: his Snooze of the node's messages,
  * thread-status5.ts reads each as Wait until then) as this door's stamps of thread `thread`: 1 to
  * ITEMS_MAX items, each `{ id: 'rp-...', for }`, `for` a duration ("10m", "4h", "3d") or an ISO time, or
- * null to take the snooze off: read as `replies[].snooze` is (stampsOf), so both doors refuse alike.
+ * null to take the snooze off, and `words`, the message as his card drew it (other words now: 409
+ * thread_changed, nothing written): read as `replies[].snooze` is (stampsOf), so both doors refuse alike.
  */
 export function snoozeStampsOf(v: unknown, thread: string, by: ItemStamps['by'], at: string): ItemStamps & { replies: NonNullable<ItemStamps['replies']> } {
   const replies = listOf(v, 'snooze_replies')!.map((r, i) => {
     const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
     if (!('for' in x)) throw new RouteError(400, 'bad_request', `snooze_replies[${i}].for is required: a duration ("10m", "4h") or an ISO time, or null to take the snooze off.`)
-    return { id: x.id, snooze: x.for }
+    return { id: x.id, snooze: x.for, ...(x.words !== undefined ? { words: x.words } : {}) }
   })
   return stampsOf({ replies }, thread, by, at, 'snooze_replies') as ItemStamps & { replies: NonNullable<ItemStamps['replies']> }
 }

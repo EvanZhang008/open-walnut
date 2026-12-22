@@ -269,6 +269,9 @@ export async function fetchOrgThread(taskId: string, threadId: string): Promise<
   } catch { return null; }
 }
 
+/** How long his Snooze of one message lasts (his design: Snooze 10 min). */
+export const REPLY_SNOOZE = '10m';
+
 export interface OrgThreadPatch {
   /** The task whose record the card is (thread-owner.ts ownerField): set only on the request, never kept with the card. */
   owner?: string;
@@ -294,6 +297,8 @@ export interface OrgThreadPatch {
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;
+  /** Messages of the node put aside by id (rp-...) for REPLY_SNOOZE, or taken back (`for: null`): threads_conversation_status. `words`: as his card drew it; other words since, and the server refuses (thread_changed). */
+  snooze_replies?: Array<{ id: string; for: typeof REPLY_SNOOZE | null; words?: string }>;
   /** Put it on his Watching list, or take it off. */
   watch?: boolean;
   /** Its place on the Watching list (an ISO time; oldest first): a drag. */

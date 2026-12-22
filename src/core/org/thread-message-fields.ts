@@ -37,7 +37,7 @@ export interface ItemStamps {
   thread: string;
   by: ThreadWriter;
   artifacts?: ThreadArtifact[] | null;
-  replies?: ReadonlyArray<{ id: string; tldr?: string | null; replyTo?: ItemRef | null; snooze?: { until: string } | null }>;
+  replies?: ReadonlyArray<{ id: string; tldr?: string | null; replyTo?: ItemRef | null; snooze?: { until: string } | null; /** The message's words as his card drew them: other words now, and nothing is set (thread_changed). */ words?: string }>;
   messages?: ReadonlyArray<{ id: string; replyTo?: ItemRef | null }>;
 }
 
@@ -108,7 +108,8 @@ export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no
 /**
  * The refusal of `s` on the file's thread `s.thread`, or null. A thread that moved to another node
  * (its pointer or the copy it left) or was merged into another: 409 naming where it is now; a
- * message the thread does not hold (gone since the caller read it): 404; a reply-to naming a message
+ * message the thread does not hold (gone since the caller read it): 404; one whose words are no longer the ones
+ * he saw (`words`): 409, as his Acknowledge of it is; a reply-to naming a message
  * no thread of the node holds (a merge or move took it, or it never was): 400 naming it. Pure.
  */
 export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): ItemsRefusal | null {
@@ -120,6 +121,9 @@ export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): Item
   const { node, his } = idsOf(t);
   const missing = [...(s.replies ?? []).filter((r) => !node.has(r.id)), ...(s.messages ?? []).filter((m) => !his.has(m.id))].map((x) => x.id);
   if (missing.length) return { status: 404, code: 'no_message', message: `Not in thread ${s.thread}: ${missing.join(', ')} (thread_get lists its message ids and each reply's id).` };
+  const flat = (x: unknown): string => (isStr(x) ? x.replace(/\s+/g, ' ').trim() : '');
+  const reworded = (s.replies ?? []).find((r) => r.words !== undefined && flat((node.get(r.id) as { text?: unknown }).text) !== flat(r.words));
+  if (reworded) return { status: 409, code: 'thread_changed', message: `The message ${reworded.id} in thread ${s.thread} changed after he saw it: nothing was set on it, it stays on his card for him to read.` };
   const refs = [...(s.replies ?? []), ...(s.messages ?? [])].map((x) => x.replyTo).filter((r): r is ItemRef => !!r);
   const nowhere = refs.filter((r) => !holds(threads, r));
   return nowhere.length ? { status: 400, code: 'bad_input', message: `reply_to names a message no thread of this node holds: ${nowhere.map((r) => `${r.id} in ${r.thread}`).join(', ')} (thread_get lists each thread's message ids and each reply's id).` } : null;
