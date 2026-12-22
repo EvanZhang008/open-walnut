@@ -1,0 +1,114 @@
+/* A thread card with the keys of each message at its very bottom (experiment threads_keys_below;
+   components/org/keys-below.ts). The design he picked on the live page of 2026-12-22, where the grey card
+   is the thread, each white card one message, and every key is at the bottom of what it acts on:
+
+     name                                 where from, when   status   x     pinned at the list's top
+     its one line
+     > Description
+     ------------------------------------------------------------------     the card's only line
+     > Load earlier
+     [ who / words / answer / choices / status, time ... keys ]             the last row stays in sight
+     [ reply field ][ Acknowledge n replies ][ Snooze ... ]                 pinned at the list's bottom
+
+   --keys-foot: the room of the card's own last row, which a message's pinned row stands on. */
+
+/* One column, wide enough to read across, in the middle of the list. */
+.is-keys-below-list :is(.org-thread-group, .org-thread-list) > * { width: 100%; max-width: 900px; align-self: center; }
+
+.org-thread.is-keys-below {
+  --keys-foot: 58px; --thread-ground: var(--bg-secondary);
+  padding: 0 12px; gap: 0; border-color: transparent; border-radius: var(--radius-lg); background: var(--thread-ground);
+}
+
+/* --- the head: the thread's name at the left, its status at the right, its one line under it */
+.org-thread.is-keys-below:not(.is-popped) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.org-thread.is-keys-below:not(.is-popped) > * { grid-column: 1 / -1; min-width: 0; }
+.org-thread.is-keys-below > .org-thread-head {
+  grid-row: 1; position: sticky; top: 0; z-index: 4; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px; row-gap: 2px;
+  margin-inline: -12px; width: calc(100% + 24px); padding: 12px 38px 9px 18px; background: var(--thread-ground); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.org-thread.is-keys-below > .org-thread-head > .org-thread-title { grid-column: 1; grid-row: 1; }
+.org-thread.is-keys-below .org-thread-title { font-size: var(--font-size-xl, 17px); line-height: 1.35; font-weight: 650; }
+.org-thread.is-keys-below > .org-thread-head > .org-thread-meta { grid-column: 2; grid-row: 1; max-width: 260px; padding-right: 0; }
+.org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 3; grid-row: 1; font-size: var(--font-size-sm); font-weight: 600; }
+.org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-row: 2; color: var(--fg-secondary); }
+.org-thread.is-keys-below > .org-thread-close { grid-column: 1 / -1; grid-row: 1; justify-self: end; align-self: start; position: sticky; top: 9px; right: auto; margin: 9px -4px 0 0; z-index: 5; }
+.org-thread.is-keys-below > .org-thread-id { margin: 0 6px 0 0; }
+
+/* A thread of a task below is drawn in the ask card: its title row (status, where from) and its name are two parts. */
+.org-thread.is-keys-below.is-popped > .ask-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; gap: 0 12px; container-type: normal; }
+.org-thread.is-keys-below.is-popped > .ask-card > * { grid-column: 1 / -1; min-width: 0; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question {
+  grid-column: 1 / -1; grid-row: 1; position: sticky; top: 0; z-index: 4; margin-inline: -12px; padding: 12px 18px 9px;
+  background: var(--thread-ground); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 330px; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-tldr { margin-top: 2px; color: var(--fg-secondary); }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title {
+  grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 14px; z-index: 5; width: 316px; margin: 14px 22px 0 0;
+  flex-wrap: nowrap; justify-content: flex-end; column-gap: 10px;
+}
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > .org-thread-state { order: 3; margin: 0; font-size: var(--font-size-sm); font-weight: 600; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > .org-thread-from { flex: 0 1 auto; min-width: 0; max-width: none; margin-left: auto; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-close { grid-column: 1 / -1; grid-row: 1; justify-self: end; align-self: start; position: sticky; top: 9px; right: auto; margin: 9px -4px 0 0; z-index: 6; }
+
+/* --- the Description, then the one line, then the messages */
+.org-thread.is-keys-below .org-thread-description-row { padding: 0 6px 6px; }
+.org-thread.is-keys-below .org-thread-boxes-ground { margin-inline: -12px; padding: 10px 12px 12px; border-top: 1px solid var(--border-strong, var(--border)); gap: 10px; }
+.org-thread.is-keys-below .org-thread-boxes { gap: 10px; }
+.org-thread.is-keys-below .org-thread-boxes-earlier-row { padding-inline: 6px; }
+
+/* --- one message: who, the words, the answer or the choices, its last row */
+.org-thread.is-keys-below .org-thread-box { gap: 0; padding: 13px 18px 0; border-radius: 14px; box-shadow: var(--card-shadow); }
+.org-thread.is-keys-below .org-thread-box > * + * { margin-top: 6px; }
+.org-thread-box-first, .org-thread-box-last { display: block; height: 0; }
+.org-thread-box-who { font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; color: var(--fg-secondary); }
+.org-thread.is-keys-below .org-thread-box > .org-thread-box-first + * { margin-top: 0; }
+.org-thread.is-keys-below .org-thread-box > .org-thread-box-who + .org-thread-q { margin-top: 1px; }
+/* His words head the message as its title, never a bubble inside a card. */
+.org-thread.is-keys-below .org-thread-box .org-thread-bubble { margin: 0; padding: 0; max-width: none; width: auto; border: 0; border-radius: 0; background: none; font-size: 15px; line-height: 1.5; font-weight: 600; color: var(--fg); }
+.org-thread.is-keys-below .org-thread-box .org-thread-bubble:not(.is-static):hover { background: none; color: var(--accent-text); }
+.org-thread.is-keys-below .org-thread-decision-question { font-size: 15px; line-height: 1.5; font-weight: 600; }
+/* Its last row: the status it has, when, and what he can do; it stands on the card's own last row while the
+   message is longer than the list, once 120 px of it are in view (the row's own top margin, given back by
+   the mark before it, holds it under the first words). */
+.org-thread.is-keys-below .org-thread-box > .org-thread-box-last { margin: 0 0 -120px; }
+.org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta {
+  position: sticky; bottom: var(--keys-foot); z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 46px;
+  margin: 126px -18px 0; padding: 7px 12px 9px 18px; background: var(--card-bg); border-radius: 0 0 14px 14px;
+}
+.org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta::before { content: ''; position: absolute; inset: auto 0 100%; height: 10px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
+.org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status { margin: 0; font-weight: 600; }
+.org-thread.is-keys-below .org-thread-box-end { gap: 6px; }
+.org-thread.is-keys-below .org-thread-box-reply { margin: 0 0 12px; }
+
+/* --- the card's last row: the reply field, then "Acknowledge n replies" at its right, then the card's tools */
+.org-thread.is-keys-below > .org-thread-follow.is-card-field,
+.org-thread.is-keys-below > .ask-card-answer,
+.org-thread.is-keys-below > .ask-card.org-thread-ask,
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; align-self: end; }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 2; align-self: end; padding-left: 8px; min-height: 58px; }
+.org-thread.is-keys-below > .ask-card.org-thread-ask > .ask-card-answer { margin: 0; min-height: 38px; }
+.org-thread.is-keys-below > :is(.ask-card-answer, .org-thread-actions):has(.org-thread-ack-all) { position: sticky; margin: 0; padding: 8px 0 12px 8px; }
+.org-thread.is-keys-below.is-popped .ask-card-answer .org-answer-words { order: 1; }
+.org-thread.is-keys-below .ask-card-answer .org-thread-ack-all { order: 2; }
+/* The key of the card is ink, not the blue of an open choice above it. */
+.org-thread.is-keys-below .ask-card-answer .btn.btn-primary.org-thread-ack-all:not(:disabled) { background: var(--fg); color: var(--bg); font-weight: 600; }
+
+/* --- narrow: the field takes its own line, the keys follow it; the name keeps the row it shares with its status */
+@container (max-width: 640px) { .org-thread.is-keys-below { --keys-foot: 58px; } }
+@media (max-width: 640px) {
+  .org-thread.is-keys-below { --keys-foot: 98px; padding-inline: 8px; }
+  .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { margin-inline: -8px; padding-inline: 14px; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 170px; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title { width: 150px; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > :is(.org-thread-from, .org-thread-id) { display: none; }
+  .org-thread.is-keys-below .org-thread-boxes-ground { margin-inline: -8px; padding-inline: 8px; }
+  .org-thread.is-keys-below .org-thread-box { padding-inline: 14px; }
+  .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta { margin-inline: -14px; padding-inline: 14px 8px; gap: 6px; flex-wrap: wrap; }
+  .org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1 / -1; bottom: 44px; padding-bottom: 4px; }
+  .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1 / -1; min-height: 44px; padding: 0 0 8px; }
+}

@@ -1057,6 +1057,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_keys_below',
+    name: 'Thread card with its keys at the bottom',
+    summary: 'Each message of a thread card has its status and keys at its very bottom; the card ends with your reply field, then Acknowledge n replies.',
+    description: 'On a thread card drawn as boxes (threads_card_boxes) every message reads top to bottom: who wrote it, the words, the answer or the choices, then one last row with its status, its time and its keys. That row stays in sight while you read a long answer. The thread\'s name, its one line and its status stay at the top of the card; the card ends with your reply field and, to its right, "Acknowledge n replies", which counts only the answers you have had on screen to their end. Cards are one column wide enough to read across. Off: the status at the top of each message and the card\'s keys under the field, as before.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_holding_ack',
     name: 'A reply that is still working gets its own Acknowledge',
     summary: 'A long reply that ends with still working is yours to read: its box gets an Acknowledge and its time line.',

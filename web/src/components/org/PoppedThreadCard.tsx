@@ -74,7 +74,8 @@ import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardDescriptionOf } from './thread-description';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
-import { CardAckAll } from './CardAckAll';
+import { ackEachBox, CardAckAll } from './CardAckAll';
+import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { poppedCardAck } from './thread-card-ack';
 import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
@@ -149,6 +150,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxCard = useMemo(() => (replyCard && t.heldAsk ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, replyCard, boxThread, card]);
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
+  // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
+  const keysBelow = useKeysBelow() && boxed;
   // The sweep of a Threads list (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
   const sweepOn = useExperimental('threads_sweep');
   // A result it carries for his thread here: the card's own Acknowledge closes it on its task, as without boxes, so no box carries one.
@@ -235,7 +238,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const decision: DecisionParts | undefined = decides ? {
     ...(names && questionSaysTitle(question, t.title) ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={question} shortLinks testId="org-thread-popped-ask" /> }),
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
-    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} /><HeldField threadId={t.id} field={field} /></>,
+    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{!keysBelow && <HeldField threadId={t.id} field={field} />}</>,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
@@ -245,7 +248,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   return (
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
@@ -268,7 +271,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
@@ -289,7 +292,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* A Compact call from its menu that did not go, on its own line of the answer row, where the node's own card says it:
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />
-          {decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+          {decision ? (keysBelow && !letter && (<>
+            <HeldField threadId={t.id} field={field} />
+            <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />
+          </>)) : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,

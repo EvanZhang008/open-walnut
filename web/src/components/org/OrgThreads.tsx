@@ -109,6 +109,7 @@ import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { CardField } from './thread-card-field';
 import { useCardFieldSlot } from './card-field-slot';
+import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
@@ -148,7 +149,7 @@ import { CardIdWordsOf, TitleWords, useRowWords, messageRowsOf, saysToHim } from
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
-import { CardAckAll } from './CardAckAll';
+import { ackEachBox, CardAckAll } from './CardAckAll';
 import { useCompactFailure } from './useThreadCompact';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
@@ -373,12 +374,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // sends file under the open decision, else the newest box that takes words, read at each send. By the
   // thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
+  // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat.
+  const below = useKeysBelow() && boxed && !compact;
   // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds.
   const fieldSlot = useCardFieldSlot();
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t, now, state, leave, tasks, decides, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}) };
+  const boxProps = { t, now, state, leave, tasks, decides: decides && !below, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -456,7 +459,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   return (
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
@@ -580,7 +583,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<ThreadLetterAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
-      {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} />}
+      {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} {...(below ? { ackAll: <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} /> } : {})} />}
       {(needs || choice) && <CardWriteFailure failure={leave.failure ?? compactFailed} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
@@ -734,6 +737,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   // Each list newest change first, or with threads_feed_stable in the order its cards came (useThreadLists.ts).
   const stable = useExperimental('threads_feed_stable');
+  const keysBelow = useKeysBelow();
   const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey(true));
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return stable ? inEntryOrder(l, null) : l; }, [all, triageIds, stable]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
@@ -871,7 +875,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
-    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
+    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}

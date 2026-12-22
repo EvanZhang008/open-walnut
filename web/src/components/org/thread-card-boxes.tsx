@@ -83,6 +83,7 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
+import { useKeysBelow, useReadToEnd } from './keys-below';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
@@ -96,6 +97,7 @@ import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
+import '@/styles/thread-keys-below.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -181,24 +183,33 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
+  // threads_keys_below: its status beside its keys at its foot, his words named as his; the answer read to its end counts for "Acknowledge n replies".
+  const below = useKeysBelow();
+  const firstLine = useRef<HTMLElement>(null);
+  const lastLine = useRef<HTMLElement>(null);
+  useReadToEnd(t.id, below && !live ? ack : null, firstLine, lastLine);
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
-      {(label || status) && (
+      {below && <i ref={firstLine} className="org-thread-box-first" aria-hidden="true" />}
+      {(label || (status && !below)) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {/* Its own status first (threads_conversation_status), then the quiet head of the node's own words. */}
-          {status}
+          {!below && status}
           {label}
           {/* Not read yet (the carried note while its summary is unread): the one unread dot every list uses. */}
           {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
         </div>
       )}
       {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
+      {below && bubbles.length > 0 && <span className="org-thread-box-who">You</span>}
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && t.opener?.by === 'human'} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
+      {below && <i ref={lastLine} className="org-thread-box-last" aria-hidden="true" />}
       <div className="org-thread-entry-meta">
+        {below && status}
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           <LiveWhen t={t} live={live}>{foot}</LiveWhen>
           {b.shared ? ' · one reply to this and another thread' : ''}

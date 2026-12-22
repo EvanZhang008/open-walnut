@@ -3,7 +3,7 @@
  * naming the task that already asks its decision, Snooze and the Watch eye, and the answer row of a card
  * that waits on him. Moved out of OrgThreads.tsx whole.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
@@ -255,10 +255,12 @@ export function ChoiceStatus({ c }: { c: Pick<ThreadChoice, 'failed' | 'sent'> }
  * Snooze. A click is his answer in words (the label), filed under the thread like a typed reply.
  * `options` false: the card draws its choices in its decision box instead (threads_card_boxes).
  */
-export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, options = true, field = true }: {
+export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, options = true, field = true, ackAll }: {
   t: OrgThread; owner: Task | undefined; onFollowUp: OnFollowUp; snoozed: boolean; state: OrgThreadsState; watched: boolean; options?: boolean;
   /** The card's one field; false where its decision box draws the decision's own (DecisionChoices `field`): a second would say the same. */
   field?: boolean;
+  /** The card's "Acknowledge n replies" beside its decision (threads_keys_below): it reads the other boxes, never answers. */
+  ackAll?: ReactNode;
 }) {
   const choice = useThreadChoice(t, onFollowUp, state);
   const { leave } = choice;
@@ -280,7 +282,8 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
           if (ok) choice.markSent();
           return ok;
         }} />}
-      </>) : field ? <NoSessionReply owner={owner} /> : undefined}
+        {ackAll}
+      </>) : field ? <NoSessionReply owner={owner} /> : ackAll}
       tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />}
     />
   );
