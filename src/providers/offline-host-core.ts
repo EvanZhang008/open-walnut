@@ -3192,7 +3192,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           return ok({ queued: true, offline: true, kind: first.kind, seq: first.seq, opId: String(first.opId), rev: first.rev ?? 1, duplicate: true, ...(typeof firstTask === 'string' ? { taskId: firstTask } : {}), ...noteBits })
         }
       }
-      const opId = typeof req.opId === 'string' ? req.opId : `op-${deps.randomHex(8)}`
+      const opId = typeof req.opId === 'string' ? req.opId : `op-${Math.floor(deps.now()).toString(16).padStart(12, '0')}${deps.randomHex(8)}`
       // WP11: a note save (cap note-journal-v1); its own checks and lock.
       if (name === 'note_put' || name === 'note_delete') return followerNote(home, name, args, actor, opId)
       // Task B: a session's or plugin job's call the follower decided (follower-calls).

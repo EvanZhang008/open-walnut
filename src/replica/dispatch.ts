@@ -63,6 +63,7 @@ import { wasNotSent } from '../host-server/daemon-link.js'
 import type { Route } from '../host-server/route.js'
 import { classify, isRead, type AwayRule, type RouteDecision } from './route-table.js'
 import { HELPER_SCOPE_REFUSAL, helperCallAllowed } from '../lib/self-api-root.js'
+import { timeHex } from '../lib/time-ordered-id.js'
 import { closeAtFrame, closeFrame, FrameCursor } from './ws-frames.js'
 import { LEADER_READ_DEADLINE_MS, LEADER_READ_MAX_TRIES, mayTryLeaderReadAgain } from '../core/leader-read-recovery.js'
 import { NO_COPY_MESSAGE, leaderWordsIn } from '../core/replication/needs-leader.js'
@@ -225,8 +226,9 @@ export interface Dispatcher {
   counts(): { inFlight: number; spliced: number; standIn: number; handshakes: number }
 }
 
+/** An op id for a client that sent none: begins with the time (lib/time-ordered-id.ts), as the web client's. */
 export function mintOpId(): string {
-  return 'op-' + crypto.randomBytes(8).toString('hex')
+  return `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
 }
 
 function sleep(ms: number): Promise<void> {

@@ -17,9 +17,10 @@
  * to the same arguments; clients and the server take that key out before the op's
  * arguments are checked.
  *
- * No Walnut imports: the CLI bundle and the daemon carry this file.
+ * No Walnut imports but one leaf: the CLI bundle and the daemon carry this file.
  */
 import { randomUUID } from 'node:crypto'
+import { timeOrderedUuid } from './time-ordered-id.js'
 
 /** The argument key a caller re-running a call puts its id in. Never an op's own argument. */
 export const CALL_ID_ARG = '_call_id'
@@ -30,7 +31,8 @@ export const CALL_ID_ARG = '_call_id'
  */
 export const CALL_ID_RE = /^oc-[A-Za-z0-9_-]{8,48}$/
 
-export function newCallId(newId: () => string = randomUUID): string {
+/** A new call's id: begins with the time, so the ledger rows of its writes lie together (time-ordered-id.ts). */
+export function newCallId(newId: () => string = () => timeOrderedUuid(randomUUID())): string {
   return `oc-${newId().replace(/-/g, '')}`
 }
 

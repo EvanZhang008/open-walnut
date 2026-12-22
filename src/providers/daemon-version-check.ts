@@ -130,6 +130,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/tool-answer-fit.ts',
   'src/lib/tool-answer-size.ts',
   'src/lib/op-call-id.ts',
+  'src/lib/time-ordered-id.ts',
   // Where the CLI and the MCP server keep the calls no Walnut answered, imported by both.
   'src/lib/no-answer-report.ts',
   // Waits counted awake (the relays of the daemon, the socket wait of the CLI) on the sleep ledger,

@@ -8,6 +8,8 @@ import type { UsageFilter } from './types.js';
 import type { scanHostUsage } from '../../providers/usage-host-core.js';
 import { CostRollup, BILLED_DAY_RESPONSE_CLAUSE } from './cost-rollup.js';
 import { clause } from '../../utils/format.js';
+import { readOffThread } from '../../lib/sqlite-read-worker.js';
+import { timeHex } from '../../lib/time-ordered-id.js';
 
 type HostEvidence = Awaited<ReturnType<typeof scanHostUsage>>;
 export type UsageEvidence = HostEvidence & {
@@ -40,6 +42,29 @@ export interface UsageReader {
 /** The columns importHost's upsert sets: a stored row equal to the new one in all of them is left as it is. */
 const UPSERT_COLUMNS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_5m', 'cache_write_1h', 'cache_creation_tokens',
   'estimate_usd', 'verification', 'pricing_version', 'timestamp', 'date', 'source', 'session_id', 'task_id', 'project', 'title', 'agent_id'] as const;
+
+/**
+ * A response's identity: the machine that read it, its model and the provider's id for it. Rows stored
+ * before 2026-12-22 have it whole as their id.
+ */
+function responseDigest(host: string, model: string, responseId: string): string {
+  return crypto.createHash('sha256').update(`${host}\0${model}\0${responseId}`).digest('hex');
+}
+
+/** How much of the digest an id keeps after its time. */
+const ID_DIGEST = 40;
+
+/**
+ * A new row's id: `t`, the response's time, then its digest. The time first, so an import's rows share
+ * the id index's last pages: keyed by the digest alone (random), each of 45,000 responses a day took an
+ * index page of its own, 67% of what the checkpoints of this file copied (2026-12-22, the page numbers
+ * in its live WAL). A response read again has the same time, so the same id; one whose time moved is
+ * found by findMoved. Every older id stays as it is: a digest is hex, and never begins with `t`.
+ */
+function responseRowId(timestamp: string, digest: string): string {
+  const ms = Date.parse(timestamp);
+  return `t${timeHex(Number.isFinite(ms) ? ms : 0)}-${digest.slice(0, ID_DIGEST)}`;
+}
 
 /** The aggregates of getOverview a caller can ask for alone. */
 export type OverviewPart = 'daily' | 'bySource' | 'byModel' | 'byAgent' | 'recent' | 'sessions';
@@ -122,7 +147,7 @@ export class ResponseUsageStore {
       const verification: Verification = !r.complete ? 'incomplete' : r.verification !== 'matched' ? 'unverified'
         : priced.costUsd === null ? 'unpriced' : 'verified';
       rows.push({
-        id: crypto.createHash('sha256').update(`${host}\0${r.model}\0${r.responseId}`).digest('hex'),
+        id: responseRowId(r.timestamp, responseDigest(host, r.model, r.responseId)),
         host, responseId: r.responseId, timestamp: r.timestamp,
         date: dateFormat.format(new Date(r.timestamp)),
         source: owner?.lane?.startsWith('chat:') ? 'chat' : 'session', model: r.model, sessionId: r.sessionId,
@@ -165,6 +190,7 @@ export class ResponseUsageStore {
     // With several copies stored, the one the rollup keeps (cost-rollup.ts keptCopy), so its removal of the others never takes this one.
     const stored = this.db.prepare('SELECT rowid, id, host, model, response_id responseId FROM response_usage WHERE session_id=? AND date=?');
     const pairs = new Map<string, Map<string, string>>();
+    const unseen: StoredResponse[] = [];
     for (const row of rows) {
       const pair = `${row.sessionId}\0${row.date}`;
       let ids = pairs.get(pair);
@@ -180,8 +206,9 @@ export class ResponseUsageStore {
       }
       const key = `${row.model}\0${row.responseId}`;
       const existing = ids.get(key);
-      if (existing) row.id = existing; else ids.set(key, row.id);
+      if (existing) row.id = existing; else { ids.set(key, row.id); unseen.push(row); }
     }
+    await this.findMoved(host, unseen);
     // A re-import may move a response to another day or session: its old pair is
     // re-summed too, or the per-day sums would still count it there.
     const before = this.db.prepare('SELECT session_id sessionId, date FROM response_usage WHERE id=?');
@@ -223,6 +250,39 @@ export class ResponseUsageStore {
       this.db.prepare('DELETE FROM usage_pairs_owed WHERE seq <= ?').run(owed[owed.length - 1]!.seq);
     }
     return { host, responses: rows.length, verified: matched, unverified: rows.length - matched, checks };
+  }
+
+  /**
+   * Rows of an import that no stored row of their session and day is, but that may be stored all the
+   * same: a response whose day or session changed since it was stored takes its stored row's id, so it
+   * is moved, never counted twice.
+   *
+   *  - stored before 2026-12-22: its id is the digest, whatever its time (one lookup by the key);
+   *  - stored since at the same time: it has the id it gets now;
+   *  - stored since at another time. A response's time is its earliest line's (usage-scan-core.ts
+   *    ownerBefore), so it only ever moves back, when an earlier copy turns up: such a row reads as one
+   *    from before the host's last finished pass (or its host has none yet), and only for those are the
+   *    ids from its new time on read, off the loop. An import of new responses reads none.
+   */
+  private async findMoved(host: string, rows: readonly StoredResponse[]): Promise<void> {
+    if (!rows.length) return;
+    const byId = this.db.prepare('SELECT 1 FROM response_usage WHERE id=?');
+    const until = (this.db.prepare('SELECT until FROM usage_checks WHERE host=?').get(host) as { until: string } | undefined)?.until ?? '';
+    const late = new Map<string, StoredResponse>();
+    for (const [i, row] of rows.entries()) {
+      const digest = responseDigest(host, row.model, row.responseId);
+      if (byId.get(digest)) row.id = digest;
+      else if (!(Date.parse(row.timestamp) >= Date.parse(until)) && !byId.get(row.id)) late.set(digest.slice(0, ID_DIGEST), row);
+      if (i % 100 === 99) await setImmediate();
+    }
+    if (!late.size) return;
+    const from = [...late.values()].reduce((min, r) => (r.id < min ? r.id : min), 'u');
+    if (!this.db.prepare("SELECT 1 FROM response_usage WHERE id >= ? AND id < 'u' LIMIT 1").get(from)) return;
+    const [found] = await readOffThread(this.db, [{
+      sql: `SELECT id FROM response_usage WHERE id >= ? AND id < 'u' AND substr(id, ${1 + 12 + 1 + 1}) IN (SELECT value FROM json_each(?))`,
+      args: [from, JSON.stringify([...late.keys()])],
+    }]);
+    for (const { id } of (found ?? []) as { id: string }[]) late.get(id.slice(1 + 12 + 1))!.id = id;
   }
 
   getSessionUsage(sessionId: string) {

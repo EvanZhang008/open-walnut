@@ -7,6 +7,8 @@
  * mints for a client that sends none (src/replica/dispatch.ts mintOpId).
  */
 
+import { timeHex } from '../../../src/lib/time-ordered-id';
+
 export const OP_ID_HEADER = 'x-walnut-op-id';
 
 /**
@@ -22,7 +24,8 @@ export const DEFAULT_WRITE_WAIT_MS = 15_000;
 export function mintOpId(): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
-  let hex = '';
+  // The time first: the server's ledger keys a row by this id (src/lib/time-ordered-id.ts).
+  let hex = timeHex();
   for (const b of bytes) hex += b.toString(16).padStart(2, '0');
   return `op-${hex}`;
 }

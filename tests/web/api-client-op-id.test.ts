@@ -47,8 +47,8 @@ describe('op ids on HTTP writes', () => {
     expect(calls[2]!.headers[WAIT_HEADER]).toBeUndefined();
   });
 
-  it('mintOpId is op- and 16 hex digits; only writing methods carry one', () => {
-    expect(mintOpId()).toMatch(/^op-[0-9a-f]{16}$/);
+  it('mintOpId is op-, the time and 16 random hex digits; only writing methods carry one', () => {
+    expect(mintOpId()).toMatch(/^op-[0-9a-f]{28}$/);
     expect(isWriteMethod('post')).toBe(true);
     expect(isWriteMethod('DELETE')).toBe(true);
     for (const m of ['GET', 'HEAD', 'OPTIONS']) expect(isWriteMethod(m)).toBe(false);

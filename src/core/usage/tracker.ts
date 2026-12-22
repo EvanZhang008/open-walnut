@@ -12,6 +12,7 @@ import path from 'node:path';
 import { computeCost } from './pricing.js';
 import { log } from '../../logging/index.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
+import { timeOrderedUuid } from '../../lib/time-ordered-id.js';
 import { ensureLateIndexes, type LateIndex } from '../../lib/sqlite-late-index.js';
 import { lateIndexReport } from '../late-index-report.js';
 import type { RecordParams, UsageRecord, UsageSummary, DailyCost, UsageByGroup, UsagePeriod, UsageFilter, UsageOverview } from './types.js';
@@ -118,7 +119,8 @@ export class UsageTracker {
   record(params: RecordParams): UsageRecord {
     const db = this.getDb();
     const now = new Date();
-    const id = crypto.randomUUID();
+    // Begins with the time, so the rows of one day share the id index's pages (lib/time-ordered-id.ts).
+    const id = timeOrderedUuid(crypto.randomUUID(), now.getTime());
     const timestamp = now.toISOString();
     const date = timestamp.slice(0, 10); // YYYY-MM-DD
 

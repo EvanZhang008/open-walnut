@@ -331,7 +331,10 @@ export class CostRollup {
       const read = this.db.prepare(`SELECT rowid, date, host, source, session_id, task_id, model, agent_id, response_id,
         input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, cache_creation_tokens
         FROM response_usage WHERE session_id=? AND date=?`);
-      const drop = this.db.prepare("DELETE FROM usage_rollup WHERE engine='claude' AND session_id=? AND date=?");
+      const stored = this.db.prepare("SELECT rowid, * FROM usage_rollup WHERE engine='claude' AND session_id=? AND date=?");
+      const drop = this.db.prepare('DELETE FROM usage_rollup WHERE rowid=?');
+      const update = this.db.prepare(`UPDATE usage_rollup SET task_id=@taskId, calls=@calls, input=@input, output=@output, cache_read=@cacheRead,
+        cache_w5m=@cacheWrite5m, cache_w1h=@cacheWrite1h, unknown=@unknown WHERE rowid=@rowid`);
       // A copy of a response this pair already holds (stored under another name of its machine) goes as it is summed.
       const dropCopy = this.db.prepare('DELETE FROM response_usage WHERE rowid=?');
       // Written in chunks of about BATCH rows read, with a yield between them; a
@@ -351,7 +354,16 @@ export class CostRollup {
         }
         this.db.transaction(() => {
           for (const id of copies) dropCopy.run(id);
-          for (const p of batch) drop.run(p.sessionId, p.date);
+          // A sum that stands is left as it is and one that grew is written in place: deleted and inserted
+          // again, each took a page of the table and one of each of its three indexes, twice (2026-12-22).
+          for (const p of batch) for (const r of stored.all(p.sessionId, p.date) as StoredSum[]) {
+            const key = rowKey({ ...r, sessionId: r.session_id });
+            const now = sums.get(key);
+            sums.delete(key);
+            if (!now) drop.run(r.rowid);
+            else if (!sameSums(r, now)) update.run({ rowid: r.rowid, taskId: now.taskId, calls: now.calls, input: now.input, output: now.output,
+              cacheRead: now.cacheRead, cacheWrite5m: now.cacheWrite5m, cacheWrite1h: now.cacheWrite1h, unknown: now.unknown });
+          }
           this.insertAll([...sums.values()]);
         })();
         await setImmediate();
@@ -526,7 +538,18 @@ function bandOf(prompt: number, thresholds: number[]): number {
 
 export function originKey(host: string, sessionId: string): string { return `${host}\u0000${sessionId}`; }
 
-function rowKey(r: RollupRow): string {
+/** A Claude sum as its row holds it. */
+interface StoredSum {
+  rowid: number; date: string; host: string; source: string; engine: string; session_id: string; task_id: string | null; model: string; agent: string; band: number;
+  calls: number; input: number; output: number; cache_read: number; cache_w5m: number; cache_w1h: number; unknown: number;
+}
+
+function sameSums(r: StoredSum, now: RollupRow): boolean {
+  return r.task_id === now.taskId && r.calls === now.calls && r.input === now.input && r.output === now.output && r.cache_read === now.cacheRead
+    && r.cache_w5m === now.cacheWrite5m && r.cache_w1h === now.cacheWrite1h && r.unknown === now.unknown;
+}
+
+function rowKey(r: Pick<RollupRow, 'date' | 'host' | 'source' | 'engine' | 'sessionId' | 'model' | 'agent' | 'band'>): string {
   return [r.date, r.host, r.source, r.engine, r.sessionId, r.model, r.agent, r.band].join('\u0000');
 }
 

@@ -874,7 +874,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     return !!x && typeof x === 'object' && (x as JournalRefusal).ok === false && typeof (x as JournalRefusal).code === 'string'
   }
 
-  function mintOpId(): string { return `op-${deps.randomHex(8)}` }
+  /** Begins with the time (src/lib/time-ordered-id.ts timeHex, inlined): the leader's ledger keys a row by it. */
+  function mintOpId(): string { return `op-${Math.floor(deps.now()).toString(16).padStart(12, '0')}${deps.randomHex(8)}` }
 
   function actorKey(a: JournalActor | undefined): string {
     if (!a) return ''

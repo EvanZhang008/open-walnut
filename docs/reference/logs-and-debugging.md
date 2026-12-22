@@ -328,7 +328,9 @@ the SSD and feeds the file system's event log. 2026-12-09: the live server wrote
   16 KB memory page (sequential WAL appends cost what they write). The checkpointer counts a copy by
   the distinct 16 KB groups it writes, and there checkpoints a file at most once per 15 minutes unless
   its WAL holds 4 times its threshold, so a page changed many times is copied once
-  (`src/core/sqlite-wal-checkpoint.ts`).
+  (`src/core/sqlite-wal-checkpoint.ts`). A row keyed by something random takes an index page of its
+  own: begin the id with the time (`src/lib/time-ordered-id.ts`). Which table or index the pages are:
+  the page numbers in the `-wal` joined with `dbstat`; what a statement costs: `tests/helpers/wal-cost.ts`.
 - **A start costs about 0.9 GiB on a new build** (the host servers' packages for every platform, the
   process manager's binary, the plugin bundles), so the number of deploys in a day is part of its total.
 - **The rule for a writer**: write a file through `writeJsonFile`, `writeTextFile` or `updateJsonFile`

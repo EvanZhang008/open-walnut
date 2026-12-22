@@ -226,6 +226,27 @@ function dropWideFtsUpdateTriggers(handle: DatabaseType): void {
   }
 }
 
+/**
+ * How many full-text segments of one level are merged into one (FTS5 `automerge`; its default is 4).
+ *
+ * Why (2026-12-22, the page numbers in the live WAL and a made-up index of the same shape): Walnut
+ * appends a few lines at a time to files of 50 to 230 KB (a task's note-left-out.md, 1,437 times a day),
+ * each append is that file's full-text entry written again as a segment, and at 4 the merges wrote
+ * every segment about three times more: 983 KB of disk an append, 617 KB at 8, 586 KB at 16. At 8 a
+ * search reads up to twice the segments, 0.65 ms instead of 0.58 ms. Kept in the index itself
+ * (notes_fts_config), where any build reads it; a merge under way finishes as it began.
+ */
+export const NOTES_FTS_AUTOMERGE = 8
+
+function setFtsAutomerge(handle: DatabaseType): void {
+  try {
+    const now = handle.prepare(`SELECT v FROM notes_fts_config WHERE k='automerge'`).get() as { v: number } | undefined
+    if (now?.v !== NOTES_FTS_AUTOMERGE) handle.prepare(`INSERT INTO notes_fts(notes_fts, rank) VALUES('automerge', ?)`).run(NOTES_FTS_AUTOMERGE)
+  } catch (err) {
+    log.memory.warn('notes-index: the full-text merge setting stays as it was', { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 /** Open and initialize the sidecar (getNotesIndexDb, and a test's reopen after a wipe). */
 function openNotesIndexDb(): DatabaseType {
   fs.mkdirSync(path.dirname(NOTES_INDEX_PATH), { recursive: true })
@@ -238,6 +259,7 @@ function openNotesIndexDb(): DatabaseType {
     handle.pragma('secure_delete = FAST')
     dropWideFtsUpdateTriggers(handle)
     handle.exec(SCHEMA_SQL)
+    setFtsAutomerge(handle)
     // v1→v2: section-heading search leg needs a headings column on pre-existing
     // DBs (CREATE TABLE IF NOT EXISTS won't add it). Content is backfilled by the
     // schema-version rebuild that initNotesIndex triggers.
@@ -442,6 +464,9 @@ export function getIndexMeta(key: string): string | null {
 
 // ── Writes (used by the reconciler, inside one db.transaction) ──────────────
 
+/** Every column of a note's row but its id. */
+const NOTE_COLUMNS = ['path', 'title', 'content_hash', 'body', 'frontmatter', 'created', 'modified', 'size', 'headings'] as const
+
 /**
  * Upsert a note row + replace its link/tag edges, all in a single transaction.
  * The FTS triggers keep notes_fts coherent automatically.
@@ -484,14 +509,17 @@ function upsertNoteRow(d: DatabaseType, note: NoteRow, links: LinkEdge[], tags: 
     d.prepare(`DELETE FROM notes WHERE id=?`).run(stale.id)
     d.prepare(`UPDATE links SET dst_id=NULL, status='unresolved' WHERE dst_id=?`).run(stale.id)
   }
-  d.prepare(
-    `INSERT INTO notes (id, path, title, content_hash, body, frontmatter, created, modified, size, headings)
-     VALUES (@id, @path, @title, @content_hash, @body, @frontmatter, @created, @modified, @size, @headings)
-     ON CONFLICT(id) DO UPDATE SET
-       path=excluded.path, title=excluded.title, content_hash=excluded.content_hash,
-       body=excluded.body, frontmatter=excluded.frontmatter, created=excluded.created,
-       modified=excluded.modified, size=excluded.size, headings=excluded.headings`,
-  ).run(note)
+  const had = d.prepare(`SELECT ${NOTE_COLUMNS.join(', ')} FROM notes WHERE id=?`).get(note.id) as Omit<NoteRow, 'id'> | undefined
+  if (!had) {
+    d.prepare(`INSERT INTO notes (id, ${NOTE_COLUMNS.join(', ')}) VALUES (@id, ${NOTE_COLUMNS.map((c) => `@${c}`).join(', ')})`).run(note)
+  } else {
+    // Only the columns whose value changed: SQLite takes a row's entry out of every index of a column an
+    // UPDATE names and puts it back, the same or not. 34 commits of the live index (2026-12-22) wrote the
+    // two path indexes, the title's and the list's 33 times each for notes that kept their path and
+    // title, and an edit of the frontmatter alone took the whole body through the full-text index.
+    const changed = NOTE_COLUMNS.filter((c) => had[c] !== note[c])
+    if (changed.length) d.prepare(`UPDATE notes SET ${changed.map((c) => `${c}=@${c}`).join(', ')} WHERE id=@id`).run({ id: note.id, ...Object.fromEntries(changed.map((c) => [c, note[c]])) })
+  }
 
   // Replace outgoing edges for this source note.
   d.prepare(`DELETE FROM links WHERE src_id=?`).run(note.id)
