@@ -12,7 +12,7 @@
  * rounds below are that click (`ask.every`); the block "the coding agent waits for a
  * person" turns it off and pins the rule itself.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
 vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -24,6 +24,7 @@ vi.mock('../../src/core/hosts/host-readiness-store.js', async (importOriginal) =
   return { ...orig, agentsAskedNow: (host: string, now?: number) => ask.every || orig.agentsAskedNow(host, now) }
 })
 
+import { updateConfig } from '../../src/core/config-manager.js'
 import {
   clearHostReadiness,
   getHostReadiness,
@@ -39,6 +40,10 @@ import { autofixDisabledReason, describeFixOutcome, fixActionFor, isTransportErr
 import type { HostFixAction } from '../../src/core/hosts/host-autofix.js'
 import { FIX_RETRY_AFTER_MS, recentFailedFixes, reloadHostFixMemoryForTest } from '../../src/core/hosts/host-fix-memory.js'
 import { AGENTS_ASK_MS, agentsAsked, attempted, fixesAsked } from '../../src/core/hosts/host-readiness-store.js'
+
+// The model these hosts are read against, named: with none in the config it is the newest of the
+// catalog, so a new model there (with another floor, or none yet) would change every answer below.
+beforeAll(() => updateConfig({ agent: { main_model: 'global.anthropic.claude-opus-5-5' } }))
 
 interface HostState {
   claude: Record<string, unknown>

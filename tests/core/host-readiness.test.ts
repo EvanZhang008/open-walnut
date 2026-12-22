@@ -4,11 +4,12 @@
  * store (capability gate, one probe at a time, healthy-host throttle).
  * Only the daemon connection is faked.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-readiness'))
 
+import { updateConfig } from '../../src/core/config-manager.js'
 import { _setHostsUsedForSessions } from '../../src/core/hosts/host-session-use.js'
 import {
   clearHostReadiness,
@@ -28,6 +29,10 @@ import { applyClaudeFloor, claudeMissingMessage, claudeNeedsNodeMessage } from '
 import { withFixState } from '../../src/core/hosts/host-autofix.js'
 import { claudeCliFloorFor, claudeVersionAtLeast } from '../../src/core/hosts/claude-version-floor.js'
 import { compilerInstallCommands } from '../../src/core/hosts/compiler-install.js'
+
+// The model these hosts are read against, named: with none in the config it is the newest of the
+// catalog, so a new model there (with another floor, or none yet) would change every answer below.
+beforeAll(() => updateConfig({ agent: { main_model: 'global.anthropic.claude-opus-5-5' } }))
 
 const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash'
 
@@ -119,7 +124,7 @@ describe('refreshHostReadiness', () => {
     const off = onHostReadinessChange((h) => seen.push(h))
     const r = await refreshHostReadiness('devbox', { getConnection: () => conn, now: () => 1000 })
     off()
-    // The default context reads config: its model (Opus 5.5 by default) sets the floor.
+    // The default context reads config: its model (Opus 5.5, set above) sets the floor.
     expect(send).toHaveBeenCalledWith('host.preflight', { minClaudeVersion: '2.1.280' }, expect.any(Number))
     expect(r?.checkedAt).toBe(1000)
     expect(r?.problems.map((p) => p.kind)).toEqual(['claude_needs_node', 'compiler_missing'])

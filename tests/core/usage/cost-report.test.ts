@@ -300,14 +300,14 @@ describe('cost report', () => {
     trackerTable();
     call({ source: 'title', model: 'haiku', input_tokens: 1 * M });                 // as claude-haiku-5-10: $0.10
     call({ source: 'cron', model: 'haiku', input_tokens: 1 * M, cost_usd: 0.9 });  // the cost it reported wins: it knew what ran
-    call({ source: 'summary', model: 'opus[1m]', input_tokens: 1 * M });            // as claude-opus-5-5: $4
+    call({ source: 'summary', model: 'opus[1m]', input_tokens: 1 * M });            // as claude-opus-5-6: $4
     call({ source: 'task-hook', model: 'unknown', input_tokens: 10, output_tokens: 3_000 }); // no model name: no price
     call({ source: 'cron', model: 'unknown', input_tokens: 0, output_tokens: 0 });  // no tokens: nothing to price
     await ready();
     const report = await buildCostReport('walnut', {}, deps());
     expect(report.totals.costUsd).toBeCloseTo(5, 9);
     expect(report.groups.find(g => g.id === 'model')!.lines.map(l => [l.label, Number(l.costUsd.toFixed(2)), l.unpriced])).toEqual([
-      ['opus[1m] (claude-opus-5-5)', 4, 0], ['haiku (claude-haiku-5-10)', 1, 0], ['unknown', 0, 1]]);
+      ['opus[1m] (claude-opus-5-6)', 4, 0], ['haiku (claude-haiku-5-10)', 1, 0], ['unknown', 0, 1]]);
     expect(report.totals.unpriced).toBe(1);
     expect(report.unpricedModels).toEqual(['unknown']);
     expect(report.unpriced).toEqual([{ model: 'unknown', where: 'Task overview upkeep', requests: 1 }]);
