@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { fetchSessionPlan, type SessionPlanResponse } from '@/api/sessions';
 
 interface UseSessionPlanResult {
@@ -15,11 +16,11 @@ interface UseSessionPlanResult {
  */
 export function useSessionPlan(sessionId: string | undefined, shouldFetch: boolean): UseSessionPlanResult {
   // Keyed by session, so a switch never shows the old plan as the new session's.
-  const [held, setHeld] = useState<{ sessionId: string; plan: SessionPlanResponse | null } | null>(null);
+  const [held, setHeld] = useSetOnChange<{ sessionId: string; plan: SessionPlanResponse | null } | null>(null);
   const setPlanFor = useCallback((id: string, plan: SessionPlanResponse | null) => setHeld({ sessionId: id, plan }), []);
   const plan = held && held.sessionId === sessionId ? held.plan : null;
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useSetOnChange(false);
+  const [error, setError] = useSetOnChange<string | null>(null);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
 

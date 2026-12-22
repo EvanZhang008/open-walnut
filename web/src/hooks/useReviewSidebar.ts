@@ -9,6 +9,7 @@
  * measure that moved nothing changes no state.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import type { ThreadMark } from '@/utils/thread-mark-hit';
 import {
   anchorsSig, clampReviewWidth, isReviewWidth, passageAnchors, REVIEW_CARD_W, reviewGutterOf, reviewMinBox, reviewRoomOf, reviewSidebarOn,
@@ -113,7 +114,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // Only whether the box is wide enough, and only measured in fullscreen: a
   // width in state re-rendered the whole timeline on every frame of a column
   // drag (React bails out on an unchanged boolean).
-  const [wide, setWide] = useState(false);
+  const [wide, setWide] = useSetOnChange(false);
   const [want, setWant] = usePageView('session', 'reviewWidth', REVIEW_CARD_W, isReviewWidth);
   const wantRef = useRef(want);
   wantRef.current = want;
@@ -240,7 +241,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const marksRef = useRef<readonly ThreadMark[]>([]);
-  const [anchors, setAnchors] = useState<ReadonlyMap<string, number>>(NO_ANCHORS);
+  const [anchors, setAnchors] = useSetOnChange<ReadonlyMap<string, number>>(NO_ANCHORS);
   // The anchors last measured: a passage whose row is out keeps its top from here.
   const anchorsRef = useRef<ReadonlyMap<string, number>>(NO_ANCHORS);
   const sigRef = useRef('');
@@ -300,7 +301,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // The column comes at once and goes only after no card has been on screen
   // for REVIEW_EMPTY_HOLD_MS: a frame in which the marks re-derive to nothing
   // (content replaced, a page of turns loading) must not reflow the text twice.
-  const [held, setHeld] = useState(false);
+  const [held, setHeld] = useSetOnChange(false);
   useEffect(() => {
     if (!available) { setHeld(false); return; }
     if (anchors.size > 0) { setHeld(true); return; }

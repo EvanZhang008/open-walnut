@@ -7,6 +7,7 @@ import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
 import { useHeldState } from './held-state';
+import { useSetOnChange } from './useSetOnChange';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
   trackSession,
@@ -117,6 +118,8 @@ export type GapFillState = 'loading' | 'failed' | 'unavailable';
 
 /** Pages read into a gap per round (automatic on arrival, then per click). */
 const GAP_FILL_PAGES = 4;
+/** No gap being filled: the one record every history starts from and goes back to, so going back to it while it is held sets nothing. */
+const NO_GAP_STATUS: Record<string, GapFillState> = {};
 
 /** Sessions whose older pages were read back to the first bytes of the transcript:
  *  a windowed tail folded over those pages is not "more above", so no button. */
@@ -221,23 +224,23 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   }).current;
   const [loading, setLoading] = useState(false);
   const [phase2Pending, phase2PendingRef, setPhase2Pending] = useHeldState(false);
-  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderLoading, setOlderLoading] = useSetOnChange(false);
   /** "Load earlier turns" clicked while the open's full read was still on its way. */
   const olderQueuedRef = useRef(false);
-  const [firstCheckPending, setFirstCheckPending] = useState(sessionId !== null);
-  const [error, setError] = useState<string | null>(null);
+  const [firstCheckPending, setFirstCheckPending] = useSetOnChange(sessionId !== null);
+  const [error, setError] = useSetOnChange<string | null>(null);
   // Server served its last-good parse because the live read failed (SSH down /
   // daemon timeout). Content renders; caller shows a degraded banner. Distinct
   // from `error` (which blanks the view when there's nothing to show).
-  const [stale, setStale] = useState<string | null>(null);
+  const [stale, setStale] = useSetOnChange<string | null>(null);
   // What the banner shows: `stale` once it has lasted STALE_BANNER_GRACE_MS. A
   // deploy restarts the server, and its first dial to a remote host leaves the
   // live read failing for a few seconds while the session runs on untouched
   // (2026-11-03: every clouddev session flashed "Reconnecting" for about 10 s
   // on a deploy that changed nothing there). The content shown is the same.
-  const [staleBanner, setStaleBanner] = useState<string | null>(null);
+  const [staleBanner, setStaleBanner] = useSetOnChange<string | null>(null);
   const staleSinceRef = useRef(0);
-  const [loadingFrom, setLoadingFrom] = useState<string | null>(null);
+  const [loadingFrom, setLoadingFrom] = useSetOnChange<string | null>(null);
   const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(undefined);
 
   // Cursor = combined-message count the client has synced to. Advances on every
@@ -259,11 +262,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
   const baseOffsetRef = useRef(0);
-  const [olderHidden, setOlderHidden] = useState(0);
+  const [olderHidden, setOlderHidden] = useSetOnChange(0);
   const [olderWindowed, olderWindowedRef, setOlderWindowed] = useHeldState(false);
-  const [olderUnavailable, setOlderUnavailable] = useState(false);
-  const [olderUnavailableWhy, setOlderUnavailableWhy] = useState<string | null>(null);
-  const [olderPageSeq, setOlderPageSeq] = useState(0);
+  const [olderUnavailable, setOlderUnavailable] = useSetOnChange(false);
+  const [olderUnavailableWhy, setOlderUnavailableWhy] = useSetOnChange<string | null>(null);
+  const [olderPageSeq, olderPageSeqRef, setOlderPageSeq] = useHeldState(0);
   const pagedSessionRef = useRef<string | null>(null);
   // Gaps inside the held rows (history-gap.ts). The ref is what folds read, so a
   // fold in the same tick as the previous one sees its gaps.
@@ -274,7 +277,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     gapsRef.current = next;
     setGapsState(next);
   };
-  const [gapStatus, setGapStatus] = useState<Record<string, GapFillState>>({});
+  const [gapStatus, gapStatusRef, setGapStatus] = useHeldState<Record<string, GapFillState>>(NO_GAP_STATUS);
   // afterKeys already filled automatically once: a shrunk gap is not new work.
   const gapAutoFilledRef = useRef(new Set<string>());
   const gapFillingRef = useRef(new Set<string>());
@@ -283,7 +286,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // True first user message (server-computed). Sticky for the session's life —
   // deltas and degraded payloads don't carry it, so only adopt, never clear
   // (except on session switch). Ref mirror for cache writes inside callbacks.
-  const [initialUserText, setInitialUserText] = useState<string | undefined>(undefined);
+  const [initialUserText, setInitialUserText] = useSetOnChange<string | undefined>(undefined);
   const initialUserTextRef = useRef<string | undefined>(undefined);
   const adoptInitialUserText = (v: string | undefined) => {
     if (v && v !== initialUserTextRef.current) {
@@ -353,7 +356,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setOlderUnavailableWhy(null);
       setOlderPageSeq(0);
       setGaps([]);
-      setGapStatus({});
+      setGapStatus(NO_GAP_STATUS);
       initialUserTextRef.current = undefined;
       setInitialUserText(undefined);
       return;
@@ -403,7 +406,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setOlderUnavailableWhy(null);
       setOlderPageSeq(0);
       setGaps([]);
-      setGapStatus({});
+      setGapStatus(NO_GAP_STATUS);
       gapAutoFilledRef.current = new Set();
     }
     const sid = sessionId.substring(0, 8);
@@ -1123,7 +1126,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           if (forkAt >= 0) setForkBoundaryIndex(forkAt);
           if (page.reachedStart) pagedToStart.add(sessionId); else pagedToStart.delete(sessionId);
           setOlderWindowed(!page.reachedStart);
-          setOlderPageSeq((n) => n + 1);
+          setOlderPageSeq(olderPageSeqRef.current + 1);
           setHistoryCache(sessionId, {
             messages: merged,
             forkBoundaryIndex: forkAt >= 0 ? forkAt : undefined,
@@ -1151,7 +1154,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           : result.messages;
         if (merged === current) return;
         setMessages(merged);
-        setOlderPageSeq((n) => n + 1);
+        setOlderPageSeq(olderPageSeqRef.current + 1);
         const mergedGaps = merged === result.messages ? [] : liveGaps(merged, gapsRef.current);
         setGaps(mergedGaps);
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
@@ -1181,11 +1184,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     if (!sid0 || gapFillingRef.current.has(afterKey)) return;
     if (!gapsRef.current.some((g) => g.afterKey === afterKey)) return;
     gapFillingRef.current.add(afterKey);
-    const setState = (key: string, state: GapFillState | null) => setGapStatus((prev) => {
-      const next = { ...prev };
+    const setState = (key: string, state: GapFillState | null) => {
+      const next = { ...gapStatusRef.current };
       if (state) next[key] = state; else delete next[key];
-      return next;
-    });
+      setGapStatus(next);
+    };
     setState(afterKey, 'loading');
     let key = afterKey;
     const run = async (): Promise<GapFillState | null> => {

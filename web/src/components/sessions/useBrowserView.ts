@@ -4,7 +4,8 @@
  * slowly while it has tabs (a missed event costs at most that). The live pictures are the
  * card's: asked for only while the card is on screen.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import { apiGet } from '@/api/client';
 import { wsClient } from '@/api/ws';
 import { log } from '@/utils/log';
@@ -15,14 +16,14 @@ import type { BrowserViewState } from './browser-view-model';
 const REREAD_MS = 20_000;
 
 export function useBrowserView(taskId: string | undefined): { state: BrowserViewState | null; reread: () => void } {
-  const [state, setState] = useState<BrowserViewState | null>(null);
+  const [state, , setState] = useHeldState<BrowserViewState | null>(null, keepEqual);
   const gen = useRef(0);
   const read = useCallback(() => {
     if (!taskId) return;
     const mine = ++gen.current;
     apiGet<BrowserViewState>('/api/v1/browser/view', { task: taskId }, { priority: 'low', quietStatuses: [400, 404] })
       // A re-read that answers the same tabs keeps the panel's copy (it would draw the panel again).
-      .then((v) => { if (gen.current === mine) setState((prev) => keepEqual(prev, { tabs: v.tabs ?? [], ...(v.ended ? { ended: v.ended } : {}), ...(v.replay ? { replay: v.replay } : {}) })); })
+      .then((v) => { if (gen.current === mine) setState({ tabs: v.tabs ?? [], ...(v.ended ? { ended: v.ended } : {}), ...(v.replay ? { replay: v.replay } : {}) }); })
       .catch((err: unknown) => {
         log.warn('session-panel', 'browser view read failed', { taskId, error: err instanceof Error ? err.message : String(err) });
       });

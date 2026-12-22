@@ -17,6 +17,7 @@
  * on purpose from the task's earlier sessions (markOpenedOnPurpose).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Task } from '@open-walnut/core';
@@ -72,7 +73,7 @@ export function useEngineSwitchPick(opts: {
   const [refused, setRefused] = useState<{ engine: string; error: string; unconfirmed?: boolean } | null>(null);
   // Asked for and not yet seen on the server: the line says it starts at once.
   const [sending, setSending] = useState<string | null>(null);
-  useEffect(() => { setPick(null); setRefused(null); setSending(null); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setPick(null); setRefused(null); setSending(null); });
   // An on-purpose open belongs to the panel that showed the session next (review round 3: a shared
   // mark held a second panel on it, and closing that one cleared the first's): it takes the mark,
   // and holds while it shows that session; once it moves on, the session follows again.

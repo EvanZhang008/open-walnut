@@ -12,6 +12,7 @@
  * nothing that time, and whether to compact is the user's call.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useWalnutCompactingSession, type WalnutCompaction } from '@/stores/idle-compacting-store';
 import type { SessionRecord } from '@/types/session';
@@ -39,7 +40,7 @@ function sameFacts(a: PromptCacheFacts | undefined, b: PromptCacheFacts | undefi
  */
 function useLivePromptCache(sessionId: string | null): PromptCacheFacts | undefined {
   const [facts, setFacts] = useState<PromptCacheFacts | undefined>(undefined);
-  useEffect(() => { setFacts(undefined); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setFacts(undefined); });
   const handler = useCallback((data: unknown) => {
     const d = data as { sessionId?: string; promptCache?: PromptCacheFacts };
     if (!sessionId || d.sessionId !== sessionId || !d.promptCache) return;
@@ -98,7 +99,7 @@ export function useCompactContext({ sessionId, session, acp, running, idleCompac
   // Clicked, and its turn has not shown yet: the row is off from the click, not from the server's word.
   const [requested, setRequested] = useState(false);
   const sawRun = useRef(false);
-  useEffect(() => { setRequested(false); sawRun.current = false; }, [sessionId]);
+  useResetOnChange(sessionId, () => { setRequested(false); sawRun.current = false; });
   useEffect(() => {
     if (!requested) return;
     if (running) sawRun.current = true;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { updateSession } from '@/api/sessions';
 import type { SessionThreadAnchor, SessionThreadMeta, SessionThreadMetaPatch } from '@/types/session';
 import type { ThreadMetaStage, ThreadMetaStore } from '@/components/sessions/thread-ui-contract';
@@ -93,15 +94,15 @@ export function useSessionThreadMeta(
     setList(shown);
   }, []);
 
-  // Session switch: adopt the new session's list outright.
-  useEffect(() => {
+  // Session switch: adopt the new session's list outright. Never at mount, where the list and
+  // its refs already hold the record's (useResetOnChange.ts).
+  useResetOnChange(sessionId, () => {
     inFlight.current = 0;
     wroteLocally.current = false;
     unsaved.current = new Map();
     confirmed.current = serverMeta ?? [];
     adopt(serverMeta ?? []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- session switch only; the effect below handles updates
-  }, [sessionId]);
+  });
 
   useEffect(() => {
     if (inFlight.current > 0) return;

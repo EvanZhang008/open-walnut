@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { updateSession } from '@/api/sessions';
 import type { SessionPinnedMessage, SessionPinnedQuote } from '@/types/session';
 import type { SessionPinsApi } from '@/contexts/SessionPinsContext';
@@ -119,14 +120,14 @@ export function useSessionPins(sessionId: string, serverPins?: SessionPinnedMess
     setPins(next);
   }, []);
 
-  // Session switch: adopt the new session's list outright (never carry pins across).
-  useEffect(() => {
+  // Session switch: adopt the new session's list outright (never carry pins across). Never at
+  // mount, where the list and its refs already hold the record's (useResetOnChange.ts).
+  useResetOnChange(sessionId, () => {
     inFlight.current = 0;
     wroteLocally.current = false;
     confirmed.current = serverPins ?? [];
     adopt(serverPins ?? []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- session switch only; the serverPins effect below handles updates
-  }, [sessionId]);
+  });
 
   useEffect(() => {
     if (inFlight.current > 0) return;

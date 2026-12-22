@@ -18,6 +18,7 @@
  * written again (`recordNeedsWrite`; our own write's echo matches, so it stops).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { updateSession } from '@/api/sessions';
 import type { SessionPassageComment } from '@/types/session';
 import type { SessionCommentsApi } from '@/contexts/SessionCommentsContext';
@@ -136,8 +137,9 @@ export function useSessionComments(
     flushRef.current();
   }, [adopt]);
 
-  // Session switch: start from the new record; nothing of the old one carries over.
-  useEffect(() => {
+  // Session switch: start from the new record; nothing of the old one carries over. Never at
+  // mount, where every one of these already holds what this would set (useResetOnChange.ts).
+  useResetOnChange(sessionId, () => {
     generation.current += 1;
     writing.current = false;
     dirty.current = false;
@@ -151,8 +153,7 @@ export function useSessionComments(
     listRef.current = serverList ?? [];
     setComments(serverList ?? []);
     setJump(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- session switch only; the effect below follows the record
-  }, [sessionId]);
+  });
   useEffect(() => () => clearTimeout(retryTimer.current), []);
 
   // Every record copy is merged in; a change made before the record loaded is written now.

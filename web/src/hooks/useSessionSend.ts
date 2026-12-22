@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { wsClient } from '@/api/ws';
 import { hasPendingHintsSource, takePendingHints, takePendingHintsAsync } from '@/utils/pending-hints';
 import { buildImageRefsPayload, isStaleImageRefError, withoutUploadedNames } from '@/api/image-upload';
@@ -358,7 +359,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     setSendErrorState(text === null ? null : { text, ...(userUuid ? { userUuid } : {}), ...(bubble ? { bubble: true } : {}) });
   }, []);
   const [redirectedTo, setRedirectedTo] = useState<string | null>(null);
-  useEffect(() => { setRedirectedTo(null); }, [activeSessionId]);
+  useResetOnChange(activeSessionId, () => { setRedirectedTo(null); });
   // The session the panel shows now: a send's late answer never moves a panel that went elsewhere.
   const shownRef = useRef(activeSessionId);
   shownRef.current = activeSessionId;
@@ -404,9 +405,12 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   // Clear optimistic messages on session switch + rehydrate from server disk queue.
   // The queue only contains messages NOT yet delivered to Claude (pending/processing).
   // Once delivered, removeProcessed() clears them eagerly — so no overlap with JSONL.
-  useEffect(() => {
+  // The clear is for a switch alone: at mount the state holds what its initializer seeded.
+  useResetOnChange(activeSessionId, () => {
     setOptimisticMsgs(seededBubbles(activeSessionId));
     setSendError(null);
+  });
+  useEffect(() => {
     // A panel that switches sessions (the Ask slot does) must not take the rows,
     // or the launch prompt, of the session it just left.
     let stale = false;

@@ -6,6 +6,9 @@ import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useShownReadLane } from '@/hooks/useShownReadLane';
 import { sameJson } from '@/utils/same-json';
 import { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode, type MouseEvent as ReactMouseEvent, type MutableRefObject, type CSSProperties, memo } from 'react';
+import { useHeldState } from '@/hooks/held-state';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { stableHtml } from '@/hooks/useStableHtml';
@@ -578,6 +581,11 @@ const RECORD_REREAD_COALESCE_MS = 250;
 /** A record reread waits for the page to show while it rests (hidden_page_rests). */
 const RECORD_READ_RESTS = () => experimentalOn('hidden_page_rests');
 
+/** How a panel's read of its session's record stands, with the session it is about. */
+type RecordRead = { sid: string; state: 'reading' | 'read' | 'failed' };
+/** The standing held when the one set says the same of the same session. */
+const sameRecordReadKept = (held: RecordRead, next: RecordRead): RecordRead => (held.sid === next.sid && held.state === next.state ? held : next);
+
 const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
   // And by host (`SessionPanelBody@org-node`): a spec can tell the Org node's chat from Home's;
@@ -641,7 +649,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const closeUsageDialog = useCallback(() => setUsageDialogSession(null), []);
   // The picker's cost block opens the same dialog ("Set budget").
   const openUsageFor = useCallback((sid: string) => { if (sid === sessionId) openUsageDialog(); }, [sessionId, openUsageDialog]);
-  useEffect(() => { setUsageDialogSession(null); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setUsageDialogSession(null); });
   const pendingPermission = liveStatus?.pendingPermissionTool === undefined
     ? session?.pendingPermission
     : liveStatus.pendingPermissionTool === null
@@ -664,11 +672,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     if (id === 'mode') setModePickedFor(sessionId);
     return setSessionControlRaw(id, value);
   }, [setSessionControlRaw, sessionId]);
-  const [loading, setLoading] = useState(() => !peekSessionRecord(sessionId));
+  const [loading, setLoading] = useSetOnChange(() => !peekSessionRecord(sessionId));
   // Live patches (thread meta, title) go into that copy too, so the next open is not a step behind.
   useEffect(() => { if (sessionRecord) keepSessionRecord(sessionId, sessionRecord); }, [sessionId, sessionRecord]);
   // Set once the ~15s retry window closes on a 404 — the id resolves to nothing.
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useSetOnChange(false);
   const onRestoredGoneRef = useRef(onRestoredGone);
   onRestoredGoneRef.current = onRestoredGone;
   // A restored column whose session is gone closes itself (the host's onRestoredGone).
@@ -689,7 +697,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // inside SessionChatHistory (via onStreamingChange). We used to mount a second
   // hook instance here, which doubled stream-subscribe RPCs and produced two
   // parallel defensive-clear paths that could wipe live stream blocks.
-  const [isStreaming, setIsStreaming] = useState(false);
+  const [isStreaming, setIsStreaming] = useSetOnChange(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Track latest sessionId so async callbacks can detect navigation
   const sessionIdRef = useRef(sessionId);
@@ -867,7 +875,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     } catch (err) { if (modeSwitchSession.current === settingsSessionId) setModeSwitchError(err instanceof Error ? err.message : String(err)); }
     finally { if (modeSwitchSession.current === settingsSessionId) setModeSwitchBusy(false); }
   };
-  useEffect(() => { setModeSwitchError(undefined); setModeSwitchBusy(false); }, [settingsSessionId]);
+  useResetOnChange(settingsSessionId, () => { setModeSwitchError(undefined); setModeSwitchBusy(false); });
 
   // Fetch messages for the UserMessagesSummary. A column of the hidden home page waits to be
   // shown for its full read (SessionChatHistory reads the same, through the same request).
@@ -931,7 +939,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // task's own record. Retry there reads again the one that failed.
   // Each is kept with the session (or task) it is about: a panel that moves to another session
   // reads `reading` until that one's own read answers.
-  const [recordReadOf, setRecordRead] = useState<{ sid: string; state: 'reading' | 'read' | 'failed' }>({ sid: sessionId, state: 'reading' });
+  const [recordReadOf, , setRecordRead] = useHeldState<RecordRead>({ sid: sessionId, state: 'reading' }, sameRecordReadKept);
   const recordRead = recordReadOf.sid === sessionId ? recordReadOf.state : 'reading';
   const [taskReadOf, setTaskRead] = useState<{ id: string; state: 'reading' | 'failed' | 'gone' }>({ id: '', state: 'reading' });
   const [recordReadRound, setRecordReadRound] = useState(0);
@@ -2385,14 +2393,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // session (or remounts on one, as the hosts keyed by session do) shows that
   // session's, and the one it left is there again on the way back, until the user
   // leaves full screen, enters it elsewhere or opens a column on Home.
-  useEffect(() => {
+  useResetOnChange(sessionId, () => {
     setExecuting(false);
     setExecuteError(null);
     setExecuteStarted(false);
     setPlanPopoverOpen(false);
     setNotesOpen(false);
     setMessagesOpen(false);
-  }, [sessionId]);
+  });
   // The place this panel shows changed (another session, another page of a
   // plugin): the chat comes back as the user left it there, and a view kept
   // there decides the chat's fate the way opening it did. Also on mount.
@@ -2639,7 +2647,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
 
   const supervisionSnapshot = useSessionSupervision(sessionId, session?.host);
   const [cronDetailOpen, setCronDetailOpen] = useState(false);
-  useEffect(() => { setCronDetailOpen(false); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setCronDetailOpen(false); });
   const terminateBusy = supervisionSnapshot.writing;
   const handleTerminate = useCallback(async () => {
     log.info('session-panel', 'terminate button clicked', { sessionId });

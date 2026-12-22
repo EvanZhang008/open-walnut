@@ -2,6 +2,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import type { NavRetarget } from '@/utils/tree-split-state';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { fetchSession, updateSession } from '@/api/sessions';
 import type { ImageAttachment } from '@/api/chat';
 import type { SessionPinnedMessage, SessionThreadAnchor, SessionThreadMeta, SessionThreadMetaPatch } from '@/types/session';
@@ -165,15 +166,15 @@ export function useSessionThreads(
     setAnchors(shown);
   }, []);
 
-  // Session switch: adopt the new session's list outright (never carry anchors across).
-  useEffect(() => {
+  // Session switch: adopt the new session's list outright (never carry anchors across). Never at
+  // mount, where the list and its refs already hold the record's (useResetOnChange.ts).
+  useResetOnChange(sessionId, () => {
     inFlight.current = 0;
     wroteLocally.current = false;
     unsaved.current = new Map();
     confirmed.current = serverAnchors ?? [];
     adopt(serverAnchors ?? []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- session switch only; the effect below handles updates
-  }, [sessionId]);
+  });
 
   useEffect(() => {
     if (inFlight.current > 0) return;
@@ -288,7 +289,7 @@ export function useSessionViewMode(sessionId: string): {
   const [viewMode, setState] = useState<SessionViewMode>(() => readViewMode(sessionId));
 
   // Session switch: read THAT session's preference.
-  useEffect(() => { setState(readViewMode(sessionId)); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setState(readViewMode(sessionId)); });
 
   const setViewMode = useCallback((mode: SessionViewMode) => {
     setState(mode);
@@ -429,7 +430,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
 
   /** Conversation Mode: the question the chat's composer writes to. Only an
    *  explicit Quote in chat sets it; opening a card never does (composer-quote.ts). */
-  const [quotedKey, setQuotedKey] = useState<string | null>(null);
+  const [quotedKey, setQuotedKey] = useSetOnChange<string | null>(null);
   const quotedRef = useRef(quotedKey);
   quotedRef.current = quotedKey;
   const viewModeRef = useRef(viewMode);
@@ -760,7 +761,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
 
   // The comment card as a shared surface (SessionThreadsContext): the timeline
   // owns and draws it; the Files tab asks for it and lends it a host box.
-  const [openCardKey, publishOpenCardKey] = useState<string | null>(null);
+  const [openCardKey, publishOpenCardKey] = useSetOnChange<string | null>(null);
   const [cardRequest, setCardRequest] = useState<ThreadCardRequest | null>(null);
   const requestCard = useCallback((key: string | null, via: string) => {
     setCardRequest((prev) => ({ key, via, seq: (prev?.seq ?? 0) + 1 }));
@@ -773,7 +774,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
       return host;
     });
   }, []);
-  useEffect(() => { publishOpenCardKey(null); setCardRequest(null); setFileCardHostState(null); }, [sessionId]);
+  useResetOnChange(sessionId, () => { publishOpenCardKey(null); setCardRequest(null); setFileCardHostState(null); });
 
   // The question on screen: Tree Mode's page; in Conversation Mode the open
   // card (its target stays set with the card closed, and is then not looked at).

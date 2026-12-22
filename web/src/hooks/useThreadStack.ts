@@ -9,6 +9,8 @@
  * ONE row pipeline by `currentKey`. The pure rules live in thread-stack-state.ts.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
+import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { askPlacement, type NavRetarget } from '@/utils/tree-split-state';
 import type { SessionPinnedQuote, SessionThreadAnchor } from '@/types/session';
 import type { ThreadStackApi, ThreadStackNav } from '@/contexts/SessionThreadsContext';
@@ -169,7 +171,7 @@ interface LeaveOpts {
 
 export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
   const { sessionId, tree } = args;
-  const [state, setState] = useState<StackState>(ROOT_STATE);
+  const [state, setState] = useSetOnChange<StackState>(ROOT_STATE);
   const stateRef = useRef(state);
   stateRef.current = state;
   const argsRef = useRef(args);
@@ -208,8 +210,8 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
     setViewedTick((n) => n + 1);
     const kept = new Map(readAskDrafts(sessionId).filter((d) => readDraft(composerDraftKey(sessionId, d.pageKey, argsRef.current.tree)).trim())
       .map((d) => [d.pageKey, d] as const));
-    draftsRef.current = kept;
-    setDrafts(kept);
+    // No draft for no draft is the map held: a new empty one would draw the panel again.
+    if (kept.size > 0 || draftsRef.current.size > 0) { draftsRef.current = kept; setDrafts(kept); }
     restored.current = false;
     restoreWant.current = null;
   }, [sessionId, landings]);
@@ -584,7 +586,7 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
   const [showHidden, setShowHidden] = useState(false);
   const drawerModeRef = useRef(drawerMode);
   drawerModeRef.current = drawerMode;
-  useEffect(() => { setDrawerMode('closed'); setShowHidden(false); setDrawerFilter(undefined); }, [sessionId]);
+  useResetOnChange(sessionId, () => { setDrawerMode('closed'); setShowHidden(false); setDrawerFilter(undefined); });
   const openDrawer = useCallback((filter?: ThreadDrawerFilter) => {
     setDrawerFilter(filter);
     setDrawerMode('open');

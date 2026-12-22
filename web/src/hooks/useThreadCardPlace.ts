@@ -14,7 +14,8 @@
  * as tall as the box allows, so it grows where the reader was looking
  * (2026-10-27, the user: "enlarge instead of open which jump to another place").
  */
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import {
   CARD_GROWN_HEADROOM, CARD_GROWN_WIDTH, placeCard, placeCardOver, type CardAnchorRect, type CardGrown, type CardPlacement,
 } from '@/utils/thread-card';
@@ -55,7 +56,8 @@ function anchorRectOf(target: Range | Element): DOMRect | null {
 export function useThreadCardPlace(args: UseThreadCardPlaceArgs): ThreadCardPlace | null {
   const { key, containerRef, layerRef } = args;
   const overOn = !!args.over;
-  const [place, setPlace] = useState<ThreadCardPlace | null>(null);
+  // Measured at every scroll and mutation, and mostly to the place held: that is no set (held-state.ts).
+  const [place, placeRef, setPlace] = useHeldState<ThreadCardPlace | null>(null);
   // Always the newest locator: a measurement fired by a mutation must look the
   // passage up with the tree and rows of THIS render, not of the render that
   // opened the card (a promoted pending question had no node back then).
@@ -87,7 +89,8 @@ export function useThreadCardPlace(args: UseThreadCardPlaceArgs): ThreadCardPlac
         const lock = overLock.current;
         if (lock && lock.key === key) next = { ...next, top: Math.max(0, Math.round(anchor.top + lock.dy)), maxHeight: lock.maxHeight, grown: { ...next.grown, maxHeight: lock.maxHeight } };
         else overLock.current = { key, dy: next.top - Math.round(anchor.top), maxHeight: next.maxHeight };
-        setPlace((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+        const was = placeRef.current;
+        setPlace(was && JSON.stringify(was) === JSON.stringify(next) ? was : next);
         return;
       }
       overLock.current = null;
@@ -117,9 +120,10 @@ export function useThreadCardPlace(args: UseThreadCardPlaceArgs): ThreadCardPlac
         maxHeight,
         grown: { left: wide.left, width: wide.width, maxHeight: Math.max(maxHeight, room - CARD_GROWN_HEADROOM) },
       };
-      setPlace((prev) => (prev && prev.top === next.top && prev.left === next.left && prev.width === next.width
+      const prev = placeRef.current;
+      setPlace(prev && prev.top === next.top && prev.left === next.left && prev.width === next.width
         && prev.maxHeight === next.maxHeight && prev.grown.left === next.grown.left && prev.grown.width === next.grown.width
-        && prev.grown.maxHeight === next.grown.maxHeight ? prev : next));
+        && prev.grown.maxHeight === next.grown.maxHeight ? prev : next);
     };
     measure();
     let raf = 0;

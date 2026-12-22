@@ -6,6 +6,8 @@
  * it saved (api/saved-messages.ts).
  */
 import { useEffect, useRef, useState } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
@@ -48,10 +50,13 @@ function token(): string {
   return (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 }
 
+/** No delete to undo: the one list every hook starts from and goes back to, so going back to it while it is held sets nothing. */
+const NO_DELETED: DeletedSaved[] = [];
+
 export function useSavedMessages(sessionId: string | null | undefined, enabled: boolean, sendFn: SendFn): SavedMessagesApi {
   const [items, setItems] = useState<SavedMessage[]>([]);
-  const [deleted, setDeleted] = useState<DeletedSaved[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [deleted, deletedRef, setDeleted] = useHeldState<DeletedSaved[]>(NO_DELETED);
+  const [notice, setNotice] = useSetOnChange<string | null>(null);
   const sidRef = useRef(sessionId);
   sidRef.current = sessionId;
   const sendRef = useRef(sendFn);
@@ -69,7 +74,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     }).catch((e) => log.warn('saved', 'could not read saved messages', { sessionId: sid, error: (e as Error).message }));
   }, [enabled]);
 
-  useEffect(() => { setDeleted([]); setNotice(null); refresh(); }, [sessionId, refresh]);
+  useEffect(() => { setDeleted(NO_DELETED); setNotice(null); refresh(); }, [sessionId, refresh]);
   useEvent('saved-messages:changed', (data) => {
     if ((data as { sessionId?: string } | null)?.sessionId === sidRef.current) refresh();
   });
@@ -79,7 +84,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
   useEffect(() => {
     if (deleted.length === 0) return;
     const next = Math.min(...deleted.map((d) => d.at + UNDO_MS)) - Date.now();
-    const t = setTimeout(() => setDeleted((ds) => ds.filter((d) => Date.now() - d.at < UNDO_MS)), Math.max(0, next) + 20);
+    const t = setTimeout(() => setDeleted(deletedRef.current.filter((d) => Date.now() - d.at < UNDO_MS)), Math.max(0, next) + 20);
     return () => clearTimeout(t);
   }, [deleted]);
 
@@ -122,14 +127,14 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     setItems((list) => list.filter((m) => m.id !== item.id));
     try {
       await deleteSavedMessage(sid, item.id);
-      setDeleted((ds) => [...ds, { item, at: Date.now() }]);
+      setDeleted([...deletedRef.current, { item, at: Date.now() }]);
     } catch (e) { refused(e, 'delete it'); }
   }, [refused]);
 
   const undo = useLeanCallback(async (d: DeletedSaved) => {
     const sid = sidRef.current;
     if (!sid) return;
-    setDeleted((ds) => ds.filter((x) => x !== d));
+    setDeleted(deletedRef.current.filter((x) => x !== d));
     try {
       const item = await restoreSavedMessage(sid, d.item.id);
       setItems((list) => [...list.filter((m) => m.id !== item.id), item].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));

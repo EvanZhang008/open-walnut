@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useEffect, useCallback, useMemo } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { MicButton } from '../common/MicButton';
@@ -30,8 +31,8 @@ export interface SessionNoteState {
 }
 
 export function useSessionNote(sessionId: string, initialNote?: string, onNoteChanged?: () => void): SessionNoteState {
-  const [note, setNote] = useState(initialNote ?? '');
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [note, setNote] = useSetOnChange(initialNote ?? '');
+  const [saveStatus, setSaveStatus] = useSetOnChange<'idle' | 'saving' | 'saved'>('idle');
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const savedIndicatorRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSavedRef = useRef(initialNote ?? '');

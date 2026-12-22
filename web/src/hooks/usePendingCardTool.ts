@@ -4,7 +4,8 @@
  * subtitle reads it so "Stopped" never sits over a card that waits for the
  * user (N2-10): the timeline and the bar say the same thing.
  */
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 
 export function readPendingCardTool(root: ParentNode | null): string | null {
   const card = root?.querySelector<HTMLElement>('[data-prompt-pending="true"]');
@@ -17,10 +18,13 @@ export function readSessionGone(root: ParentNode | null): boolean {
   return !!root?.querySelector('[data-session-gone="true"]');
 }
 
-const NO_PENDING_TOOL: { tool: string | null; gone: boolean } = { tool: null, gone: false };
+type PendingTool = { tool: string | null; gone: boolean };
+const NO_PENDING_TOOL: PendingTool = { tool: null, gone: false };
+/** The answer held when the one read says the same. */
+const sameToolKept = (held: PendingTool, next: PendingTool): PendingTool => (held.tool === next.tool && held.gone === next.gone ? held : next);
 
 export function usePendingCardTool(sessionId: string, active: boolean): { tool: string | null; gone: boolean } {
-  const [tool, setTool] = useState<{ tool: string | null; gone: boolean }>(NO_PENDING_TOOL);
+  const [tool, , setTool] = useHeldState<PendingTool>(NO_PENDING_TOOL, sameToolKept);
   useEffect(() => {
     if (!active) { setTool(NO_PENDING_TOOL); return undefined; }
     const find = () => document.querySelector(`.session-panel[data-session-id="${CSS.escape(sessionId)}"]`);
@@ -29,7 +33,7 @@ export function usePendingCardTool(sessionId: string, active: boolean): { tool: 
       raf = 0;
       const root = find();
       const next = { tool: readPendingCardTool(root), gone: readSessionGone(root) };
-      setTool((prev) => (prev.tool === next.tool && prev.gone === next.gone ? prev : next));
+      setTool(next);
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(read); };
     const mo = new MutationObserver(schedule);

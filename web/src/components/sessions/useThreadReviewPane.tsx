@@ -8,6 +8,7 @@
  * looking; the timeline stays put.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { useReviewSidebar } from '@/hooks/useReviewSidebar';
 import type { ImageAttachment } from '@/api/chat';
@@ -68,7 +69,7 @@ export interface ThreadReviewPane {
 
 export function useThreadReviewPane(a: ThreadReviewPaneArgs): ThreadReviewPane {
   const review = useReviewSidebar({ containerRef: a.containerRef, conversationMode: a.conversationMode, hasQuestions: a.hasQuestions });
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useSetOnChange<string | null>(null);
   useEffect(() => { setSelected(null); }, [a.sessionId, review.on]);
 
   const keys = useMemo(() => [...review.anchors].sort((x, y) => x[1] - y[1]).map(([k]) => k), [review.anchors]);

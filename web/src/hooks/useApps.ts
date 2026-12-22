@@ -14,6 +14,7 @@
  * when the socket comes back.
  */
 import { useState, useEffect, useCallback } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { fetchApps, type PluginApp } from '@/api/apps';
 import { wsClient } from '@/api/ws';
 import { PLUGINS_CHANGED_EVENT } from '@/utils/plugin-events';
@@ -95,7 +96,7 @@ export interface UseAppsReturn {
 
 export function useApps(): UseAppsReturn {
   const [, bump] = useState(0);
-  const [loading, setLoading] = useState(cache === null);
+  const [loading, setLoading] = useSetOnChange(cache === null);
 
   useEffect(() => {
     const onChange = () => {
