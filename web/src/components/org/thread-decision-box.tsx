@@ -16,6 +16,7 @@ import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
+import { useKeysBelow } from './keys-below';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -42,13 +43,16 @@ export interface DecisionParts {
 /**
  * The decision box. `description`: its words drawn (thread-card-boxes.tsx DecisionRow, as a box's
  * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
- * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides.
+ * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides;
+ * `reply`: its Reply, as every box's (thread-box-reply.tsx), outside the decision's own fields' words.
  */
 /** A decision's question line when its words were only a thread id (taken out of what the card draws). */
 export const THIS_DECISION = "This thread's decision";
 
-export function DecisionBox({ parts, description, lead, label, stay, status }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode }) {
+
+export function DecisionBox({ parts, description, lead, label, stay, status, reply, when }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode } }) {
   const { controls } = parts;
+  const below = useKeysBelow();
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
   const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
@@ -58,13 +62,18 @@ export function DecisionBox({ parts, description, lead, label, stay, status }: {
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}
-          {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
+          {(label || (status && !below)) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{!below && status}{label}</div>}
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description}
           {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
           {parts.status}
-        </AnswerPlaceholder.Provider></AtPressRoot>
+        </AnswerPlaceholder.Provider>
+      {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
+      {below && <i className="org-thread-box-last" aria-hidden="true" />}
+      {(reply?.key || (below && status)) && <div className="org-thread-entry-meta">{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}</span></div>}
+      {reply?.field}
+      </AtPressRoot>
     </li>
   );
 }

@@ -159,7 +159,7 @@ function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageI
  * refuses the box and keeps the mark. Every filing a box send can reach spreads it
  * (tests/core/org/thread-box-lost-guard.test.ts).
  */
-async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies'>> {
+export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies'>> {
   if (!input.threadId || !input.box) return {};
   // A Reply from one card of the retired request view (BoxRef.replies) names its request and its replies
   // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
@@ -316,7 +316,8 @@ export async function prepareThreadCapture(input: {
   // A Branch out's box is a card of the thread it branched out of, where that message stays: that
   // thread as the plan resolved it (an id merged away names its target, whose record holds the box).
   const boxThread = cur.threads.find((t) => t.id === (branched ? branched.id : planned.thread.id)) ?? planned.thread;
-  const about = planned.message.re && !planned.duplicate ? boxQuestionOf(boxThread, planned.message.re) : null;
+  // A reply on a card of a task below is on its thread before its task is woken (thread-reply.ts): a duplicate here, which hears its question all the same.
+  const about = planned.message.re ? boxQuestionOf(boxThread, planned.message.re) : null;
   const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
@@ -420,7 +421,7 @@ export function threadHintText(s: ThreadHintState): string {
   // A new thread already reads "filed as": its number in brackets, so the note says "as" once, and its
   // head stays the one the reader knows (reply-thread.ts HEAD_RE).
   const nNew = s.said?.req !== undefined ? ` (#${s.said.req})` : '';
-  if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}${n}.`;
+  if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}${n}.${s.box ? boxWords(s.box) : ''}`;
   else if (s.followUp) {
     text = s.joined === 'reopened'
       ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which was closed: filed there${n}, and the thread is open again.`

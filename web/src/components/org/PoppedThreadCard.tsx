@@ -86,6 +86,9 @@ import { useCompactFailure } from './useThreadCompact';
 import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
+import { SERVER_UPDATING, serverTakes, THREAD_BOX_BELOW_CAP } from '@/utils/server-sends';
+import { FollowUpRefused, type ThreadBox } from './thread-follow-up-send';
+import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -181,23 +184,40 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const leave = useLeaveCard(state, t.id, owner.task_id);
   // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
+  // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
+  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
+    try {
+      const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
+      if (key.current?.text !== what) key.current = { text: what, key: `pr-${randomId().replace(/-/g, '').slice(0, 24)}` };
+      const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
+      const back = await replyOnOrgThread(node, t.id, text, from.box ? undefined : t.ask_id, key.current.key, pictures, from.seen, owner.task_id, from.box);
+      key.current = null;
+      if (back.message) setSent(back.message);
+      return back.thread;
+    } catch (err) {
+      log.warn('org-threads', 'reply below not sent', { taskId: node, threadId: t.id, owner: owner.task_id, error: err instanceof Error ? err.message : String(err) });
+      throw new FollowUpRefused(images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.');
+    }
+  };
   const reply = (how: 'reply' | 'choice' | 'follow-up') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
     setFailed(null);
     try {
-      const what = `${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
-      if (key.current?.text !== what) key.current = { text: what, key: `pr-${randomId().replace(/-/g, '').slice(0, 24)}` };
-      const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-      const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures, seen, owner.task_id);
-      key.current = null;
-      if (back.message) setSent(back.message);
-      return { ok: true, saved: back.thread };
+      return { ok: true, saved: await post(text, images, { seen }) };
     } catch (err) {
-      log.warn('org-threads', 'reply below not sent', { taskId: node, threadId: t.id, owner: owner.task_id, error: err instanceof Error ? err.message : String(err) });
-      const why = images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.';
+      const { message: why } = err as FollowUpRefused;
       setFailed(why);
       return { ok: false, why };
     }
   }, images?.length ?? 0); };
+  // His Reply from any of its boxes. A server that does not know a box here would read his words as the decision's answer: nothing is sent to it.
+  const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
+    owner: undefined,
+    send: (b, text, images) => replyFromBox(leave, t, b, text, async (box) => {
+      if (box && !(await serverTakes(THREAD_BOX_BELOW_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
+      await post(text, images, box ? { box } : {});
+      return true;
+    }),
+  } : null;
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
   const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
   // A Compact call from its menu that did not go (threads_compact, useThreadCompact.ts): said as the node's own card says it.
@@ -271,7 +291,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}

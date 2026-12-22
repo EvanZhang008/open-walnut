@@ -40,12 +40,13 @@ import { clock } from './thread-card-text';
 import { compactOwnKey, foldView, partAcked, partHead, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
 import { useAckStaysFor } from './ack-stay-store';
+import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
-export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, words, onShow }: {
+export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, words, onShow, reply: to }: {
   /** Its own status word, its newest reply's (all its replies are unread), in the head row every box has; none: no word. */
   status?: ReactNode;
   fold: CompactFold<OrgThreadMessage>; t: OrgThread; now: number; leave: CardLeave; tasks: readonly Task[];
@@ -55,6 +56,8 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   words: (b: Box, text: string) => ReactNode;
   /** With the chat beside the card: a click on his bubble shows that message there. */
   onShow: ((m: OrgThreadMessage) => void) | null;
+  /** What takes his Reply (thread-box-reply.tsx): the box is its newest reply, so his words name that one. */
+  reply: BoxReplyTo | null;
 }) {
   const partsId = useId();
   // Opened for one look: a card drawn again starts with its replies folded.
@@ -69,6 +72,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   // Acknowledged while the card stays for him: greyed in place, with the greyed box's own word and Undo.
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
   const n = fold.parts.length;
+  const reply = useBoxReply(t, newest, to);
   const view = foldView(fold);
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
@@ -99,10 +103,12 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
       <div className="org-thread-entry-meta">
         <span className="org-thread-entry-by" title={newest.at ? fullTime(newest.at) : undefined}>{newest.at ? clock(newest.at, now) : ''}</span>
         <span className="org-thread-box-end">
+          {reply.key}
           {stay.label}
           {own && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-compact-ack" data-n={own.n} onClick={() => void leave.patch(ackAnswersPatch(own.acks))}>{ackRepliesLabel(own.n)}</button>}
         </span>
       </div>
+      {reply.field}
     </li>
   );
 }

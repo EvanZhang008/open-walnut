@@ -156,7 +156,8 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     const bare = Object.fromEntries(found.map((x) => [x.f, x.followUps.filter((c) => !passesBox(c)).length]).filter(([, n]) => n))
     expect(bare, 'pass the box (its 4th argument) or list the call in NO_BOX_FOLLOW_UPS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_FOLLOW_UPS).map(([f, v]) => [f, v.n])))
     const boxed = found.flatMap((x) => x.followUps.filter(passesBox).map(() => x.f))
-    expect(boxed).toEqual(['web/src/components/org/thread-card-field.tsx'])
+    // The card's one field, and his Reply from any box (thread-box-reply.tsx, sent by the card).
+    expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/thread-card-field.tsx'])
   })
 
   it('a sender typed with no box, wrapping the helper, still takes it on', () => {

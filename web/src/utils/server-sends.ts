@@ -11,9 +11,9 @@ import { log } from '@/utils/log';
 
 /**
  * The names the server says (src/core/org/box-ref.ts, browser-safe, the one place they are defined):
- * THREAD_BOX_CAP, the box of a thread card a Follow up was typed in.
+ * THREAD_BOX_CAP, the box of a thread card a Follow up was typed in; THREAD_BOX_BELOW_CAP, the same on a card of a task below.
  */
-export { THREAD_BOX_CAP } from '../../../src/core/org/box-ref';
+export { THREAD_BOX_BELOW_CAP, THREAD_BOX_CAP } from '../../../src/core/org/box-ref';
 
 /** The one config read of a send's check (`GET /api/config`): what the server takes in a send. Throws on a failed or late read. */
 async function readSendConfig(): Promise<{ caps: string[] }> {

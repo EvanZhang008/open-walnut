@@ -108,6 +108,7 @@ import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { CardField } from './thread-card-field';
+import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { useCardFieldSlot } from './card-field-slot';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
@@ -373,15 +374,18 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The card's ONE reply field at its end, after its boxes (threads_box_input; thread-card-field.tsx): its
   // sends file under the open decision, else the newest box that takes words, read at each send. By the
   // thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
-  const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
+  const boxInputOn = useExperimental('threads_box_input') && boxed && !!onFollowUp;
   // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat.
   const below = useKeysBelow() && boxed && !compact;
+  const boxInput = boxInputOn && takesBoxInput(t);
+  // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
+  const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
   // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds.
   const fieldSlot = useCardFieldSlot();
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t, now, state, leave, tasks, decides: decides && !below, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}) };
+  const boxProps = { t, now, state, leave, tasks, decides: decides && !below, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, reply: boxReply, ...(compact ? { compact } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;

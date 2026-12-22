@@ -17,6 +17,13 @@
 export const THREAD_BOX_CAP = 'thread-box-v1';
 
 /**
+ * His reply typed on a card of a task below (POST /tasks/:id/threads with `thread`) names its box too, in the
+ * same two fields. A server that does not say it drops the box, and on a card waiting on his decision it
+ * would take his words as the answer: the page sends it no box reply there (web PoppedThreadCard.tsx).
+ */
+export const THREAD_BOX_BELOW_CAP = 'thread-box-below-v1';
+
+/**
  * A Branch out (core/org/thread-branch-out.ts): the split door's `request`
  * (a request whole, with its follow-ups, a sub-thread or a 409, never a part of it), and BRANCH_OUT
  * in a card's box replies. A server that does not say it would split one message, or file a Reply:
@@ -33,7 +40,7 @@ export const THREAD_BRANCH_CAP = 'thread-branch-v1';
 export const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP];
 
 /** What the console's config read says (`GET /api/config`): those, and THREAD_BRANCH_CAP (the phone has no Branch out). */
-export const WEB_SEND_CAPABILITIES: readonly string[] = [...SEND_CAPABILITIES, THREAD_BRANCH_CAP];
+export const WEB_SEND_CAPABILITIES: readonly string[] = [...SEND_CAPABILITIES, THREAD_BRANCH_CAP, THREAD_BOX_BELOW_CAP];
 
 /** Why a box send was not handed to a host whose daemon cannot carry the box (THREAD_BOX_CAP). */
 export function boxHopRefusal(hostName: string): string {

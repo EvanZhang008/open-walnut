@@ -90,6 +90,7 @@ import { readEntries } from '../../core/org/thread-entry-read.js'
 import type { ThreadEntered } from '../../core/org/thread-entered.js'
 import { feedStableOn } from '../../core/org/thread-feed-switch.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
+import { boxRefOf } from '../../core/org/box-ref.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
@@ -703,7 +704,10 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
     // `card_seen` (additive): his choice or reply on a decision names every entry his card drew at his
     // press ({ id, at } as ack_answers names them), read with it in the same write (core/org/choice-reads-seen.ts). Malformed: ignored.
     const cardSeen = parseAckAnswers(b.card_seen)
-    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(cardSeen ? { cardSeen } : {}), ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
+    // `threadRe`, `threadReAt` (additive): the box of the card he typed in (core/org/box-ref.ts): his words follow that box and never answer the decision.
+    const box = boxRefOf(b.threadRe, b.threadReAt)
+    const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
+    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(cardSeen ? { cardSeen } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: r.thread, message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return

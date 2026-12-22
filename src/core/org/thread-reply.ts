@@ -80,6 +80,9 @@ export interface ThreadReplyInput {
   notLive?: true;
   /** Typed in one box of a card (threads_box_input): it never reads more than that box (reads-nothing.ts typedInBox). */
   re?: string;
+  /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
+  reAt?: string;
+  boxOff?: true;
   /** His choice or reply on the card waiting on his decision: every entry its boxes drew at his press (threads-model.ts FileMessageInput.cardSeen). */
   cardSeen?: AckSeen[];
   /** The viewer's session got his words already (a chat Follow up, thread-capture.ts): no line tells it again. */
@@ -101,7 +104,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}),
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     ...(input.cardSeen?.length ? { cardSeen: input.cardSeen } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
