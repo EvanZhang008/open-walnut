@@ -320,8 +320,15 @@ for (const width of [390, 800] as const) {
     expect(moved.next, `the next card's top moved ${moved.next} px across ${all.length} frames`).toBeLessThanOrEqual(1)
     // The card's stay ends (the card holds its place after news till then): the stored message is drawn, the line gone.
     await endTimer(page)
-    // Where the card is once it may move (its send makes it work: another state group); if it is gone, what the list holds.
-    const where = async () => (await reach(view, ids.old).then(() => 'reached', async () => `not in the list: ${JSON.stringify(await view.evaluate((v) => ({
+    // Where the card is once it may move (its send makes it work: another state group). A card that moved while he
+    // reads waits behind the list's new-cards dot (nothing moves under his eyes): he presses it, so the walk does.
+    // If it is still gone, what the list holds.
+    const where = async () => {
+      const dot = page.locator(`[data-testid="thread-feed-dot"][data-ids*="${ids.old}"]`).first()
+      if (await dot.count()) await dot.click()
+      return where0()
+    }
+    const where0 = async () => (await reach(view, ids.old).then(() => 'reached', async () => `not in the list: ${JSON.stringify(await view.evaluate((v) => ({
       cards: Array.from(v.querySelectorAll('[data-testid="org-thread"]')).map((c) => `${c.getAttribute('data-thread-id')}:${c.getAttribute('data-group') ?? ''}`),
       groups: Array.from(v.querySelectorAll('[data-testid="org-thread-group-head"]')).map((g) => `${(g.textContent ?? '').trim().slice(0, 40)}:${g.getAttribute('aria-expanded')}`),
     })))}`))
