@@ -40,6 +40,10 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/org/lead-waits.ts': ['tellLead', 'scan'],
   'src/core/handed-asks.ts': ['handedAsksOf'],
   'src/core/sessions/status-question.ts': ['turnEndReport'],
+  // 2026-12-21: every person's send into a lead or the main agent asks these before its row is
+  // stored; each copied the whole board (tests/core/send-before-store-ratchet.test.ts counts the rest).
+  'src/core/org/retired-lead.ts': ['retiredLead'],
+  'src/core/hints/hint-send.ts': ['briefFor'],
 }
 /** Hot route handlers (unnamed, so found by their declaration): file -> the line that opens each. */
 const HOT_ROUTES: Record<string, string[]> = {

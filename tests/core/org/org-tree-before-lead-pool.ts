@@ -4,7 +4,9 @@
  * holds the tree to, field by field. Here pickLead reads every task of the board, once a project.
  * Its private helpers are copied as they were; the exported ones come from the module. Kept as it
  * was: a change to the tree's rules is made in the module and copied here by hand, so the two are
- * compared on the same rules.
+ * compared on the same rules, its picks still over the whole board (the test reads this file's text
+ * for that). The file may go once a change to the rules would have to be made in both: the lasting
+ * guard is the test's second case, which needs no copy.
  */
 import type { UserState } from '../../../src/core/user-status.js'
 import { isInboxProject, projectOrInbox } from '../../../src/core/inbox-project.js'

@@ -5031,10 +5031,11 @@ export async function listTasks(filter: ListTasksFilter = {}): Promise<Task[]> {
 }
 
 /**
- * Tests only: every list of tasks the store hands out (taskStoreSnapshot, listTasks, listTasksByIds,
- * getTask, taskStoreForReplica) goes through `wrap` first, so a test can count what a caller reads of
- * the board (tests/core/send-before-store-ratchet.test.ts). Unset, nothing is wrapped. Kept on
- * globalThis, as the SQLite observer is (lib/sqlite.ts): a test runner may load this module twice.
+ * Tests only: what five of the store's readers hand out (taskStoreSnapshot, listTasks, the cached
+ * listTasksByIds, the exact-id getTask, taskStoreForReplica) goes through `wrap` first, so a test can
+ * count what a caller reads of the board (tests/core/send-before-store-ratchet.test.ts); the store's
+ * other readers are not wrapped. Unset, nothing is wrapped. Kept on globalThis, as the SQLite observer
+ * is (lib/sqlite.ts): a test runner may load this module twice.
  */
 type HandOutMeter = <T extends object>(tasks: readonly T[]) => readonly T[];
 const HAND_OUT_METER = Symbol.for('open-walnut.taskHandOutMeter');
@@ -7406,7 +7407,7 @@ export async function getTask(idPrefix: string): Promise<Task> {
   // An exact id is the common case (every route and hook passes a full id) and
   // costs one map lookup; only a real prefix scans the snapshot.
   const exact = (await taskIndex()).get(idPrefix);
-  if (exact) return handed([cloneTask(exact)])[0]!;
+  if (exact) return meterSlot[HAND_OUT_METER] ? handed([cloneTask(exact)])[0]! : cloneTask(exact);
   const store = await readStoreView();
   const matches = matchIdRef(store.tasks, idPrefix);
 
