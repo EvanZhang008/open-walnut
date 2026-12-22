@@ -89,7 +89,7 @@ describe('every Acknowledge button in the web goes through the rule', () => {
       lines.forEach((line, i) => {
         if (!/<CardBoxFootAck\b/.test(line)) return
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
-        if (file.endsWith('PoppedThreadCard.tsx') && /&& carriedAck && <CardBoxFootAck/.test(line)) return
+        if (file.endsWith('PoppedThreadCard.tsx') && /&& carriedAck && saysToHim\(built, rowWords\) && <CardBoxFootAck/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1} <CardBoxFootAck>`)
       })
     }

@@ -167,6 +167,7 @@ describe('every source of choices keeps its buttons on a thread card', () => {
     expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, badge\.stands\);/);
     expect(readFileSync(join(process.cwd(), 'web/src/components/org/thread-card-ack.ts'), 'utf8')).toMatch(/return !!t\.carries && group === 'read' && !stands;/);
     expect(popped).toMatch(/\{(!boxed && )?carriedAck && <button[^>]*data-testid="org-thread-ack"/);
-    expect(popped).toMatch(/\{boxed && cardAckKept\(boxed, boxes\) && carriedAck && <CardBoxFootAck /);
+    // Only while the card has AI words for him (thread-message-rows.ts saysToHim, review r2 M2).
+    expect(popped).toMatch(/\{boxed && cardAckKept\(boxed, boxes\) && carriedAck && saysToHim\(built, rowWords\) && <CardBoxFootAck /);
   });
 });
