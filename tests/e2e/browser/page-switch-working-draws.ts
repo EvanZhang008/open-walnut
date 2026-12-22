@@ -59,6 +59,29 @@
  * MOUNT_TASK and BODIES_TO_MOUNT say where that stands now. Each is a ceiling: the change that
  * lowers a count lowers its ceiling with it, and none is ever raised.
  *
+ * What the page is left holding. A state set to the value it already holds starts no render, but
+ * React keeps the call in the hook's queue, and the component's next draw at another priority runs
+ * once more for it alone (web/src/hooks/useSetOnChange.ts tells the rule): what a page at rest
+ * holds this way it pays at its next click. Read on this page in both engines (2026-12-22), on
+ * Org once the switch is over, as the hook queues that hold such a call and the calls in them:
+ *  - on the front end as it was: 840 to 858 queues in Chromium and 875 to 887 in WebKit, holding
+ *    955 calls after the first switch and over a thousand after the twelfth. 770 of the queues
+ *    were the message rows', two a row, for the two switches of Settings a row reads
+ *    (web/src/hooks/ui-flag.ts); two queues of each chat's selection bar took six more calls at
+ *    every switch and back (web/src/components/sessions/QuotePinSelectionBar.tsx);
+ *  - with those switches read as a store: 49 queues at most in either engine, their calls still
+ *    growing (144 to 264 over Chromium's twelve switches);
+ *  - with the selection bar, the browser chip, the workflow progress, the dialog resize layer and
+ *    the cursor flyouts setting only what changes: 26 queues at most in Chromium, with one call
+ *    each, and 34 in WebKit with 36 calls, the same from the first switch to the last.
+ * HELD_AT_REST is the ceiling now, by engine, on the queues and on the calls (a queue that takes
+ * one more at every switch shows in the second): lowered with each change that takes some away
+ * and never raised. What is left, each a single queue of one mounted part: the mic button 6
+ * (web/src/components/common/MicButton.tsx), Org's settings menu 6, its threads 5, its page 3, its
+ * channel list 3 and its thread list bar 2 (web/src/components/org/, web/src/pages/OrgPage.tsx);
+ * in WebKit also the title row's two states in each of Home's three chats
+ * (web/src/hooks/useTitleRowTight.ts) and one queue of a part the bundle leaves no name for.
+ *
  * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
  * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
  * WebKit twin: in the two runs made on a loaded host, by 6 and by 7 switches of 8. On a quiet host
@@ -90,6 +113,14 @@ const MOUNT_TASK = {
   /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
    *  chat (a name ending in @ counts every instance under it), the home page. */
   draws: { SessionPanelBody: 6, SessionChatHistory: 7, [ROWS_KEY]: 28, MainPage: 0 } as Record<string, number>,
+}
+/**
+ * The most the whole page may hold on Org once a switch is over (the header says what this is):
+ * hook queues with an update React has not rendered, and the updates in them, by engine.
+ */
+const HELD_AT_REST: Record<string, { queues: number; updates: number }> = {
+  chromium: { queues: 25, updates: 25 },
+  webkit: { queues: 33, updates: 35 },
 }
 /** The chats Org's page shows on this page, and the runs of their bodies from the click to the mount: once each. */
 const ORG_CHATS = 3
@@ -128,6 +159,12 @@ interface Switched {
    * the mount (-1 for a commit whose read failed), and the counted draws after the mount.
    */
   task: { commits: number; rendered: number[]; draws: Record<string, number> }
+  /**
+   * What the page holds on Org once the switch is over: the hook queues with an update React has
+   * not rendered, the updates in them, and both by component and hook place (`Name#place`: the
+   * queues, the updates). Null when the lab heard no commit to read a tree from.
+   */
+  held: { queues: number; updates: number; by: Record<string, [number, number]> } | null
 }
 
 /**
@@ -257,11 +294,64 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
     }
     return n
   }
+  // Every tree React committed, to walk when the page is at rest.
+  const roots = new Set<any>()
+  // A component by name. A production bundle names one by a letter or two: said with words of its own source.
+  const named = new Map<unknown, string>()
+  const nameOf = (type: any): string => {
+    const known = named.get(type)
+    if (known !== undefined) return known
+    const fn = typeof type === 'function' ? type : type?.render
+    let name = typeof fn === 'function' ? String(fn.displayName || fn.name || '') : ''
+    if (name.length <= 3 && typeof fn === 'function') {
+      const words = [...new Set((String(fn).match(/"[a-z][a-z0-9]*(?:-[a-z0-9]+)+"/g) ?? []).map((q) => q.slice(1, -1)))].slice(0, 3)
+      name = `${name || '?'}(${words.join(' ')})`
+    }
+    named.set(type, name)
+    return name
+  }
+  // The updates of one of React's rings (it keeps the last one, whose `next` is the first).
+  const ringOf = (last: any): number => {
+    if (!last) return 0
+    let n = 0
+    for (let u = last.next; u && n < 10_000; u = u.next) { n++; if (u === last) break }
+    return n
+  }
+  /** The hook queues of every committed tree that hold an update React has not rendered (tests/web/helpers/queued-updates.ts reads the same). */
+  w.__held = (): { queues: number; updates: number; by: Record<string, [number, number]> } | null => {
+    if (!roots.size) return null
+    const out = { queues: 0, updates: 0, by: {} as Record<string, [number, number]> }
+    for (const root of roots) {
+      const stack: any[] = [root.current]
+      for (let i = 0; stack.length && i < 2_000_000; i++) {
+        const fiber = stack.pop()
+        if (!fiber) continue
+        if (fiber.tag === 0 || fiber.tag === 11 || fiber.tag === 15) {
+          let place = 0
+          for (let hook = fiber.memoizedState; hook && place < 10_000; hook = hook.next, place++) {
+            const queue = hook.queue
+            if (!queue || typeof queue !== 'object' || !('pending' in queue)) continue
+            const updates = ringOf(queue.pending) + ringOf(hook.baseQueue)
+            if (!updates) continue
+            const key = `${nameOf(fiber.type)}#${place}`
+            const was = out.by[key] ?? [0, 0]
+            out.by[key] = [was[0] + 1, was[1] + updates]
+            out.queues++
+            out.updates += updates
+          }
+        }
+        if (fiber.sibling) stack.push(fiber.sibling)
+        if (fiber.child) stack.push(fiber.child)
+      }
+    }
+    return out
+  }
   // React's commits, heard as its developer tools hear them (the lab's own reader sets the hook
   // React looks for, click-draws-page.ts): the first one of a watched switch that finds Org's page
   // in the document is the mount, where the counted draws so far are kept; each one after it, up
   // to the observer's callback, is a commit of the same task.
   const onCommit = (root: any) => {
+    roots.add(root)
     const mine = watched
     if (!mine) return
     if (!mine.atMount) {
@@ -459,6 +549,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
           ...z, paint: c.paint, settled: c.settled,
           wrote: (w.__lineWrote as Array<{ line: number; at: number }>).filter((x) => x.at > z.at && x.at < z.commitAt - 3).map((x) => ({ line: x.line, ms: Math.round(x.at - z.at) })),
           heard: (w.__heard as Array<{ at: number; what: string }>).filter((h) => h.at >= z.at && h.at <= z.commitAt),
+          held: (w.__held as () => Switched['held'])(),
         }
         /* eslint-enable @typescript-eslint/no-explicit-any */
       }, mark.clicks)
@@ -475,6 +566,9 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
     const redone: string[] = []
     const unread: string[] = []
     const over: string[] = []
+    const holding: string[] = []
+    const mayHold = HELD_AT_REST[browserName]
+    if (!mayHold) throw new Error(`no ceiling of what the page may hold for ${browserName}`)
     // The read switches: each printed, counted by what its times say, and held to one draw of the
     // task provider and of Org's page, and to what the task that mounts Org may hold.
     for (let n = 0; n < switches; n++) {
@@ -484,7 +578,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       sorted[as]++
       render = (render + (read.commitAt - read.at)) / 2
       const mount = Math.round(read.commitAt - read.at)
-      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, draws: read.draws, toMount: read.toMount, task: read.task, wrote: read.wrote, quietMs: steered.gap })}`)
+      console.log(`SWITCH-WORKING ${browserName} ${JSON.stringify({ n, sort: as, mount, paint: read.paint, settled: read.settled, draws: read.draws, toMount: read.toMount, task: read.task, wrote: read.wrote, quietMs: steered.gap, held: read.held })}`)
       if (read.draws.TasksProvider !== 1 || read.draws.OrgPage !== 1) {
         const wrote = read.wrote.map((x) => `line ${x.line} at ${x.ms} ms`).join(', ') || 'none'
         redone.push(`switch ${n} (${as}): the task provider drew ${read.draws.TasksProvider} times and Org's page ${read.draws.OrgPage} times up to Org's mount at ${mount} ms; lines' seconds written before it: ${wrote}; reached the page: ${heardLine(read.heard, read.at)}`)
@@ -504,15 +598,24 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
         ]
         for (const [what, got, most] of held) if (got > most) over.push(`switch ${n}: ${what}: ${got}, at most ${most}`)
       }
+      // What the page holds on Org now the switch is over.
+      const left = read.held
+      if (!left) unread.push(`switch ${n}: no commit was heard to read the page's hook queues from`)
+      else if (left.queues > mayHold.queues || left.updates > mayHold.updates) {
+        const places = Object.entries(left.by).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || a.localeCompare(b)).slice(0, 40)
+          .map(([place, [queues, updates]]) => `${place} ${queues}${updates > queues ? ` (${updates} updates)` : ''}`).join(', ')
+        holding.push(`switch ${n}: ${left.queues} hook queues hold ${left.updates} updates React has not rendered (at most ${mayHold.queues} and ${mayHold.updates}); by part and hook place: ${places}`)
+      }
       await backHome()
     }
 
     const heldPushes = await page.evaluate(() => (window as unknown as { __heldPushes: Record<string, number> }).__heldPushes)
-    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({ switches, sorted, redone: redone.length, unread: unread.length, over: over.length, heldPushes })}`)
+    console.log(`SWITCH-WORKING ${browserName} sum ${JSON.stringify({ switches, sorted, redone: redone.length, unread: unread.length, over: over.length, holding: holding.length, heldPushes })}`)
 
     // Soft: a red here still lets the checks below say what they found in the same run.
     expect.soft(unread, 'every switch\'s mount is heard, each later commit of its task is read, and Org\'s chats\' bodies are counted').toEqual([])
     expect.soft(over, 'the task that mounts Org holds no more than MOUNT_TASK, and Org\'s chats run their bodies once each on the way to the mount').toEqual([])
+    expect.soft(holding, 'on Org once a switch is over, the page holds no more unrendered updates in its hook queues than HELD_AT_REST').toEqual([])
     expect(sorted.turning, 'switches with a line\'s second due inside their render: the lab put too few there to judge by').toBeGreaterThanOrEqual(TURNING_MIN)
     expect(redone, 'the task provider and Org\'s page draw once each from the click to the commit that mounts Org, whatever second turns meanwhile').toEqual([])
 
