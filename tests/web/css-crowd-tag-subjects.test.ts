@@ -55,13 +55,14 @@ const BASELINE = path.join(__dirname, 'css-crowd-tag-subjects-baseline.json')
 const CROWD_TAGS: ReadonlySet<string> = new Set(['span', 'div', 'td', 'path', 'svg', 'button', 'code', 'rect', 'tr'])
 
 /**
- * How many selectors the baseline holds (2026-12-22: 480 with the nine tags; 102 on 2026-12-21,
- * when the list held span and div alone). It only goes down. A record run cannot raise the
- * baseline, but a rule renamed or a sheet moved needs CSS_CROWD_TAG_RECORD_ADD=1, which takes in
- * every new selector the tree holds at that moment: a rename leaves this number as it is, and an
- * addition has to raise it here, where it is read.
+ * How many selectors the baseline holds (2026-12-22: 481, the 480 it was recorded at with the nine
+ * tags and one that came to trunk before the baseline did, `.thread-list-clear-words > span` of
+ * styles/thread-list-bar.css; 102 on 2026-12-21, when the list held span and div alone). It only
+ * goes down. A record run cannot raise the baseline, but a rule renamed or a sheet moved needs
+ * CSS_CROWD_TAG_RECORD_ADD=1, which takes in every new selector the tree holds at that moment: a
+ * rename leaves this number as it is, and an addition has to raise it here, where it is read.
  */
-const CROWD_TAG_SUBJECTS = 480
+const CROWD_TAG_SUBJECTS = 481
 
 /** The crowd tag a selector is filed under when a tag is the only key of its styled compound, else null. */
 function crowdTagOf(complex: string): string | null {

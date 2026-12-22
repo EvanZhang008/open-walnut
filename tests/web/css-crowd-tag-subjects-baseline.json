@@ -633,6 +633,9 @@
     ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) button:is(*, ._):is([data-stay-quiet], [data-stay-quiet] *)",
     ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) button:where(button:not(.thread-ack-stay-key)):is(*, ._):not([data-stay-live], [data-stay-live] *, .thread-ack-stay-label, .thread-ack-stay-label *)"
   ],
+  "styles/thread-list-bar.css": [
+    ".thread-list-clear-words > span"
+  ],
   "styles/thread-stack-chrome.css": [
     ".thread-stack-back > svg",
     ".thread-tree-secondary > span",
