@@ -16,7 +16,7 @@
  * here runs anything: a press closes the menu and tells the key.
  *
  * The box is the menu family's (wn-overlay wn-menu), placed by useMenuPlacement against the key, so
- * it never leaves the view; Escape and a press outside are the overlay layer's (useOverlayLayer).
+ * it never leaves the view and is whole wherever the window can hold it; Escape and a press outside are the overlay layer's (useOverlayLayer).
  * Only the rows are inside `role="menu"`: the loading line, the failure with its Retry and the foot
  * are lines of the box around it, which the box and the menu name as their description (a menu
  * holds menu items only, as ContextMenu's info row says).
@@ -39,6 +39,9 @@ export interface OrganizeMenuData { actions: OrganizeActionRow[]; preview: Organ
 export const MENU_FAILED_WORDS = 'Organize could not be read.';
 export const MENU_UNREACHED_WORDS = 'Organize could not be read: Walnut could not reach the server.';
 export const MENU_BUSY_WORDS = 'A run is on its way. Its steps are in the panel under the key.';
+
+/** The least height the menu is shrunk to: none, it keeps its own height while the window holds it (useMenuPlacement minHeight). */
+const WHOLE = Infinity;
 
 /** The box's controls a key can land on, in the order they are drawn. A row with nothing to do is one of them: it is read, and does nothing. */
 const stops = (menu: HTMLElement): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]'));
@@ -77,7 +80,11 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
   const [data, setData] = useState<OrganizeMenuData | null>(null);
   const [merges, setMerges] = useState<OrganizeMergeList | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const placement = useMenuPlacement(true, keyRef, menuRef, { align: 'right', minHeight: 200, onAnchorLost: () => onClose(false) });
+  // Never shrunk while the window can hold it whole (WHOLE): in a short pane or on a phone the room under
+  // the key is less than the menu, and a menu cut there hid its last rows behind a scroll while the
+  // window had the room; it then stands as low as it fits, over its key if it must. The whole window is
+  // its bounds (no field is in it, so no keyboard is up), since a phone's own bounds cap that height.
+  const placement = useMenuPlacement(true, keyRef, menuRef, { align: 'right', minHeight: WHOLE, bounds: 'layout', onAnchorLost: () => onClose(false) });
   useOverlayLayer({ open: true, refs: [menuRef, keyRef], onClose: (reason) => onClose(reason === 'escape') });
 
   const read = useLeanCallback(() => {
@@ -170,9 +177,9 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
             return (
               <div key={r.id} className="org-organize-row" role="presentation" data-organize-row={r.id} data-nothing={r.nothing ? 'true' : undefined} data-uncounted={r.uncounted ? 'true' : undefined} data-testid="thread-organize-row">
                 <Act name={r.name} line={r.line} count={r.count} off={r.nothing || busy} testId="thread-organize-run" action={r.id} onPress={() => onRun(r.id, data)} />
-                {/* A menu item of the button family is the quiet full-width key, so the keyboard's fill reaches it (buttons.css); its cell keeps it at the row's end. */}
+                {/* It opens a dialog: drawn as the inline link key. A menu item of the button family is also the quiet full-width key, so the keyboard's fill reaches it (buttons.css); its cell keeps it at the row's end. */}
                 <span className="org-organize-prompt-cell" role="presentation">
-                  <button type="button" role="menuitem" className="btn btn-ghost btn-block btn-sm org-organize-prompt-key" aria-label={r.promptLabel} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{VIEW_PROMPT_WORDS}</button>
+                  <button type="button" role="menuitem" className="btn btn-ghost btn-block btn-link btn-link-inline org-organize-prompt-key" aria-label={r.promptLabel} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{VIEW_PROMPT_WORDS}</button>
                 </span>
               </div>
             );

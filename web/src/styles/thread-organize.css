@@ -43,13 +43,18 @@
 .org-organize-act-name { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
 .org-organize-act-line { grid-column: 1 / -1; grid-row: 2; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .org-organize-act-count { grid-column: 2; grid-row: 1; color: var(--fg-secondary); font-size: var(--font-size-sm); white-space: nowrap; align-self: baseline; }
-/* Nothing to do: the row is dimmed and its count says why. It stays a stop of the arrow keys
+/* Nothing to do: the whole row is dimmed (its name, its line and its count in the off words' colour,
+   the name without a live name's weight) and its count says why. It stays a stop of the arrow keys
    (aria-disabled, not disabled), so its words are read; a press on it does nothing. */
 .org-organize-act[aria-disabled='true'] { color: var(--btn-off-text); cursor: default; }
-.org-organize-act[aria-disabled='true'] :is(.org-organize-act-line, .org-organize-act-count) { color: var(--btn-off-text); }
-/* "View prompt": the family's quiet key in a cell at the row's end, clear of the menu's edge. */
+.org-organize-act[aria-disabled='true'] :is(.org-organize-act-name, .org-organize-act-line, .org-organize-act-count) { color: var(--btn-off-text); }
+.org-organize-act[aria-disabled='true'] .org-organize-act-name { font-weight: 400; }
+/* "View prompt" opens a dialog: the inline link key (buttons.css), in a cell at the row's end, clear of
+   the menu's edge. It is a row of the menu too, so it is lit where the keyboard or the pointer is as
+   every menu row; the room around its words is that fill's, and its words stay the link's under the pointer. */
 .org-organize-prompt-cell { flex: none; margin-right: 8px; }
-.org-organize-prompt-key { white-space: nowrap; }
+.org-organize-prompt-key.btn-link-inline { padding: 2px 6px; font-size: var(--font-size-sm); white-space: nowrap; }
+.org-organize-prompt-key.btn-link-inline:hover:not(:disabled):not([aria-disabled='true']) { color: var(--accent-text); }
 .org-organize-menu-foot {
   margin: 2px 0 0; padding: 6px 12px 4px; border-top: 1px solid var(--border);
   color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4;
