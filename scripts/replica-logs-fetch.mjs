@@ -27,7 +27,7 @@ if (match) q.set('match', match)
 
 let body
 try {
-  const r = await fetch(`${base}/api/replicas/logs?${q}`, { signal: AbortSignal.timeout(15_000) })
+  const r = await fetch(`${base}/api/replicas/logs?${q}`, { headers: { 'x-walnut-caller': 'script:replica-logs' }, signal: AbortSignal.timeout(15_000) })
   body = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }))
   if (!r.ok || body.ok !== true) {
     process.stderr.write(`host lines of ${host}: ${body.error ?? r.status}${body.message ? ` (${body.message})` : ''}\n`)

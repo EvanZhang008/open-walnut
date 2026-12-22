@@ -1611,7 +1611,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_PLUGIN_CHECK:-0}" != "1" && -d "$PLUGINS_DIR" ]]; t
     cp "$STAGE_DIR/.walnut-plugin-source" "$PLUGIN_CHECK_TMP/.walnut-plugin-source"
   fi
   plugin_prod_args=()
-  if curl --connect-timeout 2 --max-time 10 -sf "http://localhost:$PORT/api/plugin-runtime" \
+  if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 2 --max-time 10 -sf "http://localhost:$PORT/api/plugin-runtime" \
     -o "$PLUGIN_CHECK_TMP/prod-plugins.json" 2>/dev/null; then
     plugin_prod_args=(--prod "$PLUGIN_CHECK_TMP/prod-plugins.json")
   else
@@ -2684,7 +2684,7 @@ rollback_to_lkg() {
     rb_ready=0
     for _ in $(seq 1 180); do
       rb_halves=$(( rb_halves + 1 ))
-      if curl --connect-timeout 1 --max-time 2 -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
+      if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 1 --max-time 2 -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
         rb_ready=2
         break
       fi

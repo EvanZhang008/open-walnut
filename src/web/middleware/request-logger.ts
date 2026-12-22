@@ -251,6 +251,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   // before this request (the event-loop probe had not looked yet) is told from one inside it.
   noteSleepSinceLastLook()
   const start = Date.now()
+  // Who sent it (caller-log-fields.ts), read now: a client that hangs up takes its address with it.
+  const caller = callerLogFields(req)
   const streamed = watchStream(res, start)
   inFlight.set(reqId, { method: req.method, path: (req.originalUrl ?? '').split('?')[0] ?? '', start })
   // Ended in record(): while it is in flight the forced collection waits (core/observability/gc-nudge-gate.ts).
@@ -288,7 +290,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     const url = req.originalUrl
 
     // Who sent it, on every line (caller-log-fields.ts): a program's own name, an app's, else `unnamed` and its trace.
-    const meta: Record<string, unknown> = { reqId, ...callerLogFields(req) }
+    const meta: Record<string, unknown> = { reqId, ...caller }
     if (aborted) {
       // The connection went away instead of the response ending. For a stream
       // that is the NORMAL end (the client closed the feed) and `ms` is the

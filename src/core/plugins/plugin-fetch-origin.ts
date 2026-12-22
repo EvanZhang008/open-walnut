@@ -76,7 +76,7 @@ export function labelPluginFetch(
 
 /**
  * The headers with the plugin named as the caller, for this machine's request log (lib/caller-name.ts):
- * only on a request to this machine, never to another server, and in place of any spelling the
+ * only on a request to this server, never to another one on this machine, and in place of any spelling the
  * plugin set itself. A label: it grants nothing.
  */
 export function namePluginFetch(
@@ -84,8 +84,7 @@ export function namePluginFetch(
   headers: Record<string, string> | undefined,
   pluginId: string,
 ): Record<string, string> | undefined {
-  const hostHeader = Object.entries(headers ?? {}).find(([n]) => n.toLowerCase() === 'host')?.[1]
-  if (!addressesThisMachine(url, hostHeader === undefined ? undefined : String(hostHeader))) return headers
+  if (!urlIsThisServer(url)) return headers
   const out: Record<string, string> = {}
   const ours = new Set([CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER])
   for (const [name, value] of Object.entries(headers ?? {})) if (!ours.has(name.toLowerCase())) out[name] = value

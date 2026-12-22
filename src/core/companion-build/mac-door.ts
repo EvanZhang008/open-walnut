@@ -9,7 +9,6 @@ import path from 'node:path'
 import { log } from '../../logging/index.js'
 import { fetchErrorText } from '../../lib/fetch-error.js'
 import type { BoxBuildStatus } from './wire.js'
-import { callerHeaders } from '../../lib/caller-name.js'
 
 export type Endpoint = { url: string; token: string }
 export interface Reply { status: number; json: Record<string, unknown> | null }
@@ -22,7 +21,7 @@ export function requestError(err: unknown): string {
 /** One request to `<origin>/bridge/build<sub>`. Throws on a network error or the timeout. */
 
 export async function call(ep: Endpoint, method: 'GET' | 'PUT' | 'POST', sub: string, body: Buffer | string | undefined, timeoutMs: number): Promise<Reply> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${ep.token}`, ...callerHeaders({ kind: 'server', detail: 'companion-build' }) }
+  const headers: Record<string, string> = { Authorization: `Bearer ${ep.token}` }
   if (typeof body === 'string') headers['Content-Type'] = 'application/json'
   else if (body) headers['Content-Type'] = 'application/octet-stream'
   // A Buffer from fs over a plain ArrayBuffer is a valid body; the DOM type wants it said.

@@ -163,7 +163,7 @@ async function fetchLoopback(
   try {
     const response = await fetch(url, {
       ...init,
-      headers: new Headers({ ...Object.fromEntries(new Headers(init.headers)), ...demoApiHeaders(url), ...callerHeaders({ kind: 'server', detail: 'plugin-control' }) }),
+      headers: new Headers({ ...Object.fromEntries(new Headers(init.headers)), ...demoApiHeaders(url) }),
       signal: AbortSignal.timeout(timeoutMs),
     })
     return { response, body: await readLimited(response, responseLimit) }
@@ -198,13 +198,15 @@ async function managePlugin(params: Record<string, unknown>): Promise<Record<str
     : operation === 'disable' && params.cascade === true
       ? { cascade: true }
       : null
+  // This server's own call; a relayed plugin request keeps the name it came with (lib/caller-name.ts).
+  const named = callerHeaders({ kind: 'server', detail: 'plugin-control' })
   const init: RequestInit = payload
     ? {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...named },
         body: JSON.stringify(payload),
       }
-    : { method: 'POST' }
+    : { method: 'POST', headers: named }
   const { response, body } = await fetchLoopback(target, init, MANAGEMENT_TIMEOUT_MS, 512 * 1024)
   let parsed: unknown
   try {

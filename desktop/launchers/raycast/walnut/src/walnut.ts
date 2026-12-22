@@ -5,6 +5,9 @@
  */
 import { getPreferenceValues } from "@raycast/api";
 
+/** Names this launcher in Walnut's request log (src/lib/caller-name.ts). */
+const CALLER = { "x-walnut-caller": "launcher:raycast" };
+
 export interface QuickTask {
   id: string;
   title: string;
@@ -56,7 +59,7 @@ export interface QuickNote {
 
 /** Notes matching the words (GET /api/v1/notes/search), with their snippet as plain text. */
 export async function findNotes(q: string, signal?: AbortSignal): Promise<QuickNote[]> {
-  const res = await fetch(`${walnutBase()}/api/v1/notes/search?limit=6&q=${encodeURIComponent(q)}`, { signal });
+  const res = await fetch(`${walnutBase()}/api/v1/notes/search?limit=6&q=${encodeURIComponent(q)}`, { headers: CALLER, signal });
   if (!res.ok) return [];
   const body = (await res.json()) as { results?: Array<{ path?: string; title?: string; snippet?: string }> };
   return (body.results ?? [])
@@ -69,7 +72,7 @@ export async function findNotes(q: string, signal?: AbortSignal): Promise<QuickN
 }
 
 export async function findTasks(q: string, signal?: AbortSignal): Promise<QuickTask[]> {
-  const res = await fetch(`${walnutBase()}/api/v1/quick/tasks?limit=8&q=${encodeURIComponent(q)}`, { signal });
+  const res = await fetch(`${walnutBase()}/api/v1/quick/tasks?limit=8&q=${encodeURIComponent(q)}`, { headers: CALLER, signal });
   if (!res.ok) return [];
   const body = (await res.json()) as { tasks?: QuickTask[] };
   return Array.isArray(body.tasks) ? body.tasks : [];
@@ -98,7 +101,7 @@ export async function askQuick(
 ): Promise<{ text: string; durationMs?: number }> {
   const res = await fetch(`${walnutBase()}/api/v1/quick/ask`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...CALLER },
     body: JSON.stringify({ text, conversation: opts.conversation, ...(opts.context ? { context: opts.context } : {}) }),
     signal: opts.signal,
   });
@@ -166,7 +169,7 @@ interface FollowedReply {
 async function followReply(path: string, body: Record<string, unknown>, who: string, opts: FollowOpts): Promise<FollowedReply> {
   const res = await fetch(`${walnutBase()}${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...CALLER },
     body: JSON.stringify(body),
     signal: opts.signal,
   });
@@ -216,7 +219,7 @@ async function followReply(path: string, body: Record<string, unknown>, who: str
 export async function sendToMain(text: string, images?: QuickImage[], signal?: AbortSignal): Promise<{ taskId: string; held?: boolean }> {
   const res = await fetch(`${walnutBase()}/api/v1/quick/main`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...CALLER },
     body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
     signal,
   });
@@ -232,7 +235,7 @@ export async function sendToMain(text: string, images?: QuickImage[], signal?: A
 export async function sendToTask(taskId: string, text: string, images?: QuickImage[]): Promise<{ started?: boolean; held?: boolean }> {
   const res = await fetch(`${walnutBase()}/api/v1/quick/task-message`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...CALLER },
     body: JSON.stringify({ taskId, text, ...(images?.length ? { images } : {}) }),
   });
   const body = (await res.json().catch(() => ({}))) as { started?: boolean; held?: boolean; error?: string };

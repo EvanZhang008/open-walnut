@@ -22,6 +22,7 @@
 import { startLauncherBeat, type LauncherBeat } from '../providers/service-launcher-beat.js'
 import { log } from '../logging/index.js'
 import { takeLauncherEnv } from './launcher-env.js'
+import { callerHeaders } from '../lib/caller-name.js'
 import type { ServesAs } from '../providers/one-service-mode.js'
 
 let beat: LauncherBeat | null = null
@@ -46,7 +47,7 @@ export async function serveReadyCheck(deps: {
     if (why) return `sessions: ${why}`
   }
   const route = deps.path ?? '/api/config'
-  const res = await fetchFn(`http://127.0.0.1:${deps.port}${route}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  const res = await fetchFn(`http://127.0.0.1:${deps.port}${route}`, { headers: callerHeaders({ kind: 'server', detail: 'launcher-beat' }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   if (res.status !== 200) return `GET ${route} answered ${res.status}`
   const body = await res.json().catch(() => null) as unknown
   if (!body || typeof body !== 'object' || Array.isArray(body)) return `GET ${route} answered no JSON object`

@@ -16,6 +16,9 @@
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 import { AUTOMATED_CLIENT_HEADER, automatedClientOf } from '../../core/sessions/automated-client.js'
 import { SEND_CLIENT_HEADER, sendClientOf } from '../../core/sessions/sent-from.js'
+import type { IncomingHttpHeaders } from 'node:http'
+import { CALLER_HEADER } from '../../lib/caller-name.js'
+import { callerNameOf } from '../middleware/caller-log-fields.js'
 
 /** The methods a forwarded call may use. */
 export const FORWARD_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -453,7 +456,7 @@ function pick(input: unknown, keep: (name: string) => boolean): Record<string, s
   return out
 }
 
-/** Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut caller header. */
+/** Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut header a route decides by; a caller's name crosses as a label for the log. */
 export function forwardRequestHeaders(input: unknown): Record<string, string> {
   const out = pick(input, (n) => REQUEST_HEADERS.has(n))
   // A browser under automation stays one on the Mac (core/sessions/automated-client.ts): its mark
@@ -463,6 +466,10 @@ export function forwardRequestHeaders(input: unknown): Record<string, string> {
   // The app the phone's request came from crosses too (its user agent does not): a send says it (core/sessions/sent-from.ts).
   const client = input && typeof input === 'object' ? sendClientOf(input as Record<string, string | string[] | undefined>) : undefined
   if (client) out[SEND_CLIENT_HEADER] = client
+  // Any other name the request gave (an app extension's agent string, a browser's metadata) crosses as
+  // its caller name, for the Mac's request log only (middleware/caller-log-fields.ts).
+  const named = !client && !out[CALLER_HEADER] && input && typeof input === 'object' ? callerNameOf(input as IncomingHttpHeaders, false) : undefined
+  if (named) out[CALLER_HEADER] = named.caller
   return out
 }
 

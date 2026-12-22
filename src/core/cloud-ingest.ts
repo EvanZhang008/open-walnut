@@ -31,7 +31,6 @@ import {
   CompanionPairingUnreadable, _resetCompanionEndpointForTesting, forgetCompanionEndpoint, ingestUrlFromBridgeUrl,
   resolveCompanionEndpoint as resolveEndpoint, type CompanionEndpoint,
 } from './companion-endpoint.js'
-import { callerHeaders } from '../lib/caller-name.js'
 
 const gzip = promisify(zlib.gzip)
 /** The outage scope of this lane's pushes (round-outage.ts): its lines read `cloud ingest: ...`. */
@@ -125,7 +124,6 @@ export async function postToCloudIngest(
         Authorization: `Bearer ${ep.token}`,
         'Content-Type': 'application/json',
         'Content-Encoding': 'gzip',
-        ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }),
       },
       body,
       signal: AbortSignal.timeout(timeoutMs),
@@ -260,7 +258,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
     const body = await gzip(Buffer.from(JSON.stringify(payload), 'utf8'))
     const send = (): Promise<globalThis.Response> => fetch(url, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }) },
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs),
     })
@@ -315,7 +313,7 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
     const body = await gzip(Buffer.from(JSON.stringify({ cmd, params }), 'utf8'))
     const send = (): Promise<globalThis.Response> => fetch(url, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }) },
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs),
     })
@@ -364,7 +362,7 @@ export async function postToCloudApprovals(call: Record<string, unknown>, opts: 
   try {
     const res = await fetch(ep.url.replace(/\/ingest$/, '/approvals'), {
       method: 'POST',
-      headers: { ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }), Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(call),
       // Counted awake: a Mac that slept under the call does not cut it short on wake.
       signal: awakeTimeoutSignal(opts.timeoutMs),
@@ -414,7 +412,7 @@ export async function postToCloudHostReplica(cmd: string, params: Record<string,
     const body = await gzip(Buffer.from(JSON.stringify({ cmd, params }), 'utf8'))
     const send = (): Promise<globalThis.Response> => fetch(url, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }) },
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs),
     })
@@ -510,7 +508,7 @@ async function postCloudSession(path: string, payload: CloudSessionSend | CloudS
   try {
     const res = await fetch(`${ep.url}${path}`, {
       method: 'POST',
-      headers: { ...callerHeaders({ kind: 'server', detail: 'cloud-ingest' }), Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
       body,
       signal: AbortSignal.timeout(25_000),
     })

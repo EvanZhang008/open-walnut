@@ -133,7 +133,7 @@ svc_handover_wanted() {
   local svc cfg
   svc="$(svc_service_pid)"
   [[ -n "$svc" && "$(svc_get "$SVC_L/ready" pid)" == "$svc" && "$(svc_get "$SVC_L/ready" handover)" == 1 ]] || return 1
-  cfg="$(curl --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/api/config" 2>/dev/null || true)"
+  cfg="$(curl -H 'x-walnut-caller: script:launcher' --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/api/config" 2>/dev/null || true)"
   [[ -n "$cfg" ]] || return 1
   printf '%s' "$cfg" | "$JS_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let on=false;try{on=JSON.parse(s).experimentalEffective?.restart_handover===true}catch{}process.exit(on?0:1)})' 2>/dev/null
 }
@@ -376,7 +376,7 @@ svc_wait_result() {
       (( deadline > SECONDS + 120 )) && deadline=$(( SECONDS + 120 ))
     fi
     t0="$(svc_now)"
-    if curl --connect-timeout 1 --max-time "$read_max" -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
+    if curl -H 'x-walnut-caller: script:launcher' --connect-timeout 1 --max-time "$read_max" -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
       took="$(awk -v a="$t0" -v b="$(svc_now)" 'BEGIN { printf "%.1f", b - a }')"
       if [[ -z "$svc_slowest" ]] || awk -v a="$took" -v b="$svc_slowest" 'BEGIN { exit !(a > b) }'; then svc_slowest="$took"; fi
       if [[ -n "$dark_from" && -z "$svc_dark" ]]; then
@@ -400,7 +400,7 @@ svc_build_commit() { git -C "$REPO_ROOT" rev-parse --verify --quiet HEAD 2>/dev/
 # service (its process group), and that server reports this deploy's commit. 0 when all hold.
 svc_check_served() {
   local cfg nice served want l g svc
-  cfg="$(curl --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/api/config" 2>/dev/null || true)"
+  cfg="$(curl -H 'x-walnut-caller: script:launcher' --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/api/config" 2>/dev/null || true)"
   if [[ -z "$cfg" ]]; then echo "The new server does not answer /api/config." >&2; return 1; fi
   nice="$(printf '%s' "$cfg" | sed -n 's/.*"processNice"[[:space:]]*:[[:space:]]*\(-\{0,1\}[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
   if [[ "$nice" =~ ^-?[0-9]+$ ]] && (( nice > 0 )); then echo "New server inherited nice=$nice." >&2; return 1; fi
@@ -460,7 +460,7 @@ svc_write_seed() {
 svc_report_putback() {
   local n=0
   while (( n < 120 )); do
-    curl --connect-timeout 1 --max-time 2 -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1 && {
+    curl -H 'x-walnut-caller: script:launcher' --connect-timeout 1 --max-time 2 -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1 && {
       echo "The good version answers :$PORT again." >&2; return 0; }
     sleep 0.5; n=$(( n + 1 ))
   done

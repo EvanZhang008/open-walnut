@@ -114,6 +114,7 @@ function startStream(p, kind, path, body, maxSeconds, question) {
   writeText(p.request, JSON.stringify(body))
   writeText(p.stream, '')
   const pid = sh('/usr/bin/curl -sN --max-time ' + maxSeconds + ' -X POST -H ' + shellQuote('content-type: application/json')
+    + ' -H ' + shellQuote(CALLER_LINE)
     + ' --data-binary @' + shellQuote(p.request) + ' ' + shellQuote(walnutBase() + path)
     + ' > ' + shellQuote(p.stream) + ' 2>/dev/null & echo $!').trim()
   writeText(p.meta, JSON.stringify({ kind: kind, pid: parseInt(pid, 10) || 0, startedAt: Date.now(), question: question }))

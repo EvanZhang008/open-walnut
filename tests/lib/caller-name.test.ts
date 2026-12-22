@@ -8,6 +8,7 @@ import {
   callerHeaders, callerValue, cliCallerFromEnv, parseCallerValue, setProcessCaller,
 } from '../../src/lib/caller-name.js'
 import { callerLogFields } from '../../src/web/middleware/caller-log-fields.js'
+import { forwardRequestHeaders } from '../../src/web/v1-forward/policy.js'
 import { opCallerHeaders } from '../../src/ops/op-caller-name.js'
 
 afterEach(() => { _resetProcessCallerForTest() })
@@ -39,10 +40,8 @@ describe('caller name: the CLI from its environment', () => {
     expect(cliCallerFromEnv({ WALNUT_SESSION_ID: 's1', WALNUT_TASK_DIR: '/x/tasks/mabcdefg-1234/' })).toEqual({ kind: 'cli', task: 'mabcdefg-1234' })
   })
 
-  it('a check names itself by its token, a hook by WALNUT_CALLER', () => {
-    expect(cliCallerFromEnv({ WALNUT_CHECK_TOKEN: 'tok' }).kind).toBe('trigger-check')
-    expect(cliCallerFromEnv({ WALNUT_CALLER: 'hook:stop' })).toEqual({ kind: 'hook', detail: 'stop' })
-    expect(cliCallerFromEnv({ WALNUT_CALLER: 'nonsense' }).kind).toBe('cli')
+  it('a check names itself by its token', () => {
+    expect(cliCallerFromEnv({ WALNUT_CHECK_TOKEN: 'tok' })).toEqual({ kind: 'trigger-check' })
   })
 })
 
@@ -98,6 +97,19 @@ describe('request log: who sent it', () => {
     expect(JSON.stringify(f)).not.toContain('secret-value')
     expect(JSON.stringify(f)).not.toContain('nope')
     expect(callerLogFields({ headers: {} })).toEqual({ caller: 'unnamed', ua: '(none)', from: '(in process)' })
+  })
+
+  it('an MCP server or plugin call from before callers named themselves, by the header it sends', () => {
+    expect(callerLogFields(req({ 'x-walnut-mcp-tool': 'task_get', 'x-walnut-caller-sid': 's-1' }))).toEqual({ caller: 'mcp', callerBy: 'header', op: 'task_get', sid: 's-1' })
+    expect(callerLogFields(req({ 'x-walnut-plugin-id': 'mail' }))).toEqual({ caller: 'plugin:mail', callerBy: 'header' })
+  })
+
+  it("the companion's forward carries the name the request gave, whatever gave it", () => {
+    expect(forwardRequestHeaders({ 'user-agent': 'WalnutShare/41 CFNetwork/1568 Darwin/24' })).toEqual({ [CALLER_HEADER]: 'iphone:Share' })
+    expect(forwardRequestHeaders({ 'sec-fetch-site': 'same-origin' })).toEqual({ [CALLER_HEADER]: 'browser' })
+    expect(forwardRequestHeaders({ 'x-walnut-client': 'web' })).toEqual({ 'x-walnut-client': 'web' })
+    expect(forwardRequestHeaders({ [CALLER_HEADER]: 'browser-extension' })).toEqual({ [CALLER_HEADER]: 'browser-extension' })
+    expect(forwardRequestHeaders({ 'user-agent': 'curl/8.7.1' })).toEqual({})
   })
 
   it('a forged or broken name reads as no name', () => {

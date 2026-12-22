@@ -62,7 +62,7 @@ describe('host_http to the server\'s own host carries the caller\'s mark', () =>
   it('drops every Walnut mark the agent wrote itself, in any case, and writes Walnut\'s own', async () => {
     await httpOnHost({
       host: '__local__', ...SLACK_POST,
-      headers: { 'X-Walnut-Caller-Sid': '', 'x-walnut-caller-kind': '', 'X-Walnut-Origin': '__local__', 'x-walnut-caller-plugin': 'slack', accept: '*/*' },
+      headers: { 'X-Walnut-Caller-Sid': '', 'x-walnut-caller-kind': '', 'X-Walnut-Origin': '__local__', 'x-walnut-caller-plugin': 'slack', 'X-Walnut-Caller': 'web', accept: '*/*' },
     }, 'sess-1')
     expect(headersSent()).toEqual({ accept: '*/*', 'x-walnut-caller-sid': 'sess-1', 'x-walnut-origin': 'host:devbox', 'x-walnut-caller': 'host-http' })
   })
@@ -74,6 +74,6 @@ describe('host_http to the server\'s own host carries the caller\'s mark', () =>
   it('marks a request to any other host as an automation, with no session id for an outside service', async () => {
     // Another host can still be a Walnut console (an old leader's door, the server's machine under another name).
     await httpOnHost({ host: 'devbox2', url: 'http://127.0.0.1:3456/api/plugins/slack/messages', headers: { accept: 'text/html', 'x-walnut-origin': '__local__' } }, 'sess-1')
-    expect(headersSent()).toEqual({ accept: 'text/html', 'x-walnut-caller-kind': 'automation', 'x-walnut-caller': 'host-http' })
+    expect(headersSent()).toEqual({ accept: 'text/html', 'x-walnut-caller-kind': 'automation' })
   })
 })

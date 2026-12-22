@@ -36,14 +36,16 @@ export const CALLER_KINDS = {
   server: "this Walnut server's own work: an op it runs itself, a self-call (detail: which part)",
   'host-http': "an agent's host_http call to this machine",
   'search-helper': "the search helper agent's own search call",
+  launcher: 'a launcher extension (detail: alfred, raycast)',
+  windows: 'the Windows app',
+  script: "one of this repo's scripts that run or deploy the server (detail: which)",
+  browser: 'a browser request that named nothing: a beacon, an image, a page (its Sec-Fetch-Site)',
 } as const
 
 export type CallerKind = keyof typeof CALLER_KINDS
 
 /** What the log writes for a request no program named and nothing told. */
 export const UNNAMED_CALLER = 'unnamed'
-/** What the log writes for a browser request that named nothing (a beacon, an image, a page). */
-export const BROWSER_CALLER = 'browser'
 
 const DETAIL = /^[A-Za-z0-9._/-]{1,40}$/
 const TASK = /^[A-Za-z0-9-]{4,64}$/
@@ -103,15 +105,13 @@ export function _resetProcessCallerForTest(): void {
 }
 
 /**
- * The CLI's own name from its environment: a hook or a check names itself (`WALNUT_CALLER`, the check's
- * token), anything else is the CLI. The task is the session's (its task directory's last segment).
+ * The CLI's own name from its environment: a trigger's check (its token), else the CLI. The task is the
+ * session's (its task directory's last segment). A hook's call is named by its op (ops/op-caller-name.ts).
  */
-export function cliCallerFromEnv(env: Env = processEnv()): { kind: CallerKind; detail?: string; task?: string } {
-  const named = parseCallerValue(env.WALNUT_CALLER)
-  const kind: CallerKind = named?.kind ?? ((env.WALNUT_CHECK_TOKEN ?? '').trim() ? 'trigger-check' : 'cli')
+export function cliCallerFromEnv(env: Env = processEnv()): { kind: CallerKind; task?: string } {
   const dir = (env.WALNUT_TASK_DIR ?? '').trim().replace(/\/+$/, '')
   const task = taskIdOf(env.WALNUT_TASK_ID) ?? taskIdOf(dir ? dir.slice(dir.lastIndexOf('/') + 1) : undefined)
-  return { kind, ...(named?.detail ? { detail: named.detail } : {}), ...(task ? { task } : {}) }
+  return { kind: (env.WALNUT_CHECK_TOKEN ?? '').trim() ? 'trigger-check' : 'cli', ...(task ? { task } : {}) }
 }
 
 /**

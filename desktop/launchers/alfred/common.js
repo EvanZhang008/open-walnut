@@ -64,10 +64,13 @@ function makeDir(path) {
   $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(path, true, $(), null)
 }
 
+/** Names this launcher in Walnut's request log (src/lib/caller-name.ts). */
+const CALLER_LINE = 'x-walnut-caller: launcher:alfred'
+
 /** One JSON request to Walnut; `{ ok, status, body }`, `ok: false, status: 0` when nothing answered. */
 function walnutJson(method, path, body, timeoutSeconds) {
   const args = ['-sS', '--max-time', String(timeoutSeconds || 5), '-X', method,
-    '-H', 'content-type: application/json', '-w', '\n%{http_code}']
+    '-H', 'content-type: application/json', '-H', CALLER_LINE, '-w', '\n%{http_code}']
   if (body !== undefined) args.push('--data-binary', JSON.stringify(body))
   args.push(walnutBase() + path)
   const out = exec('/usr/bin/curl', args)

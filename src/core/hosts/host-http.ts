@@ -36,7 +36,7 @@ const CALLER_SID_HEADER = 'x-walnut-caller-sid'
 /** Walnut's own server runs on this host: a request there can reach its routes. */
 const SERVER_HOST = '__local__'
 /** Walnut's own marks of who calls: only Walnut writes them, never the agent's request. */
-const WALNUT_MARK = /^x-walnut-(caller-|origin$)/i
+const WALNUT_MARK = /^x-walnut-(caller(-|$)|origin$)/i
 
 /**
  * The headers a request goes out with. A request can reach a Walnut server (on the host it runs on,
@@ -61,8 +61,8 @@ export function outgoingHeaders(
   } else {
     out[CALLER_KIND_HEADER] = 'automation'
   }
-  // Which program sent it, for a Walnut server's request log (lib/caller-name.ts): a label, no proof.
-  out[CALLER_HEADER] = 'host-http'
+  // Which program sent it, for this server's request log (lib/caller-name.ts); never to an outside service.
+  if (host === SERVER_HOST) out[CALLER_HEADER] = 'host-http'
   return out
 }
 

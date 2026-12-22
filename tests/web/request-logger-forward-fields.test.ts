@@ -109,4 +109,15 @@ describe('request log: who wrote', () => {
     // A request that names no caller says what traces it instead (caller-log-fields.ts).
     expect(bare).toMatchObject({ caller: 'unnamed', ua: '(none)' })
   })
+
+  it('a client that hung up keeps the address it came from (its socket no longer says it)', () => {
+    const info = vi.spyOn(log.web, 'info')
+    const res = new EventEmitter() as unknown as Response & EventEmitter
+    Object.assign(res, { statusCode: 200, headersSent: false, setHeader: () => res, getHeader: () => undefined })
+    const socket: { remoteAddress?: string } = { remoteAddress: '192.0.2.9' }
+    requestLogger({ method: 'GET', originalUrl: '/api/hung-up', path: '/api/hung-up', query: {}, headers: {}, socket } as unknown as Request, res, () => {})
+    socket.remoteAddress = undefined
+    res.emit('close')
+    expect(info.mock.calls.find(([m]) => String(m).startsWith('GET /api/hung-up'))?.[1]).toMatchObject({ caller: 'unnamed', from: '192.0.2.9', aborted: true })
+  })
 })

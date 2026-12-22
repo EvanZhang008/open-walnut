@@ -16,9 +16,10 @@
  * reads only, no lookup: it runs on every request's line.
  */
 import type { IncomingHttpHeaders } from 'node:http'
-import { BROWSER_CALLER, CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, taskIdOf } from '../../lib/caller-name.js'
+import { CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, taskIdOf } from '../../lib/caller-name.js'
 import { SEND_CLIENT_HEADER } from '../../lib/send-client-wire.js'
 import { sendClientOf } from '../../core/sessions/sent-from.js'
+import { MCP_TOOL_HEADER } from '../../core/sessions/loaded-tools.js'
 import { ownLoopback } from './send-client.js'
 
 interface CallerRequestLike {
@@ -37,33 +38,43 @@ function one(headers: IncomingHttpHeaders, name: string): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim() : undefined
 }
 
+/**
+ * The name a request's headers give, and what gave it; undefined when nothing does. The one reading the
+ * log and the companion's forward share (v1-forward/policy.ts): the forward drops the agent string and
+ * the browser's metadata, so it sends the name they gave. An older MCP server or plugin call, from
+ * before callers named themselves, is told by the header it already sends.
+ */
+export function callerNameOf(h: IncomingHttpHeaders, loopback: boolean): { caller: string; by?: 'agent' | 'header' } | undefined {
+  const said = parseCallerValue(h[CALLER_HEADER])
+  if (said) return { caller: said.detail ? `${said.kind}:${said.detail}` : said.kind }
+  const plugin = one(h, 'x-walnut-plugin-id')
+  if (plugin) return { caller: callerValue('plugin', plugin), by: 'header' }
+  if (one(h, MCP_TOOL_HEADER)) return { caller: 'mcp', by: 'header' }
+  const app = sendClientOf(h as Record<string, string | string[] | undefined>, undefined, { loopback })
+  if (app) return { caller: app, ...(one(h, SEND_CLIENT_HEADER) ? {} : { by: 'agent' as const }) }
+  const extension = PHONE_EXTENSION.exec(one(h, 'user-agent') ?? '')?.[1]
+  if (extension) return { caller: callerValue('iphone', extension), by: 'agent' }
+  return one(h, 'sec-fetch-site') ? { caller: 'browser' } : undefined
+}
+
+/** Read when the request arrives: once its client hung up, the socket no longer says its address. */
 export function callerLogFields(req: CallerRequestLike): Record<string, unknown> {
   const h = req.headers
   const out: Record<string, unknown> = {}
-  const said = parseCallerValue(h[CALLER_HEADER])
-  if (said) {
-    out.caller = said.detail ? `${said.kind}:${said.detail}` : said.kind
+  const named = callerNameOf(h, ownLoopback(req))
+  if (named) {
+    out.caller = named.caller
+    if (named.by) out.callerBy = named.by
   } else {
-    const app = sendClientOf(h as Record<string, string | string[] | undefined>, undefined, { loopback: ownLoopback(req) })
-    if (app) {
-      out.caller = app
-      if (!one(h, SEND_CLIENT_HEADER)) out.callerBy = 'agent'
-    } else if (PHONE_EXTENSION.test(one(h, 'user-agent') ?? '')) {
-      out.caller = callerValue('iphone', PHONE_EXTENSION.exec(one(h, 'user-agent')!)![1])
-      out.callerBy = 'agent'
-    } else if (one(h, 'sec-fetch-site')) {
-      out.caller = BROWSER_CALLER
-    } else {
-      out.caller = UNNAMED_CALLER
-      // What can still trace it: never a header's value but these, which hold no secret.
-      const ua = one(h, 'user-agent')
-      out.ua = ua ? ua.slice(0, 120) : '(none)'
-      out.from = String(req.socket?.remoteAddress ?? '(in process)').slice(0, 64)
-      const walnut = Object.keys(h).filter((n) => n.startsWith('x-walnut-')).sort()
-      if (walnut.length) out.walnutHeaders = walnut.join(',').slice(0, 200)
-    }
+    out.caller = UNNAMED_CALLER
+    // What can still trace it: never a header's value but these, which hold no secret.
+    const ua = one(h, 'user-agent')
+    out.ua = ua ? ua.slice(0, 120) : '(none)'
+    out.from = String(req.socket?.remoteAddress ?? '(in process)').slice(0, 64)
+    const walnut = Object.keys(h).filter((n) => n.startsWith('x-walnut-')).sort()
+    if (walnut.length) out.walnutHeaders = walnut.join(',').slice(0, 200)
   }
-  const op = one(h, CALLER_OP_HEADER)
+  const op = one(h, CALLER_OP_HEADER) ?? one(h, MCP_TOOL_HEADER)
   if (op && OP_NAME.test(op)) out.op = op
   const sid = one(h, 'x-walnut-caller-sid')
   if (sid && SID.test(sid)) out.sid = sid

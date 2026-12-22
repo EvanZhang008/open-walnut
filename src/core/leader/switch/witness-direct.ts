@@ -16,7 +16,6 @@ import {
   DOOR_NONCE_RE, WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_MAX_CALL, WITNESS_DOOR_REQUEST, WITNESS_NOTE_PATH, WITNESS_REQUEST_PATH, doorCallerProofText, doorWitnessProofText,
   type WitnessEvidence, type WitnessSetup,
 } from './witness-wire.js'
-import { callerHeaders } from '../../../lib/caller-name.js'
 
 export interface DoorPostResult { status: number; json: unknown }
 /** One POST of a JSON body to `url`; `done(null)` when nothing came back. Returns how to abandon it. */
@@ -31,7 +30,7 @@ export function fetchDoorPost(timeoutMs: number): DoorPost {
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), timeoutMs)
     timer.unref?.()
-    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...callerHeaders({ kind: 'server', detail: 'leader-witness' }) }, body: JSON.stringify(body), signal: ctl.signal })
+    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal })
       .then(async (res) => ({ status: res.status, json: await res.json().catch(() => null) as unknown }))
       .then((r) => { clearTimeout(timer); done(r) }, () => { clearTimeout(timer); done(null) })
     return () => { clearTimeout(timer); ctl.abort() }
@@ -124,7 +123,7 @@ export async function setUpCompanionWitness(
   try {
     const res = await fetch(`${origin}${BRIDGE_WITNESS_SETUP_PATH}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${ep.token}`, ...callerHeaders({ kind: 'server', detail: 'leader-witness' }) },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${ep.token}` },
       body: JSON.stringify({ v: 1, walnutId, witness: place.id, list, evidence, key: place.key, ...(join !== undefined ? { join } : {}) } satisfies WitnessSetup),
       signal: AbortSignal.timeout(30_000),
     })

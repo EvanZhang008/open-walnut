@@ -78,7 +78,7 @@ fi
 # goes on. WALNUT_DEPLOY_CONFIG_URL: the config to read (tests).
 change_kind=full; served_sha=""; served_bundle=""; runs_sha=""
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" && "${WALNUT_DEVPROD_DRY_RUN:-0}" != "1" && "${WALNUT_DEVPROD_REHEARSAL:-0}" != "1" ]]; then
-  served_json="$(curl -s -m 3 "${WALNUT_DEPLOY_CONFIG_URL:-http://127.0.0.1:3456/api/config}" 2>/dev/null || true)"
+  served_json="$(curl -H 'x-walnut-caller: script:deploy' -s -m 3 "${WALNUT_DEPLOY_CONFIG_URL:-http://127.0.0.1:3456/api/config}" 2>/dev/null || true)"
   # "<commit> <built-at> <web id>" (dq_config_line): what production serves, and its web app.
   served=""; served_bundle=""
   if [[ -f "$DQ_LIB" ]]; then

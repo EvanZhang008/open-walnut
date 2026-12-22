@@ -8,6 +8,6 @@ import { inMacApp } from '@/utils/mac-app';
 
 export { SEND_CLIENT_HEADER, SEND_CLIENT_PARAM } from '../../../src/lib/send-client-wire';
 
-export function sendClientName(w: Window = window): 'mac' | 'web' {
-  return inMacApp(w) ? 'mac' : 'web';
+export function sendClientName(w: Window | undefined = typeof window === 'undefined' ? undefined : window): 'mac' | 'web' {
+  return w && inMacApp(w) ? 'mac' : 'web';
 }

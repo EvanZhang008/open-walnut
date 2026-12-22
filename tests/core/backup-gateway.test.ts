@@ -239,7 +239,7 @@ describe('backup gateway', () => {
     const h = harness({ executeOp: async (name, args, ctx) => { calls.push([name, args, ctx]); return name === 'task_complete' ? { ok: false, message: 'refused: no such task' } : { ok: true, result: [1, 2] } } })
     await h.gw.handle('devbox', h.frame({ name: 'note_read', args: { path: 'x.md' } }))
     // A session's call is held to its client's surface (ops/answer.ts); naming none, to the CLI's smaller cap.
-    expect(calls).toEqual([['note_read', { path: 'x.md' }, { callerSid: CALLER, callerHost: 'devbox', forAgent: 'cli' }]])
+    expect(calls).toEqual([['note_read', { path: 'x.md' }, { callerSid: CALLER, callerHost: 'devbox', forAgent: 'cli', callerName: 'cli' }]])
     expect(h.answer()).toMatchObject({ result: { value: [1, 2], viaLeader: true } })
     await h.gw.handle('devbox', h.frame({ name: 'task_complete', args: { id: 'x' } }))
     expect(h.answer()).toMatchObject({ errorCode: 'internal', error: 'refused: no such task' })

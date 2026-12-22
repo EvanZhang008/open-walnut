@@ -118,7 +118,7 @@ export function holdLinux(): void {
 /** The console answers on Windows' localhost (WSL forwards it into the Linux). */
 export async function consoleAnswers(): Promise<boolean> {
   try {
-    const r = await fetch(`http://127.0.0.1:${CONSOLE_PORT}/api/config`, { signal: AbortSignal.timeout(4000) })
+    const r = await fetch(`http://127.0.0.1:${CONSOLE_PORT}/api/config`, { headers: { 'x-walnut-caller': 'windows' }, signal: AbortSignal.timeout(4000) })
     return r.ok
   } catch {
     return false
