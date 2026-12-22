@@ -6,6 +6,15 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.52] - 2026-12-22
+
+### Fixed
+
+- The not-done settle note, which no screen of the user's shows, is not judged as words for him
+- The focus guard takes no option's value and no catch-all word for a path
+- A focus run that names no path is refused instead of running every test file
+- A step refused because the person has the tab says why they have it and which ask to wait on
+
 ## [0.6.51] - 2026-12-21
 
 ### Added
