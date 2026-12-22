@@ -68,6 +68,8 @@ export const SEEN_MS = 60_000
 export const RELOCATE_FRESH_MS = 5 * 60_000
 /** A page takes or tells its mark in this long, or it counts as having none. */
 export const MARK_MS = 1000
+/** One write of the mirror holds the next at most this long (a browser call that never answers). */
+export const WRITE_MS = 5000
 
 type T = { id?: number; windowId?: number; url?: string; pendingUrl?: string; index?: number }
 type Area = { get(k: string | string[]): Promise<Record<string, unknown>>; set(o: Record<string, unknown>): Promise<void>; remove?(k: string | string[]): Promise<void> }
@@ -324,7 +326,7 @@ export const keptReady = (): Promise<void> => state.ready
 
 function writeMirror(api: KeepApi, extra: Partial<Kept> = {}): Promise<void> {
   const write = state.writing.then(async () => { await api.storage.local.set({ [KEPT]: { ...(await snapshot(api)), ...extra } }) })
-  state.writing = write.catch(() => undefined)
+  state.writing = within(write.catch(() => undefined), WRITE_MS, undefined).then(() => undefined)
   return write
 }
 
@@ -392,8 +394,9 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = 
     if (state.restored) void dropRestored(api)
   })
   api.storage.onChanged?.addListener((changes, area) => { if (area === 'session' && KEPT_KEYS.some((k) => k in changes)) mirrorSoon(api) })
-  // A tab the person dragged to another window: where it is now.
-  api.tabs.onAttached?.addListener(() => mirrorSoon(api))
+  // A tab the person dragged to another window: where it is now. Where pages are marked, its page
+  // loses the mark the mirror on disk names at once (one of the agents' still there gets the next).
+  api.tabs.onAttached?.addListener((tabId) => { if (renumbers) void pageMark(api, tabId, crypto.randomUUID()); mirrorSoon(api) })
   if (renumbers) {
     // The agent window's pages changed with no kept key changing (the person closed a page there
     // and opened one of their own, a page went to another site, tabs were put in another order):

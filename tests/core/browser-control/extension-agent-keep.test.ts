@@ -17,6 +17,8 @@
  *     by the sites of its tabs in their order, is the agent window again, and its tabs are tidied;
  *     no holding comes back, and a doubt (two such windows, another tab in it) puts nothing back.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Tab = { id: number; windowId: number; url: string; groupId?: number; active?: boolean; index?: number; mark?: string; noScript?: boolean }
@@ -32,6 +34,7 @@ const b = {
   removed: [] as number[],
   nextId: 500,
   scriptLate: [] as number[],
+  queryHangs: 0,
 }
 const PAGE = 'chrome-extension://walnut/agent-window.html'
 const area = (name: 'session' | 'local') => ({
@@ -73,7 +76,7 @@ const fake = {
     get: async (id: number) => { const t = b.tabs.get(id); if (!t) throw new Error('No tab'); return { ...t } },
     create: async (o: { url: string; windowId: number }) => { const t = { id: b.nextId++, windowId: o.windowId, url: o.url }; b.tabs.set(t.id, t); return { ...t } },
     update: async (id: number, o: { url?: string; active?: boolean }) => { const t = b.tabs.get(id)!; if (o.url) t.url = o.url; return { ...t } },
-    query: async () => [...b.tabs.values()].map((t) => ({ ...t })),
+    query: async () => (b.queryHangs-- > 0 ? new Promise<Tab[]>(() => {}) : [...b.tabs.values()].map((t) => ({ ...t }))),
     remove: async (id: number) => { b.removed.push(id); b.tabs.delete(id) },
     ungroup: async (id: number) => { b.tabs.get(id)!.groupId = -1 },
     onAttached: ev(listeners.attached), onCreated: ev(listeners.tabCreated), onRemoved: ev(listeners.tabRemoved), onMoved: ev(listeners.tabMoved), onUpdated: ev(listeners.tabUpdated),
@@ -137,7 +140,7 @@ function reload(): void {
 }
 
 beforeEach(() => {
-  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500; b.scriptLate = []
+  b.session = {}; b.local = {}; b.windows = new Map(); b.tabs = new Map(); b.groups = new Map(); b.createdWindows = 0; b.removed = []; b.nextId = 500; b.scriptLate = []; b.queryHangs = 0
   reload()
 })
 afterEach(() => { vi.useRealTimers(); keep._resetKeepForTesting() })
@@ -538,6 +541,39 @@ describe('Safari: an update gives everything a new id, and the old agent window 
     b.scriptLate = [40]
     await Promise.all([keep.keepForReload(api), keep.keepForReload(api), keep.keepForReload(api)])
     expect(b.tabs.get(31)!.mark).toBe((b.local[keep.KEPT] as { window: { mark: string } }).window.mark)
+  })
+
+  it('a write of the mirror that never ends holds the next one WRITE_MS at most', async () => {
+    working()
+    await keep.startKeep(api, true)
+    vi.useFakeTimers()
+    b.queryHangs = 1
+    void keep.keepForReload(api)
+    let done = false
+    void keep.keepForReload(api).then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(keep.WRITE_MS - 100)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(200 + keep.MARK_MS)
+    expect(done).toBe(true)
+    expect((b.local[keep.KEPT] as { reloading?: number }).reloading).toBeGreaterThan(0)
+  })
+
+  it('a page dragged out of the agent window loses the mark at once, before the mirror is written again', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    const mark = (b.local[keep.KEPT] as { window: { mark: string } }).window.mark
+    expect(b.tabs.get(31)!.mark).toBe(mark)
+    b.tabs.get(31)!.windowId = 1
+    for (const f of listeners.attached) f(31)
+    await vi.waitFor(() => expect(b.tabs.get(31)!.mark).not.toBe(mark), { timeout: 1000, interval: 5 })
+    expect((b.local[keep.KEPT] as { window: { mark: string } }).window.mark).toBe(mark)
+  })
+
+  it('the mark lives in the extension\'s own world of the page, which the page cannot read or write: never the page\'s own (MAIN)', () => {
+    const code = fs.readFileSync(path.join(process.cwd(), 'packages/browser-extension/src/agent-keep.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    expect(code).toMatch(/executeScript\(/)
+    expect(code).not.toMatch(/\bworld\b/)
   })
 
   it('the same sites in another order are not that window', async () => {
