@@ -333,7 +333,7 @@ for (const width of WIDTHS) {
     await expect(bar).toBeVisible()
     const clear = async () => (await nameOf(card).boundingBox())!.y - ((await bar.boundingBox())!.y + (await bar.boundingBox())!.height)
     expect(await clear(), 'the name is under the bar').toBeGreaterThanOrEqual(0)
-    await bar.evaluate((el) => { const line = document.createElement('p'); line.id = 'second-line'; line.style.cssText = 'height: 40px; flex: 0 0 100%'; el.append(line) })
+    await bar.evaluate((el) => { const line = document.createElement('p'); line.id = 'second-line'; line.style.cssText = 'height: 90px; margin: 0; width: 1px'; el.append(line) })
     await expect.poll(async () => (await bar.boundingBox())!.height, { message: 'the bar has its second line' }).toBeGreaterThan(70)
     await expect.poll(clear, { message: 'and the name is under it' }).toBeGreaterThanOrEqual(0)
     await bar.evaluate((el) => el.querySelector('#second-line')!.remove())

@@ -72,7 +72,7 @@ const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-box
 const { KEYS_BELOW_CARD } = await import('../../web/src/components/org/keys-below')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+const { REPLY_IS_CARD_NEEDS, replyKeyOf } = await import('../../src/core/org/thread-reply-view')
 
 type Row = Record<string, unknown>
 const NOW = Date.now()
@@ -161,8 +161,9 @@ describe('the card with its keys at the bottom', () => {
       expect(box.querySelectorAll('[data-testid="org-thread-box-reply"]').length).toBe(1)
       const keys = Array.from(box.querySelectorAll('button')).filter((b) => /^(Acknowledge|Snooze|Reply)/.test(b.textContent ?? ''))
       for (const key of keys) expect(rows[0]!.contains(key), key.outerHTML).toBe(true)
-      // It asks to be read exactly when it has the key that reads it.
-      expect(keys.some((k) => k.textContent === 'Acknowledge'), box.outerHTML).toBe(said[0]!.getAttribute('data-status') === 'read')
+      // It asks to be read exactly when it has the key that reads it (one he snoozed keeps its key).
+      const status = said[0]!.getAttribute('data-status')
+      if (status !== 'wait') expect(keys.some((k) => k.textContent === 'Acknowledge'), box.outerHTML).toBe(status === 'read')
     }
     // The foot: one field for the card.
     expect(host.querySelectorAll('textarea').length).toBeLessThanOrEqual(1)
@@ -184,7 +185,7 @@ describe('the card with its keys at the bottom', () => {
   })
 
   it.each(CARDS)('%s card: an earlier update the newest one carries has its Acknowledge too, and the card counts it', async (which) => {
-    await draw(which, card('0b', { reply: withEarlier('The bed is dug and raked.', 'The spade is on the bench.'), replyAt: at(5), replyIs: 'reply', messages: [old, answered(2, 30, 'How thick a layer?', LONG)] }))
+    await draw(which, card('0b', { reply: 'The bed is dug and raked.', replyEarlier: 'The spade is on the bench.', replyKey: replyKeyOf('The bed is dug and raked.'), replyAt: at(5), replyIs: 'reply', messages: [old, answered(2, 30, 'How thick a layer?', LONG)] }))
     const load = Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-history"]')).find((b) => b.getAttribute('aria-expanded') !== 'true')
     if (load) await act(async () => { load.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
     const note = host.querySelector<HTMLElement>('[data-entry="earlier-note"]')
