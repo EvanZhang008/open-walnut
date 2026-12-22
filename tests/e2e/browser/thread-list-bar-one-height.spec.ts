@@ -11,10 +11,11 @@
  * driven through every wording it can have: the count "1 new" and "999 to acknowledge" (or, with nothing unseen,
  * "All seen" and "All recent seen · 999 older", the widest thing the count's line holds), no decisions
  * key, "1 decision open" and "99 decisions open", no note and a long one, Organize at rest and
- * running, the older cards' line at its shortest and its longest, and Clear all absent, there with 1
- * and there with 999. Then every part of the row that holds words is drawn with six times its words,
- * one part at a time: a new thing in these lines that can wrap fails here with no line added to this
- * file.
+ * running, the older cards' line at its shortest and its longest, before and after a card is greyed
+ * (the row holds no Clear all: that key is the greyed card's own). Then every part
+ * of the row that holds words is drawn with six times its words, one part at a time, and the whole row
+ * with wider letters, as a font wider than this host's draws it: a new thing in these lines that can
+ * wrap fails here with no line added to this file.
  *
  * Every line the row can have is drawn. The walks above draw the count's line, the keys and the older
  * cards' line. One more test, in the narrowest rail, draws the others, each made by the page itself:
@@ -30,11 +31,11 @@
  *  3. the keys stand at the right of the count's line exactly from the keys' threshold up, and the
  *     older cards' key beside its words exactly from its own. No check reads a width of words against
  *     a number: on a host whose font is wider the words that give way are cut (the note, the words in
- *     the count's place, Clear all's), and 1 and 2 hold as they are; what each line needs is logged.
+ *     the count's place, the decisions key's), and 1 and 2 hold as they are; what each line needs is logged.
  *  4. the keys' line never runs out of the row and the list never scrolls sideways; List / Tree and
  *     Organize keep their size, and Organize is as wide at rest as while it runs.
  *
- * The parts are the ones the page drew (a real Acknowledge brings Clear all); only their words are
+ * The parts are the ones the page drew; only their words are
  * rewritten in place, since the row is laid out by its style sheet alone. Made-up garden threads.
  * BAR_ROW_SHOTS=<dir> writes pictures of the row; BAR_ROW_AB=1 reads a build without the rule (its
  * checks do not stop the walk).
@@ -62,7 +63,7 @@ const RAIL = '[data-testid="org-rail"]'
 const PLAIN = Array.from({ length: 16 }, (_, i) => `th-00000000c7${(i + 1).toString(16).padStart(2, '0')}`)
 const NEED = ['th-00000000c7f1', 'th-00000000c7f2']
 const OLD = ['th-00000000c781', 'th-00000000c782']
-/** A list with one result unread: his Acknowledge leaves nothing unseen, and the words stand in the count key's place beside Clear all. One list per walk. */
+/** A list with one result unread: his Acknowledge leaves nothing unseen, and the words stand in the count key's place. One list per walk. */
 const seenIds = (i: number) => ({ plain: `th-00000000c${i}a1`, need: `th-00000000c${i}f1`, old: [`th-00000000c${i}81`, `th-00000000c${i}82`] })
 
 /** The row's thresholds (KEYS_BESIDE, OLDER_BESIDE) are read where they are written once: thread-clear-all-top-helpers.ts. */
@@ -77,9 +78,9 @@ interface Layout {
   phone?: boolean
   /** No List / Tree among the keys (threads_cards_tree off): the row has no segmented switch. */
   noTree?: boolean
-  /** No key but Clear all (threads_cards_tree and threads_organize off): before it comes, the keys' line holds nothing. */
+  /** No key at all (threads_cards_tree and threads_organize off): the row has no keys' line. */
   noKeys?: boolean
-  /** The narrowest pane there is (a 300 px rail): the keys at their widest are wider than the row there, and Clear all's words give way. */
+  /** The narrowest pane there is (a 300 px rail): the keys' line under the count, the older cards' key under its words. */
   narrowest?: boolean
   /** The pictures' name for this width. */
   shot?: string
@@ -89,7 +90,8 @@ const LAYOUTS: Layout[] = [
   { name: 'the side pane in a 1256 window', view: DESK, side: 442, shot: '442' },
   { name: 'the wide pane above the chat', view: DESK, shot: 'wide' },
   ...(AB ? [] : [
-    { name: 'at the keys\' threshold', view: DESK, force: KEYS_BESIDE, shot: String(KEYS_BESIDE) },
+    { name: 'at the keys\' threshold', view: DESK, force: KEYS_BESIDE },
+    { name: 'a side pane 441 px wide', view: DESK, side: 441, shot: '441' },
     { name: 'one pixel under the keys\' threshold', view: DESK, force: KEYS_BESIDE - 1 },
     { name: 'at the older line\'s threshold', view: DESK, force: OLDER_BESIDE },
     { name: 'one pixel under the older line\'s threshold', view: DESK, force: OLDER_BESIDE - 1 },
@@ -98,7 +100,7 @@ const LAYOUTS: Layout[] = [
     { name: 'the side pane at its narrowest, a 300 px rail', view: DESK, side: 276, narrowest: true, shot: '300' },
     { name: 'a side pane 356 px wide', view: DESK, side: 356, shot: '356' },
     { name: 'a phone at 390 with no List / Tree', view: { width: 390, height: 844 }, phone: true, noTree: true },
-    { name: 'a phone at 390 with no key but Clear all', view: { width: 390, height: 844 }, phone: true, noKeys: true },
+    { name: 'a phone at 390 with no keys', view: { width: 390, height: 844 }, phone: true, noKeys: true },
   ]),
   { name: 'a phone at 390', view: { width: 390, height: 844 }, phone: true, shot: '390' },
   { name: 'a phone at 359', view: { width: 359, height: 780 }, phone: true, shot: '359' },
@@ -196,6 +198,9 @@ interface Walk {
   parts: number
   /** The Organize key's width (px) at rest and while it runs, and where List / Tree starts in each: one of each. */
   organize: string[]
+  /** What the keys' threshold is the sum of, as measured here; and whether the decisions key is cut with the widest words. */
+  sum99: string
+  decisionsCut: boolean
   /** With the widest words: the keys on the count's line, the older cards' key on its words' line, and what one line of each needs (px). */
   keysBeside: boolean | null
   olderBeside: boolean | null
@@ -210,9 +215,9 @@ interface Walk {
 
 /**
  * Every wording of the row as it is drawn now, read in one go (the row is laid out by its style sheet
- * alone, so each rewrite is read at once), and every word put back. `clears`: Clear all is in the row.
+ * alone, so each rewrite is read at once), and every word put back.
  */
-const walk = (page: Page, clears: boolean, phone: boolean) => page.evaluate(([rail, clears, phone]) => {
+const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
   const row = body.querySelector<HTMLElement>('[data-testid="thread-list-bar"]')!
   const part = (t: string) => row.querySelector<HTMLElement>(`[data-testid="${t}"]`)
@@ -252,12 +257,11 @@ const walk = (page: Page, clears: boolean, phone: boolean) => page.evaluate(([ra
     return out
   }
   const count = part('thread-sweep-key'), said = part('thread-sweep-said'), open = part('thread-sweep-open'), decisions = part('thread-sweep-decisions')
-  const note = part('thread-sweep-note'), clear = part('thread-list-clear'), organize = part('thread-organize-key')
+  const note = part('thread-sweep-note'), organize = part('thread-organize-key')
   const olderWords = part('thread-sweep-older-words'), olderKey = part('thread-sweep-older-ack')
   const COUNT = count ? ['1 new', '999 to acknowledge'] : ['All seen', 'All recent seen · 999 older']
   const DECISIONS = [null, '1 decision open', '99 decisions open']
   const NOTE = ['', 'Read to the end of this long card first, then press Enter to acknowledge it and go on to the next one']
-  const CLEAR = clears ? ['Clear all (1)', 'Clear all (999)'] : [null]
   const OLDER: Array<[string, string]> = [['1 older card not marked', 'Acknowledge all before May 1'], ['999 older cards not marked', 'Acknowledge all before Mar 30, 2026']]
   const heights: Record<string, string> = {}
   const faults: string[] = []
@@ -275,31 +279,38 @@ const walk = (page: Page, clears: boolean, phone: boolean) => page.evaluate(([ra
   const noteWas = note?.textContent ?? ''
   const noted = document.createTextNode('')
   note?.append(noted)
-  const drawn = Object.entries({ count, said, decisions, note, clear, organize, 'older words': olderWords, 'older key': olderKey, 'list / tree': part('org-threads-view-list') }).filter(([, el]) => !!el).map(([n]) => n)
+  const drawn = Object.entries({ count, said, decisions, note, organize, 'older words': olderWords, 'older key': olderKey, 'list / tree': part('org-threads-view-list') }).filter(([, el]) => !!el).map(([n]) => n)
   const widest = (busy: boolean) => {
     say(count ?? said, COUNT[1]!)
     if (open) open.style.display = ''
     say(decisions, DECISIONS[2]!)
-    say(clear, CLEAR[CLEAR.length - 1] ?? '')
     say(olderWords, OLDER[1]![0]); say(olderKey, OLDER[1]![1])
     if (busy) runs(true)
   }
-  for (const c of COUNT) for (const d of DECISIONS) for (const n of NOTE) for (const k of CLEAR) for (const o of OLDER) for (const busy of [false, true]) {
+  for (const c of COUNT) for (const d of DECISIONS) for (const n of NOTE) for (const o of OLDER) for (const busy of [false, true]) {
     say(count ?? said, c)
     if (open) open.style.display = d ? '' : 'none'
     if (d) say(decisions, d)
     noted.data = n
-    if (k) say(clear, k)
     say(olderWords, o[0]); say(olderKey, o[1])
     runs(busy)
     if (organize) organizeAt.add(`${organize.getBoundingClientRect().width.toFixed(1)} wide, List / Tree at ${view ? view.getBoundingClientRect().left.toFixed(1) : 'none'}`)
-    const wording = [c, d ?? 'no decisions key', n ? 'a long note' : 'no note', k ?? 'no Clear all', o[0], busy ? 'Organize running' : 'Organize'].join(' | ')
+    const wording = [c, d ?? 'no decisions key', n ? 'a long note' : 'no note', o[0], busy ? 'Organize running' : 'Organize'].join(' | ')
     heights[wording] = read()
     for (const f of faultsNow()) faults.push(`${wording}: ${f}`)
   }
-  // The widest words: where the keys and the older cards' key stand, and what one line of each needs.
   noted.data = ''
+  // What the keys' threshold is the sum of (thread-list-bar.css): a count of two digits, one decision, the keys.
+  say(count ?? said, count ? '99 to acknowledge' : 'All seen'); if (open) open.style.display = ''; say(decisions, '9 decisions open'); runs(false)
+  const spanOf = decisions?.querySelector('span') ?? null
+  const wholeOpen = open ? open.getBoundingClientRect().width - (spanOf?.clientWidth ?? 0) + (spanOf?.scrollWidth ?? 0) : 0
+  const keysLine = row.querySelector<HTMLElement>('.thread-list-bar-keys')
+  const lineGap = parseFloat(getComputedStyle(row.querySelector('.thread-sweep-top') ?? row).columnGap) || 0
+  const sum99 = `count ${(count ?? said)!.scrollWidth} + ${lineGap} + decisions ${Math.ceil(wholeOpen)} + ${lineGap} (the note's gap) + 8 (the keys' margin) + keys [${keysLine ? Array.from(keysLine.children).map((k) => Math.ceil(k.getBoundingClientRect().width)).join(' + 6 + ') : ''}] = ${Math.ceil((count ?? said)!.scrollWidth + lineGap + wholeOpen + lineGap + 8 + (keysLine?.getBoundingClientRect().width ?? 0))}`
+  // The widest words: where the keys and the older cards' key stand, and what one line of each needs.
   widest(true)
+  // With them the decisions key is the one that may be cut; the count key is whole (faultsNow reads every key but that span).
+  const decisionsCut = !!spanOf && spanOf.scrollWidth > spanOf.clientWidth + 1
   const top = row.querySelector<HTMLElement>('.thread-sweep-top'), keys = row.querySelector<HTMLElement>('.thread-list-bar-keys'), older = part('thread-sweep-older')
   const sameLine = (a: Element, b: Element) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs((x.top + x.bottom) / 2 - (y.top + y.bottom) / 2) < Math.max(x.height, y.height) / 2 }
   const w = (el: Element | null) => el?.getBoundingClientRect().width ?? 0
@@ -336,8 +347,23 @@ const walk = (page: Page, clears: boolean, phone: boolean) => page.evaluate(([ra
     if (now !== rest) stretched.push(`${name(el)} ("${was.trim()}"): ${rest} became ${now}`)
     for (const f of pushed) stretched.push(`${name(el)} ("${was.trim()}") with six times its words: ${f}`)
   }
-  return { heights, faults, stretched, parts: holders.length, organize: [...organizeAt], keysBeside, olderBeside, keysNeed, olderNeed, drawn, noteWas, sums }
-}, [RAIL, clears, phone] as const)
+  // A font wider than this host's: every letter of the row a little wider, with the widest words. The
+  // row is as tall, the keys stand where they stood, and nothing he presses is cut, out of the row or over another key.
+  const sameLineNow = () => { const t = row.querySelector('.thread-sweep-top'), k = row.querySelector('.thread-list-bar-keys'); if (!t || !k) return null; const x = t.getBoundingClientRect(), y = k.getBoundingClientRect(); return Math.abs((x.top + x.bottom) / 2 - (y.top + y.bottom) / 2) < Math.max(x.height, y.height) / 2 }
+  const besideWas = sameLineNow()
+  for (const wider of ['0.5px', '1px', '1.5px']) {
+    widest(true)
+    row.style.letterSpacing = wider
+    const now = read()
+    if (now !== rest) stretched.push(`letters ${wider} wider: ${rest} became ${now}`)
+    if (sameLineNow() !== besideWas) stretched.push(`letters ${wider} wider: the keys beside the count ${besideWas} became ${sameLineNow()}`)
+    for (const f of faultsNow()) stretched.push(`letters ${wider} wider: ${f}`)
+    row.style.letterSpacing = ''
+    runs(false)
+    for (const back of undo.splice(0).reverse()) back()
+  }
+  return { heights, faults, stretched, parts: holders.length, organize: [...organizeAt], sum99, decisionsCut, keysBeside, olderBeside, keysNeed, olderNeed, drawn, noteWas, sums }
+}, [RAIL, phone] as const)
 
 /** A picture of the row and the top of the first card under it. */
 async function shot(page: Page, l: Layout, state: string): Promise<void> {
@@ -348,8 +374,8 @@ async function shot(page: Page, l: Layout, state: string): Promise<void> {
   const r = (await page.locator(`${RAIL} [data-testid="thread-list-bar"]`).boundingBox())!
   const vp = page.viewportSize()!
   const x = Math.max(0, r.x - 8)
-  console.log(`[thread-list-bar-one-height] picture ${AB ? 'before' : 'after'}-${l.shot}-${state}: the row is ${r.height} px tall, ${r.width} px wide`)
-  await page.screenshot({ path: `${SHOTS}/${AB ? 'before' : 'after'}-${l.shot}-${state}.png`, clip: { x, y: Math.max(0, r.y - 8), width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(r.height + 110, vp.height - Math.max(0, r.y - 8)) } })
+  console.log(`[thread-list-bar-one-height] picture ${AB ? 'before' : 'one'}-${l.shot}-${state}: the row is ${r.height} px tall, ${r.width} px wide`)
+  await page.screenshot({ path: `${SHOTS}/${AB ? 'before' : 'one'}-${l.shot}-${state}.png`, clip: { x, y: Math.max(0, r.y - 8), width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(r.height + 110, vp.height - Math.max(0, r.y - 8)) } })
 }
 
 /** The list of `project` at this layout, at its top, its row as wide as the layout says. */
@@ -382,12 +408,12 @@ async function openAt(page: Page, l: Layout, project: string, first: string, swe
   return rowAt(page)
 }
 
-function holds(l: Layout, at: { inner: number }, w: Walk, what: string, clears: boolean): void {
+function holds(l: Layout, at: { inner: number }, w: Walk, what: string): void {
   const tall = [...new Set(Object.values(w.heights))]
   const faults = w.faults
-  console.log(`[thread-list-bar-one-height] ${l.name}, ${what}: row ${at.inner} px inside; ${Object.keys(w.heights).length} wordings, height / first card ${JSON.stringify(tall)}; ${w.parts} parts stretched; one line of keys needs ${w.keysNeed} px, of the older line ${w.olderNeed} px; keys beside ${w.keysBeside}, older key beside ${w.olderBeside}; Organize ${JSON.stringify(w.organize)}; faults ${faults.length}; ${w.sums}`)
+  console.log(`[thread-list-bar-one-height] ${l.name}, ${what}: row ${at.inner} px inside; ${Object.keys(w.heights).length} wordings, height / first card ${JSON.stringify(tall)}; ${w.parts} parts stretched; one line of keys needs ${w.keysNeed} px, of the older line ${w.olderNeed} px; keys beside ${w.keysBeside}, older key beside ${w.olderBeside}; Organize ${JSON.stringify(w.organize)}; faults ${faults.length}; the decisions key cut with the widest words ${w.decisionsCut}; the threshold's sum: ${w.sum99}; ${w.sums}`)
   // The walk read the parts it names: a part that was not drawn would be a wording never walked.
-  const parts = ['decisions', 'note', 'older words', 'older key', ...(clears ? ['clear'] : []), ...(l.noKeys ? [] : ['organize']), ...(l.noKeys || l.noTree ? [] : ['list / tree'])]
+  const parts = ['decisions', 'note', 'older words', 'older key', ...(l.noKeys ? [] : ['organize']), ...(l.noKeys || l.noTree ? [] : ['list / tree'])]
   check(w.drawn, `${l.name}, ${what}: every part the walk rewrites is drawn`).toEqual(expect.arrayContaining(parts))
   check(w.drawn.includes('count') || w.drawn.includes('said'), 'the count key, or the words in its place, is drawn').toBe(true)
   check(w.noteWas, 'the page\'s own note is empty while the walk writes its own').toBe('')
@@ -397,7 +423,7 @@ function holds(l: Layout, at: { inner: number }, w: Walk, what: string, clears: 
   check(faults, `${l.name}, ${what}: nothing he can press is cut, runs out of the row or meets another key`).toEqual([])
   if (!l.noKeys) check(w.organize, `${l.name}, ${what}: Organize is as wide at rest as while it runs, and List / Tree stays where it is`).toHaveLength(1)
   if (AB) return
-  check(w.keysBeside, `${l.name}, ${what}: the keys stand on the count's line exactly from ${KEYS_BESIDE} px`).toBe(at.inner >= KEYS_BESIDE)
+  if (!l.noKeys) check(w.keysBeside, `${l.name}, ${what}: the keys stand on the count's line exactly from ${KEYS_BESIDE} px`).toBe(at.inner >= KEYS_BESIDE)
   check(w.olderBeside, `${l.name}, ${what}: the older cards' key stands beside its words exactly from ${OLDER_BESIDE} px`).toBe(at.inner >= OLDER_BESIDE)
 }
 
@@ -413,30 +439,41 @@ for (const l of LAYOUTS) {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
     const at = await openAt(page, l, COUNTS, PLAIN[0]!)
-    // Nothing greyed yet: no Clear all, and under the count the keys' line is there for it (with nothing in it where it is the only key).
-    await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(0)
-    await expect(page.locator(`${RAIL} [data-testid="thread-list-bar-keys"]`), 'the keys\' line is there before Clear all').toHaveCount(1)
-    if (l.noKeys) await expect(page.locator(`${RAIL} [data-testid="thread-list-bar-keys"] > *`)).toHaveCount(0)
-    const before = await walk(page, false, !!l.phone)
-    holds(l, at, before, 'no Clear all', false)
-    // The pictures: the count alone, then with the decisions key (the row as the page drew it).
+    // The row holds the count's line and the list's keys: no Clear all, greyed cards or not, and no line kept for one.
+    const clear = page.locator(`${RAIL} [data-testid="thread-list-clear"]`)
+    await expect(clear).toHaveCount(0)
+    await expect(page.locator(`${RAIL} [data-testid="thread-list-bar-keys"]`), 'the keys\' line is there only with a key in it').toHaveCount(l.noKeys ? 0 : 1)
+    const before = await walk(page, !!l.phone)
+    holds(l, at, before, 'nothing greyed')
+    // The pictures: the count alone, with the decisions key (the row as the page drew it), and with the widest words (the cut case).
     const open = page.locator(`${RAIL} [data-testid="thread-sweep-open"]`)
     await open.evaluate((el) => { el.style.display = 'none' })
     await shot(page, l, 'count')
     await open.evaluate((el) => { el.style.display = '' })
     await shot(page, l, 'count-decisions')
-    // His Acknowledge greys a card: Clear all comes into the row.
+    if (SHOTS && l.shot) {
+      const words = (count: string | null, decisions: string | null) => page.evaluate(([rail, count, decisions]) => {
+        const w = window as unknown as { __barWords?: Array<[Text, string]> }
+        const text = (id: string) => { const el = document.querySelector(`${rail} [data-testid="${id}"]`); const t = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(); return t as Text | null }
+        if (count === null) { for (const [t, was] of w.__barWords ?? []) t.data = was; w.__barWords = []; return }
+        w.__barWords = []
+        for (const [id, say] of [['thread-sweep-key', count], ['thread-sweep-decisions', decisions!]] as const) { const t = text(id); if (t) { w.__barWords.push([t, t.data]); t.data = say } }
+      }, [RAIL, count, decisions] as const)
+      await words('999 to acknowledge', '99 decisions open')
+      await shot(page, l, 'cut')
+      await words(null, null)
+    }
+    // His Acknowledge greys a card: the row is as it was, and still holds no Clear all (that key is the greyed card's own).
     await acknowledge(page, PLAIN[nextPlain++]!)
-    await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(1, { timeout: 15_000 })
     await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
     await frames(page, 6)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await shot(page, l, 'count-decisions-clear')
-    const after = await walk(page, true, !!l.phone)
-    holds(l, at, after, 'with Clear all', true)
-    check([...new Set(Object.values(after.heights))], `${l.name}: Clear all comes and the row and the first card stay`).toEqual([...new Set(Object.values(before.heights))])
-    // Clear all's words may be cut in a row narrower than its keys; its name is whole at every width.
-    await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveAccessibleName(/^Clear all: \d+ greyed card/)
+    await expect(clear).toHaveCount(0)
+    const after = await walk(page, !!l.phone)
+    holds(l, at, after, 'a card greyed')
+    check([...new Set(Object.values(after.heights))], `${l.name}: a card greys and the row and the first card stay`).toEqual([...new Set(Object.values(before.heights))])
+    // The decisions key may be cut in a line too narrow for it; its name is its whole words at every width.
+    await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`)).toHaveAccessibleName(/^\d+ decisions? open$/)
     expect(errors).toEqual([])
   })
 }
@@ -445,15 +482,15 @@ SEEN_LAYOUTS.forEach((l, i) => {
   test(`one height for every wording, nothing unseen: ${l.name}`, async ({ page }) => {
     const ids = seenIds(i + 1)
     const at = await openAt(page, l, seenProject(i), ids.plain)
-    // His Acknowledge of the one result: nothing is unseen, the words take the count key's place, and Clear all is in the row.
+    // His Acknowledge of the one result: nothing is unseen, and the words take the count key's place.
     await acknowledge(page, ids.plain)
     await expect(page.locator(`${RAIL} [data-testid="thread-sweep-said"]`), 'the words stand in the count key\'s place').toBeVisible({ timeout: 30_000 })
-    await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(1, { timeout: 15_000 })
+    await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(0)
     await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
     await frames(page, 6)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    const w = await walk(page, true, !!l.phone)
-    holds(l, at, w, 'the words in the count\'s place, with Clear all', true)
+    const w = await walk(page, !!l.phone)
+    holds(l, at, w, 'the words in the count\'s place')
   })
 })
 
@@ -489,7 +526,7 @@ test('every other line of the row is one line whatever it says: the narrowest ra
   await expect(rail.getByTestId('thread-sweep-older-done')).toBeVisible({ timeout: 30_000 })
   await expect(rail.getByTestId('thread-sweep-undo')).toBeVisible()
   await atRest(page)
-  lineHolds(await walk(page, false, false), 'the batch with its Undo')
+  lineHolds(await walk(page, false), 'the batch with its Undo')
   // Its number: one card and 999 are one height, and the Undo is whole and in the row with both.
   const numbers = await rail.getByTestId('thread-sweep-older-done-words').evaluate((el) => {
     const row = el.closest<HTMLElement>('[data-testid="thread-list-bar"]')!, undo = row.querySelector<HTMLElement>('[data-testid="thread-sweep-undo"]')!
@@ -510,7 +547,7 @@ test('every other line of the row is one line whatever it says: the narrowest ra
   await expect(rail.getByTestId('thread-sweep-failure')).toBeVisible({ timeout: 30_000 })
   await page.unroute(UNDO, refuse)
   await atRest(page)
-  lineHolds(await walk(page, false, false), 'why the Undo failed')
+  lineHolds(await walk(page, false), 'why the Undo failed')
   // What an Undo could not bring back: the server's answer says one card stays closed.
   const partly = async (route: Route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...((await res.json()) as object), cards: 1, gone: 1 } }) }
   await page.route(UNDO, partly)
@@ -519,7 +556,7 @@ test('every other line of the row is one line whatever it says: the narrowest ra
   await page.unroute(UNDO, partly)
   await expect(rail.getByTestId('thread-sweep-older')).toBeVisible({ timeout: 30_000 })
   await atRest(page)
-  lineHolds(await walk(page, false, false), 'what an Undo could not bring back')
+  lineHolds(await walk(page, false), 'what an Undo could not bring back')
   // An Acknowledge the server refused (the sweep draws it only for a press it made on a card and
   // left), and a line nobody has written yet: both put into the row with the page's own parts, the
   // first where the page draws it. Neither has a rule of its own to be one line.
@@ -537,7 +574,7 @@ test('every other line of the row is one line whatever it says: the narrowest ra
     sweep.append(fresh)
   })
   await atRest(page)
-  lineHolds(await walk(page, false, false), 'an Acknowledge refused, and a line with no rule of its own')
+  lineHolds(await walk(page, false), 'an Acknowledge refused, and a line with no rule of its own')
   await page.evaluate(() => { for (const el of document.querySelectorAll('[data-drawn-by-test]')) el.remove() })
   expect(errors).toEqual([])
 })
@@ -549,13 +586,12 @@ test('the keys never run out of the row with the sweep off: the narrowest rail',
   await openAt(page, NARROWEST!, KEYS, keysIds.plain, true)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep"]`)).toHaveCount(0)
   const clear = page.locator(`${RAIL} [data-testid="thread-list-clear"]`)
-  // Before Clear all: List / Tree and Organize on the row's one line.
-  lineHolds(await walk(page, false, false), 'the sweep off, no Clear all')
+  // List / Tree and Organize on the row's one line.
+  lineHolds(await walk(page, false), 'the sweep off')
+  // A card greyed: the row is the same one line, with no Clear all in it.
   await acknowledge(page, keysIds.plain)
-  await expect(clear).toHaveCount(1, { timeout: 15_000 })
   await atRest(page)
-  // Clear all with 1 and with 999, Organize at rest and running: in the row, the list not scrolled sideways.
-  lineHolds(await walk(page, true, false), 'the sweep off, with Clear all')
-  await expect(clear).toHaveAccessibleName(/^Clear all: \d+ greyed card/)
+  await expect(clear).toHaveCount(0)
+  lineHolds(await walk(page, false), 'the sweep off, a card greyed')
   expect(errors).toEqual([])
 })
