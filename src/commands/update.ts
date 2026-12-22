@@ -40,6 +40,7 @@ import type { UpdateStop } from '../core/self-update/startup-update.js'
 import type { InstallClaim } from '../core/self-update/background-install.js'
 import { apiBaseUrl } from '../utils/api-client.js'
 import { errClause } from '../utils/format.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 export interface UpdateOptions {
   /** Report only; never install. */
@@ -159,7 +160,7 @@ export interface UpdateDeps {
 
 async function probeServer(): Promise<boolean> {
   try {
-    const res = await fetch(`${apiBaseUrl()}/api/system/update`, { signal: AbortSignal.timeout(1_500) })
+    const res = await fetch(`${apiBaseUrl()}/api/system/update`, { headers: callerHeaders(), signal: AbortSignal.timeout(1_500) })
     return res.ok
   } catch {
     return false

@@ -426,6 +426,8 @@ const REQUEST_HEADERS = new Set([
   'accept', 'accept-language', 'content-type',
   'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since',
   'x-walnut-test-run', 'x-walnut-op-call',
+  // Which program asked and for which op and task, for the Mac's request log (lib/caller-name.ts): labels only.
+  'x-walnut-caller', 'x-walnut-caller-op', 'x-walnut-caller-task',
 ])
 
 /**

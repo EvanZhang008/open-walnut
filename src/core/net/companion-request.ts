@@ -10,6 +10,7 @@
  */
 import { NetError } from './net-error.js'
 import { awakeTimeoutSignal } from '../../lib/awake-deadline.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 const CALL_TIMEOUT_MS = 15_000
 
@@ -56,7 +57,7 @@ export async function companionRequest(
   if (!cloud) throw new NetError(400, 'no_companion', init.noCompanionWords ?? 'This goes through your cloud companion; pair one first (Settings > Phones & Cloud).')
   const res = await fetch(`${cloud.origin}${fullPath}`, {
     method: init.method,
-    headers: { Authorization: `Bearer ${cloud.token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...await machineProofHeaders() },
+    headers: { Authorization: `Bearer ${cloud.token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...await machineProofHeaders(), ...callerHeaders({ kind: 'server', detail: 'companion-request' }) },
     ...(init.body ? { body: JSON.stringify(init.body) } : {}),
     // Awake time: a Mac that slept through the call does not fail it the moment it wakes.
     signal: awakeTimeoutSignal(init.timeoutMs ?? CALL_TIMEOUT_MS),

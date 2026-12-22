@@ -28,6 +28,7 @@ import { pickReadBackNote, readBackThroughServer } from '../trial-start/read-bac
 import { TRIAL_NONCE_ENV, TRIAL_START_FLAG, writeTrialTicket } from '../trial-start/ticket.js';
 import { alive, serverCommand, stopPid, tail } from '../trial-start/process.js';
 import { capProblems, type DrillCheck } from './restore-drill-checks.js';
+import { callerHeaders } from '../../lib/caller-name.js';
 
 /** How long the copy may take to boot (migrations of a large home take a while). */
 export const BOOT_TIMEOUT_MS = 180_000;
@@ -223,7 +224,7 @@ export async function checkTrialBoot(input: BootCheckInput): Promise<DrillCheck>
       note: note ? { ...note, content: await fsp.readFile(path.join(input.target, note.rel), 'utf8') } : null,
     };
     const api = async (method: 'GET', urlPath: string) => {
-      const res = await fetch(`http://127.0.0.1:${info!.port}${urlPath}`, { method, signal: AbortSignal.timeout(15_000) });
+      const res = await fetch(`http://127.0.0.1:${info!.port}${urlPath}`, { method, headers: callerHeaders({ kind: 'server', detail: 'restore-drill' }), signal: AbortSignal.timeout(15_000) });
       return { status: res.status, json: await res.json().catch(() => null) };
     };
     const back = await readBackThroughServer(api, want);

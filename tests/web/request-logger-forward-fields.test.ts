@@ -100,12 +100,13 @@ describe('request log: who wrote', () => {
     expect(String(one('PUT', { 'user-agent': 'x'.repeat(400) }).ua)).toHaveLength(160)
   })
 
-  it('a read carries neither, nor does a write without them', () => {
-    const read = one('GET', { 'x-walnut-test-run': 'webdriver', 'user-agent': 'Mozilla/5.0' })
+  it('a read of a named caller carries neither, nor does a write without them', () => {
+    const read = one('GET', { 'x-walnut-test-run': 'webdriver', 'user-agent': 'Mozilla/5.0', 'x-walnut-client': 'web' })
     expect(read).not.toHaveProperty('testRun')
     expect(read).not.toHaveProperty('ua')
     const bare = one('PUT', {})
     expect(bare).not.toHaveProperty('testRun')
-    expect(bare).not.toHaveProperty('ua')
+    // A request that names no caller says what traces it instead (caller-log-fields.ts).
+    expect(bare).toMatchObject({ caller: 'unnamed', ua: '(none)' })
   })
 })

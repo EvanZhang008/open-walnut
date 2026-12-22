@@ -250,6 +250,7 @@ import { activeRelayedTurnCount } from './routes/chat-turn-relay.js'
 import { setPrivacyModelReady } from '../core/private-tasks/privacy-judge.js'
 import { clause } from '../utils/format.js'
 import { daemonHealthRows } from './system-health-daemons.js'
+import { callerHeaders, setProcessCaller } from '../lib/caller-name.js'
 
 /**
  * Who a job turned off by the boot policy is off for, in its skip line: the
@@ -1422,7 +1423,7 @@ async function resolveCredentialHealth(): Promise<{
  */
 async function isWalnutAnsweringOn(port: number): Promise<boolean> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/system/health`, { signal: AbortSignal.timeout(1500) })
+    const res = await fetch(`http://127.0.0.1:${port}/api/system/health`, { headers: callerHeaders({ kind: 'server', detail: 'boot-check' }), signal: AbortSignal.timeout(1500) })
     if (!res.ok) return false
     const body = (await res.json()) as Record<string, unknown> | null
     return !!body && typeof body === 'object' && 'hasReadyProvider' in body
@@ -1540,6 +1541,8 @@ export { onHandoverRequest, finishHandover } from './handover/server-glue.js'
 export async function startServer(options: ServerOptions = {}): Promise<HttpServer> {
   resetServerStopping()
   if (httpServer || handedOverServer) throw new Error('Server already running. Call stopServer() first.')
+  // Every request this process sends to an API says it is this server's own work (lib/caller-name.ts).
+  setProcessCaller('server')
   resetDaemonDialsForBoot()
   // The task store's open work over the whole file and its first full load, whichever boot step asks
   // first, run off the loop thread (task-manager.ts enterTaskStoreServerMode): set before anything

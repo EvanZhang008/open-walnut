@@ -85,7 +85,7 @@ import type { TimelineSourceSpec } from '../time-tracking/timeline/types.js'
 import { jsonSchemaToZodShape } from '../../ops/schema-to-zod.js'
 import { LOCAL_ORIGIN, REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js'
 import { inForwardedCall } from './forwarded-call.js'
-import { labelPluginFetch } from './plugin-fetch-origin.js'
+import { labelPluginFetch, namePluginFetch } from './plugin-fetch-origin.js'
 import { accountDoorsGuarded, assertOutwardDoor } from '../leader/switch/doors.js'
 import { registerOwnedMethod } from '../../web/ws/handler.js'
 import { registerOwnedAgent } from '../agent-registry.js'
@@ -940,7 +940,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         const send = async () => {
           const response = await fetch(url, {
             method: init.method,
-            headers: labelPluginFetch(url, init.headers),
+            headers: namePluginFetch(url, labelPluginFetch(url, init.headers), pluginId),
             body: init.body as BodyInit | undefined,
             signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
           })

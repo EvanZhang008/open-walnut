@@ -576,6 +576,8 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
 ...(meta.callerWaitsUntil !== undefined ? { callerWaitsUntil: meta.callerWaitsUntil } : {}),
   ...(forAgent ? { forAgent } : {}),
   ...(answerReader ? { answerReader } : {}),
+  // Which program on that host made the call, for the request log (ops/op-caller-name.ts): a label only.
+  callerName: payload.triggerCaller ? 'trigger-check' as const : surface === 'mcp' ? 'mcp' as const : 'cli' as const,
 })).finally(() => { releaseRelayJob(jobToken); releaseRelayProgram(programToken); });
   // Real use (core/usage-watch): the call's outcome and its answer's size as its client prints it.
   // A test run's calls stay out of it.

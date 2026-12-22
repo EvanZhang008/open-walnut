@@ -36,6 +36,7 @@ import { machineProofHeaders } from '../../integrations/cloud-bridge-config.js'
 import { SWITCH_COMMIT_PENDING, accountDoorsGuarded, linkCutDoorHeld } from '../../core/leader/switch/doors.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { cloudListGeneration, dropCloudList, forgetCloudDevice, keepCloudList, keepTailscale, lastCloudList, lastTailscale } from '../../core/devices/last-known.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 export const devicesRouter = Router()
 
@@ -194,7 +195,7 @@ async function readCloudDevices(cloud: { origin: string; token: string }): Promi
   const missing = "so the phones paired there can't be listed."
   try {
     const res = await fetch(`${cloud.origin}/api/devices`, {
-      headers: { Authorization: `Bearer ${cloud.token}` },
+      headers: { Authorization: `Bearer ${cloud.token}`, ...callerHeaders({ kind: 'server', detail: 'devices' }) },
       signal: AbortSignal.timeout(CLOUD_LIST_TIMEOUT_MS),
     })
     if (res.status === 401) {
@@ -237,7 +238,7 @@ const UNPAIRED_CANNOT = `${CLOUD_UNPAIRED_SENTENCE} Pairing it again needs a new
 async function noteIfSelfUnpaired(cloud: { origin: string; token: string }): Promise<boolean> {
   try {
     const res = await fetch(`${cloud.origin}/api/devices`, {
-      headers: { Authorization: `Bearer ${cloud.token}` },
+      headers: { Authorization: `Bearer ${cloud.token}`, ...callerHeaders({ kind: 'server', detail: 'devices' }) },
       signal: AbortSignal.timeout(CLOUD_LIST_TIMEOUT_MS),
     })
     if (res.status !== 401) return false
@@ -329,7 +330,7 @@ async function deleteOnCloud(
   try {
     const res = await fetch(`${cloud.origin}/api/devices/${encodeURIComponent(name)}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders() },
+      headers: { Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders(), ...callerHeaders({ kind: 'server', detail: 'devices' }) },
       signal: AbortSignal.timeout(CLOUD_CHANGE_TIMEOUT_MS),
     })
     return { res }
@@ -355,7 +356,7 @@ async function mintOnCloud(
     return { error: 'Cloud pairing needs a cloud companion first (Settings → Cloud Companion).', status: 400 }
   }
   if (isCloudUnpaired(cloud)) return { error: UNPAIRED_CANNOT, status: 400 }
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders() }
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders(), ...callerHeaders({ kind: 'server', detail: 'devices' }) }
   try {
     if (replace) {
       // Rotate: the old hash must go before the cloud will accept the name.

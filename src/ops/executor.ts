@@ -29,6 +29,8 @@ import { clampHold, holdCutNote } from './hold-clamp.js'
 import { CALLER_UNPROVEN_HEADER } from '../lib/caller-unproven.js'
 import { answerNotKeptOf } from '../lib/answer-not-kept.js'
 import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
+import { opCallerHeaders } from './op-caller-name.js'
+import type { CallerKind } from '../lib/caller-name.js'
 const humanCallerScope = new AsyncLocalStorage<boolean>()
 const explicitCallerScope = new AsyncLocalStorage<{ sid?: string; kind: 'person' | 'agent'; pluginId?: string; unproven?: true }>()
 
@@ -176,6 +178,8 @@ interface CallerProvenance {
   program?: string
   /** The op, when a session called it as an MCP tool: each request says so (core/sessions/loaded-tools.ts). */
   mcpTool?: string
+  /** Which Walnut program the call runs for and the op, for the request log only (op-caller-name.ts). */
+  named?: Record<string, string>
   /** Who reads the answer (ExecuteOpOptions.answerReader), for the handler's caller. */
   reader?: AnswerReader
   /** The cap an agent's answer is held to (answer.ts), told to a bound op's route (ANSWER_MAX_HEADER). */
@@ -346,6 +350,8 @@ async function rawRequest(
         [ORIGIN_HEADER]: prov.origin,
         [OP_CALL_HEADER]: '1',
         ...(prov.mcpTool && prov.sid ? { [MCP_TOOL_HEADER]: prov.mcpTool } : {}),
+        // Which program and op this is, for the server's request log (op-caller-name.ts): a label, no proof.
+        ...prov.named,
         ...(prov.answerMax ? { [ANSWER_MAX_HEADER]: String(prov.answerMax) } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -510,6 +516,10 @@ export interface ExecuteOpOptions {
   forAgent?: AnswerSurface
   /** The CLI's automation label when no session and no person stands behind the call (cli-sender.ts). */
   sender?: string
+  /** Which Walnut program the call runs for, when the call knows better than its process (op-caller-name.ts). */
+  callerName?: CallerKind
+  /** Its detail (a check's or a hook's name). */
+  callerNameDetail?: string
   /** That program's sender key (cli-sender.ts SENDER_KEY_HEADER): it owns the tasks it creates. */
   senderKey?: string
   /** A relayed program's token (core/program-owner.ts): only the gateway relay sets it. */
@@ -722,7 +732,7 @@ export async function executeOp(
     // ledger, never judged again and told it was not sent.
     if (options.forAgent && !human && !pluginId && explicitSid) {
       const refusal = await replyLanguageRefusal(op.name, args, () => gateSettingFor(base, async () => {
-        const r = await rawRequest(base, 'GET', GATE_SETTING_PATH, undefined, GATE_SETTING_TIMEOUT_MS, { sid: explicitSid, explicitSid, callerKind, origin })
+        const r = await rawRequest(base, 'GET', GATE_SETTING_PATH, undefined, GATE_SETTING_TIMEOUT_MS, { sid: explicitSid, explicitSid, callerKind, origin, named: opCallerHeaders(op.name, args, options, pluginId) })
         return r.ok ? { answered: true, body: r.result } : { answered: r.status !== undefined }
       }))
       if (refusal) return ownRefusal(REPLY_LANGUAGE_CODE, refusal, { invalidArgs: true as const })
@@ -748,6 +758,7 @@ export async function executeOp(
       ...(once ? { callId: once } : {}),
       ...(idempotentByRunId(op.name, args) ? { ownRunId: true as const } : {}),
       writtenIds: sentWrites,
+      named: opCallerHeaders(op.name, args, options, pluginId),
     }
     // Noted here too: an op that answers without a request of its own (a handler) reaches no logger.
     if (prov.mcpTool) noteMcpToolCall(explicitSid, prov.mcpTool)
@@ -850,7 +861,7 @@ function withNote(outcome: OpOutcome, note: string): OpOutcome {
 async function withEarlierWrites(outcome: Extract<OpOutcome, { ok: false }>, base: string, prov: CallerProvenance): Promise<OpOutcome> {
   if (!prov.callId) return outcome
   const mine = new Set(prov.writtenIds ?? [])
-  const read = await rawRequest(base, 'GET', `/op-calls/${encodeURIComponent(prov.callId)}`, undefined, 5_000, { origin: prov.origin, callerKind: prov.callerKind, ...(prov.sid ? { sid: prov.sid, explicitSid: prov.explicitSid } : {}), ...(prov.pluginId ? { pluginId: prov.pluginId } : {}) })
+  const read = await rawRequest(base, 'GET', `/op-calls/${encodeURIComponent(prov.callId)}`, undefined, 5_000, { origin: prov.origin, callerKind: prov.callerKind, ...(prov.sid ? { sid: prov.sid, explicitSid: prov.explicitSid } : {}), ...(prov.pluginId ? { pluginId: prov.pluginId } : {}), ...(prov.named ? { named: prov.named } : {}) })
   const writes = read.ok ? ((read.result as { writes?: Array<{ route?: string; status?: number; outcome?: string; state?: string; opId?: string }> })?.writes ?? []) : []
   const earlier = writes.filter((w) => w.state === 'recorded' && w.outcome === 'applied' && (!w.opId || !mine.has(w.opId)))
   if (!earlier.length) return outcome
@@ -990,6 +1001,6 @@ export async function recordSessionOpCall(input: {
       ok: input.ok,
       ...(input.error ? { error: input.error.slice(0, 600) } : {}),
       fields,
-    }, OP_CALL_RECORD_TIMEOUT_MS, { sid, explicitSid: sid, callerKind: 'agent', origin: LOCAL_ORIGIN })
+    }, OP_CALL_RECORD_TIMEOUT_MS, { sid, explicitSid: sid, callerKind: 'agent', origin: LOCAL_ORIGIN, named: opCallerHeaders(input.op, input.args, {}) })
   } catch { /* display data only */ }
 }

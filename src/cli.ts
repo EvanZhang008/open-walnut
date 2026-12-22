@@ -5,6 +5,7 @@ import { registerCommands } from './commands/index.js';
 import { outputJson } from './utils/json-output.js';
 import { initLogging } from './logging/index.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
+import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
 import type { GlobalOptions } from './core/types.js';
 
 // Version plus the commit and date this dist was built from (dist/build-info.json),
@@ -13,6 +14,11 @@ import type { GlobalOptions } from './core/types.js';
 const packageVersion = formatBuildVersion(getBuildInfo());
 
 const program = new Command();
+
+// Every request this process sends says it is the CLI (lib/caller-name.ts); the server and the MCP
+// server it may become name themselves again at their start (web/server.ts, mcp/server.ts).
+const named = cliCallerFromEnv();
+setProcessCaller(named.kind, named);
 
 // Initialize logging early. Not for a host replica (`web --replica`): this makes
 // the run dir and prunes its logs, and a replica must first prove its run dir is

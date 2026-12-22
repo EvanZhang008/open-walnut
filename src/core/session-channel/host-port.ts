@@ -31,6 +31,7 @@ import { rowOwnedHere } from '../sessions/session-row-owner.js'
 import { NeedsLeaderError } from '../replication/needs-leader.js'
 import type { StartBundle } from './host-api.js'
 import type { Task } from '../types.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 /**
  * How long a bundle stays when its start never clears it (a lost route): a safety bound only. A
@@ -187,6 +188,7 @@ export async function selfOwnApi(): Promise<OwnApi | null> {
         headers: {
           authorization: `Bearer ${token}`, 'content-type': 'application/json', ...demoApiHeaders(url),
           ...(opts.sid ? { [CALLER_SID_HEADER]: opts.sid } : {}),
+          ...callerHeaders({ kind: 'server', detail: 'host-port' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(30_000),

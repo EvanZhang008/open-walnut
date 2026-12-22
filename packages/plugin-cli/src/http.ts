@@ -37,7 +37,8 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   try {
     response = await fetch(url, {
       ...init,
-      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+      // Which program asks, for Walnut's request log (the app's src/lib/caller-name.ts): a label only.
+      headers: { 'content-type': 'application/json', 'x-walnut-caller': 'plugin-cli', ...(init?.headers ?? {}) },
       signal,
     })
   } catch (error) {

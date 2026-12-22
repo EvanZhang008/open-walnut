@@ -22,6 +22,7 @@ import { waitForConsolePort } from './console-port.js'
 import { SESSION_IDENTITY_KEYS } from '../../../providers/session-env.js'
 import { consoleDir, consoleDirOfAccount } from '../../handed-over-console.js'
 import type { WitnessReachReport } from './witness-reach.js'
+import { callerHeaders } from '../../../lib/caller-name.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -242,7 +243,7 @@ export class LocalSide implements SwitchSide {
   async api(method: string, urlPath: string, body?: unknown, timeoutMs?: number): Promise<{ status: number; json: unknown }> {
     const res = await fetch(`http://127.0.0.1:${this.machine.port}${urlPath}`, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...callerHeaders({ detail: 'leader-switch' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       // A handover or cancel waits on the witnesses (seconds, more when some do not answer).
       signal: AbortSignal.timeout(timeoutMs ?? (method === 'GET' ? 10_000 : 60_000)),

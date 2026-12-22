@@ -18,6 +18,7 @@
 
 import { FILES_ATTACHED_LINE, attachmentHeaderBlock, splitAttachmentHeaders, type VideoClipRead } from '@open-walnut/attachment-headers';
 import { getDeviceToken } from './device-token';
+import { SEND_CLIENT_HEADER, sendClientName } from './send-client';
 import { TEST_RUN_HEADER, testRunLabel } from './test-run';
 import { CONNECTION_DROPPED, SIGN_IN_REFUSED, UploadAttemptError, transientStatus, withUploadRetry } from './upload-retry';
 
@@ -137,6 +138,7 @@ function putChunk(url: string, body: Blob, signal: AbortSignal, onSent: (bytes: 
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     const label = testRunLabel();
     if (label) xhr.setRequestHeader(TEST_RUN_HEADER, label);
+    xhr.setRequestHeader(SEND_CLIENT_HEADER, sendClientName());
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onSent(e.loaded); };
     const onAbort = () => xhr.abort();
     signal.addEventListener('abort', onAbort, { once: true });

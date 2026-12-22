@@ -17,6 +17,7 @@
 
 import { apiPost } from './client';
 import { getDeviceToken } from './device-token';
+import { SEND_CLIENT_HEADER, sendClientName } from './send-client';
 import { TEST_RUN_HEADER, testRunLabel } from './test-run';
 import {
   CONNECTION_DROPPED, SEND_TIME_UPLOAD_BUDGET_MS, SIGN_IN_REFUSED, UploadAttemptError, WALNUT_UNREACHABLE, transientStatus, withUploadRetry,
@@ -118,6 +119,7 @@ function uploadImageOnce(
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     const label = testRunLabel();
     if (label) xhr.setRequestHeader(TEST_RUN_HEADER, label);
+    xhr.setRequestHeader(SEND_CLIENT_HEADER, sendClientName());
     // Base64 is 4/3 of the bytes: progress is reported on the picture's own size.
     const body = JSON.stringify({ data: img.data, mediaType: img.mediaType });
     const ratio = img.data.length > 0 ? (img.data.length * 3 / 4) / body.length : 1;

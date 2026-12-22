@@ -48,6 +48,7 @@ import { standbyPage } from './standby-page.js'
 import type { PermitRecord } from '../permit/types.js'
 import type { ConsoleHolder, HandedOverConsole } from '../../handed-over-console.js'
 import type { LiveRead } from './standby-switch.js'
+import { callerHeaders } from '../../../lib/caller-name.js'
 
 export interface HandedOverStandby {
   home: string
@@ -154,7 +155,7 @@ function hostOf(c: { host: string }): string {
 export async function consoleAnswers(c: HandedOverConsole): Promise<boolean> {
   const h = hostOf(c)
   try {
-    const r = await fetch(`http://${h.includes(':') ? `[${h}]` : h}:${c.port}/api/v1/instance`, { signal: AbortSignal.timeout(3_000) })
+    const r = await fetch(`http://${h.includes(':') ? `[${h}]` : h}:${c.port}/api/v1/instance`, { headers: { ...callerHeaders({ kind: 'server', detail: 'leader-switch' }) }, signal: AbortSignal.timeout(3_000) })
     const j = await r.json() as { instance?: unknown }
     return j.instance === c.walnutId
   } catch {
@@ -556,7 +557,7 @@ export function readStandbyServer(home: string, env: NodeJS.ProcessEnv = process
 export async function confirmStandby(sb: StandbyServer): Promise<boolean> {
   if (!sb.port) return false
   const host = sb.host ?? '127.0.0.1'
-  const r = await fetch(`http://${host.includes(':') ? `[${host}]` : host}:${sb.port}/api/leader/status`, { signal: AbortSignal.timeout(5_000) }).catch(() => null)
+  const r = await fetch(`http://${host.includes(':') ? `[${host}]` : host}:${sb.port}/api/leader/status`, { headers: { ...callerHeaders({ kind: 'server', detail: 'leader-switch' }) }, signal: AbortSignal.timeout(5_000) }).catch(() => null)
   const j = (await r?.json().catch(() => null)) as { standby?: boolean; pid?: number } | null
   return j?.standby === true && j.pid === sb.pid
 }

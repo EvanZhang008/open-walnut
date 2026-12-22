@@ -25,6 +25,7 @@
 import path from 'node:path'
 import { clause } from '../utils/format.js'
 import { WALNUT_HOME } from '../constants.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 const fail = (err: unknown) => {
   console.error(`leader: ${err instanceof Error ? err.message : String(err)}`)
@@ -119,7 +120,7 @@ export async function runLeaderStatus(options: Record<string, unknown>): Promise
       const me = m.machineById(cfg.settings, m.permitHolderId() ?? '')
       const server = { api: async (method: string, urlPath: string) => {
         if (!me) throw new Error('this machine is not one of leader_switch.machines')
-        const res = await fetch(`http://127.0.0.1:${me.port}${urlPath}`, { method, signal: AbortSignal.timeout(20_000) })
+        const res = await fetch(`http://127.0.0.1:${me.port}${urlPath}`, { method, headers: callerHeaders(), signal: AbortSignal.timeout(20_000) })
         return { status: res.status, json: await res.json().catch(() => null) as unknown }
       } }
       try {
@@ -252,7 +253,7 @@ export async function runLeaderWitnessesInit(options: Record<string, unknown>): 
     const elsewhere = cfg.settings.witnesses.filter(m.isRemoteWitness)
     const self = m.machineById(cfg.settings, me ?? '') ?? m.machineByHome(cfg.settings, home)
     const api = (method: string, urlPath: string) => (self
-      ? fetch(`http://127.0.0.1:${self.port}${urlPath}`, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}), signal: AbortSignal.timeout(180_000) })
+      ? fetch(`http://127.0.0.1:${self.port}${urlPath}`, { method, headers: { 'content-type': 'application/json', ...callerHeaders() }, ...(method === 'POST' ? { body: '{}' } : {}), signal: AbortSignal.timeout(180_000) })
         .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) as Record<string, unknown> | null })).catch(() => null)
       : Promise.resolve(null))
     if (elsewhere.length) {

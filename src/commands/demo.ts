@@ -9,6 +9,7 @@ import { writeJsonFile } from '../utils/fs.js'
 import { demoProcessStart, demoServerGroupGone } from './demo-process.js'
 import { assertDemoPaths, clearDemoHome, demoChildEnv, demoPaths, DEMO_PORT, DEMO_URL, keptDemoGenerations, prepareDemoHome, type DemoKept, type DemoPaths } from './demo-home.js'
 import { appLaunchEnv } from '../providers/session-env.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 export interface DemoState {
   v: 1
@@ -220,7 +221,7 @@ export async function runDemo(action?: string, options: { _child?: boolean; _hea
       state = await waitForDemo(paths, child, token)
     }
     if (state.status !== 'ready') throw new Error(`${sentence(state.error ?? 'Demo is not ready; its data was kept')} Run walnut demo reset to start a new-user Demo.`)
-    const health = await fetch(`${DEMO_URL}/api/config`, { signal: AbortSignal.timeout(5000), redirect: 'error' })
+    const health = await fetch(`${DEMO_URL}/api/config`, { headers: callerHeaders(), signal: AbortSignal.timeout(5000), redirect: 'error' })
     if (!health.ok) throw new Error('Demo is not serving its first-run page yet; data was kept')
     if (action === 'reset') console.log('Starting a fresh demo...  [████████████████████] Ready')
     else { console.log('Walnut Demo'); console.log('[████████████████████] Ready') }

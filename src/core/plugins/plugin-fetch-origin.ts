@@ -11,6 +11,7 @@ import { ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, ambientCallerOrigin, isLocalOrigin, 
 import { forwardProofHeader } from '../../lib/forward-proof.js'
 import { getSelfApiRoot } from '../../lib/self-api-root.js'
 import { isLoopbackName } from '../../web/middleware/local-trust.js'
+import { CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, callerHeaders } from '../../lib/caller-name.js'
 
 function hostName(host: string): string {
   if (host.startsWith('[')) {
@@ -71,4 +72,22 @@ export function labelPluginFetch(
   // A self-call made for a paired device proves it is this server's own (lib/forward-proof.ts).
   if (out[ORIGIN_HEADER] === REMOTE_HTTP_ORIGIN && urlIsThisServer(url)) Object.assign(out, forwardProofHeader())
   return out
+}
+
+/**
+ * The headers with the plugin named as the caller, for this machine's request log (lib/caller-name.ts):
+ * only on a request to this machine, never to another server, and in place of any spelling the
+ * plugin set itself. A label: it grants nothing.
+ */
+export function namePluginFetch(
+  url: string,
+  headers: Record<string, string> | undefined,
+  pluginId: string,
+): Record<string, string> | undefined {
+  const hostHeader = Object.entries(headers ?? {}).find(([n]) => n.toLowerCase() === 'host')?.[1]
+  if (!addressesThisMachine(url, hostHeader === undefined ? undefined : String(hostHeader))) return headers
+  const out: Record<string, string> = {}
+  const ours = new Set([CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER])
+  for (const [name, value] of Object.entries(headers ?? {})) if (!ours.has(name.toLowerCase())) out[name] = value
+  return { ...out, ...callerHeaders({ kind: 'plugin', detail: pluginId }) }
 }

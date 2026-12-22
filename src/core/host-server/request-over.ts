@@ -21,6 +21,13 @@
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { meterRemoteWait, streamHostOf } from '../remote-wait.js'
+import { CALLER_HEADER, callerHeaders } from '../../lib/caller-name.js'
+import { SEND_CLIENT_HEADER } from '../../lib/send-client-wire.js'
+
+/** A request passed on for someone else keeps the name it came with (lib/caller-name.ts); only this server's own gets ours. */
+function namesItsCaller(headers: Record<string, string> | undefined): boolean {
+  return Object.keys(headers ?? {}).some((n) => { const l = n.toLowerCase(); return l === CALLER_HEADER || l === SEND_CLIENT_HEADER })
+}
 
 /** A request body's piece: the unit of movement the idle bound sees. */
 const PIECE = 64 * 1024
@@ -71,7 +78,7 @@ function requestOverNow(stream: Duplex, method: string, route: string, body: Buf
     }
     const req = http.request({
       method, path: route,
-      headers: { ...(headers ?? {}), host: 'host-server', ...(body ? { ...(headers ? {} : { 'content-type': 'application/json' }), 'content-length': body.length } : {}) },
+      headers: { ...(namesItsCaller(headers) ? {} : callerHeaders({ kind: 'server', detail: 'host-link' })), ...(headers ?? {}), host: 'host-server', ...(body ? { ...(headers ? {} : { 'content-type': 'application/json' }), 'content-length': body.length } : {}) },
       createConnection: () => stream,
     } as http.RequestOptions, (res) => {
       moved()

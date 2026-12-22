@@ -28,6 +28,7 @@ import {
   type CloudBoxState,
 } from './cloud-box-host.js'
 import { isFollower } from '../server-role.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 const PROBE_INTERVAL_MS = 5 * 60_000
 const PROBE_TIMEOUT_MS = 5_000
@@ -75,7 +76,7 @@ export async function probeCapability(p: Pairing): Promise<CloudBoxCapability | 
   const url = `${p.secure ? 'https' : 'http'}://${p.domain}/api/v1/status`
   try {
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${p.token}` },
+      headers: { Authorization: `Bearer ${p.token}`, ...callerHeaders({ kind: 'server', detail: 'box-probe' }) },
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     })
     if (res.status !== 200) {
@@ -129,7 +130,7 @@ export async function reportSelfAsMac(p: Pairing): Promise<boolean> {
   try {
     const res = await fetch(`${p.secure ? 'https' : 'http'}://${p.domain}/api/v1/devices/self`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${p.token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${p.token}`, 'Content-Type': 'application/json', ...callerHeaders({ kind: 'server', detail: 'box-probe' }) },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     })

@@ -14,6 +14,7 @@ import {
   PluginHttpRuleError,
   relayedPluginHeaders,
 } from './plugin-http-rules.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 const OP_NAME_PATTERN = /^[a-z0-9_]{1,128}$/
 const MAX_PLUGIN_OP_ARGS_BYTES = 256 * 1024
@@ -162,7 +163,7 @@ async function fetchLoopback(
   try {
     const response = await fetch(url, {
       ...init,
-      headers: new Headers({ ...Object.fromEntries(new Headers(init.headers)), ...demoApiHeaders(url) }),
+      headers: new Headers({ ...Object.fromEntries(new Headers(init.headers)), ...demoApiHeaders(url), ...callerHeaders({ kind: 'server', detail: 'plugin-control' }) }),
       signal: AbortSignal.timeout(timeoutMs),
     })
     return { response, body: await readLimited(response, responseLimit) }

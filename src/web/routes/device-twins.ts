@@ -27,6 +27,7 @@ import { hasOwnerRights } from '../../core/device-actor.js'
 import { getCloudPairingEndpointAsync } from '../../core/pairing-targets.js'
 import { wellFormedRoutes, type DeviceRoute } from '../../core/devices/routes.js'
 import { callPrimaryControl } from './v1-control-relay.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 const SERVER_RELAY_SID = '__server__'
 const CLOUD_ADOPT_TIMEOUT_MS = 15_000
@@ -131,7 +132,7 @@ async function postToCloud(
 ): Promise<Response> {
   return fetch(`${cloud.origin}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}`, ...callerHeaders({ kind: 'server', detail: 'device-twins' }) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(CLOUD_ADOPT_TIMEOUT_MS),
   })

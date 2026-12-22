@@ -27,6 +27,7 @@
 // First: refuses Node before any other module loads (src/lib/entry-runtime.ts).
 import './lib/entry-runtime.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
+import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
 
 /** Data subcommands served by this entry. Mirrored in bin/open-walnut.js. */
 export const LITE_COMMANDS = new Set([
@@ -51,6 +52,10 @@ const sub = rest.find((a) => !a.startsWith('-'));
 const subIdx = sub === undefined ? -1 : rest.indexOf(sub);
 const args = subIdx === -1 ? [] : rest.slice(subIdx + 1);
 const globals = { json };
+
+// Every request this process sends says it is the CLI (or the hook or check that runs it: lib/caller-name.ts).
+const named = cliCallerFromEnv();
+setProcessCaller(sub === 'trigger-check' ? 'trigger-check' : named.kind, sub === 'trigger-check' ? { ...(named.task ? { task: named.task } : {}) } : named);
 
 /** Positional args (flag values are handled per-command, minimal grammar). */
 function positional(list: string[]): string[] {

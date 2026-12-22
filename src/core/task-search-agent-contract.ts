@@ -20,6 +20,7 @@ import {
   cleanSearchText,
   extractResultsObject,
 } from './task-search-transcript.js';
+import { CALLER_HEADER } from '../lib/caller-name.js';
 
 /** Bump to invalidate cached agent answers when the prompt contract changes. */
 export const AGENT_SEARCH_PROMPT_V = 'v5';
@@ -79,10 +80,10 @@ Do NOT output titles, phases, or projects — those are attached from the databa
  */
 export function buildCliSystemPrompt(apiBase?: string): string {
   const single = apiBase
-    ? `curl -sGm15 ${HELPER_CALL_CURL_AUTH} "${apiBase}/api/search" --data-urlencode "q=<terms>" -d "types=task,session" -d "limit=8" -d "slim=1"`
+    ? `curl -sGm15 ${HELPER_CALL_CURL_AUTH} -H "${CALLER_HEADER}: search-helper" "${apiBase}/api/search" --data-urlencode "q=<terms>" -d "types=task,session" -d "limit=8" -d "slim=1"`
     : `walnut tools call search '{"q":"<terms>","types":"task,session","limit":15}'`;
   const batched = apiBase
-    ? `for q in 'variant one' 'variant two' '变体三'; do curl -sGm15 ${HELPER_CALL_CURL_AUTH} "${apiBase}/api/search" --data-urlencode "q=$q" -d "types=task,session" -d "limit=5" -d "slim=1" & done; wait`
+    ? `for q in 'variant one' 'variant two' '变体三'; do curl -sGm15 ${HELPER_CALL_CURL_AUTH} -H "${CALLER_HEADER}: search-helper" "${apiBase}/api/search" --data-urlencode "q=$q" -d "types=task,session" -d "limit=5" -d "slim=1" & done; wait`
     : `for q in 'variant one' 'variant two' '变体三'; do walnut tools call search "{\\"q\\":\\"$q\\",\\"types\\":\\"task,session\\",\\"limit\\":15}" & done; wait`;
   const rowNote = apiBase
     ? `\n   Rows are compact {type,id,title,summary,phase,updated}: a task row's id IS the task_id; a session row's id is ALREADY the owning task's id — copy id exactly.`

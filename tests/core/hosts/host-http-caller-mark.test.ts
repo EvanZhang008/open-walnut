@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('host_http to the server\'s own host carries the caller\'s mark', () => {
   it('stamps the session id on a request to the server\'s loopback', async () => {
     await httpOnHost({ host: '__local__', ...SLACK_POST, headers: { 'content-type': 'application/json' } }, 'sess-1')
-    expect(headersSent()).toEqual({ 'content-type': 'application/json', 'x-walnut-caller-sid': 'sess-1', 'x-walnut-origin': 'host:devbox' })
+    expect(headersSent()).toEqual({ 'content-type': 'application/json', 'x-walnut-caller-sid': 'sess-1', 'x-walnut-origin': 'host:devbox', 'x-walnut-caller': 'host-http' })
   })
 
   it('stamps it whatever address reaches the server (a LAN name too), and with no headers given', async () => {
@@ -64,16 +64,16 @@ describe('host_http to the server\'s own host carries the caller\'s mark', () =>
       host: '__local__', ...SLACK_POST,
       headers: { 'X-Walnut-Caller-Sid': '', 'x-walnut-caller-kind': '', 'X-Walnut-Origin': '__local__', 'x-walnut-caller-plugin': 'slack', accept: '*/*' },
     }, 'sess-1')
-    expect(headersSent()).toEqual({ accept: '*/*', 'x-walnut-caller-sid': 'sess-1', 'x-walnut-origin': 'host:devbox' })
+    expect(headersSent()).toEqual({ accept: '*/*', 'x-walnut-caller-sid': 'sess-1', 'x-walnut-origin': 'host:devbox', 'x-walnut-caller': 'host-http' })
   })
 
   it('marks a call with no session (a trigger check\'s) as automation', () => {
-    expect(outgoingHeaders({}, '__local__', { sid: '', host: 'devbox' })).toEqual({ 'x-walnut-caller-kind': 'automation' })
+    expect(outgoingHeaders({}, '__local__', { sid: '', host: 'devbox' })).toEqual({ 'x-walnut-caller-kind': 'automation', 'x-walnut-caller': 'host-http' })
   })
 
   it('marks a request to any other host as an automation, with no session id for an outside service', async () => {
     // Another host can still be a Walnut console (an old leader's door, the server's machine under another name).
     await httpOnHost({ host: 'devbox2', url: 'http://127.0.0.1:3456/api/plugins/slack/messages', headers: { accept: 'text/html', 'x-walnut-origin': '__local__' } }, 'sess-1')
-    expect(headersSent()).toEqual({ accept: 'text/html', 'x-walnut-caller-kind': 'automation' })
+    expect(headersSent()).toEqual({ accept: 'text/html', 'x-walnut-caller-kind': 'automation', 'x-walnut-caller': 'host-http' })
   })
 })

@@ -14,6 +14,7 @@ import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted
 import { ownerSaid, placeOwner } from './host-exec-slots.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
+import { CALLER_HEADER } from '../../lib/caller-name.js'
 
 export const MAX_REQUESTS_PER_TASK = 4
 const DEFAULT_MS = 30_000
@@ -60,6 +61,8 @@ export function outgoingHeaders(
   } else {
     out[CALLER_KIND_HEADER] = 'automation'
   }
+  // Which program sent it, for a Walnut server's request log (lib/caller-name.ts): a label, no proof.
+  out[CALLER_HEADER] = 'host-http'
   return out
 }
 

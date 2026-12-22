@@ -14,6 +14,7 @@
 import { apiBaseUrl } from '../utils/api-client.js'
 import type { GlobalOptions } from '../core/types.js'
 import type { DiagnosticsReport } from '../core/diagnostics/types.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 export interface DoctorOptions {
   /** false = keep usernames and hostnames (commander's `--no-redact`). */
@@ -30,7 +31,7 @@ type ServerAnswer = { ok: true; body: string } | { ok: false; why: string }
 async function askServer(base: string, query: URLSearchParams): Promise<ServerAnswer> {
   let res: Response
   try {
-    res = await fetch(`${base}/api/diagnostics?${query}`, { signal: AbortSignal.timeout(SERVER_TIMEOUT_MS) })
+    res = await fetch(`${base}/api/diagnostics?${query}`, { headers: callerHeaders(), signal: AbortSignal.timeout(SERVER_TIMEOUT_MS) })
   } catch (err) {
     const name = (err as { name?: string } | undefined)?.name
     return { ok: false, why: name === 'TimeoutError' || name === 'AbortError' ? `no answer within ${SERVER_TIMEOUT_MS / 1000}s` : 'not running' }

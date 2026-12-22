@@ -93,7 +93,7 @@ export interface BackupGatewayDeps {
    * (capability-router.ts). `callerUnproven`: the daemon's mark on the payload, so a start the op makes
    * (task_create's) meets the same mode ceiling as through the Mac's gateway.
    */
-  executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface; callerUnproven?: boolean; callerProof?: string }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
+  executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface; callerUnproven?: boolean; callerProof?: string; callerName?: 'cli' | 'mcp' | 'trigger-check' }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
   /**
    * The approvals this box keeps for a host it leads (led-asks-gateway.ts). Absent (a box without
    * them): every approvals op needs the primary, as before. `callerProof` in executeOp's ctx is
@@ -469,6 +469,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       callerSid, callerHost: host, ...(callId ? { callId } : {}), ...(forAgent ? { forAgent } : {}),
       ...(relayedCallerUnproven(payload) ? { callerUnproven: true } : {}),
       ...(ledProof ? { callerProof: ledProof } : {}),
+      // Which program on that host made the call, for the request log (ops/op-caller-name.ts): a label only.
+      callerName: payload.triggerCaller ? 'trigger-check' : agentSurfaceOf(payload.client) === 'mcp' ? 'mcp' : 'cli',
     })
     // An ask this box's store did not make and the primary may still take (a cap, the fence's "not
     // now", a session it did not accept): nothing was taken, so the host keeps the step for the
@@ -597,6 +599,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
         ...(callerWaits !== undefined ? { callerWaitsUntil: receivedAt + callerWaits } : {}),
         ...(ctx.forAgent ? { forAgent: ctx.forAgent } : {}), ...(ctx.callerUnproven ? { callerUnproven: true } : {}),
         ...(ctx.callerProof ? { callerProof: ctx.callerProof } : {}),
+        ...(ctx.callerName ? { callerName: ctx.callerName } : {}),
       }), { fresh: true })
     },
   })

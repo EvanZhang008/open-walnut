@@ -17,6 +17,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { bunCommand } from '../../lib/runtime.js'
+import { callerHeaders } from '../../lib/caller-name.js'
 
 /** Variables that would point the smoke server at the live server's state, or make it a test. */
 const DROP_ENV = new Set(['VITEST', 'OPEN_WALNUT_EPHEMERAL', 'WALNUT_STREAMS_DIR', 'WALNUT_GIT_HUB_DIR', 'WALNUT_SETUP_TOKEN_FILE', 'WALNUT_SETUP_TOKEN'])
@@ -65,7 +66,7 @@ function freePort(): Promise<number> {
 
 async function answers(port: number, budgetMs: number): Promise<boolean> {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/v1/instance`, { signal: AbortSignal.timeout(Math.max(200, Math.min(2_000, budgetMs))) })
+    const r = await fetch(`http://127.0.0.1:${port}/api/v1/instance`, { headers: callerHeaders({ kind: 'server', detail: 'box-smoke' }), signal: AbortSignal.timeout(Math.max(200, Math.min(2_000, budgetMs))) })
     await r.arrayBuffer().catch(() => {})
     return r.status === 200
   } catch {

@@ -16,6 +16,10 @@ import { clearPanelData } from './panel-data'
 import { getSettings } from './settings'
 import { derivePasswordKey, fromB64, toB64, type KdfParams } from '../../../src/core/vault/crypto'
 import type { VaultItem, VaultItemInput, VaultItemSummary } from '../../../src/core/vault/types'
+import { CALLER_HEADER, callerValue } from '../../../src/lib/caller-name'
+
+/** How the extension names itself on each call, for Walnut's request log. */
+const CALLER_NAME = callerValue('browser-extension')
 
 export const DEFAULT_SERVER = 'http://localhost:3456'
 const CLIENT = 'Walnut extension'
@@ -140,6 +144,8 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
       method,
       headers: {
         'content-type': 'application/json',
+        // Which program asks, for Walnut's request log (src/lib/caller-name.ts): a label only.
+        [CALLER_HEADER]: CALLER_NAME,
         ...(opts.noAuth ? {} : { authorization: `Bearer ${conn.token}` }),
         ...(session ? { 'x-walnut-vault-session': session } : {}),
         ...(opts.quiet ? { 'x-walnut-vault-quiet': '1' } : {}),
@@ -193,7 +199,7 @@ async function removeDevice(conn: Connection): Promise<void> {
   await call('POST', '/vault/lock', {}, { conn, timeoutMs: 5000 }).catch(() => undefined)
   if (conn.deviceId) {
     await fetch(`${conn.serverUrl}/api/devices/${encodeURIComponent(conn.deviceId)}`, {
-      method: 'DELETE', headers: { authorization: `Bearer ${conn.token}` }, signal: AbortSignal.timeout(5000),
+      method: 'DELETE', headers: { authorization: `Bearer ${conn.token}`, [CALLER_HEADER]: CALLER_NAME }, signal: AbortSignal.timeout(5000),
     }).catch(() => undefined)
   }
 }

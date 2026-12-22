@@ -22,6 +22,7 @@ import {
 } from '../providers/trigger-check-core.js'
 
 import { demoApiHeaders, walnutApiTarget } from '../lib/self-api-root.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 export function triggerCheckBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return walnutApiTarget({ env, alsoEnv: ['WALNUT_SERVER_URL'], ownServer: false }).root
@@ -66,7 +67,7 @@ export async function runTriggerCheck(template: string, paramsJson: string | und
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...demoApiHeaders(url) },
+      headers: { 'content-type': 'application/json', ...demoApiHeaders(url), ...callerHeaders({ kind: 'trigger-check' }) },
       body: JSON.stringify({ params, input: templateCheckRequestInput(input) }),
       signal: AbortSignal.timeout(templateCheckReplyMs(performance.now())),
     })

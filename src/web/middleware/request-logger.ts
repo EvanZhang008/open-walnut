@@ -55,6 +55,7 @@ import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer
 import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 import { noteAppRequest } from '../../core/background-turns.js'
 import { callerMarkedNotPerson } from '../routes/person-caller.js'
+import { callerLogFields } from './caller-log-fields.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -286,7 +287,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     const method = req.method
     const url = req.originalUrl
 
-    const meta: Record<string, unknown> = { reqId }
+    // Who sent it, on every line (caller-log-fields.ts): a program's own name, an app's, else `unnamed` and its trace.
+    const meta: Record<string, unknown> = { reqId, ...callerLogFields(req) }
     if (aborted) {
       // The connection went away instead of the response ending. For a stream
       // that is the NORMAL end (the client closed the feed) and `ms` is the

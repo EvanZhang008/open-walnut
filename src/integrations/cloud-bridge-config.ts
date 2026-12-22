@@ -37,6 +37,7 @@ import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/co
 import { trialDialRefusal } from '../providers/daemon-dial-gate.js'
 import { thisMachineLabel } from '../core/own-machine.js'
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js'
+import { callerHeaders } from '../lib/caller-name.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -225,7 +226,7 @@ function adoptOnce(localToken: string | undefined, cloud: { domain: string; toke
   const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`
   const offer = fetch(`${base}/api/devices/${encodeURIComponent(PRIMARY_DEVICE_NAME)}/adopt`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${cloud.token}`, [MACHINE_PROOF_HEADER]: localToken },
+    headers: { Authorization: `Bearer ${cloud.token}`, [MACHINE_PROOF_HEADER]: localToken, ...callerHeaders({ kind: 'server', detail: 'bridge-config' }) },
     signal: AbortSignal.timeout(10_000),
   }).then(async (res) => {
     const body = await res.json().catch(() => ({})) as { outcome?: string; error?: string }
@@ -289,6 +290,7 @@ async function mintMachineToken(
     'Content-Type': 'application/json',
     Authorization: `Bearer ${cloud.token}`,
     ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}),
+    ...callerHeaders({ kind: 'server', detail: 'bridge-config' }),
   }
   const create = () => fetch(`${base}/api/devices`, {
     method: 'POST',
@@ -574,7 +576,7 @@ async function deleteMachineTokens(
   if (accountDoorsGuarded() && linkCutDoorRefusal('companion-upload', `bridge-token:${opId}`)) return { revoked: [], failed: [...keys] }
   // Only the proof is read here: a cache that does not read leaves it out, and the delete goes on (a ban must happen).
   const proof = (await tokensNow().catch(() => ({} as Record<string, string>)))[PRIMARY_DEVICE_NAME]
-  const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}) }
+  const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}), ...callerHeaders({ kind: 'server', detail: 'bridge-config' }) }
   const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`
   const revoked: string[] = []
   const failed: string[] = []

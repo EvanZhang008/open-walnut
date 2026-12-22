@@ -15,6 +15,7 @@
 
 import { TEST_RUN_HEADER, parseTestRunLabel } from '../core/test-run.js';
 import { defaultAddressNote, walnutApiTarget } from '../lib/self-api-root.js';
+import { callerHeaders } from '../lib/caller-name.js';
 
 /** A CLI command must never hang on a wedged server — fail fast and say why. */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -73,6 +74,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: A
   const headers: Record<string, string> = {
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...(testRun ? { [TEST_RUN_HEADER]: testRun } : {}),
+    // Which program asks, for the server's request log (lib/caller-name.ts): the CLI, for its session's task.
+    ...callerHeaders(),
   };
   let res: Response;
   try {

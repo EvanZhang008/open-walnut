@@ -22,6 +22,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerWalnutTools, resolveApiBase } from './tools.js'
 import { walnutMcpInstructions } from './instructions.js'
 import type { ListingRole, ToolListing } from '../ops/op-groups.js'
+import { cliCallerFromEnv, setProcessCaller } from '../lib/caller-name.js'
 
 export interface McpOptions {
   /** Register only the read-only tools (for triage-style consumers). */
@@ -67,6 +68,8 @@ function routeConsoleToStderr(): void {
 /** CLI entry: serve MCP over stdio until stdin closes. */
 export async function runMcp(options: McpOptions = {}): Promise<void> {
   routeConsoleToStderr()
+  // Every request this process sends says it is a session's MCP server, for its session's task (lib/caller-name.ts).
+  setProcessCaller('mcp', { task: cliCallerFromEnv().task })
 
   const base = resolveApiBase(options.apiBase)
   const server = createWalnutMcpServer(options)
