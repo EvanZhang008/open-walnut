@@ -312,7 +312,8 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
   const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
     const first = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
-    const el = earlierOpen && first && !inView(first) ? e.currentTarget : first;
+    // No open box at all (every one behind it), or folding with them out of view: the control is held.
+    const el = first && (!earlierOpen || inView(first)) ? first : e.currentTarget;
     keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
     setEarlierOpen(!earlierOpen);
   };
