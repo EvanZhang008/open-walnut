@@ -8,8 +8,9 @@
  * (a link that navigates away) records nothing. A cloud companion and a host replica
  * ask nothing (the server answers no step there).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useHeldState } from '@/hooks/held-state';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
@@ -23,20 +24,18 @@ interface Open { steps: FirstRunStep[]; mode: FirstRunMode }
 export function FirstRunHost() {
   const replica = useIsReplicaServer();
   const navigate = useNavigate();
-  const [open, setOpen] = useState<Open | null>(null);
-  const openRef = useRef<Open | null>(null);
-  openRef.current = open;
+  // Every config change asks the server again, and the answer is nearly always "nothing to ask"
+  // on a page that shows nothing: the state passes over the value it holds (held-state.ts).
+  const [open, openRef, setOpen] = useHeldState<Open | null>(null);
 
   const check = useCallback(() => {
     if (replica) return;
     fetchFirstRunPending()
       .then((pending) => {
-        setOpen((cur) => {
-          // Another window answered: the first-run dialog here closes too (a picker stays).
-          if (cur?.mode === 'first-run' && pending.length === 0) return null;
-          if (!cur && pending.length > 0) return { steps: pending, mode: 'first-run' };
-          return cur;
-        });
+        const cur = openRef.current;
+        // Another window answered: the first-run dialog here closes too (a picker stays).
+        if (cur?.mode === 'first-run' && pending.length === 0) setOpen(null);
+        else if (!cur && pending.length > 0) setOpen({ steps: pending, mode: 'first-run' });
       })
       .catch((err) => log.warn('first-run', 'could not read the first-run steps', { error: err instanceof Error ? err.message : String(err) }));
   }, [replica]);
@@ -44,7 +43,7 @@ export function FirstRunHost() {
   useEvent('config:changed', check);
 
   useEffect(() => {
-    const onOpen = () => setOpen((cur) => cur ?? { steps: ['hosts'], mode: 'picker' });
+    const onOpen = () => { if (!openRef.current) setOpen({ steps: ['hosts'], mode: 'picker' }); };
     window.addEventListener(FIRST_RUN_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(FIRST_RUN_OPEN_EVENT, onOpen);
   }, []);
