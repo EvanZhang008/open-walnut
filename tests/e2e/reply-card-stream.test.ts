@@ -34,7 +34,7 @@ import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js
 import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { cardOpenLine, cardTagLine, CARD_OPEN_FORM } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c57e4'
@@ -66,10 +66,10 @@ describe('a reply that opens its threads', () => {
   it('streamed in pieces for two threads: each card holds exactly its own words, under his message there', async () => {
     await say('How deep should the raised bed be?')
     const first = await cliTakes()
-    const bed = filedUnder(first[0])
+    const bed = await cardOf(first[0])
     await say('Separately: how long a hose do I need to reach it?')
     const second = await cliTakes()
-    const hose = filedUnder(second[0])
+    const hose = await cardOf(second[0])
     expect(hose).not.toBe(bed)
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden bed.'
     const reply = [
@@ -110,7 +110,7 @@ describe('a reply that opens its threads', () => {
     const asks = ['How tall should the bean poles be?', 'Separately: when do the tulip bulbs go in?', 'And another thing: which mulch for the roses?']
     const ids: string[] = []
     const rows: Awaited<ReturnType<typeof cliTakes>> = []
-    for (const ask of asks) { await say(ask); const r = await cliTakes(); rows.push(...r); ids.push(filedUnder(r[0])) }
+    for (const ask of asks) { await say(ask); const r = await cliTakes(); rows.push(...r); ids.push(await cardOf(r[0])) }
     expect(new Set(ids).size).toBe(3)
     const WORDS = ['Bean poles: two metres, tied in threes.', 'Tulips go in during November, 15 cm deep.', 'Roses take bark mulch, 5 cm, clear of the stems.']
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
@@ -135,7 +135,7 @@ describe('a reply that opens its threads', () => {
   it('R2: an unclosed pair, then its line alone in the turn\'s next message: the line takes the pair\'s words', async () => {
     await say('How far apart should the leek rows be?')
     const rows = await cliTakes()
-    const leek = filedUnder(rows[0])
+    const leek = await cardOf(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
     const LEEK = 'Leek rows go 30 cm apart, the plants 15 cm within a row.'
     await streamPieces(piecesOf([cardOpenLine(leek), LEEK].join('\n')), rows)
@@ -151,7 +151,7 @@ describe('a reply that opens its threads', () => {
   it('a pair split by a tool call: its words run from the opening to its line, across the messages', async () => {
     await say('Is the water butt full yet?')
     const rows = await cliTakes()
-    const butt = filedUnder(rows[0])
+    const butt = await cardOf(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
     await streamPieces(piecesOf(['Checking the gauge.', cardOpenLine(butt), 'Reading the gauge now.'].join('\n')), rows)
     await toolCall('cat gauge.txt')
@@ -167,7 +167,7 @@ describe('a reply that opens its threads', () => {
   it('a pair with no end line is told once, after the turn, and its thread gets no words at all', async () => {
     await say('Should the bed get a net against the birds?')
     const rows = await cliTakes()
-    const net = filedUnder(rows[0])
+    const net = await cardOf(rows[0])
     const before = JSON.stringify(of((await readThreads(flow.taskId)).threads, net))
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden bed.'
     const reply = [cardOpenLine(net), 'A fine net keeps the birds off the seedlings.'].join('\n')
@@ -194,10 +194,10 @@ describe('a reply that opens its threads', () => {
     try {
       await say('How much compost does the raised bed need?')
       const first = await cliTakes()
-      const compost = filedUnder(first[0])
+      const compost = await cardOf(first[0])
       await say('Separately: when should the onions go in?')
       const second = await cliTakes()
-      const onion = filedUnder(second[0])
+      const onion = await cardOf(second[0])
       expect(onion).not.toBe(compost)
       // "OK: one part compost to two of topsoil." in Chinese, right after the tag, as the first real turn wrote it.
       const COMPOST = '\u597d\u7684\uff1a\u4e00\u4efd\u5806\u80a5\u914d\u4e24\u4efd\u8868\u571f\u3002'
@@ -241,7 +241,7 @@ describe('a reply that opens its threads', () => {
     try {
       await say('Is the greenhouse warm enough for the tomatoes?')
       const rows = await cliTakes()
-      const glass = filedUnder(rows[0])
+      const glass = await cardOf(rows[0])
       const INTERIM = 'Checking the greenhouse thermometer now.'
       const FINAL = 'It holds 14 degrees at night: warm enough for the tomatoes from next week.'
       flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
@@ -273,7 +273,7 @@ describe('a reply that opens its threads', () => {
   it('the final reply with words and the line but no opening, after an interim pair: the card holds the words above the line, nothing told', async () => {
     await say('Has the compost heap warmed up?')
     const rows = await cliTakes()
-    const heap = filedUnder(rows[0])
+    const heap = await cardOf(rows[0])
     const INTERIM = 'Reading the compost thermometer now.'
     const FINAL = 'The heap is at 55 degrees in the middle: it is working well.'
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'

@@ -49,6 +49,9 @@ beforeAll(async () => {
 
 afterAll(stopFlow)
 
+/** What rides to the session but the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
+const refusedKeys = (sid: string): string[] => ridingKeys(sid).filter((k) => !k.endsWith(':described'))
+
 /** The row the question lists a thread under (`tN "title" (...)`), whole. */
 function rowOf(prompt: string, title: string): string {
   const row = prompt.split(/; (?=t\d+ ")|\n/).find((r) => new RegExp(String.raw`\bt\d+ "${title}`).test(r))
@@ -107,7 +110,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     expect(q.prompt.split(REFUSED_RULE)).toHaveLength(2)
     expect(listed(q.prompt)).not.toContain('Shed paint')
     // Told on the rows of a side question, which the conversation never holds: all three still ride.
-    expect(ridingKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
+    expect(refusedKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
 
     // (c) his next message carries them, in front of his words.
     await say('Thanks. What about the compost heap?')
@@ -117,7 +120,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     expect(carried).toContain(lostResultText(shed))
     expect(carried).toContain('was not merged')
     expect(carried).toContain('was not put to him')
-    expect(ridingKeys(SID)).toEqual([])
+    expect(refusedKeys(SID)).toEqual([])
 
     // 2. The same lines at the next turn's end: said again, the session ignored them.
     const q2 = await questionAfter(await turnEnds(next, [
@@ -130,7 +133,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     ].join('\n')))
     expect(rowOf(q2.prompt, 'Gate swing')).toContain('your card line was not written')
     expect(rowOf(q2.prompt, 'Seed order')).toContain('your card line was not written')
-    expect(ridingKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
+    expect(refusedKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
   }, 90_000)
 
   it('a refusal the Stop check sent back in the turn is said at its end as well', async () => {

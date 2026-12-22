@@ -45,8 +45,23 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-/** His message whose turn the stand-in CLI answers with `reply` (`{thread}`: the thread Walnut filed it in). */
+/** His message whose turn the stand-in CLI answers with `reply` (`{thread}`: the card it went on, which its hint names). */
 const asking = (reply: string) => `stream-partial-say:${Buffer.from(reply).toString('base64url')}`
+
+/**
+ * The session opens the subject's card itself (thread_create, its own; his question on it makes it working) before he asks: his chat is
+ * held as chat until a thread takes it, and the stand-in CLI cannot call thread_create mid-turn, so his
+ * question goes on the card (its Follow up) and its hint names the thread the reply's lines write.
+ */
+async function sessionCard(taskId: string, sid: string, title: string): Promise<string> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${taskId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': sid },
+    body: JSON.stringify({ title, text: `${title}: his question comes next.`, description: `${title}, asked in the chat.`, state: 'answered', reply: `${title}: his question comes next.` }),
+  })
+  const body = await res.text()
+  expect(res.status, body).toBe(201)
+  return (JSON.parse(body) as { thread: { id: string } }).thread.id
+}
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
@@ -72,13 +87,16 @@ afterAll(async () => {
 
 describe('a reply to the message he just sent, its row still in the queue because the CLI took it', () => {
   it('the new thread reads answered with the reply\'s words under his message, and the line is not refused as written since', async () => {
-    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(`${ANSWER}\n\n${cardTagLine('{thread}', 'answered')}`) })
+    const card = await sessionCard(taskId, sid, 'Tulip bulbs')
+    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(`${ANSWER}\n\n${cardTagLine('{thread}', 'answered')}`), threadId: card })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
     await vi.waitFor(async () => {
       const t = (await readThreads(taskId)).threads.find((x) => x.messages.some((m) => m.text.startsWith('stream-partial-say:')))
       expect(t, 'his message filed in a thread').toBeTruthy()
-      expect(t!.messages[0]!.answer).toMatchObject({ text: ANSWER, part: true })
-      expect(t!.messages[0]!.answer?.interim).toBeUndefined()
+      expect(t!.id).toBe(card)
+      const his = t!.messages.find((m) => m.text.startsWith('stream-partial-say:'))!
+      expect(his.answer).toMatchObject({ text: ANSWER, part: true })
+      expect(his.answer?.interim).toBeUndefined()
       expect(t!.state).toBe('answered')
     }, { timeout: 40_000, interval: 250 })
   }, 90_000)

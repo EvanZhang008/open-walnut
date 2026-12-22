@@ -108,7 +108,8 @@ describe('an error turn answers nothing on his thread', () => {
     await vi.waitFor(async () => { expect((await threadNow(thread)).state).toBe('answered') }, { timeout: 10_000, interval: 100 })
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000, interval: 100 })
-    expect(toldAbout(thread)).toEqual([])
+    // Nothing refused; only the label note a written line gets on a thread with no description yet (reply-card-told.ts `described`).
+    expect(toldAbout(thread).filter((r) => !/: your line was written; /.test(r.reason))).toEqual([])
   }, 60_000)
 
   it('a reply of its card line alone gives no words for the answers job to file: the answered line is nothing to read, and the thread keeps its state', async () => {

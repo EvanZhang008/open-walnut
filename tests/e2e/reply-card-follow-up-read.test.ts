@@ -25,7 +25,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { readAfter } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0204'
 const FLOUR = 'Rye flour comes from the valley mill.'
@@ -44,7 +44,7 @@ async function listed(id: string): Promise<Listed> {
 async function asked(text: string, threadId: string | undefined, reply: (thread: string) => string): Promise<string> {
   await say(text, threadId)
   const rows = await cliTakes()
-  const thread = filedUnder(rows[0])
+  const thread = await cardOf(rows[0])
   await questionAfter(await turnEnds(rows, reply(thread)))
   return thread
 }
@@ -75,7 +75,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     await readTime(FLOUR)
     await say('And when does it come?', rye)
     const rows = await cliTakes()
-    expect(filedUnder(rows[0])).toBe(rye)
+    expect(await cardOf(rows[0])).toBe(rye)
     const t = await listed(rye)
     q2 = t.messages[1]!.id
     expect(t.messages[1]).toMatchObject({ via: 'follow-up', readsNothing: true })
@@ -117,7 +117,7 @@ describe('questions typed on the card before he could read an answer: none reads
     const said = (thread: string, a: string) => `${a}\n\n<walnut-card thread="${thread}" state="answered" summary="${a.split('. ')[0]}"/>`
     await say('How many loaves for Saturday?')
     const r1 = await cliTakes()
-    const oven = filedUnder(r1[0])
+    const oven = await cardOf(r1[0])
     // Typed on its card while the first answer is still being written: it waits in the queue.
     await say('And how many rolls?', oven)
     await turnEnds(r1, said(oven, answers[0]!))

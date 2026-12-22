@@ -31,7 +31,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, hostLineStarts, hostTurnEnds, runnerGen, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, hostLineStarts, hostTurnEnds, runnerGen, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { fencedWholeForTesting, forgetHostSession, heldOnHost, noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { log } from '../../src/logging/index.js'
@@ -59,14 +59,19 @@ async function handToHost(rows: QueuedMessage[]): Promise<void> {
   await removeProcessed(SID, rows.map((r) => r.id))
 }
 
-/** He asks the first question in the chat and types the rest on its card; each line goes to the host as he sends it. */
+/**
+ * He asks the first question in the chat and types the rest on its card; each line goes to the host as
+ * he sends it. Asked in the chat, the first is a card before he types on it: the host's CLI starts its
+ * line and the session opens it (thread_create from chat).
+ */
 async function ask(asks: string[], on?: string): Promise<{ id: string; held: QueuedMessage[][] }> {
   forgetHostJudged(SID)
   await say(asks[0]!, on)
   const first = await cliTakes()
-  const id = filedUnder(first[0]!)
   const held: QueuedMessage[][] = [first]
   await handToHost(first)
+  if (!on) hostLineStarts(first)
+  const id = on ?? await cardOf(first[0]!)
   for (const q of asks.slice(1)) {
     await say(q, id)
     const rows = await cliTakes()
@@ -188,9 +193,10 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     const asks = ['How many baguettes for Sunday?', 'And how many croissants?', 'And is the butter in?']
     const answers = ['Thirty baguettes for Sunday.', 'Eighty croissants, in five trays.', 'The butter came on Friday.']
     const rows = [await sayToHost(asks[0]!)]
-    const id = filedUnder(rows[0]!)
     hostWrites(rows[0]!)
     hostLineStarts([rows[0]!])
+    // The session read his line: it opens it as a card.
+    const id = await cardOf(rows[0]!)
     for (const q of asks.slice(1)) { const r = await sayToHost(q, id); hostWrites(r); rows.push(r) }
     for (let i = 0; i < asks.length; i++) {
       const next = rows[i + 1]
@@ -210,9 +216,10 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     const asks = ['How many pies for the fair?', 'And how many tarts?', 'And is the cream in?']
     const answers = ['Twelve pies for the fair.', 'Twenty tarts, on two trays.', 'The cream came this morning.']
     const rows = [await sayToHost(asks[0]!)]
-    const id = filedUnder(rows[0]!)
     hostWrites(rows[0]!)
     hostLineStarts([rows[0]!])
+    // The session read his line: it opens it as a card.
+    const id = await cardOf(rows[0]!)
     for (const q of asks.slice(1)) { const r = await sayToHost(q, id); hostWrites(r); rows.push(r) }
     for (let i = 0; i < asks.length; i++) {
       const next = rows[i + 1]
@@ -238,9 +245,10 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     const asks = ['How many loaves of rye?', 'And how many of spelt?', 'And is the flour in?']
     const answers = ['Eight loaves of rye.', 'Six of spelt, on one tray.', 'The flour came on Tuesday.']
     const rows = [await sayToHost(asks[0]!)]
-    const id = filedUnder(rows[0]!)
     hostWrites(rows[0]!)
     hostLineStarts([rows[0]!])
+    // The session read his line: it opens it as a card.
+    const id = await cardOf(rows[0]!)
     for (const q of asks.slice(1)) { const r = await sayToHost(q, id); hostWrites(r); rows.push(r) }
     let was = applied()
     const ended = await hostTurnEnds([rows[0]!], said(id, answers[0]!), { next: () => hostLineStarts([rows[1]!]) })
@@ -272,11 +280,18 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
   it('a line start that names no rows (a host that read none for it): its row stays the host\'s, so its message is not read as seen', async () => {
     noteHostJudged(SID, HOST)
     const asks = ['When do the scones go in?']
-    const q1 = await sayToHost(asks[0]!)
-    const id = filedUnder(q1)
+    // A card the session opened for his earlier question, its turn ended: he types this one in its box
+    // (his chat held as chat names no thread a line could write).
+    const first = await sayToHost('Are the ovens on for the scones?')
+    hostLineStarts([first])
+    const id = await cardOf(first)
+    let was = applied()
+    await hostTurnEnds([first], said(id, 'The ovens are on.'))
+    await carded(was)
+    const q1 = await sayToHost(asks[0]!, id)
     hostWrites(q1)
     bus.emit(EventNames.SESSION_USER_LINE, { sessionId: SID, taskId: flow.taskId, uuid: `line-${q1.id}` }, ['main-ai'], { source: 'host-channel', urgency: 'urgent' })
-    const was = applied()
+    was = applied()
     await hostTurnEnds([q1], said(id, 'The scones go in at seven.'))
     await carded(was)
     // No part of the turn's card goes under it (only the chat's own read may pair it, from the transcript).
@@ -290,9 +305,9 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     const asks = ['How many muffins?', 'And how many buns?']
     const answers = ['Forty muffins.', 'Thirty buns, on one tray.']
     const q1 = await sayToHost(asks[0]!)
-    const id = filedUnder(q1)
     hostWrites(q1)
     hostLineStarts([q1])
+    const id = await cardOf(q1)
     const q2 = await sayToHost(asks[1]!, id)
     hostWrites(q2)
     const was = applied()

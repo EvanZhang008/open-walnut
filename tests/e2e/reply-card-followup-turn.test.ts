@@ -26,7 +26,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, filedUnder, flow, followupTurnEnds, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, followupTurnEnds, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0117'
 const NOTICE = '<task-notification><task-id>a0000000000000001</task-id><status>completed</status><summary>Agent "Measure the pond slope" completed</summary></task-notification>'
@@ -55,7 +55,7 @@ describe('a follow-up turn with no result event: its reply is the card', () => {
   it('turn A (a result event) ends on an interim reply with a working line: read', async () => {
     await say('How deep should the pond liner go?')
     const rows = await cliTakes()
-    pond = filedUnder(rows[0])
+    pond = await cardOf(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Measuring the pond.'
     await questionAfter(await turnEnds(rows, `${INTERIM}\n\n<walnut-card thread="${pond}" state="working"/>`))
     await vi.waitFor(async () => { expect(descriptionOf(await thread(pond))).toBe(INTERIM) }, { timeout: 10_000, interval: 200 })
@@ -87,7 +87,7 @@ describe('a follow-up turn with no result event: its reply is the card', () => {
   it('a status answer that says answered for a question whose holding words an earlier turn gave, no part of this turn answering it: the thread keeps its state, and the session is told the answer goes in its reply', async () => {
     await say('Which pump suits a pond this size?')
     const rows = await cliTakes()
-    const pump = filedUnder(rows[0])
+    const pump = await cardOf(rows[0])
     expect(pump).not.toBe(pond)
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Pond work.'
     const HOLDING = 'I am comparing three pump sizes against the pond volume and will come back with one.'

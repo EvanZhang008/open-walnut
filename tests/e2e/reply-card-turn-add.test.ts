@@ -21,7 +21,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, resultEnds, say, setTag, startFlow, stopFlow, stopHookContinues, streamMessage } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, mergesThread, resultEnds, say, setTag, startFlow, stopFlow, stopHookContinues, streamMessage } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { REPLY_PART_MAX } from '../../src/core/org/reply-part.js'
 import { clearRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
@@ -48,7 +48,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
   it('no opening lines: the answer, then the later words added below it, in order', async () => {
     await say('How deep should the raised bed be?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     await streamMessage([ANSWER, '', line(id, '40 cm of soil')].join('\n'), rows)
     await stopHookContinues('Check the cardboard step before you stop.')
     await streamMessage([FIX, '', line(id, 'cardboard under the topsoil')].join('\n'))
@@ -63,7 +63,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
   it('with opening lines: the same, each message its own pair', async () => {
     await say('Separately: which compost for the bed?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     const first = 'Use the garden compost from the left bay: it is two years old and fully broken down, so it will not burn the roots.'
     const more = 'Add a bag of the bought compost on top if the left bay runs short.'
     await streamMessage(['Here is the compost.', '', cardOpenLine(id), first, line(id, 'left bay compost')].join('\n'), rows)
@@ -76,7 +76,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
   it('holding words first: the later answer replaces them', async () => {
     await say('And how far apart do the lettuces go?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     const answer = 'Thirty centimetres apart in rows forty centimetres apart, so the hoe fits between them.'
     await streamMessage([HOLD, '', line(id, 'checking the chart', 'working')].join('\n'), rows)
     await stopHookContinues('Finish the answer.')
@@ -88,7 +88,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
   it('the later words repeat the answer whole and add to it: only the later words stay', async () => {
     await say('When do I sow the beans?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     const first = 'Sow the runner beans outside in the middle of May, once the last frost has passed, five centimetres deep and twenty apart.'
     const again = `${first} Water them in the evening after sowing.`
     await streamMessage([first, '', line(id, 'middle of May')].join('\n'), rows)
@@ -103,16 +103,18 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
   it('the first message names a thread by the id it had before a merge, the second by its id now: both stay', async () => {
     await say('Separately again: how tall do the pea sticks need to be?')
     const r1 = await cliTakes()
-    const now = filedUnder(r1[0]!)
+    const now = await cardOf(r1[0]!)
     const peas = 'Pea sticks of 1.5 m suit the tall varieties; the dwarf ones need only 60 cm of twiggy hazel.'
     await streamMessage([peas, '', line(now, 'pea sticks 1.5 m')].join('\n'), r1)
     await resultEnds(r1, [peas, '', line(now, 'pea sticks 1.5 m')].join('\n'))
     await say('Where do I get hazel for the pea sticks?')
     const r2 = await cliTakes()
-    const old = filedUnder(r2[0]!)
+    const old = await cardOf(r2[0]!)
     expect(old).not.toBe(now)
     const hazel = 'Cut hazel from the hedge at the back in late winter, before the buds break.'
-    const merge = `<walnut-card thread="${old}" merge="${now}"/>`
+    // The session joins it into the pea sticks thread by the call (a card line's merge= merges nothing).
+    await mergesThread(old, now)
+    const merge = line(now, 'pea sticks: hazel from the back hedge')
     await streamMessage([hazel, '', merge].join('\n'), r2)
     await resultEnds(r2, [hazel, '', merge].join('\n'))
     await vi.waitFor(async () => { expect((await stored(old)).mergedInto?.id).toBe(now) }, { timeout: 15_000, interval: 200 })
@@ -137,7 +139,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
     clearRiding()
     await say('List the soil for every bed, please.')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     const long = Array.from({ length: 573 }, (_, i) => `Bed ${i} gets ${(i % 7) + 30} cm of soil.`).join(' ')
     const fix = 'One correction: bed 12 is the shady one and takes leaf mould instead of compost.'
     expect(long.length).toBeLessThan(REPLY_PART_MAX)

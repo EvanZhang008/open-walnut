@@ -1,19 +1,18 @@
 /**
- * One turn, two messages: the first answers his new question above a state line on the thread Walnut
- * opened for it, the second (after the Stop check asked to place that thread) holds only a merge line
- * for it. On a real server with only the CLI faked (src/core/org/reply-card.ts applyReplyCards).
+ * One turn, two messages: the first answers his new question above a state line on the thread opened
+ * for it, the second (after the Stop check asked to place that thread) holds only a merge line for
+ * it. On a real server with only the CLI faked (src/core/org/reply-card.ts applyReplyCards).
  *
  * Before the fix the merge-only line of the last message shadowed the first message's line for the
  * same thread (the newest line per thread won, whatever it carried), so the merge moved his question
  * with no reply and no answer: the answer was stored nowhere. A merge line says no state and no
- * words; it never shadows a state line. After the turn's merges the kept line is written as the
- * thread is now (the merge target): its state, latest, reply and part land under the moved request.
- * Guards: the same with threads_reply_said off; a last message whose own state line names the target
- * (that one still wins); a last message whose own state line names the thread (it still wins).
- * Review r1 (reply-card-merged.ts): the moved line never retitles the target (M2); a wordless line of
- * the target's own beside the merge takes the moved words, so the moved
- * request still gets them (M3); a close line of the merged thread never closes the target (M1).
- * Invented garden data.
+ * words; it never shadows a state line. A card line's merge= with no words of his merges nothing now
+ * (explicit open, always on: thread-agent-files-switch.ts mergeLineRefused; merges are calls), so the
+ * kept line is written on its own thread: its state, latest and answer land under his request there,
+ * and the target is untouched. Guards: the same with threads_reply_said off; a last message whose own
+ * state line names the target (that one still wins there); a wordless line of the target's own beside
+ * the merge; a close line of the thread beside the merge never closes the target; a last message whose
+ * own state line names the thread (it still wins). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -27,7 +26,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d17'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
@@ -41,7 +40,7 @@ const heldBy = async (id: string, words: string) => (await thread(id)).messages.
 async function asksApart(text: string, home: string) {
   await say(text)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   expect(id).not.toBe(home)
   return { rows, id }
 }
@@ -58,32 +57,33 @@ async function twoMessages(rows: Awaited<ReturnType<typeof cliTakes>>, first: st
 async function heap(): Promise<string> {
   await say('How often should the compost heap be turned?')
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Compost.'
   await questionAfter(await turnEnds(rows, `${SUMMER}\n\n<walnut-card thread="${id}" state="answered"/>`))
   await vi.waitFor(async () => { expect((await shape(id))[0]?.replies).toEqual(['answer']) }, { timeout: 10_000, interval: 200 })
   return id
 }
 
-/** A merge-only last message: the first message's answer lands under the moved request on the target. */
+/** A merge-only last message: it merges nothing, and the first message's answer lands under his request on its own thread. */
 async function mergeOnly(home: string, n: number): Promise<void> {
   const words = `Every ${n + 2} to ${n + 3} weeks in winter: the heap cools, so turning it less keeps what heat it has.`
   const latest = `Every ${n + 2} to ${n + 3} weeks in winter`
   const { rows, id } = await asksApart(`How often in winter, round ${n}?`, home)
-  const title = (await thread(home)).title
+  const before = await thread(home)
   await twoMessages(rows, `${words}\n\n<walnut-card thread="${id}" state="answered" title="Winter compost turning" latest="${latest}"/>`, `<walnut-card thread="${id}" merge="${home}"/>`)
-  await vi.waitFor(async () => { expect((await heldBy(home, words))?.answer?.part).toBe(true) }, { timeout: 10_000, interval: 200 })
-  const moved = (await heldBy(home, words))!
-  expect(moved.mergedFrom).toBe(id)
-  const t = await thread(home)
+  await vi.waitFor(async () => { expect((await heldBy(id, words))?.answer?.part).toBe(true) }, { timeout: 10_000, interval: 200 })
+  const t = await thread(id)
+  expect(t.mergedInto).toBeUndefined()
   expect(t.state).toBe('answered')
   expect(t.latest).toBe(latest)
-  // The moved line's title is the thread that left's subject: the target keeps its own.
-  expect(t.title).toBe(title)
-  // The moved request holds the answer as its reply: one reply, the answer kind.
-  const reqs = await shape(home)
-  const no = (moved as { req?: number }).req
-  expect(reqs.find((r) => r.no === no)?.replies).toEqual(['answer'])
+  // His request there holds the answer as its reply: one reply, the answer kind.
+  const his = (await heldBy(id, words))!
+  const no = (his as { req?: number }).req
+  expect((await shape(id)).find((r) => r.no === no)?.replies).toEqual(['answer'])
+  // The target is untouched: no message of the other thread, its title, state and latest as they were.
+  const after = await thread(home)
+  expect(after.messages.some((m) => m.mergedFrom === id)).toBe(false)
+  expect(after).toMatchObject({ title: before.title, state: before.state, latest: before.latest })
 }
 
 describe('a merge-only last message never drops the first message\'s answered line', () => {
@@ -98,7 +98,7 @@ describe('a merge-only last message never drops the first message\'s answered li
   }, 60_000)
   afterAll(stopFlow)
 
-  it('threads_reply_said on: the answer, its state and latest land on the target under the moved request', async () => {
+  it('threads_reply_said on: the answer, its state and latest land on its own thread under his request', async () => {
     await mergeOnly(home, ++n)
   }, 90_000)
 
@@ -116,36 +116,40 @@ describe('a merge-only last message never drops the first message\'s answered li
     const last = 'Add a spade of finished compost too: it starts the new layer off quickly.'
     await twoMessages(rows, `${first}\n\n<walnut-card thread="${id}" state="working" latest="Mixing leaves"/>`,
       `${last}\n\n<walnut-card thread="${home}" state="answered" latest="Leaves, scraps and a spade of compost"/>\n\n<walnut-card thread="${id}" merge="${home}"/>`)
-    await vi.waitFor(async () => { expect((await heldBy(home, last))?.mergedFrom).toBe(id) }, { timeout: 10_000, interval: 200 })
-    const t = await thread(home)
-    expect(t.state).toBe('answered')
-    expect(t.latest).toBe('Leaves, scraps and a spade of compost')
+    await vi.waitFor(async () => { expect((await thread(home)).latest).toBe('Leaves, scraps and a spade of compost') }, { timeout: 10_000, interval: 200 })
+    expect((await thread(home)).state).toBe('answered')
+    // Nothing merged: the thread keeps its own line.
+    expect((await thread(id)).mergedInto).toBeUndefined()
+    expect((await thread(id)).latest).toBe('Mixing leaves')
   }, 90_000)
 
-  it('a wordless line of the target\'s own beside the merge: the moved request still gets the words', async () => {
+  it('a wordless line of the target\'s own beside the merge: his request still gets the words, on its own thread', async () => {
     const { rows, id } = await asksApart('Does the heap need turning after heavy rain?', home)
     const words = 'Yes, turn it a day after heavy rain: it lets the wet middle breathe again.'
     await twoMessages(rows, `${words}\n\n<walnut-card thread="${id}" state="answered" latest="Turn it after rain"/>`,
       `<walnut-card thread="${id}" merge="${home}"/>\n<walnut-card thread="${home}" state="working"/>`)
-    await vi.waitFor(async () => { expect((await heldBy(home, words))?.mergedFrom).toBe(id) }, { timeout: 10_000, interval: 200 })
-    expect((await heldBy(home, words))?.answer?.part).toBe(true)
+    await vi.waitFor(async () => { expect((await heldBy(id, words))?.answer?.part).toBe(true) }, { timeout: 10_000, interval: 200 })
+    expect((await thread(id)).mergedInto).toBeUndefined()
+    expect(await heldBy(home, words)).toBeUndefined()
   }, 90_000)
 
-  it('a close line of the merged thread, no Stop check: the target is never closed', async () => {
+  it('a close line of the thread beside its merge line, no Stop check: the target is never closed', async () => {
     const { rows, id } = await asksApart('Can the heap rest under snow? If so, close this one.', home)
     await streamMessage(`Yes, let it rest under the snow.\n\n<walnut-card thread="${id}" state="done" words="If so, close this one."/>`, rows)
     const last = `<walnut-card thread="${id}" merge="${home}"/>`
     await streamMessage(last)
     await questionAfter(await resultEnds(rows, last))
-    await vi.waitFor(async () => { expect((await thread(home)).messages.some((m) => m.mergedFrom === id)).toBe(true) }, { timeout: 10_000, interval: 200 })
+    await vi.waitFor(async () => { expect((await thread(id)).messages.some((m) => m.answer?.text.includes('rest under the snow'))).toBe(true) }, { timeout: 10_000, interval: 200 })
+    expect((await thread(home)).messages.some((m) => m.mergedFrom === id)).toBe(false)
     expect((await thread(home)).closed).toBeFalsy()
   }, 90_000)
 
   it('a last message with its own state line on the thread, no merge: that line still wins', async () => {
     const { rows, id } = await asksApart('Separately: should the heap be covered in the rain?', home)
-    await twoMessages(rows, `Yes, cover it.\n\n<walnut-card thread="${id}" state="answered" latest="Cover it"/>`,
-      `Checking whether the tarp lets it breathe first.\n\n<walnut-card thread="${id}" state="working" latest="Checking the tarp"/>`)
-    await vi.waitFor(async () => { expect((await thread(id)).latest).toBe('Checking the tarp') }, { timeout: 10_000, interval: 200 })
+    await twoMessages(rows, `Yes, cover it.\n\n<walnut-card thread="${id}" state="answered" latest="Heap in the rain: cover it"/>`,
+      `Checking whether the tarp lets it breathe first.\n\n<walnut-card thread="${id}" state="working" latest="Heap in the rain: checking the tarp"/>`)
+    // Each TL;DR names its subject (a TL;DR that only says the step is refused, labels checked always).
+    await vi.waitFor(async () => { expect((await thread(id)).latest).toBe('Heap in the rain: checking the tarp') }, { timeout: 10_000, interval: 200 })
     expect((await thread(id)).state).toBe('working')
   }, 90_000)
 })

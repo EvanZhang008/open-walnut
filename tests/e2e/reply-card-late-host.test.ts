@@ -37,7 +37,7 @@ vi.mock('../../src/providers/session-folder-prep.js', async (orig) => ({ ...(awa
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
-import { cliTakes, filedUnder, flow, hostLineStarts, hostTurnEnds, nextRunnerTurn, runnerGen, say, setTag, startFlow, stopFlow, stopHookContinues, toolCall, transcriptMessage } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, filedUnderNow, flow, hostLineStarts, hostTurnEnds, mergesThread, nextRunnerTurn, runnerGen, say, setTag, startFlow, stopFlow, stopHookContinues, toolCall, transcriptMessage } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { log } from '../../src/logging/index.js'
@@ -66,14 +66,23 @@ async function handToHost(q: QueuedMessage[]): Promise<void> {
   await removeProcessed(SID, q.map((r) => r.id))
 }
 
-/** He types in the chat (on thread `on`, or a new one); the line goes to the host and its CLI starts it. */
+/**
+ * He types in the chat (on thread `on`, or a new one); the line goes to the host. `thread`: the card
+ * he typed on, else the thread holding his chat (the id the session's open keeps: opens).
+ */
 async function ask(text: string, on?: string): Promise<{ thread: string; q: QueuedMessage[] }> {
   forgetHostJudged(SID)
   await say(text, on)
   const q = await cliTakes()
   await handToHost(q)
   noteHostJudged(SID, HOST)
-  return { thread: filedUnder(q[0]!), q }
+  return { thread: on ?? await filedUnderNow(q[0]!), q }
+}
+
+/** The host's CLI starts the line of `q`, and the session opens his message there as a card (thread_create from chat): its id. */
+async function opens(q: QueuedMessage[]): Promise<string> {
+  hostLineStarts(q)
+  return cardOf(q[0]!)
 }
 
 /** The answer under his message `text` wherever it is now (a merge moves it), and the thread holding it. */
@@ -104,10 +113,11 @@ async function written(was: number, n = 1): Promise<void> {
 const apart = () => new Promise((r) => setTimeout(r, SAME_END_MS + 200))
 
 let stop: () => void = () => {}
+const SWITCHES = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, SWITCHES)
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   stop = startHostHeldLines()
   noteHostReportsLines(HOST, true)
@@ -122,11 +132,10 @@ const transcript = () => path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WA
 describe('a host turn end the leader hears late is filed once, on the threads it names', () => {
   let compost = ''
 
-  it('the production shape: the reply to his message on a new thread, heard late while the next turn runs, files its answer and runs its state and merge lines', async () => {
+  it('the production shape: the reply to his message on a new thread, heard late while the next turn runs, files its answer and runs its state line on the thread his message was joined to', async () => {
     // Y: an open thread the session works on (a live turn end put it in working).
     const y = await ask('Can you sort out the compost bins?')
-    compost = y.thread
-    hostLineStarts(y.q)
+    compost = await opens(y.q)
     let was = rows('reply card lines applied')
     await hostTurnEnds(y.q, `Turning the compost now.\n\n<walnut-card thread="${compost}" state="working" latest="Turning the compost"/>`)
     await written(was)
@@ -134,15 +143,16 @@ describe('a host turn end the leader hears late is filed once, on the threads it
 
     // His message M opens a new thread X; the host's CLI starts it.
     const m = await ask('How deep should the raised beds be?')
-    const beds = m.thread
+    const beds = await opens(m.q)
     expect(beds).not.toBe(compost)
-    hostLineStarts(m.q)
     // The turn's first words reach the leader live, then its link drops; the turn ends on the host,
     // and its next turn starts there by itself. The leader hears the end late.
     bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: SID, taskId: flow.taskId, delta: 'Checking the beds against the compost plan.', msgId: 'msg-first-words' }, ['main-ai'], { source: 'host-channel', urgency: 'urgent' })
     await updateSessionRecord(SID, { process_status: 'running' })
     await apart()
-    const reply = `The raised beds should be thirty centimetres deep, with the finished compost dug into the top layer.\n\n<walnut-card thread="${compost}" state="working" latest="Beds take the compost"/>\n<walnut-card thread="${beds}" merge="${compost}"/>`
+    // The session joins X into Y by the call during its turn (a card line's merge= merges nothing).
+    await mergesThread(beds, compost)
+    const reply = `The raised beds should be thirty centimetres deep, with the finished compost dug into the top layer.\n\n<walnut-card thread="${compost}" state="working" latest="Beds take the compost"/>`
     was = rows('reply card lines applied')
     await hostTurnEnds(m.q, reply, { late: true })
     await written(was)
@@ -165,10 +175,10 @@ describe('a host turn end the leader hears late is filed once, on the threads it
   }, 120_000)
 
   it('two ends learned in one batch: each answer goes under its own question, and the thread ends as the newer one left it', async () => {
+    // His first question is a card before he types the second in its box: the CLI starts it, the session opens it.
     const one = await ask('Which tomatoes go by the wall?')
-    const tom = one.thread
+    const tom = await opens(one.q)
     const two = await ask('And which go in the greenhouse?', tom)
-    hostLineStarts(one.q)
     const was = rows('reply card lines applied')
     const second = `Cherry tomatoes go in the greenhouse.\n\n<walnut-card thread="${tom}" state="answered" latest="Greenhouse: cherry"/>`
     // The batch: the first end, the second line's start and the second end, in one tick, all late.
@@ -189,9 +199,8 @@ describe('a host turn end the leader hears late is filed once, on the threads it
 
   it('a leader restart between two late ends: each is filed once, the second as the newest', async () => {
     const one = await ask('When do the beans go in?')
-    const bean = one.thread
+    const bean = await opens(one.q)
     const two = await ask('And the peas?', bean)
-    hostLineStarts(one.q)
     let was = rows('reply card lines applied')
     await hostTurnEnds(one.q, `The beans go in after the last frost.\n\n<walnut-card thread="${bean}" state="working" latest="Beans: after frost"/>`, { late: true, next: () => hostLineStarts(two.q) })
     await written(was)
@@ -233,9 +242,14 @@ describe('a host turn end the leader hears late is filed once, on the threads it
 
 describe('A3: a late end reads its turn\'s messages from the transcript, or tells the session', () => {
   it('a line in the turn\'s first message (before a Stop check sent it on) is written when its end is heard late', async () => {
+    // Two messages of his in one line: with request numbers on, the session opens each as its own card by its number.
+    await setTag(true, { ...SWITCHES, threads_requests: true })
     const two = await ask('Where does the rain barrel go?')
     const three = await ask('And the bird bath?')
     hostLineStarts([...two.q, ...three.q])
+    two.thread = await cardOf(two.q[0]!)
+    three.thread = await cardOf(three.q[0]!)
+    expect(three.thread).not.toBe(two.thread)
     // The link is down for the whole turn: its first message answers the barrel (in the transcript
     // only), the Stop check sends it on, tools run.
     await apart()
@@ -249,11 +263,12 @@ describe('A3: a late end reads its turn\'s messages from the transcript, or tell
     await vi.waitFor(async () => { expect((await answerOf('Where does the rain barrel go?')).answer).toContain('under the shed downpipe') }, { timeout: 15_000, interval: 200 })
     expect(await threadNow(two.thread)).toMatchObject({ state: 'answered', latest: 'Barrel: shed downpipe' })
     expect(await threadNow(three.thread)).toMatchObject({ state: 'working', latest: 'Bird bath: choosing a spot' })
+    await setTag(true, { ...SWITCHES, threads_requests: false })
   }, 120_000)
 
   it('a late end whose transcript cannot be read: its last message\'s lines are written and the session is told which turn was not read', async () => {
     const q = await ask('When do we mulch the roses?')
-    hostLineStarts(q.q)
+    q.thread = await opens(q.q)
     const was = rows('reply card lines applied')
     const told = rows('reply card lines: refused')
     // The transcript is not there to read (a host whose file cannot be reached).
@@ -276,7 +291,7 @@ describe('S8: a late result never moves the task\'s phase back, and never raises
     const webInfo = vi.spyOn(log.web, 'info')
     const sessionInfo = vi.spyOn(log.session, 'info')
     const q = await ask('Should the hedge be cut now?')
-    hostLineStarts(q.q)
+    q.thread = await opens(q.q)
     const was = rows('reply card lines applied')
     await hostTurnEnds(q.q, `Cut the hedge after the birds have nested.\n\n<walnut-card thread="${q.thread}" state="answered" latest="Hedge: after nesting"/>`)
     await written(was)
@@ -303,11 +318,11 @@ describe('S4: his message elsewhere between a late end and its hearing is no sig
   it('ended, then he wrote in another thread, then the leader heard it: the answer is unseen and its thread does not settle', async () => {
     await apart()
     const q = await ask('How long does compost take to be ready?')
-    hostLineStarts(q.q)
+    q.thread = await opens(q.q)
     // The turn ends on the host now; the leader hears it only later.
     const endedAt = Date.now()
     await new Promise((r) => setTimeout(r, 3000))
-    // He writes about something else in the meantime (past the time reading the answer would take).
+    // He writes about something else in the meantime (past the time reading the answer would take): held as chat, its line not started.
     const other = await ask('Is the fence paint dry yet?')
     expect(other.thread).not.toBe(q.thread)
     await new Promise((r) => setTimeout(r, 3000))

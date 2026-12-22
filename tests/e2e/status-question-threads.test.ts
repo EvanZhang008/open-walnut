@@ -5,14 +5,16 @@
  * task_threads, a task with three threads (one it opened, two of the user's) is asked where each
  * stands; its answer says needs-you with no ask (the motivating case), one subject waiting on a
  * rollout, the other two done, and one new subject. Walnut closes the thread the task opened,
- * answers the user's finished one (he closes it), parks the waiting one as pending with its
- * progress, opens the new one, and the task reads Waiting on the rollout: not "It answered your
- * question", not Needs you.
+ * marks the user's finished one answered (he closes it), parks the waiting one as pending, opens
+ * nothing for the new subject (only thread_create opens a thread), and the task reads Waiting on the
+ * rollout: not "It answered your question", not Needs you. A status answer moves each thread's state
+ * alone: its words are written nowhere (status-thread-line.ts stateOnlyLine).
  *
  * An answer that says its cards again (2026-11-26, the thread monitor: one answer wrote all 6
  * answered cards it was asked about anew, and his cards lost their detail and links): five cards
  * that hold, all five given a line with new words, keep what they said, while the hidden thread
- * of the same answer still moves; two of them in a later answer are results that moved on.
+ * of the same answer still moves; two of them in a later answer, with words of a result that moved
+ * on, keep theirs too (the node writes a new result by thread_update).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -47,7 +49,9 @@ function fixture(id: string): OrgThread[] {
   return [
     { id: OWN, title: 'Nightly greenhouse auto-push', titled: true, state: 'answered', messages: [], createdAt: ago(50), updatedAt: ago(50),
       opener: { text: 'I set up the nightly push of the greenhouse readings.', at: ago(50), from: 'node', by: `task:${id}` } },
-    { id: DONE, title: 'Turn on the watering alerts', state: 'working', createdAt: ago(40), updatedAt: ago(40),
+    // The task's own summary of it, from its thread_update: what a done line leaves him to read.
+    { id: DONE, title: 'Turn on the watering alerts', state: 'working', createdAt: ago(40), updatedAt: ago(35),
+      reply: 'The watering alerts are set up in the app.', replyAt: ago(35), reply_by: `task:${id}`,
       messages: [{ id: 'tm-c0ffee02', at: ago(40), text: 'Please turn on the watering alerts', via: 'chat' }] },
     { id: ROLLOUT, title: 'Seed tray app rollout', state: 'working', createdAt: ago(30), updatedAt: ago(30),
       messages: [{ id: 'tm-c0ffee03', at: ago(30), text: 'Tell me when the new seed tray app is out everywhere', via: 'chat' }] },
@@ -109,19 +113,21 @@ describe('the status question keeps the threads', () => {
     const byId = new Map(threads.map((t) => [t.id, t]))
     // The thread the task opened itself ends closed.
     expect(byId.get(OWN)?.closed).toMatchObject({ by: `task:${taskId}` })
-    // His own request is answered with where it stands; he closes it.
-    expect(byId.get(DONE)).toMatchObject({ state: 'answered', reply: 'The watering alerts are on.', reply_by: `task:${taskId}` })
+    // His own request is answered, the task's own summary its card; he closes it.
+    expect(byId.get(DONE)).toMatchObject({ state: 'answered', reply: 'The watering alerts are set up in the app.', reply_by: `task:${taskId}` })
     expect(byId.get(DONE)?.closed).toBeUndefined()
-    // The waiting one is pending, its progress as its summary.
-    expect(byId.get(ROLLOUT)).toMatchObject({ state: 'pending', reply: 'Half the regions have the new version.' })
+    // The waiting one is pending; the answer's words are written nowhere.
+    expect(byId.get(ROLLOUT)).toMatchObject({ state: 'pending' })
+    expect(byId.get(ROLLOUT)?.reply).toBeUndefined()
     expect(byId.get(ROLLOUT)?.closed).toBeUndefined()
-    // The new subject is a thread of its own, opened by the task, in the task's own state.
-    const added = threads.find((t) => t.title === 'Compost delivery')
-    expect(added).toMatchObject({ state: 'pending', opener: { from: 'node', by: `task:${taskId}`, text: 'The truck comes on Tuesday.' } })
+    // The new subject opens nothing: thread_create alone opens a thread.
+    expect(threads.find((t) => t.title === 'Compost delivery')).toBeUndefined()
+    expect(JSON.stringify(threads)).not.toContain('The truck comes on Tuesday.')
     // No line ever hands a thread to the user.
     expect(threads.filter((t) => t.state === 'needs')).toEqual([])
 
     const task = await getTask(taskId)
+    // The task's own wait still names every line that waits, the new subject's too (status-threads.ts settleStateFromThreads): it opens no thread, but the task waits on it.
     expect(task.status_report).toMatchObject({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'Seed tray app rollout; Compost delivery', from_threads: true })
     // The lines went to the threads: they are not kept on the task.
     expect(task.status_report?.threads).toBeUndefined()
@@ -189,10 +195,11 @@ describe('an answer that says its cards again', () => {
       expect(after.get(cardId(i))?.replyAt).toBe(before.get(cardId(i))?.replyAt)
       expect(after.get(cardId(i))?.updatedAt).toBe(before.get(cardId(i))?.updatedAt)
     }
-    expect(after.get(SEEDS)).toMatchObject({ state: 'pending', reply: 'The shop ships the seeds on Friday.' })
+    expect(after.get(SEEDS)).toMatchObject({ state: 'pending' })
+    expect(after.get(SEEDS)?.reply).toBeUndefined()
   })
 
-  it('two of them in a later answer are results that moved on: written', async () => {
+  it('two of them in a later answer with words of results that moved on: still their own words, the status answer writes none', async () => {
     await settleStatusQuestion(SID, 10_000)
     await updateTaskRaw(node, { phase: 'IN_PROGRESS' }, { source: 'test' })
     fakeSession((q) => [
@@ -203,8 +210,9 @@ describe('an answer that says its cards again', () => {
     ].join('\n'))
     expect(await askStatus(node, SID, Date.now())).toBe(true)
     const byId = new Map((await readThreads(node)).threads.map((t) => [t.id, t]))
-    expect(byId.get(cardId(0))?.reply).toBe('The north bed was replanted after the frost: /srv/garden/bed-0-new.png')
-    expect(byId.get(cardId(2))?.reply).toBe('The apple row lost two trees to the storm; both are replaced.')
+    expect(byId.get(cardId(0))?.reply).toContain('finished on Monday')
+    expect(byId.get(cardId(2))?.reply).toContain('finished on Monday')
     expect(byId.get(cardId(1))?.reply).toContain('finished on Monday')
+    for (const i of [0, 2]) expect(byId.get(cardId(i))?.state).toBe('answered')
   })
 })

@@ -1,7 +1,8 @@
 /**
  * Two kinds of finished thread, on a real server (experiment threads_close_settled;
  * src/core/org/thread-done-kind.ts): a status line's `done` on his request makes it the finished
- * kind, out of the route's count and its `counted` flag, in a group of its own; `answered` stays
+ * kind (judged on what his card shows: a status answer moves the state alone, its words written
+ * nowhere), out of the route's count and its `counted` flag, in a group of its own; `answered` stays
  * counted. The overdue reminder's pass closes the done one a day after its newest answer
  * ("settled": "day") and never the answered one. Switch off: a done line writes answered as today.
  *
@@ -99,14 +100,17 @@ describe('a done thread is its own kind', () => {
     expect((await thread(review)).closed).toBeUndefined()
   }, 90_000)
 
-  it('the server decides the kind by meaning: a done line with a proof stays answered; an answered line ends an earlier done', async () => {
+  it('the server decides the kind by meaning: a done line with a proof stays answered; an answered write ends an earlier done', async () => {
     await switches(true)
-    const proof = await asked('Did the pond pump get replaced?', 'Yes, replaced this morning.', 'done', 'Replaced; the receipt is at /tmp/garden/pump-receipt.pdf')
+    // A status answer's words are written nowhere and judge nothing: the proof is in the chat answer his card shows.
+    const proof = await asked('Did the pond pump get replaced?', 'Yes, replaced this morning; the receipt is at /tmp/garden/pump-receipt.pdf', 'done', 'Replaced.')
     expect((await thread(proof)).doneAt).toBeUndefined()
     const fence = await asked('Paint the fence, please.', 'Painted the fence green.', 'done', 'The fence is painted green.')
     expect((await thread(fence)).doneAt).toBeTruthy()
-    // The next turn's status answer says answered for the fence, with the same words: the mark ends.
-    await asked('Are the bulbs in?', 'Yes, all forty.', 'answered', 'All forty bulbs are in.', [['Paint the fence, please.', 'answered', 'The fence is painted green.']])
+    // The node writes the fence answered (thread_update): the mark ends. A status answer's line names the
+    // state its card already has, so it moves nothing now.
+    const res = await patchAsNode(fence, { state: 'answered' })
+    expect(res.status, await res.clone().text()).toBe(200)
     await vi.waitFor(async () => { expect((await thread(fence)).doneAt).toBeUndefined() }, { timeout: 10_000 })
     await runThreadRecheck(Date.now() + 25 * 3600_000)
     expect((await thread(fence)).closed).toBeUndefined()

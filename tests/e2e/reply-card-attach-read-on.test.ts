@@ -35,7 +35,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { log } from '../../src/logging/index.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, of, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const streams = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-read-on-'))
@@ -163,7 +163,7 @@ function watch(sid: string) {
 async function heAsks(): Promise<string> {
   await say('Is the greenhouse vent fixed?')
   const rows = await cliTakes()
-  const vent = filedUnder(rows[0])
+  const vent = await cardOf(rows[0])
   await cliAnswers(rows)
   return vent
 }
@@ -464,7 +464,7 @@ describe('a withheld answer with no card line, then the drain', () => {
       const { sid, pid } = await freshTask()
       await say('Is the frost cloth on the beans?')
       const rows = await cliTakes()
-      const beans = filedUnder(rows[0])
+      const beans = await cardOf(rows[0])
       await cliAnswers(rows)
       const L = line(sid)
       await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.'), L.idle()], [])

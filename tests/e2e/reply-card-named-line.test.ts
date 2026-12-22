@@ -42,6 +42,8 @@ async function turn(words: string, line: string) {
   return applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply, replyIds: [id], endedAt: new Date().toISOString() })
 }
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
+/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
+const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -57,7 +59,7 @@ beforeAll(async () => {
   shed = await hisThread('and the shed door wants paint, which colour?', 'shed door')
   expect(fence).not.toBe(shed)
   const first = await turn('Two metres keeps the deer out.', `<walnut-card thread="${fence}" state="answered" summary="Two metres keeps the deer out."/>`)
-  expect(first.refused).toEqual([])
+  expect(refusedNotWritten(first.refused)).toEqual([])
   expect(await thread(fence)).toMatchObject({ reply: 'Two metres keeps the deer out.' })
   fenceTitle = (await thread(fence)).title
   expect(fenceTitle).not.toBe('Shed door paint')
@@ -74,7 +76,7 @@ afterAll(async () => {
 describe('a line naming a merged thread, on the thread it went into', () => {
   it('without apart: its state and summary are written there, never its title; the merged thread stays merged', async () => {
     const out = await turn('Fence first, then the shed door in blue.', `<walnut-card thread="${shed}" state="answered" title="Shed door paint" summary="Fence posts Monday, the shed door in blue after."/>`)
-    expect(out.refused.filter((r) => r.thread === fence).map((r) => r.reason)).toEqual([expect.stringContaining(`${shed} was merged into ${fence}`)])
+    expect(refusedNotWritten(out.refused).filter((r) => r.thread === fence).map((r) => r.reason)).toEqual([expect.stringContaining(`${shed} was merged into ${fence}`)])
     expect(await thread(fence)).toMatchObject({ title: fenceTitle, state: 'answered', reply: 'Fence posts Monday, the shed door in blue after.' })
     expect((await thread(shed)).mergedInto?.id).toBe(fence)
   })
@@ -82,7 +84,7 @@ describe('a line naming a merged thread, on the thread it went into', () => {
   it('with apart: nothing of it is written there, the session is told to thread_split it; the merged thread stays merged', async () => {
     const before = await thread(fence)
     const out = await turn('The shed door is its own job.', `<walnut-card thread="${shed}" state="working" title="Shed door paint" summary="Sanding the shed door first." apart="painting the shed is its own job"/>`)
-    const told = out.refused.filter((r) => r.thread === fence).map((r) => r.reason)
+    const told = refusedNotWritten(out.refused).filter((r) => r.thread === fence).map((r) => r.reason)
     expect(told).toEqual([expect.stringContaining('thread_split')])
     expect(told[0]).toContain(shed)
     const after = await thread(fence)

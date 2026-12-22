@@ -22,7 +22,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, mergesThread, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0125'
 const BED = 'The raised bed takes 40 cm of soil: two parts topsoil, one part compost, over a layer of cardboard so the grass underneath dies back.'
@@ -41,33 +41,37 @@ describe('one turn, two messages for one thread: each question gets the message 
     // An earlier turn of the session: this turn's start is known, as it was in production.
     await say('Is the garden tap frost-proof?')
     const tapRows = await cliTakes()
-    const tap = filedUnder(tapRows[0])
+    const tap = await cardOf(tapRows[0])
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
     await questionAfter(await turnEnds(tapRows, `Yes: the tap by the shed has a frost-proof valve.\n\n<walnut-card thread="${tap}" state="answered"/>`))
     await say('How deep should the raised bed be?')
     const first = await cliTakes()
-    const bed = filedUnder(first[0])
+    const bed = await cardOf(first[0])
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden bed.'
     const a = `${BED}\n\n<walnut-card thread="${bed}" state="answered"/>`
     await streamMessage(a, first)
     // His second question reaches Walnut while the turn runs: a thread of its own.
     await say('Separately: how long a hose do I need to reach it?')
     const second = await cliTakes()
-    const hose = filedUnder(second[0])
+    const hose = await cardOf(second[0])
     expect(hose).not.toBe(bed)
     // The turn tries to end on its first message: the Stop check reads it.
     await stopHook(a.slice(-400))
-    const b = `${HOSE}\n\n<walnut-card thread="${bed}" state="answered"/>\n\n<walnut-card thread="${hose}" merge="${bed}"/>`
+    const b = `${HOSE}\n\n<walnut-card thread="${hose}" state="answered"/>`
     await streamMessage(b, second)
     await questionAfter(await resultEnds([...first, ...second], b))
+    await vi.waitFor(async () => { expect(of((await readThreads(flow.taskId)).threads, hose)!.messages[0]?.answer?.text).toBe(HOSE) }, { timeout: 10_000, interval: 200 })
+    // The session then joins his second question's thread into the first by the call (a card line's merge= merges nothing).
+    await mergesThread(hose, bed)
     await vi.waitFor(async () => {
       const t = of((await readThreads(flow.taskId)).threads, bed)!
       expect(t.messages.map((m) => m.answer?.text)).toEqual([BED, HOSE])
     }, { timeout: 10_000, interval: 200 })
     const t = of((await readThreads(flow.taskId)).threads, bed)!
     expect(t.messages[1].mergedFrom).toBe(hose)
-    // The card shows what the turn said on the thread, both messages in order (lib/card-turn.ts
-    // joinTurnWords, 2026-12-06); each question above keeps its own message's answer.
-    expect(descriptionOf(t)).toBe(`${BED}\n\n${HOSE}`)
+    // The card shows what the turn said on each thread, the merged one's words carried below its own
+    // (thread-merge-carry.ts); each question above keeps its own message's answer.
+    expect(descriptionOf(t)).toContain(BED)
+    expect(descriptionOf(t)).toContain(HOSE)
   }, 90_000)
 })

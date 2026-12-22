@@ -40,6 +40,8 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const threads = async (): Promise<OrgThread[]> => (await readThreads(flow.taskId)).threads
+/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
+const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 /** His Threads as his clients read them: the cards that wait on him now. */
 async function waitingOnHim(): Promise<OrgThread[]> {
   const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
@@ -157,7 +159,7 @@ describe('a decision line after his words on its thread', () => {
     // Even with the hold lost (a restart between the check and the turn's end), the same line opens nothing more.
     const again = await applyReplyCards({ task: (await getTask(flow.taskId))!, sessionId: SID, reply: line })
     expect(again.opened).toEqual([])
-    expect(again.refused).toEqual([])
+    expect(refusedNotWritten(again.refused)).toEqual([])
     expect((await threads()).filter((t) => !t.closed && t.id !== basil)).toHaveLength(1)
   }, 60_000)
 

@@ -21,7 +21,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME } from '../../src/constants.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, say, setTag, startFlow, stopFlow, stopHook } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, of, say, setTag, startFlow, stopFlow, stopHook } from '../helpers/reply-card-flow.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { REPLIES_MAX } from '../../src/core/session-hooks/derive/session.js'
 
@@ -89,7 +89,7 @@ describe('a withheld result whose card line is in an earlier message of its turn
     const L = lines(sid)
     await say('Are the seed trays watered?')
     const rows = await cliTakes()
-    const trays = filedUnder(rows[0])
+    const trays = await cardOf(rows[0])
     await cliAnswers(rows)
     const settles = ends(sid)
     const FIRST = `The seed trays are watered from below and the lids are back on.\n\n<walnut-card thread="${trays}" state="answered"/>`
@@ -124,7 +124,7 @@ describe('a withheld result whose card line is in an earlier message of its turn
     const L = lines(sid)
     await say('Is the compost turned?')
     const rows = await cliTakes()
-    const compost = filedUnder(rows[0])
+    const compost = await cardOf(rows[0])
     await cliAnswers(rows)
     const settles = ends(sid)
     const PLAIN = 'A helper is turning the compost now.'
@@ -148,7 +148,7 @@ describe('a withheld result whose card line is in an earlier message of its turn
     const L = lines(sid)
     await say('Are the seed trays watered?')
     const rows = await cliTakes()
-    const trays = filedUnder(rows[0])
+    const trays = await cardOf(rows[0])
     await cliAnswers(rows)
     const settles = ends(sid)
     const FIRST = `The seed trays are watered from below and the lids are back on.\n\n<walnut-card thread="${trays}" state="answered"/>`

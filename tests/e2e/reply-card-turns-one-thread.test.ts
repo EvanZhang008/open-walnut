@@ -42,10 +42,25 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-/** A reply as the session writes it: words between its thread's opening line and its end line (`{thread}`: the thread Walnut filed his message in). */
+/** A reply as the session writes it: words between its thread's opening line and its end line (`{thread}`: the card his message went on, which its hint names). */
 const reply = (words: string, latest: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" state="answered" latest="${latest}"/>`, '', 'That is all.'].join('\n')
 /** His message whose turn the stand-in CLI answers with `said`; with `gate`, the reply stops at `[[gate]]` until that file exists. */
 const asking = (said: string, gate?: string) => `stream-partial-say:${Buffer.from(said).toString('base64url')}${gate ? ` gate:${gate}` : ''}`
+
+/**
+ * The session opens the subject's card itself (thread_create, its own; his question on it makes it working) before he asks: his chat is
+ * held as chat until a thread takes it, and the stand-in CLI cannot call thread_create mid-turn, so his
+ * question goes on the card (its Follow up) and its hint names the thread the reply's lines write.
+ */
+async function sessionCard(taskId: string, sid: string, title: string): Promise<string> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${taskId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': sid },
+    body: JSON.stringify({ title, text: `${title}: his question comes next.`, description: `${title}, asked in the chat.`, state: 'answered', reply: `${title}: his question comes next.` }),
+  })
+  const body = await res.text()
+  expect(res.status, body).toBe(201)
+  return (JSON.parse(body) as { thread: { id: string } }).thread.id
+}
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
@@ -95,14 +110,14 @@ describe('several questions on one thread, each answered in its own turn', () =>
   ])('$n turns (the last one held open mid-reply: $held): each question has its own turn\'s words, and the thread reads answered after each', async ({ n, held }) => {
     const { taskId, sid } = await idleSession(`Build the raised bed (${n} turns${held ? ', held' : ''})`)
     const gate = path.join(WALNUT_HOME, `gate-${n}-${randomUUID()}`)
-    // The first question in the chat box: Walnut files it in a new thread, and the reply opens it.
-    const first = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(reply(QUESTIONS[0].words, QUESTIONS[0].latest)) })
+    // The first question on the card the session opened for the subject, and the reply answers it there.
+    const threadId = await sessionCard(taskId, sid, 'Raised bed')
+    const first = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(reply(QUESTIONS[0].words, QUESTIONS[0].latest)), threadId })
     expect(first.status, JSON.stringify(first.json)).toBe(202)
-    let threadId = ''
     await vi.waitFor(async () => {
       const t = (await readThreads(taskId)).threads.find((x) => x.messages.some((m) => m.text.startsWith('stream-partial-say:')))
       expect(t, 'his first message filed in a thread').toBeTruthy()
-      threadId = t!.id
+      expect(t!.id).toBe(threadId)
       expect(t!.messages[0]!.answer).toMatchObject({ text: QUESTIONS[0].words, part: true })
       expect(t!.state).toBe('answered')
     }, { timeout: 40_000, interval: 250 })

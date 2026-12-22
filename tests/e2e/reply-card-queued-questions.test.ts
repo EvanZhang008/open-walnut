@@ -18,7 +18,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliAnswers, cliTakes, filedUnder, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView, hasThreadNews, shownToHim } from '../../src/core/org/thread-view.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -43,7 +43,7 @@ const said = (id: string, a: string) => `${a}\n\n<walnut-card thread="${id}" sta
 async function replay(asks: string[], answers: string[], on?: string, between?: () => Promise<unknown>): Promise<{ id: string; got: Array<{ text: string; answer?: string }> }> {
   await say(asks[0]!, on)
   const first = await cliTakes()
-  const id = filedUnder(first[0]!)
+  const id = await cardOf(first[0]!)
   const held: QueuedMessage[][] = [first]
   for (const q of asks.slice(1)) {
     await say(q, id)
@@ -102,7 +102,7 @@ describe('questions queued while a turn runs: each gets its own turn\'s answer',
   it('a later turn\'s words that go under no message of his: the card\'s top line, whole, and the card is news again', async () => {
     await say('How many rolls for the market?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     await turnEnds(rows, said(id, 'Ninety rolls for the market.'))
     await vi.waitFor(async () => { expect((await thread(id)).messages[0]?.answer?.text).toBe('Ninety rolls for the market.') }, { timeout: 15_000, interval: 200 })
     // A turn no message of his started (a teammate's notice) answers on the same thread.
@@ -124,7 +124,7 @@ describe('questions queued while a turn runs: each gets its own turn\'s answer',
   it('a turn of two messages, the Threads read first: the part from its first message is the answer, not its last message', async () => {
     await say('How many pies for the fair?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     const part = 'Twelve pies for the fair, four of them apple.'
     await streamMessage(said(id, part), rows)
     await streamMessage('That is all for the fair.')
@@ -147,7 +147,7 @@ describe('a turn that ends before his message\'s row leaves the queue', () => {
   it('the CLI took the row: the line applies (the thread reads answered), the words go under his message', async () => {
     await say('How many buns for the picnic?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0]!)
+    const id = await cardOf(rows[0]!)
     await turnEndsBeforeRowsLeave(rows, said(id, 'Twenty buns for the picnic.'))
     await vi.waitFor(async () => {
       const t = await thread(id)
@@ -160,7 +160,7 @@ describe('a turn that ends before his message\'s row leaves the queue', () => {
   it('his next message still in line: the line is refused and that message stays unanswered, the taken one gets the words', async () => {
     await say('How many tarts for the picnic?')
     const first = await cliTakes()
-    const id = filedUnder(first[0]!)
+    const id = await cardOf(first[0]!)
     await say('And are the plums ripe?', id)
     const before = (await thread(id)).state
     await turnEndsBeforeRowsLeave(first, said(id, 'Eight tarts for the picnic.'))

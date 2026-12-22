@@ -13,7 +13,8 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-answered-readable'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { openThread } from '../../src/core/org/threads-model.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { answeredEmpty, readableOn } from '../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
@@ -38,14 +39,20 @@ const byId = async (id: string) => (await all()).find((t) => t.id === id)
 const refOf = (prompt: string, title: string) => new RegExp(`\\b(t\\d+) "${title}"`).exec(prompt)?.[1]
 const status = (extra = '') => `FOR_USER_STATE: working\nFOR_USER_NOW: Allotment plan.${extra ? `\n${extra}` : ''}`
 
-/** A subject the node opens itself through its status answer (FOR_USER_THREAD_NEW), as the production card was. */
+/**
+ * A subject the node opened itself, working, with no description, as the store holds one (the production
+ * card was opened by its status answer's FOR_USER_THREAD_NEW, which opens nothing now; an open by
+ * thread_create starts as needs or answered with words, threads-model.ts openThread).
+ */
 async function openBySubject(title: string, words: string): Promise<string> {
-  flow.statusAnswer = status(`FOR_USER_THREAD_NEW: working | ${title} | ${words}`)
-  await questionAfter(await noticeTurnEnds(NOTICE, 'Looked over the allotment plan; nothing needs you yet.'))
+  const id = await writeThreadsFor(flow.taskId, (cur) => {
+    const r = openThread(cur, { title, text: words, from: 'node', state: 'working', heldWorking: true }, `task:${flow.taskId}`, new Date().toISOString())
+    return { file: r.file, out: r.thread.id }
+  })
   const t = await byTitle(title)
-  expect(t, 'opened').toBeTruthy()
+  expect(t?.id, 'opened').toBe(id)
   expect(t!.state).toBe('working')
-  return t!.id
+  return id
 }
 
 /** What the session was told after a turn's end about thread `id` (reply-card-told.ts tellRefusals' row). */
@@ -67,13 +74,16 @@ afterAll(async () => {
 })
 
 describe('the node\'s own subject at a turn end', () => {
-  it('the status answer\'s "answered | words": the words become its description', async () => {
+  // A status answer moves the state alone, its words written nowhere (status-thread-line.ts stateOnlyLine):
+  // with nothing to read on the card, an answered line keeps its state, and the session is told.
+  it('the status answer\'s "answered | words": its words are written nowhere, it keeps its state, and the session is told', async () => {
     const id = await openBySubject('Hedge watering rota', 'Rota drafted for the beech hedge')
     flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Hedge watering rota')} | answered | Rota agreed: watering on Tuesdays`)
     await questionAfter(await noticeTurnEnds(NOTICE, 'Rota sent to the allotment group.'))
     const t = await byId(id)
-    expect(t!.state).toBe('answered')
-    expect(descriptionOf(t!)).toBe('Rota agreed: watering on Tuesdays')
+    expect(t!.state).toBe('working')
+    expect(descriptionOf(t!) ?? '').not.toContain('Rota agreed')
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
   }, 90_000)
 
   it('a card line answered with only latest="...": its words become the description', async () => {
@@ -109,16 +119,17 @@ describe('the node\'s own subject at a turn end', () => {
 })
 
 describe('the node\'s own subject: words that are no result, and none at all', () => {
-  it('the status answer\'s "answered | words" equal to its latest line: those words become its description', async () => {
+  it('the status answer\'s "working | words", then "answered | the same words": no latest line, no description, it keeps its state', async () => {
     const id = await openBySubject('Seed potatoes', 'Chitting the first earlies')
     flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Seed potatoes')} | working | Planted two rows of earlies`)
     await questionAfter(await noticeTurnEnds(NOTICE, 'Planting went fine.'))
-    expect((await byId(id))!.latest).toBe('Planted two rows of earlies')
+    expect((await byId(id))!.latest).toBeUndefined()
     flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Seed potatoes')} | answered | Planted two rows of earlies`)
     await questionAfter(await noticeTurnEnds(NOTICE, 'The earlies are in.'))
     const t = await byId(id)
-    expect(t!.state).toBe('answered')
-    expect(descriptionOf(t!)).toBe('Planted two rows of earlies')
+    expect(t!.state).toBe('working')
+    expect(descriptionOf(t!) ?? '').not.toContain('Planted two rows')
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
   }, 120_000)
 
   it('the status answer\'s "answered | See my reply above": no description, it keeps its state, and the session is told', async () => {

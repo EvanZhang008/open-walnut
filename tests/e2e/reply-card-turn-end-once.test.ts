@@ -30,7 +30,7 @@ import { lastTurnEnd } from '../../src/core/sessions/turn-ends.js'
 import { statusQuestionPending } from '../../src/core/sessions/status-question.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
-import { cliAnswers, cliTakes, filedUnder, flow, followupTurnEnds, nextRunnerTurn, of, questionAfter, resultEnds, say, setTag, snapshotSettles, startFlow, stopFlow, streamMessage } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, followupTurnEnds, nextRunnerTurn, of, questionAfter, resultEnds, say, setTag, snapshotSettles, startFlow, stopFlow, streamMessage } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0131'
 const NOTICE = '<task-notification><task-id>a0000000000000002</task-id><status>completed</status><summary>Agent "Check the shed roof" completed</summary></task-notification>'
@@ -57,7 +57,7 @@ describe('a turn end\'s words are read once, by the words', () => {
   it('S2: a settle read an older message of the turn; the result\'s fuller text comes after it and takes its place, under his message too', async () => {
     await say('How much does the compost bin hold?')
     const rows = await cliTakes()
-    bin = filedUnder(rows[0])
+    bin = await cardOf(rows[0])
     flow.statusAnswer = QUIET
     // The older message streamed here; the last one never did (the flow dropped it).
     await streamMessage(`${OLDER}\n\n<walnut-card thread="${bin}" state="answered"/>`, rows)
@@ -87,7 +87,7 @@ describe('a turn end\'s words are read once, by the words', () => {
   it('S1: a follow-up end while a helper still runs reads its card lines only; the withheld turn\'s completion is the whole turn end', async () => {
     await say('Separately: is the shed roof sound?')
     const rows = await cliTakes()
-    const roof = filedUnder(rows[0])
+    const roof = await cardOf(rows[0])
     expect(roof).not.toBe(bin)
     flow.statusAnswer = QUIET
     await streamMessage('Two helpers are checking the shed.', rows)
@@ -119,7 +119,7 @@ describe('a turn end\'s words are read once, by the words', () => {
   it('MF1: a later turn no send started here ends with other words: the earlier turn\'s answer under his message stays', async () => {
     await say('Where should the rain barrel go?')
     const rows = await cliTakes()
-    const barrel = filedUnder(rows[0])
+    const barrel = await cardOf(rows[0])
     flow.statusAnswer = QUIET
     // Turn 1 streams its answer and ends as a snapshot sees it (no result here).
     await streamMessage(`${BARREL}\n\n<walnut-card thread="${barrel}" state="answered"/>`, rows)

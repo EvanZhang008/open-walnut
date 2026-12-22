@@ -19,7 +19,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { CARD_TAG_NAME, cardOpenLine } from '../../src/lib/card-tag.js'
 import { chatCards } from '../../src/lib/card-chat-pieces.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d41'
 const FLAGS = { every_experiment: true, inbox_needs_threads: false, router_chat_sources: false, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_layers: true, threads_card_stream: true, threads_followup_joins: true }
@@ -38,7 +38,7 @@ describe('two plain state lines of one thread in one reply', () => {
   it('the first line places and writes the thread, its words are filed once, and the Stop check sends back the later line only', async () => {
     await say('Are the compost bins turned yet?')
     const rows = await cliTakes()
-    const bins = filedUnder(rows[0])
+    const bins = await cardOf(rows[0])
     const reply = [
       cardOpenLine(bins), SAID,
       `<${CARD_TAG_NAME} thread="${bins}" state="working"/>`,
@@ -75,7 +75,7 @@ describe('two plain state lines of one thread in one reply', () => {
   it('a line with no words above it gives way to the later line that holds the answer: filed once, the thread answered, one answered card', async () => {
     await say('Are the peas netted?')
     const rows = await cliTakes()
-    const peas = filedUnder(rows[0])
+    const peas = await cardOf(rows[0])
     const answer = 'The peas are netted and the beans are staked.'
     const reply = [`<${CARD_TAG_NAME} thread="${peas}" state="working"/>`, answer, `<${CARD_TAG_NAME} thread="${peas}" state="answered"/>`].join('\n')
     const stop = await stopHook(reply)
@@ -94,11 +94,11 @@ describe('two plain state lines of one thread in one reply', () => {
   it('a line with no words of its own right after another thread\'s line gives way too: each thread filed with its own words', async () => {
     await say('Is the fence up?')
     const first = await cliTakes()
-    const fence = filedUnder(first[0])
+    const fence = await cardOf(first[0])
     await questionAfter(await turnEnds(first, ['The fence posts are set.', `<${CARD_TAG_NAME} thread="${fence}" state="working"/>`].join('\n')))
     await say('Is the gate hung?')
     const rows = await cliTakes()
-    const gate = filedUnder(rows[0])
+    const gate = await cardOf(rows[0])
     expect(gate).not.toBe(fence)
     const [up, hung] = ['The fence is up.', 'The gate is hung.']
     const reply = [

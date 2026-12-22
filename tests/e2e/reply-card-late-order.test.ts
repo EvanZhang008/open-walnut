@@ -44,7 +44,7 @@ vi.mock('../../src/core/sessions/status-thread-carded.js', async (orig) => {
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
-import { cliTakes, filedUnder, flow, hostLineStarts, hostSaysLate, hostTurnEnds, hostTurnWrites, restartFlow, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, filedUnderNow, flow, hostLineStarts, hostSaysLate, hostTurnEnds, hostTurnWrites, restartFlow, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
@@ -60,7 +60,10 @@ const HOST = 'shed-box'
 
 let rows = (_msg: string) => 0
 
-/** He types in the chat (on thread `on`, or a new one); the line goes to the host and its CLI starts it. */
+/**
+ * He types in the chat (on thread `on`, or a new one); the line goes to the host. `thread`: the card
+ * he typed on, else the thread holding his chat (the id the session's open keeps: opens).
+ */
 async function ask(text: string, on?: string): Promise<{ thread: string; q: QueuedMessage[] }> {
   forgetHostJudged(SID)
   await say(text, on)
@@ -68,7 +71,13 @@ async function ask(text: string, on?: string): Promise<{ thread: string; q: Queu
   await noteHeldOnHost(SID, q)
   await removeProcessed(SID, q.map((r) => r.id))
   noteHostJudged(SID, HOST)
-  return { thread: filedUnder(q[0]!), q }
+  return { thread: on ?? await filedUnderNow(q[0]!), q }
+}
+
+/** The host's CLI starts the line of `q`, and the session opens his message there as a card (thread_create from chat): its id. */
+async function opens(q: QueuedMessage[]): Promise<string> {
+  hostLineStarts(q)
+  return cardOf(q[0]!)
 }
 
 async function answerOf(text: string): Promise<{ thread?: string; answer?: string }> {
@@ -108,12 +117,14 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
   // is written first; the older end is then judged outrun in the queue (endOutrun) and its lines on
   // the thread are told, not written.
   for (const newer of ['late', 'live'] as const) {
-    it(`late then ${newer}: the newer end's state, latest and title stand, each answer goes under its own message, the read mark is the newer end's`, async () => {
+    it(`late then ${newer}: the newer end's state and latest stand, the card keeps its title, each answer goes under its own message, the read mark is the newer end's`, async () => {
       await apart()
+      // His first question is a card before he types the second in its box: the CLI starts it, the session opens it.
       const one = await ask(`Which apples keep best (${newer})?`)
-      const store = one.thread
+      const store = await opens(one.q)
+      // The session titled the card as it opened it: a card line's title= renames no card the node titled (reply-card.ts).
+      const titled = (await threadNow(store))?.title
       const two = await ask(`And how cold should the shed be (${newer})?`, store)
-      hostLineStarts(one.q)
       const was = rows('reply card lines applied')
       const told = newerTold()
       const settles = ran.settle.filter((s) => s === SID).length
@@ -132,16 +143,13 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
         expect(rows('reply card lines applied')).toBe(was)
       } else {
         await written(was)
-        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Apple store', latest: 'Shed at four degrees' })
+        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: titled, latest: 'Shed at four degrees' })
       }
       gate.release()
       await written(was, 2)
       expect(await threadNow(store)).toMatchObject({ state: 'answered', latest: 'Shed at four degrees' })
-      // Outrun, E1's title is told, not written. In order, the title is the first one written (Walnut
-      // keeps a thread's first subject), E1's unless its line was fenced by his newer message: either
-      // is the existing title rule, not the order's.
-      if (newer === 'live') expect((await threadNow(store))?.title).toBe('Apple store')
-      else expect(['Old apple title', 'Apple store']).toContain((await threadNow(store))?.title)
+      // Neither end's title= renames the card the session titled as it opened it, in either order.
+      expect((await threadNow(store))?.title).toBe(titled)
       expect((await answerOf(`Which apples keep best (${newer})?`)).answer).toContain('Bramleys keep best')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).toContain('four degrees')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).not.toContain('Bramleys')
@@ -161,11 +169,11 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
 describe('T1: after a real restart on the same data, two late ends heard in order', () => {
   it('his two messages on one thread: the first holds only the first end\'s answer, the second only the second\'s', async () => {
     await apart()
+    // The host's CLI takes M1 and the session opens it as a card; he types M2 in its box. The CLI ends
+    // E1, then takes M2 and ends E2, while the leader is down.
     const one = await ask('Which pears ripen first?')
-    const pear = one.thread
+    const pear = await opens(one.q)
     const two = await ask('And where do the pears keep best?', pear)
-    // The host's CLI takes M1 and ends E1, then takes M2 and ends E2, while the leader is down.
-    hostLineStarts(one.q)
     const r1 = `Comice ripen first.\n\n<walnut-card thread="${pear}" state="working" latest="Comice ripen first"/>`
     const e1 = await hostTurnWrites(one.q, r1)
     await apart()

@@ -16,7 +16,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0151'
 const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Cold frame work.'
@@ -56,7 +56,7 @@ describe('a follow-up that only calls tools completes the withheld turn (review 
     flow.statusAnswer = QUIET
     await say('Are the cold frames shut for the night?')
     const rows = await cliTakes()
-    const frames = filedUnder(rows[0])
+    const frames = await cardOf(rows[0])
     await cliAnswers(rows)
     const SHUT = `Both cold frames are shut and the lids are weighted against the wind.\n\n<walnut-card thread="${frames}" state="answered"/>`
     const r = runner()

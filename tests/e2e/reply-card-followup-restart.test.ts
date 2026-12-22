@@ -21,7 +21,7 @@ import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0141'
 const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Greenhouse work.'
@@ -64,7 +64,7 @@ describe('a follow-up end said inside a withheld turn, and a restart', () => {
     }, { global: true })
     await say('Is the greenhouse vent fixed?')
     const rows = await cliTakes()
-    const vent = filedUnder(rows[0])
+    const vent = await cardOf(rows[0])
     await cliAnswers(rows)
     const VENT = `The vent opener works again: the wax cylinder was replaced and it opens at 22 degrees.\n\n<walnut-card thread="${vent}" state="answered"/>`
     // The user turn is withheld while two helpers run; helper a's follow-up ends with the vent's answer.

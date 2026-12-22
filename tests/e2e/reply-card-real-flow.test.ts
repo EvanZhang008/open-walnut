@@ -155,16 +155,20 @@ describe('a real turn end on an isolated server: the line is written before the 
     expect(listed(q.prompt)).not.toContain('Spring seed order')
   }, 40_000)
 
-  it('a merge: his new message joins the thread the line names, and the thread it was filed under is not asked about', async () => {
+  // A card line's merge= merges nothing (explicit open, always on): the hint names the call, and the
+  // session joins the two by it during its turn (thread-agent-files-switch.ts joinWords, mergeLineRefused).
+  it('a merge: his new message joins the thread the session names, and the thread it was filed under is not asked about', async () => {
     await say('And the gate, which way should it swing?')
     const rows = await cliTakes()
     const gate = filedUnder(rows[0])
     expect(gate).not.toBe(fence)
-    // The hint names the open threads and gives the merge as a line too.
-    expect(hintOf(rows[0])).toContain(`Same subject as an open one: <walnut-card thread="${gate}" merge="th-..."/> alone instead.`)
+    // The hint names the open threads and gives the merge as the call.
+    expect(hintOf(rows[0])).toContain(`Same subject as an open one: thread_update {"id":"${gate}","merge_into":"th-..."} instead.`)
     expect(hintOf(rows[0])).not.toMatch(/thread_update merge_into|give it a short title/i)
 
-    const endedAt = await turnEnds(rows, `Inward: the path outside is narrow. This is part of the fence.\n\n<walnut-card thread="${gate}" merge="${fence}"/>`)
+    const merged = await fetch(`${base}/api/v1/tasks/${taskId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ merge_into: fence }) })
+    expect(merged.status, await merged.clone().text()).toBe(200)
+    const endedAt = await turnEnds(rows, `Inward: the path outside is narrow. This is part of the fence.\n\n<walnut-card thread="${fence}" state="answered"/>`)
     const q = await questionAfter(endedAt)
     expect(q.threads.find((t) => t.id === gate && !t.closed && !t.mergedInto)).toBeUndefined()
     expect(of(q.threads, fence)!.messages.map((m) => m.text)).toContain('And the gate, which way should it swing?')

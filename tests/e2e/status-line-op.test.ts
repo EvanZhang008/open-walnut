@@ -12,8 +12,9 @@
  *     turn's end: the bound is the session record's turn ends (only a turn's end writes them), so
  *     the question still leaves the thread out and the card holds the op's summary;
  *   - a row of that thread is told something (here a card line of the reply that could not be
- *     read), so the question lists it, and the answer gives it other words: the line yields, the
- *     card holds the op's summary, and the session is told;
+ *     read), so the question lists it, and the answer names it another state (a status answer moves
+ *     the state alone, its words written nowhere): the line yields, the card holds the op's summary
+ *     and state, and the session is told;
  *   - the turn's end is heard twice (its result, then a settle a snapshot saw: both run the
  *     turn-end hook), as 14 of 25 turn ends were recorded twice in production: still one turn, so
  *     the question leaves the thread out and the card holds the op's summary.
@@ -56,8 +57,8 @@ const op = async (args: Record<string, unknown>) => {
   expect(r.ok, JSON.stringify(r)).toBe(true)
 }
 const refOf = (prompt: string): string | undefined => new RegExp(`\\b(t\\d+) "${TITLE}" \\(`).exec(prompt)?.[1]
-/** The session's answer: its state, and a line with other words for the shelves thread when the question lists it. */
-const answer = (prompt: string): string => { const ref = refOf(prompt); return ref ? `${WORKING}\nFOR_USER_THREAD: ${ref} | working | ${SHORT}` : WORKING }
+/** The session's answer: its state, and a line in another state for the shelves thread when the question lists it. */
+const answer = (prompt: string): string => { const ref = refOf(prompt); return ref ? `${WORKING}\nFOR_USER_THREAD: ${ref} | waiting | ${SHORT}` : WORKING }
 /** The session sets its task's report mid-turn (task_report_set), as the reviewer's case did. */
 const reportSet = async () => {
   const r = await executeOp('task_report_set', { id: flow.taskId, report: { state: 'working', next: 'Fitting the shelves.' } }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
@@ -114,7 +115,7 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE3 })
   }, 40_000)
 
-  it('a row told something is listed, and its line with other words yields: the card holds, the session is told', async () => {
+  it('a row told something is listed, and its line in another state yields: the card holds, the session is told', async () => {
     await say('Does the pipe change anything?', id)
     const rows = await cliTakes()
     await op({ id, state: 'working', reply: PICTURE2 })

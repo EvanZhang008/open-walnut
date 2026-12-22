@@ -48,9 +48,24 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 }
 
 const WORDS = 'Sow the carrots thirty centimetres apart once the soil thaws.'
-/** The reply: its thread's opening line, the words, its end line (`{thread}`: the thread Walnut filed his message in). */
+/** The reply: its thread's opening line, the words, its end line (`{thread}`: the card his message went on, which its hint names). */
 const said = ['Here is when to sow.', '', '<walnut-card open="{thread}"/>', WORDS, '<walnut-card thread="{thread}" state="answered" latest="after the thaw"/>', '', 'Ask me about the peas next.'].join('\n')
 const asking = `stream-partial-say:${Buffer.from(said).toString('base64url')}`
+
+/**
+ * The session opens the subject's card itself (thread_create, its own; his question on it makes it working) before he asks: his chat is
+ * held as chat until a thread takes it, and the stand-in CLI cannot call thread_create mid-turn, so his
+ * question goes on the card (its Follow up) and its hint names the thread the reply's lines write.
+ */
+async function sessionCard(taskId: string, sid: string, title: string): Promise<string> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${taskId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': sid },
+    body: JSON.stringify({ title, text: `${title}: his question comes next.`, description: `${title}, asked in the chat.`, state: 'answered', reply: `${title}: his question comes next.` }),
+  })
+  const body = await res.text()
+  expect(res.status, body).toBe(201)
+  return (JSON.parse(body) as { thread: { id: string } }).thread.id
+}
 
 /** What the session hooks cached for `sid` (session-hooks/payload.ts), when anything. */
 function cachedTask(sid: string): Task | undefined {
@@ -96,13 +111,14 @@ describe('a turn end after Threads were turned on reads the task as it is now', 
     expect(cachedTask(sid)?.threads_on).toBeFalsy()
     // He turns Threads on and asks, well inside the cache's 10 s.
     expect((await api('PATCH', `/api/tasks/${taskId}`, { threads_on: true })).status).toBe(200)
-    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking })
+    const card = await sessionCard(taskId, sid, 'Carrot row')
+    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking, threadId: card })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
     // The reply's line is read at its end: his question has the turn's words, and the thread reads answered.
     await vi.waitFor(async () => {
       const t = (await readThreads(taskId)).threads.find((x) => x.messages.some((m) => m.text.startsWith('stream-partial-say:')))
       expect(t, 'his message filed in a thread').toBeTruthy()
-      expect(t!.messages[0]!.answer).toMatchObject({ text: WORDS, part: true })
+      expect(t!.messages.find((m) => m.text.startsWith('stream-partial-say:'))!.answer).toMatchObject({ text: WORDS, part: true })
       expect(t!.state).toBe('answered')
     }, { timeout: 30_000, interval: 250 })
     await vi.waitFor(async () => { expect(await getQueue(sid)).toEqual([]) }, { timeout: 30_000, interval: 100 })

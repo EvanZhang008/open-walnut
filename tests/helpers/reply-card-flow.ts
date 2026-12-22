@@ -234,6 +234,44 @@ export async function filedUnderNow(row: QueuedMessage, taskId: string = flow.ta
 }
 
 /**
+ * The card his message is on, as a session makes it now (only the agent files his messages, 2026-12-19):
+ * the thread its hint names, or, for his chat held while the turn runs, the held thread opened by
+ * thread_create from chat as the session would (its id stays). With request numbers on it takes that
+ * message alone ("#n"); else every message of his still held this turn. Its title is his words, cut.
+ */
+export async function cardOf(row: QueuedMessage, on: { base: string; taskId: string; sid: string } = flow): Promise<string> {
+  const named = homeNamed(hintOf(row))
+  if (named) return named
+  // A session opens his message only once its CLI read the line (takenByOpen); a line already taken stays as it is.
+  if (on === flow) cliStarts([row])
+  const held = await filedUnderNow(row, on.taskId)
+  const t = (await readThreads(on.taskId)).threads.find((x) => x.id === held)!
+  if (!t.chatOnly) return held
+  const req = t.messages[0]?.req
+  const words = parseHinted(row.message).text.replace(/<walnut-message\b[\s\S]*?<\/walnut-message>/g, '').trim()
+  const title = words.length > 40 ? `${words.slice(0, 39)}\u2026` : words
+  const res = await fetch(`${on.base}/api/v1/tasks/${on.taskId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': on.sid },
+    body: JSON.stringify({ from: 'chat', title, tldr: `${title}: not answered yet.`, description: `His message: ${title}`, ...(req !== undefined ? { messages: [`#${req}`] } : {}) }),
+  })
+  const body = await res.text()
+  expect(res.status, body).toBe(201)
+  return (JSON.parse(body) as { thread: { id: string } }).thread.id
+}
+
+/**
+ * The flow's session joins thread `from` into `into` during its turn, by the call (thread_update
+ * merge_into): a card line's merge= merges nothing (thread-agent-files-switch.ts mergeLineRefused).
+ */
+export async function mergesThread(from: string, into: string, on: { base: string; taskId: string; sid: string } = flow): Promise<void> {
+  const res = await fetch(`${on.base}/api/v1/tasks/${on.taskId}/threads/${from}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': on.sid },
+    body: JSON.stringify({ merge_into: into }),
+  })
+  expect(res.status, await res.clone().text()).toBe(200)
+}
+
+/**
  * The flow's session opens a thread for his chat of this turn, as a session does: thread_create
  * {from: "chat"} (src/core/org/thread-explicit-open.ts), with a separate reason so it opens even beside
  * open threads. His held chat names no id a line could write (a status answer's line naming it is

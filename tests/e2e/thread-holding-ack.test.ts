@@ -37,7 +37,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0801'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b0802'
@@ -110,7 +110,7 @@ describe('holding words he can read get their own Acknowledge', () => {
   it('a reply with words for him under a working line: in the results group with an Acknowledge, in the list and the one-thread read', async () => {
     await say('Where do the tomatoes go this year?')
     const rows = await cliTakes()
-    beds = filedUnder(rows[0]!)
+    beds = await cardOf(rows[0]!)
     const asked = questionAfter(await turnEnds(rows, `${LONG}\n\n<walnut-card thread="${beds}" state="working"/>`))
     await vi.waitFor(async () => { expect((await listed(beds)).messages[0]!.answer).toMatchObject({ text: LONG, part: true, interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked
@@ -164,7 +164,7 @@ describe('holding words he can read get their own Acknowledge', () => {
   it('a hand-off with words of its own: his to read; his follow-up typed in their box reads them', async () => {
     await say('Why is the pond pump so loud?')
     const rows = await cliTakes()
-    pump = filedUnder(rows[0]!)
+    pump = await cardOf(rows[0]!)
     await tick()
     await nodePatch(pump, { add_tasks: [worker] })
     await tick()
@@ -207,7 +207,7 @@ describe('holding words he can read get their own Acknowledge', () => {
   it('his Acknowledge of a hand-off\'s words: Waiting, the result still owed, not closed', async () => {
     await say('Does the gate hinge need replacing?')
     const rows = await cliTakes()
-    const gate = filedUnder(rows[0]!)
+    const gate = await cardOf(rows[0]!)
     await tick()
     await nodePatch(gate, { add_tasks: [worker] })
     await tick()
@@ -226,11 +226,13 @@ describe('holding words he can read get their own Acknowledge', () => {
   }, 60_000)
 
   it('two messages one holding part answers: one box, one Acknowledge reads both', async () => {
+    // His first question is a card once the session read it; he types the second in its box while the
+    // turn runs, the turn's second line.
     await say('What goes in the herb bed?')
-    const first = (await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).json() as { threads: Listed[] }).threads
-    const herbs = first.find((x) => x.messages.some((m) => m.text === 'What goes in the herb bed?'))!.id
+    const one = await cliTakes()
+    const herbs = await cardOf(one[0]!)
     await say('and does mint need its own pot?', herbs)
-    const rows = await cliTakes()
+    const rows = [...one, ...await cliTakes()]
     expect(rows.length).toBe(2)
     const asked = questionAfter(await turnEnds(rows, `${LONG.replace('tomatoes and the beans', 'thyme, sage and parsley')}\n\n<walnut-card thread="${herbs}" state="working"/>`))
     await vi.waitFor(async () => {
@@ -251,7 +253,7 @@ describe('holding words he can read get their own Acknowledge', () => {
   it('a short holding line: his to read with its Acknowledge; his press leaves the card to Working', async () => {
     await say('Paint the shed door green')
     const rows = await cliTakes()
-    const shed = filedUnder(rows[0]!)
+    const shed = await cardOf(rows[0]!)
     const asked = questionAfter(await turnEnds(rows, `${BARE}\n\n<walnut-card thread="${shed}" state="working"/>`))
     await vi.waitFor(async () => { expect((await listed(shed)).messages[0]!.answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked
@@ -269,7 +271,7 @@ describe('holding words he can read get their own Acknowledge', () => {
   it('the switch off: a hand-off with words reads as today, out of his sight', async () => {
     await say('Is the hose long enough for the far bed?')
     const rows = await cliTakes()
-    const hose = filedUnder(rows[0]!)
+    const hose = await cardOf(rows[0]!)
     await tick()
     await nodePatch(hose, { add_tasks: [worker] })
     await tick()
@@ -299,13 +301,13 @@ describe('holding words he can read get their own Acknowledge', () => {
     // Last: his message stays with no reply (the turn never ends) and the clock is moved past the reminder.
     await say('When do the bulbs go in?')
     const rows = await cliTakes()
-    const bulbs = filedUnder(rows[0]!)
+    const bulbs = await cardOf(rows[0]!)
     const fresh = await listed(bulbs)
     expect(fresh).toMatchObject({ shown: false, counted: false, group: 'working' })
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 3600_000 })
     try {
       const t = await listed(bulbs)
-      expect(t).toMatchObject({ state: 'new', shown: true, counted: false, group: 'working' })
+      expect(t).toMatchObject({ state: 'working', shown: true, counted: false, group: 'working' })
       expect(boxes(t)).toEqual([{ kind: 'waiting', messages: [t.messages[0]!.id], ack: null }])
     } finally { vi.useRealTimers() }
   }, 60_000)
