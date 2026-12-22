@@ -31,7 +31,7 @@ import { rethrowFrozenWrite } from './org/frozen-read.js';
 import { bootPolicy } from './boot-policy.js';
 import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
-import { claimsWorkNothingWakes, deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
+import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
@@ -1310,10 +1310,12 @@ export function statusOf(
   const owned = explicitDecisionOwner(task, facts);
   const canonical = owned && folded.sameAsk?.id === owned.id
     ? { ...folded, asks: (folded.asks ?? []).filter((a) => a.id !== task.id && (!derived.decision?.id || a.decision?.id !== derived.decision.id)) } : folded;
-  const own = signInHeld(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), facts);
+  const own = ownThreadStillNeeds(signInHeld(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), facts), derived, input, nowMs);
+  // Its own ask item snoozed (withActions) is one more step that takes the ask off: the same rule after it.
+  const shown = (s: UserStatus): UserStatus => ownThreadStillNeeds(s, derived, input, nowMs);
   // The experiment: a leader's status follows its workers (worker-status.ts). Main and a VP keep
   // their own rule (orgNodeNeverNeeds, their Threads); a worker not derived yet reads its phase.
-  if (!facts.followWorkers || task.org_role || !children.length) return { input, status: withActions(task, facts, own, nowMs, input) };
+  if (!facts.followWorkers || task.org_role || !children.length) return { input, status: shown(withActions(task, facts, own, nowMs, input)) };
   // A worker not derived yet that handed back (NEED_ACTION) has a result to read: a bare Needs you
   // names no ask, and only an ask that rolls up makes its leader Needs you.
   const workers = children.map((c): UserStatus => {
@@ -1322,7 +1324,7 @@ export function statusOf(
     const state = fallbackUserState(c.phase, c.status);
     return state === 'needs' ? { state: 'read', toRead: 'result' } : { state };
   });
-  return { input, status: withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id }), nowMs, input), own };
+  return { input, status: shown(withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id }), nowMs, input)), own };
 }
 
 /** The live Action needed items of a task (action-needed.ts): its pending approvals, its sessions'
@@ -1408,6 +1410,35 @@ function relativesWithSignIn(task: Task, facts: StatusFacts, derived: UserStatus
     }
   }
   return out;
+}
+
+/**
+ * A step after the derive that took the task's own ask off Needs you (a sign-in held, a fold under
+ * another task's same ask, an answer from above, his snooze of its ask item) never hides a thread
+ * card of the task that still waits on him: that card is its Needs you then, as the derive makes it
+ * for any other non-ask status (user-status.ts taskThreadNeeds). 2026-12-22: a task's stale sign-in
+ * ask was held as a wait once sign-in worked, and its card asking another decision (whether to nudge
+ * a team that had not answered) left his Needs you with it. Kept from the steps: the subtasks' asks
+ * carried up, the fold (sameAsk) and the answer above (answeredFor), which the next derive and the
+ * teammates read, and the items and lines. A card asking the very ask the steps took off is that
+ * ask, not raised again. The steps never touch a status taken from a card (FOLDABLE_SOURCES).
+ */
+export function ownThreadStillNeeds(own: UserStatus, derived: UserStatus, input: UserStatusInput, nowMs = Date.now()): UserStatus {
+  if (own.state === 'needs' || derived.state !== 'needs' || derived.source === 'thread') return own;
+  const card = taskThreadNeeds(own, input);
+  if (card === own || (derived.ask && askKey(card.ask) === askKey(derived.ask))) return own;
+  const due = dueStatus(input.dueDate, nowMs);
+  const category = needsCategoryOf(card);
+  return {
+    ...card,
+    ...(own.asks ? { asks: own.asks } : {}),
+    ...(own.sameAsk ? { sameAsk: own.sameAsk } : {}),
+    ...(own.answeredFor ? { answeredFor: own.answeredFor } : {}),
+    ...(own.actions ? { actions: own.actions } : {}),
+    ...(own.lines ? { lines: own.lines } : {}),
+    ...(due ? { due } : {}),
+    ...(category ? { category } : {}),
+  };
 }
 
 /**

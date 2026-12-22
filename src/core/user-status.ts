@@ -1396,7 +1396,7 @@ function orgNodeNeverNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
  * running stays Working, a finished task Done, and its own ask (not Walnut's generic hand-back) speaks first. Main and the leads
  * carry their threads as counts instead (orgNodeNeverNeeds).
  */
-function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
+export function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
   const th = input.threads;
   if (input.isMain || input.isLead || !th || th.needs <= 0) return s;
   // Its own ask speaks first; Walnut's generic "its turn ended" is no ask, the thread's is.
