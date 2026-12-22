@@ -84,7 +84,7 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
-import { useKeysBelow, useReadToEnd } from './keys-below';
+import { useKeysBelow, useKeysFoot, useReadToEnd } from './keys-below';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
@@ -192,6 +192,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const firstLine = useRef<HTMLElement>(null);
   const lastLine = useRef<HTMLElement>(null);
   useReadToEnd(t.id, below && !live ? ack : null, firstLine, lastLine);
+  useKeysFoot(lastLine, below);
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
@@ -376,7 +377,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   // Each box's own status (boxStatusOf): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
-  const wordOf = (b: Box): ReactNode => { const s = conv && boxStatusOf(conv, b); return s ? <ConversationWord {...s} now={now} /> : null; };
+  const wordOf = (b: Box): ReactNode => { const s = conv && boxStatusOf(conv, boxes.decision && b.kind !== 'decision' ? { ...b, decisionApart: true } : b); return s ? <ConversationWord {...s} now={now} /> : null; };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (

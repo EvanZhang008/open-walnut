@@ -8,6 +8,9 @@
  *   "Acknowledge n replies", at the bottom.
  * - useReadToEnd / useReadBoxes: which answers he has had on screen, first line and last, so "Acknowledge
  *   n replies" never reads one he has not come to. Kept for the page, by thread and answer.
+ * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
+ *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
+ *   where they are under it: --keys-row.
  */
 import { useCallback, useEffect, useSyncExternalStore, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -33,6 +36,39 @@ function covered(el: HTMLElement): string {
   const row = el.parentElement?.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
   const bottom = (card ? px(getComputedStyle(card).getPropertyValue('--keys-foot')) : 58) + (row?.offsetHeight ?? 46);
   return `-${top}px 0px -${bottom - 2}px 0px`;
+}
+
+/** The card's own last rows, pinned at the list's bottom: the field, "Acknowledge n replies", the tools. */
+const FOOT = [':scope > .org-thread-follow.is-card-field', ':scope > .ask-card-answer', ':scope > .org-thread-actions', ':scope > .ask-card.org-thread-ask', ':scope.is-popped > .ask-card > .ask-card-answer'].join(', ');
+const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
+const watched = new WeakMap<Element, HTMLElement>();
+let sizes: ResizeObserver | undefined;
+
+/** One observer for every card: it reads all that changed, then writes, so a list of cards is laid out once. */
+function onSizes(hits: ResizeObserverEntry[]): void {
+  const cards = new Set<HTMLElement>();
+  for (const h of hits) { const card = watched.get(h.target); if (card && h.target.isConnected) cards.add(card); else sizes?.unobserve(h.target); }
+  const read = Array.from(cards, (card) => {
+    const parts = footOf(card);
+    const tall = (field: boolean) => Math.max(0, ...parts.filter((el) => el.classList.contains('is-card-field') === field).map((el) => el.offsetHeight));
+    const field = tall(true), keys = tall(false);
+    // Narrow, the field stands on the keys (its own `bottom`); else they are side by side.
+    const on = parts.find((el) => el.classList.contains('is-card-field'));
+    const stacked = !!on && Number.parseFloat(getComputedStyle(on).bottom) > 0;
+    return { card, room: { '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys } };
+  });
+  for (const { card, room } of read) for (const [name, px] of Object.entries(room)) if (px && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
+}
+
+/** Keeps --keys-foot (and --keys-row) of the card around `at` (any part of it) the height its own last rows have. */
+export function useKeysFoot(at: RefObject<Element | null>, on: boolean): void {
+  // After every draw: a row that came with it is watched too.
+  useEffect(() => {
+    const card = on && typeof ResizeObserver !== 'undefined' ? at.current?.closest<HTMLElement>(`.${KEYS_BELOW_CARD}`) : null;
+    if (!card) return;
+    sizes ??= new ResizeObserver(onSizes);
+    for (const el of footOf(card)) if (!watched.has(el)) { watched.set(el, card); sizes.observe(el); }
+  });
 }
 
 /**

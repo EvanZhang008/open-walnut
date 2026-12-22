@@ -48,8 +48,8 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   const left = boxesAckAll(t, boxes, { ...opts, min: 1, greyed });
   const unseen = !!left && !boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => greyed(a) || !isRead(a) });
   if (unseen) return null;
-  // Every box greyed by his presses: the button is off in its place, saying the last one he read.
-  if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{ackRepliesLabel(1)}</button>;
+  // Every box greyed by his presses: the button is off in its place, and counts none.
+  if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>All acknowledged</button>;
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (ackAllNow).
   const all = ackAllNow(t, boxes, opts, (a) => greyed(a) || !isRead(a));
   // Only answers still written are left: the button's room, counted, not the sticky row's key

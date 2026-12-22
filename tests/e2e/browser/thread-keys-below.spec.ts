@@ -39,8 +39,8 @@ const PAGE_ON = [...PROD, 'threads_conversation_status', 'threads_requests', 'th
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
-// His newest ask holds the open decision once the store has filed it there: then it waits on his decision.
-const STATUS = { old: /^acknowledged$/, short: /^read$/, snoozed: /^wait$/, long: /^read$/, mine: /^(wip|decide)$/ } as const
+// His newest ask is WIP though the store files the open decision under it: the decision's own message asks him.
+const STATUS = { old: /^acknowledged$/, short: /^read$/, snoozed: /^wait$/, long: /^read$/, mine: /^wip$/ } as const
 type Part = keyof typeof STATUS
 const PARTS = Object.keys(STATUS) as Part[]
 const CHOICES = ['Saturday morning', 'Sunday morning', 'After the rain']
@@ -235,6 +235,24 @@ async function endsWithFieldThenBatch(card: Locator, width: Width): Promise<void
   }
 }
 
+/**
+ * What is wrong with the card's last row: a node's own card draws it as two parts side by side, and one of
+ * another height leaves a band of the message under it; the key beside the field is not on the field's first
+ * line; or a message's pinned row stands lower than the row's top (a line came under the field).
+ */
+const lastRowFaults = (card: Locator) => card.evaluate((el) => {
+  const out: string[] = []
+  const rect = (sel: string) => el.querySelector(sel)?.getBoundingClientRect()
+  const popped = el.classList.contains('is-popped')
+  const field = rect(popped ? ':scope > .ask-card > .ask-card-answer' : ':scope > .is-card-field')!, tools = popped ? field : rect(':scope > .is-card-field ~ :is(.ask-card-answer, .ask-card)')!
+  if (Math.abs(field.top - tools.top) > 1 || Math.abs(field.bottom - tools.bottom) > 1) out.push(`the field is ${field.top} to ${field.bottom}, the keys ${tools.top} to ${tools.bottom}`)
+  const text = rect(popped ? ':scope > .ask-card > .ask-card-answer textarea' : ':scope > .is-card-field textarea')!, key = rect('[data-testid="org-thread-ack-all"]')
+  if (key) { const off = (key.top + key.bottom) / 2 - (text.top + text.bottom) / 2; if (Math.abs(off) > 3) out.push(`the key is ${Math.round(off)} px off the field's line`) }
+  const room = parseFloat(getComputedStyle(el).getPropertyValue('--keys-foot')), tall = Math.max(field.bottom, tools.bottom) - Math.min(field.top, tools.top)
+  if (Math.abs(room - tall) > 1) out.push(`the room kept is ${room}, the row ${tall}`)
+  return out
+})
+
 /** One status: its Reply opens one focused field under the row, and Escape closes it with the focus back on the key. */
 async function opensThere(page: Page, box: Locator, what: string): Promise<void> {
   await bring(box, 'end')
@@ -303,13 +321,20 @@ for (const width of WIDTHS) {
       return {
         longer: b.top < n.top && b.bottom > f.bottom + 40, apart: n.bottom <= f.top,
         inView: n.top >= 0 && n.bottom <= window.innerHeight && f.top >= 0 && f.bottom <= window.innerHeight,
-        nameOnTop: onTop(name, n.left + 12, n.top + n.height / 2), footOnTop: onTop(foot, f.left + 24, f.top + f.height / 2),
+        nameOnTop: onTop(name, n.left + 12, n.top + n.height / 2), footOnTop: onTop(foot, f.left + 24, f.top + f.height / 2) && onTop(foot, f.left + 24, f.bottom - 4),
       }
     })
     expect(seen).toEqual({ longer: true, apart: true, inView: true, nameOnTop: true, footOnTop: true })
     await expect(ackKey(long), 'pressable from the middle of it').toBeVisible()
     await expect(nameOf(card)).toBeInViewport()
     await still(page, card, '3-middle-of-the-long-answer', width)
+    if (width === 1280) expect(await lastRowFaults(card), 'pinned over the long answer').toEqual([])
+    // Words for the decision bring their line under the field: the key stays beside the field, the message's row above both.
+    await cardField(card).pressSequentially('Sunday, if it stays dry')
+    await expect(card.getByText(/^Answers: Which day/).first()).toBeVisible()
+    if (width === 1280) await expect.poll(() => lastRowFaults(card), 'with a line under the field').toEqual([])
+    await still(page, card, '3b-typed-for-the-decision', width)
+    await cardField(card).fill('')
     await endsWithFieldThenBatch(card, width)
     await still(page, card, '4-end', width)
     expect(errors).toEqual([])
@@ -334,6 +359,7 @@ for (const width of WIDTHS) {
     await expect(decisionBox(card)).not.toHaveAttribute('data-ack-stay-box', /.*/)
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.filter((m) => [msg(width, WALK, 'short'), msg(width, WALK, 'long')].includes(m.id) && m.readAt).length, { timeout: 30_000 }).toBe(2)
     await decisionOpen(request, card, lead.task, id)
+    await expect(card.getByTestId('org-thread-ack-all-off'), 'none is left').toHaveText('All acknowledged')
     await bring(boxOf(card, msg(width, WALK, 'short')))
     expect(await messageFaults(boxOf(card, msg(width, WALK, 'short'))), 'the greyed message').toEqual([])
     await still(page, card, '5-acknowledged', width)
@@ -375,6 +401,14 @@ for (const width of WIDTHS) {
     const id = threadId(width, BELOW)
     const card = await openCard(page, width, id)
     await expect(card).toHaveClass(/is-popped/)
+    if (width === 1280) {
+      await expect(card.getByTestId('org-thread-id'), 'a source checkout shows the id').toBeVisible()
+      const from = card.locator('.ask-card-title > .org-thread-from')
+      await expect(from).toContainText('Prune the pears')
+      const [line, state] = [(await from.boundingBox())!, (await card.locator('.ask-card-title > .org-thread-state').boundingBox())!]
+      expect(line.width, 'room for where it is from, beside its status').toBeGreaterThan(150)
+      expect(Math.abs(line.y + line.height / 2 - state.y - state.height / 2), 'on one line').toBeLessThan(6)
+    }
     await expect(card).toHaveClass(/is-keys-below/)
     await showEarlier(card)
     for (const part of ['old', 'short', 'snoozed'] as const) {

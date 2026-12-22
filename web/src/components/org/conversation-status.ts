@@ -88,8 +88,8 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
   return status ? { requests, status } : null;
 }
 
-/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, and whether they ask him to read them. */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true }
+/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, and whether the card draws the open decision in a box of its own. */
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true; decisionApart?: true }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -125,7 +125,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     const stands = r.kind === 'ask' && standingAsk(all, t) === r;
     const status = served[r.id ?? post?.id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: stands && askHasChoices(r, t), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
     const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
-    return { r, status, ...(until ? { until } : {}) };
+    return { r, status, stands, ...(until ? { until } : {}) };
   };
   const urgent = (xs: ReturnType<typeof read>[]) => MESSAGE_STATUSES5.flatMap((s) => xs.filter((x) => x.status === s))[0];
   const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && b.ack ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
@@ -139,8 +139,9 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
   const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];
-  // His own words, or his ask on "on it": no word of the node here is for him.
-  const answers = (b.kind === 'opener' && opener?.by === 'human' ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !his || x.r.kind !== 'working');
+  // His own words, or his ask on "on it": no word of the node here is for him. The open decision filed under
+  // his ask is said once, by its own box where the card draws one.
+  const answers = (b.kind === 'opener' && opener?.by === 'human' ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
   const best = b.live ? undefined : urgent(answers);
   if (best) return said(best);
   if (b.ack || b.unread) return { status: 'read' };
