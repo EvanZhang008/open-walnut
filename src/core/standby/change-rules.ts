@@ -40,9 +40,11 @@ export const CHANGE_RULES: Readonly<Record<ChangeRule, string>> = {
   'quiet-through-moment': 'a copy counts while the file\'s stat held from before its read until after the moment; else it is read again, in a later round if need be',
 }
 
-/** git's object store: loose objects (sha1 or sha256) and the files of a pack. */
+/** A loose git object (sha1 or sha256): its dir and file name are its id. */
+const LOOSE_OBJECT = /^\.git\/objects\/([0-9a-f]{2})\/([0-9a-f]{38}|[0-9a-f]{62})$/
+/** git's object store: loose objects and the files of a pack. */
 const CONTENT_ADDRESSED = [
-  /^\.git\/objects\/[0-9a-f]{2}\/(?:[0-9a-f]{38}|[0-9a-f]{62})$/,
+  LOOSE_OBJECT,
   /^\.git\/objects\/pack\/pack-(?:[0-9a-f]{40}|[0-9a-f]{64})\.(?:pack|idx|rev|bitmap|mtimes)$/,
 ]
 
@@ -62,6 +64,12 @@ const NOT_COPIED_DIR = /^\.git\/objects\/(?:incoming-|tmp_objdir-)[^/]*$/
 
 export function isContentAddressed(rel: string): boolean {
   return CONTENT_ADDRESSED.some((re) => re.test(rel))
+}
+
+/** The id of the loose git object at `rel`, or null for any other path. */
+export function looseObjectId(rel: string): string | null {
+  const m = LOOSE_OBJECT.exec(rel)
+  return m ? m[1] + m[2] : null
 }
 
 /** A path the batch never copies: a git command's scratch (`not-copied`). */

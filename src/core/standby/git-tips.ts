@@ -9,11 +9,14 @@
  * still hash to the batch's (a ref that moved since is not checked). A pack is looked up in its
  * .idx (version 2: a fanout table, then the sorted object names). An object the home itself does
  * not hold either (a shallow or damaged repo) is the leader's state, not the batch's miss.
+ *
+ * The same lookup tells whether a loose object that went before the batch read it is in the
+ * batch anyway, in a pack a repack moved it into (unpackedObjects).
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { sha256 } from './chunks.js'
-import { isNotCopiedPath } from './change-rules.js'
+import { isNotCopiedPath, looseObjectId } from './change-rules.js'
 import type { BatchFile } from './types.js'
 
 const REF_FILE = /^\.git\/(?:HEAD|packed-refs|refs\/.+)$/
@@ -69,6 +72,27 @@ async function holds(home: string, id: string, loose: (rel: string) => boolean |
   return false
 }
 
+/** The batch's packs: each .idx it holds with its .pack beside it (a pack holds an object only so). */
+function batchPacks(files: ReadonlyMap<string, BatchFile>): string[] {
+  return [...files.keys()].filter((p) => IDX_FILE.test(p) && files.has(packOf(p)))
+}
+
+/**
+ * Of loose objects that went before the batch read them, the ones no pack of the batch holds.
+ * Git deletes a loose object once a pack holds its content (a repack) or once it is unreachable
+ * and older than the prune age: one a pack of the batch holds is in the batch all the same.
+ */
+export async function unpackedObjects(home: string, files: ReadonlyMap<string, BatchFile>, gone: readonly string[]): Promise<string[]> {
+  // The newest packs first (the round adds them last): a repack's pack holds the objects it pruned.
+  const idx = batchPacks(files).reverse()
+  const out: string[] = []
+  for (const rel of gone) {
+    const id = looseObjectId(rel)
+    if (!id || !(await holds(home, id, (r) => files.has(r), idx))) out.push(rel)
+  }
+  return out
+}
+
 /** Refs of the batch that name an object the batch lacks while the home holds it: `<ref> names <id>`. */
 export async function missingRefTips(home: string, files: ReadonlyMap<string, BatchFile>): Promise<string[]> {
   const tips = new Map<string, string>()
@@ -82,8 +106,7 @@ export async function missingRefTips(home: string, files: ReadonlyMap<string, Ba
     }
   }
   if (!tips.size) return []
-  // A pack holds an object only with its .pack beside its .idx.
-  const batchIdx = [...files.keys()].filter((p) => IDX_FILE.test(p) && files.has(packOf(p)))
+  const batchIdx = batchPacks(files)
   let homeIdx: string[] | null = null
   const missing: string[] = []
   for (const [id, ref] of tips) {

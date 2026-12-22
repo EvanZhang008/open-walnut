@@ -47,9 +47,9 @@ function seedFiller(home: string, files: number): void {
  * Every tick it writes a loose object (a temp file renamed to the hash of its bytes) and touches
  * an older one (git freshens an object it writes again); every 8th tick it moves the branch and
  * rewrites the index through a lock file renamed into place; every 25th it packs the loose
- * objects into a new pack (pack, then idx) and removes the loose ones it packed, and every 75th
- * packs everything and removes the old packs. A plain file is rewritten in place every tick (a
- * writer outside the write gate).
+ * objects into a new pack (pack, then an idx in git's version 2 layout, which the batch reads)
+ * and removes the loose ones it packed, and every 75th packs everything and removes the old
+ * packs. A plain file is rewritten in place every tick (a writer outside the write gate).
  */
 const GIT_WRITER = String.raw`
 import crypto from 'node:crypto'
@@ -70,6 +70,15 @@ const loose = () => {
   return out
 }
 const replace = (lock, target, body) => { fs.writeFileSync(lock, body); fs.renameSync(lock, target) }
+// git's idx version 2 as far as a lookup reads it: magic, version, the fanout table, the sorted names.
+function idxV2(ids) {
+  const head = Buffer.alloc(8 + 256 * 4)
+  head.writeUInt32BE(0xff744f63, 0)
+  head.writeUInt32BE(2, 4)
+  const names = ids.map((id) => Buffer.from(id, 'hex')).sort(Buffer.compare)
+  for (let b = 0, n = 0; b < 256; b++) { while (n < names.length && names[n][0] <= b) n++; head.writeUInt32BE(n, 8 + b * 4) }
+  return Buffer.concat([head, ...names])
+}
 function writeObject(body) {
   const id = sha1(body)
   fs.mkdirSync(path.dirname(objPath(id)), { recursive: true })
@@ -90,7 +99,7 @@ function repack(full) {
   if (fs.existsSync(path.join(packDir, name + '.idx'))) return
   const sorted = Object.fromEntries(list.map((id) => [id, contents[id]]))
   replace(path.join(packDir, 'tmp_pack_' + crypto.randomBytes(3).toString('hex')), path.join(packDir, name + '.pack'), JSON.stringify(sorted))
-  replace(path.join(packDir, 'tmp_idx_' + crypto.randomBytes(3).toString('hex')), path.join(packDir, name + '.idx'), list.join('\n') + '\n')
+  replace(path.join(packDir, 'tmp_idx_' + crypto.randomBytes(3).toString('hex')), path.join(packDir, name + '.idx'), idxV2(list))
   // Only once the new pack is whole: the loose objects it holds go, and (full) the old packs, idx first.
   for (const id of ids) fs.rmSync(objPath(id), { force: true })
   if (full) for (const idx of old) if (!idx.startsWith(name)) {
@@ -157,6 +166,13 @@ function report(label: string, out: Awaited<ReturnType<typeof snapshotTo>>): voi
   fs.appendFileSync(file, `${JSON.stringify({ label, ok: out.ok, reason: out.ok ? undefined : out.reason, rounds, passes, roundFailures, catchUpMs: Math.round(catchUpMs), holdMs: Math.round(holdMs), totalMs: Math.round(totalMs), stagedFiles, heldStatFiles })}\n`)
 }
 
+/** The object names an idx the git writer wrote lists (version 2: after the fanout table, 20 bytes each). */
+function idxIds(file: string): string[] {
+  const buf = fs.readFileSync(file)
+  const count = buf.readUInt32BE(8 + 255 * 4)
+  return Array.from({ length: count }, (_, k) => buf.subarray(8 + 256 * 4 + k * 20, 8 + 256 * 4 + (k + 1) * 20).toString('hex'))
+}
+
 /** The copy's object store is whole: each loose object hashes to its name, each idx has its pack, and the branch's object is there. */
 function checkObjectStore(): { loose: number; packs: number } {
   const objects = copyOf('.git/objects')
@@ -169,7 +185,7 @@ function checkObjectStore(): { loose: number; packs: number } {
     const pack = path.join(objects, 'pack', f.replace(/\.idx$/, '.pack'))
     expect(fs.existsSync(pack), `${f} has its pack`).toBe(true)
     const body = JSON.parse(fs.readFileSync(pack, 'utf8')) as Record<string, string>
-    for (const id of fs.readFileSync(path.join(objects, 'pack', f), 'utf8').split('\n').filter(Boolean)) {
+    for (const id of idxIds(path.join(objects, 'pack', f))) {
       expect(crypto.createHash('sha1').update(Buffer.from(body[id] ?? '', 'base64')).digest('hex'), `${id} in ${f}`).toBe(id)
       inPacks.add(id)
     }

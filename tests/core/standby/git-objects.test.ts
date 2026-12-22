@@ -1,8 +1,8 @@
 /**
  * Git's object store in a batch (src/core/standby/change-rules.ts `content-addressed`,
  * batch-place.ts, git-tips.ts): an object git moves into a pack around the batch's moment is
- * never left out, a pack that comes or goes while a round reads the store fails that round, and
- * every object a ref of the batch names is in the batch.
+ * never left out, a repack while a round reads the store is taken in that round (it fails no
+ * round, however often it comes), and every object a ref of the batch names is in the batch.
  *
  * MACHINE SAFETY: every home and target is a temp dir; the readdir spy only adds files to the
  * test's own home and is restored after each test.
@@ -23,6 +23,19 @@ afterEach(async () => { vi.restoreAllMocks(); await sb?.cleanup(); sb = null })
 
 const sha1 = (b: Buffer | string) => crypto.createHash('sha1').update(b).digest('hex')
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** git's idx version 2 as far as a lookup reads it (git-tips.ts idxHas): magic, version, fanout, sorted names. */
+function idxV2(ids: string[]): Buffer {
+  const head = Buffer.alloc(8 + 256 * 4)
+  head.writeUInt32BE(0xff744f63, 0)
+  head.writeUInt32BE(2, 4)
+  const names = ids.map((id) => Buffer.from(id, 'hex')).sort(Buffer.compare)
+  for (let b = 0, n = 0; b < 256; b++) {
+    while (n < names.length && names[n]![0]! <= b) n++
+    head.writeUInt32BE(n, 8 + b * 4)
+  }
+  return Buffer.concat([head, ...names])
+}
 
 /** A body whose sha1 starts like `prefix`, so its loose object lands in a dir the walk listed. */
 function objectIn(prefix: string): { id: string; body: Buffer } {
@@ -91,22 +104,97 @@ describe('git objects in a batch', () => {
     expect(loose || inPack, 'the object the branch names is in the copy').toBe(true)
   })
 
-  it('a pack that comes while the round reads the store fails that round; the next takes it', async () => {
+  it('packs that come while the round reads the store, again and again, are taken in that round', async () => {
     const { home } = await homeWithRepo('git-pack-during-place')
     const packDir = path.join(home, '.git/objects/pack')
+    const made: string[] = []
     let lists = 0
     const readdir = fsp.readdir.bind(fsp)
     vi.spyOn(fsp, 'readdir').mockImplementation((async (p: fs.PathLike, o?: unknown) => {
       const got = await readdir(p as string, o as never)
-      // The second walk of the first round lists the pack dir; a repack renames a pack in right after.
-      if (String(p) === packDir && ++lists === 2) fs.writeFileSync(path.join(packDir, `pack-${'2'.repeat(40)}.pack`), 'p2')
+      // From the second walk on, every listing of the pack dir is followed by a repack renaming
+      // a new pack in: a round that failed over one would fail every round.
+      if (String(p) === packDir && ++lists >= 2 && made.length < 4) {
+        const name = `pack-${String(made.length + 2).repeat(40)}`
+        fs.writeFileSync(path.join(packDir, `${name}.pack`), `p${made.length}`)
+        fs.writeFileSync(path.join(packDir, `${name}.idx`), idxV2([]))
+        made.push(name)
+      }
       return got
     }) as never)
-    const out = await snapshotTo(home, sb!.target)
+    const out = await snapshotTo(home, sb!.target, { maxRounds: 2 })
     expect(out.ok, out.ok ? '' : out.reason).toBe(true)
     if (!out.ok) return
-    expect(out.stats.roundFailures).toEqual([expect.stringMatching(/\.git\/objects\/pack: a pack came or went while the batch read the object store/)])
-    expect(fs.existsSync(path.join(sb!.target, 'copy', `.git/objects/pack/pack-${'2'.repeat(40)}.pack`))).toBe(true)
+    expect(out.stats.rounds).toBe(1)
+    expect(out.stats.roundFailures).toEqual([])
+    expect(made).toHaveLength(4)
+    // The round listed the dir again after each one came, until it held still: each is in the copy.
+    for (const name of made) {
+      expect(fs.existsSync(path.join(sb!.target, 'copy', `.git/objects/pack/${name}.pack`)), name).toBe(true)
+      expect(fs.existsSync(path.join(sb!.target, 'copy', `.git/objects/pack/${name}.idx`)), name).toBe(true)
+    }
+  })
+
+  it('a loose object a repack moves into a new pack before the round read it is in the batch, in that pack, every round', async () => {
+    const { home, oldId } = await homeWithRepo('git-pruned-into-pack')
+    const moved: Array<{ id: string; pack: string }> = []
+    let pending: { id: string; body: Buffer; abs: string } | null = null
+    const out = await snapshotTo(home, sb!.target, {
+      maxRounds: 3,
+      hooks: {
+        // Before each round's moment: git writes an object and moves the branch to it.
+        afterCatchUp: async () => {
+          const { id, body } = objectIn(oldId.slice(0, 2))
+          const abs = path.join(home, '.git/objects', id.slice(0, 2), id.slice(2))
+          fs.writeFileSync(abs, body)
+          fs.writeFileSync(path.join(home, '.git/refs/heads/main'), `${id}\n`)
+          pending = { id, body, abs }
+          await pause(30)
+        },
+        // Right after the moment, before the round reads the new object: a repack moves it into a
+        // new pack (pack, then idx) and deletes the loose one.
+        afterHold: () => {
+          if (!pending) return
+          const pack = `.git/objects/pack/pack-${sha1(pending.id)}`
+          fs.writeFileSync(path.join(home, `${pack}.pack`), pending.body)
+          fs.writeFileSync(path.join(home, `${pack}.idx`), idxV2([pending.id]))
+          fs.rmSync(pending.abs)
+          moved.push({ id: pending.id, pack })
+          pending = null
+        },
+      },
+    })
+    expect(moved.length, 'the repack ran after the moment').toBeGreaterThan(0)
+    expect(out.ok, out.ok ? '' : out.reason).toBe(true)
+    if (!out.ok) return
+    expect(out.stats.roundFailures).toEqual([])
+    const copy = path.join(sb!.target, 'copy')
+    const head = fs.readFileSync(path.join(copy, '.git/refs/heads/main'), 'utf8').trim()
+    const { pack } = moved.find((m) => m.id === head)!
+    expect(await idxHas(path.join(copy, `${pack}.idx`), head), 'the object the branch names is in a pack of the copy').toBe(true)
+    expect(fs.existsSync(path.join(copy, `${pack}.pack`))).toBe(true)
+  })
+
+  it('a loose object that went before the round read it, in no pack of the batch, fails the round', async () => {
+    const { home, oldId } = await homeWithRepo('git-pruned-unpacked')
+    let made = 0
+    let next: string | null = null
+    const out = await snapshotTo(home, sb!.target, {
+      maxRounds: 2,
+      hooks: {
+        afterCatchUp: () => {
+          const { id, body } = objectIn(oldId.slice(0, 2))
+          next = path.join(home, '.git/objects', id.slice(0, 2), id.slice(2))
+          fs.writeFileSync(next, body)
+          made++
+        },
+        // Gone right after the moment, into no pack (a prune): the round cannot tell it is kept.
+        afterHold: () => { if (next) fs.rmSync(next); next = null },
+      },
+    })
+    expect(made).toBe(2)
+    expect(out.ok).toBe(false)
+    expect(!out.ok && out.reason).toMatch(/^\.git\/objects\/[0-9a-f]{2}\/[0-9a-f]{38}: gone/)
   })
 
   it('a branch naming an object no listing showed fails the round: the ref check under the rules', async () => {

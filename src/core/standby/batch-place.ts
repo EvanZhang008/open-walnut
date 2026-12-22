@@ -11,8 +11,10 @@
  *                         its size now, else a read now. Taken whether or not it existed at the
  *                         moment when it is there now (an object or pack that came after the
  *                         moment is one more git ignores, and the pack an object went into is
- *                         never left out); one known or perhaps there at the moment and gone with
- *                         no copy fails the round
+ *                         never left out); a loose object known or perhaps there at the moment
+ *                         and gone with no copy is returned (`gone`), which fails the round unless
+ *                         a pack of the round holds it (batch-round.ts); any other such name
+ *                         fails the round
  *   quiet-through-moment  a copy read at this moment; else one a stat read after the moment proves;
  *                         else, its last change before the moment, a read now; else the round fails
  */
@@ -20,12 +22,13 @@ import { log } from '../../logging/index.js'
 import { stagePrefix } from './append-only.js'
 import { provenBy, recordRead, type HoldView, type RoundPlan } from './batch-hold.js'
 import { RoundFailed, fileEntry, proofEntry, type BatchRun } from './batch-run.js'
-import { changeRuleOf } from './change-rules.js'
+import { changeRuleOf, looseObjectId } from './change-rules.js'
 import { sameStat, type ScanResult } from './scan.js'
 import { stageFile } from './stage.js'
 import type { BatchFile } from './types.js'
 
-export async function placePaths(run: BatchRun, plan: RoundPlan, view: HoldView, s2: ScanResult, out: Map<string, BatchFile>): Promise<void> {
+/** Returns the loose git objects that went with no copy, each with why: in the round only if one of its packs holds it. */
+export async function placePaths(run: BatchRun, plan: RoundPlan, view: HoldView, s2: ScanResult, out: Map<string, BatchFile>): Promise<Map<string, string>> {
   const { prev, proofs, stats, opts } = run
   const { s1, appendSet, round, failed } = plan
   const { names, moment, ctx } = view
@@ -36,6 +39,7 @@ export async function placePaths(run: BatchRun, plan: RoundPlan, view: HoldView,
     return proofEntry(rel, proofs.get(rel)!)
   }
   const paths = new Set([...s1.files.keys(), ...s2.files.keys(), ...names.listed])
+  const gone = new Map<string, string>()
   for (const rel of [...paths].sort()) {
     if (dbPaths.has(rel)) continue // copied as pinned
     const then = s1.files.get(rel)
@@ -55,7 +59,9 @@ export async function placePaths(run: BatchRun, plan: RoundPlan, view: HoldView,
         if (got) { out.set(rel, got); continue }
         // Came after the moment and went again: no state at the moment had it.
         if (existed === false) continue
-        throw new RoundFailed(`${rel}: ${failed.get(rel) ?? 'a git object went before the batch read it'}`)
+        const why = failed.get(rel) ?? 'a git object went before the batch read it'
+        if (looseObjectId(rel)) { gone.set(rel, why); continue }
+        throw new RoundFailed(`${rel}: ${why}`)
       }
       case 'prefix':
       case 'quiet-through-moment': {
@@ -92,4 +98,5 @@ export async function placePaths(run: BatchRun, plan: RoundPlan, view: HoldView,
       }
     }
   }
+  return gone
 }
