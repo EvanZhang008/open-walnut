@@ -7,7 +7,9 @@
  */
 const frozenLists = new WeakSet<readonly unknown[]>();
 
+/** Object.isFrozen(list), kept for a list found frozen. Anything not an object answers as Object.isFrozen does (true), never throws. */
 export function isFrozenList(list: readonly unknown[]): boolean {
+  if (typeof list !== 'object' || list === null) return Object.isFrozen(list);
   if (frozenLists.has(list)) return true;
   if (!Object.isFrozen(list)) return false;
   frozenLists.add(list);

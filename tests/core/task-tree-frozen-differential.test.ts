@@ -7,9 +7,13 @@
  * The boards: leader chains (some broken), Main, leads with projects and org_leads, plugin-only
  * tasks, router areas, open and finished tasks, creation-time ties. The lists after each step: the
  * same rows in a new list; a row replaced by a copy with a non-tree field changed (the shape holds)
- * or a tree field changed (a new shape); a task added or removed; and, for the boards whose rows are
- * not frozen (WALNUT_STORE_FREEZE=0, a test's list), a row edited in place, its org_leads pushed to,
- * read on the list it was indexed on and on the next one. Frozen boards mix in one unfrozen row.
+ * or a tree field changed (a new shape); a task added or removed; and edits in place, read again on
+ * the list they were made on (where a sealed list's shortcut fires) and on the next one:
+ *   loose boards (a test's list): rows and lists not frozen, a row edited, its org_leads pushed to;
+ *   frozen boards (the store, and WALNUT_STORE_FREEZE=0, where the list is frozen and its rows are not):
+ *     frozen lists of mostly sealed rows, some rows not frozen (edited with Object.assign) and some
+ *     frozen with org_leads not frozen (pushed to);
+ *   sealed-row boards: every row sealed, the list not frozen, an element of it replaced in place.
  */
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../../src/core/types.js'
@@ -57,16 +61,24 @@ function sealRow(t: Task): Task {
   if (t.org_leads) Object.freeze(t.org_leads)
   return Object.freeze(t)
 }
+/** A row frozen at its top only: its org_leads can still be pushed to. */
+function halfSealRow(r: Rng, t: Task): Task {
+  if (!t.org_leads) (t as { org_leads?: string[] }).org_leads = [r.pick(PROJECTS)]
+  return Object.freeze(t)
+}
 
-interface Board { frozen: boolean; list: Task[] | readonly Task[] }
+type Mode = 'loose' | 'frozen' | 'sealed-rows'
+interface Board { mode: Mode; list: Task[] | readonly Task[] }
 
 /** The next list the store would hand out, by one random write. */
 function step(r: Rng, b: Board): { list: readonly Task[]; inPlace: boolean } {
   const rows = [...b.list]
-  const copyOf = (t: Task, over: Partial<Task>) => { const c = { ...t, ...over } as Task; if (c.org_leads && over.org_leads === undefined) c.org_leads = [...c.org_leads]; return b.frozen && !r.chance(0.1) ? sealRow(c) : c }
+  const seal = (c: Task) => (b.mode === 'sealed-rows' || (b.mode === 'frozen' && !r.chance(0.1)) ? sealRow(c) : c)
+  const copyOf = (t: Task, over: Partial<Task>) => { const c = { ...t, ...over } as Task; if (c.org_leads && over.org_leads === undefined) c.org_leads = [...c.org_leads]; return seal(c) }
   const i = r.int(rows.length)
   const t = rows[i]!
-  const kind = r.int(b.frozen ? 6 : 9)
+  const KINDS: Record<Mode, readonly number[]> = { loose: [0, 1, 2, 3, 4, 5, 6, 7, 8], frozen: [0, 1, 2, 3, 4, 5, 9, 9, 10, 10], 'sealed-rows': [0, 1, 2, 3, 4, 5, 11, 11, 11] }
+  const kind = r.pick(KINDS[b.mode])
   let inPlace = false
   switch (kind) {
     case 0: break // a new list of the same rows
@@ -79,8 +91,31 @@ function step(r: Rng, b: Board): { list: readonly Task[]; inPlace: boolean } {
     case 6: Object.assign(t, r.chance(0.5) ? { phase: r.pick(PHASES) } : { parent_task_id: r.pick(rows).id }); inPlace = true; break
     case 7: if (t.org_leads) (t.org_leads as string[]).push(r.pick(PROJECTS)); else Object.assign(t, { org_role: 'lead', org_leads: [r.pick(PROJECTS)] }); inPlace = true; break
     case 8: Object.assign(t, { project: r.pick(PROJECTS), router_area_id: r.pick(AREAS) }); inPlace = true; break
+    // Frozen boards: a row the store left unfrozen edited in place, on a frozen list.
+    case 9: {
+      const loose = rows.filter((x) => !Object.isFrozen(x))
+      if (loose.length) { Object.assign(r.pick(loose), r.chance(0.5) ? { parent_task_id: r.pick(rows).id } : { phase: r.pick(PHASES), project: r.pick(PROJECTS) }); inPlace = true }
+      break
+    }
+    // Frozen boards: a frozen row whose org_leads is not frozen, pushed to.
+    case 10: {
+      const half = rows.filter((x) => Object.isFrozen(x) && x.org_leads && !Object.isFrozen(x.org_leads))
+      if (half.length) { (r.pick(half).org_leads as string[]).push(r.pick(PROJECTS)); inPlace = true }
+      break
+    }
+    // Sealed-row boards: the list (not frozen) gets a row of another tree in place of one of its rows,
+    // mostly one not frozen (a sealed one in its place is missed alike by the code before: the same
+    // object in the same list is all the shape check sees), and the next list a sealed copy of it.
+    case 11: {
+      const over = r.chance(0.5) ? { parent_task_id: r.pick(rows).id } : { project: r.pick(PROJECTS), router_area_id: r.pick(AREAS) }
+      const fresh = () => ({ ...t, ...over, ...(t.org_leads ? { org_leads: [...t.org_leads] } : {}) }) as Task
+      ;(b.list as Task[])[i] = r.chance(0.7) ? fresh() : sealRow(fresh())
+      rows[i] = sealRow(fresh())
+      inPlace = true
+      break
+    }
   }
-  return { list: b.frozen && r.chance(0.9) ? Object.freeze(rows) : rows, inPlace }
+  return { list: b.mode === 'frozen' && r.chance(0.9) ? Object.freeze(rows) : rows, inPlace }
 }
 
 /** Where the two implementations answered differently (empty: never). */
@@ -108,21 +143,25 @@ const SEEDS = 400
 describe('the frozen-list tree reads answer as the code before them did', () => {
   it(`${SEEDS} seeded boards, a run of writes each, every node read by both`, () => {
     let reads = 0
-    let inPlaceSteps = 0
-    let frozenBoards = 0
+    const inPlaceSteps: Record<Mode, number> = { loose: 0, frozen: 0, 'sealed-rows': 0 }
     for (let seed = 1; seed <= SEEDS; seed++) {
       const r = rng(seed)
-      const frozen = seed % 3 !== 0
-      if (frozen) frozenBoards++
+      const mode: Mode = (['loose', 'frozen', 'frozen', 'sealed-rows'] as const)[seed % 4]!
+      const frozen = mode !== 'loose'
       const n = 8 + r.int(40)
       const first: Task[] = []
       for (let k = 0; k < n; k++) first.push(randomTask(r, first.map((x) => x.id)))
-      let board: Board = { frozen, list: frozen ? Object.freeze(first.map((x) => (r.chance(0.95) ? sealRow(x) : x))) : first }
+      let board: Board = {
+        mode,
+        list: mode === 'loose' ? first
+          : mode === 'sealed-rows' ? first.map(sealRow)
+          : Object.freeze(first.map((x) => { const u = r.next(); return u < 0.85 ? sealRow(x) : u < 0.93 ? halfSealRow(r, x) : x })),
+      }
       let prev: readonly Task[] | null = null
       const steps = 4 + r.int(6)
       for (let s = 0; s <= steps; s++) {
         const list = board.list
-        const where = `seed ${seed} step ${s}${frozen ? ' frozen' : ''}`
+        const where = `seed ${seed} step ${s} ${mode}${frozen && Object.isFrozen(list) ? ' list frozen' : ''}`
         // The two readers in a random order and mix, as the node view, the status pass and the threads above interleave.
         const ids = list.map((x) => x.id)
         const order = [...ids, ...ids.slice(0, 3)].sort(() => r.next() - 0.5)
@@ -136,17 +175,20 @@ describe('the frozen-list tree reads answer as the code before them did', () => 
         if (s === steps) break
         const next = step(r, board)
         if (next.inPlace) {
-          inPlaceSteps++
-          // Read the edited rows on the list they were indexed on, then go on with a new list of them.
-          for (const id of ids.slice(0, 4)) { compareTasks(id, list, true, `${where} edited in place`); compare(id, list, false, `${where} edited in place`); reads += 2 }
+          inPlaceSteps[mode]++
+          // Read every node again on the list the edit was made on, both opennesses (a key not read
+          // yet on it goes through the shape check), then go on with a new list of its rows.
+          for (const [k, id] of list.map((x) => x.id).entries()) {
+            const open = k % 2 === 0
+            compareTasks(id, list, open, `${where} edited in place`); compare(id, list, !open, `${where} edited in place`); reads += 2
+          }
         }
         prev = list
-        board = { frozen, list: next.list }
+        board = { mode, list: next.list }
       }
     }
     expect(differences).toEqual([])
     expect(reads).toBeGreaterThan(SEEDS * 50)
-    expect(inPlaceSteps).toBeGreaterThan(50)
-    expect(frozenBoards).toBeGreaterThan(SEEDS / 2)
+    for (const m of ['loose', 'frozen', 'sealed-rows'] as const) expect(inPlaceSteps[m], `${m} boards' in-place edits`).toBeGreaterThan(50)
   })
 })

@@ -2,6 +2,9 @@
  * src/core/task-tree-index.ts as it was before the frozen-list reads (trunk d5cd508690), kept only
  * so tests/core/task-tree-frozen-differential.test.ts can compare every answer of the new code with
  * the old one on the same boards. Not imported by src. Do not edit: it is the reference.
+ * Delete it, with tests/core/task-tree-frozen-differential.test.ts and
+ * tests/core/org/node-view-frozen-differential.test.ts, once the frozen-list reads have run in
+ * production a while with nothing found.
  */
 /**
  * The task tree of a task list: the tasks above a task (its leader chain), below it, and beside it

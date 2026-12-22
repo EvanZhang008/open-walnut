@@ -51,7 +51,10 @@ export interface ViewInputs {
   all: readonly Task[] | null;
   /** The node's row on `all` (null: none), when it was looked up. */
   node?: Task | null;
-  /** The rows treeAround gave, when it was read. */
+  /**
+   * The rows treeAround gave, when it was read: treeAroundTasks' own list, shared by every reader of
+   * that node on that task list and frozen. Never sort, splice or rewrite it; copy it first.
+   */
   around?: readonly Task[];
   own: Array<{ id: string; threads: readonly OrgThread[] }>;
   personAt?: { tasks: readonly Task[]; at: ReadonlyMap<string, string> };
