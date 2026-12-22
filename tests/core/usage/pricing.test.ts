@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeCost, priceUsage, priceReconciledUsage, findPricing, DEFAULT_PRICING, PRICING_VERSION } from '../../../src/core/usage/pricing.js';
 import type { PriceUsageParams } from '../../../src/core/usage/pricing.js';
+import { MODEL_CATALOG } from '../../../src/model/providers/model-catalog.js';
 
 describe('pricing', () => {
   describe('findPricing', () => {
@@ -88,6 +89,22 @@ describe('pricing', () => {
       expect(fast!.output).toBe(40.00);
       // Opus 5 keeps its own price; the new row must not shadow it.
       expect(findPricing('global.anthropic.claude-opus-5[1m]')!.pattern).toBe('claude-opus-5');
+    });
+
+    it('prices Opus 5.6 and Sonnet 5.6 by their own rows, at the prices of 5.5', () => {
+      const o56 = findPricing('global.anthropic.claude-opus-5-6[1m]')!;
+      expect(o56.pattern).toBe('claude-opus-5-6');
+      expect([o56.input, o56.output, o56.cacheWrite, o56.cacheWrite1h, o56.cacheRead]).toEqual([4.00, 20.00, 5.00, 8.00, 0.20]);
+      expect(findPricing('claude-opus-5-6-fast')!.pattern).toBe('claude-opus-5-6-fast');
+      const s56 = findPricing('global.anthropic.claude-sonnet-5-6')!;
+      expect(s56.pattern).toBe('claude-sonnet-5-6');
+      expect([s56.input, s56.output, s56.cacheWrite, s56.cacheWrite1h, s56.cacheRead]).toEqual([2.00, 10.00, 2.50, 4.00, 0.10]);
+    });
+
+    it('prices every 5.x Claude model of the catalog by its own version, never by a shorter name', () => {
+      const ids = [...MODEL_CATALOG.bedrock, ...MODEL_CATALOG.anthropic].map((m) => m.id).filter((id) => /claude-[a-z]+-5/.test(id));
+      expect(ids.length).toBeGreaterThan(5);
+      for (const id of ids) expect([id, findPricing(id)?.pattern]).toEqual([id, id.replace('global.anthropic.', '')]);
     });
 
     it('prices Sonnet 5.5 and Sonnet 5 at $2 / $10, Sonnet 5.5 cache reads at $0.10', () => {
@@ -227,6 +244,7 @@ describe('pricing', () => {
     };
 
     it.each([
+      ['claude-opus-5-6', 0.212376],
       ['claude-opus-5-5', 0.212376],
       ['claude-fable-5-2', 0.406472],
       ['claude-fable-5-1', 0.50809],
@@ -467,7 +485,7 @@ describe('pricing', () => {
       }).pricingStatus).toBe('unpriced');
     });
 
-    it.each(['unknown-model', 'claude-opus-5-50', 'claude-opus-5-6', 'claude-haiku-5-6', 'gpt-6.1-sol-preview', 'notclaude-opus-5-5'])('keeps unknown model %s unpriced', (model) => {
+    it.each(['unknown-model', 'claude-opus-5-50', 'claude-opus-5-7', 'claude-haiku-5-6', 'gpt-6.1-sol-preview', 'notclaude-opus-5-5'])('keeps unknown model %s unpriced', (model) => {
       expect(findPricing(model)).toBeUndefined();
       expect(priceUsage({ model, input_tokens: 100, output_tokens: 200 })).toEqual({
         costUsd: null, pricingStatus: 'unpriced', pricingVersion: PRICING_VERSION,

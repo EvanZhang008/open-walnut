@@ -11,6 +11,12 @@ Opus 5.5 needs Claude Code 2.1.280 or newer: host readiness checks every host's
 CLI against the floor of the configured default model
 (`src/core/hosts/claude-version-floor.ts`) and reports it as outdated below that.
 
+Update Claude Code before a default model moves: Opus 5.6 and Sonnet 5.6 need
+2.1.323 or newer, and an older CLI answers every message with `400 Claude Code
+<version> does not support this model`. A running session keeps the binary it
+started with, and it reads changed settings at once, so restart the sessions on
+the old version before the settings change, not after.
+
 ## Model Catalog Pipeline
 
 The `/model` menu, CLI `initialize.models[]`, and Walnut catalog use the same

@@ -15,6 +15,10 @@ export const MODEL_CATALOG: Record<string, ModelEntry[]> = {
   // The API has no -1m model; 1M capability is activated via the context-1m beta header.
   // model_id therefore redirects the -1m catalog entry to the real API endpoint.
   bedrock: [
+    // Opus 5.6 and Sonnet 5.6 (2026-12-22) have the shape and price of 5.5.
+    { id: 'global.anthropic.claude-opus-5-6', provider: 'bedrock',
+      label: 'Opus 5.6', max_tokens: 128_000, context_window: 1_000_000,
+      compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },
     // Opus 5.5 (2026-09-22) has the same shape as Opus 5: native 1M, 128K output,
     // adaptive thinking always on (the model card says it cannot be disabled),
     // and no -1m variant.
@@ -46,6 +50,9 @@ export const MODEL_CATALOG: Record<string, ModelEntry[]> = {
       model_id: 'global.anthropic.claude-opus-4-6-v1',
       label: 'Opus 4.6 (1M)', max_tokens: 128_000, context_window: 1_000_000,
       compat: { thinking_format: 'anthropic', supports_adaptive: true } },
+    { id: 'global.anthropic.claude-sonnet-5-6', provider: 'bedrock',
+      label: 'Sonnet 5.6', max_tokens: 128_000, context_window: 1_000_000,
+      compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },
     // Sonnet 5.5 (2026-09-28): native 1M on Bedrock too, 128K output, adaptive
     // thinking, no -1m variant.
     { id: 'global.anthropic.claude-sonnet-5-5', provider: 'bedrock',
@@ -72,6 +79,9 @@ export const MODEL_CATALOG: Record<string, ModelEntry[]> = {
   ],
   // ── Anthropic Direct API ──
   anthropic: [
+    { id: 'claude-opus-5-6', provider: 'anthropic',
+      label: 'Opus 5.6', max_tokens: 128_000, context_window: 1_000_000,
+      compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },
     { id: 'claude-opus-5-5', provider: 'anthropic',
       label: 'Opus 5.5', max_tokens: 128_000, context_window: 1_000_000,
       compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },
@@ -100,6 +110,9 @@ export const MODEL_CATALOG: Record<string, ModelEntry[]> = {
       model_id: 'claude-opus-4-6',
       label: 'Opus 4.6 (1M)', max_tokens: 128_000, context_window: 1_000_000,
       compat: { thinking_format: 'anthropic', supports_adaptive: true } },
+    { id: 'claude-sonnet-5-6', provider: 'anthropic',
+      label: 'Sonnet 5.6', max_tokens: 128_000, context_window: 1_000_000,
+      compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },
     { id: 'claude-sonnet-5-5', provider: 'anthropic',
       label: 'Sonnet 5.5', max_tokens: 128_000, context_window: 1_000_000,
       compat: { thinking_format: 'anthropic', supports_adaptive: true, native_1m: true } },

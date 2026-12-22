@@ -58,6 +58,9 @@ export const DEFAULT_PRICING: PricingEntry[] = [
   { pattern: 'claude-fable-5-1',    input: 10.00, output: 50.00, cacheWrite: 12.50, cacheWrite1h: 20.00, cacheRead: 0.25 },
   // Fable 5 kept a higher cache-read rate than 5.1.
   { pattern: 'claude-fable-5',      input: 10.00, output: 50.00, cacheWrite: 12.50, cacheWrite1h: 20.00, cacheRead: 1.00 },
+  // Opus 5.6 and Sonnet 5.6 (2026-12-22) kept the prices of 5.5.
+  { pattern: 'claude-opus-5-6-fast', input: 8.00, output: 40.00, cacheWrite: 10.00, cacheWrite1h: 16.00, cacheRead: 0.40 },
+  { pattern: 'claude-opus-5-6',     input: 4.00,  output: 20.00, cacheWrite: 5.00, cacheWrite1h: 8.00, cacheRead: 0.20 },
   { pattern: 'claude-opus-5-5-fast', input: 8.00, output: 40.00, cacheWrite: 10.00, cacheWrite1h: 16.00, cacheRead: 0.40 },
   { pattern: 'claude-opus-5-5',     input: 4.00,  output: 20.00, cacheWrite: 5.00, cacheWrite1h: 8.00, cacheRead: 0.20 },
   { pattern: 'claude-opus-5-fast',  input: 10.00, output: 50.00, cacheWrite: 12.50,  cacheWrite1h: 20.00, cacheRead: 1.00 },
@@ -70,6 +73,7 @@ export const DEFAULT_PRICING: PricingEntry[] = [
   { pattern: 'claude-opus-4',       input: 15.00, output: 75.00, cacheWrite: 18.75,  cacheWrite1h: 30.00, cacheRead: 1.50 },
   // Sonnet 5.5 (2026-09-28) kept Sonnet 5's token rates but halved cache reads.
   // Its row sits above 'claude-sonnet-5', which is a substring of it.
+  { pattern: 'claude-sonnet-5-6',   input: 2.00,  output: 10.00, cacheWrite: 2.50,   cacheWrite1h: 4.00, cacheRead: 0.10 },
   { pattern: 'claude-sonnet-5-5',   input: 2.00,  output: 10.00, cacheWrite: 2.50,   cacheWrite1h: 4.00, cacheRead: 0.10 },
   { pattern: 'claude-sonnet-5',     input: 2.00,  output: 10.00, cacheWrite: 2.50,   cacheWrite1h: 4.00, cacheRead: 0.20 },
   { pattern: 'claude-sonnet-4-5',   input: 3.00,  output: 15.00, cacheWrite: 3.75,   cacheWrite1h: 6.00, cacheRead: 0.30 },
@@ -261,7 +265,7 @@ export function priceWithEntry(entry: PricingEntry, params: PriceUsageParams, op
 }
 
 export function priceReconciledUsage(params: PriceUsageParams & { forwardedModel: string | null }): UsagePrice {
-  const published = ['claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-haiku-5-5'];
+  const published = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-haiku-5-5'];
   if (!published.includes(findPricing(params.model)?.pattern ?? '')
     || !params.forwardedModel?.startsWith('global.anthropic.claude-') || !params.model.startsWith('claude-')
     || findPricing(params.forwardedModel)?.pattern !== findPricing(params.model)?.pattern

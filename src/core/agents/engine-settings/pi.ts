@@ -22,7 +22,7 @@ const SESSION_ITEMS: readonly EngineSettingItem[] = [
   },
   {
     key: 'defaultModel', label: 'Model', type: 'text', default: null, placeholder: 'pi decides',
-    suggestions: ['global.anthropic.claude-opus-5-5', 'global.anthropic.claude-sonnet-5-5', 'claude-opus-5-5'],
+    suggestions: ['global.anthropic.claude-opus-5-6', 'global.anthropic.claude-sonnet-5-6', 'claude-opus-5-6'],
     file: USER, path: 'defaultModel', scope: 'sessions',
     help: 'The model id a new session starts with, as the provider names it (for Bedrock, the inference profile id).',
   },
