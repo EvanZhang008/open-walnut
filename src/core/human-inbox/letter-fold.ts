@@ -108,7 +108,7 @@ export function moveAlertLettersInto(into: LetterRecord, alerts: readonly Letter
   into.thread.push(...turns.sort((a, b) => a.at - b.at));
   for (const alert of alerts) {
     for (const op of [...(alert.joinedOps ?? []), ...(alert.createdByOp ? [alert.createdByOp] : [])]) noteJoinedOp(into, op);
-    close(alert, ALERT_MOVED[lang].replace('{subject}', into.subject.slice(0, 120)));
+    close(alert, ALERT_MOVED[lang].replace('{subject}', () => into.subject.slice(0, 120)));
   }
   return [...alerts];
 }
