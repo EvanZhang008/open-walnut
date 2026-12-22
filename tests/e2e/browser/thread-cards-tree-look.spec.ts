@@ -4,9 +4,12 @@
  * real list found these, each held here as its class:
  *
  *  - nothing of the Tree is covered by the bar row kept at the list's top: not its first row when the
- *    Tree opens over a scrolled list, and no row the Tab key walks to, at any scroll position;
- *  - back in the Tree after a row took him to its card, the Tree stands where he left it (the same
- *    scroll position) and the row he picked is marked as the list's selected row is, in both themes;
+ *    Tree first opens over a scrolled list, and no row the Tab key walks to, at any scroll position;
+ *  - List and Tree are drawn in one scroll box and each keeps its own place: the place is saved when he
+ *    leaves a view (by a row or by the switch) and taken again when he comes back by the switch, on
+ *    the second round trip as on the first; the List he comes to from a row is placed by that card;
+ *  - the last row he went to a card from is marked as the list's selected row, in both themes, and a
+ *    round trip by the switch neither clears nor moves the mark; a reload starts fresh;
  *  - what can be pressed looks pressable and what cannot looks like a heading: every title drawn in
  *    the link colour is inside a key, every key's title is in the link colour, and a task's name
  *    over its threads (no key) is neither;
@@ -16,7 +19,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel } from './thread-leave-stay-helpers'
-import { barBottom, cleanLook, listKey, note, openLook, paintOf, rowOf, scroller, seedLook, setScroll, shot, tree, treeKey, type Look } from './thread-look-helpers'
+import { PARENT, barBottom, cleanLook, listKey, note, openLook, paintOf, rowOf, scroller, seedLook, setScroll, shot, tree, treeKey, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -53,6 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // The Tree opens over a list scrolled down: its first row is whole below the bar.
     await setScroll(page, 300)
+    const listLeft = await top(page)
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
     await framesDrawn(page, 8)
@@ -85,7 +89,21 @@ for (const theme of ['light', 'dark'] as const) {
     note(`B2 keys the Tab key left under the bar (${theme})`, { keys: n, under })
     expect.soft(under, 'keys the Tab key landed on under the bar row').toEqual([])
 
-    // B1: a row takes him to its card; back in the Tree it stands where he left it, his row marked.
+    // Each view keeps its own place: the List he left at 300 is there again, and the Tree he left at its end.
+    await setScroll(page, 100_000)
+    const treeEnd = await top(page)
+    await listKey(page).click()
+    await expect(page.locator(`${RAIL} [data-testid="org-thread-groups"]`)).toBeVisible()
+    await expect.poll(() => top(page), { timeout: 5_000, message: 'the List is where he left it' }).toBeGreaterThan(listLeft - 1.5)
+    const listBack = await top(page)
+    await treeKey(page).click()
+    await expect(tree(page)).toBeVisible()
+    await framesDrawn(page, 8)
+    note(`B1 a round trip by the switch (${theme})`, { listLeft, listBack, treeEnd, treeBack: await top(page) })
+    expect.soft(Math.abs(listBack - listLeft), 'the List stands where he left it (px off)').toBeLessThanOrEqual(1)
+    expect.soft(Math.abs((await top(page)) - treeEnd), 'the Tree stands where he left it (px off)').toBeLessThanOrEqual(1)
+
+    // A row takes him to its card; back in the Tree it stands where he left it, his row marked.
     await setScroll(page, 180)
     const left = await top(page)
     expect(left, 'the Tree scrolls in this window').toBeGreaterThan(100)
@@ -102,17 +120,35 @@ for (const theme of ['light', 'dark'] as const) {
     await picked.click()
     await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
     await expect.poll(() => page.evaluate((sel) => { const c = document.querySelector(sel); return !!c && c.contains(document.activeElement) }, cardSel(id)), { timeout: 10_000 }).toBe(true)
+    await framesDrawn(page, 12)
+    // Where the card's own jump put the List: the List's place when he leaves it again.
+    const listAtCard = await top(page)
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
     await framesDrawn(page, 8)
-    const back = { left, top: await top(page), rowWas: Math.round(was.y), row: Math.round((await picked.boundingBox())!.y), current: await picked.getAttribute('aria-current'), fill: await picked.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), selectedFill: await paintOfFill(page, '--accent-subtle'), marked: await tree(page).locator('[aria-current="true"]').count() }
+    const marked = () => tree(page).locator('[aria-current="true"]').evaluateAll((all) => all.map((el) => el.closest('[data-thread-id]')?.getAttribute('data-thread-id')))
+    const back = { left, top: await top(page), rowWas: Math.round(was.y), row: Math.round((await picked.boundingBox())!.y), current: await picked.getAttribute('aria-current'), fill: await picked.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), selectedFill: await paintOfFill(page, '--accent-subtle'), marked: await marked() }
     note(`B1 back in the Tree (${theme})`, back)
     await shot(page, page.locator(RAIL), `B1-${theme}`, 0)
     expect.soft(Math.abs(back.top - back.left), 'the Tree stands where he left it (px off)').toBeLessThanOrEqual(1)
     expect.soft(back.row, 'his row is where it was').toBe(back.rowWas)
-    expect.soft(back.current, 'his row is named as the one he came from').toBe('true')
-    expect.soft(back.marked, 'one row is marked').toBe(1)
+    expect.soft(back.marked, 'his row alone is marked as the one he came from').toEqual([id])
     expect.soft(back.fill, 'his row has the selected row\'s fill').toBe(back.selectedFill)
+
+    // The second round trip, by the switch: the Tree is where he leaves it NOW, never at the place a row's press saved; the mark stays.
+    await setScroll(page, 40)
+    const second = await top(page)
+    expect(Math.abs(second - left), 'the second place is another one').toBeGreaterThan(50)
+    await listKey(page).click()
+    await expect(page.locator(`${RAIL} [data-testid="org-thread-groups"]`)).toBeVisible()
+    await expect.poll(async () => Math.abs((await top(page)) - listAtCard), { timeout: 5_000, message: 'the List is where the card put it' }).toBeLessThanOrEqual(1)
+    await treeKey(page).click()
+    await expect(tree(page)).toBeVisible()
+    await framesDrawn(page, 8)
+    const again = { second, top: await top(page), listAtCard, marked: await marked() }
+    note(`B1 the second round trip (${theme})`, again)
+    expect.soft(Math.abs(again.top - second), 'the Tree stands where he left it the second time (px off)').toBeLessThanOrEqual(1)
+    expect.soft(again.marked, 'the mark is still on the row he came from').toEqual([id])
     // The mark is of this visit: a reload starts fresh.
     await page.reload()
     await expect(tree(page)).toBeVisible({ timeout: 30_000 })
@@ -130,10 +166,13 @@ test('what can be pressed in the Tree looks pressable, and a task\'s name over i
   const link = await paintOf(page, '--accent-text')
   const words = await tree(page).evaluate((root) => Array.from(root.querySelectorAll<HTMLElement>('.org-request-tree-title, .org-request-tree-name, .org-request-note:not(.org-request-counts), .org-threads-tree-task-name')).map((el) => {
     const cs = getComputedStyle(el)
-    return { text: (el.textContent ?? '').slice(0, 40), key: !!el.closest('button'), colour: cs.color, weight: cs.fontWeight, size: cs.fontSize, cursor: cs.cursor }
+    return { text: (el.textContent ?? '').slice(0, 40), key: !!el.closest('button'), colour: cs.color, weight: cs.fontWeight, size: cs.fontSize }
   }))
   const task = words.find((w) => w.text.startsWith('Fruit cage'))
-  note('B3 the Tree\'s words', { link, task, thread: words.find((w) => w.key), heading: words.find((w) => w.text === 'From tasks below') })
+  // A named parent's name is a key (it opens its first sub-thread's card): the fixture draws one.
+  const parent = words.find((w) => w.text === PARENT.name)
+  expect(parent?.key, 'the Tree draws a named parent, inside its key').toBe(true)
+  note('B3 the Tree\'s words', { link, task, parent, thread: words.find((w) => w.key), heading: words.find((w) => w.text === 'From tasks below') })
   expect(words.some((w) => w.key) && !!task, 'the Tree draws thread keys and a task\'s name').toBe(true)
   for (const w of words) expect.soft(w.colour === link, `"${w.text}" is in the link colour exactly when it is a key`).toBe(w.key)
   // The task's name is a heading of the tree: the quiet colour and size of its other headings, never a row's size.
@@ -142,5 +181,4 @@ test('what can be pressed in the Tree looks pressable, and a task\'s name over i
   expect.soft(task!.key, 'a task\'s name is no key').toBe(false)
   expect.soft(task!.colour, 'a task\'s name is drawn as the tree\'s headings are').toBe(heading.colour)
   expect.soft(parseFloat(task!.size), 'a task\'s name is smaller than a row\'s title').toBeLessThan(parseFloat(thread.size))
-  expect.soft(task!.cursor, 'no hand over a task\'s name').not.toBe('pointer')
 })

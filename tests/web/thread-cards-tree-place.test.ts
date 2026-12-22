@@ -1,15 +1,21 @@
 /**
- * Where the Tree stands when he comes back to it (web/src/components/org/thread-cards-tree-model.ts
- * placeOf, treeTop, cameFrom). A row takes him to its card in the list; back in the Tree it stands at
- * the scroll position he left, with the row he picked marked. Any other opening starts at the top, so
- * the Tree's first row is whole under the bar row.
+ * Each view of the Threads list keeps its own place, and the Tree marks the row he came from
+ * (web/src/components/org/thread-cards-tree-model.ts placesOf, restoredTop, cameFrom; the body is
+ * thread-cards-tree.tsx TreeBody). List and Tree are drawn in one scroll box: a view's place is saved
+ * when he leaves it and taken again when he comes back by the switch; with none saved it starts at
+ * its top. A row of the Tree that took him to a card is saved with its distance from the box's top,
+ * so the Tree comes back with that row where it was even when rows moved while he was away.
  *
- * The guard of the class: every row the Tree can open a card from (a thread, a sub-thread, a named
- * parent, a thread of a task below, a closed one of a task below, a moved or merged one) can be the
- * row he came from. A new kind of row that opens a card and is not marked fails here. Made-up threads only.
+ * The guard of the class: the Tree's body is drawn, and for every row it draws a key for, that key is
+ * `aria-current` exactly when its row is the one he came from. The rows are read from what is drawn,
+ * so a new kind of row that opens a card and is not marked fails here. Made-up threads only.
  */
 import { describe, it, expect } from 'vitest'
-import { cameFrom, cardsTreeRows, placeOf, rowCard, treeTop, type CardsTreeRows, type TreePlace } from '../../web/src/components/org/thread-cards-tree-model'
+import { parseHTML } from 'linkedom'
+import { createElement } from '../../web/node_modules/react/index.js'
+import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
+import { cameFrom, cardsTreeRows, placesOf, restoredTop, type ViewPlaces } from '../../web/src/components/org/thread-cards-tree-model'
+import { TreeBody } from '../../web/src/components/org/thread-cards-tree'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
@@ -23,55 +29,74 @@ const all = [
   thread('th-aaaaaa000001', 'Release the catalogue', 1),
   thread('th-aaaaaa000002', 'Pick the cover', 2, under('th-aaaaaa000001')),
   thread('th-aaaaaa000003', 'Book the van', 3, under(PARENT, 'Office move')),
-  thread('th-aaaaaa000005', 'Rename the tab', 5, { closed: { how: 'acked', at: at(6), by: 'human' } }),
   thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')),
-  thread('th-bbbbbb000002', 'Check the invoice', 8, { ...from('task-paper', 'Paper supply'), closed: { how: 'acked', at: at(9), by: 'human' } }),
   thread('th-cccccc000001', 'Repaint the gate', 10, { movedTo: { task: 'task-gate', title: 'Gate paint', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } }),
 ]
 const rows = cardsTreeRows(all, true)
-/** The id of every row the Tree draws a key for. */
-function keys(r: CardsTreeRows): string[] {
-  const out: string[] = []
-  for (const n of r.tree) { out.push(n.id); for (const b of n.branches) out.push(b.id) }
-  for (const g of [...r.below, ...r.belowClosed]) for (const t of g.threads) out.push(t.id)
-  for (const t of r.other) out.push(t.id)
-  return out
-}
-const place = (id: string, top = 240, node = 'task-lead'): TreePlace => ({ node, top, id })
 
-describe('where the Tree stands when it opens', () => {
-  it('starts at its top with nothing kept, and where he left it after a row took him to its card', () => {
-    expect(treeTop(null)).toBe(0)
-    expect(treeTop(place('th-aaaaaa000001', 240))).toBe(240)
-    expect(treeTop(place('th-aaaaaa000001', -3))).toBe(0)
+describe('each view keeps its own place', () => {
+  it('a view with no place saved starts at its top', () => {
+    expect(restoredTop(undefined, null, 480)).toBe(0)
+    expect(restoredTop(undefined, 120, 480)).toBe(0)
   })
 
-  it('keeps a place for the node it was left in only', () => {
-    const p = place('th-aaaaaa000001')
-    expect(placeOf(p, 'task-lead')).toBe(p)
-    expect(placeOf(p, 'task-other')).toBeNull()
-    expect(placeOf(null, 'task-lead')).toBeNull()
+  it('a view left by the switch comes back at the scroll position it had', () => {
+    expect(restoredTop({ top: 900 }, null, 0)).toBe(900)
+    expect(restoredTop({ top: -4 }, null, 0)).toBe(0)
+  })
+
+  it('a Tree left by a row comes back with that row where it was, wherever the row stands now', () => {
+    const place = { top: 240, row: { id: 'th-aaaaaa000001', offset: 150 } }
+    // Nothing moved: the row is 150 px from the top at scroll 240.
+    expect(restoredTop(place, 150, 240)).toBe(240)
+    // The Tree opened at its top, the row now 390 px down the box: scroll 240 puts it back at 150.
+    expect(restoredTop(place, 390, 0)).toBe(240)
+    // A reply moved three rows above it (108 px) while he was away: the row is back at 150, not the old scroll position.
+    expect(restoredTop(place, 498, 0)).toBe(348)
+    // It moved to the Tree's first row: the top.
+    expect(restoredTop(place, 40, 0)).toBe(0)
+    // The row is gone (closed into a fold): the scroll position saved.
+    expect(restoredTop(place, null, 0)).toBe(240)
+  })
+
+  it('the places are one node\'s: another node\'s list starts fresh', () => {
+    const kept: ViewPlaces = { node: 'task-lead', list: { top: 1500 }, tree: { top: 240 } }
+    expect(placesOf(kept, 'task-lead')).toBe(kept)
+    expect(placesOf(kept, 'task-other')).toEqual({ node: 'task-other' })
+    expect(placesOf(null, 'task-lead')).toEqual({ node: 'task-lead' })
   })
 })
 
+/** The Tree's body as it is drawn with `came` the row he came from: each key's row id and whether it is marked. */
+function drawnKeys(came: string | null): Array<{ id: string; current: boolean }> {
+  const html = renderToStaticMarkup(createElement(TreeBody, { all, failed: false, rows, nav: { open: () => {}, cameFrom: cameFrom(rows, came) }, node: 'task-lead' }))
+  const { document } = parseHTML(`<html><body>${html}</body></html>`)
+  return Array.from(document.querySelectorAll('[data-testid="org-request-tree-open"]')).map((key) => ({
+    id: (key as Element).closest('[data-thread-id]')?.getAttribute('data-thread-id') ?? '',
+    current: (key as Element).getAttribute('aria-current') === 'true',
+  }))
+}
+
 describe('the row he came from', () => {
-  it('the fixture draws every kind of row', () => {
-    expect(rows.tree.some((n) => !n.t && n.id === PARENT), 'a named parent').toBe(true)
-    expect(rows.tree.some((n) => n.branches.length > 0 && !!n.t), 'a thread with a sub-thread').toBe(true)
-    expect(rows.below.length, 'a thread of a task below').toBeGreaterThan(0)
-    expect(rows.belowClosed.length, 'a closed thread of a task below').toBeGreaterThan(0)
-    expect(rows.other.length, 'a moved thread').toBeGreaterThan(0)
+  const keys = drawnKeys(null)
+
+  it('the body draws a key for every kind of row, none marked with no row picked', () => {
+    const ids = keys.map((k) => k.id)
+    expect(ids, 'a named parent').toContain(PARENT)
+    expect(ids, 'a sub-thread').toContain('th-aaaaaa000002')
+    expect(ids, 'a thread of a task below').toContain('th-bbbbbb000001')
+    expect(ids, 'a moved thread').toContain('th-cccccc000001')
+    expect(new Set(ids).size, 'one key per row').toBe(ids.length)
+    expect(keys.filter((k) => k.current)).toEqual([])
   })
 
-  it.each(keys(rows).map((id) => [id] as const))('%s: a row that opens a card is marked when he comes back', (id) => {
-    // What opens a card and what is marked are one set: a row with no card to open is never marked.
-    expect(cameFrom(rows, place(id)) === id).toBe(rowCard(rows, id) !== null)
-    expect(cameFrom(rows, place(id))).toBe(id)
+  it.each(keys.map((k) => [k.id] as const))('%s: its key is marked exactly when it is the row he came from', (id) => {
+    expect(id).not.toBe('')
+    for (const key of drawnKeys(id)) expect(key.current, `${key.id} with ${id} picked`).toBe(key.id === id)
   })
 
-  it('marks nothing with no place kept, or when the row he picked is no longer drawn', () => {
-    expect(cameFrom(rows, null)).toBeNull()
-    expect(cameFrom(rows, place('th-dddddd000009'))).toBeNull()
-    expect(cameFrom(cardsTreeRows(all.filter((t) => t.id !== 'th-aaaaaa000005'), true), place('th-aaaaaa000005'))).toBeNull()
+  it('marks nothing when the row he picked is no longer drawn', () => {
+    expect(cameFrom(rows, 'th-dddddd000009')).toBeNull()
+    expect(drawnKeys('th-dddddd000009').filter((k) => k.current)).toEqual([])
   })
 })

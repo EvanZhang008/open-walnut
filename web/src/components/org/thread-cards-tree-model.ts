@@ -139,14 +139,30 @@ export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
   return rows.other.some((t) => t.id === id) ? { id } : null;
 }
 
-/** Where he left the Tree of `node` when a row took him to its card: the list's scroll position then, and the row he picked. */
-export interface TreePlace { node: string; top: number; id: string }
+/**
+ * A view's place in the list's one scroll box (List and Tree are drawn in the same box): the box's
+ * scroll position when he left the view, and, when a row of the Tree took him away, that row with its
+ * distance from the box's top (rows reorder while he is away: a reply moves a row up).
+ */
+export interface ViewPlace { top: number; row?: { id: string; offset: number } }
 
-/** The place kept for this node's Tree, if any (the list of another node starts fresh). Pure. */
-export const placeOf = (place: TreePlace | null, node: string): TreePlace | null => (place && place.node === node ? place : null);
+/** The places kept for one node's list, one per view, each saved when he leaves that view. */
+export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace }
 
-/** Where the Tree's view stands when it opens: where he left it, else at its top, so its first row is whole under the bar row. Pure. */
-export const treeTop = (place: TreePlace | null): number => Math.max(0, place?.top ?? 0);
+/** The places kept for this node (another node's list starts fresh). Pure. */
+export const placesOf = (places: ViewPlaces | null, node: string): ViewPlaces => (places && places.node === node ? places : { node });
 
-/** The row marked as the one he came from: the row he picked, while the Tree still draws it. Pure. */
-export const cameFrom = (rows: CardsTreeRows, place: TreePlace | null): string | null => (place && rowCard(rows, place.id) ? place.id : null);
+/**
+ * The scroll position a view takes when he comes back to it: with no place saved, its top; with a row
+ * saved that is still drawn, the position that puts that row at the distance from the box's top it had
+ * (`rowNow`: its distance now, null when it is not drawn; `topNow`: the box's scroll position now);
+ * else the scroll position saved. Pure.
+ */
+export function restoredTop(place: ViewPlace | undefined, rowNow: number | null, topNow: number): number {
+  if (!place) return 0;
+  if (place.row && rowNow !== null) return Math.max(0, topNow + rowNow - place.row.offset);
+  return Math.max(0, place.top);
+}
+
+/** The row marked as the one he came from: the last row he went to a card from, while the Tree still draws it. Pure. */
+export const cameFrom = (rows: CardsTreeRows, id: string | null): string | null => (id && rowCard(rows, id) ? id : null);

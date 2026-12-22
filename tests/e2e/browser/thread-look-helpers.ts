@@ -19,6 +19,8 @@ export const FLAGS = [...PROD, 'threads_compact', 'threads_organize', 'threads_c
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true, threads_pop_up: true }
 
 const tid = (k: string) => `th-0f${k}`.padEnd(15, '0')
+/** A named parent (a name, no card of its own) with one sub-thread. */
+export const PARENT = { id: 'tp-0f00000000aa', name: 'Move the shed', child: tid('f1') }
 export const T = { frame: tid('a1'), barrel: tid('a2'), hedge: tid('b1'), pond: tid('c1'), posts: tid('d1'), netting: tid('d2'), beds: Array.from({ length: 14 }, (_, i) => tid(`e${i.toString(16)}`)) }
 
 export interface Look { project: string; lead: string; child: string; childTitle: string; made: string[]; release?: RestoreServerFlags }
@@ -46,6 +48,7 @@ export async function seedLook(request: APIRequestContext, name: string, stamp: 
     thread(T.barrel, 'Rain barrel', [q(248, 'Is the rain barrel full?', 'It is half full.'), q(246, 'After the storm?', 'Full, and the overflow runs to the pond.')]),
     thread(T.hedge, 'Hedge trimming', [q(300, 'Is the hedge cut?', 'The hedge is cut.', true)]),
     thread(T.pond, 'Pond liner', [q(280, 'Is the liner sound?', 'The liner has one small tear, patched today.')]),
+    { ...thread(PARENT.child, 'Which base for the shed', [q(270, 'Which base?', 'Slabs on sand.')]), branchOf: { id: PARENT.id, name: PARENT.name, by: 'agent', at: ago(2 * 24 * 60), via: 'walnut' } },
     ...T.beds.map((id, i) => thread(id, `Bed ${i + 1}: confirm the planting date`, [q(200 - i, `When is bed ${i + 1} planted?`, `Bed ${i + 1} is planted next week.`)], 100 + i)),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -84,9 +87,17 @@ export async function openLook(page: Page, look: Look, v: View, phone = false): 
 
 /** The list's own scroller. */
 export const scroller = (page: Page) => page.locator(`${RAIL} .org-rail-body`)
+/** The list scrolled to `top` (or its end) with the wheel, as he scrolls it: the list's keepers take a wheel as his. */
 export const setScroll = async (page: Page, top: number): Promise<void> => {
-  await scroller(page).evaluate((el, top) => { el.scrollTop = top }, top)
-  await framesDrawn(page, 6)
+  const box = (await scroller(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 24)
+  for (let i = 0; i < 6; i++) {
+    const at = await scroller(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
+    const to = Math.min(top, at.max)
+    if (Math.abs(at.top - to) < 1) break
+    await page.mouse.wheel(0, to - at.top)
+    await framesDrawn(page, 6)
+  }
 }
 export const treeKey = (page: Page) => page.locator(`${RAIL} [data-testid="thread-list-bar-keys"] [data-testid="org-threads-view-tree"]`)
 export const listKey = (page: Page) => page.locator(`${RAIL} [data-testid="thread-list-bar-keys"] [data-testid="org-threads-view-list"]`)
