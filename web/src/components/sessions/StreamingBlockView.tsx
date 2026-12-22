@@ -326,6 +326,10 @@ export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note
     // render React had under way, a page switch among them (2026-12-21, the lab's heavy page with
     // its four chats working, Home to Org: every switch rendered again had such a commit in it).
     // The node is the one React drew the seconds into.
+    // First the second it is as the line joins: the clock tells from the line's next second on, and
+    // this effect runs after the commit's write above, in a later task unless the commit was a sync
+    // one. A second that turned in between would else stand unshown until the one after it.
+    writeSecond(meta.current, startRef.current);
     return subscribeWorkingSecond(startRef.current, () => writeSecond(meta.current, startRef.current));
   }, [waiting]);
   return (

@@ -9,13 +9,15 @@
  * same words.
  *
  * A draw reads the clock as it renders, and React writes that reading when it commits. The line
- * writes the second again after every commit, so a draw committed after the clock wrote a newer
- * second (a render that yields, as a page switch's does) leaves the newer one on screen. And the
- * line leaves the clock when it waits and when it is gone.
+ * writes the second again after every commit, before the frame (a layout effect), so a draw
+ * committed after the clock wrote a newer second (a render that yields, as a page switch's does)
+ * leaves the newer one on screen. It writes it once more as it joins the clock (a passive effect,
+ * later than the commit), so a second that turned in between shows then and not a second late.
+ * And the line leaves the clock when it waits and when it is gone.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { createElement, act, Fragment, Profiler, type ReactNode } from '../../web/node_modules/react/index.js';
+import { createElement, act, Fragment, Profiler, useLayoutEffect, type ReactNode } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 
 vi.mock('@/api/ws', () => ({ wsClient: new Proxy({}, { get: (_t, prop) => (prop === 'state' ? 'connected' : () => () => {}) }) }));
@@ -101,11 +103,50 @@ describe('a working line\'s seconds', () => {
     // drawn after the line lets 200 ms pass, the clock's timer and its frame with them, and the
     // clock writes 4. The commit then writes what the draw read.
     let betweenDrawAndCommit: string | null | undefined;
-    const Later = () => { vi.advanceTimersByTime(200); betweenDrawAndCommit = meta()?.textContent; return null; };
+    let inTheCommit: string | null | undefined;
+    const Later = () => {
+      vi.advanceTimersByTime(200);
+      betweenDrawAndCommit = meta()?.textContent;
+      // Read where the frame is not yet drawn: a commit's layout effects run in the tree's order,
+      // the line's before this one, and all of them before the frame and before any passive effect.
+      useLayoutEffect(() => { inTheCommit = meta()?.textContent; });
+      return null;
+    };
     await act(async () => { root!.render(createElement(Fragment, null, line({ tokens: 1200 }), createElement(Later))); });
     expect(betweenDrawAndCommit, 'the clock wrote the newer second while the draw was not committed').toBe('4s');
-    expect(meta()?.textContent, 'the second it is at the commit, not the one the draw read').toBe('4s · 1.2k tokens');
+    expect(inTheCommit, 'the second it is at the commit, written before the frame: not the one the draw read').toBe('4s · 1.2k tokens');
+    expect(meta()?.textContent).toBe('4s · 1.2k tokens');
     expect(drawn()).toEqual(['4', 's', ' · 1.2k tokens']);
+  });
+
+  it('a second that turns between a commit and the line joining the clock shows as it joins, and no second after it is skipped', async () => {
+    await render({ tokens: 0 });
+    await pass(2000);
+    await render({ tokens: 0, waiting: true });
+    await pass(1900);
+    // Back at work at 3.9 s. The commit writes 3. The line joins the clock in a passive effect,
+    // which runs after the commit's layout effects (in a page, mostly a task later): the sibling
+    // after the line lets 200 ms pass in its layout effect, so the line's second turns in between.
+    let inTheCommit: string | null | undefined;
+    let passed = false;
+    const Later = () => {
+      useLayoutEffect(() => {
+        if (passed) return;
+        passed = true;
+        inTheCommit = meta()?.textContent;
+        vi.advanceTimersByTime(200);
+      });
+      return null;
+    };
+    await act(async () => { root!.render(createElement(Fragment, null, line({ tokens: 0 }), createElement(Later))); });
+    expect(inTheCommit, 'the commit wrote the second it was then').toBe('3s');
+    // Read every 100 ms over the next two seconds: what the line showed, each change once.
+    const seen = [meta()!.textContent];
+    for (let i = 0; i < 20; i++) {
+      await pass(100);
+      if (meta()!.textContent !== seen[seen.length - 1]) seen.push(meta()!.textContent);
+    }
+    expect(seen, 'the second it is as the line joins the clock, then each second after it').toEqual(['4s', '5s', '6s']);
   });
 
   it('the line leaves the clock while it waits and when it is gone: the clock holds no timer with no line', async () => {

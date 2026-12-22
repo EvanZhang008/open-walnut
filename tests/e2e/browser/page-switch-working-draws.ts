@@ -5,13 +5,17 @@
  *
  * The router renders a switch in a transition, and React starts that render again for any update of
  * higher priority that lands in it. A working line's second was such an update: state committed at
- * once (flushSync), once a second for each line. Measured on this page before the fix (2026-12-21):
- *  - Chromium, where frames keep coming while React renders: of the switches clicked just before
- *    the seconds turn, 6 of 8 in one run and 9 of 12 in another were rendered again, each line's
- *    commit starting the render anew; Org's page drew 2 to 5 times up to its mount;
- *  - WebKit, where few frames come while React renders and a line is told in a frame: 2 switches of
- *    24 in one run (the host's load 20 to 48) and 6 of 8 in another (load 60 to 91), each with a
- *    line's commit inside; the second render put the mount 230 to 640 ms later.
+ * once (flushSync), once a second for each line. Measured on this page before the fix (2026-12-21,
+ * three runs), in the switches clicked just before the seconds turn, as every switch here now is:
+ *  - Chromium, where frames keep coming while React renders: 6 of 8, 9 of 12 and 9 of 12 were
+ *    rendered again, each line's commit starting the render anew; Org's page drew 2 to 5 times up
+ *    to its mount in the first two runs and up to 15 times in the third (the host's load 14 to 16,
+ *    98 to 113 and 125 to 144, on 48 processors);
+ *  - WebKit, where few frames come while React renders and a line is told in a frame: none of 4 on
+ *    a quiet host (load 14 to 45), 6 of 8 and 7 of 8 on a loaded one (69 to 97 and 120 to 150),
+ *    each of those with a line's commit inside. The slowest of them mounted after 3.6 s and 4.6 s;
+ *    the three drawn once in those two runs took 1.5 to 1.7 s. The quiet run clicked its other 20
+ *    switches just after the seconds had turned, and 2 of those were rendered again.
  * The seconds are now written into the line's own text node
  * (web/src/components/sessions/StreamingBlockView.tsx WorkingIndicator), and the page's clocks sleep
  * while a switch is in flight (web/src/utils/working-clock.ts, minute-clock.ts).
@@ -40,12 +44,13 @@
  * tried here and was no guard: never red on the front end as it was, and on a loaded machine it
  * mostly could not judge. Nothing holds this switch's times in either engine.
  *
- * How often it is red on the front end as it was. Chromium: in both runs made, three switches in
- * four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
- * WebKit twin: in one run of two. Its other run's two were the 17th and the 22nd switch of 24, past
- * the 8 the twin reads; at 2 in 24 a run of 8 is red about every second time, and 24 switches take
- * WebKit over a quarter of an hour on a loaded machine. So the Chromium spec is the one that goes
- * red when a line commits its second again, and the twin says WebKit runs the same code clean.
+ * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
+ * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
+ * WebKit twin: in the two runs made on a loaded host, by 6 and by 7 switches of 8. On a quiet host
+ * it is not measured: only 4 switches were clicked this way there, none rendered again, and a
+ * line's second landed in few of WebKit's switches however they were clicked, so the twin may pass
+ * there. So the Chromium spec is the one that goes red when a line commits its second again, and
+ * the twin says WebKit runs the same code clean.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'

@@ -20,8 +20,9 @@
  * a switch in a transition, and React starts that render again for any update of higher priority
  * that lands in it, which a label committed at once (flushSync) and a store's telling
  * (useSyncExternalStore) both are. Measured in the lab (2026-12-21, WebKit, the heavy page with its
- * four chats working, Home > Org): every switch rendered again had a working line's second commit
- * in it, and none without was; one more render put the mount 230 to 640 ms later.
+ * four chats working, Home > Org, 8 switches): the two rendered again each had a working line's
+ * second commit in it and mounted at 822 and 890 ms; the six with none were rendered once and
+ * mounted at 598 to 733 ms.
  */
 import { log } from '@/utils/log';
 import { afterPaint } from './after-paint';
