@@ -9,9 +9,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareEnv, checkoutShareHookLine, shareCheckout, shareSources,
-} from '../../src/providers/checkout-share.js'
+import { CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareEnv, checkoutShareHookLine } from '../../src/providers/checkout-share.js'
+import { shareCheckout, shareSources } from '../../src/providers/checkout-share-run.js'
 
 let root = ''
 let src = ''
@@ -165,8 +164,8 @@ describe('disks', () => {
     const far = path.join(other, 'far')
     git(own, ['worktree', 'add', '-q', '--detach', far])
     git(root, ['clone', '-q', '--shared', own, dst])
-    expect(shareSources(dst)).toEqual([own])
-    expect(shareSources(far)).toEqual([])
+    expect(await shareSources(dst)).toEqual([own])
+    expect(await shareSources(far)).toEqual([])
   })
 })
 
@@ -174,12 +173,12 @@ describe('shareSources', () => {
   it('finds the source of a --shared clone, a plain local clone and a worktree; the same commit first', async () => {
     const own = path.join(root, `src-${n}`)
     git(root, ['clone', '-q', src, own])
-    expect(shareSources(own)[0]).toBe(src)
+    expect((await shareSources(own))[0]).toBe(src)
     const side = path.join(root, `side-${n}`)
     git(own, ['worktree', 'add', '-q', '-b', 'side', side])
     git(side, ['commit', '-q', '--allow-empty', '-m', 'two'])
     git(own, ['worktree', 'add', '-q', '-b', 'mine', dst, 'side'])
-    expect(shareSources(dst).slice(0, 2)).toEqual([side, own])
+    expect((await shareSources(dst)).slice(0, 2)).toEqual([side, own])
     git(own, ['worktree', 'remove', '--force', side])
   })
 })

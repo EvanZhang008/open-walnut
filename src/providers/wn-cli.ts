@@ -950,7 +950,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   // The screen gate for a helper script on this host: decided here, no Walnut asked (screen-gate.ts).
   if (argv[0] === 'screen-gate') return (await import('./screen-gate.js')).runScreenGateCli(argv.slice(1))
   // A new checkout shares its files' blocks with its source (checkout-share.ts): git's hook runs it, no Walnut asked.
-  if (argv[0] === 'share-checkout') return (await import('./checkout-share.js')).runCheckoutShareCli(argv.slice(1))
+  if (argv[0] === 'share-checkout') return (await import('./checkout-share-run.js')).runCheckoutShareCli(argv.slice(1))
   if (argv[0] === 'mcp') return runMcpCli(argv.slice(1))
   if (argv[0] === 'mcp-server') return runMcpServer(argv.slice(1))
   const parsed = parseWalnutCliArgs(argv)

@@ -221,6 +221,8 @@ const PM_BASELINE: Record<string, number> = {
   'src/providers/acp-host-artifacts.ts': 1,
   'src/providers/acp-survive.ts': 1,
   'src/providers/acp-worker/worker.ts': 1,
+  // `walnut share-checkout`: its own process (git's hook starts it), no server's loop to hold.
+  'src/providers/checkout-share-run.ts': 1,
   'src/providers/codex-app-server/launch.ts': 1,
   'src/providers/codex-app-server/rpc.ts': 1,
   'src/providers/codex-model-probe.ts': 1,

@@ -461,6 +461,7 @@ SOURCES=(
   src/providers/workspace-core.ts
   src/providers/workspace-fresh-base.ts
   src/providers/checkout-share.ts
+  src/providers/checkout-share-run.ts
   src/providers/line-fate-core.ts
   src/providers/stream-lean-tail-core.ts
   src/providers/marker-find-core.ts
