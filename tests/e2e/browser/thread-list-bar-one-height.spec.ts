@@ -61,7 +61,7 @@ const check = AB || process.env.BAR_ROW_SOFT ? expect.soft : expect
 const ON = [...PROD, SWEEP_ID, 'threads_cards_tree', 'threads_ack_clear', 'threads_organize']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_ack_stays: true, [SWEEP_ID]: true }
 const RAIL = '[data-testid="org-rail"]'
-const PLAIN = Array.from({ length: 16 }, (_, i) => `th-00000000c7${(i + 1).toString(16).padStart(2, '0')}`)
+const PLAIN = Array.from({ length: 20 }, (_, i) => `th-00000000c7${(i + 1).toString(16).padStart(2, '0')}`)
 const NEED = ['th-00000000c7f1', 'th-00000000c7f2']
 const OLD = ['th-00000000c781', 'th-00000000c782']
 /** A list with one result unread: his Acknowledge leaves nothing unseen, and the words stand in the count key's place. One list per walk. */

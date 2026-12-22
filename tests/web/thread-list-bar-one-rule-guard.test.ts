@@ -6,7 +6,8 @@
  * modules, so the parts of the rule that are written down fail here in a second:
  *
  *  - the row is its own query container, and each threshold is written once, as a `min-width` (a row
- *    of a width between two whole pixels is on one side of it, never on neither);
+ *    of a width between two whole pixels is on one side of it, never on neither); between the keys'
+ *    threshold and the one line's the decisions key is a line of its own, named, in a grid;
  *  - no line of the row wraps: the count's line, the keys, and every line under the count by one
  *    rule on the line's place, whose words are cut on one line and whose keys keep their size;
  *  - the keys' line is never wider than the row and its keys keep their size; in the count's line
@@ -34,13 +35,28 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(bodyOf(BAR, '.thread-list-bar')).toMatch(/container:\s*thread-list-bar\s*\/\s*inline-size/)
   })
 
-  it('each threshold is written once, as a min-width on the row: the keys\' and the older line\'s', () => {
+  it('each threshold is written once, as a min-width on the row: the keys\', the one line\'s and the older line\'s', () => {
     const queries = [...(BAR + SWEEP).matchAll(/@container\s+thread-list-bar\s*\(([^)]*)\)/g)].map((m) => m[1]!.replace(/\s+/g, ' ').trim())
-    expect(queries).toHaveLength(2)
+    expect(queries).toHaveLength(3)
     for (const q of queries) expect(q).toMatch(/^min-width: \d+px$/)
-    expect(new Set(queries).size, 'two thresholds, two widths').toBe(2)
-    // No other query reads the row: a rule on its width is one of the two above.
-    expect((BAR + SWEEP).match(/@container/g)).toHaveLength(2)
+    expect(new Set(queries).size, 'three thresholds, three widths').toBe(3)
+    // No other query reads the row: a rule on its width is one of the three above, and none is a range.
+    expect((BAR + SWEEP).match(/@container/g)).toHaveLength(3)
+  })
+
+  it('between the keys\' threshold and the one line\'s the decisions key is a line of its own, by its name: the line is a grid there, never a wrapping flex', () => {
+    const blocks = [...BAR.matchAll(/@container thread-list-bar \(min-width: (\d+)px\) \{\n([\s\S]*?)\n\}/g)].map((m) => ({ at: Number(m[1]), body: m[2]! }))
+    const keys = blocks.find((b) => b.body.includes('.thread-list-bar-keys'))!
+    const one = blocks.find((b) => b.body.includes('align-self: stretch'))!
+    expect(keys.at).toBeLessThan(one.at)
+    // The keys' block lays the count's box out as a grid and names the decisions key's line.
+    expect(keys.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*grid/)
+    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \{[^}]*grid-row:\s*2;[^}]*grid-column:\s*1 \/ -1/)
+    // The one line's block takes it back: one flex line, as under the keys' threshold.
+    expect(one.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*flex/)
+    // A phone 390 px wide (358 inside the row) is past the keys' threshold; the side pane (434 inside) past the one line's.
+    expect(keys.at).toBeLessThanOrEqual(358)
+    expect(one.at).toBeLessThanOrEqual(434)
   })
 
   it('no line of the row wraps: the count\'s line, the keys, and every line under the count by one rule', () => {
