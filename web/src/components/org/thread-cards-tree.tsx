@@ -297,7 +297,12 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // and under the list (which changes the box's range), then the place is read again and taken.
     const take = (): boolean => {
       if (box.querySelector(`[${PLACED_ATTR}]`)) return false;
-      if (Math.abs(off()) < 0.5) return true;
+      // A view with a place saved that stands there already: nothing to write, no one to tell. (A view
+      // with none goes to its top, the keeper told: the room it kept above the list goes too.)
+      if (place && Math.abs(off()) < 0.5) return true;
+      // The place is further down than the box can go: no write would move it, and the room the keeper
+      // gives back only shortens the box's range, so the keeper keeps what it holds.
+      if (off() > 0 && box.scrollTop >= box.scrollHeight - box.clientHeight - 0.5) return false;
       tellKeeperOf(box);
       const to = box.scrollTop + off();
       if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }
