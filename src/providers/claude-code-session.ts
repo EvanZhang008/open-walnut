@@ -12888,6 +12888,7 @@ export class ClaudeCodeSession {
               ...(this._host ? { host: this._host } : {}),
               models,
               fetchedAt: new Date(catSnapshot.fetchedAt).toISOString(),
+              ...(this._spawnTs ? { sourceSpawnTs: this._spawnTs } : {}),
             }, ['main-ai'], { source: 'session-runner' })
           })
           .catch(() => {})

@@ -23,6 +23,7 @@ import { noteHostTakesChecks } from '../sessions/session-command-gate.js'
 import { noteHostRecoversRestarts } from '../sessions/restart-recovery-side.js'
 import { noteHostQuietFact } from '../sessions/quiet-turn.js'
 import { noteHostQuietNotes } from '../sessions/host-quiet-notes.js'
+import { takeHostCatalog } from './leader-catalog.js'
 import { leaderDropHosts, leaderDropsOf } from './leader-drops.js'
 import { forgetHostResumes, noteHostResumes, noteSwitchAnyHost, setHostSwitchProbe } from './resume-hosts.js'
 import { hostHoldsNoneErr } from './host-api.js'
@@ -100,11 +101,15 @@ export function _setActiveLeaderSideForTesting(side: LeaderSide | null): void {
 export function sayHostFact(name: string, data: unknown, opts: { late: boolean; to?: string[]; at?: number }): void {
   // The edges of a quiet turn the host runs, before any reader asks isQuietTurn (sessions/quiet-turn.ts).
   noteHostQuietFact(name, data, (sid) => judgingHostOf(sid) !== null)
-  bus.emit(name, data, reemitDestinations(opts.to, bus.subscriberNames()), {
+  const say = (d: unknown): void => bus.emit(name, d, reemitDestinations(opts.to, bus.subscriberNames()), {
     source: 'host-channel',
     ...(opts.late ? { late: true as const } : {}),
     ...(typeof opts.at === 'number' && Number.isFinite(opts.at) ? { timestamp: opts.at } : {}),
   })
+  const sid = name === EventNames.SESSION_MODEL_CATALOG ? (data as { sessionId?: unknown } | null)?.sessionId : undefined
+  const host = typeof sid === 'string' ? judgingHostOf(sid) : null
+  if (host) takeHostCatalog(data, host, say)
+  else say(data)
 }
 
 export async function startLeaderSessionChannels(): Promise<() => void> {

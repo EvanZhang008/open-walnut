@@ -3736,6 +3736,8 @@ describe('ClaudeCodeSession.getModelCatalog', () => {
     (session as any).claudeSessionId = 'sid-cat-push';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (session as any)._cwd = '/tmp/proj';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (session as any)._spawnTs = 1_700_000_000_000;
 
     const events: BusEvent[] = [];
     bus.subscribe('main-ai', (e) => { if (e.name === EventNames.SESSION_MODEL_CATALOG) events.push(e); });
@@ -3748,6 +3750,8 @@ describe('ClaudeCodeSession.getModelCatalog', () => {
     expect(data.host).toBeUndefined(); // local session → no host field
     expect(data.models).toHaveLength(3);
     expect(typeof data.fetchedAt).toBe('string');
+    // A leader ranks a host's menu by the start of the process that answered.
+    expect((data as { sourceSpawnTs?: number }).sourceSpawnTs).toBe(1_700_000_000_000);
 
     // Host store written under the local key, cwd recorded.
     const { getHostModelCatalog, _resetHostModelCatalogCache, _flushHostModelCatalogWrites } = await import('../../src/core/host-model-catalog.js');

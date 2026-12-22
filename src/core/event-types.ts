@@ -1008,6 +1008,9 @@ export interface SessionModelCatalogEvent {
   host?: string;
   models: import('./types.js').SessionModelCatalogEntry[];
   fetchedAt: string;
+  /** When the CLI process that answered started (absent: not known). A leader ranks a host's menu by it
+   *  (host-model-catalog.ts). */
+  sourceSpawnTs?: number;
 }
 
 // ── Subagent events ──

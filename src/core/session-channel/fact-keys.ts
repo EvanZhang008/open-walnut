@@ -60,7 +60,7 @@ export const FACT_KEYS: Readonly<Record<string, readonly [FactKeyClass, string]>
   compactionStopped: NUM, detachedBgActive: NUM, interrupted: NUM, isError: NUM, processDied: NUM, retryExhausted: NUM,
   safeguardStop: NUM, teamActive: NUM, withheld: NUM, wordsSaid: NUM, wakeupPending: NUM, inFlight: NUM, parked: NUM, waitsFor: NUM, refused: NUM,
   renamed: NUM, replayed: NUM, ledgered: NUM, saidOnMessage: NUM, endedByPerson: NUM, startRecovery: NUM, foreign: NUM, subagentType: NUM,
-  retryAt: NUM, heldRetryAt: NUM, enqueuedAt: NUM, createdAt: NUM, fetchedAt: NUM, warnedAt: NUM, remainingMs: NUM,
+  retryAt: NUM, heldRetryAt: NUM, enqueuedAt: NUM, createdAt: NUM, fetchedAt: NUM, sourceSpawnTs: NUM, warnedAt: NUM, remainingMs: NUM,
   idleDurationMs: NUM, idleTimeoutMs: NUM, allowed: NUM, cancelled: NUM, expired: NUM, acpOptions: NUM,
 }
 
