@@ -16,8 +16,9 @@
  * dismissal through the overlay layer (its own portal is inside, so the press of
  * a click on Unpin never closes it first).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useHeldState } from '@/hooks/held-state';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
@@ -92,7 +93,9 @@ export function caretAtPoint(x: number, y: number): { node: Node; offset: number
 }
 
 export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, resetKey }: QuotePinPopoverProps) {
-  const [open, setOpen] = useState<OpenState | null>(null);
+  // Closed is set at every press in the chat that is on no pin, and it is closed nearly always:
+  // the state passes over the value it holds (held-state.ts tells why a set of it costs a run).
+  const [open, openRef, setOpen] = useHeldState<OpenState | null>(null);
   // Portalled to the body: on a phone it joins the phone layer, so Unpin takes a finger's target.
   const phone = usePhoneLayout();
   useEffect(() => { setOpen(null); }, [resetKey]);
@@ -210,20 +213,19 @@ export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, re
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        setOpen((prev) => {
-          if (!prev) return prev;
-          const entry = paintedRanges().find((r) => r.pinKey === prev.pinKey);
-          const rect = entry ? anchorRectOf(entry.range) : null;
-          if (!rect) return null; // passage unmounted (scrolled out of the window)
-          const box = containerRef.current?.getBoundingClientRect();
-          // Out of the timeline's visible box: placement would clamp the popover
-          // back into the viewport, leaving it pointing at nothing.
-          if (box && (rect.bottom < box.top || rect.top > box.bottom)) return null;
-          const x = Math.round(rect.left + rect.width / 2);
-          const y = Math.round(rect.bottom);
-          if (prev.anchor.x === x && prev.anchor.y === y) return prev;
-          return { ...prev, anchor: { x, y } };
-        });
+        const prev = openRef.current;
+        if (!prev) return;
+        const entry = paintedRanges().find((r) => r.pinKey === prev.pinKey);
+        const rect = entry ? anchorRectOf(entry.range) : null;
+        if (!rect) { setOpen(null); return; } // passage unmounted (scrolled out of the window)
+        const box = containerRef.current?.getBoundingClientRect();
+        // Out of the timeline's visible box: placement would clamp the popover
+        // back into the viewport, leaving it pointing at nothing.
+        if (box && (rect.bottom < box.top || rect.top > box.bottom)) { setOpen(null); return; }
+        const x = Math.round(rect.left + rect.width / 2);
+        const y = Math.round(rect.bottom);
+        if (prev.anchor.x === x && prev.anchor.y === y) return;
+        setOpen({ ...prev, anchor: { x, y } });
       });
     };
     window.addEventListener('scroll', onScroll, true);
