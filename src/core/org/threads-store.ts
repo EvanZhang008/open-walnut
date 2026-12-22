@@ -1767,9 +1767,9 @@ export async function writeOwnThreads(
       if (!made && why) refused.push({ id: w.id, patch: w.patch, ...why });
     }
     if (out) out.refused = refused;
-    const open = new Set(file.threads.filter((t) => !t.closed).map((t) => t.title.trim().toLowerCase()));
+    // A new subject opens as said, even one titled like an open card: dedupe is the agent's job.
     for (const o of opens) {
-      if (o.state === 'needs' || open.has(o.title.trim().toLowerCase())) continue;
+      if (o.state === 'needs') continue;
       try {
         // A thread a node opens starts in his sight (openThread); it takes the task's state in the same write.
         const r = openThread(file, { title: o.title, text: o.text, from: 'node', state: 'answered', ...(o.reply?.trim() ? { reply: o.reply } : {}) }, by, at);
@@ -1778,7 +1778,6 @@ export async function writeOwnThreads(
         if (empty) refused.push({ id: r.thread.id, patch: { state: 'answered' }, code: 'nothing_to_read', text: nothingToReadText(r.thread.id) });
         const state = empty ? 'working' : o.state;
         file = state === 'answered' ? r.file : updateThread(r.file, r.thread.id, { state }, by, at, undefined, { line: true }).file;
-        open.add(o.title.trim().toLowerCase());
         done.push(r.thread.id);
         opened++;
       } catch (err) { if (!(err instanceof ThreadError)) throw err; }
