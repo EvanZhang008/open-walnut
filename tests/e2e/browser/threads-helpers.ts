@@ -143,11 +143,26 @@ export async function openQuestionList(page: Page, panel: Locator): Promise<Loca
   return drawer
 }
 
+/**
+ * Read `read` again while the text it found sits in a row WebKit's layer release has out of the
+ * layout (web/src/components/sessions/release-offscreen-layers.ts, Mac desktop WebKit only): rows far
+ * off the view lose their content's boxes for a frame or more (seen 0.3 to 2.9 s on a loaded test
+ * box), keep their height and place, and get it back. No reader sees that text then (it is off the
+ * view), and the page treats it as shown (utils/layer-release-mark.ts). 2026-12-21: a passage read
+ * in that window had no rects, and the review spec's first test failed every WebKit run.
+ */
+async function whenRowBack<T extends { out: boolean } | null>(read: () => Promise<T>, what: string): Promise<T> {
+  let got = await read()
+  if (!got?.out) return got
+  await expect.poll(async () => { got = await read(); return !!got?.out }, { message: `${what}: its row stays out of the layout` }).toBe(false)
+  return got
+}
+
 /** Viewport rects of `phrase` inside the panel's rendered messages. `row` narrows
  *  the rows searched, e.g. `[data-message-id][data-msg-role="assistant"]` when the
  *  user's own line holds the same words. */
 export async function passageRects(panel: Locator, phrase: string, row = '[data-message-id]') {
-  const rects = await panel.evaluate((root, [needle, rowSel]) => {
+  const found = await whenRowBack(() => panel.evaluate((root, [needle, rowSel]) => {
     const bodies = Array.from(root.querySelectorAll(`.session-history ${rowSel} .session-msg-content`))
     for (const body of bodies) {
       const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
@@ -158,14 +173,15 @@ export async function passageRects(panel: Locator, phrase: string, row = '[data-
         const range = document.createRange()
         range.setStart(text, at)
         range.setEnd(text, at + needle.length)
-        return Array.from(range.getClientRects()).map((r) => ({ left: r.left, right: r.right, top: r.top, height: r.height }))
+        const out = !!text.parentElement?.closest('[data-layer-release]')
+        return { out, rects: Array.from(range.getClientRects()).map((r) => ({ left: r.left, right: r.right, top: r.top, height: r.height })) }
       }
     }
     return null
-  }, [phrase, row] as const)
-  expect(rects, `passage "${phrase}" is not rendered`).not.toBeNull()
-  expect(rects!.length).toBeGreaterThan(0)
-  return rects!
+  }, [phrase, row] as const), `passage "${phrase}"`)
+  expect(found, `passage "${phrase}" is not rendered`).not.toBeNull()
+  expect(found!.rects.length).toBeGreaterThan(0)
+  return found!.rects
 }
 
 /** Bring every line of a passage into view with real wheels. DOM reads never
@@ -179,6 +195,7 @@ export async function scrollTextIntoView(page: Page, root: Locator, needle: stri
       const range = document.createRange()
       range.setStart(n, at)
       range.setEnd(n, at + phrase.length)
+      const out = !!n.parentElement?.closest('[data-layer-release]')
       const rects = Array.from(range.getClientRects()).map((r) =>
         ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }))
       let scroller: Element | null = n.parentElement
@@ -201,15 +218,16 @@ export async function scrollTextIntoView(page: Page, root: Locator, needle: stri
         const target = document.elementFromPoint(x, (r.top + r.bottom) / 2)
         return !!target && n!.parentElement!.contains(target)
       }))
-      return { rects, left, right, top, bottom, scrollTop: scroller.scrollTop, hit }
+      return { out, rects, left, right, top, bottom, scrollTop: scroller.scrollTop, hit }
     }
     return null
   }, needle)
+  const measureBack = () => whenRowBack(measure, `passage "${needle}"`)
   const visible = (g: NonNullable<Awaited<ReturnType<typeof measure>>>) => g.rects.every((r) =>
     r.left >= g.left && r.right <= g.right && r.top >= g.top + 2 && r.bottom <= g.bottom - 2)
   let previous = '', still = 0
   for (let i = 0; i < 40; i++) {
-    const g = await measure()
+    const g = await measureBack()
     expect(g, `passage "${needle}" is not rendered`).not.toBeNull()
     expect(g!.rects.length, 'the passage has text rects').toBeGreaterThan(0)
     expect(g!.right - g!.left, 'the scrollbox is visible horizontally').toBeGreaterThan(0)
@@ -228,7 +246,7 @@ export async function scrollTextIntoView(page: Page, root: Locator, needle: stri
     previous = signature
     await page.waitForTimeout(150)
   }
-  const g = (await measure())!
+  const g = (await measureBack())!
   expect(visible(g), `all text rects are inside the scrollbox and viewport: ${JSON.stringify(g)}`).toBe(true)
   expect(g.hit, 'the text endpoints receive the drag').toBe(true)
   expect(still, 'the passage has stopped moving before the drag').toBeGreaterThanOrEqual(3)

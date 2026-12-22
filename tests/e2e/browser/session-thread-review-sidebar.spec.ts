@@ -892,25 +892,49 @@ test.describe('the fullscreen review sidebar', () => {
     await goFullscreen(panel)
     await expect(sidebarCards(panel)).toHaveCount(REVIEW_COUNT, { timeout: 15_000 })
     const history = panel.locator('.session-history')
-    // Frame gaps while the box scrolls a step every frame, top to bottom of the reply.
-    const gaps = await history.evaluate(async (el) => {
-      el.scrollTop = 0
-      const out: number[] = []
-      let last = performance.now()
-      for (let i = 0; i < 60; i++) {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-        const now = performance.now()
-        out.push(now - last)
-        last = now
-        el.scrollTop += 40
+    // While the box scrolls a step every frame, top to bottom of the reply, the cards scroll with the
+    // text in their layer: the sidebar measures its passages (their Range rects) and moves its cards
+    // (their style) only when the rows change, never in every frame as a per-frame layout loop
+    // would. Counted per frame, not timed: a loaded test box draws slow frames whatever the page
+    // does (the frame gaps are logged only).
+    const frames = await history.evaluate(async (el) => {
+      const per: { reads: number; moves: number; gap: number }[] = []
+      let cur = { reads: 0, moves: 0, gap: 0 }
+      const rects = Range.prototype.getClientRects
+      const box = Range.prototype.getBoundingClientRect
+      Range.prototype.getClientRects = function (this: Range) { cur.reads++; return rects.call(this) }
+      Range.prototype.getBoundingClientRect = function (this: Range) { cur.reads++; return box.call(this) }
+      const moved = (recs: MutationRecord[]) => { for (const r of recs) if ((r.target as Element).classList.contains('thread-review-card')) cur.moves++ }
+      const mo = new MutationObserver(moved)
+      mo.observe(el, { attributes: true, attributeFilter: ['style'], subtree: true })
+      try {
+        el.scrollTop = 0
+        let last = performance.now()
+        for (let i = 0; i < 60; i++) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+          // The frame's own tasks (a measure a frame later, its observers) count in it.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          moved(mo.takeRecords())
+          const now = performance.now()
+          cur.gap = now - last
+          last = now
+          per.push(cur)
+          cur = { reads: 0, moves: 0, gap: 0 }
+          el.scrollTop += 40
+        }
+      } finally {
+        mo.disconnect()
+        Range.prototype.getClientRects = rects
+        Range.prototype.getBoundingClientRect = box
       }
-      return out.sort((a, b) => a - b)
+      return per
     })
+    const gaps = frames.map((f) => f.gap).sort((a, b) => a - b)
     const p90 = gaps[Math.floor(gaps.length * 0.9)]
+    const busy = frames.filter((f) => f.reads > 0 || f.moves > 0).length
     test.info().annotations.push({ type: 'frame-p90-ms', description: `${browserName}: ${p90.toFixed(1)}` })
-    console.log(`[review-perf] ${browserName} frame gaps p50=${gaps[30].toFixed(1)} p90=${p90.toFixed(1)} max=${gaps[gaps.length - 1].toFixed(1)}`)
-    // Loose: a loaded test box runs slow frames too; a per-frame layout loop would be far worse.
-    expect(p90).toBeLessThan(120)
+    console.log(`[review-perf] ${browserName} frame gaps p50=${gaps[30].toFixed(1)} p90=${p90.toFixed(1)} max=${gaps[gaps.length - 1].toFixed(1)}; frames measuring or moving cards ${busy}/${frames.length}`)
+    expect(busy, `frames in which the sidebar measured its passages or moved its cards: ${JSON.stringify(frames.map((f) => [f.reads, f.moves]))}`).toBeLessThan(frames.length / 4)
   })
 })
 
