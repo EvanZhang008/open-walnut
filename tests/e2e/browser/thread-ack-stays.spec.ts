@@ -187,11 +187,13 @@ async function openLead(page: Page, c: Case): Promise<Locator> {
   return rail
 }
 
-/** Every request to /api the page sends from now on that is not a GET or HEAD, none left out (writesFrom leaves two out), as "METHOD path". */
+/** Every request to /api the page sends from now on that is not a GET or HEAD, only the page-use count left out (writesFrom leaves two out), as "METHOD path". */
 function everyApiWrite(page: Page): string[] {
   const writes: string[] = []
   page.on('request', (r) => {
     const at = new URL(r.url()).pathname
+    // The page-use count goes out by its own 4 s timer (web/src/api/page-visits.ts), whatever was clicked.
+    if (at === '/api/page-visits') return
     if (r.method() !== 'GET' && r.method() !== 'HEAD' && at.startsWith('/api/')) writes.push(`${r.method()} ${at}`)
   })
   return writes
@@ -503,7 +505,7 @@ test('on a greyed card a task chip opens its task, the card stays greyed, and Ac
   await framesDrawn(page, 30)
   await expect(card).toHaveCount(1)
   await expect(card.getByRole('status')).toHaveText('Acknowledged')
-  // Not only the thread's routes: no request but a GET or HEAD went to /api from the clicks to the settled panel.
+  // Not only the thread's routes: no request but a GET, a HEAD or the page-use count went to /api from the clicks to the settled panel.
   expect(writes, 'the clicks write nothing').toEqual([])
 })
 

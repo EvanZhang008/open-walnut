@@ -55,7 +55,11 @@ async function asks(request: APIRequestContext, title: string, on = ids): Promis
     title: `${title} ${STAMP}`, text: `Which colour for the ${title}? Green matches the fence, grey hides the dirt. ${STAMP}`,
     reply: `Which colour for the ${title}? Green matches the fence, grey hides the dirt. ${STAMP}`, state: 'needs', from: 'node',
     user_kind: 'user_own', user_kind_why: 'It is his own shed.',
-    options: [{ id: 'green', label: PICK, recommended: true }, { id: 'grey', label: `Paint it grey ${STAMP}` }],
+    // Each choice says what its tap starts, as a real card does.
+    options: [
+      { id: 'green', label: PICK, detail: 'I order the green paint and book the painter.', recommended: true },
+      { id: 'grey', label: `Paint it grey ${STAMP}`, detail: 'I order the grey paint and book the painter.' },
+    ],
   }, on.sid)
   return thread.id
 }

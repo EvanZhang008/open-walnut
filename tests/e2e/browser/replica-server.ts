@@ -295,13 +295,27 @@ async function noteControl(method: string, url: URL, body: Record<string, unknow
   }
   // An edit of what the Mac holds now, once the host's copy holds that too.
   const now = fs.readFileSync(path.join(c.macData, 'notes', rel), 'utf8')
-  await waitUntil(() => hostCopyHash(rel) === sha12(now), 60_000, 'the host copy to hold the Mac\'s note')
   const find = String(body.find)
   if (!now.includes(find)) return [409, { error: `"${find}" is not in the note`, content: now }]
-  const r = await c.mac('PUT', notesApi(rel), { content: now.replace(find, String(body.replace)), expectedHash: sha12(now) })
-  if (r.status >= 300) return [r.status, r.json]
-  if (body.sleep === true) { c.sleepMac(); return [200, { ...r.json, ms: await c.waitAway(probeToken, undefined, { judged: true }) }] }
-  return [200, r.json]
+  const next = now.replace(find, String(body.replace))
+  for (let tries = 1; ; tries++) {
+    await waitUntil(() => hostCopyHash(rel) === sha12(now), 60_000, 'the host copy to hold the Mac\'s note')
+    const r = await c.mac('PUT', notesApi(rel), { content: next, expectedHash: sha12(now) })
+    if (r.status >= 300) return [r.status, r.json]
+    if (body.sleep !== true) return [200, r.json]
+    c.sleepMac(); const ms = await c.waitAway(probeToken, undefined, { judged: true })
+    // The round is debounced from the FIRST change, so one an earlier change armed can go out between
+    // this write and the stop, and the copy then holds the edit the caller was promised it lacks. Read
+    // the copy, and when that happened put the note back and do it again.
+    if (hostCopyHash(rel) === sha12(now)) return [200, { ...r.json, ms, tries }]
+    if (tries === 5) return [500, { error: `the edit of ${rel} reached the host's copy before the Mac slept, ${tries} times` }]
+    process.stderr.write(`REPLICA_FIXTURE_NOTE_ROUND_BEAT_SLEEP ${rel} try ${tries}\n`)
+    c.wakeMac()
+    await c.waitBack(probeToken)
+    const held = fs.readFileSync(path.join(c.macData, 'notes', rel), 'utf8')
+    const back = await c.mac('PUT', notesApi(rel), { content: now, expectedHash: sha12(held) })
+    if (back.status >= 300) return [back.status, back.json]
+  }
 }
 
 await new Promise<void>((r) => control!.listen(port + 1, '127.0.0.1', () => r()))

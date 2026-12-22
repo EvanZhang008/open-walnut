@@ -52,5 +52,7 @@ export default defineConfig({
     ...[base.webServer].flat()[0],
     cwd: root,
     command: `${bunCommand()} x --cwd web vite build && ${bunCommand()} tests/e2e/browser/test-server.ts`,
+    // The build alone took 1 min 45 s on a busy dev host, most of the base config's 2 minutes.
+    timeout: 600_000,
   },
 })
