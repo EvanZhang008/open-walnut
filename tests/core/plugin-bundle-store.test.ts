@@ -282,9 +282,10 @@ describe('the loader\'s own bundles', () => {
     await fsp.mkdir(at, { recursive: true })
     await fsp.writeFile(path.join(at, 'index.ts'), 'import { isProcessAlive } from "../../utils/process.js"\nexport const jobs = { alive: () => isProcessAlive(process.pid) }\n')
     const script = `import(${JSON.stringify(path.join(REPO, 'src/core/integration-loader.ts'))}).then(async (m) => { const r = await m.bundlePluginJobText(${JSON.stringify(at)}, ${JSON.stringify(path.join(at, 'index.ts'))}); console.log('LINES' + JSON.stringify((r.code ?? r.error).split('\\n').filter((l) => l.startsWith('// ')))); process.exit(0) })`
-    const r = spawnSync(process.execPath, ['-e', script], { cwd: dir, encoding: 'utf8', timeout: 60_000, env: { ...process.env, WALNUT_HOME: path.join(dir, 'home') } })
+    const r = spawnSync(process.execPath, ['-e', script], { cwd: dir, encoding: 'utf8', timeout: 80_000, env: { ...process.env, WALNUT_HOME: path.join(dir, 'home') } })
     const lines = JSON.parse(/LINES(.*)/.exec(r.stdout)?.[1] ?? 'null') as string[]
     expect(lines).toContain('// walnut/src/utils/process.ts')
     expect(lines.filter((l) => l.includes(REPO.slice(1)))).toEqual([])
-  })
+    // A new process reads the loader's own source first: seconds on a busy host.
+  }, 90_000)
 })
