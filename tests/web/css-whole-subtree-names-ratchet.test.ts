@@ -94,10 +94,12 @@ const TAKEN_OUT = [
 ]
 
 /**
- * The names the baseline holds (2026-12-20), exactly. Lower it in the commit that takes a name
+ * The names the baseline holds, exactly (231 on 2026-12-20; 229 since 2026-12-22, by when
+ * `.camera-dock-refused` and `.worker-fold-item` had left the list: their rules name the element
+ * they style now, camera-dock.css and worker-fold.css). Lower it in the commit that takes a name
  * out; a name put in needs it raised, and an entry in KEPT_STATES.
  */
-const MAX = 231
+const MAX = 229
 
 /**
  * The states still on the list that an element gains and loses while the page is used, on a box

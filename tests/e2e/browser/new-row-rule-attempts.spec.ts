@@ -84,13 +84,14 @@ const LIMIT = { stylesPerNewElement: 1.27, attemptsPerNewElement: 347, universal
  * Distinct selectors of the build whose subject carries no key of its own (2026-12-22: 279, as it
  * stood once the rules that named no element were given one; for some hours 280, with one that
  * came to trunk meanwhile, `:where(:has(> .thread-ack-stay-label[data-at-press]))` of
- * styles/thread-ack-stay.css, which names the elements it is for now. The limit before was left
+ * styles/thread-ack-stay.css, which names the elements it is for now; 276 since the rule above a
+ * docked terminal and the two under an open split left the sheets. The limit before was left
  * at 286 while the build held 281: five could have come in unseen then, seven once the build held
  * 279. 2026-12-17: 286, of them 259 web/src's debt and 12 exempt in css-subject-keys.test.ts, the
  * rest packages'; 459 before the build rewrote list subjects). It only goes down: lower it with
  * the count this test prints, each time it prints less.
  */
-const BUILT_UNIVERSAL_SELECTORS = 279
+const BUILT_UNIVERSAL_SELECTORS = 276
 /**
  * The rules of the build on a highlight pseudo-element that stand under a selector, each with why:
  * packages' own. One of web/src has no place here (tests/web/css-subject-keys.test.ts).

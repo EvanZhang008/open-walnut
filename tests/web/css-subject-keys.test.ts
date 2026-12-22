@@ -438,12 +438,14 @@ describe('the forms the strict reader takes, each written out for the judges', (
  * How many selectors the baseline holds (2026-12-22: 252, as this count was first held; for some
  * hours 253, with one the baseline took in on trunk before the count was held,
  * `:where(:has(> .thread-ack-stay-label[data-at-press]))` of styles/thread-ack-stay.css, which names
- * the elements it is for now). It only goes down. A record run cannot raise the baseline, but a
+ * the elements it is for now; 249 since the rule above a docked terminal and the two that gave a
+ * panel's first flow child its margin under an open split left the sheets,
+ * css-whole-subtree-names-ratchet.test.ts). It only goes down. A record run cannot raise the baseline, but a
  * rule renamed or a sheet moved needs CSS_UNIVERSAL_RECORD_ADD=1, which takes in every new selector
  * the tree holds at that moment: a rename leaves this number as it is, and an addition has to raise
  * it here, where it is read.
  */
-const UNIVERSAL_SUBJECTS = 252
+const UNIVERSAL_SUBJECTS = 249
 
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.
