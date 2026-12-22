@@ -13,8 +13,11 @@ import { closedAlone, threadLabel, type TreeNode } from './request-view-tree-mod
 
 const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 
-/** What a row opens: the thread (or a named parent) by its id; `from`, the row's own key that was pressed. */
-export interface TreeNav { open: (threadId: string, from?: Element | null) => void }
+/**
+ * What a row opens: the thread (or a named parent) by its id; `from`, the row's own key that was pressed.
+ * `cameFrom`: the row he picked last, marked as the list's selected row when he is back in the Tree.
+ */
+export interface TreeNav { open: (threadId: string, from?: Element | null) => void; cameFrom?: string | null }
 
 /** A count line ("1 in progress · 2 for your information"): it wraps between its counts, never inside one. */
 export function Counts({ text, testId }: { text: string; testId?: string }) {
@@ -38,7 +41,7 @@ export function RequestTree({ tree, nav, node, noOpenLine = true, countsOf }: { 
   if (!tree.length) return <EmptyState size="section" title="No threads yet" testId="org-request-tree-empty" />;
   const row = (n: TreeNode, depth: number) => (
     <li key={n.id} className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={n.id} data-depth={depth}>
-      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={(e) => nav.open(n.id, e.currentTarget)}>
+      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === n.id ? 'true' : undefined} onClick={(e) => nav.open(n.id, e.currentTarget)}>
         <span className={n.t ? 'org-request-tree-title' : 'org-request-tree-name'} data-testid={n.t ? undefined : 'org-request-tree-name'}>{n.t ? threadLabel(n.t) : n.title}</span>
         {n.t ? <Counts text={countsOf(n.t)} testId="org-request-tree-counts" /> : <Counts text={`${n.branches.length} sub-thread${n.branches.length === 1 ? '' : 's'}`} />}
       </button>

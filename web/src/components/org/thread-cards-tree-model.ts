@@ -138,3 +138,15 @@ export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
   for (const g of [...rows.below, ...rows.belowClosed]) if (g.threads.some((t) => t.id === id)) return { id, owner: g.id };
   return rows.other.some((t) => t.id === id) ? { id } : null;
 }
+
+/** Where he left the Tree of `node` when a row took him to its card: the list's scroll position then, and the row he picked. */
+export interface TreePlace { node: string; top: number; id: string }
+
+/** The place kept for this node's Tree, if any (the list of another node starts fresh). Pure. */
+export const placeOf = (place: TreePlace | null, node: string): TreePlace | null => (place && place.node === node ? place : null);
+
+/** Where the Tree's view stands when it opens: where he left it, else at its top, so its first row is whole under the bar row. Pure. */
+export const treeTop = (place: TreePlace | null): number => Math.max(0, place?.top ?? 0);
+
+/** The row marked as the one he came from: the row he picked, while the Tree still draws it. Pure. */
+export const cameFrom = (rows: CardsTreeRows, place: TreePlace | null): string | null => (place && rowCard(rows, place.id) ? place.id : null);
