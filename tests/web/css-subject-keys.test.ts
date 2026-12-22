@@ -435,12 +435,14 @@ describe('the forms the strict reader takes, each written out for the judges', (
 
 
 /**
- * How many selectors the baseline holds (2026-12-21). It only goes down. A record run cannot raise
- * the baseline, but a rule renamed or a sheet moved needs CSS_UNIVERSAL_RECORD_ADD=1, which takes in
- * every new selector the tree holds at that moment: a rename leaves this number as it is, and an
- * addition has to raise it here, where it is read.
+ * How many selectors the baseline holds (2026-12-22: 253, the 252 this count was first held at and
+ * one the baseline took in on trunk before the count was held,
+ * `:where(:has(> .thread-ack-stay-label[data-at-press]))` of styles/thread-ack-stay.css). It only
+ * goes down. A record run cannot raise the baseline, but a rule renamed or a sheet moved needs
+ * CSS_UNIVERSAL_RECORD_ADD=1, which takes in every new selector the tree holds at that moment: a
+ * rename leaves this number as it is, and an addition has to raise it here, where it is read.
  */
-const UNIVERSAL_SUBJECTS = 252
+const UNIVERSAL_SUBJECTS = 253
 
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.
