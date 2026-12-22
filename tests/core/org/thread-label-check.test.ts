@@ -59,7 +59,7 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
   it('the note names the thread and the call for each gap; a whole label has none', () => {
     const id = 'th-0a1d00000001'
     expect(labelNote(id, { title: 'Slug fence' })).toBe(`${id}: no description yet: ${describeCall(id)}.`)
-    expect(labelNote(id, { title: 'Slug fence', description: 'Slug fence' })).toContain('its description only repeats the title')
+    expect(labelNote(id, { title: 'Slug fence', description: 'Slug fence' })).toContain('its description only repeats its title or tldr')
     expect(labelNote(id, { title: 'Slug fence', description: WHY, latest: CUT })).toBe(`${id}: its tldr was cut to fit his card: ${shortTldrCall(id)}.`)
     // A thread_update's note reads only its TL;DR.
     expect(labelNote(id, { latest: CUT }, false)).toBe(`${id}: its tldr was cut to fit his card: ${shortTldrCall(id)}.`)
@@ -122,9 +122,9 @@ describe('review r1 of 12-21: what Walnut did decides, never a guess from the wo
   })
 
   it('a description of only short common words is none, in the note and the list alike', () => {
-    expect(descriptionMiss({ title: 'Slug fence', description: 'It is for him' })).toBe('missing')
-    expect(labelGaps({ title: 'Slug fence', description: 'It is for him', latest: 'Copper tape bought' })).toEqual(['description'])
-    expect(labelNote('th-0a1d00000001', { title: 'Slug fence', description: 'It is for him' })).toContain('no description yet')
+    expect(descriptionMiss({ title: 'Slug fence', description: 'This is for you' })).toBe('missing')
+    expect(labelGaps({ title: 'Slug fence', description: 'This is for you', latest: 'Copper tape bought' })).toEqual(['description'])
+    expect(labelNote('th-0a1d00000001', { title: 'Slug fence', description: 'This is for you' })).toContain('no description yet')
   })
 })
 

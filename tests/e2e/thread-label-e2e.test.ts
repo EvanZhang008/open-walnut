@@ -86,7 +86,7 @@ describe('every open thread has a description, asked for and never refused', () 
     const viaOp = await op('thread_create', { ...nodeOpen('Pole ties'), from: 'mail' })
     expect(viaOp.to_fix).toBe(`${viaOp.thread.id}: no description yet: ${describeCall(viaOp.thread.id)}.`)
     const repeats = await op('thread_create', { ...nodeOpen('Pole spacing'), description: 'Pole spacing' })
-    expect(repeats.to_fix).toContain('its description only repeats the title')
+    expect(repeats.to_fix).toContain('its description only repeats its title or tldr')
     expect((await thread(repeats.thread.id))!.description).toBe('Pole spacing')
     poles = viaOp.thread.id
 
@@ -126,7 +126,7 @@ describe('every open thread has a description, asked for and never refused', () 
     const before = await held()
     const row = (text: string, id: string) => text.split('\n').find((l) => l.startsWith(`- ${id} `)) ?? ''
     expect(row(before, bare)).toContain(NO_DESCRIPTION)
-    expect(before).toMatch(/\d+ of yours have no description/)
+    expect(before).toMatch(/\d+ of yours to fix now/)
     const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare}`, { description: 'He asked what to stake the runner beans with before the rain.' })
     expect(u.status, JSON.stringify(u.json)).toBe(200)
     expect(row(await held(), bare)).not.toContain(NO_DESCRIPTION)

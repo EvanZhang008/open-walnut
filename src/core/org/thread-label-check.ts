@@ -23,6 +23,8 @@ import type { OrgThread } from './threads-model.js';
 
 /** What goes in a description, said the same way by every door that asks for one. */
 export const DESCRIPTION_WHAT = 'what he asked and why, in a sentence or two';
+/** The same, as the thread ops' schemas name the field (short: a schema loads with every op list, tests/core/org/thread-op-size.test.ts). */
+export const DESCRIPTION_FIELD = 'His ask and why';
 
 /** The call that writes a description on thread `id`. */
 export const describeCall = (id = '<id>'): string => `thread_update {"id":"${id}","description":"<${DESCRIPTION_WHAT}>"}`;

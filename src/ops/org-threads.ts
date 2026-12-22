@@ -23,7 +23,7 @@ import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
-import { DESCRIPTION_WHAT } from '../core/org/thread-label-check.js'
+import { DESCRIPTION_FIELD } from '../core/org/thread-label-check.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
 
 /**
@@ -310,7 +310,7 @@ const UPDATE_INPUT = {
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
-  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(`The thread's description: ${DESCRIPTION_WHAT}`),
+  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
   decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
@@ -428,7 +428,7 @@ const CREATE_INPUT = {
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: the thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
-  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(`The thread's description: ${DESCRIPTION_WHAT}`),
+  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
