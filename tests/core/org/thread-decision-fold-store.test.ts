@@ -29,7 +29,7 @@ import type { CardTag } from '../../../src/lib/card-tag.js'
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
 const POT = 'One big pot or three small ones for the basil?'
 const SPOT = 'Windowsill or balcony rail for the basil?'
-const SUMMARY = 'Both spots were measured this week: the rail gets six hours of sun, the sill three.'
+const SUMMARY = 'Both spots were measured this week: the rail gets six hours of sun, the sill three. Once you pick, I move the basil there today.'
 const SINCE = 'Set the pot question aside, as you asked: where it stands decides the pot.'
 const HIS = 'Forget pots. Ask me where the basil should stand instead.'
 
@@ -46,7 +46,7 @@ const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreat
 
 /** The node's card asked him the pot decision; he wrote in it since. */
 async function asked(): Promise<string> {
-  const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less.', from: 'node', state: 'needs', ask: POT, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
+  const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less. Once you pick, I order the pots today.', from: 'node', state: 'needs', ask: POT, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
   // Each step in a later millisecond than the one before, as in real use: a word of his in the ask's
   // own millisecond is not "since" it (thread-return.ts wroteSinceNeeds), and an answer in his word's
   // millisecond is not news after it (thread-view.ts hasThreadNews).

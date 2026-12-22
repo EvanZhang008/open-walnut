@@ -37,14 +37,14 @@ function on(x: boolean) {
 
 /** The node's card asked him the pot decision, with a description; he wrote in it since. */
 async function asked(): Promise<string> {
-  const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less.', from: 'node', state: 'needs', ask: POT, description: WHY, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
+  const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less. Once you pick, I order the pots today.', from: 'node', state: 'needs', ask: POT, description: WHY, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
   await clockPast(old.needsAt!)
   const at = new Date().toISOString()
   await store.fileThreadMessage(NODE, { text: 'Forget pots. Ask me where it should stand instead.', via: 'follow-up', threadId: old.id, at })
   await clockPast(at)
   return old.id
 }
-const spotCard = (old: string): CardTag => ({ thread: old, state: 'needs', title: 'Basil spot', ask: SPOT, summary: 'The rail gets six hours of sun, the sill three.', options: ['Balcony rail', 'Windowsill'], kind: KIND.user_kind, why: KIND.user_kind_why, since: 'Set the pot question aside, as you asked.', decision: 'new' } as CardTag)
+const spotCard = (old: string): CardTag => ({ thread: old, state: 'needs', title: 'Basil spot', ask: SPOT, summary: 'The rail gets six hours of sun, the sill three. Once you pick, I move the basil there today.', options: ['Balcony rail', 'Windowsill'], kind: KIND.user_kind, why: KIND.user_kind_why, since: 'Set the pot question aside, as you asked.', decision: 'new' } as CardTag)
 
 let n = 0
 beforeEach(async () => {

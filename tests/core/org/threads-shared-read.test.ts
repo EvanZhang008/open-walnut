@@ -267,7 +267,7 @@ for (const store of ['database', 'json'] as const) {
       await settle()
       expect(Object.isFrozen((await readThreads(NODE)).threads)).toBe(true)
       const node = `task:${NODE}` as const
-      const asked = await openNodeThread(NODE, { title: 'Which seed supplier', text: 'Two suppliers quote the trays.', ask: 'Which supplier gets the order?', from: 'node', state: 'needs', ...KIND }, node)
+      const asked = await openNodeThread(NODE, { title: 'Which seed supplier', text: 'Two suppliers quote the trays.', ask: 'Which supplier gets the order?', from: 'node', state: 'needs', options: [{ label: 'Order from the near supplier', recommended: true }, { label: 'Order from the cheaper supplier' }], ...KIND }, node)
       expect(asked.state).toBe('needs')
       await settle()
       expect(Object.isFrozen((await readThreads(NODE)).threads)).toBe(true)

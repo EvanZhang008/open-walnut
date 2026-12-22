@@ -226,7 +226,7 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     // Every word of his that joined has its answer: nothing new for the node, the target's state stays.
     expect(byAnswer.thread.state).toBe('answered')
     // A decision waiting on him stays in needs whatever reply merges into it.
-    const asks = updateThread(two.file, a, { state: 'needs', ask: 'Acrylic or oil paint?', reply: 'Acrylic dries in a day; oil lasts longer but needs three days of dry weather.', options: [{ label: 'Acrylic' }, { label: 'Oil' }], user_kind: 'spending', user_kind_why: 'oil costs twice as much' } as never, NODE, at(4 * 3600 + 4)).file
+    const asks = updateThread(two.file, a, { state: 'needs', ask: 'Acrylic or oil paint?', reply: 'Acrylic dries in a day; oil lasts longer but needs three days of dry weather. Once you pick, I buy the paint and paint the fence.', options: [{ label: 'Acrylic' }, { label: 'Oil' }], user_kind: 'spending', user_kind_why: 'oil costs twice as much' } as never, NODE, at(4 * 3600 + 4)).file
     expect(mergeThreads(asks, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: SID, upTo: at(4 * 3600 + 5) } }).thread.state).toBe('needs')
   })
 

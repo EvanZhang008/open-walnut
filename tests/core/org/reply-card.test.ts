@@ -142,7 +142,7 @@ describe('what a line may not write', () => {
   it('a thread that waits on him gets no line, as the question asks none for it', () => {
     let f = twoThreads()
     const seeds = f.threads[1].id
-    f = updateThread(f, seeds, { state: 'needs', ask: 'Which supplier?', reply: 'Two suppliers, one decision.', options: [{ label: 'Larch Seeds', recommended: true }, { label: 'Oak Seeds' }], user_kind: 'spending', user_kind_why: 'the dearer one is twice the budget' }, 'task:lead-1', at(6)).file
+    f = updateThread(f, seeds, { state: 'needs', ask: 'Which supplier?', reply: 'Two suppliers, one decision. Once you pick, I order the seeds today.', options: [{ label: 'Larch Seeds', recommended: true }, { label: 'Oak Seeds' }], user_kind: 'spending', user_kind_why: 'the dearer one is twice the budget' }, 'task:lead-1', at(6)).file
     const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="working" summary="Still comparing."/>`])
     expect(tagged.fields).toEqual({})
     expect(tagged.spoke).toEqual([])
@@ -152,7 +152,7 @@ describe('what a line may not write', () => {
   it('a line that says a waiting decision is over is never written, and never dropped unsaid', () => {
     let f = twoThreads()
     const seeds = f.threads[1].id
-    f = updateThread(f, seeds, { state: 'needs', ask: 'Which supplier?', reply: 'Two suppliers, one decision.', options: [{ label: 'Larch Seeds', recommended: true }, { label: 'Oak Seeds' }], user_kind: 'spending', user_kind_why: 'the dearer one is twice the budget' }, 'task:lead-1', at(6)).file
+    f = updateThread(f, seeds, { state: 'needs', ask: 'Which supplier?', reply: 'Two suppliers, one decision. Once you pick, I order the seeds today.', options: [{ label: 'Larch Seeds', recommended: true }, { label: 'Oak Seeds' }], user_kind: 'spending', user_kind_why: 'the dearer one is twice the budget' }, 'task:lead-1', at(6)).file
     for (const state of ['answered', 'done']) {
       const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${state}" summary="Ordered from Larch Seeds."/>`])
       expect(tagged.fields, state).toEqual({})
@@ -290,7 +290,7 @@ describe('a decision line is the thread_update it stands for', () => {
   it('a line with no summary never writes its question as the summary: a thread that already waits keeps the one it has', () => {
     const f = twoThreads()
     const fence = f.threads[0]
-    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch. Once you pick, I order the wood.'
     // The thread_update of the same turn put it to him with the full summary; the line then says the decision again, reworded.
     const withSummary = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options: [{ label: 'Larch', recommended: true }, { label: 'Oak' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
     const patch = needsPatch(withSummary.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?', decision: 'same' })
@@ -327,7 +327,7 @@ describe('a decision line is the thread_update it stands for', () => {
   it('a decision he wrote on, asked again with no summary, keeps its own summary and says what was done since under it', () => {
     const f = twoThreads()
     const fence = f.threads[0]
-    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch. Once you pick, I order the wood.'
     const options = [{ label: 'Larch', recommended: true }, { label: 'Oak' }]
     const asked = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options, user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
     const wrote = fileMessage(asked, { text: 'what about cedar, did you price it?', via: 'chat', at: at(8), threadId: fence.id }).file
@@ -350,7 +350,7 @@ describe('a decision line is the thread_update it stands for', () => {
   it('a summary written after his words is not the decision\'s: what was done since is no background for the next question', () => {
     const f = twoThreads()
     const fence = f.threads[0]
-    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch. Once you pick, I order the wood.'
     const options = [{ label: 'Larch', recommended: true }, { label: 'Oak' }]
     const asked = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options, user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
     // He wrote, and the node answered with a result: the summary is that result now.
@@ -389,7 +389,7 @@ describe('a decision line is the thread_update it stands for', () => {
     const f = twoThreads()
     const seeds = f.threads[1]
     expect(() => updateThread(f, seeds.id, needsPatch(seeds, { thread: seeds.id, state: 'needs', ask: 'Which supplier?' }), 'task:lead-1', at(6))).toThrow(ThreadError)
-    const summary = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much.'
+    const summary = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. Once you pick, I order the wood.'
     const ok = updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id, summary }), 'task:lead-1', at(6)).thread
     expect(ok).toMatchObject({ state: 'needs', ask: 'Which wood for the fence?', reply: summary })
     expect(ok.options?.map((o) => o.label)).toEqual(['Larch', 'Oak'])

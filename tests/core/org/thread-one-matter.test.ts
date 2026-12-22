@@ -220,14 +220,14 @@ describe('the earlier result under a new decision', () => {
   it('with the switch on, a decision asked on a card with a result keeps that result under it', () => {
     setCardCheck(true)
     const f = file([card('th-j1')])
-    const r = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.', since_you_wrote: 'Checked both motors with the supplier.', decision: 'new' } as never, 'task:node-garden', at(0))
+    const r = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true, detail: 'I order motor A from the supplier today' }, { label: 'Motor B', detail: 'I order motor B; it arrives in May' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.', since_you_wrote: 'Checked both motors with the supplier.', decision: 'new' } as never, 'task:node-garden', at(0))
     expect(r.thread.state).toBe('needs')
     expect(r.thread.reply).toContain('Order motor A')
     expect(r.thread.reply).toContain('**Earlier on this card:** The greenhouse vents open again since the new motor went in.')
     // threads_one_matter alone (as production runs it): as today.
     setCardCheck(false)
     setOneMatter(true)
-    const off = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.' } as never, 'task:node-garden', at(0))
+    const off = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true, detail: 'I order motor A from the supplier today' }, { label: 'Motor B', detail: 'I order motor B; it arrives in May' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.' } as never, 'task:node-garden', at(0))
     expect(off.thread.reply).not.toContain('Earlier on this card')
   })
 })

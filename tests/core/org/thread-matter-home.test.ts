@@ -300,7 +300,7 @@ describe('the way back out is on too (review r1, M2)', () => {
 
 describe('a decision waiting on him, and a question\'s state (review r1, M3; option A, 2026-12-13)', () => {
   const decide = (f: ThreadsFile, id: string, sec: number): ThreadsFile =>
-    updateThread(f, id, { reply: 'Replace the reel or oil it?', state: 'needs', user_kind: 'spending', user_kind_why: 'a new reel costs money from his budget' } as Parameters<typeof updateThread>[2], NODE, at(sec)).file
+    updateThread(f, id, { reply: 'Replace the reel or oil it?', state: 'needs', options: [{ label: 'Keep the reel and oil it', recommended: true }, { label: 'Replace the reel' }], user_kind: 'spending', user_kind_why: 'a new reel costs money from his budget' } as Parameters<typeof updateThread>[2], NODE, at(sec)).file
 
   it('with each question on, his question right after his message on a card that turned into a decision opens its own thread; the decision stays', () => {
     const g = garden()

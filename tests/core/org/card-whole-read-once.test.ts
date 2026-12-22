@@ -22,7 +22,7 @@ import { setExperimentConfigReader } from '../../../src/core/experimental-cache.
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
-const SUMMARY = 'Both were priced this week: the first costs less, the second lasts twice as long.'
+const SUMMARY = 'Both were priced this week: the first costs less, the second lasts twice as long. Once you pick, I order it today.'
 
 let reads = 0
 beforeAll(async () => {

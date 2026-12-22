@@ -113,7 +113,7 @@ describe('a message filed late', () => {
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'East or west: your pick.', at: at(3) }]])).file
     const needs = {
-      state: 'needs' as const, ask: 'Which bed gets the tomatoes this spring?', reply: 'The east bed has the most sun. I recommend it.',
+      state: 'needs' as const, ask: 'Which bed gets the tomatoes this spring?', reply: 'The east bed has the most sun. I recommend it. Once you pick, I plant the tomatoes there this week.',
       options: [{ label: 'East bed', recommended: true }, { label: 'West bed' }], user_kind: 'user_own', user_kind_why: 'Only he decides where his garden goes',
     }
     f = updateThread(f, id, needs as never, NODE, at(1)).file

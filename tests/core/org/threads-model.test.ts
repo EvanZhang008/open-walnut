@@ -169,7 +169,7 @@ describe('a pending thread: only handed off or being worked on, out of his sight
     expect(same({ reply: 'Done; live on prod, check the card', state: 'pending' })).toBe('pending')
     expect(same({ reply: 'Built; the default view is the plain list' })).toBe('answered')
     expect(same({ reply: 'Still building', state: 'working' })).toBe('working')
-    expect(same({ reply: 'Built; which default?', state: 'needs', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' })).toBe('needs')
+    expect(same({ reply: 'Built; which default?', state: 'needs', options: [{ label: 'Use the plain list as the default', recommended: true }, { label: 'Use the board as the default' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' })).toBe('needs')
   })
 
   it('a new summary without a state on a working or new thread is news too (answered); an answered one stays answered', () => {
@@ -178,7 +178,7 @@ describe('a pending thread: only handed off or being worked on, out of his sight
     expect(updateThread(f0, id, { reply: 'Found the cause' }, 'task:lead-1', at(1)).thread.state).toBe('answered')
     const working = updateThread(f0, id, { state: 'working', reply: 'On it' }, 'task:lead-1', at(1)).file
     expect(updateThread(working, id, { reply: 'Fixed and live' }, 'task:lead-1', at(2)).thread.state).toBe('answered')
-    const needs = updateThread(f0, id, { state: 'needs', reply: 'Which one: the calendar view or the mail view as the default? Both are built.', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(1)).file
+    const needs = updateThread(f0, id, { state: 'needs', reply: 'Which one: the calendar view or the mail view as the default? Both are built.', options: [{ label: 'Show the calendar view first', recommended: true }, { label: 'Show the mail view first' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(1)).file
     expect(updateThread(needs, id, { reply: 'Which one: A (calendar first) or B (mail first) as the default view?' }, 'task:lead-1', at(2)).thread.state).toBe('needs')
   })
 
@@ -445,7 +445,7 @@ describe('a thread the node opens itself', () => {
 
   it('his chat message about it merges into it, never the other way; the react rule holds for its first post too', () => {
     const post = 'Ship on Monday or wait? The release passed its tests; one partner asked for another week.'
-    let f = openThread(emptyThreads('lead-1'), { title: 'A team needs your call', text: post, from: 'task', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0)).file
+    let f = openThread(emptyThreads('lead-1'), { title: 'A team needs your call', text: post, from: 'task', options: [{ label: 'Ship it on Monday', recommended: true }, { label: 'Wait another week' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0)).file
     const opened = f.threads[0]
     expect(() => updateThread(f, opened.id, { close: 'acked' }, 'task:lead-1', at(1))).toThrow(/not written/)
     // Dropping its own post he never saw is the node's call.
@@ -500,7 +500,7 @@ describe('a thread the node opens itself', () => {
 
   // Review 2026-11-23: merging a thread that waits on him under one that does not dropped his decision.
   it('a thread waiting on his decision never merges under one that does not ask it; the other way works', () => {
-    let f = openThread(emptyThreads('lead-1'), { title: 'Ship on Monday?', text: 'Ship on Monday or wait for the fix?', from: 'task', user_kind: 'user_own', user_kind_why: 'It is his release' }, 'task:lead-1', at(0)).file
+    let f = openThread(emptyThreads('lead-1'), { title: 'Ship on Monday?', text: 'Ship on Monday or wait for the fix?', from: 'task', options: [{ label: 'Ship it on Monday', recommended: true }, { label: 'Wait for the fix' }], user_kind: 'user_own', user_kind_why: 'It is his release' }, 'task:lead-1', at(0)).file
     const ask = f.threads[0]
     expect(ask.state).toBe('needs')
     f = openThread(f, { title: 'Release fix status', text: 'The fix is in review.', from: 'task', state: 'answered' }, 'task:lead-1', at(5)).file

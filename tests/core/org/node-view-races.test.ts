@@ -213,7 +213,7 @@ describe('F2: a view that cannot be read hides nothing', () => {
       const id = `th-races-push-${fail ? 'f' : 'o'}`
       const at = iso(now() - DAY)
       await setThreads(VP, [{ ...needs(id, at), state: 'answered', reply: 'Small trays for now.', reply_by: `task:${VP}`, replyAt: at }])
-      await patchThread(VP, id, { state: 'needs', reply: 'The benches take small or large trays; large ones hold twice the seedlings.', user_kind: 'user_own', user_kind_why: 'He picks the trays himself' }, `task:${VP}`)
+      await patchThread(VP, id, { state: 'needs', reply: 'The benches take small or large trays; large ones hold twice the seedlings.', options: [{ label: 'Small trays', detail: 'I order small trays for the benches today', recommended: true }, { label: 'Large trays', detail: 'I order large trays, twice the seedlings each' }], user_kind: 'user_own', user_kind_why: 'He picks the trays himself' }, `task:${VP}`)
       // The push runs after the write returns (a view read, then the send): on a loaded host, seconds.
       await vi.waitFor(() => expect(ctl.buzzed, fail ? 'with the view failing' : 'with the view read').toEqual([id]), { timeout: 15_000, interval: 50 })
     }
