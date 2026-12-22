@@ -20,28 +20,35 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { stripComments } from '../helpers/kept-work-scan.js'
 
-interface Kept { file: string; name: string; why: string }
+/** `proof`: text that must stand in `proof.file` (default: the entry's file) for `why` to hold. */
+interface Kept { file: string; name: string; why: string; proof?: { file?: string; text: string } }
 
-const PLAYS_CLI = 'the test takes each row out of the queue itself, as a CLI does (markNextProcessing or its own take), and no session of the file is started: it waits for the row there to take it'
+// Not "no session is started in the file": that was card-owed's premise, and the stand-in
+// (tests/setup/claude-stand-in.ts) starts for a daemon the test never started. Only a stub that keeps
+// the runner from taking any row proves no CLI can take one; the guard checks the stub is there.
+const NO_PROCESS_NEXT = "sessionRunner.processNext is stubbed before the server starts, so the runner never takes a row and no CLI (the stand-in included) starts; the test takes each row itself, as a CLI does"
+const PROCESS_NEXT_STUB = "'processNext').mockResolvedValue(undefined)"
+const NO_MARK = "the queue's markProcessing is mocked to take nothing, so no runner hands a row to any CLI (the stand-in included); the test takes each row itself, as a CLI does"
+const MARK_STUB = 'markProcessing: (async () => []) as typeof real.markProcessing'
 const OWN_ROW = 'reads at once the row its own send just stored (by its id or words) for what that row holds, not a log of what the session was told over time'
 const KEPT: Kept[] = [
-  { file: 'tests/e2e/answer-earlier-owed-relayed.test.ts', name: 'turn', why: PLAYS_CLI },
+  { file: 'tests/e2e/answer-earlier-owed-relayed.test.ts', name: 'turn', why: `${NO_PROCESS_NEXT} (by startFlow)`, proof: { file: 'tests/helpers/reply-card-flow.ts', text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/ask-answer-no-wake.test.ts', name: 'queued', why: 'the queue as it is now is the subject: a note withdrawn from it, or never put in it, when an answer is taken back' },
-  { file: 'tests/e2e/ask-answer-withdraw.test.ts', name: 'queued', why: `${PLAYS_CLI}; a withdrawn note must leave the queue` },
+  { file: 'tests/e2e/ask-answer-withdraw.test.ts', name: 'queued', why: `${NO_MARK}; a withdrawn note must leave the queue`, proof: { text: MARK_STUB } },
   { file: 'tests/e2e/automated-client-sender.test.ts', name: 'row', why: `${OWN_ROW}: its sentBy` },
-  { file: 'tests/e2e/branch-out-open-decision.test.ts', name: 'send', why: PLAYS_CLI },
+  { file: 'tests/e2e/branch-out-open-decision.test.ts', name: 'send', why: NO_MARK, proof: { text: MARK_STUB } },
   { file: 'tests/e2e/org-v1.test.ts', name: 'handoverRows', why: 'the queue as it is now is the subject: a handover given back before it was read is withdrawn from it' },
   { file: 'tests/e2e/queue-person-row-delete.test.ts', name: 'held', why: 'the held row itself is the subject: the test deletes it from the queue' },
   { file: 'tests/e2e/quick-input.test.ts', name: 'rows', why: 'the queue as it is now is the subject: a resend collapses onto the one queued row' },
-  { file: 'tests/e2e/reply-card-line.test.ts', name: 'typeIntoChat', why: PLAYS_CLI },
-  { file: 'tests/e2e/reply-is-card.test.ts', name: 'typeIntoChat', why: PLAYS_CLI },
-  { file: 'tests/e2e/reply-unread-shows.test.ts', name: 'typeIntoChat', why: PLAYS_CLI },
+  { file: 'tests/e2e/reply-card-line.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/reply-is-card.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/reply-unread-shows.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/sent-from-e2e.test.ts', name: 'queued', why: OWN_ROW },
   { file: 'tests/e2e/session-undelivered-e2e.test.ts', name: 'subtaskNoticesTo', why: 'already reads what the CLI was given (the daemon\'s send and start history) beside what still waits in the queue' },
-  { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeIntoChat', why: PLAYS_CLI },
-  { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeQueued', why: PLAYS_CLI },
-  { file: 'tests/e2e/thread-box-follow-up.test.ts', name: 'taken', why: PLAYS_CLI },
-  { file: 'tests/e2e/thread-decision-box-follow-up.test.ts', name: 'send', why: PLAYS_CLI },
+  { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeQueued', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/thread-box-follow-up.test.ts', name: 'taken', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/thread-decision-box-follow-up.test.ts', name: 'send', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/voice-cut-v1.test.ts', name: 'sendAndRead', why: OWN_ROW },
 ]
 
@@ -140,5 +147,9 @@ describe('an e2e test reads what a session was told from what its queue stored',
     expect(sites.filter((s) => !kept.includes(s)), 'read what the session was told with recordTold (tests/helpers/session-told.ts): its CLI may take a row out of the queue at any time').toEqual([])
     expect(kept.filter((k) => !sites.includes(k)), 'a KEPT entry that is no longer a site').toEqual([])
     for (const k of KEPT) expect(k.why.length, `${k.file} ${k.name}: a reason`).toBeGreaterThan(20)
+    for (const k of KEPT.filter((e) => e.proof)) {
+      const where = k.proof!.file ?? k.file
+      expect(fs.readFileSync(path.join(ROOT, where), 'utf8'), `${k.file} ${k.name}: its proof in ${where}`).toContain(k.proof!.text)
+    }
   })
 })

@@ -325,6 +325,10 @@ const queuedUserLines = [];
 let replayUnreadLines = () => {};
 // Takes every line already waiting for this process (set where stdin is read; a no-op where there is none).
 let takeWaitingLines = () => {};
+// Whether stdin has handed over part of a line whose end has not come yet (set where stdin is read).
+let stdinHoldsPartLine = () => false;
+// Called once a part line in stdin is whole (exitAfterTurn waits on it).
+let onStdinLineWhole = null;
 // Set once a plain turn has its result and decides whether to exit: a user line no turn hook takes
 // from then on is queued and run next on this process, as the real CLI (alive between turns) does.
 let plainTurnEnding = false;
@@ -430,8 +434,10 @@ if (inputFormat === 'stream-json') {
       ctlBuf = ctlBuf.slice(nl + 1);
       handleStdinLine(line);
     }
+    if (!ctlBuf && onStdinLineWhole) { const go = onStdinLineWhole; onStdinLineWhole = null; go(); }
   };
   process.stdin.on('data', takeChunk);
+  stdinHoldsPartLine = () => ctlBuf.length > 0;
   // Replay what the first read swallowed, once the mode dispatcher below has had
   // a tick to register its hooks (same ordering a late FIFO write would get).
   // A turn that ends before that tick (a plain turn runs in one go) replays them first, through
@@ -445,10 +451,13 @@ if (inputFormat === 'stream-json') {
   // to the queue at the exit and written again into the next process). Taken here at once: what the
   // stream holds (read() hands it to the 'data' listener), then what the pipe holds, read through a
   // second, non-blocking open of it, as stdin may be blocking (Bun makes it so) and a read of an
-  // empty one would never return. A stdin that is not a FIFO (a socket) or no /proc: nothing more.
+  // empty one would never return. A stdin that is not a FIFO (a socket): nothing more.
+  // Linux only: macOS has no /proc, and its /dev/fd/0 is a dup of fd 0 that shares its blocking flag,
+  // so a read of it could hang; there the pipe is not drained (the stream's own buffer still is).
   takeWaitingLines = () => {
     replayUnreadLines();
     while (process.stdin.read() !== null) { /* the 'data' listener took it */ }
+    if (process.platform !== 'linux') return;
     let fd;
     try { fd = fs.openSync('/proc/self/fd/0', fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } catch { return; }
     try {
@@ -1164,6 +1173,9 @@ if (outputFormat === 'stream-json') {
   function exitAfterTurn() {
     plainTurnEnding = true;
     takeWaitingLines();
+    // Part of a line came and its end has not: read on until it is whole, then decide (a line
+    // written while the turn ended is never cut off at the exit).
+    if (stdinHoldsPartLine()) { onStdinLineWhole = exitAfterTurn; return; }
     if (queuedUserLines.length === 0) process.exit(0);
     plainTurnEnding = false;
     process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');

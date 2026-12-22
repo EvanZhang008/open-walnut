@@ -55,7 +55,7 @@ async function write(id: string, payload: unknown): Promise<Response> {
 
 // What the lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
 const toldLog = recordTold()
-const notes = async () => toldLog.rowsTo(LEAD_SID).filter((m) => m.message.includes('Walnut: Brief refresh'))
+const notes = async () => (await toldLog.rowsTo(LEAD_SID)).filter((m) => m.message.includes('Walnut: Brief refresh'))
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })

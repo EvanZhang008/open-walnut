@@ -51,7 +51,7 @@ async function shownOnRoute(lead: Lead): Promise<Record<string, boolean>> {
 }
 // What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
 const toldLog = recordTold();
-const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+const notes = async (lead: Lead) => (await toldLog.rowsTo(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true);

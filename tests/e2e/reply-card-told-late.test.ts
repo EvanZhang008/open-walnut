@@ -55,7 +55,7 @@ afterAll(async () => {
 const line = (tid: string, what: string) => `<walnut-card thread="${tid}" state="needs" title="${what}" ask="Which ${what.toLowerCase()} should I build first?" summary="${POINTING}" options="The first one (recommended); Wait a week" ${KIND}/>`
 // What the session was told, taken by a CLI or not (tests/helpers/session-told.ts).
 const toldLog = recordTold()
-const notes = async () => toldLog.rowsTo(SID).filter((r) => r.message.includes('outcome="card-line-late"'))
+const notes = async () => (await toldLog.rowsTo(SID)).filter((r) => r.message.includes('outcome="card-line-late"'))
 
 describe('a decision line refused after the turn\'s status question', () => {
   it('slow: the question goes on without it, and the session gets one note now with the refusal\'s words', async () => {

@@ -167,7 +167,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(note).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card')
     expect(note).toContain(`he chose \\"${CHOSE}\\"`)
     // The turn that note starts ends asking it again: stored as said, asked about no more, and no second note.
-    const notes = async () => toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked')).length
+    const notes = async () => (await toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked'))).length
     expect(await notes()).toBe(1)
     const woken = w.answer([asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)

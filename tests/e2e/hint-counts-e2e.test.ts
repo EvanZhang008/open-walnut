@@ -62,7 +62,7 @@ async function tenMessages(sid: string): Promise<Record<string, number>> {
       await sendMessageToSession(sid, text, { source: 'walnut-notify' });
     }
     // Every new row the queue stored, whatever it did with it since (tests/helpers/session-told.ts).
-    const fresh = toldLog.rowsTo(sid).filter((q) => !seen.has(q.id));
+    const fresh = (await toldLog.rowsTo(sid)).filter((q) => !seen.has(q.id));
     for (const q of fresh) seen.add(q.id);
     counts.messages = (counts.messages ?? 0) + fresh.length;
     countKinds(fresh.map((q) => q.message).join('\n'), counts);

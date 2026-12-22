@@ -58,7 +58,7 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 // The same reader as the overdue note's e2e (thread-recheck.test.ts): by its source, or by the envelope's sender.
 // What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
 const toldLog = recordTold();
-const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+const notes = async (lead: Lead) => (await toldLog.rowsTo(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 const flag = async (on: boolean) => {
   const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_work_ended_tell: on } }) });
   expect(res.status).toBe(200);

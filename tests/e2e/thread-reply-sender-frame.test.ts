@@ -89,6 +89,13 @@ function frameOf(line: string, words: string): { from?: string; fromTask?: strin
  */
 const THREAD_REPLY_FRAME_BUDGET = 280
 
+/** The raw text of the one Walnut envelope in `line` that holds `words`. */
+function envelopeOf(line: string, words: string): string {
+  const env = (parseSessionEnvelopes(line) ?? []).flatMap((x) => (x.kind === 'envelope' && x.envelope.raw.includes(words) ? [x.envelope.raw] : []))
+  expect(env).toHaveLength(1)
+  return env[0]!
+}
+
 function attrsOf(line: string, words: string): { from?: string; fromTask?: string; fromSession?: string; host?: string; note?: string } {
   const env = (parseSessionEnvelopes(line) ?? []).flatMap((x) => (x.kind === 'envelope' && x.envelope.raw.includes(words) ? [x.envelope] : []))
   expect(env).toHaveLength(1)
@@ -195,11 +202,15 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     // Rows that wait together go out in one CLI line (session-message-queue.ts markProcessing: "the
     // batch is one stdin line"), as when the owner's CLI had ended and both wait for its resume, so
     // the line may hold both; each envelope in it still names one writer (below).
-    const rowOf = (words: string) => toldLog.rowsTo(basil.sid).filter((r) => r.message.includes(words))
-    expect(rowOf(fromPlan)).toHaveLength(1)
-    expect(rowOf(fromWeed)).toHaveLength(1)
-    expect(rowOf(fromPlan)[0]!.message).not.toContain(fromWeed)
-    expect(rowOf(fromWeed)[0]!.message).not.toContain(fromPlan)
+    const rowOf = async (words: string) => (await toldLog.rowsTo(basil.sid)).filter((r) => r.message.includes(words))
+    const [planRows, weedRows] = [await rowOf(fromPlan), await rowOf(fromWeed)]
+    expect(planRows).toHaveLength(1)
+    expect(weedRows).toHaveLength(1)
+    expect(planRows[0]!.message).not.toContain(fromWeed)
+    expect(weedRows[0]!.message).not.toContain(fromPlan)
+    // And in the line the CLI got: the envelope holding one writer's words holds none of the other's.
+    expect(envelopeOf(gotPlan.line, fromPlan)).not.toContain(fromWeed)
+    expect(envelopeOf(gotWeed.line, fromWeed)).not.toContain(fromPlan)
     expect([gotPlan.sentBy, gotWeed.sentBy]).toEqual(['agent', 'agent'])
     expect(frameOf(gotPlan.line, fromPlan).fromTask).toBe(plan.taskId)
     expect(frameOf(gotWeed.line, fromWeed)).toEqual({ from: 'Weed the herb bed', fromTask: weed.taskId })

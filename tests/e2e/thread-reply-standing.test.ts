@@ -40,7 +40,7 @@ const run = async (lead: Lead, name: string, args: Record<string, unknown>) => {
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 // What each lead's session was told, taken by a CLI or not (tests/helpers/session-told.ts).
 const toldLog = recordTold();
-const notes = async (lead: Lead) => toldLog.rowsTo(lead.sid).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
+const notes = async (lead: Lead) => (await toldLog.rowsTo(lead.sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || m.message.includes('Walnut: threads'));
 async function shownOnRoute(lead: Lead, id: string): Promise<boolean | undefined> {
   const body = await (await fetch(`${root}/api/v1/tasks/${lead.id}/threads?open=1`)).json() as { threads: Array<{ id: string; shown: boolean }> };
   return body.threads.find((t) => t.id === id)?.shown;

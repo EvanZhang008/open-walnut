@@ -77,7 +77,7 @@ const ways: Array<[string, (stdin: NodeJS.WritableStream) => void]> = [
  * As the daemons start it: stdin a FIFO opened read-write, non-blocking, each line written by
  * writeFifoLine; the plain turn's end held (MOCK_CLAUDE_HOLD_TURN_END) while `during` writes.
  */
-async function runOnFifo(firstLine: string, during: (write: (s: string) => void) => void) {
+async function runOnFifo(firstLine: string, during: (write: (s: string) => void) => void, afterResult?: (write: (s: string) => void) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mock-turn-end-'))
   try {
     const pipe = path.join(dir, 'in.pipe')
@@ -95,6 +95,8 @@ async function runOnFifo(firstLine: string, during: (write: (s: string) => void)
     child.stdout!.on('data', (chunk: string) => { text += chunk })
     const exited = new Promise<number | null>((resolve) => child.once('close', (code) => resolve(code)))
     const write = (line: string) => expect(writeFifoLine(pipe, Buffer.from(line))).toBe('ok')
+    // `afterResult`: once the first turn's result is out, while the mock decides whether to exit.
+    if (afterResult) child.stdout!.on('data', () => { if (afterResult && resultsIn(parse(text)) >= 1) { const go = afterResult; afterResult = undefined; go(write) } })
     write(firstLine)
     await vi.waitFor(() => expect(fs.existsSync(`${gate}.held`)).toBe(true), { timeout: 10_000, interval: 20 })
     during(write)
@@ -107,9 +109,25 @@ async function runOnFifo(firstLine: string, during: (write: (s: string) => void)
   }
 }
 
+// Linux only: the drain reads the FIFO through a second, non-blocking open of /proc/self/fd/0; macOS
+// has no /proc, and its /dev/fd/0 is a dup of fd 0 that inherits the blocking flag, so the mock does
+// not drain the pipe there (mock-claude.mjs takeWaitingLines).
+const onLinux = process.platform === 'linux'
+
 describe('a line that reaches the mock CLI as its turn is taken or ends', () => {
-  it('a line written into its stdin FIFO while a plain turn ends with no tick to read it: run next on this process', async () => {
+  it.skipIf(!onLinux)('a line written into its stdin FIFO while a plain turn ends with no tick to read it: run next on this process', async () => {
     const { code, started, results } = await runOnFifo(line(first, 'pinch the basil now'), (write) => write(line(second, 'mulch it with straw')))
+    expect(code).toBe(0)
+    expect(started).toEqual([first, second])
+    expect(results).toBe(2)
+  }, 20_000)
+
+  it.skipIf(!onLinux)('a line half written when a plain turn ends: the mock reads on until it is whole, then runs it', async () => {
+    const second2 = line(second, 'mulch it with straw')
+    const cut = Math.floor(second2.length / 2)
+    const { code, started, results } = await runOnFifo(line(first, 'pinch the basil now'),
+      (write) => write(second2.slice(0, cut)),
+      (write) => write(second2.slice(cut)))
     expect(code).toBe(0)
     expect(started).toEqual([first, second])
     expect(results).toBe(2)
