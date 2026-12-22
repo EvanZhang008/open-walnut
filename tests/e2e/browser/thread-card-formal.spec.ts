@@ -302,17 +302,67 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   await load.scrollIntoViewIfNeeded()
   const first = (await open.count()) ? open.first() : null
   const y = async (l: Locator | null) => (l ? (await l.boundingBox())!.y : 0)
+  // Measured, not guessed: the button's scroller, and every scroll the page itself writes to it during the
+  // fold (a keeper's or the card's own): with none, a change of its scrollTop is the browser's alone.
+  const scrollOf = () => load.evaluate((el) => {
+    let n = el.parentElement
+    while (n && !(n.scrollHeight - n.clientHeight > 0.5 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement
+    const box = n ?? document.scrollingElement!
+    const view = n ? n.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+    const top = el.getBoundingClientRect().top
+    return { scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight, top, inView: top >= view.top && el.getBoundingClientRect().bottom <= view.bottom }
+  })
+  await load.evaluate((el) => {
+    let n = el.parentElement
+    while (n && !(n.scrollHeight - n.clientHeight > 0.5 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement
+    const box = (n ?? document.scrollingElement!) as HTMLElement & { __writes?: string[] }
+    const writes: string[] = (box.__writes = [])
+    const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+    Object.defineProperty(box, 'scrollTop', { configurable: true, get() { return desc.get!.call(this) }, set(v: number) { writes.push(`scrollTop=${v}`); desc.set!.call(this, v) } })
+    for (const k of ['scrollTo', 'scrollBy'] as const) {
+      const f = box[k].bind(box) as (...a: unknown[]) => void
+      ;(box as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => { writes.push(`${k}(${JSON.stringify(a)})`); f(...a) }
+    }
+  })
   const boxBefore = await y(first)
   const loadBefore = await y(load)
+  const sBefore = await scrollOf()
   await load.click()
   await expect(earlier, 'Hide earlier folds the earlier ones back').toHaveCount(0)
   await expect(load).toHaveAttribute('aria-expanded', 'false')
-  await expect(load).toContainText(`Load earlier \u00b7 ${hiddenCount}`)
+  await expect(load).toContainText(`Load earlier · ${hiddenCount}`)
   await expect(load, 'his focus stays on the control after the fold').toBeFocused()
   await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const boxMoved = (await y(first)) - boxBefore
   const loadMoved = (await y(load)) - loadBefore
-  expect(Math.min(first ? Math.abs(boxMoved) : Infinity, Math.abs(loadMoved)), `the fold moved what he reads: the open conversations ${boxMoved} px, the control he pressed ${loadMoved} px`).toBeLessThanOrEqual(1)
+  const sAfter = await scrollOf()
+  const writes = await load.evaluate((el) => {
+    let n = el.parentElement
+    while (n && !(n.scrollHeight - n.clientHeight > 0.5 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement
+    const box = (n ?? document.scrollingElement!) as HTMLElement & { __writes?: string[] }
+    const w = box.__writes ?? []
+    delete (box as unknown as Record<string, unknown>).scrollTop
+    delete (box as unknown as Record<string, unknown>).scrollTo
+    delete (box as unknown as Record<string, unknown>).scrollBy
+    return w
+  })
+  const measured = `before ${JSON.stringify(sBefore)}, after ${JSON.stringify(sAfter)}, page writes ${JSON.stringify(writes)}; the open conversations ${boxMoved} px, the control ${loadMoved} px`
+  console.log(`[loadfold] ${measured}`)
+  if (Math.min(first ? Math.abs(boxMoved) : Infinity, Math.abs(loadMoved)) > 1) {
+    // The one move allowed: the browser's clamp (measured 2026-12-21: 2408 to 2173, the new end, the button
+    // down 235 px). The list got shorter than its scrollTop plus its height allows, so the scroller's top
+    // came down to its new end and the button moved down by exactly that; no code can hold a place past
+    // the list's end. A write of the page's then may only name that end (the card's own hold, its half a
+    // pixel of drift: measured scrollTop=2173.5), never move it elsewhere. The button stays in view.
+    const end = Math.max(0, sAfter.scrollHeight - sAfter.clientHeight)
+    for (const w of writes) {
+      const m = /^scrollTop=(-?[\d.]+)$/.exec(w)
+      expect(m && Math.abs(Number(m[1]) - end) <= 1, `the page wrote a scroll other than to the list's end (${w}): ${measured}`).toBe(true)
+    }
+    expect(Math.abs(sAfter.scrollTop - Math.min(sBefore.scrollTop, end)), `not the clamp: ${measured}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(loadMoved - (sBefore.scrollTop - sAfter.scrollTop)), `the button moved by more than the clamp: ${measured}`).toBeLessThanOrEqual(1)
+    expect(sAfter.inView, `the button left the view on the clamp: ${measured}`).toBe(true)
+  }
 }
 
 async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, n: string): Promise<void> {
