@@ -177,6 +177,7 @@ describe('the head of a list column stands on the shell row', () => {
       .map((d) => ({ where: `${s.name}:${d.line}`, selectors: d.selectors, value: d.value })));
     // In Home's strip: a draft beside other session columns has two rows, and its column says so
     // in a custom property the header reads.
+    const wide = (d: Decl) => (d.atRules ?? []).some((a) => a.startsWith('@media') && /min-width:\s*769px/.test(a));
     const want: Record<string, string> = {
       'pending-session-panel': 'var(--shell-head-pad)',
       'draft-session-panel': 'var(--draft-head-pad-bottom, var(--shell-head-pad))',
@@ -186,12 +187,17 @@ describe('the head of a list column stands on the shell row', () => {
       const own = bottoms.filter((d) => d.selectors.some((sel) => strip(panel).test(sel.trim())));
       expect(own.map((d) => d.value), `.main-page-session-column .${panel} > .session-panel-header pads its bottom by the shell row's token`).toEqual([value]);
     }
+    // The Ask Walnut slot's draft stands beside the task panel too: the same rule names it.
+    const askDraft = /^\.ask-walnut-draft\s+\.draft-session-panel\s*>\s*\.session-panel-header$/;
+    expect(bottoms.filter((d) => d.selectors.some((sel) => askDraft.test(sel.trim()))).map((d) => d.value), "the Ask Walnut slot's draft header pads its bottom as the strip's").toEqual([want['draft-session-panel']]);
     for (const d of bottoms) {
-      expect(d.selectors.every((sel) => Object.keys(want).some((panel) => strip(panel).test(sel.trim()))), `${d.where}: no other rule pads a session header's bottom (${d.selectors.join(', ')})`).toBe(true);
+      expect(d.selectors.every((sel) => askDraft.test(sel.trim()) || Object.keys(want).some((panel) => strip(panel).test(sel.trim()))), `${d.where}: no other rule pads a session header's bottom (${d.selectors.join(', ')})`).toBe(true);
     }
+    // Its frames with no header (loading, pending) hold the menu key where the draft's title row has it.
+    const bare = sheets.flatMap((s) => s.decls.filter((d) => wide(d) && d.selectors.some((sel) => sel.trim() === '.ask-walnut-bare-header')).map((d) => `${d.prop}: ${d.value}`));
+    expect(bare, "the bare menu key's spot on a wide window").toEqual(expect.arrayContaining(['top: var(--shell-head-pad)', 'left: 14px', 'height: 28px']));
     // What the draft's column says for two rows is said on a wide window only (a phone keeps its
     // own header, and its lifted close its 12 px), by the column that holds the draft.
-    const wide = (d: Decl) => (d.atRules ?? []).some((a) => a.startsWith('@media') && /min-width:\s*769px/.test(a));
     const says = (prop: string) => sheets.flatMap((s) => s.decls.filter((d) => d.prop === prop).map((d) => ({ where: `${s.name}:${d.line}`, d })));
     for (const [prop, value] of [['--draft-head-pad-bottom', '10px'], ['--draft-row-gap', '2px'], ['--draft-close-top', 'var(--shell-head-pad)']] as const) {
       const all = says(prop);

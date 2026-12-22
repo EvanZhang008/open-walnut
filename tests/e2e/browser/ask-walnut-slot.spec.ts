@@ -53,6 +53,7 @@
 import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { DRAFT_PANEL, loadHome, openAskWalnutDrawer, openChatOnLoad, openDraft } from './draft-helpers'
+import { expectHeadOnShellRow } from './pane-head-row'
 
 const SCREENSHOT_DIR = process.env.ASK_SLOT_SHOT_DIR ?? '/tmp/ask-walnut-slot'
 
@@ -328,6 +329,9 @@ test('with no Ask Walnut tasks the slot is Main\'s composer, and the drawer list
   // with the line that says what it is. Not the ordinary Ask Walnut composer.
   await expect(slotMainDraft(page)).toBeVisible({ timeout: 30_000 })
   await expect(slotMainDraft(page).locator('.chat-input-textarea')).toHaveAttribute('placeholder', /Ask CEO anything/)
+  // Its header is one row, the shell's header row whole: the menu key, the title, the close and
+  // the line stand where the sidebar's header has them (pane-head-row.ts).
+  await expectHeadOnShellRow(slotMainDraft(page).locator('.draft-session-panel > .session-panel-header'), "the Ask Walnut slot's draft header")
   await expect(slotMainDraft(page).locator('.session-panel-title')).toHaveText('CEO')
   await expect(page.locator('[data-testid="ask-walnut-main-intro"]')).toBeVisible()
   // The composer is the REGULAR draft panel with the ≡ leading its title row —
@@ -357,6 +361,26 @@ test('with no Ask Walnut tasks the slot is Main\'s composer, and the drawer list
   await page.keyboard.press('Escape')
   await expect(drawer(page)).toHaveCount(0)
   await expect(slotMenu(page)).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('the menu key keeps its place when the loading frame becomes a draft', async ({ page }) => {
+  // As the test above: no ask of another spec reaches this page, so the slot settles on a draft.
+  await page.routeWebSocket('**/ws*', () => {})
+  await hideForeignWalnutTasks(page)
+  // The agents list's answer is held in this tab: until it comes the slot is its loading frame,
+  // which has no panel header and holds a bare menu key by hand.
+  let release: () => void = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await page.route('**/api/agents', async (route) => { if (route.request().method() === 'GET') await held; await route.continue() })
+  await page.goto('/')
+  const at = () => slotMenu(page).evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, centre: r.top + r.height / 2 } })
+  await expect(page.locator('[data-testid="ask-walnut-loading"]')).toBeVisible({ timeout: 60_000 })
+  const bare = await at()
+  release()
+  await expect(slot(page).locator('.draft-session-panel > .session-panel-header')).toBeVisible({ timeout: 30_000 })
+  const inHeader = await at()
+  expect(Math.abs(inHeader.left - bare.left), `the menu key stood ${bare.left} px from the left in the loading frame, ${inHeader.left} in the draft's header`).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(inHeader.centre - bare.centre), `the menu key was centred ${bare.centre} px down in the loading frame, ${inHeader.centre} in the draft's header`).toBeLessThanOrEqual(0.5)
 })
 
 // ── First launch ──────────────────────────────────────────────────────────

@@ -836,9 +836,10 @@ around it.
 - Two bars of Home are no pane heads (the task panel's toolbar is an overlay over its list; a
   session panel's header has two rows) but stand on the same row: each pads its top by
   `--shell-head-pad`, so the toolbar's keys and the header's first row (its tools; a draft's title
-  row) are centred where the sidebar's header row is. In Home's strip a session header of one row
-  (a pending panel's; a draft's alone in the strip) pads its bottom by the token too: it is the
-  shell's row whole and ends on the sidebar's line. Guard: `tests/web/pane-head-guard.test.ts`
+  row) are centred where the sidebar's header row is. In Home's strip and the Ask Walnut slot a
+  session header of one row (a pending panel's; a draft's alone) pads its bottom by the token
+  too: it is the shell's row whole and ends on the sidebar's line; the slot's frames with no
+  header hold their menu key in the same spot. Guard: `tests/web/pane-head-guard.test.ts`
   and `tests/e2e/browser/pane-head-row.spec.ts` (the session header's tools stood 5.5 px under
   that row, 2026-12-21).
 - Guard for the pane head: `tests/web/pane-head-guard.test.ts` (every pane title that names its page, and every

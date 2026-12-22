@@ -225,6 +225,13 @@
   top: 10px;
   left: 12px;
 }
+/* On a wide window that spot is the draft header's title row: the shell row's padding above a
+   28 px row, the header's 14 px at its left. The key does not move when a draft takes the
+   frame's place (it stood 1.5 px lower and 2 px further left than the draft holds it: the
+   phone header's 10 and 12 px). */
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .ask-walnut-bare-header { top: var(--shell-head-pad); left: 14px; height: 28px; display: flex; align-items: center; }
+}
 
 /* ── The drawer: slides in from the left over the panel, inside the slot. ── */
 .ask-walnut-drawer-layer {
@@ -619,13 +626,16 @@
    row), and the row's padding stands under the title row too (the two-row header's 10 px left
    the line 3.5 px lower). Beside other session columns it has two rows, as theirs (the 2 px
    between them, 10 px under them, its close lifted to the shell row's padding), and the header
-   lines of the strip meet. Home's strip on a wide window: a phone has its own header, and a
-   draft elsewhere (the Ask Walnut slot) stands under a bar of its host. */
+   lines of the strip meet. Home's strip and the Ask Walnut slot beside it (its draft stands at
+   the window's top too, and has no column to say two rows), on a wide window: a phone has its
+   own header. */
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
   .main-page-session-column:has(.draft-session-panel):has(~ .main-page-session-column),
   .main-page-session-column ~ .main-page-session-column:has(.draft-session-panel) { --draft-row-gap: 2px; --draft-head-pad-bottom: 10px; --draft-close-top: var(--shell-head-pad); }
-  .main-page-session-column .draft-session-panel > .session-panel-header { padding-bottom: var(--draft-head-pad-bottom, var(--shell-head-pad)); }
-  .main-page-session-column .draft-session-panel > .session-panel-header > .draft-header-tool-row + .session-panel-header-top { margin-top: var(--draft-row-gap, 0px); }
+  .main-page-session-column .draft-session-panel > .session-panel-header,
+  .ask-walnut-draft .draft-session-panel > .session-panel-header { padding-bottom: var(--draft-head-pad-bottom, var(--shell-head-pad)); }
+  .main-page-session-column .draft-session-panel > .session-panel-header > .draft-header-tool-row + .session-panel-header-top,
+  .ask-walnut-draft .draft-session-panel > .session-panel-header > .draft-header-tool-row + .session-panel-header-top { margin-top: var(--draft-row-gap, 0px); }
 }
 .draft-header-tool-spacer { visibility: hidden; pointer-events: none; }
 /* Beside other session columns the draft's discard x stands where every column's close is: on the
