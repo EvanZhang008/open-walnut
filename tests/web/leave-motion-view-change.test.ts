@@ -15,7 +15,7 @@
  * (CONTAINERS x COPIES): a new way of changing the view removes one of these, or a new one that
  * holds cards, and is covered by the same rule with no line of its own.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { dom, flush, frames, installPage, page } from './leave-motion-dom'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -23,10 +23,9 @@ vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unkno
 
 const { window, document } = dom
 
-let motion: typeof import('../../web/src/components/org/leave-motion')
-
 installPage()
-beforeAll(async () => { motion = await import('../../web/src/components/org/leave-motion') })
+// Read once, at the top (tests/web/before-all-cold-import-ratchet.test.ts): the run touches the page only when it is attached.
+const motion = await import('../../web/src/components/org/leave-motion')
 beforeEach(() => { page.heldFrames = [] })
 
 const card = (id: string): HTMLElement => {
@@ -101,7 +100,7 @@ describe('nothing of a change of the view is held in the page', () => {
     })
   }
 
-  it('a group removed with its one live card and a copy that stays: the copy goes at once, the group plays the live card\'s close alone', async () => {
+  it('a group removed with its one live card and a copy that stays: the copy goes at once, the group is put back for the live card alone', async () => {
     const d = listOf(2, 'vo-')
     const run = motion.attachLeaveMotion(d.root, { went: () => ({ word: 'Closed' }) })
     d.ul.children[0]!.remove()
@@ -111,11 +110,11 @@ describe('nothing of a change of the view is held in the page', () => {
     d.section.remove()
     await flush()
     await frames(2)
-    expect(d.root.querySelector('[data-ack-stay]'), 'the line went with the group').toBeNull()
-    // The group is back as the copy of its one live card, on its way out: one copy, no stay held in it.
+    expect(d.root.querySelector('[data-leaving-id="vo-0"]'), 'the line went with the group').toBeNull()
+    // The group is back as the copy of its one live card, which stays as its own line now (another closed it too).
     expect(d.section.isConnected).toBe(true)
     expect(d.section.hasAttribute('data-leaving')).toBe(true)
-    expect(d.section.querySelectorAll('li').length, 'only the card that closes is in it').toBe(1)
+    expect(Array.from(d.section.querySelectorAll('li')).map((li) => li.getAttribute('data-leaving-id')), 'only the card that went with it is in it').toEqual(['vo-1'])
     run.stop()
     d.root.remove()
   })

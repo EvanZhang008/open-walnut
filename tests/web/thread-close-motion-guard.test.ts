@@ -269,7 +269,13 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // The other ways a row goes back: a card (putBack), a surface's handed close (take).
     expect(code.match(/\breinsert\(/g)).toHaveLength(2)
     expect(code).toMatch(/if \(!reinsert\(r, root\)\) return null;\s*return track\(/)
-    expect(code).toMatch(/if \(inside\.length && adopt\(r, inside, root\)\) back\.push\(\.\.\.inside\);/)
+    // What React removed around a copy goes back only when it is no change of the view (viewChange: it
+    // still holds a live card, or follows his click outside every card); else every copy in it goes with
+    // it. Measured before: a group he folded with a kept line in it stayed, 14,814 px, while the line did
+    // (tests/web/leave-motion-view-change.test.ts, tests/e2e/browser/thread-fold-stay.spec.ts).
+    expect(code).toMatch(/if \(viewChange\(r\)\) \{ for \(const g of inside\) \{ g\.why = '[^']+'; cancel\(g\); \} continue; \}\s*const held = inside\.filter\(\(g\) => g\.state !== 'out'\);\s*if \(held\.length && adopt\(r, held, root\)\) back\.push\(\.\.\.held\);/)
+    expect(code.match(/\badopt\(/g), 'one place puts back what React removed around a copy, behind viewChange').toHaveLength(1)
+    expect(codeOf('web/src/components/org/leave-motion-parts.ts')).toMatch(/export const viewChange = \(r: Removed\): boolean => cardsIn\(r\.node\)\.length > 0 \|\| hisViewChange\(\);/)
     expect(code).toMatch(/const g = putBack\(x\.r, x\.cards\[0\]!, arrivals\); if \(g\) \{ takeClock\(g, since\.get\(x\.r\.node\)\); back\.push\(g\); \}/)
     // Told after all of the commit is in place (what React drew beside it hidden), on every way out.
     expect(code.match(/holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
