@@ -92,3 +92,23 @@ describe('the artifacts ci.yml uploads', () => {
     expect(Object.keys(VETTED).filter((name) => !uploaded.some((u) => u.endsWith(`: ${name}`))), 'no longer uploaded: take it off').toEqual([])
   })
 })
+
+/**
+ * Playwright empties its output directory when it starts, so steps that share one keep only the last
+ * step's traces: 2026-12-22 (run 51084553621) replica-away-notes failed and its trace was gone.
+ */
+describe('nightly-extra-tests.yml keeps every failed step\'s traces', () => {
+  it('each Playwright step of a job with several writes to its own directory of what is uploaded', () => {
+    const nightly = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/nightly-extra-tests.yml'), 'utf8')) as { jobs: Record<string, { steps: Array<Step & { run?: string }> }> }
+    let checked = 0
+    for (const [name, job] of Object.entries(nightly.jobs)) {
+      const runs = job.steps.flatMap((s) => (s.run ?? '').split('\n')).filter((l) => /\bplaywright test\b/.test(l))
+      if (runs.length < 2) continue
+      checked++
+      const outs = runs.map((l) => l.match(/ --output=(\S+)/)?.[1] ?? `none: ${l.trim()}`)
+      for (const o of outs) expect(o, name).toMatch(/^test-results\/[\w-]+$/)
+      expect(new Set(outs).size, `${name}: two steps share a directory`).toBe(outs.length)
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+})

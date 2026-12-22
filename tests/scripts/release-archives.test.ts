@@ -326,6 +326,27 @@ describe('the archive workflows', () => {
     expect(archives.permissions).toEqual({ contents: 'read' })
   })
 
+  // GitHub cancels a job no Apple silicon runner takes within 15 minutes; 30 of the 52 such jobs of 0.6.51
+  // and 0.6.52 were (2026-12-21 and 22), which held back the formula, the Intel app and the cask for hours.
+  it('a Mac job waits for an Apple silicon runner only when it runs that architecture\'s build', () => {
+    const mac = load('mac-app.yml')
+    expect(archives.jobs.build.strategy!.matrix!.include!.filter((x) => /^macos/.test(x.os))).toEqual([
+      { target: 'darwin-arm64', os: 'macos-26' }, { target: 'darwin-x64', os: 'macos-26-intel' },
+    ])
+    expect(mac.jobs.app['runs-on']).toBe('${{ matrix.os }}')
+    expect(mac.jobs.app.strategy!.matrix!.include).toEqual([{ arch: 'arm64', os: 'macos-26' }, { arch: 'x64', os: 'macos-26-intel' }])
+    for (const [file, doc] of [['release-archives.yml', archives], ['mac-app.yml', mac]] as const) {
+      for (const [name, job] of Object.entries(doc.jobs)) {
+        const on = job['runs-on']
+        if (!on || on.includes('matrix.') || !on.startsWith('macos')) continue
+        expect(on, `${file} ${name}: use macos-26-intel`).toBe('macos-26-intel')
+      }
+    }
+    // Each still checks the other architecture's file, by its own url and sha256.
+    expect(archives.jobs.homebrew.steps.map((s) => s.run ?? '').join('\n')).toContain('brew fetch --formula --arch=arm --force')
+    expect(mac.jobs.cask.steps.map((s) => s.run ?? '').join('\n')).toContain('brew fetch --cask --arch="$other" --force')
+  })
+
   it('attaches what built, the checksums only after the archives, and stays red when a platform is missing', () => {
     const publish = archives.jobs.publish
     expect(publish.needs).toEqual(['support', 'build'])

@@ -342,9 +342,11 @@ with every row of the binary matrix it calls (`scripts/ci-gate.mjs`).
   before this one that has one; `scripts/previous-mac-release.mjs`) update itself to the arm64
   app it just built, through its own updater, a local releases page and a first download that
   breaks off (`scripts/desktop-update-e2e.mjs`), and only then attaches `Walnut-arm64.dmg` and
-  `Walnut-x64.dmg`. On the Apple silicon
-  runner the arm64 app must install what it carries with every release URL dead; the x64 app
-  takes the path an Intel DMG takes on Apple silicon and downloads the arm64 build. The app comes
+  `Walnut-x64.dmg`. Each is built and
+  launched on a Mac of its own architecture (`macos-26`, `macos-26-intel`) and must install what it
+  carries with every release URL dead. The formula, the cask and the Intel app run on the Intel
+  runner because GitHub often has no Apple silicon one to give, and a job that gets none in 15
+  minutes is cancelled; the release watch runs such a run again. The app comes
   from the tag; the smoke that launches it comes from the workflow's own commit (a second
   checkout in `harness/`), so a fix to the check reaches every release it judges, and it still
   starts an app older than itself (one that carries a Node archive). `app_ref` on a dispatch

@@ -81,8 +81,8 @@ Store Connect API key live only in the repository's `release` environment, go
 into a keychain made for the job, and each DMG (`Walnut-arm64.dmg`,
 `Walnut-x64.dmg`) is attached only after Gatekeeper accepts it as a browser
 download and its first launch has installed that release and served the console
-(`scripts/desktop-smoke.mjs`; the Apple silicon one from what it carries, with no
-network).
+(`scripts/desktop-smoke.mjs`, each on a Mac of its own architecture, from what it
+carries, with no network).
 
 Then either launch it in place or install it:
 

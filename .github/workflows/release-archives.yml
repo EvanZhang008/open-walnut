@@ -232,7 +232,9 @@ jobs:
     name: Homebrew formula for v${{ inputs.version }}
     needs: [files, publish]
     if: ${{ !cancelled() && (needs.files.outputs.has_files == 'true' || needs.publish.result == 'success') }}
-    runs-on: macos-26
+    # Intel: GitHub often has no Apple silicon runner to give (0.6.51 and 0.6.52, 2026-12: 30 of
+    # their 52 macos-26 jobs were cancelled after 15 minutes with no machine, none of 9 Intel ones).
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: write
@@ -266,6 +268,8 @@ jobs:
             grep -q "^$VERSION " "$RUNNER_TEMP/version.txt" || { echo "::error::Homebrew's $name is not $VERSION"; exit 1; }
           done
           brew test walnut-release/test/open-walnut
+          # The Apple silicon file too, by its own url and sha256 (this runner is Intel).
+          brew fetch --formula --arch=arm --force walnut-release/test/open-walnut
       - name: Attach it to the release
         env:
           LEAK_SCAN_RULES: ${{ secrets.LEAK_SCAN_RULES }}
