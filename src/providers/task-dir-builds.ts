@@ -36,6 +36,15 @@ const RUNTIME_TREE_MARKER = '.walnut-runtime'
 const BUILD_DIRS = new Set(['node_modules', '.build', '.next', '.turbo'])
 /** Rebuildable only when the repo holding it ignores it: outside one (or unignored) a `dist/` or a test report is usually kept as evidence. */
 const IGNORED_BUILD_DIRS = new Set(['dist', 'playwright-report', 'test-results'])
+/**
+ * Cargo's build output: a `target` folder beside a Cargo.toml, gone only as an ignored dist is (or with
+ * no repo above it). 2026-12-22: three checkouts on the Mac held 751 MB of it each and no rule knew it.
+ */
+const CARGO_TARGET = 'target'
+const isCargoTarget = (name: string, siblings: fs.Dirent[]): boolean =>
+  name === CARGO_TARGET && siblings.some((x) => x.name === 'Cargo.toml' && !x.isDirectory())
+  // The source it is built from beside it: an unpacked release's target may be its only binary.
+  && siblings.some((x) => (x.name === 'Cargo.lock' && !x.isDirectory()) || (x.name === 'src' && x.isDirectory()))
 /** Ignored files a clean clone may hold and still go whole: build output and OS litter. Any other ignored file (an .env, local notes) keeps it. */
 export const isDisposableIgnored = (rel: string): boolean =>
   rel.split('/').some((seg) => BUILD_DIRS.has(seg) || IGNORED_BUILD_DIRS.has(seg)) || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
@@ -57,7 +66,7 @@ async function findBuildDirs(dir: string, depth: number, out: string[], budget: 
   for (const e of entries) {
     if (!e.isDirectory() || e.isSymbolicLink() || e.name === '.git') continue
     const p = path.join(dir, e.name)
-    if (BUILD_DIRS.has(e.name) || IGNORED_BUILD_DIRS.has(e.name)) { out.push(p); continue }
+    if (BUILD_DIRS.has(e.name) || IGNORED_BUILD_DIRS.has(e.name) || isCargoTarget(e.name, entries)) { out.push(p); continue }
     // Deeper than the walk goes: unseen, so the round is not finished.
     if (depth + 1 > MAX_DEPTH + 2) { budget.partial = true; continue }
     let inner: fs.Dirent[]
@@ -205,7 +214,7 @@ export async function taskDirInUse(dir: string, taskId: string, work: Iterable<H
 }
 
 /**
- * The least a build folder of a task in use stays untouched before a low disk takes it. An app
+ * The least a build folder of a task in use stays untouched before the sweep takes it. An app
  * under test is only read, which changes no time (2026-11-08: a pass took a running simulator
  * check's app); the open-file check is what protects one in use right now.
  */
@@ -264,8 +273,14 @@ export async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise
     const open = await realAll(listed)
     const project = await real(derived.has(b) ? path.dirname(path.dirname(b)) : path.dirname(b))
     // Inside the project, or a folder above it inside the task directory: a server working
-    // from there reads the build lazily and holds no file of it open between requests.
-    return open.some((o) => within(o, project) || (within(project, o) && within(o, realDir)))
+    // from there reads the build lazily and holds no file of it open between requests. Never the
+    // directory itself: a session of the task works there for days (2026-12-22: every build of a
+    // lead's checkouts, and derived data at its top, stayed while its session was up). A server
+    // started from the task directory itself is not seen; its build still waits out the idle time.
+    // A build at the top of the task directory (its project is the directory itself): only what is open in
+    // that build, or in the derived data folder holding it, counts, not every checkout beside it.
+    const scope = project === realDir ? await real(derived.has(b) ? path.dirname(b) : b) : project
+    return open.some((o) => o !== realDir && (within(o, scope) || (within(project, o) && within(o, realDir))))
   }
   // The folder holding a build folder (a clone, a copied tree, a derived data folder) counts too:
   // tests writing their reports beside node_modules mean someone works there.
@@ -284,11 +299,11 @@ export async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise
     if (holder) {
       const rel = path.relative(holder, b)
       try { if ((await ctx.git(holder, ['ls-files', '-z', '--', rel])).length > 0) continue } catch { deferred = true; continue }
-      if (IGNORED_BUILD_DIRS.has(path.basename(b))) {
+      if (IGNORED_BUILD_DIRS.has(path.basename(b)) || path.basename(b) === CARGO_TARGET) {
         // check-ignore exits 1 for "not ignored" (kept for good) and 128 on an error (asked again).
         try { await ctx.git(holder, ['check-ignore', '-q', '--', rel]) } catch (err) { if ((err as { code?: unknown }).code !== 1) deferred = true; continue }
       }
-    } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !(await isSourceTreeDist(b))) continue
+    } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !(await isSourceTreeDist(b)) && path.basename(b) !== CARGO_TARGET) continue
     if (ctx.dryRun && (ctx.skipUnder ?? []).some((r) => within(b, r))) continue
     const scan = await scanBuild(b, ctx.stop)
     if (scan.repo) continue

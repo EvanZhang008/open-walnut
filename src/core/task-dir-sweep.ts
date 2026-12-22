@@ -21,10 +21,12 @@
  *
  * And whatever the phase, running or not, a directory loses the build output
  * nobody touched for 2 days (WALNUT_TASK_DIR_BUILD_IDLE_DAYS, 0 = off; 6 hours
- * while this machine's disk is low) on a host with task-dir-prune-builds-v1:
- * node_modules, Xcode's rebuildable folders, ignored dist, never a repo, a file
- * of its own, or what lies on the way of a live session (task-dir-core.ts
- * pruneTaskBuilds). 2026-11-08: open tasks held 70 of the 74
+ * while this machine's disk is low, or under its everyday free target,
+ * taskDirFreeTargetBytes, where a directory in use keeps the 2 days) on a host
+ * with task-dir-prune-builds-v1: node_modules,
+ * Xcode's rebuildable folders, ignored dist, a Cargo target, never a repo, a
+ * file of its own, or a build folder near what a process has open, a live
+ * session's directory included (task-dir-core.ts pruneTaskBuilds). 2026-11-08: open tasks held 70 of the 74
  * GB of task directories on the Mac, which filled to 99%, because only a
  * finished task was ever pruned. Once per use too (`buildsPrunedAt`).
  *
@@ -55,7 +57,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
-import { taskDirBuildIdleDays, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays } from '../lib/task-dir.js'
+import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays } from '../lib/task-dir.js'
 import type { TaskDirEntry, RemoveResult, PruneResult, BorrowsUnknown } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
@@ -241,6 +243,21 @@ export async function localDiskLow(
   } catch { return false }
 }
 
+/**
+ * This machine's free space is under its everyday target (taskDirFreeTargetBytes, 45 GiB and at
+ * most a tenth of the disk): rebuildable build output and clean clones go after 6 idle hours, as on
+ * a low disk, while nothing else hurries and nobody is told.
+ */
+export async function localUnderFreeTarget(
+  statfs: (dir: string) => Promise<{ bavail: number | bigint; bsize: number | bigint; blocks: number | bigint }> = (d) => fsp.statfs(d),
+): Promise<boolean> {
+  try {
+    const { WALNUT_HOME } = await import('../constants.js')
+    const f = await statfs(WALNUT_HOME)
+    return Number(f.bavail) * Number(f.bsize) < taskDirFreeTargetBytes(process.env, Number(f.blocks) * Number(f.bsize))
+  } catch { return false }
+}
+
 /** One round over every connected host. Returns per-host results (tests read them). */
 export async function sweepTaskDirsOnce(deps?: {
   conns?: SweepConn[]
@@ -248,6 +265,8 @@ export async function sweepTaskDirsOnce(deps?: {
   now?: number
   /** This machine's disk is low: the local host's idle wait shortens (default: the disk watermark). */
   lowDisk?: boolean
+  /** This machine's free space is under its everyday target (default: measured, unless the test names lowDisk). */
+  underTarget?: boolean
   /** This machine's free bytes as the size notice reads them (tests); measured when absent. */
   freeBytes?: number | null
   /** Delivers a size notice to a task (tests); default its session (task-dir-size-notice.ts). */
@@ -269,6 +288,7 @@ export async function sweepTaskDirsOnce(deps?: {
   })
   const keepDays = taskDirKeepDays(process.env)
   const lowDisk = deps?.lowDisk ?? await localDiskLow()
+  const underTarget = deps?.underTarget ?? (deps?.lowDisk !== undefined ? false : await localUnderFreeTarget())
   const results: SweepRow[] = []
   for (const conn of conns) {
     if (IS_EPHEMERAL && conn.host !== '__local__') continue
@@ -339,20 +359,28 @@ export async function sweepTaskDirsOnce(deps?: {
         row.pruned = res?.pruned ?? []
         log.session.info('task dirs pruned', { host: conn.host, pruned: row.pruned.filter((p) => p.repos.length > 0 || p.builds.length > 0), looked: row.pruned.length, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0, borrowsUnknown: res?.borrowsUnknown })
       })
-      // The disk the watermark measures is this machine's, so only the local host hurries.
-      const idleDays = taskDirBuildIdleDays(process.env, lowDisk && conn.host === '__local__')
+      // The disk measured is this machine's, so only the local host hurries: on a low disk, or under the everyday
+      // free target. Under the target alone a directory in use keeps the calm idle time (`liveIdleBefore`): a
+      // session that runs its tests every few hours would find its node_modules gone.
+      const soon = (lowDisk || underTarget) && local
+      const idleDays = taskDirBuildIdleDays(process.env, soon)
+      const inUseDays = taskDirBuildIdleDays(process.env, lowDisk && local)
       const buildPrunable = conn.hasCapability?.('task-dir-prune-builds-v1')
         ? leastRecentlyChecked(pickBuildPrunable(dirs, tasks, { now, idleDays, home: WALNUT_HOME, skip: new Set([...removed, ...prunable]) }), dirs, (d) => d.buildsCheckedAt)
         : []
       if (buildPrunable.length > 0) await step('pruneBuilds', async () => {
-        // A low disk here also prunes this machine's directories in use (`live`): build output idle 6 hours
-        // that no process has open, the refill that a sweep of idle directories alone never stops.
-        const live = lowDisk && local
-        const res = await sweepCall<PruneResult>('taskdir.pruneBuilds', { taskIds: itemsFor(buildPrunable), idleBefore: now - idleDays * DAY_MS, ...(live ? { live: true } : {}) })
+        // Directories in use too (`live`), every round on every host: build output idle the idle days (6 hours
+        // at least) that no process has open. 2026-12-22: a running task's Xcode derived data grew back to
+        // 1.5 GB a day and was cleared by hand, because only a low disk ever pruned a directory in use.
+        const res = await sweepCall<PruneResult>('taskdir.pruneBuilds', {
+          taskIds: itemsFor(buildPrunable), idleBefore: now - idleDays * DAY_MS, live: true,
+          ...(inUseDays !== idleDays ? { liveIdleBefore: now - inUseDays * DAY_MS } : {}),
+        })
         row.buildsPruned = (res?.pruned ?? []).filter((p) => p.builds.length > 0)
         log.session.info('task dir builds pruned', { host: conn.host, pruned: row.buildsPruned, looked: res?.pruned?.length ?? 0, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0 })
       })
       // An open task's idle clones that hold nothing unique: every fix opened a new one and none went while the task stayed open.
+      // Clones hurry on a low disk only: one a session cd'ed into is its tree, and the target is no emergency.
       const repoIdleDays = taskDirRepoIdleDays(process.env, lowDisk && local)
       const repoPrunable = conn.hasCapability?.('task-dir-prune-repos-v1')
         ? leastRecentlyChecked(pickRepoPrunable(dirs, tasks, { now, idleDays: repoIdleDays, skip: removed }), dirs, (d) => d.reposPrunedAt)
@@ -434,7 +462,7 @@ async function pruneKeptWorkspaceBuildsQuietly(lowDisk: boolean): Promise<void> 
     const { IS_EPHEMERAL } = await import('../constants.js')
     if (IS_EPHEMERAL) return
     const { pruneKeptWorkspaceBuilds } = await import('./workspaces/build-prune.js')
-    const low = lowDisk || await localDiskLow()
+    const low = lowDisk || await localDiskLow() || await localUnderFreeTarget()
     await pruneKeptWorkspaceBuilds({ idleDays: taskDirBuildIdleDays(process.env, false), localIdleDays: taskDirBuildIdleDays(process.env, low) })
   } catch { /* next round */ }
 }

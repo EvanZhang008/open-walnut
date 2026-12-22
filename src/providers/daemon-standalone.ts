@@ -6611,13 +6611,14 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
   const busy = taskDirBusy
   return runSweep(ws, id, cmd, buildsOnly ? 'taskdir.pruneBuilds' : 'taskdir.prune', async (stop) => {
     const idleBefore = typeof cmd.idleBefore === 'number' && Number.isFinite(cmd.idleBefore) ? cmd.idleBefore : Date.now()
-    // `live` (the server's disk is below its floor): directories in use too, behind the open-file check.
+    // `live`: directories in use too, behind the open-file check; `liveIdleBefore` their own idle time.
+    const liveIdleBefore = typeof cmd.liveIdleBefore === 'number' && Number.isFinite(cmd.liveIdleBefore) ? cmd.liveIdleBefore : undefined
     const openPaths = cmd.live === true ? async () => {
       const open = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
       return open && [...open, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
     } : undefined
     const result = buildsOnly
-      ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, openPaths, git: sweepGit(stop), stop })
+      ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, liveIdleBefore, openPaths, git: sweepGit(stop), stop })
       : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     if (result.pruned.length > 0 || result.kept.length > 0) logMsg('info', buildsOnly ? 'task dir builds pruned' : 'task dirs pruned', { pruned: result.pruned, kept: result.kept })
     return { ...result }

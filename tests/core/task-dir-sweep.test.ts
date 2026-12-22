@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, it, expect, vi } from 'vitest'
-import { localDiskLow, pickBuildPrunable, pickPrunable, pickRemovable, pickRepoPrunable, resetSweepHostState, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
+import { localDiskLow, localUnderFreeTarget, pickBuildPrunable, pickPrunable, pickRemovable, pickRepoPrunable, resetSweepHostState, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
 import { PHASE_ORDER } from '../../src/core/phase.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
@@ -194,7 +194,7 @@ describe('sweepTaskDirsOnce', () => {
     const loadTasks = async () => [task('lead', 'IN_PROGRESS'), task('busy', 'IN_PROGRESS')]
     const res = await sweepTaskDirsOnce({ conns: [both.conn, older.conn], loadTasks, now: NOW, lowDisk: false })
     expect(both.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.pruneBuilds'])
-    expect(both.calls[1][1]).toEqual({ taskIds: [{ taskId: 'lead', usedBefore: Date.parse(iso(3)) }], idleBefore: NOW - 2 * DAY })
+    expect(both.calls[1][1]).toEqual({ taskIds: [{ taskId: 'lead', usedBefore: Date.parse(iso(3)) }], idleBefore: NOW - 2 * DAY, live: true })
     expect(older.calls.map((c) => c[0])).toEqual(['taskdir.list'])
     expect(res).toEqual([{ host: '__local__', buildsPruned: [{ taskId: 'lead', repos: [], builds: ['node_modules'] }] }])
   })
@@ -223,9 +223,44 @@ describe('sweepTaskDirsOnce', () => {
     const local = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-builds-v1'], [dir('a', 0.5)])
     const remote = fakeConn('cloud', ['task-dir-v1', 'task-dir-prune-builds-v1'], [dir('a', 0.5)])
     await sweepTaskDirsOnce({ conns: [local.conn, remote.conn], loadTasks: async () => [task('a', 'WAITING')], now: NOW, lowDisk: true })
-    // This machine's directories in use too (`live`); another host's disk is not the one measured.
+    // Directories in use too (`live`) on every host; another host's disk is not the one measured.
     expect(local.calls[1]).toEqual(['taskdir.pruneBuilds', { taskIds: [{ taskId: 'a', usedBefore: Date.parse(iso(0.5)) }], idleBefore: NOW - 0.25 * DAY, live: true }])
-    expect(remote.calls[1]).toEqual(['taskdir.pruneBuilds', { taskIds: [{ taskId: 'a', usedBefore: Date.parse(iso(0.5)) }], idleBefore: NOW - 2 * DAY }])
+    expect(remote.calls[1]).toEqual(['taskdir.pruneBuilds', { taskIds: [{ taskId: 'a', usedBefore: Date.parse(iso(0.5)) }], idleBefore: NOW - 2 * DAY, live: true }])
+  })
+
+  // 2026-12-22: the everyday target was 45 GB free, and running tasks' builds and clones grew until the 30 GB line.
+  it("under the everyday free target this machine's idle builds go after 6 hours, a directory in use keeps 2 days; nothing else hurries", async () => {
+    const caps = ['task-dir-v1', 'task-dir-prune-v1', 'task-dir-prune-builds-v1', 'task-dir-prune-repos-v1', 'host-cache-prune-v1', 'host-cache-prune-v2', 'task-dir-sizes-v1']
+    const local = fakeConn('__local__', caps, [dir('a', 0.5), dir('done', 0.5)])
+    const remote = fakeConn('cloud', caps, [dir('a', 0.5), dir('done', 0.5)])
+    const loadTasks = async () => [task('a', 'IN_PROGRESS'), task('done', 'COMPLETE', 0.5)]
+    await sweepTaskDirsOnce({ conns: [local.conn, remote.conn], loadTasks, now: NOW, lowDisk: false, underTarget: true, sessionFolders: async () => [] })
+    const sent = (c: typeof local, cmd: string) => c.calls.find((x) => x[0] === cmd)?.[1] as Record<string, unknown> | undefined
+    expect(sent(local, 'taskdir.pruneBuilds')).toMatchObject({ idleBefore: NOW - 0.25 * DAY, liveIdleBefore: NOW - 2 * DAY, live: true })
+    expect(sent(remote, 'taskdir.pruneBuilds')).toEqual({ taskIds: expect.any(Array), idleBefore: NOW - 2 * DAY, live: true })
+    // Clones keep their day: a session's tree is not taken because the target was missed.
+    expect(sent(local, 'taskdir.pruneRepos')?.idleBefore).toBe(NOW - DAY)
+    expect(sent(remote, 'taskdir.pruneRepos')?.idleBefore).toBe(NOW - DAY)
+    // The low-disk steps stay calm: a finished task is not pruned within the hour, caches keep their days, nobody is told.
+    expect(sent(local, 'taskdir.prune')).toBeUndefined()
+    expect(sent(local, 'taskdir.pruneCaches')).toEqual({ olderThanMs: DAY, transpiler: false, installOlderThanMs: 14 * DAY })
+    expect(local.calls.some((x) => x[0] === 'taskdir.sizes')).toBe(false)
+  })
+
+  it('the everyday free target is 45 GiB, at most a tenth of the disk, and 0 turns it off', async () => {
+    const GiB = 1024 ** 3
+    const disk = (totalGiB: number, freeGiB: number) => async () => ({ blocks: totalGiB * GiB / 4096, bsize: 4096, bavail: freeGiB * GiB / 4096 })
+    expect(await localUnderFreeTarget(disk(460, 31))).toBe(true)
+    expect(await localUnderFreeTarget(disk(460, 46))).toBe(false)
+    // A 228 GiB disk: the target is 22.8 GiB, not 45.
+    expect(await localUnderFreeTarget(disk(228, 30))).toBe(false)
+    expect(await localUnderFreeTarget(disk(228, 20))).toBe(true)
+    expect(await localUnderFreeTarget(async () => { throw new Error('no statfs') })).toBe(false)
+    const prev = process.env.WALNUT_TASK_DIR_FREE_TARGET_GB
+    process.env.WALNUT_TASK_DIR_FREE_TARGET_GB = '0'
+    try { expect(await localUnderFreeTarget(disk(460, 1))).toBe(false) } finally {
+      if (prev === undefined) delete process.env.WALNUT_TASK_DIR_FREE_TARGET_GB; else process.env.WALNUT_TASK_DIR_FREE_TARGET_GB = prev
+    }
   })
 
   it("bun's package cache is capped on every host every round; its transpiler cache only on this machine's low disk", async () => {

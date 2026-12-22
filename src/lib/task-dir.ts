@@ -117,3 +117,23 @@ export function taskDirBuildIdleDays(env: Env, lowDisk = false): number {
   const days = Number.isFinite(n) && n >= 0 ? n : TASK_DIR_BUILD_IDLE_DAYS
   return days > 0 && lowDisk ? Math.min(days, TASK_DIR_BUILD_IDLE_DAYS_LOW_DISK) : days
 }
+
+/** taskDirFreeTargetBytes' default (GiB). */
+export const TASK_DIR_FREE_TARGET_GB = 45
+/** The share of the disk the target never exceeds: a small disk is not hurried all the time. */
+export const TASK_DIR_FREE_TARGET_SHARE = 0.1
+
+/**
+ * Free space this machine keeps for everyday work (GiB, env WALNUT_TASK_DIR_FREE_TARGET_GB, 0 =
+ * off), at most a tenth of the disk. Under it, build output nobody touched for 6 hours goes instead
+ * of 2 days, except in a directory a live session works in, which keeps the 2 days (task-dir-sweep.ts).
+ * It is not the low-disk line: nobody is told, clones keep their day, and nothing else changes. 2026-12-22: on a 460 GiB Mac whose everyday
+ * target was 45 GB, running tasks' Xcode derived data and clones grew unchecked until the 30 GB
+ * line, and were cleared by hand from tasks again and again.
+ */
+export function taskDirFreeTargetBytes(env: Env, diskBytes: number): number {
+  const raw = env.WALNUT_TASK_DIR_FREE_TARGET_GB
+  const n = raw === undefined || raw === '' ? NaN : Number(raw)
+  const gb = Number.isFinite(n) && n >= 0 ? n : TASK_DIR_FREE_TARGET_GB
+  return Math.min(gb * 1024 ** 3, Number.isFinite(diskBytes) && diskBytes > 0 ? diskBytes * TASK_DIR_FREE_TARGET_SHARE : 0)
+}

@@ -221,11 +221,13 @@ export interface PruneOptions {
   buildsOnly?: boolean
   /** Keep a build folder that it, any folder inside it, its parent or a direct entry of those changed at or after this time (ms). */
   idleBefore?: number
+  /** For a directory a live session or host command works in (live mode): the idle time instead, when older (the leader's calm one while only its everyday free target is missed). */
+  liveIdleBefore?: number
   /**
-   * With buildsOnly, while the host's disk is below its floor: a directory in use is pruned
-   * too, but only build output untouched for LIVE_MIN_IDLE_MS whose project folder (the one
-   * holding it) no process has open (a working directory, an open or mapped file). Read once
-   * per directory right before its first removal; null = could not tell, so nothing goes.
+   * With buildsOnly (every sweep round sends it): a directory in use is pruned too, but only
+   * build output untouched for LIVE_MIN_IDLE_MS whose project folder (the one holding it) no
+   * process has open (a working directory, an open or mapped file). Read again right before
+   * each removal; null = could not tell, so nothing goes.
    */
   openPaths?: () => Promise<string[] | null>
   /** Read between directories, repos and build folders: a stop leaves the rest for the next round. */
@@ -298,7 +300,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     const marker = await readMarkerAsync(dir)
     if (!marker) { res.missing.push(id); continue }
     if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
-    // A low disk on a host prunes a directory in use too, guarded by the open-file check below.
+    // A directory in use is pruned too (`live`, every round since 2026-12-22), guarded by the open-file check below.
     const live = opts.buildsOnly === true && opts.openPaths !== undefined
     const inUse = (await opts.busy?.(dir, id)) === true
     let stoppedHere: SweepStopWhy | null = null
@@ -339,7 +341,8 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       if (gone === 'removed') done.repos.push(path.relative(dir, repo.dir))
     }
     const pass = await pruneBuildsUnder(dir, {
-      git, idleBefore: opts.idleBefore, live, inUse, openPaths: opts.openPaths, dryRun: opts.dryRun, unused, stop: opts.stop,
+      git, idleBefore: live && inUse && opts.liveIdleBefore !== undefined ? Math.min(opts.idleBefore ?? Date.now(), opts.liveIdleBefore) : opts.idleBefore,
+      live, inUse, openPaths: opts.openPaths, dryRun: opts.dryRun, unused, stop: opts.stop,
       skipUnder: done.repos.map((r) => path.join(dir, r)),
     })
     done.builds.push(...pass.removed)

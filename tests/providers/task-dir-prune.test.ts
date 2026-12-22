@@ -550,12 +550,63 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
     expect(res.pruned[0].builds).toEqual([`${first}/node_modules`])
     expect(fs.existsSync(path.join(dir, other, 'node_modules', 'x.js'))).toBe(true)
     expect(reads).toBeGreaterThanOrEqual(2)
-    // A server whose working directory is the task directory reads builds below it lazily: kept.
-    const above = await pruneTaskBuilds(root, ['live'], { busy: () => true, idleBefore: Date.now(), openPaths: async () => [dir] })
-    expect(above.pruned[0].builds).toEqual([])
     // A working directory above the task directory (a home, a shared checkout) says nothing about it.
     const outside = await pruneTaskBuilds(root, ['live'], { busy: () => true, idleBefore: Date.now(), openPaths: async () => [root, tmp] })
     expect(outside.pruned[0].builds).toEqual([`${other}/node_modules`])
+  })
+
+  // 2026-12-22: a lead's session works in its task directory for days, and every build of every
+  // checkout in it stayed: the task directory itself counted as a server's folder above each build.
+  it('a session working in the task directory itself keeps none of its idle builds; a folder above a build inside it still does', async () => {
+    const dir = (await ensureTaskDir(root, 'live'))!
+    for (const p of ['wt-a', 'group/app']) {
+      write(path.join(dir, p, 'package.json'), '{}\n')
+      write(path.join(dir, p, 'node_modules', 'x.js'))
+    }
+    old(path.join(dir, 'wt-a'))
+    old(path.join(dir, 'group'))
+    // The session's folder, and a server's working directory above group/app's build.
+    const res = await pruneTaskBuilds(root, ['live'], { busy: () => true, idleBefore: Date.now(), openPaths: async () => [dir, path.join(dir, 'group')] })
+    expect(res.pruned[0].builds).toEqual(['wt-a/node_modules'])
+    expect(fs.existsSync(path.join(dir, 'group', 'app', 'node_modules', 'x.js'))).toBe(true)
+  })
+
+  it('derived data at the top of a task directory goes while a session works in the directory; a directory in use waits its own idle time', async () => {
+    const dir = (await ensureTaskDir(root, 'live'))!
+    derivedData(path.join(dir, 'dd'))
+    old(path.join(dir, 'dd'), new Date(Date.now() - 12 * 3_600_000)) // 12 hours untouched
+    const busy = () => true
+    // Under the everyday target only: a directory in use keeps its 2 days, so the 12-hour-old build stays.
+    const waits = await pruneTaskBuilds(root, ['live'], { busy, idleBefore: Date.now() - 6 * 3_600_000, liveIdleBefore: Date.now() - 2 * 86_400_000, openPaths: async () => [dir] })
+    expect(waits.pruned[0].builds).toEqual([])
+    // A session in a checkout beside it, and the directory itself: neither is in the derived data.
+    cloneInto(dir, 'wt-a')
+    const res = await pruneTaskBuilds(root, ['live'], { busy, idleBefore: Date.now() - 6 * 3_600_000, openPaths: async () => [dir, path.join(dir, 'wt-a')] })
+    expect(res.pruned[0].builds.sort()).toEqual(['dd/Build', 'dd/ModuleCache.noindex'])
+    expect(fs.existsSync(path.join(dir, 'dd', 'Logs', 'Build', 'LogStoreManifest.plist'))).toBe(true)
+  })
+
+  it("a Cargo target goes beside its Cargo.toml when git ignores it or no repo holds it; tracked, unignored or with no Cargo.toml it stays", async () => {
+    const dir = (await ensureTaskDir(root, 'rust'))!
+    const ignored = cloneInto(dir, 'ignored', { 'Cargo.toml': '[package]\n', 'Cargo.lock': '\n', '.gitignore': 'target/\n' })
+    write(path.join(ignored, 'target', 'debug', 'app'))
+    const unignored = cloneInto(dir, 'unignored', { 'Cargo.toml': '[package]\n', 'Cargo.lock': '\n' })
+    write(path.join(unignored, 'target', 'debug', 'app'))
+    const tracked = cloneInto(dir, 'tracked', { 'Cargo.toml': '[package]\n', 'Cargo.lock': '\n', 'target/keep.txt': 'kept\n' })
+    write(path.join(dir, 'loose', 'Cargo.toml'), '[package]\n')
+    write(path.join(dir, 'loose', 'src', 'main.rs'), 'fn main() {}\n')
+    write(path.join(dir, 'loose', 'target', 'debug', 'app'))
+    // An unpacked release: a Cargo.toml beside its only binary, no source.
+    write(path.join(dir, 'release', 'Cargo.toml'), '[package]\n')
+    write(path.join(dir, 'release', 'target', 'release', 'app'))
+    write(path.join(dir, 'notes', 'target', 'plan.md'), 'a target that is not a build\n')
+    for (const p of ['ignored', 'unignored', 'tracked', 'loose', 'release', 'notes']) old(path.join(dir, p))
+    const res = await pruneTaskBuilds(root, ['rust'], { idleBefore: Date.now() })
+    expect(res.pruned[0].builds.sort()).toEqual(['ignored/target', 'loose/target'])
+    expect(fs.existsSync(path.join(unignored, 'target', 'debug', 'app'))).toBe(true)
+    expect(fs.existsSync(path.join(tracked, 'target', 'keep.txt'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'notes', 'target', 'plan.md'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'release', 'target', 'release', 'app'))).toBe(true)
   })
 
   it('readOpenPaths takes only a whole lsof answer: a failed or partial run is no answer', async () => {
