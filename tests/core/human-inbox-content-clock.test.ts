@@ -31,12 +31,14 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-inbox-clock'
 import {
   agentReply,
   answerLetter,
+  archiveLettersWhere,
   humanInboxPaths,
   humanReply,
   sendLetter,
   setArchived,
   setPinned,
   setRead,
+  settleLettersWhere,
 } from '../../src/core/human-inbox/store.js';
 import type { LetterRecord, LetterSender, NewLetter } from '../../src/core/human-inbox/types.js';
 
@@ -173,5 +175,23 @@ describe('a letter records the size of its own body', () => {
     const replied = await agentReply(letter.id, { text: 'Diff attached.', html });
 
     expect(replied.thread[0].bodyBytes).toBe(Buffer.byteLength(html, 'utf-8'));
+  });
+});
+
+describe('a sweep that moves no letter', () => {
+  it('leaves the index as it is, clock too; one that moves a letter writes it', async () => {
+    const letter = await sendLetter(letterInput());
+    const file = () => { const { ino, mtimeMs } = fs.statSync(humanInboxPaths.indexFile); return { ino, mtimeMs, text: fs.readFileSync(humanInboxPaths.indexFile, 'utf-8') }; };
+    const before = file();
+    await tick();
+    expect(await settleLettersWhere(() => null)).toEqual([]);
+    expect(await archiveLettersWhere(() => false, 'task_completed')).toEqual([]);
+    expect(file()).toEqual(before);
+    expect(await settleLettersWhere((l) => (l.id === letter.id ? 'Nobody waits for it' : null))).toEqual([{ id: letter.id, reason: 'Nobody waits for it' }]);
+    expect(letterOnDisk(letter.id)).toMatchObject({ archived: true, archivedReason: 'settled' });
+    // Archived already: nothing left to move.
+    const after = file();
+    expect(await archiveLettersWhere(() => true, 'task_completed')).toEqual([]);
+    expect(file()).toEqual(after);
   });
 });

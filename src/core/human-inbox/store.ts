@@ -1535,6 +1535,16 @@ export async function setArchived(id: string, archived: boolean): Promise<Letter
 }
 
 /**
+ * A sweep's write, made only when it has a letter to move: withStore stamps the content clock, so one
+ * that moves none still wrote the whole index. 2026-12-22, the live server: all six writes of the
+ * index (1.7 MB) in an hour were the ten-minute letter re-check (sessions/letter-recheck.ts) moving
+ * nothing. Looked at under the write lock, so a letter being written is seen.
+ */
+function withStoreWhere<R>(chosen: (letter: LetterRecord) => boolean, sweep: (store: LetterStoreFile) => R[]): Promise<R[]> {
+  return withWriteLock(async () => ((await readStore()).letters.some(chosen) ? withStore(sweep) : []));
+}
+
+/**
  * Archive, in one write, the open letters `pick` chooses, stamping `reason`.
  * Same signals as setLetterState (the envelope mirror, `human-inbox:state`), so
  * the bell and every status surface follow. Returns the ids it archived.
@@ -1543,15 +1553,16 @@ export async function archiveLettersWhere(
   pick: (letter: LetterRecord) => boolean,
   reason: LetterArchiveReason,
 ): Promise<string[]> {
-  const ids = await withWriteLock(() => withStore((store) => {
+  const chosen = (letter: LetterRecord) => !letter.archived && pick(letter);
+  const ids = await withStoreWhere(chosen, (store) => {
     const moved: string[] = [];
     for (const letter of store.letters) {
-      if (letter.archived || !pick(letter)) continue;
+      if (!chosen(letter)) continue;
       setArchivedFlag(letter, true, reason);
       moved.push(letter.id);
     }
     return moved;
-  }));
+  });
   for (const id of ids) {
     void mirrorLetterReadState(id, true);
     bus.emit('human-inbox:state', { letterId: id, field: 'archived', value: true }, [], { source: 'human-inbox' });
@@ -1608,18 +1619,18 @@ export async function settleLetter(id: string, input: { reason: string; by?: Let
 export async function settleLettersWhere(
   pick: (letter: LetterRecord) => string | null,
 ): Promise<Array<{ id: string; reason: string }>> {
-  const done = await withWriteLock(() => withStore((store) => {
+  const whyOf = (letter: LetterRecord) => (letter.archived || letter.answered ? null : pick(letter));
+  const done = await withStoreWhere((letter) => !!whyOf(letter), (store) => {
     const moved: Array<{ id: string; reason: string }> = [];
     for (const letter of store.letters) {
-      if (letter.archived || letter.answered) continue;
-      const why = pick(letter);
+      const why = whyOf(letter);
       if (!why) continue;
       const reason = settleReason(why);
       settleOne(letter, reason);
       moved.push({ id: letter.id, reason });
     }
     return moved;
-  }));
+  });
   announceSettled(done.map((d) => d.id));
   return done;
 }
