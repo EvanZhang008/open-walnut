@@ -1,0 +1,443 @@
+/**
+ * What one press in a task's Threads pane draws, counted by component: the card pressed, every
+ * other card, the list around them, and the chat beside the pane.
+ *
+ * 2026-12-22, the heavy page of tests/e2e/browser/click-draws-heavy.spec.ts with a task's Threads
+ * open beside a long chat: one Acknowledge drew most of the chat's messages (each read the list of
+ * the node's threads from a context, and the list is a new one at every write), the list six times,
+ * and every component of each card that held a greyed box. Each of those is fan-out: work for
+ * things the press did not change. A count of draws does not move with the machine's load, so it
+ * is held here, step by step, and only goes down.
+ *
+ * Mounted with real React on a DOM (linkedom), every experiment on: the pane's list (OrgThreads,
+ * place chat-pane) over the node's store (useOrgThreads) with 80 made-up threads, and beside it the
+ * leaves of a chat's messages that read the node's threads (ThreadsOfChat over a thread line, a
+ * hidden card line, a filed line and the messages' question of which threads their cards draw).
+ * The server is this file's: it files his action as the page predicts it, a moment later, by its own
+ * clock. Counted from the tree React commits (helpers/commit-read.ts).
+ *
+ * Each step's line of tests/web/threads-pane-press-draws.counts.json is the whole of what the step
+ * may draw:
+ *   "card": the card the step is about, its own component and every component under it;
+ *   "others": every other card, by component, summed, and "otherCards": how many of them drew;
+ *   "page": everything outside the cards (the list, the chat's leaves).
+ * More than the line says is the regression; fewer means the file is behind: lower it. Against the
+ * file where this change started (tests/helpers/key-draws-scan.ts atBase) a number only goes down:
+ * a higher one, or one newly named in a step the main line has, needs an entry under "raised"
+ * ({"at": "<step> > card|others|page > <component>" or "<step> > otherCards", "from", "to", "why"});
+ * a step the main line has and this file has not needs one under "retired" ({"at": "<step>", "why"}).
+ *
+ * Not here (no layout on this DOM): what a draw costs in style, layout and paint; the browser member
+ * is tests/e2e/browser/click-draws-heavy.spec.ts. Invented garden data.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { OrgThread, OrgThreadPatch } from '../../web/src/api/org-threads'
+import type { ChatCards } from '../../src/lib/card-chat-pieces'
+import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
+import { click, installPanelDom } from './helpers/panel-dom'
+import { countBodyRuns, type BodyRuns } from './helpers/commit-read'
+import { atBase, baseLine } from '../helpers/key-draws-scan'
+import { landReach } from '../helpers/land-reach'
+
+const REPO = path.resolve(import.meta.dirname, '../..')
+const COUNTS_FILE = 'tests/web/threads-pane-press-draws.counts.json'
+/** The tree whose every change this file is run for at a land (tests/helpers/land-reach.ts reads the quoted path). */
+const WATCHED = 'web/src'
+
+const flags: Record<string, boolean> = Object.fromEntries(EXPERIMENTAL_FEATURES.map((f) => [f.id, true]))
+const api = vi.hoisted(() => ({ list: [] as unknown[], patches: [] as unknown[] }))
+const fresh = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+vi.mock('@/api/org-threads', () => ({
+  // Every read answers fresh objects, as a JSON body does.
+  fetchOrgThreads: async () => fresh(api.list),
+  forgetHeldThreads: () => undefined,
+  fetchOrgThread: async () => null,
+  // The server files his action as the page predicts it (thread-drawn-now.ts optimistic), by its own clock.
+  patchOrgThread: async (_node: string, id: string, patch: OrgThreadPatch) => {
+    api.patches.push(patch)
+    const { optimistic } = await import('../../web/src/components/org/thread-drawn-now')
+    const rows = api.list as OrgThread[]
+    api.list = rows.map((t) => (t.id === id ? optimistic(t, patch, rows) : t))
+    return { thread: fresh((api.list as OrgThread[]).find((t) => t.id === id)) }
+  },
+  replyOnOrgThread: async (_node: string, id: string) => ({ thread: fresh((api.list as OrgThread[]).find((t) => t.id === id)) }),
+  splitOrgThread: async () => undefined,
+}))
+const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
+vi.mock('@/hooks/useWebSocket', async () => {
+  const { useEffect, useRef } = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+  return {
+    useEvent: (name: string, fn: (d: unknown) => void) => {
+      const ref = useRef(fn)
+      ref.current = fn
+      useEffect(() => {
+        const heard = (d: unknown) => ref.current(d)
+        if (!bus.has(name)) bus.set(name, new Set())
+        bus.get(name)!.add(heard)
+        return () => { bus.get(name)!.delete(heard) }
+      }, [name])
+    },
+    useWebSocket: () => ({}),
+  }
+})
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags,
+  useExperimental: (k: string) => experimentalEnabled(flags, k as never),
+  experimentalOn: (k: string) => experimentalEnabled(flags, k as never),
+}))
+// The developer's switch that shows where Walnut filed a message (FiledThreadLine) and the hidden lines: on.
+vi.mock('@/hooks/useShowHiddenLines', () => ({ useShowHiddenLines: () => true, setShowHiddenLines: () => {} }))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+/** A fixed moment, 5 s into a minute: a mount's and a step's seconds of app time never cross a minute by themselves. */
+const AT = Date.parse('2026-11-06T09:30:05.000Z')
+const STEP_MS = 1_000
+const REST_WITHIN_S = 5
+
+// The document and the clock first, then the commit read, then React and the app, while the file is collected.
+installPanelDom()
+vi.useFakeTimers({ now: AT, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+const g = globalThis as unknown as Record<string, unknown>
+g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+/** A card's instance: its thread. Every component under a card is counted in it. */
+const bodies = countBodyRuns((name, props) => (name === 'ThreadItem' ? (props.t as { id?: string } | undefined)?.id : undefined))
+
+const { act, createElement: h, useState } = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
+const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+const { ThreadsOfChat } = await import('../../web/src/components/sessions/threads-of-chat')
+const { ReplyThreadContext, ReplyThreadLine } = await import('../../web/src/components/sessions/reply-thread-line')
+const { FiledThreadLine, HiddenCardLines } = await import('../../web/src/components/sessions/hidden-card-lines')
+const { useCardThreadIds } = await import('../../web/src/components/sessions/chat-cards')
+
+const NODE = 'task-garden-node'
+const OWNER = { id: NODE, title: 'Garden', status: 'todo', phase: 'IN_PROGRESS', session_id: 'sess-garden-1', user_status: { threads: { needs: 0, answered: 50 } } } as Record<string, unknown>
+const hex = (n: number, width: number) => n.toString(16).padStart(width, '0')
+const tid = (k: number) => `th-d${hex(k, 3)}`.padEnd(15, '0')
+const mid = (k: number, i: number) => `tm-d${hex(k, 3)}${i}`.padEnd(15, '0')
+const PLANTS = ['runner bean', 'broad bean', 'pea', 'leek', 'chard', 'kale']
+const ago = (min: number) => new Date(AT - min * 60_000).toISOString()
+
+/** A card of `n` answers he has not read, each asked before any was answered. */
+function card(k: number, title: string, n: number, minAgo: number, extra: { state?: string; update?: string; closed?: boolean } = {}): OrgThread {
+  return {
+    id: tid(k), title: `${title} ${k}`, titled: true, state: extra.state ?? 'answered', createdAt: ago(minAgo + 90), updatedAt: ago(minAgo),
+    ...(extra.update ? { reply: extra.update, replyAt: ago(minAgo - 1) } : {}),
+    ...(extra.closed ? { closed: { how: 'acked', at: ago(minAgo - 2), by: 'user' } } : {}),
+    messages: Array.from({ length: n }, (_, i) => ({
+      id: mid(k, i + 1), at: ago(minAgo + 60 - i), text: `How does the ${PLANTS[(k + i) % PLANTS.length]} row look this week?`, via: 'chat', readsNothing: true,
+      ...(extra.closed ? { readAt: ago(minAgo - 2) } : {}),
+      answer: { text: `The ${PLANTS[(k + i) % PLANTS.length]} row is staked and watered; the netting is back on after the wind.`, at: ago(minAgo - i * 0.1), part: true },
+    })),
+  } as unknown as OrgThread
+}
+/** The 80 threads: 20 of one answer, 15 of two, 15 of three, 10 that wait with an update, 20 closed. */
+function threads(): { list: OrgThread[]; one: string[]; three: string[] } {
+  const list: OrgThread[] = []
+  const one: string[] = []
+  const three: string[] = []
+  let k = 1
+  for (let i = 0; i < 20; i++, k++) { list.push(card(k, 'One answer', 1, 20 + i)); one.push(tid(k)) }
+  for (let i = 0; i < 15; i++, k++) list.push(card(k, 'Two answers', 2, 45 + i))
+  for (let i = 0; i < 15; i++, k++) { list.push(card(k, 'Three answers', 3, 5 + i)); three.push(tid(k)) }
+  for (let i = 0; i < 10; i++, k++) list.push(card(k, 'Waiting with an update', 2, 70 + i, { state: 'pending', update: 'The row waits for the new canes from the shed.' }))
+  for (let i = 0; i < 20; i++, k++) list.push(card(k, 'Closed', 1, 200 + i, { closed: true }))
+  return { list, one, three }
+}
+const MADE = threads()
+/** The card the presses are made on (one answer), and the thread the chat's leaves name beside it. */
+const PRESSED = MADE.one[4]!
+const NAMED = MADE.one[9]!
+
+// The chat beside the pane: the leaves of its messages that read the node's threads.
+const cardsOf = (thread: string): ChatCards => ({ pieces: [{ kind: 'card', thread, text: 'The row is staked.', closed: true }], tail: 0 } as unknown as ChatCards)
+/** A message as far as it reads the threads: which of them its cards draw (SessionMessage asks this in every bubble). */
+function MessageCards({ cards }: { cards: ChatCards | null }) {
+  const ids = useCardThreadIds(cards)
+  return h('i', { 'data-testid': 'bubble', 'data-card-ids': ids ? [...ids].join(' ') : '' })
+}
+const BUBBLES_WITHOUT_CARDS = 20
+const LEAVES = [
+  h(ReplyThreadLine, { key: 'line-pressed', thread: { id: PRESSED, title: 'As the row held it' }, side: 'answer' }),
+  h(ReplyThreadLine, { key: 'line-named', thread: { id: NAMED, title: 'As the row held it' }, side: 'user' }),
+  h(HiddenCardLines, { key: 'hidden', text: `FOR_USER_STATE: answered\n<walnut-card thread="${PRESSED}" state="answered" title="Staked rows"/>\n<walnut-card thread="${NAMED}" state="answered" title="Netted rows"/>` }),
+  h(FiledThreadLine, { key: 'filed', hints: [{ kind: 'threads', text: `filed as new thread ${NAMED}.` }], sentAt: ago(600) }),
+  h(MessageCards, { key: 'cards-pressed', cards: cardsOf(PRESSED) }),
+  h(MessageCards, { key: 'cards-named', cards: cardsOf(NAMED) }),
+  ...Array.from({ length: BUBBLES_WITHOUT_CARDS }, (_, i) => h(MessageCards, { key: `plain-${i}`, cards: null })),
+]
+/** The leaves by their component: each must be seen to mount, or a "drew nothing" would say nothing. */
+const LEAF_PARTS = ['ReplyThreadLine', 'HiddenPieces', 'FiledThreadLine', 'MessageCards'] as const
+const HOST = { chat: NODE, showOwn: () => {} }
+function Chat() {
+  return h('div', { 'data-testid': 'chat' }, h(ReplyThreadContext.Provider, { value: HOST }, h(ThreadsOfChat, { taskId: NODE }, LEAVES)))
+}
+
+const page: { state: ReturnType<typeof useOrgThreads> | null; setOwner: ((o: Record<string, unknown>) => void) | null } = { state: null, setOwner: null }
+const followUp = async () => true
+/** The pane as the session panel mounts it (SessionThreadsPane): it reads the node's threads itself. */
+function Pane() {
+  const [owner, setOwner] = useState(OWNER)
+  page.setOwner = setOwner
+  const state = useOrgThreads(NODE, true)
+  page.state = state
+  return h(ChatBeside.Provider, { value: true }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
+}
+
+/** A step's line: the card it is about, every other card (summed, and how many), and what is drawn outside the cards. */
+interface Line { card?: Record<string, number>; others?: Record<string, number>; otherCards?: number; page?: Record<string, number> }
+interface Raised { at: string; from: number; to: number; why: string }
+interface Retired { at: string; why: string }
+interface CountsFile { steps: Record<string, Line>; raised?: Raised[]; retired?: Retired[] }
+const COUNTS = JSON.parse(fs.readFileSync(path.join(REPO, COUNTS_FILE), 'utf8')) as CountsFile
+/** Every step this file runs: the counts file holds a line for each and for nothing else. */
+const STEPS = [
+  'acknowledge a card\'s last box',
+  'acknowledge a card\'s last box, five cards greyed',
+  'acknowledge all of a card',
+  'the node\'s task is replaced, its thread counts alone changed',
+  'the rows arrive again, equal',
+  'a thread the chat names is renamed',
+] as const
+type StepName = (typeof STEPS)[number]
+const tested: string[] = []
+const SEP = ' > '
+
+/** The page's own time moves on by `ms`, in five parts, with a turn of the real event loop after each (a request's answer is not this file's timer). */
+async function settle(ms: number): Promise<void> {
+  for (let part = 0; part < 5; part++) {
+    await vi.advanceTimersByTimeAsync(ms / 5)
+    await new Promise<void>((done) => setImmediate(done))
+  }
+}
+/** Run one step inside act, give the page a second of its own time, and read what was drawn. */
+async function step(what: () => void | Promise<void>, ms = STEP_MS): Promise<BodyRuns> {
+  bodies.take()
+  await act(async () => { await what(); await settle(ms) })
+  return bodies.take()
+}
+const emit = (name: string, data: unknown) => { for (const heard of [...(bus.get(name) ?? [])]) heard(data) }
+
+/** What a step drew, as its line is written. */
+function lineOf({ within, apart }: Pick<BodyRuns, 'within' | 'apart'>, about: string | undefined): Line {
+  const others: Record<string, number> = {}
+  let otherCards = 0
+  for (const [key, parts] of Object.entries(within)) {
+    if (key === about) continue
+    otherCards++
+    for (const [name, n] of Object.entries(parts)) others[name] = (others[name] ?? 0) + n
+  }
+  const sorted = (parts: Record<string, number>) => Object.fromEntries(Object.entries(parts).sort(([a], [b]) => a.localeCompare(b)))
+  return { card: sorted(about ? within[about] ?? {} : {}), others: sorted(others), otherCards, page: sorted(apart) }
+}
+/** A line with every part it may leave out: an empty part and a part left out say the same. */
+const whole = (line: Line | undefined): Required<Line> => ({ card: line?.card ?? {}, others: line?.others ?? {}, otherCards: line?.otherCards ?? 0, page: line?.page ?? {} })
+/** Every number of a line by its place: `card|others|page > <component>`, or `otherCards`. */
+function numbersOf(line: Line): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const group of ['card', 'others', 'page'] as const) for (const [name, n] of Object.entries(line[group] ?? {})) out.set(`${group}${SEP}${name}`, n)
+  out.set('otherCards', line.otherCards ?? 0)
+  return out
+}
+const MIN_WHY = 20
+const reasoned = (why: unknown): boolean => typeof why === 'string' && why.trim().length >= MIN_WHY
+/** `now` against `base` (the file where this change started): the numbers that went up and the steps that are gone, each with no entry that says why. */
+function wentUp(base: CountsFile | null, now: CountsFile): string[] {
+  const faults: string[] = []
+  for (const entry of [...(now.raised ?? []), ...(now.retired ?? [])]) {
+    if (typeof entry.at !== 'string' || !reasoned(entry.why)) faults.push(`an entry under "raised" or "retired" names its place ("at") and gives a reason of ${MIN_WHY} letters or more ("why"): ${JSON.stringify(entry)}`)
+  }
+  if (!base) return faults
+  for (const [stepName, line] of Object.entries(now.steps)) {
+    const was = base.steps[stepName]
+    // A step the main line does not have is new: free.
+    if (!was) continue
+    const before = numbersOf(was)
+    for (const [place, n] of numbersOf(line)) {
+      const had = before.get(place) ?? 0
+      const at = `${stepName}${SEP}${place}`
+      if (n > had && !(now.raised ?? []).some((e) => e.at === at && e.from === had && e.to === n && reasoned(e.why))) faults.push(`${at}: ${n}, ${had} on the main line. A count only goes down: find what draws it again, or name it under "raised" (from ${had}, to ${n}) with why`)
+    }
+  }
+  for (const stepName of Object.keys(base.steps)) {
+    if (!(stepName in now.steps) && !(now.retired ?? []).some((e) => e.at === stepName && reasoned(e.why))) faults.push(`${stepName}: a step of the main line, and not in this file. Put it back, or name it under "retired" with why`)
+  }
+  return faults
+}
+
+let mounted: { unmount: () => void } | null = null
+let host: HTMLElement
+const cardOf = (id: string) => host.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]`) as HTMLElement | null
+const keysOf = (id: string): string => [...(cardOf(id)?.querySelectorAll('button[data-testid]') ?? [])].map((b) => `${b.getAttribute('data-testid')}${(b as HTMLButtonElement).disabled ? ' (off)' : ''}`).join(', ')
+/** A box's Acknowledge and the card's Acknowledge all, the first that can be pressed. */
+const BOX_KEY = 'button.org-thread-entry-ack:not([disabled])'
+const ALL_KEY = '[data-testid="org-thread-ack-all"]:not([disabled])'
+function keyOf(id: string, key: string): Element {
+  const el = cardOf(id)?.querySelector(key)
+  expect(el, `card ${id} has the key ${key}; its keys: ${keysOf(id)}`).toBeTruthy()
+  return el!
+}
+
+/** Mount the pane and the chat and wait until they are at rest: a second of app time at a go, until one passes with nothing drawn. */
+async function open(): Promise<void> {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  mounted = root
+  bodies.take()
+  await act(async () => { root.render(h(MemoryRouter, null, h(Pane), h(Chat))); await settle(STEP_MS) })
+  // Everything the mount draws until the page rests (the list mounts its cards over a few frames).
+  const seen = { cards: new Set<string>(), all: {} as Record<string, number> }
+  const note = (runs: BodyRuns) => {
+    for (const [key, parts] of Object.entries(runs.within)) if ((parts.ThreadCard ?? 0) > 0) seen.cards.add(key)
+    for (const [name, n] of Object.entries(runs.all)) seen.all[name] = (seen.all[name] ?? 0) + n
+  }
+  note(bodies.take())
+  const late: string[] = []
+  for (let seconds = 1; seconds <= REST_WITHIN_S; seconds++) {
+    await act(async () => { await settle(STEP_MS) })
+    const runs = bodies.take()
+    if (runs.commits.length === 0) break
+    note(runs)
+    late.push(`second ${seconds}: ${runs.commits.map((c) => c.slice(0, 8).join(', ')).join(' | ')}`)
+  }
+  expect(late.length, `the page came to rest within ${REST_WITHIN_S} s of its mount. Drawn after it: ${late.join('; ')}`).toBeLessThan(REST_WITHIN_S)
+  // The commit read saw what the steps then judge: every card on the page by its thread, and each leaf of the chat.
+  const onPage = [...host.querySelectorAll('[data-testid="org-thread"]')].map((el) => el.getAttribute('data-thread-id')!)
+  expect(onPage.length, 'the pane draws its cards').toBeGreaterThan(40)
+  expect(onPage.filter((id) => !seen.cards.has(id)), 'cards on the page whose mount the commit read did not see, by thread').toEqual([])
+  for (const part of LEAF_PARTS) expect(seen.all[part] ?? 0, `the commit read saw ${part} mount`).toBeGreaterThan(0)
+  expect(host.querySelectorAll('[data-testid="bubble"]').length).toBe(BUBBLES_WITHOUT_CARDS + 2)
+  expect(cardOf(PRESSED), 'the card the presses are made on is drawn').toBeTruthy()
+  const hidden = host.querySelector('[data-testid="chat"] [data-testid="hidden-lines-text"]')!
+  expect([...hidden.querySelectorAll('[data-testid="hidden-card-id"]')].map((el) => el.textContent), `the hidden lines link the ids of their two card lines: ${hidden.innerHTML}`).toEqual([PRESSED, NAMED])
+}
+
+beforeEach(() => {
+  resetOrgThreadsForTest()
+  bus.clear()
+  api.list = fresh(MADE.list)
+  api.patches = []
+})
+afterEach(async () => {
+  await act(async () => { mounted?.unmount(); await settle(STEP_MS) })
+  mounted = null
+  page.state = null
+  page.setOwner = null
+  while (document.body.firstChild) document.body.firstChild.remove()
+  vi.setSystemTime(AT)
+})
+afterAll(() => { bodies.stop(); vi.useRealTimers() })
+
+/** The test of one step: `run` mounts, takes the step, and what it drew is held to the step's line (`about`: the card the step is about). */
+function stepIt(stepName: StepName, title: string, run: () => Promise<{ drawn: BodyRuns; about?: string }>): void {
+  tested.push(stepName)
+  it(title, async () => {
+    const { drawn, about } = await run()
+    const got = lineOf(drawn, about)
+    expect(got, `the step drew ${JSON.stringify(got)}. More than its line of ${COUNTS_FILE} says: find what draws it. Fewer: the file is behind, lower it`).toEqual(whole(COUNTS.steps[stepName]))
+  })
+}
+
+describe('a press in the Threads pane beside a chat, 80 threads', () => {
+  stepIt('acknowledge a card\'s last box', 'an Acknowledge of a card\'s last answer', async () => {
+    await open()
+    const drawn = await step(() => click(keyOf(PRESSED, BOX_KEY)))
+    expect(api.patches.length, 'his Acknowledge was sent').toBeGreaterThan(0)
+    return { drawn, about: PRESSED }
+  })
+
+  stepIt('acknowledge a card\'s last box, five cards greyed', 'the same with five cards that each hold a greyed answer', async () => {
+    await open()
+    // One answer of each of five cards of three is acknowledged first: it stays, greyed, with its Undo.
+    for (const id of MADE.three.slice(0, 5)) await step(() => click(keyOf(id, BOX_KEY)))
+    expect(host.querySelectorAll('[data-ack-stay-box]').length, 'five answers stay greyed').toBeGreaterThanOrEqual(5)
+    const sent = api.patches.length
+    const drawn = await step(() => click(keyOf(PRESSED, BOX_KEY)))
+    expect(api.patches.length, 'his Acknowledge was sent').toBeGreaterThan(sent)
+    return { drawn, about: PRESSED }
+  })
+
+  stepIt('acknowledge all of a card', 'Acknowledge all on a card of three answers', async () => {
+    await open()
+    const target = MADE.three[7]!
+    const drawn = await step(() => click(keyOf(target, ALL_KEY)))
+    expect(api.patches.length, 'his Acknowledge all was sent').toBeGreaterThan(0)
+    return { drawn, about: target }
+  })
+
+  stepIt('the node\'s task is replaced, its thread counts alone changed', 'a status write of the node\'s own task (a new task object, other thread counts)', async () => {
+    await open()
+    const drawn = await step(() => page.setOwner!({ ...OWNER, updated_at: new Date().toISOString(), user_status: { threads: { needs: 0, answered: 49 } } }))
+    return { drawn }
+  })
+
+  stepIt('the rows arrive again, equal', 'a read that brings every thread as it was draws nothing', async () => {
+    await open()
+    const before = page.state!.threads
+    const drawn = await step(() => emit('_ws:reconnected', {}))
+    expect(page.state!.threads, 'the list is the one held before').toBe(before)
+    return { drawn }
+  })
+
+  stepIt('a thread the chat names is renamed', 'a thread renamed by its node shows its new title on the chat\'s lines that print it', async () => {
+    await open()
+    const line = () => host.querySelector(`[data-testid="chat"] [data-testid="msg-reply-thread"][data-thread-id="${NAMED}"]`)?.textContent
+    const filed = () => host.querySelector('[data-testid="chat"] [data-testid="msg-filed-thread"]')?.textContent
+    expect(line(), 'the line prints the title the node holds, not the row\'s').toContain('One answer')
+    const drawn = await step(() => {
+      api.list = (api.list as OrgThread[]).map((t) => (t.id === NAMED ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
+      emit('org-threads:changed', { taskId: NODE })
+    })
+    expect(line()).toContain('Net the strawberry rows')
+    expect(filed()).toContain('Net the strawberry rows')
+    return { drawn, about: NAMED }
+  })
+})
+
+describe('the counts', () => {
+  it('hold a line for every step of this file and for nothing else, and every step has its test', () => {
+    expect(Object.keys(COUNTS.steps).sort()).toEqual([...STEPS].sort())
+    expect([...tested].sort()).toEqual([...STEPS].sort())
+    for (const line of Object.values(COUNTS.steps)) for (const [place, n] of numbersOf(line)) expect(Number.isInteger(n) && n >= 0, place).toBe(true)
+  })
+
+  it('only go down, against the main line: a higher number or a step that is gone has an entry that says why', () => {
+    const at = atBase(COUNTS_FILE)
+    console.info(`[threads-pane-press-draws] ${baseLine(COUNTS_FILE, at)}`)
+    expect(at.unreadable, 'the ratchet would compare nothing: the base this run was named is not here, or git gave no text for its counts').toBeNull()
+    expect(wentUp(at.text ? JSON.parse(at.text) as CountsFile : null, COUNTS)).toEqual([])
+  })
+
+  it('the rule catches a number raised, one newly named and a step dropped, and lets a lowered one, a new step and a reasoned entry through', () => {
+    const WHY = 'the head was split out of the list: the same work under two names'
+    const base: CountsFile = { steps: { press: { card: { Card: 2 }, others: {}, otherCards: 0, page: { List: 3 } }, read: {} } }
+    expect(wentUp(base, { steps: { press: { card: { Card: 1 }, page: { List: 3 } }, read: {}, 'a new step': { page: { List: 9 } } } })).toEqual([])
+    expect(wentUp(base, { steps: { press: { card: { Card: 3 }, others: { Label: 5 }, otherCards: 5, page: { List: 3 } }, read: {} } })).toEqual([
+      'press > card > Card: 3, 2 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 2, to 3) with why',
+      'press > others > Label: 5, 0 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 0, to 5) with why',
+      'press > otherCards: 5, 0 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 0, to 5) with why',
+    ])
+    expect(wentUp(base, { steps: { press: { card: { Card: 3 }, page: { List: 3 } }, read: {} }, raised: [{ at: 'press > card > Card', from: 2, to: 3, why: WHY }] })).toEqual([])
+    expect(wentUp(base, { steps: { press: base.steps.press! } })).toEqual(['read: a step of the main line, and not in this file. Put it back, or name it under "retired" with why'])
+    expect(wentUp(base, { steps: { press: base.steps.press! }, retired: [{ at: 'read', why: WHY }] })).toEqual([])
+    expect(wentUp(null, { steps: { press: { card: { Card: 9 } } } }), 'nothing to compare with').toEqual([])
+  })
+})
+
+describe('a land that changes the app runs this file', () => {
+  it('for any file under the watched tree', () => {
+    for (const changed of [`${WATCHED}/components/a-leaf-added-tomorrow.tsx`, `${WATCHED}/App.tsx`]) expect(landReach(import.meta.filename, changed), changed).not.toBeNull()
+  })
+})
