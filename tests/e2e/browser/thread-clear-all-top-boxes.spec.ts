@@ -2,7 +2,8 @@
  * "Clear all" of the Threads list (experiment threads_ack_clear) on a long list of cards with several
  * unread boxes each, as a QA walk read a copy of real data on 2026-12-17: his Acknowledge on one box
  * (the card does not grey whole), then Clear all, each pressed by the mouse where the key stands, with
- * no scroll of the test's own between the presses. A greyed box offers no Clear all of its own and the
+ * no scroll of the test's own between the presses but his wheel to the Clear all where the view is too
+ * short to hold both keys (800 px). A greyed box offers no Clear all of its own and the
  * list's bar row holds none, so a card of one box he greyed whole first offers it (stay-label.tsx
  * CardStayTools), in his view beside the box. Read every frame for 4 s after each press: at the
  * Acknowledge the list's scroll stays where it was and no card in his view moves; at the Clear all the
@@ -123,12 +124,14 @@ for (const width of WIDTHS) {
     // A box's own Acknowledge on a card with more boxes (only that box greys), its key whole in the
     // list's view below the bar row and not under a row drawn over it, with the greyed card's Clear all
     // whole in the view too, the list scrolled to find them, as he scrolls to them.
+    // In a view too short to hold both (at 800 px the list's view is shorter than a box), the box's key
+    // alone is found, and he turns the wheel to the greyed card's Clear all after his Acknowledge.
     let pick: { id: string; x: number; y: number; h: number; one: number } | null = null
     const from = await scroller(page).evaluate((el) => Math.max(0, Math.round(el.scrollTop) - 1_200))
-    for (let to = from; to < from + 2_400 && !pick; to += 60) {
+    for (const both of [true, false]) for (let to = from; to < from + 2_400 && !pick; to += 60) {
       await scroller(page).evaluate((el, to) => { el.scrollTop = Math.min(to, el.scrollHeight - el.clientHeight) }, to)
       await framesDrawn(page, 20)
-      pick = await page.evaluate((grey) => {
+      pick = await page.evaluate(([grey, both]) => {
         const box = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
         const v = box.getBoundingClientRect()
         const floor = box.querySelector<HTMLElement>('.thread-list-bar')?.getBoundingClientRect().bottom ?? v.top
@@ -136,7 +139,7 @@ for (const width of WIDTHS) {
         const reach = (k: HTMLElement) => { const r = k.getBoundingClientRect(); return r.height > 0 && r.top > Math.max(v.top, floor) + 8 && r.bottom < v.bottom && k.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
         const greyCard = box.querySelector<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${grey}"]:not([data-copy])`)
         const clear = greyCard?.querySelector<HTMLElement>('[data-testid="thread-ack-stay-clear"]')
-        if (!greyCard || !clear || !reach(clear)) return null
+        if (!greyCard || !clear || (both && !reach(clear))) return null
         for (const k of Array.from(box.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry-ack"]'))) {
           const r = k.getBoundingClientRect()
           const card = k.closest<HTMLElement>('[data-testid="org-thread"]')!
@@ -144,9 +147,9 @@ for (const width of WIDTHS) {
           if (card !== greyCard && reach(k) && card.querySelectorAll('[data-testid="org-thread-entry-ack"]').length > 1) return { id: card.dataset.threadId!, x: r.left + r.width / 2, y: r.top + r.height / 2, h: Math.round(b.height), one: Math.round(greyCard.getBoundingClientRect().height) }
         }
         return null
-      }, ONE_BOX)
+      }, [ONE_BOX, both] as const)
     }
-    expect(pick, 'a box\'s Acknowledge and the greyed card\'s Clear all in his view').not.toBeNull()
+    expect(pick, 'a box\'s Acknowledge in his view (and the greyed card\'s Clear all, where the view holds both)').not.toBeNull()
     const card = page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pick!.id}"]:not([data-copy])`)
     await pressAt(page, pick!.x, pick!.y)
     const ack = await watched(page)
@@ -159,7 +162,22 @@ for (const width of WIDTHS) {
     expect(ack.tracked, 'cards in his view were read').toBeGreaterThan(0)
     expect(ack.scrolls, 'the list\'s scroll at the Acknowledge, every change (px)').toHaveLength(1)
     expect(ack.moved, `the cards in his view at the Acknowledge (px, every frame for 4 s; worst: ${ack.who})`).toBeLessThanOrEqual(1)
-    // The greyed card's Clear all, pressed where it stands in his view.
+    // The greyed card's Clear all, pressed where it stands in his view: out of it (a view too short for
+    // both), he turns the wheel until the key is whole in the view below the bar row, nothing drawn over it.
+    const inReach = () => key.evaluate((k) => {
+      const box = k.closest<HTMLElement>('.org-rail-body')!
+      const v = box.getBoundingClientRect(), r = k.getBoundingClientRect()
+      const floor = Math.max(v.top, box.querySelector<HTMLElement>('.thread-list-bar')?.getBoundingClientRect().bottom ?? v.top)
+      const whole = r.height > 0 && r.top > floor + 8 && r.bottom < v.bottom && k.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+      return { whole, by: Math.round(r.top + r.height / 2 - (floor + v.bottom) / 2) }
+    })
+    const view = (await scroller(page).boundingBox())!
+    for (let i = 0, at = await inReach(); i < 12 && !at.whole; i++, at = await inReach()) {
+      await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2)
+      await page.mouse.wheel(0, at.by)
+      await framesDrawn(page, 20)
+    }
+    expect((await inReach()).whole, 'the greyed card\'s Clear all is whole in his view').toBe(true)
     const kb = (await key.boundingBox())!
     await pressAt(page, kb.x + kb.width / 2, kb.y + kb.height / 2)
     const clear = await watched(page)

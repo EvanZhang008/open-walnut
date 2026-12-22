@@ -282,6 +282,9 @@ for (const { shape, way, motion } of WALKS) {
     await acknowledge(page, BED)
     const clearKey = cardClear(page, BED)
     await expect(clearKey, 'the greyed bed offers Clear all').toHaveCount(1, { timeout: 30_000 })
+    // Back at the list's top, where his wheel starts (the Acknowledge brought the bed into view, far down the list).
+    await scroller(page).evaluate((el) => { el.scrollTop = 0 })
+    await framesDrawn(page, 30)
 
     const cut = await wheelUnderBar(page)
     const pane = await page.locator(RAIL).evaluate((el) => ({ placement: el.getAttribute('data-placement'), width: Math.round(el.getBoundingClientRect().width) }))

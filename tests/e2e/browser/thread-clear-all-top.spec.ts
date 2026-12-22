@@ -6,8 +6,9 @@
  *
  *  1. threads_ack_clear off: a card he acknowledges greys, and no Clear all is drawn anywhere;
  *  2. he acknowledges two cards: both grey, each offers Clear all, named for the two; a press on one
- *     lets both go in one motion, writes nothing, never scrolls the list, and the focus is on the head
- *     of a card that stays; a press still on its way to the server keeps its card through the clear;
+ *     lets both go in one motion, writes nothing, and the focus is on the head of a card that stays
+ *     with no scroll for it (the list's scroll gives no more than the room of what left); a press still
+ *     on its way to the server keeps its card through the clear;
  *  3. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the card above it,
  *     stand where they stood after his Acknowledge and after his Clear all, read every frame for 4.5 s
  *     after each press, and the card that stays takes the focus.
@@ -139,7 +140,7 @@ test('threads_ack_clear off: an acknowledged card greys, and no Clear all is dra
 
 // ── 2. On: two cards ───────────────────────────────────────────────────────────────────────────────────
 
-test('two cards acknowledged: each offers Clear all, a press on one lets both go in one motion, writes nothing and never scrolls the list', async ({ page }) => {
+test('two cards acknowledged: each offers Clear all, a press on one lets both go in one motion, writes nothing and never scrolls the list for the focus', async ({ page }) => {
   await preparePage(page, V, ON, [SWEEP_ID])
   await openLead(page, PROJECT, A.p[1]!)
   // The two he greys are below the list's first card, which stays.
@@ -157,6 +158,8 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   // Whole in his view, so the click scrolls nothing to reach it.
   await expect(key, 'the greyed card\'s Clear all is whole in his view').toBeInViewport({ ratio: 1 })
   await shot(page, rail(page), 'clear-two-1440-light')
+  // The room of what leaves: the two cards, each with the gap after it.
+  const room = (await Promise.all([one, two].map(async (id) => (await card(page, id).boundingBox())!.height))).reduce((sum, h) => sum + h + 24, 0)
   // The press: both leave in the same frame, as one close, and nothing is written.
   const writes: string[] = []
   const heard = (q: Request) => { if (q.method() !== 'GET' && q.url().includes('/threads')) writes.push(`${q.method()} ${q.url()}`) }
@@ -181,8 +184,13 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   expect(seen.most, 'the two copies play the one close').toBe(2)
   expect(startSpread(seen), `their fades start in the same frame (starts ${JSON.stringify(seen.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
   expect(writes, 'Clear all writes nothing').toEqual([])
-  // The list holds still where he reads: the focus moves without a scroll (ack-stay-focus.ts focusPastClear).
-  expect(frames.filter((f) => f.top !== frames[0]!.top).map((f) => f.top), `the list is never scrolled from ${frames[0]!.top} px`).toEqual([])
+  // The list is never scrolled for the focus (ack-stay-focus.ts focusPastClear moves it without a scroll,
+  // where the bar's key once took the list to its first card). The scroll gives only the room of what
+  // left: a card above his view goes and the scroll takes its room (leave-motion-parts.ts readsBelow),
+  // or the list's end comes up as the list gets shorter. Never further, and never down.
+  const tops = frames.map((f) => f.top)
+  expect(Math.max(...tops), `the list is never scrolled down from ${tops[0]} px`).toBeLessThanOrEqual(tops[0]!)
+  expect(tops[0]! - Math.min(...tops), `the list's scroll gives no more than the room of the two cards that left (${Math.round(room)} px)`).toBeLessThanOrEqual(room)
   // No greyed card is left, so none offers Clear all.
   await expect(rail(page).getByTestId('thread-ack-stay-clear')).toHaveCount(0)
   // The focus: on the head of a card that stays, never the page.
