@@ -76,7 +76,8 @@ export async function findThreadHolders(ids: readonly string[], skip?: string): 
   const take = async (node: string, wanted: readonly string[]): Promise<void> => {
     const threads = await threadsOf(node)
     for (const id of wanted) {
-      const thread = threads.find((x) => x.id === id && !movedAway(x))
+      // By its own id, else the thread a merge put it under (OrgThread.was: a merge across nodes leaves no other record there).
+      const thread = threads.find((x) => x.id === id && !movedAway(x)) ?? threads.find((x) => !movedAway(x) && !!x.was?.includes(id))
       if (thread) { out.set(id, { node, thread }); left.delete(id); remember(id, node) }
     }
   }
@@ -91,6 +92,11 @@ export async function findThreadHolders(ids: readonly string[], skip?: string): 
     for (const node of first) if (left.has(id)) await take(node, [id])
   }
   if (db) {
+    // An id with a row somewhere and a thread nowhere was merged away: the thread it is under names it in its body.
+    for (const id of [...left]) {
+      if (!(indexed.get(id) ?? []).length) continue
+      for (const node of await dbNodesNaming(id, 'body')) if (left.has(id) && nodes.includes(node)) await take(node, [id])
+    }
     // The index names every node a row is on: an id it names on no other node is a miss, unless a filing may still write it.
     for (const id of [...left]) if (!pending && !(indexed.get(id) ?? []).some((n) => n !== skip && !read.has(n))) left.delete(id)
   } else {
@@ -119,11 +125,11 @@ export async function findThreadHolders(ids: readonly string[], skip?: string): 
   return out
 }
 
-/** The nodes whose stored rows hold a thread of this id (indexed: threads-db.ts threads_id). */
-async function dbNodesNaming(id: string): Promise<string[]> {
+/** The nodes whose stored rows hold a thread of this id (indexed: threads-db.ts threads_id), or, by `body`, name it (every row is read). */
+async function dbNodesNaming(id: string, by: 'id' | 'body' = 'id'): Promise<string[]> {
   const { threadsDb } = await import('./threads-db.js')
   try {
-    return threadsDb().prepare('SELECT DISTINCT node FROM threads WHERE id = ?').pluck().all(id) as string[]
+    return threadsDb().prepare(`SELECT DISTINCT node FROM threads WHERE ${by === 'id' ? 'id = ?' : 'instr(body, ?) > 0'}`).pluck().all(id) as string[]
   } catch {
     return []
   }

@@ -4,8 +4,8 @@
  * issue and its agent could not join them):
  *
  *   1. merge_into a thread on a task below or above the caller's (src/core/org/thread-tree-merge.ts):
- *      the caller's thread moves to the task holding the target and is merged there; a thread
- *      outside the tree is still refused, saying why; a merge the target would refuse moves nothing;
+ *      the caller's thread moves to the task holding the target and is merged there, one
+ *      outside the tree too (2026-12-21); a merge the target would refuse moves nothing;
  *   2. thread_move to a task that keeps its own Threads lands on that task, not on its VP
  *      (thread-follow.ts moveTargetOf), and moving it back works; a task without Threads still
  *      sends it to its team's node;
@@ -78,6 +78,7 @@ beforeAll(async () => {
     asked('th-c0000a', 'which base image?', { state: 'needs' }),
     asked('th-c0000b', 'ship the image Friday?', { state: 'needs' }),
     asked('th-c0000c', 'is the image build fixed yet?'),
+    asked('th-c0000f', 'does Maple need the same docs?'),
     // As an older build left it: moved to the subtask and merged there, before a merge kept the id.
     {
       id: 'th-c0000d', title: 'image cache size', titled: true, state: 'pending', messages: [], createdAt: iso(300), updatedAt: iso(200),
@@ -165,11 +166,14 @@ describe('merge_into a thread on another task of the same tree', () => {
     expect(await stored(parent, 'th-c00006')).toBeUndefined()
   })
 
-  it('a thread outside the tree is refused, saying why', async () => {
-    const r = await api<{ error?: { code?: string; message?: string } }>('PATCH', `/tasks/${parent}/threads/th-c00007`, { merge_into: 'th-c00004' })
+  it('a thread outside the tree is merged there too (2026-12-21); an id no node holds is refused and moves nothing', async () => {
+    const far = await api<{ thread: OrgThread; merged_on?: { task: string } }>('PATCH', `/tasks/${parent}/threads/th-c0000f`, { merge_into: 'th-c00004' })
+    expect(far.status).toBe(200)
+    expect(far.json).toMatchObject({ merged_on: { task: outsider }, thread: { id: 'th-c00004' } })
+    expect((await stored(outsider, 'th-c00004'))?.messages.map((m) => m.text)).toContain('does Maple need the same docs?')
+    const r = await api<{ error?: { code?: string } }>('PATCH', `/tasks/${parent}/threads/th-c00007`, { merge_into: 'th-c0ffee' })
     expect(r.status).toBe(404)
     expect(r.json.error?.code).toBe('no_thread')
-    expect(r.json.error?.message).toMatch(/above or below yours/)
     expect((await stored(parent, 'th-c00007'))?.closed).toBeUndefined()
   })
 })

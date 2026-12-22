@@ -273,7 +273,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
     expect(store.slice(store.indexOf('function openAskThreadIn('))).toMatch(/^[^\n]*\n\s*const r = openThread\(file, \{[^}]*state: 'pending'/)
     const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
     expect(own).toMatch(/const handsToUser = \(p: ThreadPatch\) => p\.state === 'needs'/)
-    expect(own).toMatch(/if \(o\.state === 'needs' \|\| /)
+    expect(own).toMatch(/if \(o\.state === 'needs'\) continue/)
     // Only a card's author is read (2026-11-30 review): each caller of the store's thread doors is the
     // author handing him a card (`author: true`), or Walnut's own write, which hands him no new card.
     const AUTHOR_CALLS: Record<string, { author: number; own: number; why: string }> = {

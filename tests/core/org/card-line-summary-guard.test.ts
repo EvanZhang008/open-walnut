@@ -245,10 +245,10 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     const apply = body(decision, 'applyNeedsCard')
     expect(apply.indexOf('opWroteThisTurn(')).toBeGreaterThan(0)
     expect(apply.indexOf('opWroteThisTurn(')).toBeLessThan(apply.indexOf('needsPatch('))
-    // needsPatch and openNewDecision are built nowhere else in src.
+    // needsPatch and openNewDecision are built nowhere else in src, but a decision line for a thread another node holds (card-line-below.ts).
     const callers = (name: string) => fs.readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.ts'))
       .flatMap((f) => [...read(path.join('src', f)).matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map(() => f))
-    expect(callers('needsPatch').sort()).toEqual(['core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
+    expect(callers('needsPatch').sort()).toEqual(['core/org/card-line-below.ts', 'core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
     expect(callers('openNewDecision').sort()).toEqual(['core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
     // A state line is planned only past cardLines' check.
     const card = read(`${ORG}/reply-card.ts`)
