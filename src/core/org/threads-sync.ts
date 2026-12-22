@@ -897,7 +897,8 @@ registerMemoryHolder({
   name: 'threads.texts',
   // The texts (two bytes a char) and their views: the views' strings (about the text's chars) and
   // their cells, counted from the text when parsed (2026-12-16: chars alone missed the view's objects).
-  budgetBytes: CACHE_CHARS_MAX * 8,
+  // The budget stays the starting bound's: a cache that grew well past it is said (`memory holder over budget`).
+  budgetBytes: CACHE_CHARS * 8,
   read: () => {
     let viewChars = 0
     let cells = 0

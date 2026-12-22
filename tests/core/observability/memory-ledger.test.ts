@@ -274,10 +274,10 @@ describe('nudgeGcUnderPressure', () => {
       };
       // Growth outside the heap: the footprint never falls after the ask, and keeps climbing.
       stillAsk(t0);
-      expect(nudgeGcOnRise(t0 + 70_000, gc, 2900, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 80_000, gc, 2900 + GC_NUDGE_RISE_MB, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS - 1, gc, 2900 + 2 * GC_NUDGE_RISE_MB, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS, gc, 2900 + 2 * GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 70_000, gc, 3300, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 80_000, gc, 3300 + GC_NUDGE_RISE_MB, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS - 1, gc, 3300 + 2 * GC_NUDGE_RISE_MB, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS, gc, 3300 + 2 * GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(3);
       // Garbage: the footprint fell 800 MB after the ask, so the next still climb asks again at once.
       stillAsk(t0 + 1_000_000);
