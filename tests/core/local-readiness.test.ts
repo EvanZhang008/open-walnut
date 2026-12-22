@@ -215,6 +215,22 @@ describe('failed re-check and floor changes', () => {
     await localClaudeConfigChanged()
     await vi.waitFor(() => expect(asked).toBe(2))
   })
+
+  it('a floor that moves while the first probe runs is asked for after it, never lost to it', async () => {
+    let floor = OPUS_55
+    const mins: Array<string | undefined> = []
+    let answer!: () => void
+    const held = new Promise<void>((r) => { answer = r })
+    setLocalClaudeIo({ now: () => 1, floor: async () => floor, preflight: async (min) => { mins.push(min); if (mins.length === 1) await held; return { result: { ...READY, claude: { ...READY.claude, minVersion: min, versionOk: min === READY.claude.version } }, source: 'daemon' } } })
+    const first = refreshLocalClaude()
+    await vi.waitFor(() => expect(mins).toEqual(['2.1.280']))
+    floor = { minVersion: '2.1.323', model: 'Opus 5.6' }
+    const changed = localClaudeConfigChanged()
+    answer()
+    await Promise.all([first, changed])
+    await vi.waitFor(() => expect(getLocalClaude()?.problems.map((p) => p.kind)).toEqual(['claude_outdated']))
+    expect(mins).toEqual(['2.1.280', '2.1.323'])
+  })
 })
 
 // ── The machine itself: the daemon first, else this process on the session PATH ──

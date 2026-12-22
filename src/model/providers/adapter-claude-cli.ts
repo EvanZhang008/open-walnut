@@ -50,8 +50,12 @@ import { log } from '../../logging/index.js';
 import { walnutApiEnvForSession } from '../../lib/self-api-root.js';
 import { resolveClaudeCliExecutable } from '../../core/claude-cli-detect.js';
 import { claudeFallbackCommand } from '../../core/test-claude-guard.js';
+import {
+  ClaudeCliOutdatedError, clearCliVersionRefusal, noteCliVersionRefusal, readCliVersionRefusal, standingCliVersionRefusal,
+} from '../../core/hosts/claude-cli-outdated.js';
 import { withUtilityQosClamp } from '../../lib/background-qos.js';
 import { randomUUID } from 'node:crypto';
+import { realpath, stat } from 'node:fs/promises';
 import { accountDoorsClosedWhy } from '../../core/leader/switch/doors.js';
 import {
   buildToolProtocolSection, parseProtocolReply, synthesizeToolUseBlocks,
@@ -285,15 +289,45 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
    * the NEW tail is sent and the CLI's prefix cache does its job. Falls back to
    * a fresh session (full history replay) when resume isn't possible.
    */
-  private spawnTurn(
+  private async spawnTurn(
+    opts: AdapterCallOptions,
+    onTextDelta?: (delta: string) => void,
+    overridePrompt?: string,
+  ): Promise<ModelResult> {
+    const command = opts.providerConfig.claude_cli_command
+      || resolveClaudeCliExecutable()
+      || claudeFallbackCommand();
+    return this.startTurn({ command, binary: await binaryIdentity(command) }, opts, onTextDelta, overridePrompt);
+  }
+
+  /**
+   * One CLI process in a slot of the gate. A background call this same claude already refused for its version
+   * is not started: it can only fail the same way (a turn someone waits on always asks). Asked and noted while
+   * the slot is held, so the calls queued behind the first refusal meet it instead of each starting a process.
+   */
+  private runInSlot(cli: { command: string; binary: string }, opts: AdapterCallOptions, args: string[], env: NodeJS.ProcessEnv, input: string, onTextDelta?: (delta: string) => void): Promise<ModelResult> {
+    const asked = cliModelOf(opts);
+    return this.withSlot(opts.purpose, opts.signal, async () => {
+      const standing = opts.purpose === 'background' && !opts.signal?.aborted ? standingCliVersionRefusal(asked, cli.binary) : null;
+      if (standing) throw new ClaudeCliOutdatedError(standing);
+      try {
+        const result = await this.execCli(cli.command, args, env, input, opts.signal, onTextDelta, opts.purpose);
+        if (!result.aborted) clearCliVersionRefusal(asked);
+        return result;
+      } catch (err) {
+        if (err instanceof ClaudeCliOutdatedError) noteCliVersionRefusal(asked, err.refusal, { binary: cli.binary, ran: err.ran });
+        throw err;
+      }
+    });
+  }
+
+  private startTurn(
+    cli: { command: string; binary: string },
     opts: AdapterCallOptions,
     onTextDelta?: (delta: string) => void,
     overridePrompt?: string,
   ): Promise<ModelResult> {
     const env = buildSpawnEnv();
-    const command = opts.providerConfig.claude_cli_command
-      || resolveClaudeCliExecutable()
-      || claudeFallbackCommand();
 
     const key = conversationKey(systemKeyOf(opts), opts.messages);
     const now = Date.now();
@@ -338,7 +372,7 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
     const turn = cliTurnInput(prompt, carried, opts.images);
     const args = [...buildArgs(opts), ...turn.args, session.flag, session.id];
 
-    return this.withSlot(opts.purpose, opts.signal, () => this.execCli(command, args, env, turn.input, opts.signal, onTextDelta, opts.purpose))
+    return this.runInSlot(cli, opts, args, env, turn.input, onTextDelta)
       .then((result) => {
         // Track AFTER a successful turn: the CLI now knows the whole history
         // plus the assistant turn it just produced.
@@ -354,7 +388,8 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
         // A failed resume (dead session, evicted state) must not kill the turn:
         // drop the tracked session and retry once from scratch.
         // A refusal is the model's answer, not a broken resume: the model layer moves it on (review of the fallback).
-        if (session.flag === '--resume' && !(err instanceof RefusedCallError)) {
+        // Nor is a claude too old for its model: a fresh session meets the same answer.
+        if (session.flag === '--resume' && !(err instanceof RefusedCallError) && !(err instanceof ClaudeCliOutdatedError)) {
           log.agent.warn('claude-cli resume failed — falling back to a fresh session', {
             error: (err as Error).message,
           });
@@ -367,7 +402,7 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
           const freshId = randomUUID();
           const fresh = cliTurnInput(freshPrompt || '(continue)', opts.messages, opts.images);
           const freshArgs = [...buildArgs(opts), ...fresh.args, '--session-id', freshId];
-          return this.withSlot(opts.purpose, opts.signal, () => this.execCli(command, freshArgs, env, fresh.input, opts.signal, onTextDelta, opts.purpose))
+          return this.runInSlot(cli, opts, freshArgs, env, fresh.input, onTextDelta)
             .then((result) => {
               this.sessions.set(key, {
                 sessionId: freshId,
@@ -473,20 +508,9 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
             reject(new RefusedCallError('claude-cli: the safety classifier stopped the model\'s response', ranModel, undefined, answer));
             return;
           }
-          if (finalResult?.isError) {
-            reject(new Error(`claude-cli reported an error: ${finalResult.result || stderrTail || 'unknown'}`));
-            return;
-          }
-          // The CLI reports an expired/broken login as a SUCCESS result whose
-          // text is the auth error (observed live: "Failed to authenticate.
-          // API Error: 401 OAuth access token has expired..."). Surfacing that
-          // as the assistant's reply confuses every caller — reject honestly so
-          // the UI can say "run `claude login`". Anchored + length-bounded so a
-          // real reply DISCUSSING OAuth expiry is never misclassified.
-          const resultText = finalResult?.result || accumulatedText;
-          if (resultText && resultText.length < 300
-              && /^\s*failed to authenticate|^\s*api error: 4\d\d|^\s*not logged in|please run \/login/i.test(resultText)) {
-            reject(new Error(`claude-cli could not authenticate — run \`claude\` once in a terminal to sign in (or check its Bedrock settings). CLI said: ${resultText.slice(0, 200)}`));
+          const failure = cliFailureOf(finalResult, accumulatedText, stderrTail, ranModel);
+          if (failure) {
+            reject(failure);
             return;
           }
           if (code !== 0 && !accumulatedText && !finalResult) {
@@ -586,11 +610,46 @@ export function buildArgs(opts: AdapterCallOptions): string[] {
   // are Anthropic `claude-*`). Bedrock catalog ids (global.*, us.*) or the [1m]
   // context marker aren't valid CLI `--model` values → let the CLI use its default.
   // A row of the CLI's own menu (a call asked again after a refusal) goes as it is.
-  const model = opts.modelVerbatim ? opts.model || undefined : normalizeCliModel(opts.model);
+  const model = cliModelOf(opts);
   if (model) {
     args.push('--model', model);
   }
   return args;
+}
+
+/** The --model of a call; undefined = the CLI's own default. */
+function cliModelOf(opts: AdapterCallOptions): string | undefined {
+  return opts.modelVerbatim ? opts.model || undefined : normalizeCliModel(opts.model);
+}
+
+/** Which claude a command starts: the file behind its links and when it was written, so an update reads as another one. */
+async function binaryIdentity(command: string): Promise<string> {
+  try {
+    const file = await realpath(command);
+    return `${file}@${(await stat(file)).mtimeMs}`;
+  } catch {
+    return command;
+  }
+}
+
+/**
+ * The failure a finished turn reports, or null when its text is an answer. The CLI reports its own errors
+ * as a SUCCESS result whose text is the error (seen live: "Failed to authenticate. API Error: 401 OAuth
+ * access token has expired..."), and handing that on as the reply confuses every caller. Each is named for
+ * what it is: only a sign-in error says to sign in (2026-12-22: "version 2.1.323 or newer is required", a
+ * 400, read as "could not authenticate"). Anchored and length-bounded, so a real reply about one is kept.
+ */
+export function cliFailureOf(result: ClaudeStreamResult | undefined, streamed: string, stderrTail: string, ran?: string): Error | null {
+  const text = result?.result || streamed;
+  const isErrorText = !!text && text.length < 300 && /^\s*(?:failed to authenticate|api error: [45]\d\d\b|not logged in)|please run \/login/i.test(text);
+  if (!result?.isError && !isErrorText) return null;
+  const said = result?.isError ? result.result || stderrTail || 'unknown' : text;
+  const outdated = readCliVersionRefusal(said);
+  if (outdated) return new ClaudeCliOutdatedError(outdated, said, ran);
+  if (/^\s*(?:failed to authenticate|api error: 40[13]\b|not logged in)|please run \/login/i.test(said)) {
+    return new Error(`claude-cli could not authenticate — run \`claude\` once in a terminal to sign in (or check its Bedrock settings). CLI said: ${said.slice(0, 200)}`);
+  }
+  return new Error(`claude-cli reported an error: ${said}`);
 }
 
 /** All text content of a ModelResult, concatenated. */

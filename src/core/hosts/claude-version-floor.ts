@@ -12,7 +12,9 @@
  *
  * Evidence per row: the first CLI binary carrying the model id. For Opus 5.5,
  * the 2.1.240 and 2.1.258 binaries contain no `claude-opus-5-5` string and
- * 2.1.280 contains it 41 times; older CLIs get the 400 above.
+ * 2.1.280 contains it 41 times; older CLIs get the 400 above. For Opus 5.6, 2.1.322
+ * contains no `claude-opus-5-6` and its 400 names 2.1.323.
+ * A model with no row here is learned from that 400 (claude-cli-outdated.ts).
  */
 
 import { DEFAULT_MODEL } from '../../model/providers/defaults.js'
@@ -26,6 +28,7 @@ export interface ClaudeCliFloor {
 
 /** Newest first. `match` sees Bedrock, Anthropic and OpenRouter ids alike. */
 const FLOORS: ReadonlyArray<ClaudeCliFloor & { match: RegExp }> = [
+  { match: /claude-opus-5[-.]6(?!\d)/i, minVersion: '2.1.323', model: 'Opus 5.6' },
   { match: /claude-opus-5[-.]5(?!\d)/i, minVersion: '2.1.280', model: 'Opus 5.5' },
 ]
 

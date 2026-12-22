@@ -32,6 +32,7 @@
   "CalendarServerElsewhere",
   "CancelNotAskableError",
   "CardLineLacks",
+  "ClaudeCliOutdatedError",
   "ClaudeCodeImportError",
   "ClaudeRuntimeMissingError",
   "CliMissingError",

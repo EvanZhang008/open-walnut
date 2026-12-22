@@ -32,7 +32,8 @@ import {
   type FixOutcome, type HostFixing, type HostFixRecord,
 } from './host-autofix.js'
 import { applyClaudeFloor, parsePreflight, readinessProblems, withConclusiveAuth, type ReadinessProblem } from './host-readiness-problems.js'
-import { configuredClaudeCliFloor, type ClaudeCliFloor } from './claude-version-floor.js'
+import type { ClaudeCliFloor } from './claude-version-floor.js'
+import { localClaudeCliFloor, onLearnedCliFloorChange } from './claude-cli-outdated.js'
 import { PREFLIGHT_TIMEOUT_MS, type PreflightConnection } from './host-readiness.js'
 import { captureLoginShellPath, LOGIN_SHELL_TIMEOUT_MS, sessionPath } from '../diagnostics/local-probes.js'
 
@@ -107,7 +108,7 @@ async function inProcessRuntime(parts: LocalMachineParts) {
 /** The machine: the local daemon when it is connected and new enough, else this process. */
 export function createLocalClaudeIo(parts: LocalMachineParts): LocalClaudeIo {
   return {
-    floor: configuredClaudeCliFloor,
+    floor: localClaudeCliFloor,
     now: () => Date.now(),
     onDaemonConnected: parts.onDaemonConnected,
     async preflight(min) {
@@ -290,12 +291,15 @@ export function startLocalClaudeFix(kind: string): LocalFixStart {
   return { ok: true, status: getLocalClaude()! }
 }
 
-/** The configured model changed: re-check only when its floor moved. */
+/** The configured model changed, or the CLI named a version it needs: re-check only when the floor moved. */
 export async function localClaudeConfigChanged(): Promise<void> {
+  // A probe already running read the old floor, and a refresh would only join it.
+  await inFlight?.catch(() => null)
   if (!stored) return
   const floor = await io.floor()
   if ((floor?.minVersion ?? null) !== (stored.floor?.minVersion ?? null)) void refreshLocalClaude()
 }
+onLearnedCliFloorChange(() => { void localClaudeConfigChanged().catch(() => {}) })
 
 /**
  * The local daemon connected: an answer this process gave itself (the daemon

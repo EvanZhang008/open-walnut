@@ -425,6 +425,7 @@ describe('claude_outdated and claude_not_logged_in', () => {
     for (const id of ['global.anthropic.claude-opus-5-5', 'claude-opus-5-5', 'us.anthropic.claude-opus-5-5[1m]', 'anthropic/claude-opus-5.5']) {
       expect(claudeCliFloorFor(id), id).toEqual(OPUS_55)
     }
+    for (const id of ['global.anthropic.claude-opus-5-6[1m]', 'claude-opus-5-6', 'anthropic/claude-opus-5.6']) expect(claudeCliFloorFor(id), id).toEqual({ minVersion: '2.1.323', model: 'Opus 5.6' })
     for (const id of ['global.anthropic.claude-opus-5', 'claude-opus-4-8', 'claude-opus-5-50', 'fable', '', undefined]) expect(claudeCliFloorFor(id), String(id)).toBeNull()
     expect(claudeVersionAtLeast('2.1.280', '2.1.280')).toBe(true)
     expect(claudeVersionAtLeast('2.1.258', '2.1.280')).toBe(false)
