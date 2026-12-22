@@ -47,7 +47,7 @@ import { letterOriginOf } from './letter-origin.js';
 import { awaitsUserDecision } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
-import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, moveAlertLettersInto } from './letter-fold.js';
+import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, adoptLetterInto } from './letter-fold.js';
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
@@ -753,8 +753,8 @@ export async function archiveAlertLetter(
   opts: { done?: { host: string; kinds?: readonly CredentialKind[] }; reason: string; joinedNote?: string },
 ): Promise<'archived' | 'settled' | 'narrowed' | 'kept' | 'none'> {
   let letter = ref.letterId ? await getLetter(ref.letterId, { deferBodies: true }) : await findLetterByOp(ref.opKey);
-  // Its letter moved into another sender's letter about the same matter (moveAlertLettersInto): that
-  // one is the letter its close is about now.
+  // Its letter is gone or closed while a letter that took its op (letter-fold.ts) is open: that one is
+  // the letter its close is about now.
   if (!letter || letter.archived) {
     const moved = letterJoinedBy(ref.opKey, (await readStore()).letters);
     if (moved && !moved.archived) letter = moved;
@@ -908,8 +908,6 @@ export async function sendLetterOnce(
   await commitBodySource(`${id}.${bodyExt(bodyFormat)}`, bodySource);
   // The words Walnut adds itself (a moved alert's close, a full letter's pointer) are in the user's language.
   const lang = await walnutLetterLanguage().catch(() => 'en' as const);
-  // Walnut's alert letters this letter took in (moveAlertLettersInto), closed in the same write.
-  let moved: LetterRecord[] = [];
   // A letter that already names as many machines as it holds, told where this ask went instead.
   let fullLetter: LetterRecord | null = null;
   let first: LetterRecord | null = null;
@@ -917,10 +915,10 @@ export async function sendLetterOnce(
   let joined: JoinedLetter | null = null;
   // This send's words went into `first` as a new turn (a sign-in or matter fold).
   let turnAdded = false;
-  const addTurn = (kept: LetterRecord) => {
+  const addTurn = (kept: LetterRecord, text = record.textPreview) => {
     kept.read = false;
     kept.readAt = Date.now();
-    kept.thread.push({ from: 'agent', text: record.textPreview, at: Date.now(), sender: record.sender,
+    kept.thread.push({ from: 'agent', text, at: Date.now(), sender: record.sender,
       bodyFile: `${id}.${bodyExt(bodyFormat)}`, bodyFormat, bodyBytes: bodySource.bytes });
     turnAdded = true;
   };
@@ -978,14 +976,24 @@ export async function sendLetterOnce(
         joined = joinedLetterOf(matterLetter, record.sender, true, 'same_matter');
         return;
       }
+      // The other way round: a letter from anyone else about the matter of Walnut's open alert letter
+      // goes into that letter, which becomes its ask and keeps its id (letter-fold.ts adoptLetterInto).
+      const alert = alertLettersAbout(record, store.letters)[0];
+      if (alert) {
+        const alertSubject = alert.subject;
+        adoptLetterInto(alert, record);
+        // The alert's own subject stays readable in the thread; the agent's words follow it.
+        addTurn(alert, `${alertSubject}\n\n${record.textPreview}`.trim());
+        alert.origin = letterOriginOf(alert, !!kindOfLetter(alert));
+        first = { ...alert };
+        joined = joinedLetterOf(alert, record.sender, true, 'same_matter');
+        return;
+      }
       if (opts.refuseDuplicate && !opKey) {
         const now = Date.now();
         const dup = findDuplicateLetter(record, store.letters, now);
         if (dup) throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
       }
-      // The other way round: a letter from anyone else about the matter of Walnut's open alert letter
-      // takes that letter in (letter-fold.ts), so the matter still has one letter.
-      moved = moveAlertLettersInto(record, alertLettersAbout(record, store.letters), lang, (l, reason) => settleOne(l, settleReason(reason)));
       store.letters.push(record);
     }));
   } catch (err) {
@@ -1012,10 +1020,6 @@ export async function sendLetterOnce(
     letterId: id, type: record.type, senderSessionId: record.sender.sessionId, host: record.sender.host,
     ...(opKey ? { opKey, createdAt } : {}),
   });
-  if (moved.length) {
-    log.notif.info('human-inbox: a letter took in open alert letters about its matter', { letterId: id, moved: moved.map((l) => l.id) });
-    announceSettled(moved.map((l) => l.id));
-  }
   if (fullLetter) {
     const told: LetterRecord = fullLetter;
     log.notif.info('human-inbox: a sign-in letter was full, so the ask is a letter of its own', { letterId: id, fullLetterId: told.id });

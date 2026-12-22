@@ -12,9 +12,8 @@
  * alert's retry (a restart, its next check) finds it there and adds nothing again. Pure: the store
  * calls it under its write lock.
  */
-import type { LetterRecord, ThreadEntry } from './types.js';
+import type { LetterRecord } from './types.js';
 import type { WalnutLetterKind } from './walnut-letters/kind.js';
-import type { ByLang, LetterLang } from './walnut-letters/languages.js';
 import { WALNUT_LETTER_KINDS, kindOfLetter } from './walnut-letters/registry.js';
 import { JOINED_OPS_MAX } from './normalize.js';
 
@@ -69,13 +68,14 @@ export function noteJoinedOp(letter: LetterRecord, opKey: string | undefined): v
 
 /**
  * The other way round: the open letters Walnut's own alerts sent about the matter a new letter from
- * anyone else (an agent, a plugin) is about, newest first. Read by the new letter's subject alone: it
+ * anyone else (an agent, a plugin) is about, newest first (adoptLetterInto takes it in). Read by the new letter's subject alone: it
  * is what that sender says the letter is about (a report that mentions the battery in its body is no
  * battery letter). 2026-12-21: the agent's letter came 17 minutes before the alert's; the other order
  * made two letters as well (Walnut VP, 12-22).
  */
 export function alertLettersAbout(record: LetterRecord, letters: readonly LetterRecord[]): LetterRecord[] {
-  if (record.pinned || record.credentialAsk || kindOfOp(record.createdByOp) || kindOfLetter(record)) return [];
+  // A pinned note, a sign-in ask (the sign-in fold has it), email items or an absence's update keep their own letter.
+  if (record.pinned || record.credentialAsk || record.items?.length || record.awayThread || kindOfOp(record.createdByOp) || kindOfLetter(record)) return [];
   return openNewestFirst(letters)
     .filter((l) => {
       const kind = kindOfLetter(l);
@@ -83,32 +83,26 @@ export function alertLettersAbout(record: LetterRecord, letters: readonly Letter
     });
 }
 
-/** What a moved alert letter is closed with: where it went on. `{subject}`: the letter that took it. */
-export const ALERT_MOVED: ByLang<string> = {
-  en: 'Continued in the letter "{subject}": one letter for one matter.',
-  zh: '\u5df2\u5e76\u5165\u4fe1\u300c{subject}\u300d\uff1a\u4e00\u4ef6\u4e8b\u53ea\u7559\u4e00\u5c01\u4fe1\u3002',
-};
-
 /**
- * Move Walnut's open alert letters about this matter into `into` (the new letter, which may carry
- * buttons of its own: 12-21's agent letter did): each alert's words, and the turns of its thread,
- * become turns of it, oldest first; its op keys join it (the alert's next send and its close find
- * `into`, letterJoinedBy), and the alert letter is closed by `close` (the store's settle) saying
- * where it went. Under the store's write lock. Returns the letters moved.
+ * The alert letter takes the other sender's letter in, and keeps its id: the push the user got for
+ * the alert still opens the one letter about the matter (Walnut VP, 12-22: a push opened the alert
+ * letter after it had been closed into the agent's). The sender's words go in as a turn (by the
+ * store's addTurn), and the letter becomes that sender's ask: its subject, sender and buttons, and a
+ * decision's type (a weaker type never makes an alert read as less), so the user's answer reaches
+ * that session under the words it wrote (12-21's agent letter had buttons), and a resend of the same
+ * subject meets this letter as its duplicate. The alert's op key stays
+ * in joinedOps: its next send and its close find the letter there and leave it to its new sender.
+ * Under the store's write lock.
  */
-export function moveAlertLettersInto(into: LetterRecord, alerts: readonly LetterRecord[], lang: LetterLang,
-  close: (letter: LetterRecord, reason: string) => void): LetterRecord[] {
-  const turns: ThreadEntry[] = [];
-  for (const alert of alerts) {
-    turns.push({ from: 'agent', text: alert.textPreview || alert.subject, at: Number(alert.createdAt) || Date.now(), sender: alert.sender });
-    // Its later words too (a fold's turns), text only: the bodies stay its own. The user's replies
-    // stay in the alert letter, which keeps them in the archive: a reply is delivered to its letter.
-    for (const t of alert.thread) if (t.from === 'agent') turns.push({ from: 'agent', text: t.text, at: t.at, ...(t.sender ? { sender: t.sender } : {}) });
-  }
-  into.thread.push(...turns.sort((a, b) => a.at - b.at));
-  for (const alert of alerts) {
-    for (const op of [...(alert.joinedOps ?? []), ...(alert.createdByOp ? [alert.createdByOp] : [])]) noteJoinedOp(into, op);
-    close(alert, ALERT_MOVED[lang].replace('{subject}', () => into.subject.slice(0, 120)));
-  }
-  return [...alerts];
+export function adoptLetterInto(alert: LetterRecord, record: LetterRecord): void {
+  const alertOp = alert.createdByOp;
+  if (record.createdByOp) alert.createdByOp = record.createdByOp;
+  else delete alert.createdByOp;
+  if (alertOp) noteJoinedOp(alert, alertOp);
+  alert.subject = record.subject;
+  alert.sender = { ...record.sender };
+  if (record.type === 'action_required' || record.actions?.length) alert.type = 'action_required';
+  if (record.actions?.length) alert.actions = record.actions.map((a) => ({ ...a }));
+  if (record.askRead) alert.askRead = { ...record.askRead };
+  if (record.taskRefs?.length) alert.taskRefs = [...new Set([...(alert.taskRefs ?? []), ...record.taskRefs])];
 }

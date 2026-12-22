@@ -21,7 +21,7 @@ import { WALNUT_LETTER_KINDS } from '../../src/core/human-inbox/walnut-letters/r
 import { LETTER_LANGUAGES } from '../../src/core/human-inbox/walnut-letters/languages.js'
 import { letterOpKey } from '../../src/core/human-inbox/walnut-letters/kind.js'
 import { kindOfOp } from '../../src/core/human-inbox/letter-fold.js'
-import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
+import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter, findLetterByOp } from '../../src/core/human-inbox/store.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf-8')
@@ -122,32 +122,39 @@ describe('a kind that folds by matter: another sender\'s open letter about it ta
       expect(own.duplicate).toBe(false)
       expect((await send()).letter.id).toBe(own.letter.id)
     })
-    it(`${kind.id}: the other way round, an agent's letter about it takes its open letter in, buttons kept; its next sends and close go there`, async () => {
+    it(`${kind.id}: the other way round, an agent's letter about it goes into its open letter, which keeps its id (its push still opens it) and becomes the agent's ask`, async () => {
       const r = kind.render('en', kind.samples[0])
       const opKey = letterOpKey(kind.id, 'episode-5')
       const send = (key = opKey) => sendLetterOnce({ subject: r.subject, type: kind.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: key, quiet: true })
       const alert = await send()
       expect(alert.duplicate).toBe(false)
-      const agent = await sendLetterOnce({ subject: m.samples[0]!, type: 'action_required', markdown: 'Details below.', sender: { sessionId: 'session-agent', taskId: 'task-agent' },
-        actions: [{ id: 'swapped', label: 'Done' }, { id: 'later', label: 'Not now' }] }, { quiet: true })
-      expect(agent.duplicate).toBe(false)
-      expect(agent.letter.actions?.map((a) => a.id)).toEqual(['swapped', 'later'])
-      // One letter about the matter: the agent's, holding the alert's words as a turn.
-      expect((await listLetters()).letters.filter((l) => !l.archived).map((l) => l.id)).toEqual([agent.letter.id])
-      const closed = await getLetter(alert.letter.id)
-      expect(closed?.settled?.reason).toContain(m.samples[0]!.slice(0, 20))
-      const took = await getLetter(agent.letter.id)
+      const agentSender = { sessionId: 'session-agent', taskId: 'task-agent' }
+      const agentLetter = { subject: m.samples[0]!, type: 'action_required' as const, markdown: 'Details below.', sender: agentSender,
+        actions: [{ id: 'swapped', label: 'Done' }, { id: 'later', label: 'Not now' }] }
+      const agent = await sendLetterOnce(agentLetter, { quiet: true, opKey: 'oc-agent-op-1' })
+      // One letter about the matter: the alert's, by its id, now the agent's ask with its buttons.
+      expect(agent.letter.id).toBe(alert.letter.id)
+      expect(agent.joined).toMatchObject({ why: 'same_matter', yours: true, turnAdded: true, answerHere: true })
+      expect((await listLetters()).letters.map((l) => l.id)).toEqual([alert.letter.id])
+      const took = await getLetter(alert.letter.id)
+      expect(took?.type).toBe('action_required')
+      expect(took?.actions?.map((a) => a.id)).toEqual(['swapped', 'later'])
+      expect(took?.sender).toMatchObject(agentSender)
       expect(took?.thread).toHaveLength(1)
-      expect(took?.thread[0]!.text).toBe(alert.letter.textPreview)
-      // The alert's retry adds nothing; its next send goes into the agent's letter.
+      expect(took?.subject).toBe(m.samples[0])
+      expect(took?.thread[0]!.text).toContain(r.subject)
+      // The agent's op is that letter (a journal replay sends nothing again), and a resend of its subject is its duplicate.
+      expect((await findLetterByOp('oc-agent-op-1'))?.id).toBe(alert.letter.id)
+      expect((await sendLetterOnce(agentLetter, { quiet: true, opKey: 'oc-agent-op-1' })).sameOp).toBe(true)
+      await expect(sendLetterOnce(agentLetter, { quiet: true, refuseDuplicate: true })).rejects.toMatchObject({ code: 'duplicate_letter' })
+      // The alert's retry adds nothing; its next send goes in as a turn.
       expect((await send()).letter.id).toBe(alert.letter.id)
-      expect((await getLetter(agent.letter.id))?.thread).toHaveLength(1)
-      const nextSend = await send(letterOpKey(kind.id, 'episode-5b'))
-      expect(nextSend.letter.id).toBe(agent.letter.id)
-      expect((await getLetter(agent.letter.id))?.thread).toHaveLength(2)
-      // Its close, by the letter id it holds, keeps the agent's letter and says its part is over.
+      expect((await getLetter(alert.letter.id))?.thread).toHaveLength(1)
+      expect((await send(letterOpKey(kind.id, 'episode-5b'))).letter.id).toBe(alert.letter.id)
+      expect((await getLetter(alert.letter.id))?.thread).toHaveLength(2)
+      // Its close keeps the letter, now the agent's, and says its part is over.
       expect(await archiveAlertLetter({ letterId: alert.letter.id, opKey }, { reason: 'Nothing waits on it.', joinedNote: 'Its matter is over.' })).toBe('kept')
-      const after = await getLetter(agent.letter.id)
+      const after = await getLetter(alert.letter.id)
       expect(after?.archived).toBe(false)
       expect(after?.thread.at(-1)?.text).toBe('Its matter is over.')
     })
