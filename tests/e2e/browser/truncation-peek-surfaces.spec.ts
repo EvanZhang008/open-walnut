@@ -52,6 +52,10 @@ test('Org rows and Board cards open nothing on hover and show cut text in a nati
     await openSection(page, 'waiting')
     const row = taskRow(page, made[2])
     await expect(row).toBeVisible()
+    // Opening the node starts the lead's chat; once it loads, its leader pill and menu key join the
+    // header, which wraps a long title to two lines and moves the side bar down 14 px. Read no box
+    // before the header stands.
+    await expect(page.getByTestId('org-detail-chat-tools').locator('.task-kebab-btn')).toBeVisible({ timeout: 30_000 })
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
       for (const width of [520, 280]) {
