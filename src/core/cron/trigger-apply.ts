@@ -92,10 +92,10 @@ export interface TriggerCheckedApplied {
   /**
    * What the machines recorded of themselves for this error (trigger-check-core.ts checkStrainOf): when
    * the check's host (`on: 'host'`, the daemon's word) or this server's machine (`on: 'server'`) woke and
-   * how long it had slept, or when this server's machine starved; the host's load when the run ended
+   * how long it had slept, or when the host's daemon or this server's machine starved (`on` says which); the host's load when the run ended
    * (the daemon's reading).
    */
-  strain?: { woke?: { atMs: number; sleptMs: number; on: 'host' | 'server' }; starved?: { start: number; end: number }; load?: { one: number; fifteen?: number; cpus: number } };
+  strain?: { woke?: { atMs: number; sleptMs: number; on: 'host' | 'server' }; starved?: { start: number; end: number; on: 'host' | 'server' }; load?: { one: number; fifteen?: number; cpus: number } };
   /** Other triggers on the same host whose latest check failed within FAILED_NEARBY_MS of this one. */
   failedNearby?: number;
   /**
@@ -148,6 +148,13 @@ function wokeOf(v: unknown): { atMs: number; sleptMs: number } | undefined {
   const w = v as { atMs?: unknown; sleptMs?: unknown };
   return finiteAt(w.atMs) && typeof w.sleptMs === 'number' && Number.isFinite(w.sleptMs) && w.sleptMs >= 0
     ? { atMs: w.atMs, sleptMs: Math.round(w.sleptMs) } : undefined;
+}
+
+/** A daemon's `starved` span as it reads on the wire, or undefined. */
+function spanOf(v: unknown): { start: number; end: number } | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const s = v as { start?: unknown; end?: unknown };
+  return finiteAt(s.start) && finiteAt(s.end) && s.end >= s.start ? { start: s.start, end: s.end } : undefined;
 }
 
 /** A daemon's `load` as it reads on the wire, or undefined. */
@@ -386,10 +393,11 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     else if (strained && !excuseSpent) job.state.strainExcusedAtMs = atMs;
   }
   const hostWoke = hostFault === 'host_woke' ? wokeOf(event.woke) : undefined;
+  const hostStarved = hostFault === 'host_starved' ? spanOf(event.starved) : undefined;
   const load = event.outcome === 'error' ? loadOf(event.load) : undefined;
   const strain = event.outcome !== 'error' ? undefined : {
     ...(hostWoke ? { woke: { ...hostWoke, on: 'host' as const } } : serverStrain?.kind === 'host_woke' ? { woke: { ...serverStrain.woke, on: 'server' as const } } : {}),
-    ...(serverStrain?.kind === 'host_starved' ? { starved: serverStrain.starved } : {}),
+    ...(hostStarved ? { starved: { ...hostStarved, on: 'host' as const } } : serverStrain?.kind === 'host_starved' ? { starved: { ...serverStrain.starved, on: 'server' as const } } : {}),
     ...(load ? { load } : {}),
   };
   // The check ran and said it could not read (trigger-unreadable-core.ts): its source's fault, not its script's.

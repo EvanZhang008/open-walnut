@@ -404,6 +404,8 @@ export interface TriggerCheckedEvent {
    * slept (0 for a dark wake that turned full). Event only, like `fault`.
    */
   woke?: { atMs: number; sleptMs: number };
+  /** fault host_starved: the span the host starved the daemon in (host-starved.ts), whole. Event only, like `fault`. */
+  starved?: { start: number; end: number };
   /**
    * Errors only: a call of the run to its Walnut server (through this daemon's gateway) was still open
    * when the run ended, or its last answer failed (CheckCallers.serverCallFailed). Only then does the
@@ -1359,8 +1361,10 @@ export const MACHINE_FAULT_KINDS = [
    */
   'host_woke',
   /**
-   * The machine the Walnut server runs on could not give its programs time during the run: its event
-   * loop's holds read starved (machine-starved-ledger.ts), measured, never guessed from a load number.
+   * The machine that ran the check, or the one the Walnut server runs on, could not give its programs
+   * time during the run: the daemon's event loop waited in the CPU run queue for most of a hold
+   * (providers/host-starved.ts), or the server's holds read starved (machine-starved-ledger.ts), both
+   * kept as episodes in the same ledger; measured, never guessed from a load number.
    */
   'host_starved',
 ] as const;
@@ -1465,14 +1469,16 @@ export const CHECK_FAULT_OP = 'trigger_check_fault';
 // number (the Mac's ordinary load is 20 per core, so a threshold would excuse every real timeout):
 //  - host_woke: the machine that ran it slept during the run, or woke at most HOST_WAKE_SETTLE_MS
 //    before it ended (lib/sleep-ledger.ts; the daemon reads its own host's, the server its own);
-//  - host_starved: the server's machine starved its event loop during the run (machine-starved-ledger.ts).
+//  - host_starved: the machine starved its event loop during the run: the daemon's own holds on a Linux
+//    host, from the kernel's run delay (host-starved.ts), the server's on its machine (stall verdicts,
+//    machine-starved-ledger.ts); a host with no run delay to read (macOS) records none.
 // The server reads its own machine's record only for a run that waited on it: one on its own machine, or
 // one whose call to it was open at the end or failed (serverCallFailed); a check on another host that
 // never reached it is its script's, however often this machine dark-wakes overnight.
 // Neither counts or tells, as any machine fault; the check runs again STRAIN_RECHECK_MS later, never inside
 // the wake's window (strainRecheckMs, sooner at its own cadence), and a failure after the window counts as
-// the script's again. Not covered: a host other than the server's that is only overloaded (no wake): its
-// daemon keeps no starved record, and a load number is no evidence.
+// the script's again. A host that is only loaded, with its daemon's loop running on time, is not the
+// machine's: a load number is no evidence (clouddev reads about 30% CPU pressure on a normal day).
 
 /** The machine faults read off a machine's own record (checkStrainOf): one excuse per run of failures (trigger-apply.ts). */
 export const STRAIN_FAULT_KINDS: readonly MachineFaultKind[] = ['host_woke', 'host_starved'];
@@ -1492,7 +1498,7 @@ export interface MachineRecord {
   sleeps: readonly StrainSpan[];
   /** Its wakes with no sleep before them (a dark wake that turned full), in the window. */
   wakes?: readonly number[];
-  /** Spans its event loop starved (only the server keeps these). */
+  /** Spans its event loop starved: the server's (machine-starved-ledger.ts), or a Linux daemon's (host-starved.ts). */
   starved?: readonly StrainSpan[];
 }
 

@@ -258,7 +258,7 @@ describe('the server\'s own machine: asleep, just awake, or starved (checkStrain
     const a = await applyTriggerChecked(state, { type: 'trigger.checked', id: job.id, atMs, outcome: 'error', error: 'check timed out after 31s',
       durationMs: 30_500, nextRunAtMs: atMs + 60 * MIN, consecutiveErrors: 0 })
     expect(a.fault).toBe('host_starved')
-    expect(a.strain?.starved).toEqual({ start: atMs - 26_000, end: atMs - 24_000 })
+    expect(a.strain?.starved).toEqual({ start: atMs - 26_000, end: atMs - 24_000, on: 'server' })
     expect(told(a)).toEqual([])
   })
 
@@ -280,6 +280,30 @@ describe('the server\'s own machine: asleep, just awake, or starved (checkStrain
     const a = await applyTriggerChecked(state, checked(job.id, { error: 'x', fault: 'host_woke', woke: { atMs: 'soon', sleptMs: -1 } as never, load: { one: 1, cpus: 0 } }))
     expect(a.fault).toBe('host_woke')
     expect(a.strain).toBeUndefined()
+  })
+
+  it('a host that starved its daemon in the run (host-starved.ts): host_starved, said as that host\'s, once per run of failures', async () => {
+    const state = makeState()
+    const job = await addTrigger(state, { host: 'clouddev' })
+    __resetSleepLedgerForTest({ now: () => now.value, monoNow: () => now.value })
+    const span = { start: now.value - 20_000, end: now.value - 4_000 }
+    const first = await applyTriggerChecked(state, checked(job.id, { error: 'check timed out after 31s', fault: 'host_starved', starved: span }))
+    expect(first.fault).toBe('host_starved')
+    expect(first.strain?.starved).toEqual({ ...span, on: 'host' })
+    expect(first.consecutiveErrors ?? 0).toBe(0)
+    // The excuse is spent: the next one counts and is told, with what the host recorded.
+    const ev = checked(job.id, { error: 'check timed out after 31s', fault: 'host_starved', starved: span })
+    const second = await applyTriggerChecked(state, ev)
+    expect(second.fault).toBeUndefined()
+    expect(second.consecutiveErrors).toBe(1)
+    const text = buildCheckFailureNotice(ev, { ...second, found: true }, 'failed')
+    expect(text).toContain('could not give its Walnut server time (its event loop starved)')
+    expect(text).toContain('try the check now (trigger_test) before you change it')
+    // A span in another shape says nothing.
+    const other = await addTrigger(state, { host: 'clouddev', name: 'other' })
+    const odd = await applyTriggerChecked(state, checked(other.id, { error: 'x', fault: 'host_starved', starved: { start: 'then', end: 1 } as never }))
+    expect(odd.fault).toBe('host_starved')
+    expect(odd.strain).toBeUndefined()
   })
 
   it('other triggers on the same host that failed with it are counted for the notice; another host\'s are not', async () => {

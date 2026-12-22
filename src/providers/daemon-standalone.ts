@@ -84,6 +84,7 @@ import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, 
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { readSleepsFrom } from '../lib/sleep-ledger.js'
 import { noteMachineClocks, ownMachineRecord } from './machine-record.js'
+import { hostStarvedWithin, startHostStarvedProbe, type HostStarvedProbe } from './host-starved.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -6717,7 +6718,14 @@ options.onExitFlush?.(() => { try { if (triggerWritesOurs) flushTriggerWrites() 
 // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice), under the same rule.
 options.onExitFlush?.(() => { try { if (triggerWritesOurs && ownsDaemonDir()) offlineHost.flushSlices() } catch { /* exiting */ } })
 const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg,
-  machineRecord: (fromMs, toMs) => ownMachineRecord(triggerCheck.strainWindowStart(fromMs, toMs), toMs), noteMachineClocks,
+  // Its sleeps and wakes, and the spans this host starved the daemon (host-starved.ts) during the run.
+  // The probe looks first, so a hold that ended just before the failure is in the record (host-starved.ts).
+  // Only a daemon whose probe runs reads its ledger: inside the Walnut server that ledger is the server's own,
+  // which the server reads itself for a check on its machine (core/cron/server-machine-record.ts).
+  machineRecord: (fromMs, toMs) => {
+    hostStarvedProbe?.tick()
+    return { ...ownMachineRecord(triggerCheck.strainWindowStart(fromMs, toMs), toMs), starved: hostStarvedProbe ? hostStarvedWithin(fromMs, toMs) : [] }
+  }, noteMachineClocks,
   hostLoad: () => triggerCheck.hostLoadOf(os) })
 const { demoTriggerChecks, demoTriggerCheckPids } = triggerRuns
 const triggerSet = createDaemonTriggerSet({ judge: hostTriggerJudge, triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError })
@@ -6726,6 +6734,7 @@ const triggerCommands = createDaemonTriggerCommands({ judge: hostTriggerJudge, t
 const { runTriggerTest } = triggerCommands
 // keepRuntimeFiles clock; cleanup() stops it, so a dying daemon never writes its files back.
 let runtimeKeepTimer: ReturnType<typeof setInterval> | null = null
+let hostStarvedProbe: HostStarvedProbe | null = null
 
 // ── skills.sync (daemon-skills.ts): Walnut's skills in this host's engine stores ──
 const skills = createDaemonSkills<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, KEEPS_SESSIONS, SET_ID, OFFLINE_HOST_DIR, logMsg })
@@ -7266,6 +7275,7 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
   void cronRuntime?.close().catch((error) => logMsg('error', 'cron supervision shutdown failed', { error: String(error) }))
   // Stop the trigger clock first, then end the check runs still going (daemon-trigger-runs.ts).
   triggerRuns.stopTriggers()
+  hostStarvedProbe?.stop()
   if (runtimeKeepTimer) { try { clearInterval(runtimeKeepTimer) } catch {} runtimeKeepTimer = null }
   // Close the cloud bridge first — a half-dead daemon must not keep looking
   // reachable from the phone. bridge.json survives for the successor.
@@ -8052,6 +8062,13 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // must stop it: a tick that starts a check while the daemon is exiting would
   // outlive the process as an orphaned process group.
   triggerRuns.startTriggers()
+  // When this host starves the daemon (host-starved.ts): a failed check in such a span is the machine's.
+  // Not inside the Walnut server: its own monitor records that machine, in the same ledger.
+  if (LISTEN) {
+    hostStarvedProbe = startHostStarvedProbe({
+      onHold: (h) => { if (h.cause !== 'own') logMsg('warn', 'event loop held by the machine', { cause: h.cause, ms: h.end - h.start, windowMs: h.windowMs }) },
+    })
+  }
 
   // Dead-stream retention: hourly sweep of >7d-idle files for sids with no
   // live session/process. First pass shortly after startup (not immediately —

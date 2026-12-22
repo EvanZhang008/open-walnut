@@ -11,7 +11,8 @@
  * - the sleep ledger read as a whole sleep, not the part inside the window (machine-record.ts);
  * - the daemon's trigger runs (daemon-trigger-runs.ts) over a real /bin/sh check: a failure after a
  *   wake is reported with fault host_woke, the wake and the load, no strike, a re-run 3 minutes out,
- *   and nothing new in the state file; the same failure with no wake counts as before.
+ *   and nothing new in the state file; a failure while the host starved the daemon is host_starved with
+ *   its span; the same failure with neither counts as before.
  *
  * MACHINE SAFETY: temp dirs only; the checks are /bin/sh builtins.
  */
@@ -214,6 +215,18 @@ describe('the daemon\'s runs (daemon-trigger-runs.ts)', () => {
     entry.def = { ...entry.def, check: { ...entry.def.check!, run: 'exit 1' } }
     await r.runs.runTrigger(entry)
     expect(r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay).at(-1)).toMatchObject({ fault: 'host_woke', consecutiveErrors: 0 })
+  })
+
+  it('a failure while this host starved the daemon (host-starved.ts): fault host_starved with its span, no strike', async () => {
+    let span: { start: number; end: number } | undefined
+    const r = rig((from, to) => { span = { start: from + 1, end: Math.max(from + 2, to - 1) }; return { sleeps: [], starved: [span] } })
+    const entry = r.arm('trg-starved', 'exit 1')
+    await r.runs.runTrigger(entry)
+    const ev = r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay).at(-1)
+    expect(ev, JSON.stringify(r.sent)).toMatchObject({ outcome: 'error', fault: 'host_starved', consecutiveErrors: 0, starved: span })
+    expect(ev!.woke).toBeUndefined()
+    expect(entry.state.consecutiveErrors).toBe(0)
+    expect(r.stateFile('trg-starved')).not.toContain('"starved"')
   })
 
   it('the same failure with nothing in the record is the script\'s: a strike, one cadence on, the load still said', async () => {

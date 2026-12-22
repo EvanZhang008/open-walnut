@@ -453,12 +453,14 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
           id: entry.def.id, outcome: 'error', error, durationMs: proc.durationMs,
           consecutiveErrors: entry.state.consecutiveErrors, nextRunAtMs: entry.nextRunAtMs,
           ...(fault ? { fault } : {}), ...(strain?.kind === 'host_woke' ? { wokeAtMs: strain.woke.atMs, sleptMs: strain.woke.sleptMs } : {}),
+          ...(strain?.kind === 'host_starved' ? { starvedFrom: strain.starved.start, starvedTo: strain.starved.end } : {}),
         })
-        // `fault`, `woke` and `load` ride the event only, never the state file (TriggerCheckedEvent.fault).
+        // `fault`, `woke`, `starved` and `load` ride the event only, never the state file (TriggerCheckedEvent.fault).
         const load = hostLoad()
         const report = {
           ...entry.state.lastCheck, ...(fault ? { fault } : {}),
-          ...(strain?.kind === 'host_woke' ? { woke: strain.woke } : {}), ...(load ? { load } : {}),
+          ...(strain?.kind === 'host_woke' ? { woke: strain.woke } : {}), ...(strain?.kind === 'host_starved' ? { starved: strain.starved } : {}),
+          ...(load ? { load } : {}),
           ...(caller.serverCallFailed() ? { serverCallFailed: true as const } : {}),
         }
         // Reported once its state is on disk, as a fire is (the entry stays `running` meanwhile).

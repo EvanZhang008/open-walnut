@@ -139,6 +139,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/sleep-ledger.ts',
   // A failed trigger check's own machine record (sleeps, wakes), read on the sleep ledger above.
   'src/providers/machine-record.ts',
+  'src/core/machine-starved-ledger.ts',
+  'src/providers/host-starved.ts',
   // A socket refused before a byte left (nothing listens): the CLI's daemon socket, walnut-net's control socket.
   'src/lib/nothing-listens.ts',
   // An outside program's sender label and key the CLI puts on its call (wn-cli.ts senderArg).

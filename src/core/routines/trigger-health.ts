@@ -24,7 +24,7 @@
  * machineFaultOf) never counts toward the stop and tells nobody for its first 6 hours (trigger-apply.ts
  * MACHINE_FAULT_QUIET_MAX_MS): the machine's own alarm owns it. Past that the owner, or its lead,
  * hears it once for the run, so a trigger never stays broken in silence. A failure the machines' own
- * record puts down to a sleep, a fresh wake or a starved server (trigger-check-core.ts checkStrainOf) is
+ * record puts down to a sleep, a fresh wake or a starved machine (trigger-check-core.ts checkStrainOf) is
  * such a fault too, and runs again in a few minutes. Every failure notice says what the machines
  * recorded when it failed (machineFacts: the wake, the starving, the load, the other checks that failed
  * with it), so its reader sees the machine before changing a script.
@@ -145,7 +145,11 @@ function machineFacts(applied: Applied): string[] {
     out.push(`${upper(who)} woke at ${at(w.atMs)}${w.sleptMs > 0 ? ` after sleeping ${minutes(w.sleptMs)}` : ''}.`);
   }
   const st = applied.strain?.starved;
-  if (st) out.push(`The Walnut server's own machine could not give its programs time (its event loop starved) from ${at(st.start)} to ${at(st.end)}.`);
+  if (st) {
+    out.push(st.on === 'host'
+      ? `${upper(host)} could not give its Walnut server time (its event loop starved) from ${at(st.start)} to ${at(st.end)}.`
+      : `The Walnut server's own machine could not give its programs time (its event loop starved) from ${at(st.start)} to ${at(st.end)}.`);
+  }
   const l = applied.strain?.load;
   if (l) out.push(`${upper(host)} had a 1-minute load of ${l.one} on ${l.cpus} CPUs when the run ended`
     + `${typeof l.fifteen === 'number' ? ` (${l.fifteen} over the last 15 minutes)` : ''}.`);
