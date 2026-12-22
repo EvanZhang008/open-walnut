@@ -236,6 +236,11 @@ export class VoiceActivity {
     return this.loudMs !== null;
   }
 
+  /** The loud time counted toward a speech start now (ms, less what quiet samples took off); null with none being counted. */
+  get loudTime(): number | null {
+    return this.loudMs;
+  }
+
   /**
    * The numbers behind the last answer's barge-in decisions, rounded for a log line:
    * the leak used (`leakFromEarlier`: the measure was someone's voice, so an earlier

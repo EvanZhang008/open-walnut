@@ -41,6 +41,15 @@
  * had reached. `resume()` reads that piece again from its start, then the rest
  * (a noise set the hold off); `stop()` drops it (the person said something). The
  * audio context is never suspended for it: the mic's analyser runs on the same one.
+ *
+ * With `duck` (the experiment `voice_answer_dip`, answer-duck.ts) every piece the
+ * server reads, decoded bytes and streamed runs alike, goes through one gain before
+ * the output is measured, so the answer can be turned down for a moment (`duck()`)
+ * and what the detector compares the mic with is the level actually played. The
+ * waiting cue is not an answer and does not go through it; the device's own voice
+ * has no gain of ours, so nothing is done to it. Anything that starts after a
+ * silence (a new answer, a resumed one) starts at the full level. Without `duck`
+ * no gain exists and the path is as it always was.
  */
 
 import { speakPiece, SpeakError, type ReadBy, type SpokenPiece, type SpokenReply, type TtsEngineId } from '../api/voice';
@@ -53,6 +62,7 @@ import { charsSaid, saidUpTo, type Reading } from './read-position';
 export type { Reading } from './read-position';
 import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
 import { PcmFeed } from './pcm-feed';
+import { DuckGain } from './answer-duck';
 
 export type SpeakOutcome = 'done' | 'stopped';
 
@@ -92,6 +102,8 @@ export interface SpeakerOptions {
   sessionId?: () => string;
   /** Every piece as its reading starts. */
   onRead?: (read: PieceRead) => void;
+  /** The answer goes through a gain of its own, so `duck()` can turn it down for a moment (answer-duck.ts). */
+  duck?: boolean;
 }
 /**
  * How far ahead of now the first buffer of a streamed piece (or one after a gap)
@@ -152,6 +164,10 @@ export class VoiceSpeaker {
   /** Everything played goes through it, so barge-in can tell the leak from the person. */
   private readonly out: AnalyserNode;
   private readonly outBuf: Float32Array<ArrayBuffer>;
+  /** Where a piece's sound goes: the answer's own gain with `duck`, else `out` itself. */
+  private readonly answerOut: AudioNode;
+  /** The answer's level (see `duck()`); null without `duck`: no gain is in the path. */
+  private readonly level: DuckGain | null;
   private readonly cue: WaitingCue;
   private deviceSpeaking = false;
   /** A language another server voice reads (`zh: 'qwen'`, the local Chinese voice), while it works. */
@@ -197,8 +213,30 @@ export class VoiceSpeaker {
   this.out.fftSize = 2048;
   this.out.connect(ctx.destination);
   this.outBuf = new Float32Array(new ArrayBuffer(this.out.fftSize * 4));
+  if (opts.duck) {
+    // Before `out`, so the output's level is measured as played, turned down or not.
+    const gain = ctx.createGain();
+    gain.connect(this.out);
+    this.answerOut = gain;
+    this.level = new DuckGain(gain.gain);
+  } else {
+    this.answerOut = this.out;
+    this.level = null;
+  }
   this.cue = new WaitingCue(ctx, this.out);
 }
+
+  /**
+   * The answer down to `depth` of its level for `holdMs`, then back up by itself (ramps, on the
+   * audio clock). Asked again while it is down, it stays down that much longer. Answers false,
+   * and does nothing, when no sound of the answer goes through the gain: without `duck`, in a
+   * gap between pieces, and under the device's own voice.
+   */
+  duck(depth: number, holdMs: number): boolean {
+    if (!this.level || this.deviceSpeaking || !this.sources.size) return false;
+    this.level.down(depth, holdMs / 1000, this.ctx.currentTime);
+    return true;
+  }
 
   /** The output's loudness now: 0 when silent, null while the device's voice speaks (not measurable). */
   outputLevel(): number | null {
@@ -294,6 +332,8 @@ export class VoiceSpeaker {
     this.drain = drain;
     const abort = new AbortController();
     this.abort = abort;
+    // The answer before may have ended while it was down: this one starts at the full level.
+    this.level?.full(this.ctx.currentTime);
     void this.pump(this.run, drain, abort.signal);
     return promise;
   }
@@ -517,6 +557,8 @@ export class VoiceSpeaker {
       try { source.stop(); } catch { /* already stopped */ }
     }
     this.sources.clear();
+    // Nothing sounds now, so no step is heard: whatever plays next (a resumed answer, a new one) is at the full level.
+    this.level?.full(this.ctx.currentTime);
     this.feed?.cancel();
     this.feed = null;
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
@@ -532,7 +574,7 @@ export class VoiceSpeaker {
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.out);
+    source.connect(this.answerOut);
     this.sources.add(source);
     await new Promise<void>((resolve) => {
       const done = () => { clearTimeout(watchdog); if (this.wake === done) this.wake = null; resolve(); };
@@ -559,7 +601,7 @@ export class VoiceSpeaker {
       samples.forEach((channel, c) => buffer.getChannelData(c).set(channel));
       const source = this.ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(this.out);
+      source.connect(this.answerOut);
       source.onended = () => { this.sources.delete(source); };
       this.sources.add(source);
       // Right after the buffer before it; after a gap (the stream fell behind), a moment from now,

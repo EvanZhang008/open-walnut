@@ -100,9 +100,10 @@ describe('experimental choices', () => {
     // An agent opens a thread for his chat with one call (2026-12-18): it changes the rules every chat agent reads, turned on by hand once walked.
     // List or Tree on the Threads list (2026-12-18): it changes how his Threads look, turned on by hand once walked on his data.
     // A tab back with the agent once his passkey is given (2026-12-21): it gives a tab to an agent without his Done, turned on by hand.
+    // The voice that dips when it hears something (2026-12-22): it changes how every answer read aloud sounds, turned on by hand once heard on a real speaker.
     // The parts of Threads in the Threads set (2026-12-19) come with Threads and keep no switch of
     // their own; the three measured alone were retired on 2026-12-20 (RETIRED_THREADS_EXPERIMENTS).
-    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden']);
+    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden', 'voice_answer_dip']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.

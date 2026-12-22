@@ -16,6 +16,8 @@
  * says whether it was words (a cut) or a noise (the answer goes on). Through a mic the
  * browser cancels the output from, that take's recording begins with the sound itself
  * (voice/take-recorder.ts), so the first words of someone who goes on talking are in it.
+ * With the experiment `voice_answer_dip`, the answer read through such a mic turns itself
+ * down for a moment when the mic hears the beginning of something (voice/answer-duck.ts).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -27,9 +29,11 @@ import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { VoiceAnswer } from '../voice/voice-answer';
+import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
+import { experimentalOn } from './useExperimental';
 
 /** How often the mic's loudness is read. setInterval, not rAF: rAF stops in a background tab. */
 const SAMPLE_MS = 50;
@@ -122,6 +126,8 @@ export function useVoiceConversation(
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
   /** Holds of the answer being read whose take held no words (see NOISE_HOLDS_MAX); a new answer starts at none. */
   const noiseHoldsRef = useRef(0);
+  /** The rule that turns the answer down when the mic hears something (answer-duck.ts); null with the experiment off. */
+  const duckRef = useRef<AnswerDuck | null>(null);
   /** A cut report on its way to the server; null once it is there (or failed). */
   const cutReportRef = useRef<Promise<void> | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
@@ -144,7 +150,9 @@ export function useVoiceConversation(
     if (step.state.phase !== current.phase) {
       // Leaving an answer: what the mic heard under it, the numbers the barge-in rules are tuned by, and
       // how many recordings began with a sound under it (each a recorder made: a count that climbs is a cost).
-      const under = current.phase === 'speaking' ? { echo: activityRef.current.levels(), early: micRef.current?.earlyTakes ?? null } : {};
+      // With the answer's dips on (a mic the browser cancels the output from): how many times it was turned down and for how long in all.
+      const dips = current.phase === 'speaking' && micRef.current?.echoCancelled ? duckRef.current?.report(performance.now()) : undefined;
+      const under = current.phase === 'speaking' ? { echo: activityRef.current.levels(), early: micRef.current?.earlyTakes ?? null, ...(dips ? { duck: dips } : {}) } : {};
       log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under });
       // Before the effects reset it: what was read to its end says what the room leaks, an answer the mic cut may have been
       // a voice (the take after it says: a hold that turns out to be a noise has no speech start in it, and the answer's
@@ -330,6 +338,7 @@ export function useVoiceConversation(
     live().clear();
     speakerRef.current?.stop();
     speakerRef.current = null;
+    duckRef.current = null;
     micRef.current?.close();
     micRef.current = null;
     micOpeningRef.current = null;
@@ -367,6 +376,8 @@ export function useVoiceConversation(
       if (!current()) return;
       const tts: TtsEngineId = status?.engine ?? 'device';
       setEngine(tts);
+      // Read once, as the conversation opens: the speaker's path is built with or without the answer's own gain.
+      const dips = experimentalOn('voice_answer_dip');
       const speaker = new VoiceSpeaker(ctx, tts, (next, why) => {
         if (genRef.current !== gen) return;
         setEngine(next);
@@ -378,7 +389,7 @@ export function useVoiceConversation(
         mark('soundMs', inSeconds * 1000);
         roundRef.current = null;
         log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
-      }, { sessionId: () => sessionRef.current });
+      }, { sessionId: () => sessionRef.current, ...(dips ? { duck: true } : {}) });
       let mic: VoiceMic | null;
       try {
         // After a frame, like a press: the warm-up above is answered by this machine, so it may be
@@ -396,6 +407,7 @@ export function useVoiceConversation(
       }
       if (!mic || !current()) { mic?.close(); return; }
       speakerRef.current = speaker;
+      duckRef.current = dips ? new AnswerDuck(DUCK_OPTIONS, (depth, holdMs) => speaker.duck(depth, holdMs)) : null;
       micRef.current = mic;
       // A new conversation may be in another room or on other devices: what the last one measured of the speaker is not kept.
       activityRef.current.forgetRoom(mic.echoCancelled ? CANCELLED_ROOM_LEAK : null);
@@ -480,6 +492,9 @@ export function useVoiceConversation(
         // "stop" is over when it does and would be taken for a noise: there the answer is cut at once.
         // The mic hears it, so the take that opens then holds the sound from where it began (voice-mic.ts).
         if (mic.hearTalkOver(activityRef.current, rms, now, echo)) dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) });
+        // The beginning of something under an answer, through a mic the browser cancels the output from: the
+        // answer turns down for a moment, so a person is let through and the talk-over above holds it.
+        else if (s.phase === 'speaking') duckRef.current?.push(activityRef.current.loudTime, now, mic.echoCancelled);
       }
     }, SAMPLE_MS);
     return () => clearInterval(timer);
