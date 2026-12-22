@@ -22,7 +22,7 @@
  * config's answer changes and the server's `config:changed` is played on the socket); the page
  * left for Org and come back to; a passage of a reply selected with the mouse, which brings the
  * selection pill, then a press elsewhere, which takes it away; a press with nothing selected.
- * After each, with the main thread quiet:
+ * After each, with the page at rest (and once more after the last):
  *  - the folds and the note's row are there exactly while their switch is on;
  *  - the hook queues that hold an update React has not rendered, and the updates in them, are no
  *    more than HELD_AT_REST for the engine (held-queues.ts reads them). The updates are held too
@@ -39,7 +39,8 @@
  *  - the task panel's filters told the show priority flag again (useShowPriority.ts);
  *  - the app shell closing a closed drawer at every route change (AppShell.tsx).
  * All five are mended. What is left is WebKit's alone: the chat panel's title row measure, two
- * queues of one or two updates each from one run to the next (web/src/hooks/useTitleRowTight.ts).
+ * queues of one or two updates each from one run to the next
+ * (web/src/components/sessions/useTitleRowTight.ts).
  *
  * Ceilings: what the page is read to hold now (nothing in Chromium at any of the 30 steps; in
  * WebKit the title row's two queues with 4, 4 and 2 updates in three runs), lowered with the
@@ -49,7 +50,7 @@
  *
  * Counted, never timed.
  */
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { idle } from './click-draws-page'
 import { heldQueues, watchHeldQueues } from './held-queues'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForWs } from './mock-session-harness'
@@ -76,6 +77,21 @@ const rowsWith = (rider: string): unknown[] => [
   { role: 'user', text: rider, timestamp: at(4) },
   { role: 'assistant', timestamp: at(5), msgId: 'walk-3', text: 'WALK_ANSWER_C a plain passage to select, with nothing hidden under it.' },
 ]
+
+/**
+ * The page at rest: the main thread quiet, then three frames and a task (a size observer reads a
+ * frame after the layout it follows, and what it then sets comes after the thread went quiet),
+ * then quiet again.
+ */
+async function atRest(page: Page): Promise<void> {
+  await idle(page)
+  await page.evaluate(() => new Promise<void>((done) => {
+    let frames = 0
+    const frame = () => { if (++frames >= 3) setTimeout(done, 0); else requestAnimationFrame(frame) }
+    requestAnimationFrame(frame)
+  }))
+  await idle(page)
+}
 
 /** A draw in [0, 1) from a seed: the same walk every run (mulberry32). */
 function draws(seed: number): () => number {
@@ -177,6 +193,19 @@ export function defineHeldAtRestWalk({ steps, seed }: { steps: number; seed: num
     const unread: string[] = []
     const walked: Record<string, number> = {}
     let most = { queues: 0, updates: 0 }
+    /** Read what the page holds at rest and hold it to the ceiling. */
+    const read = async (when: string, said: Record<string, unknown>) => {
+      await atRest(page)
+      const held = await heldQueues(page)
+      console.log(`HELD-WALK ${browserName} ${JSON.stringify({ ...said, hidden: ui.show_hidden_lines, added: ui.show_walnut_additions, held })}`)
+      if (!held) { unread.push(`${when}: no commit was heard to read the page's hook queues from`); return }
+      most = { queues: Math.max(most.queues, held.queues), updates: Math.max(most.updates, held.updates) }
+      if (held.queues > mayHold.queues || held.updates > mayHold.updates) {
+        const places = Object.entries(held.by).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || a.localeCompare(b)).slice(0, 40)
+          .map(([place, [queues, updates, sets]]) => `${place} ${queues}${updates > queues ? ` (${updates} updates)` : ''} set to ${sets}`).join('; ')
+        holding.push(`${when}: ${held.queues} hook queues hold ${held.updates} updates React has not rendered (at most ${mayHold.queues} and ${mayHold.updates})${held.busy ? ', read while React still had work pending' : ''}; by part and hook place: ${places}`)
+      }
+    }
     for (let n = 0; n < steps; n++) {
       const kind = pick()
       walked[kind] = (walked[kind] ?? 0) + 1
@@ -196,17 +225,10 @@ export function defineHeldAtRestWalk({ steps, seed }: { steps: number; seed: num
       } else await press()
 
       await shows(`step ${n} (${kind})`)
-      await idle(page)
-      const held = await heldQueues(page)
-      console.log(`HELD-WALK ${browserName} ${JSON.stringify({ n, kind, hidden: ui.show_hidden_lines, added: ui.show_walnut_additions, held })}`)
-      if (!held) { unread.push(`step ${n} (${kind}): no commit was heard to read the page's hook queues from`); continue }
-      most = { queues: Math.max(most.queues, held.queues), updates: Math.max(most.updates, held.updates) }
-      if (held.queues > mayHold.queues || held.updates > mayHold.updates) {
-        const places = Object.entries(held.by).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || a.localeCompare(b)).slice(0, 40)
-          .map(([place, [queues, updates, sets]]) => `${place} ${queues}${updates > queues ? ` (${updates} updates)` : ''} set to ${sets}`).join('; ')
-        holding.push(`step ${n} (${kind}): ${held.queues} hook queues hold ${held.updates} updates React has not rendered (at most ${mayHold.queues} and ${mayHold.updates}); by part and hook place: ${places}`)
-      }
+      await read(`step ${n} (${kind})`, { n, kind })
     }
+    // Once more: what an answer or an observer set after the last step's read.
+    await read('after the walk', { n: steps, kind: 'end' })
     console.log(`HELD-WALK ${browserName} sum ${JSON.stringify({ steps, seed, walked, most, holding: holding.length, unread: unread.length })}`)
 
     expect(Object.keys(walked).sort(), 'the walk drew every kind of step').toEqual(['added', 'away', 'hidden', 'press', 'select'])

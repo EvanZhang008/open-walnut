@@ -9,6 +9,11 @@
  * keeps every root it commits; `heldQueues` walks them as they stand. A component is named as the
  * bundle names it; one the bundle left a letter or two is said with three words of its own source.
  *
+ * A render under way has moved the calls it is working through into its hooks' base queues, where
+ * they would read as held: `heldQueues` first waits until no root has work pending (a call that
+ * changes nothing marks no work on its root, so the wait never hides what is read here). A root
+ * that does not come to rest in five seconds is read as it stands and said `busy`.
+ *
  * tests/e2e/browser/page-switch-working-draws.ts reads the same inside its own lab (its reader
  * shares the lab's commit hook, so it is not this one).
  */
@@ -19,7 +24,7 @@ import type { Page } from '@playwright/test'
  * and hook place (`Name#place`: the queues, the updates, and what the updates would set, in a word
  * each, to find the state by: `false`, `null`, `a function`).
  */
-export interface HeldQueues { queues: number; updates: number; by: Record<string, [number, number, string]> }
+export interface HeldQueues { queues: number; updates: number; by: Record<string, [number, number, string]>; busy?: boolean }
 
 /** Before the page's app loads: hear every commit React makes from then on. */
 export async function watchHeldQueues(page: Page): Promise<void> {
@@ -56,9 +61,12 @@ export async function watchHeldQueues(page: Page): Promise<void> {
       if (typeof action === 'string') return JSON.stringify(action.slice(0, 24))
       return Array.isArray(action) ? `a list of ${action.length}` : 'an object'
     }
-    w.__heldQueues = (): { queues: number; updates: number; by: Record<string, [number, number, string]> } | null => {
+    // No root has work pending: nothing is being rendered, and nothing waits to be.
+    w.__heldQueuesAtRest = (): boolean => [...roots].every((root) => !root.pendingLanes)
+    w.__heldQueues = (): { queues: number; updates: number; by: Record<string, [number, number, string]>; busy?: boolean } | null => {
       if (!roots.size) return null
-      const out = { queues: 0, updates: 0, by: {} as Record<string, [number, number, string]> }
+      const out: { queues: number; updates: number; by: Record<string, [number, number, string]>; busy?: boolean } = { queues: 0, updates: 0, by: {} }
+      if (!w.__heldQueuesAtRest()) out.busy = true
       for (const root of roots) {
         const stack: any[] = [root.current]
         for (let i = 0; stack.length && i < 2_000_000; i++) {
@@ -104,6 +112,8 @@ export async function watchHeldQueues(page: Page): Promise<void> {
   })
 }
 
-/** What the page holds now. Null: no commit was heard to read a tree from. */
-export const heldQueues = (page: Page): Promise<HeldQueues | null> =>
-  page.evaluate(() => (window as unknown as { __heldQueues: () => HeldQueues | null }).__heldQueues())
+/** What the page holds once React has no work pending (waited for five seconds at most). Null: no commit was heard to read a tree from. */
+export async function heldQueues(page: Page): Promise<HeldQueues | null> {
+  await page.waitForFunction(() => (window as unknown as { __heldQueuesAtRest: () => boolean }).__heldQueuesAtRest(), null, { timeout: 5_000 }).catch(() => { /* read as it stands, said busy */ })
+  return page.evaluate(() => (window as unknown as { __heldQueues: () => HeldQueues | null }).__heldQueues())
+}
