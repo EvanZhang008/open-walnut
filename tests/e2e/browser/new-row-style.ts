@@ -29,13 +29,15 @@ export const ROWS_STYLED = 'new-rows-styled'
 /**
  * Copies of every row of the chat in `panel` join its history `copies` times over and are styled
  * and laid out, timed in the page; then they are taken out. Rows holding a frame are left out (a
- * copied frame would load its page).
+ * copied frame would load its page). `last`: copies of the chat's last `last` rows only (1: one
+ * row enters, as when a turn streams).
  */
-export async function insertClonedRows(page: Page, panel: string, copies = 1): Promise<InsertCost> {
-  return page.evaluate(({ panel, copies, marks }) => {
+export async function insertClonedRows(page: Page, panel: string, copies = 1, last?: number): Promise<InsertCost> {
+  return page.evaluate(({ panel, copies, last, marks }) => {
     const history = document.querySelector<HTMLElement>(`${panel} .session-history`)
     if (!history) throw new Error(`no chat history under ${panel}`)
-    const rows = [...history.children].filter((r) => r.tagName !== 'IFRAME' && !r.querySelector('iframe'))
+    const drawn = [...history.children].filter((r) => r.tagName !== 'IFRAME' && !r.querySelector('iframe'))
+    const rows = last === undefined ? drawn : drawn.slice(-last)
     const frag = document.createDocumentFragment()
     for (let c = 0; c < copies; c++) for (const r of rows) frag.append(r.cloneNode(true))
     const added = [...frag.children]
@@ -56,7 +58,7 @@ export async function insertClonedRows(page: Page, panel: string, copies = 1): P
     for (const r of added) r.remove()
     void document.body.offsetHeight
     return { rows: added.length, elements, insertMs: t1 - t0, styleMs: t2 - t1, layoutMs: t3 - t2 }
-  }, { panel, copies, marks: [ROWS_IN, ROWS_STYLED] as const })
+  }, { panel, copies, last, marks: [ROWS_IN, ROWS_STYLED] as const })
 }
 
 export interface SelectorCost {
