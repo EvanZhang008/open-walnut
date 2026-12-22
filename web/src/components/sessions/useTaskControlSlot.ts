@@ -32,7 +32,10 @@ export interface TaskControlSlots {
 }
 
 export function useTaskControlSlot(sessionId: string, presence: HeaderTaskPresence): TaskControlSlots {
-  const [drawn, setDrawn] = useState<Drawn>(() => ({ sessionId, drawn: handedOver.has(sessionId) }));
+  // A panel whose task is there, or not known yet, as it mounts starts as having drawn them. Set
+  // in its first render instead (the lines below), this ran the panel's body a second time at
+  // every mount: the three chats of the Org page, six bodies for three (2026-12-22).
+  const [drawn, setDrawn] = useState<Drawn>(() => ({ sessionId, drawn: handedOver.has(sessionId) || presence !== 'none' }));
   let next = drawn;
   if (next.sessionId !== sessionId) next = { sessionId, drawn: handedOver.has(sessionId) };
   if (presence !== 'none' && !next.drawn) next = { sessionId, drawn: true };

@@ -32,9 +32,12 @@ interface PanelSpec { key: string; sid: string; presence: Presence }
 let frames: Record<string, string[]> = {}
 /** Each mounted panel's handOver, by panel key. */
 const handOvers: Record<string, (id: string) => void> = {}
+/** How often each panel's body ran, by panel key. */
+let runs: Record<string, number> = {}
 
 function Panel({ panelKey, sid, presence }: { panelKey: string; sid: string; presence: Presence }) {
   const { slot, handOver } = useTaskControlSlot(sid, presence)
+  runs[panelKey] = (runs[panelKey] ?? 0) + 1
   const seen = (frames[panelKey] ??= [])
   if (seen.at(-1) !== slot) seen.push(slot)
   handOvers[panelKey] = handOver
@@ -58,6 +61,7 @@ beforeAll(() => {
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   frames = {}
+  runs = {}
 })
 
 async function show(panels: PanelSpec[]): Promise<void> {
@@ -70,6 +74,14 @@ const FULL = '2532066a-e210-4702-be34-ed01008adbde'
 const PREFIX = FULL.slice(0, 8)
 
 describe('useTaskControlSlot', () => {
+  it('a panel\'s body runs once as it mounts, whatever it knows of its task then', async () => {
+    // Its task there, not known yet, or known to be none: each draws its first frame in one run.
+    // A state set while rendering ran the body of the first two a second time.
+    await show([{ key: 't', sid: 'sess-t', presence: 'task' }, { key: 'u', sid: 'sess-u', presence: 'unknown' }, { key: 'n', sid: 'sess-n', presence: 'none' }])
+    expect(frames, 'what each drew on its first frame').toEqual({ t: ['live'], u: ['live'], n: ['absent'] })
+    expect(runs, 'runs of each panel\'s body at its mount').toEqual({ t: 1, u: 1, n: 1 })
+  })
+
   it('a panel that drew the three keeps their places when "no task" arrives; known from the first frame, none', async () => {
     await show([{ key: 'a', sid: 'sess-a', presence: 'unknown' }])
     expect(last('a')).toBe('live')
