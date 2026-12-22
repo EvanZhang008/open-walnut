@@ -608,7 +608,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && (live ? <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom> : <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>)}
             {/* The card's one reply place, usable in its stay too (FollowUp stayLive); no session to take it: why. */}
             {onFollowUp && !letter && !boxInput ? (
-              <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} stayLive />
+              <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} stayLive />
             ) : !onFollowUp && !letter ? <NoSessionReply owner={owner} /> : null}
             {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}
             {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}

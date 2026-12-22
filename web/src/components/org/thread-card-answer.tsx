@@ -36,8 +36,14 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note }: {
+export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note }: {
   threadId: string; title: string;
+  /**
+   * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
+   * task's session, not the node's (core/org/thread-capture.ts, a reply below). The box says so before he
+   * sends ("Goes to ...") and after ("Sent to ..."), so he never wonders where they went (2026-12-22).
+   */
+  cardOwner?: OrgThread['owner'];
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
   /** Where its words wait, where it is a field of its own kind (the decision's: decisionDraftKey). */
@@ -80,6 +86,8 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
 }) {
   // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
   const [failed, setFailed] = useState<boolean | string>(false);
+  const goesTo = cardOwner && cardOwner.task_id !== owner?.id ? cardOwner : undefined;
+  const [sentTo, setSentTo] = useState<string | false>(false);
   // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
   const cardHeld = useCardGreyed(threadId);
   const mayHold = useHoldsPresses();
@@ -98,18 +106,30 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
         holdHeight={cardHeld || !!held}
         holdOnSend={mayHold}
-        {...(onWords ? { onValueChange: onWords } : {})}
+        // "Sent to" holds until he types again (a send empties the box, which is no new words).
+        {...(onWords || goesTo ? { onValueChange: (v: string) => { if (v) setSentTo(false); onWords?.(v); } } : {})}
         onSend={async (text, images) => {
           setFailed(false);
+          setSentTo(false);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
           if (ok !== true && !quietFailure?.()) setFailed(ok || true);
+          if (ok === true) setSentTo(threadId);
           return ok === true;
         }}
       />
+      {goesTo && <GoesTo to={goesTo} sent={sentTo === threadId} />}
       {note && <span className="org-answer-note org-thread-field-target" data-testid="org-thread-field-target" {...(note.hidden ? { style: { visibility: 'hidden' }, 'aria-hidden': true } : {})}>{note.text}</span>}
       {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>
   );
+}
+
+/**
+ * Where his words in a card's box go when the card is another task's (OrgThread.owner): that task's
+ * session, never the node's he types in. Said under the box before he sends, and "Sent to" after.
+ */
+export function GoesTo({ to, sent = false }: { to: { task_id: string; title: string }; sent?: boolean }) {
+  return <span className="org-answer-note org-thread-goes-to" data-testid="org-thread-goes-to" data-task-id={to.task_id}>{sent ? `Sent to ${to.title}` : `Goes to ${to.title}`}</span>;
 }
 
 /**
@@ -252,7 +272,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
         {options && <DecisionStayLabel threadId={t.id} />}
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
-        {field && <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
+        {field && <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} onSend={async (text, images) => {
           const seen = choice.seenNow();
           const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
           if (ok) choice.markSent();
@@ -289,7 +309,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
       <ThreadOptions thread={t} onAnswer={choice.answer} />
       {field && !carded && (
         <HeldField threadId={t.id} field={
-          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={typed} />
+          <FollowUp threadId={t.id} title={t.title} owner={field.owner} cardOwner={t.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={typed} />
         } />
       )}
       <ChoiceStatus c={choice} />

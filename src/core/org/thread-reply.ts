@@ -82,6 +82,8 @@ export interface ThreadReplyInput {
   re?: string;
   /** His choice or reply on the card waiting on his decision: every entry its boxes drew at his press (threads-model.ts FileMessageInput.cardSeen). */
   cardSeen?: AckSeen[];
+  /** The viewer's session got his words already (a chat Follow up, thread-capture.ts): no line tells it again. */
+  viewerHeard?: true;
 }
 
 /** File his reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -106,9 +108,36 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   if (!res.duplicate) {
     pendingOwners.add(res.node);
     scheduleWake(res.node, { reply: true });
+    if (input.by === 'human' && input.viewer !== res.node && !input.viewerHeard) await tellViewer(input.viewer, res.node, res.thread, input.text);
   }
   log.task.info('org thread reply filed on its owner', { viewer: input.viewer, owner: res.node, threadId: res.thread.id, messageId: res.message.id, stale, duplicate: res.duplicate });
   return res;
+}
+
+/** His words in the viewer's line, at most this many characters. */
+const VIEWER_WORDS_MAX = 160;
+
+/**
+ * His reply on a card of another task's, typed in this node's Threads (`viewer`): the node hears at
+ * once, in one line riding its next message (never a wake), that it went to that task and what he
+ * said (2026-12-22: he replied under a child's card, the lead's chat showed nothing, and he asked the
+ * lead three times whether it got his message). The leaders' line after delivery (tellAbove) still
+ * comes: it says the task read it. Never throws.
+ */
+async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id' | 'title'>, text: string): Promise<void> {
+  try {
+    const [{ orgTasks, leadSession }, { orgDisplayTitle }, { rideAnswered }] = await Promise.all([
+      import('./org-store.js'), import('./org-tree.js'), import('./thread-answered-notes.js'),
+    ]);
+    const ownerTask = (await orgTasks()).find((x) => x.id === owner);
+    const s = await leadSession(viewer).catch(() => null);
+    if (!ownerTask || !s) return;
+    const words = Array.from(text.replace(/\s+/g, ' ').trim());
+    const said = words.length > VIEWER_WORDS_MAX ? `${words.slice(0, VIEWER_WORDS_MAX - 1).join('')}\u2026` : words.join('');
+    await rideAnswered(s.claudeSessionId, `- ${q(orgDisplayTitle(ownerTask))} (${owner}): his reply on its card ${t.id} ${q(t.title)}, typed in your Threads, goes to it, not to you${said ? `: ${q(said)}` : ''}.`);
+  } catch (err) {
+    log.task.warn('org thread reply: the node he typed in was not told', { viewer, owner, threadId: t.id, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** A reply of `owner`'s came to it some other way (a move brought the thread, thread-reply-follow.ts): its wake. */
@@ -508,7 +537,7 @@ async function tellAbove(owner: string): Promise<void> {
       if (!v || !keepsThreads(v) || !openTask(v)) continue;
       const s = await leadSession(id).catch(() => null);
       if (!s) continue;
-      for (const { t } of untold) await rideAnswered(s.claudeSessionId, `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
+      for (const { t, m } of untold) await rideAnswered(s.claudeSessionId, `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
     }
   } catch (err) {
     log.task.warn('org thread reply: the leaders were not told', { owner, error: err instanceof Error ? err.message : String(err) });

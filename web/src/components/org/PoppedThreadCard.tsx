@@ -34,6 +34,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
+import { GoesTo } from './thread-card-answer';
 import { draftKey } from '@/utils/drafts';
 import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -201,8 +202,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
   const cardHeld = useCardGreyed(t.id);
   const mayHold = useHoldsPresses();
+  // Where his words go: that task's session, not this node's (both of the card's boxes say it).
+  const goesTo = <GoesTo to={{ task_id: owner.task_id, title: below.title }} />;
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
-  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
+  const field = <><ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />{goesTo}</>;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
@@ -304,6 +307,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             // Its words answer the card while it waits on him; else they are a Follow up, as the field says, and its stay says so ("Followed up", never "Replied").
             onSend={reply(group === 'needs' ? 'reply' : 'follow-up')}
           />
+          {/* His words go to that task's session, not this node's: said before he sends (his words after, ThreadSentWords). */}
+          {goesTo}
           {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
         tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadLayerMenu t={t} /></>}
