@@ -22,7 +22,7 @@ export interface Trial { shift: number; stallBefore: number; stallAfter: number 
 
 const NAME = 'PW_EVENT_START_TRIAL'
 /** The teardown that fails a trial run (Playwright's globalTeardown takes a file). */
-export const TRIAL_TEARDOWN = path.join(import.meta.dirname, 'event-start-trial-teardown.ts')
+export const TRIAL_TEARDOWN = path.join(import.meta.dirname, 'event-start-trial-teardown.cjs')
 
 /** What a value of the switch asks for; throws on a part it does not know. */
 export function parseTrial(spec: string | undefined): Trial {
@@ -56,6 +56,5 @@ export function runningTrial(teardown: string | null | undefined, env: NodeJS.Pr
   return parseTrial(env[NAME])
 }
 
-/** What a trial run ends with. */
-export const trialVerdict = (env: NodeJS.ProcessEnv = process.env): string =>
-  `TRIAL RUN, no verdict: ${NAME}=${env[NAME]} moved every input's start, so nothing this run passed or skipped counts. It ends as a failure whatever its tests did`
+/** Beside a NO CONCLUSION of a trial run: its cause is the switch, not the engine. Empty in a real run. */
+export const trialNote = (env: NodeJS.ProcessEnv = process.env): string => (trialOn(env) ? ` (a trial run, ${NAME}=${env[NAME]}: the switch moved the stamps, not the engine)` : '')

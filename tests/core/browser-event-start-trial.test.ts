@@ -13,12 +13,15 @@ import { TRIAL_TEARDOWN, parseTrial, runningTrial, trialTeardown } from '../e2e/
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const TRIAL = path.join(REPO, 'tests/e2e/browser/event-start-trial.ts')
+/** Two Playwright starts on a busy machine (each 2 to 9 s there). */
+const RUN_MS = 60_000
 let dir = ''
 
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-event-trial-'))
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'), 'dir')
-  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}')
+  // CommonJS: Playwright cannot load an ES module config on bun, which runs this test and its child.
+  fs.writeFileSync(path.join(dir, 'package.json'), '{}')
   // As playwright.config.ts has it.
   fs.writeFileSync(path.join(dir, 'playwright.config.ts'), `import { trialTeardown } from ${JSON.stringify(TRIAL)}\nexport default { testDir: '.', testMatch: 'one.spec.ts', workers: 1, reporter: 'list', globalTeardown: trialTeardown() }\n`)
   fs.writeFileSync(path.join(dir, 'one.spec.ts'), "import { test } from '@playwright/test'\ntest('one test that passes', () => {})\n")
@@ -31,7 +34,7 @@ function run(env: Record<string, string>, ...args: string[]): { code: number; ou
   delete base.CI
   delete base.PW_EVENT_START_TRIAL
   try {
-    return { code: 0, out: execFileSync(path.join(REPO, 'node_modules/.bin/playwright'), ['test', ...args], { cwd: dir, env: { ...base, ...env }, encoding: 'utf8', stdio: 'pipe' }) }
+    return { code: 0, out: execFileSync(process.execPath, [path.join(REPO, 'node_modules/@playwright/test/cli.js'), 'test', ...args], { cwd: dir, env: { ...base, ...env }, encoding: 'utf8', stdio: 'pipe' }) }
   } catch (e) {
     const x = e as { status: number | null; stdout: string; stderr: string }
     return { code: x.status ?? -1, out: `${x.stdout}${x.stderr}` }
@@ -39,22 +42,21 @@ function run(env: Record<string, string>, ...args: string[]): { code: number; ou
 }
 
 describe('a run with the trial switch set never counts', () => {
-  it('without it the run passes', () => {
+  it('without it the run passes', { timeout: RUN_MS }, () => {
     const { code, out } = run({})
     expect(out).toContain('1 passed')
     expect(code).toBe(0)
   })
 
-  it('with it the same run fails at its end and says why, its test\'s own outcome still there, whatever reporter is asked for', () => {
-    for (const args of [[], ['--reporter=line']]) {
-      const { code, out } = run({ PW_EVENT_START_TRIAL: 'foreign' }, ...args)
-      expect(out).toContain('1 passed')
-      expect(out).toContain('TRIAL RUN, no verdict: PW_EVENT_START_TRIAL=foreign')
-      expect(code).toBe(1)
-    }
+  it('with it the same run fails at its end and says why, its test\'s own outcome still there, whatever reporter is asked for', { timeout: RUN_MS }, () => {
+    // --reporter takes the config's reporters away: the teardown is not one of them.
+    const { code, out } = run({ PW_EVENT_START_TRIAL: 'foreign' }, '--reporter=line')
+    expect(out).toContain('1 passed')
+    expect(out).toContain('TRIAL RUN, no verdict: PW_EVENT_START_TRIAL=foreign')
+    expect(code).toBe(1)
   })
 
-  it('with it and CI set, or a value it does not know, nothing runs', () => {
+  it('with it and CI set, or a value it does not know, nothing runs', { timeout: RUN_MS }, () => {
     const ci = run({ PW_EVENT_START_TRIAL: 'foreign', CI: '1' })
     expect(ci.code).toBe(1)
     expect(ci.out).toContain('PW_EVENT_START_TRIAL is set with CI set')

@@ -44,7 +44,7 @@
  * on Linux; a run with it set never ends as a success.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { runningTrial, trialOn, trialVerdict } from './event-start-trial'
+import { runningTrial, trialNote, trialOn } from './event-start-trial'
 
 /** Where a start was read: the event's own time stamp, or performance.now() in the listener. */
 export type EventStartFrom = 'event' | 'listener'
@@ -214,7 +214,7 @@ export function judgeUnder(reasons: string[], what: string, read: Bounds, limit:
  */
 export function endWithoutConclusion(t: { info(): { errors: unknown[]; annotations: Array<{ type: string; description?: string }> }; skip(condition: boolean, description: string): void }, reasons: readonly string[]): void {
   if (reasons.length === 0) return
-  const why = `NO CONCLUSION on the budget, read from the listener: ${reasons.join(' | ')}${trialOn() ? ` (${trialVerdict()})` : ''}`
+  const why = `NO CONCLUSION on the budget, read from the listener: ${reasons.join(' | ')}${trialNote()}`
   console.log(`EVENT-START ${why}`)
   t.info().annotations.push({ type: 'no-conclusion', description: why })
   if (t.info().errors.length === 0) t.skip(true, why)
