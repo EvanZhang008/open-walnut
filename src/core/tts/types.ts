@@ -11,7 +11,7 @@
 
 /**
  * The engines. `device` = the client's own system voice; `qwen` = Qwen3-TTS on
- * this Mac, only for Chinese pieces (`tts.zh_engine`, experimental).
+ * this Mac, for Chinese and English pieces (`tts.zh_engine`, experimental).
  */
 export const TTS_ENGINE_IDS = ['elevenlabs', 'device', 'qwen'] as const;
 export type TtsEngineId = (typeof TTS_ENGINE_IDS)[number];
@@ -34,7 +34,7 @@ export interface TtsRequest {
    */
   stream?: boolean;
   /**
-   * Said by an engine whose own earlier piece still holds its backend: the
+   * Said by an engine whose backend is held by its model's load or by its own earlier piece: the
    * caller's first-audio budget waits until `ahead` settles, so the time queued
    * behind the engine's own work is not counted against this piece.
    */

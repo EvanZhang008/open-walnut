@@ -24,7 +24,8 @@
  * piece of that turn names it. Another voice answering means the turn's could not
  * read that piece: the turn moves to that one and never back. A piece the device
  * says (the server failed it, or has no voice for it) gives the rest of the turn
- * to the device. The next turn starts unpinned again, and Replay is read by the
+ * to the device. An answer the local voice began is the exception: when it cannot go
+ * on, no other voice does; the reading ends there and the screen says so. The next turn starts unpinned again, and Replay is read by the
  * voice its turn ended with.
  *
  * It also knows how far it has read (`reading()`, `heard()`): the pieces said to
@@ -115,6 +116,8 @@ interface TurnVoice {
   voice: string;
   /** The voices this turn left (`voiceName`): it never goes back to one. */
   left: string[];
+  /** The local voice stopped part way: nothing more of this turn is read (`endTurn`). */
+  ended?: boolean;
 }
 
 const voiceName = (v: { engine: string; voice: string }): string => `${v.engine}/${v.voice}`;
@@ -133,6 +136,8 @@ export interface SpeakerOptions {
   sessionId?: () => string;
   /** Every piece as its reading starts. */
   onRead?: (read: PieceRead) => void;
+  /** The local voice stopped part way through an answer: the rest is not read (the caller says so on screen). */
+  onCutOff?: () => void;
   /** The answer goes through a gain of its own, so `duck()` can turn it down for a moment (answer-duck.ts). */
   duck?: boolean;
 }
@@ -214,7 +219,7 @@ export class VoiceSpeaker {
   private readonly level: DuckGain | null;
   private readonly cue: WaitingCue;
   private deviceSpeaking = false;
-  /** A language another server voice reads (`zh: 'qwen'`, the local Chinese voice), while it works. */
+  /** A language another server voice reads (`zh: 'qwen'`, the local voice), while it works. */
   private byLanguage: Record<string, TtsEngineId>;
   /** Misses in a row of each language's own voice (see OWN_VOICE_MAX_MISSES). */
   private ownMisses = new Map<string, number>();
@@ -435,6 +440,7 @@ export class VoiceSpeaker {
     for (let i = 0; run === this.run; i++) {
       const item = this.queue.shift();
       if (!item) break;
+      if (this.voices.get(item.turn)?.ended) continue;
       this.current = item;
       this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, until: null, gap: 0, chars: null, marks: [], reached: 0 };
       this.prefetchOpen = !this.served(item);
@@ -471,6 +477,11 @@ export class VoiceSpeaker {
           this.prefetchOpen = true;
         } catch (err) {
           if (run !== this.run || signal.aborted) return;
+          if (this.voices.get(item.turn)?.engine === 'qwen') {
+            this.endTurn(item, err);
+            this.prefetchOpen = true;
+            continue;
+          }
           // First: a piece fetched from here on is the device's.
           this.toDevice(item.turn);
           this.prefetchOpen = true;
@@ -523,6 +534,27 @@ export class VoiceSpeaker {
     log.warn('voice', 'the turn\'s voice could not read a piece: the voice that did reads the rest of the turn', { turn: item.turn, from, to });
     this.keepVoice(item.turn, { ...readBy, left: [...now.left, from] });
     return true;
+  }
+
+  /**
+   * The local voice began this turn and cannot go on (the server asked it twice): the reading
+   * ends here. A stranger's voice finishing the answer is worse than the rest on screen.
+   * The next turn asks for the local voice again.
+   */
+  private endTurn({ turn, before }: Queued, err: unknown): void {
+    log.warn('voice', 'the local voice stopped part way: the rest of the turn is not read', { turn, error: err instanceof Error ? err.message : String(err) });
+    const now = this.voices.get(turn);
+    if (now) this.keepVoice(turn, { ...now, ended: true });
+    this.playing = null;
+    // A piece that went on after a hold: its start was heard.
+    if (before?.trim()) this.said.push(before.trimEnd());
+    this.opts.onCutOff?.();
+  }
+
+  /** Replay: an answer the local voice broke off is asked for again, whole. */
+  reread(turn: number | undefined): void {
+    const voice = turn === undefined ? undefined : this.voices.get(turn);
+    if (voice) voice.ended = false;
   }
 
   /** The device says the rest of this turn. */

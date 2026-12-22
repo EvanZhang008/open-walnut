@@ -6,7 +6,7 @@
 import { apiGet, apiPost } from './client';
 import { PcmFeed, parseL16 } from '../voice/pcm-feed';
 
-/** `qwen`: the local voice on the Mac, for Chinese pieces only (the `local_chinese_voice` experiment). */
+/** `qwen`: the local voice on the Mac, for Chinese and English pieces (the `local_chinese_voice` experiment). */
 export type TtsEngineId = 'elevenlabs' | 'device' | 'qwen';
 
 export interface VoiceStatus {
@@ -19,7 +19,7 @@ export interface VoiceStatus {
     languages?: string[];
     percent?: number;
   }[];
-  /** A language read by another engine than `engine` (`zh: 'qwen'`), while that holds. */
+  /** The languages read by another engine than `engine` (`zh: 'qwen'`), while that holds. */
   byLanguage?: Record<string, TtsEngineId>;
 }
 
@@ -85,8 +85,8 @@ export function voiceStatus(): Promise<VoiceStatus> {
 }
 
 /**
- * Voice mode opened: the server loads the local voice now (and sets it up the
- * first time), so the first Chinese sentence is not the one that waits. Answers
+ * Voice mode opened, or a message went out: the server loads the local voice now (and sets it up the
+ * first time), so the first sentence is not the one that waits. Answers
  * at once with the status; the load goes on in the background.
  */
 export function warmUpVoice(): Promise<VoiceStatus> {
@@ -116,12 +116,12 @@ export class SpeakError extends Error {
 }
 
 /**
- * How long a piece may take to start: the server gives the local voice up to 8 s
- * for its first audio and the voice behind it 20 s of its own
- * (src/core/tts/index.ts), with room. A streamed piece then plays as long as it
+ * How long a piece may take to start: the server waits up to 25 s for the local
+ * voice's model to load, gives it up to 8 s for its first audio and the voice behind
+ * it 20 s of its own (src/core/tts/index.ts), with room. A streamed piece then plays as long as it
  * is made, under the run's own signal only.
  */
-const SPEAK_TIMEOUT_MS = 30_000;
+const SPEAK_TIMEOUT_MS = 60_000;
 
 /**
  * The speech of one piece: whole bytes (a few KB of MP3, or WAV from the local

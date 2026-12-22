@@ -51,7 +51,7 @@ export function isAppleSiliconHost(platform = process.platform, arch = process.a
 /** The module the daemon loads its model with: a venv that imports it can run Qwen3-TTS. */
 const TTS_MODULE = 'mlx_audio.tts.utils';
 /** The oldest mlx-audio known to run Qwen3-TTS here (the voice was measured on it); an older env is upgraded. */
-export const MIN_TTS_MLX_AUDIO = '0.6.1';
+export const MIN_TTS_MLX_AUDIO = '0.6.7';
 
 /** True when the env imports mlx-audio's TTS loader, new enough, and the model's weights are cached. */
 export async function isQwenTtsInstalled(model: string, python = qwenTtsPython()): Promise<boolean> {

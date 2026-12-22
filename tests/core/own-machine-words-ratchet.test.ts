@@ -40,7 +40,7 @@ const WEB_MAC_ONLY = 'a console pane about a macOS-only feature (Keychain unlock
 /** Each file that keeps such a literal, why, and each literal it keeps (snippet() of its text, in order). */
 const ROWS: Array<[string, string, string[]]> = [
   ['src/core/companion-build/mac.ts', LOG, ['companion build: this Mac\'s build is held; an earlier o']],
-  ['src/core/experimental.ts', EXPERIMENTS, ['While this Mac shares or records its screen', 'While this Mac shares or records its screen,', 'Your paired phone reaches this Mac from anywhere, end to end enc', 'in a local Mandarin voice on this Mac (Apple Silicon, about 2.5 GB', 'ese answers with Qwen3-TTS on this Mac, a male standard Mandarin voi', 'y itself in the background on this Mac, in the profile the extension']],
+  ['src/core/experimental.ts', EXPERIMENTS, ['While this Mac shares or records its screen', 'While this Mac shares or records its screen,', 'Your paired phone reaches this Mac from anywhere, end to end enc', 'answers in one local voice on this Mac (Apple Silicon, about 2.5 GB', 'ish answers with Qwen3-TTS on this Mac, in one male voice of standar', 'y itself in the background on this Mac, in the profile the extension']],
   ['src/core/hooks/daemon-policies.ts', STATIC, ['t, so it keeps retrying while this Mac is asleep or the SSH tunnel i']],
   ['src/core/host-server/manager.ts', LOG, ['pushed; a new ask there needs this Mac']],
   ['src/core/hosts/placement.ts', MAC_TOOLS, ['it needs this Mac\'s tools']],

@@ -22,6 +22,22 @@
  * by POST /cancel between two streamed chunks, so a piece nobody waits for any
  * more does not hold the lock for the next one.
  *
+ * One voice: a Base model has no speakers of its own, so every piece is made after
+ * the same reference recording (qwen-reference.ts), which is what keeps the pitch,
+ * pace and loudness of one sentence like the next. A CustomVoice model (a person's
+ * own `tts.qwen_model`) is asked for its speaker by name. TEMPERATURE is lower than
+ * the model's 0.9: fewer breaths and slips; at 0.1 it stops ending its sentences.
+ *
+ * No breaths: what the reference voice does between its words (a breath in, 28 to 45 dB
+ * under speech, 4 to 9 a minute before) is silenced as it is made (`Hush`, 90 ms behind
+ * the model). Only for the reference voice, whose loudness is known.
+ *
+ * Bounded: a piece gets as many codec steps as its words can need (`max_steps`), so
+ * one that never ends is cut after seconds, not after 11 minutes of audio and 17 GB
+ * (2026-12-22); the cache MLX keeps is capped and given back after each piece, and a
+ * piece that takes more than MEMORY_MAX over the loaded model is stopped. One cut at its
+ * last step fails (it is babble or silence, never kept for Replay).
+ *
  * Every POST must be JSON, carry no Origin and name 127.0.0.1 or localhost as
  * its Host: a web page can send none of that (a cross-site "no-cors" POST is
  * text/plain or a form, and a browser always adds Origin to a POST), so no site
@@ -29,9 +45,13 @@
  */
 
 import { createHash } from 'node:crypto';
+import { QWEN_REFERENCE_CODEBOOKS, QWEN_REFERENCE_CODES, QWEN_REFERENCE_TEXT } from './qwen-reference.js';
+
+/** Text for a Python string literal in plain ASCII (the script is fed over stdin, whose encoding is the machine's). */
+const pyEscape = (t: string): string => t.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 export const QWEN_TTS_PY = `
-import array, io, json, os, sys, threading, time, wave
+import array, base64, io, json, os, sys, threading, time, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = sys.argv[1]
@@ -41,10 +61,35 @@ IDLE_TTL_S = float(sys.argv[3]) if len(sys.argv) > 3 else 600.0
 REV = sys.argv[4] if len(sys.argv) > 4 else ""
 WARM_VOICE = sys.argv[5] if len(sys.argv) > 5 else ""
 MAX_CHARS = 2000
+TEMPERATURE = 0.6
+CACHE_MAX = 256 << 20
+MEMORY_MAX = 3 << 29
+# The model knows its languages by name; a code it does not know leaves it to guess.
+LANGUAGES = {"zh": "chinese", "en": "english"}
 
+import mlx.core as mx
 from mlx_audio.tts.utils import load_model
+mx.set_cache_limit(CACHE_MAX)
 model = load_model(MODEL_ID)
 SAMPLE_RATE = int(getattr(model, "sample_rate", 0) or 24000)
+
+def _reference():
+    """What every piece of a Base model is made after: the recording and its words. None for a model with named speakers."""
+    if getattr(getattr(model, "config", None), "tts_model_type", "") != "base":
+        return None
+    codes = array.array("H", base64.b64decode("${QWEN_REFERENCE_CODES}"))
+    if sys.byteorder == "big":
+        codes.byteswap()
+    # [1, steps, codebooks], as the codec's decoder takes them.
+    audio = model.speech_tokenizer.decode(mx.array(list(codes)).reshape(1, ${QWEN_REFERENCE_CODEBOOKS}, -1).transpose(0, 2, 1))
+    if isinstance(audio, tuple):
+        audio = audio[0]
+    audio = audio.reshape(-1)
+    mx.eval(audio)
+    return {"ref_audio": audio, "ref_text": "${pyEscape(QWEN_REFERENCE_TEXT)}"}
+
+REFERENCE = _reference()
+MEMORY_LOADED = mx.get_active_memory()
 gen_lock = threading.Lock()
 last_activity = time.time()
 # Request ids a client stopped waiting for, with when (pruned after a minute).
@@ -92,11 +137,72 @@ def _flat(r):
         flat = [x for row in flat for x in row]
     return flat
 
+def max_steps(text):
+    """The most codec steps (80 ms each) a piece may take: about twice what its words need, plus 5 s."""
+    slow = sum(1 for c in text if ord(c) > 0x2e7f or c.isdigit())
+    return 60 + 8 * slow + 3 * (len(text) - slow)
+
 def _chunks(text, voice, lang_code):
+    who = REFERENCE or {"voice": voice or None}
     # mlx-audio makes every chunk the same size (int(interval * 12.5) codec tokens): no smaller first one.
-    return model.generate(text=text, voice=voice or None, lang_code=lang_code, stream=True, streaming_interval=0.32)
+    return model.generate(text=text, lang_code=LANGUAGES.get(lang_code, lang_code), stream=True, streaming_interval=0.32,
+                          temperature=TEMPERATURE, max_tokens=max_steps(text), **who)
+
+class Hush:
+    """Silences the pauses: a 10 ms frame goes quiet when nothing within HOLD before or AHEAD after it is speech."""
+    FLOOR = 10 ** (-44 / 20.0)
+    HOLD, AHEAD, FADE = 6, 9, 3
+
+    def __init__(self, rate):
+        self.n = rate // 100
+        self.left = []
+        self.frames = []
+        self.since = self.HOLD + 1
+        self.gain = 0.0
+
+    def push(self, samples, last=False):
+        self.left.extend(samples)
+        n = self.n
+        end = len(self.left) if last else len(self.left) - len(self.left) % n
+        for i in range(0, end, n):
+            f = self.left[i:min(i + n, end)]
+            self.frames.append((sum(x * x for x in f) > len(f) * self.FLOOR * self.FLOOR, f))
+        del self.left[:end]
+        out = []
+        while self.frames and (last or len(self.frames) > self.AHEAD):
+            loud, f = self.frames.pop(0)
+            self.since = 0 if loud else self.since + 1
+            speech = self.since <= self.HOLD or any(x[0] for x in self.frames[:self.AHEAD])
+            was = self.gain
+            self.gain = min(1.0, was + 1.0 / self.FADE) if speech else max(0.0, was - 1.0 / self.FADE)
+            if was == self.gain:
+                out.extend(f if was == 1.0 else [0.0] * len(f))
+            else:
+                k = (self.gain - was) / len(f)
+                out.extend(x * (was + k * i) for i, x in enumerate(f))
+        return out
+
+def _sound(text, voice, lang_code):
+    """The piece's samples, a list per chunk the model makes (one may be empty), then what was held back."""
+    hush = Hush(SAMPLE_RATE) if REFERENCE else None
+    gen = _chunks(text, voice, lang_code)
+    made = 0
+    try:
+        for r in gen:
+            flat = _flat(r)
+            made += len(flat)
+            yield hush.push(flat) if hush else flat
+        if made >= max_steps(text) * SAMPLE_RATE * 0.08:
+            raise RuntimeError("the piece did not end within its %d steps" % max_steps(text))
+        if hush:
+            yield hush.push([], last=True)
+    finally:
+        gen.close()
 
 def _stopped(req_id, deadline):
+    if mx.get_active_memory() - MEMORY_LOADED > MEMORY_MAX:
+        print("a piece took more than %d MB: stopped" % (MEMORY_MAX >> 20), flush=True)
+        return "memory"
     if _is_cancelled(req_id):
         return "cancelled"
     if deadline is not None and time.time() > deadline:
@@ -106,8 +212,8 @@ def _stopped(req_id, deadline):
 def synthesize(text, voice, lang_code, req_id="", deadline=None):
     """WAV bytes of the whole piece, or (None, why) when it was cut off."""
     samples = []
-    for r in _chunks(text, voice, lang_code):
-        samples.extend(_flat(r))
+    for part in _sound(text, voice, lang_code):
+        samples.extend(part)
         why = _stopped(req_id, deadline)
         if why:
             return None, why
@@ -128,10 +234,9 @@ def stream_speech(handler, text, voice, lang_code, req_id, deadline):
     handler.send_header("Connection", "close")
     handler.end_headers()
     out = handler.wfile
-    gen = _chunks(text, voice, lang_code)
+    gen = _sound(text, voice, lang_code)
     try:
-        for r in gen:
-            flat = _flat(r)
+        for flat in gen:
             if flat:
                 data = pcm16(flat, big=True)
                 # A reader that stops reading cannot hold the model past the piece's deadline.
@@ -160,6 +265,7 @@ t0 = time.time()
 try:
     with gen_lock:
         synthesize("\\u4f60\\u597d\\u3002", WARM_VOICE, "zh")
+        mx.clear_cache()
     print("warm-up took %.1fs" % (time.time() - t0), flush=True)
 except Exception as e:  # noqa: BLE001 - a failed warm-up is reported by the first real request
     print("warm-up failed: " + repr(e)[:300], flush=True)
@@ -247,6 +353,7 @@ class Handler(BaseHTTPRequestHandler):
                     wav, why = None, stream_speech(self, text, req.get("voice") or "", req.get("lang_code") or "zh", req_id, deadline)
                 else:
                     wav, why = synthesize(text, req.get("voice") or "", req.get("lang_code") or "zh", req_id, deadline)
+                mx.clear_cache()
             last_activity = time.time()
             with cancel_lock:
                 cancelled.pop(req_id, None)

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net, { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { createQwenTtsEngine, qwenDeadlineMs, qwenFitsBudget, qwenStreamDeadlineMs, QWEN_BUDGET_MS, type QwenTtsEngine } from '../../../src/core/tts/engine-qwen.js';
+import { createQwenTtsEngine, qwenDeadlineMs, qwenFitsBudget, qwenLangCode, qwenStreamDeadlineMs, QWEN_BUDGET_MS, type QwenTtsEngine } from '../../../src/core/tts/engine-qwen.js';
 import { clearTtsCache, speakWithFallback } from '../../../src/core/tts/index.js';
 import type { TtsEngine } from '../../../src/core/tts/types.js';
 import { _setVoiceIsolationForTest } from '../../../src/core/stt/voice-here.js';
@@ -118,7 +118,7 @@ async function makeFakePython(): Promise<string> {
 }
 
 function engine(cfg: Partial<Parameters<typeof createQwenTtsEngine>[0]> & { pythonPath: string; port: number }): QwenTtsEngine {
-  const e = createQwenTtsEngine({ model: MODEL, voice: 'Uncle_Fu', readyWaitMs: 5_000, startupTimeoutMs: 10_000, ...cfg });
+  const e = createQwenTtsEngine({ model: MODEL, voice: 'Uncle_Fu', loadWaitMs: 10_000, startupTimeoutMs: 10_000, ...cfg });
   engines.push(e);
   return e;
 }
@@ -161,18 +161,17 @@ describe('local voice daemon client', () => {
     const port = await freePort();
     const e = engine({ pythonPath, port });
     expect(await e.isAvailable()).toEqual({ available: true });
-    // A piece never waits for the load: the first one goes elsewhere while the daemon starts.
-    await expect(e.synthesize({ text: 'piece zero', language: 'zh-CN' })).rejects.toMatchObject({ code: 'tts_unavailable' });
-    await e.warmup();
+    // The first piece waits for the load, so nothing of the answer is read by another voice.
+    expect(await text((await e.synthesize({ text: 'piece zero', language: 'zh-CN' })).body)).toBe('RIFF:piece zero:Uncle_Fu');
     const audio = await e.synthesize({ text: 'piece one', language: 'zh-CN' });
     expect(audio.mime).toBe('audio/wav');
     expect(await text(audio.body)).toBe('RIFF:piece one:Uncle_Fu');
     expect(e.ready).toBe(true);
     const log = await requestLog();
     expect(log.filter((l) => l.includes(' START '))).toHaveLength(1);
-    const speak = log.find((l) => l.includes('POST /speak'))!;
+    const speak = log.find((l) => l.includes('POST /speak') && l.includes('piece one'))!;
     const sent = JSON.parse(speak.slice(speak.indexOf('{')));
-    expect(sent).toMatchObject({ text: 'piece one', voice: 'Uncle_Fu', lang_code: 'zh', deadline_ms: qwenDeadlineMs('piece one') });
+    expect(sent).toMatchObject({ text: 'piece one', voice: 'Uncle_Fu', lang_code: 'en', deadline_ms: qwenDeadlineMs('piece one') });
     expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
   }, 30_000);
 
@@ -188,23 +187,24 @@ describe('local voice daemon client', () => {
     expect(JSON.parse(speak.slice(speak.indexOf('{'))).voice).toBe('Dylan');
   }, 30_000);
 
-  it('a daemon still loading: the piece fails at once (no ready wait) with tts_unavailable, and a later piece finds it ready', async () => {
+  it('a daemon still loading: the piece waits for it, outside its own budget; one not up in time is tts_unavailable', async () => {
     const pythonPath = await makeFakePython();
     const port = await freePort();
     await setControl({ startDelayMs: 3_000 });
-    // A ready wait of ten minutes: only an adopt is worth it, so a spawn (a model load) ends it at once.
-    // A piece that waited for the load would get its audio 3 s on, not "still loading".
-    const e = engine({ pythonPath, port, readyWaitMs: 600_000 });
+    const e = engine({ pythonPath, port, loadWaitMs: 300 });
     await expect(e.synthesize({ text: 'too early', language: 'zh' })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
     expect(e.ready).toBe(false);
-    // Asked again while it loads: refused before any wait.
-    await expect(e.synthesize({ text: 'still early', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
     expect(await e.readySoon(5_000)).toBe(false);
     await e.warmup();
     expect(e.ready).toBe(true);
     expect(await e.readySoon(1_000)).toBe(true);
     expect(await text((await e.synthesize({ text: 'now', language: 'zh' })).body)).toBe('RIFF:now:Uncle_Fu');
     expect((await requestLog()).filter((l) => l.includes(' START '))).toHaveLength(1);
+    // One with the time to wait: read once its daemon is up, and the wait is told to the caller.
+    const patient = engine({ pythonPath, port: await freePort(), loadWaitMs: 20_000 });
+    const held: Array<Promise<unknown>> = [];
+    expect(await text((await patient.synthesize({ text: 'waited', language: 'zh', deadlineMs: 1_000, queuedBehind: (p) => { held.push(p); } })).body)).toBe('RIFF:waited:Uncle_Fu');
+    expect(held).toHaveLength(1);
   }, 30_000);
 
   it('the caller\'s deadline caps the one the daemon is told, so it stops by itself in time', async () => {
@@ -254,11 +254,10 @@ describe('local voice daemon client', () => {
     await expect(e.synthesize({ text: 'y', language: 'zh', signal: abort.signal })).rejects.toMatchObject({ status: 499 });
   }, 30_000);
 
-  it('a daemon that went away (its idle timer): the piece fails fast and the next one starts it again', async () => {
+  it('a daemon that went away (its idle timer): the piece starts it again and is read by it', async () => {
     const pythonPath = await makeFakePython();
     const port = await freePort();
-    // A ready wait of ten minutes: a piece that waited for the new daemon would get its audio, not "still loading".
-    const e = engine({ pythonPath, port, readyWaitMs: 600_000 });
+    const e = engine({ pythonPath, port, loadWaitMs: 20_000 });
     await e.warmup();
     expect(e.ready).toBe(true);
     await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -267,15 +266,17 @@ describe('local voice daemon client', () => {
       const sock = net.connect(port, '127.0.0.1', () => { sock.destroy(); resolve(true) }).on('error', () => resolve(false));
     });
     while (await listening()) await new Promise((r) => setTimeout(r, 20));
-    // The health probe finds nothing on the port and starts a new daemon: this piece goes
-    // elsewhere at once, and the engine says it is not ready until the new one answers.
-    await expect(e.synthesize({ text: 'gone', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
-    expect(e.ready).toBe(false);
-    await e.warmup();
-    expect(e.ready).toBe(true);
     expect(await text((await e.synthesize({ text: 'back', language: 'zh' })).body)).toBe('RIFF:back:Uncle_Fu');
     expect((await requestLog()).filter((l) => l.includes(' START '))).toHaveLength(2);
   }, 30_000);
+
+  it('the model is told Chinese for any piece with Chinese in it, English for the rest', () => {
+    expect(qwenLangCode('\u8fd9\u4e2a pull request \u5df2\u7ecf\u5408\u5e76\u4e86\u3002')).toBe('zh');
+    expect(qwenLangCode('It is live now.')).toBe('en');
+    // No words to go by: the answer's own language.
+    expect(qwenLangCode('42%', 'zh-CN')).toBe('zh');
+    expect(qwenLangCode('42%', 'en-US')).toBe('en');
+  });
 
   it('another voice rides the same engine and daemon', async () => {
     const pythonPath = await makeFakePython();
@@ -291,7 +292,7 @@ describe('local voice daemon client', () => {
   }, 30_000);
 
   it('an interpreter that is not there: unavailable, with the path', async () => {
-    const e = engine({ pythonPath: join(workDir, 'no-python'), port: await freePort(), readyWaitMs: 2_000 });
+    const e = engine({ pythonPath: join(workDir, 'no-python'), port: await freePort(), loadWaitMs: 2_000 });
     expect(await e.isAvailable()).toMatchObject({ available: false, error: expect.stringMatching(/Python interpreter not found/) });
     await expect(e.synthesize({ text: 'x', language: 'zh' })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable' });
     await e.warmup().catch(() => {});
@@ -449,7 +450,7 @@ describe('a streamed piece (stream: true)', () => {
 
   it('a piece asked for while the one before still streams waits its turn, and that wait is not its budget: no fallback', async () => {
     const pythonPath = await makeFakePython();
-    const e = engine({ pythonPath, port: await freePort(), budgetMs: 300, firstAudioMs: 1_000 });
+    const e = engine({ pythonPath, port: await freePort(), budgetMs: 300, firstAudioMs: 10_000 });
     await e.warmup();
     const eleven = fallbackEngine();
     const engines = { engine: e, fallback: eleven };

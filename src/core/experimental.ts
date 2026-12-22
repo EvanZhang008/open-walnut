@@ -906,8 +906,8 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'local_chinese_voice',
     category: 'voice',
     name: 'Local Chinese voice',
-    summary: 'Voice mode reads Chinese answers in a local Mandarin voice on this Mac (Apple Silicon, about 2.5 GB once).',
-    description: 'Voice mode reads Chinese answers with Qwen3-TTS on this Mac, a male standard Mandarin voice by default (tts.qwen_voice in the config names another speaker). Needs a Mac with Apple Silicon: the first time it is on, Walnut sets up the voice model in the background (about 2.5 GB to download), and until it is ready Chinese is read the way it is today. English keeps its voice. Off: every answer is read as before.',
+    summary: 'Voice mode reads Chinese and English answers in one local voice on this Mac (Apple Silicon, about 2.5 GB once).',
+    description: 'Voice mode reads Chinese and English answers with Qwen3-TTS on this Mac, in one male voice of standard Mandarin (tts.qwen_voice in the config names another speaker, for Chinese only). Needs a Mac with Apple Silicon: the first time it is on, Walnut sets up the voice model in the background (about 2.5 GB to download), and until it is ready answers are read the way they are today. Off: every answer is read as before.',
     default: false,
   },
   {

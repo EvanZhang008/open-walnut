@@ -133,8 +133,8 @@ describe('/api/v1/voice', () => {
   it('lists the local Chinese voice, off until its experiment is on; warmup answers at once with the status', async () => {
     const status = await (await realFetch(url('/api/v1/voice/status'))).json()
     expect(status.engines.find((e: { id: string }) => e.id === 'qwen')).toMatchObject({
-      id: 'qwen', available: false, state: 'off', languages: ['zh'],
-      model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit', voice: 'Uncle_Fu',
+      id: 'qwen', available: false, state: 'off', languages: ['zh', 'en'],
+      model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit', voice: 'Uncle_Fu',
     })
     expect(status.byLanguage).toBeUndefined()
     // The engines a client already knew are still first, as they were.
@@ -165,7 +165,7 @@ describe('/api/v1/voice', () => {
   it('a local voice model that is not an mlx-community repo is never used: the status names the default', async () => {
     await updateConfig({ tts: { qwen_model: 'evil/model', qwen_port: 7893 } })
     const status = await (await realFetch(url('/api/v1/voice/status'))).json()
-    expect(status.engines.find((e: { id: string }) => e.id === 'qwen')).toMatchObject({ model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit' })
+    expect(status.engines.find((e: { id: string }) => e.id === 'qwen')).toMatchObject({ model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit' })
     // The config keeps what the person wrote; only its use falls back.
     expect((await getConfig()).tts).toMatchObject({ qwen_model: 'evil/model', qwen_port: 7893 })
   })

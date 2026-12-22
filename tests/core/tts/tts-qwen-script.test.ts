@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -19,7 +19,30 @@ import { request as httpRequest } from 'node:http';
 import { findPython3 } from '../../../src/core/stt/setup-mlx.js';
 import { STDIN_MAIN_PROLOGUE } from '../../../src/core/stt/daemon-source.js';
 import { QWEN_TTS_PY } from '../../../src/core/tts/qwen-daemon-script.js';
+import { QWEN_REFERENCE_CODEBOOKS, QWEN_REFERENCE_TEXT } from '../../../src/core/tts/qwen-reference.js';
 import { removeTempTree } from '../../helpers/temp-home.js';
+
+/** A stand-in for the few mlx calls the script makes; `arrays` are lists. FAKE_TTS_MEMORY: the bytes a piece holds. */
+const MLX_CORE = `
+import os
+class Array(list):
+    def reshape(self, *shape):
+        return self
+    def transpose(self, *axes):
+        return self
+def array(values):
+    return Array(values)
+def eval(*arrays):
+    pass
+def set_cache_limit(n):
+    pass
+def clear_cache():
+    with open(os.environ["FAKE_TTS_CALLS"] + ".cleared", "a") as f:
+        f.write("x")
+def get_active_memory():
+    # Nothing before the first piece: what the loaded model holds is the zero it counts from.
+    return int(os.environ.get("FAKE_TTS_MEMORY", "0")) if os.path.exists(os.environ["FAKE_TTS_CALLS"]) else 0
+`;
 
 /** A stand-in for mlx-audio's TTS loader: chunks of `.audio` with tolist(), like mx.array. */
 const TTS_UTILS = `
@@ -35,12 +58,34 @@ class Result:
     def __init__(self, values):
         self.audio = Arr(values)
 
+class Codec:
+    def decode(self, codes):
+        with open(os.environ["FAKE_TTS_CALLS"] + ".codes", "w") as f:
+            f.write(json.dumps(list(codes)))
+        return codes, None
+
+class Config:
+    tts_model_type = os.environ.get("FAKE_TTS_TYPE", "custom_voice")
+
 class Model:
     sample_rate = 24000
     speakers = ["Uncle_Fu", "Dylan"]
-    def generate(self, text, voice=None, lang_code=None, stream=False, streaming_interval=2.0):
+    config = Config()
+    speech_tokenizer = Codec()
+    def generate(self, text, voice=None, lang_code=None, stream=False, streaming_interval=2.0, temperature=None, max_tokens=None, ref_audio=None, ref_text=None):
         with open(os.environ["FAKE_TTS_CALLS"], "a") as f:
-            f.write(json.dumps({"text": text, "voice": voice, "lang_code": lang_code, "stream": stream, "interval": streaming_interval}) + "\\n")
+            f.write(json.dumps({"text": text, "voice": voice, "lang_code": lang_code, "stream": stream, "interval": streaming_interval, "temperature": temperature, "max_tokens": max_tokens, "ref_steps": len(ref_audio) / 16 if ref_audio else None, "ref_text": ref_text}) + "\\n")
+        if text == "BABBLE":
+            # Runs to its last step (80 ms each) without ending.
+            for _ in range(max_tokens):
+                yield Result([0.1] * 1920)
+            return
+        if text == "BREATH":
+            # 0.2 s of speech, 0.1 s of nothing, a 0.2 s breath 37 dB under it, 0.2 s of nothing, 0.2 s of speech; in chunks no frame fits.
+            wave = [0.5, -0.5] * 2400 + [0.0] * 2400 + [0.005, -0.005] * 2400 + [0.0] * 4800 + [0.5, -0.5] * 2400
+            for i in range(0, len(wave), 1000):
+                yield Result(wave[i:i + 1000])
+            return
         if text == "BOOM":
             raise RuntimeError("the model broke")
         if text == "LONG":
@@ -80,11 +125,11 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function startDaemon(): Promise<{ port: number; proc: ChildProcess; output: () => string }> {
+async function startDaemon(env: Record<string, string> = {}): Promise<{ port: number; proc: ChildProcess; output: () => string }> {
   const port = await freePort();
   const proc = spawn(python!, ['-', 'fake/qwen3-tts', String(port), '60', 'test-rev', 'Uncle_Fu'], {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, PYTHONPATH: join(workDir, 'site'), FAKE_TTS_CALLS: callsPath },
+    env: { ...process.env, PYTHONPATH: join(workDir, 'site'), FAKE_TTS_CALLS: callsPath, ...env },
   });
   procs.push(proc);
   let out = '';
@@ -118,6 +163,9 @@ beforeEach(async () => {
   const pkg = join(workDir, 'site', 'mlx_audio');
   await mkdir(join(pkg, 'tts'), { recursive: true });
   await writeFile(join(pkg, '__init__.py'), '');
+  await mkdir(join(workDir, 'site', 'mlx'));
+  await writeFile(join(workDir, 'site', 'mlx', '__init__.py'), '');
+  await writeFile(join(workDir, 'site', 'mlx', 'core.py'), MLX_CORE);
   await writeFile(join(pkg, 'tts', '__init__.py'), '');
   await writeFile(join(pkg, 'tts', 'utils.py'), TTS_UTILS);
 });
@@ -134,8 +182,57 @@ describe('local voice daemon script', () => {
     const health = await (await fetch(`http://127.0.0.1:${port}/`)).json();
     expect(health).toEqual({ status: 'ok', model: 'fake/qwen3-tts', rev: 'test-rev', role: 'tts', sampleRate: 24000, voices: ['Uncle_Fu', 'Dylan'] });
     const [warm] = await calls();
-    expect(warm).toEqual({ text: '\u4f60\u597d\u3002', voice: 'Uncle_Fu', lang_code: 'zh', stream: true, interval: 0.32 });
+    expect(warm).toEqual({ text: '\u4f60\u597d\u3002', voice: 'Uncle_Fu', lang_code: 'chinese', stream: true, interval: 0.32, temperature: 0.6, max_tokens: 84, ref_steps: null, ref_text: null });
     expect(output()).toMatch(/warm-up took/);
+  }, 30_000);
+
+  it('a Base model says every piece after the same recording, whatever speaker is asked for', async (ctx) => {
+    if (!python) ctx.skip();
+    const { port } = await startDaemon({ FAKE_TTS_TYPE: 'base' });
+    for (const [text, lang] of [['\u4eca\u5929\u3002', 'zh'], ['It is live.', 'en']]) {
+      expect((await speak(port, { text, voice: 'Dylan', lang_code: lang })).status).toBe(200);
+    }
+    const all = await calls();
+    expect(all).toHaveLength(3);
+    expect(all.map((c) => c.lang_code)).toEqual(['chinese', 'chinese', 'english']);
+    for (const c of all) expect(c).toMatchObject({ voice: null, ref_steps: 82, ref_text: QWEN_REFERENCE_TEXT, temperature: 0.6 });
+    const codes = JSON.parse(await readFile(`${callsPath}.codes`, 'utf8')) as number[];
+    expect(codes).toHaveLength(QWEN_REFERENCE_CODEBOOKS * 82);
+    // The codec has 2048 entries a codebook: a byte out of place would show as a larger one.
+    expect(Math.max(...codes)).toBeLessThan(2048);
+  }, 30_000);
+
+  it('the breath in a pause is silenced, the speech on both sides and the length are not touched', async (ctx) => {
+    if (!python) ctx.skip();
+    const { port } = await startDaemon({ FAKE_TTS_TYPE: 'base' });
+    const wav = Buffer.from(await (await speak(port, { text: 'BREATH' })).arrayBuffer());
+    const samples = Array.from({ length: (wav.length - 44) / 2 }, (_, i) => Math.abs(wav.readInt16LE(44 + i * 2)));
+    expect(samples).toHaveLength(21_600);
+    const loudest = (from: number, to: number) => Math.max(...samples.slice(from * 24_000, to * 24_000));
+    expect(Math.min(...samples.slice(1_000, 4_800))).toBeGreaterThan(16_000);
+    expect(loudest(0.3, 0.5)).toBe(0);
+    expect(Math.min(...samples.slice(16_800))).toBeGreaterThan(16_000);
+    // A model with named speakers is passed on as it is.
+    const named = await startDaemon();
+    const plain = Buffer.from(await (await speak(named.port, { text: 'BREATH' })).arrayBuffer());
+    expect(Math.abs(plain.readInt16LE(44 + 2 * 9_600))).toBeGreaterThan(100);
+  }, 30_000);
+
+  it('a piece is bounded: its steps by its words, its memory by a limit, and what it used is given back', async (ctx) => {
+    if (!python) ctx.skip();
+    const { port } = await startDaemon();
+    await speak(port, { text: 'a'.repeat(100) });
+    await speak(port, { text: '\u4eca'.repeat(100) });
+    expect((await calls()).slice(1).map((c) => c.max_tokens)).toEqual([360, 860]);
+    expect((await readFile(`${callsPath}.cleared`, 'utf8')).length).toBe(3);
+    // One that never ends is a failure, whole or streamed: never kept as the words asked for.
+    expect((await speak(port, { text: 'BABBLE' })).status).toBe(500);
+    await expect(speak(port, { text: 'BABBLE', stream: true }).then((r) => r.arrayBuffer())).rejects.toThrow();
+    await rm(callsPath);
+    const full = await startDaemon({ FAKE_TTS_MEMORY: String(5 * 1024 ** 3) });
+    const res = await speak(full.port, { text: 'LONG' });
+    expect(res.status).toBe(408);
+    expect(((await res.json()) as { error: string }).error).toMatch(/memory/);
   }, 30_000);
 
   it('writes the whole piece as 24 kHz mono 16-bit WAV, clipping out-of-range samples', async (ctx) => {
@@ -155,7 +252,7 @@ describe('local voice daemon script', () => {
     expect(wav.readUInt32LE(40)).toBe(5 * 2);
     const samples = [0, 1, 2, 3, 4].map((i) => wav.readInt16LE(44 + i * 2));
     expect(samples).toEqual([16383, -16383, 32767, -32767, 8191]);
-    expect((await calls()).at(-1)).toMatchObject({ text: '\u4eca\u5929\u3002', voice: 'Dylan', lang_code: 'zh', stream: true });
+    expect((await calls()).at(-1)).toMatchObject({ text: '\u4eca\u5929\u3002', voice: 'Dylan', lang_code: 'chinese', stream: true });
   }, 30_000);
 
   it('refuses an empty or overlong piece and answers a model error in words, staying up', async (ctx) => {

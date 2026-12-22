@@ -58,6 +58,8 @@ const HOLD_QUIET_MS = 1_500;
 const NOISE_HOLDS_MAX = 2;
 /** A send waits this long at most for a cut reported just before it, so the session reads the cut with that message. */
 const CUT_REPORT_WAIT_MS = 2_000;
+/** The local voice cannot go on with an answer it began: no other voice does. */
+const CUT_OFF_NOTE = 'The voice stopped answering. The rest of the answer is on screen.';
 
 export interface VoiceConversation {
   /** Shown: opening the mic, or running. */
@@ -256,6 +258,9 @@ export function useVoiceConversation(
       }
       case 'send': {
         speakerRef.current?.forget();
+        // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
+        void warmUpVoice().catch(() => {});
+        setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note));
         answer().sent();
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
         const cut = cutReportRef.current;
@@ -400,7 +405,17 @@ export function useVoiceConversation(
         mark('soundMs', inSeconds * 1000);
         roundRef.current = null;
         log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
-      }, { sessionId: () => sessionRef.current, ...(dips ? { duck: true } : {}) });
+      }, {
+        sessionId: () => sessionRef.current,
+        onCutOff: () => {
+          if (genRef.current !== gen) return;
+          setEngineNote(CUT_OFF_NOTE);
+          reportCut();
+        },
+        // Something is read again: the note was about an answer before it.
+        onRead: () => { if (genRef.current === gen) setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note)); },
+        ...(dips ? { duck: true } : {}),
+      });
       let mic: VoiceMic | null;
       try {
         // After a frame, like a press: the warm-up above is answered by this machine, so it may be
@@ -455,7 +470,9 @@ export function useVoiceConversation(
 
   const replay = useLeanCallback(() => {
     const last = answer().last();
-    if (last) dispatch({ type: 'replay', spoken: last.text });
+    if (!last) return;
+    speakerRef.current?.reread(last.turn);
+    dispatch({ type: 'replay', spoken: last.text });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
 

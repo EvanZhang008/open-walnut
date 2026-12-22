@@ -2481,9 +2481,9 @@ export interface Config {
      * Mac, else `engine`. `qwen` is Qwen3-TTS run on this Mac (src/core/tts/engine-qwen.ts).
      */
     zh_engine?: 'qwen' | 'elevenlabs' | 'device';
-    /** Qwen3-TTS speaker. Default: Uncle_Fu (a male standard Mandarin voice). */
+    /** Qwen3-TTS speaker. Default: Uncle_Fu (a male standard Mandarin voice); another one is read by the CustomVoice model, Chinese only. */
     qwen_voice?: string;
-    /** Qwen3-TTS model (an mlx-community repo). Default: the 0.6B CustomVoice 8-bit model. */
+    /** Qwen3-TTS model (an mlx-community repo). Default: the 0.6B Base 8-bit model, after a fixed recording of Uncle_Fu. */
     qwen_model?: string;
     /** The local voice daemon's port (default 7895), for an opted-in isolated server kept apart. */
     qwen_port?: number;

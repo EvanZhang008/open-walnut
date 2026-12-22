@@ -210,10 +210,15 @@ describe('/api/v1/voice/speak engine and voice: one reply, one voice', () => {
     expect(heads).toEqual([['elevenlabs/fake-eleven', 'fake'], ['qwen/fake-qwen', 'fake-voice'], ['qwen/fake-qwen', 'fake-voice'], ['qwen/fake-qwen', 'fake-voice']])
   })
 
-  it('pinned to the local voice: it reads first with the usual engine behind it, as without a pin', async () => {
+  it('pinned to the local voice: it alone, asked twice, then an error, never another voice', async () => {
     expect(await readBy(await post({ text: 'local piece', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' }))).toEqual(['qwen/fake-qwen', 'fake-voice'])
     plan = { loading: 1 }
-    expect(await readBy(await post({ text: 'missed piece', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' }))).toEqual(['elevenlabs/fake-eleven', 'fake'])
+    expect(await readBy(await post({ text: 'missed once', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' }))).toEqual(['qwen/fake-qwen', 'fake-voice'])
+    plan = { loading: 9 }
+    const res = await post({ text: 'missed piece', language: 'zh-CN', stream: true, engine: 'qwen', voice: 'fake-voice' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('tts_unavailable')
+    expect(fallback.calls).toEqual([])
   })
 
   it('an engine this server does not know is no pin; a field that is not a string is 400', async () => {

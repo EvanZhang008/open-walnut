@@ -9,9 +9,11 @@
  * phone reading the same answer cost one request, not three (a cloud voice is paid
  * per character).
  *
- * A Chinese piece can have an engine of its own (`tts.zh_engine`, the experimental
- * local voice: local-voice.ts); when that one fails a piece, the piece is read by
- * the engine every other piece uses, so voice mode never falls silent.
+ * Chinese can have an engine of its own (`tts.zh_engine`); the experimental local
+ * voice (local-voice.ts) reads English too, so a Chinese answer and an English one
+ * sound like the same person. When it fails the first piece of an answer, the
+ * engine every other piece uses reads that answer; once it has begun one, no other
+ * voice goes on with it.
  *
  * A client may pin the engine and voice of a piece (`VoicePin`): it pins every
  * piece of a reply to what read its first one, so one reply is never read by two
@@ -24,7 +26,7 @@ import { createElevenLabsEngine, ELEVENLABS_DEFAULT_MODEL, ELEVENLABS_DEFAULT_VO
 import { TtsError, type TtsAudio, type TtsEngine, type TtsEngineId, type TtsRequest } from './types.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import {
-  isChinese, kickLocalVoice, localVoiceFacts, localVoiceStatus, localVoiceUsable, qwenEngineFor, retireLocalVoiceUnlessChosen, zhEngineChoice,
+  kickLocalVoice, localVoiceFacts, localVoiceReads, localVoiceStatus, localVoiceUsable, qwenEngineFor, retireLocalVoiceUnlessChosen, zhEngineChoice,
   type LocalVoiceFacts, type LocalVoiceStatus,
 } from './local-voice.js';
 import { log } from '../../logging/index.js';
@@ -46,7 +48,7 @@ export interface TtsStatus {
   /** The engine voice mode uses now. */
   engine: TtsEngineId;
   engines: Array<TtsEngineStatus | LocalVoiceStatus>;
-  /** A language read by another engine than `engine` (`zh`: the local voice), while that holds. */
+  /** The languages read by another engine than `engine` (`zh` and `en`: the local voice), while that holds. */
   byLanguage?: Record<string, TtsEngineId>;
 }
 
@@ -67,7 +69,8 @@ export function ttsStatus(config: Config, facts: LocalVoiceFacts = localVoiceFac
   const qwen = localVoiceUsable(config, facts) ? qwenEngineFor(config) : null;
   const local = localVoiceStatus(config, facts, qwen);
   const zh = zhEngineFor(config, engine, facts, !!qwen?.ready);
-  return { engine, engines: [elevenlabs, device, local], ...(zh !== engine ? { byLanguage: { zh } } : {}) };
+  const own = zh === 'qwen' ? local.languages : ['zh'];
+  return { engine, engines: [elevenlabs, device, local], ...(zh !== engine ? { byLanguage: Object.fromEntries(own.map((l) => [l, zh])) } : {}) };
 }
 
 /**
@@ -136,11 +139,13 @@ export interface VoicePin {
 /**
  * `engines` held to a pin. `elevenlabs`: that engine alone, nothing behind it,
  * also where another engine would read the piece first (a Chinese piece with the
- * local voice ready). `qwen`: the local voice first with the usual engine behind
- * it, which is what an unpinned Chinese piece gets. A pinned engine that cannot
- * read this piece (not configured any more, or not for its language) is no pin.
+ * local voice ready). `qwen`: the local voice alone too: the answer it began is
+ * never finished by another voice (the client stops there and says so). A pinned
+ * engine that cannot read this piece (not configured any more, or not for its
+ * language) is no pin.
  */
 export function pinEngines(engines: PieceEngines, pin?: VoicePin): PieceEngines {
+  if (pin?.engine === 'qwen') return engines.engine?.id === 'qwen' ? { engine: engines.engine, fallback: null } : engines;
   if (pin?.engine !== 'elevenlabs') return engines;
   const pinned = [engines.engine, engines.fallback].find((e) => e?.id === 'elevenlabs');
   return pinned ? { engine: pinned, fallback: null } : engines;
@@ -157,7 +162,7 @@ export function enginesFor(
   const voice = pin?.engine === 'elevenlabs' ? pin.voice : undefined;
   const usual = (): TtsEngine | null => serverEngine(config, elevenDeps, voice);
   const unpinned = (): PieceEngines => {
-    if (!isChinese(language)) return { engine: usual(), fallback: null };
+    if (!localVoiceReads(config, language, facts.appleSilicon)) return { engine: usual(), fallback: null };
     const choice = zhEngineChoice(config, facts.appleSilicon);
     if (choice === 'device') return { engine: null, fallback: null };
     if (choice === 'elevenlabs') return { engine: elevenLabsEngine(config, elevenDeps, voice), fallback: null };
@@ -178,6 +183,8 @@ export function voiceUsed(engine: TtsEngine, language?: string): string {
 
 /** How long an engine may take to start answering a piece, each engine its own. */
 export const SPEAK_DEADLINE_MS = 20_000;
+/** A failure this soon is tried again: the client waits 60 s in all for a piece to start (web/src/api/voice.ts). */
+const RETRY_WITHIN_MS = 15_000;
 
 /**
  * Speak one piece with its engine, and with the fallback when that one cannot
@@ -190,6 +197,9 @@ export const SPEAK_DEADLINE_MS = 20_000;
  * for its first audio only, counted from when the engine's own earlier piece is
  * done (`queuedBehind`); once audio was passed on there is no fallback, and a
  * stream that breaks just ends (the route logs it).
+ *
+ * The local voice with nothing behind it (its answer goes on, `pinEngines`) gets
+ * one more try before the piece fails: the client then ends the reading there.
  */
 export async function speakWithFallback(
   engines: PieceEngines,
@@ -204,11 +214,17 @@ export async function speakWithFallback(
     log.web.info('tts piece too long for its engine\'s budget, the fallback reads it', { engine: engine.id, fallback: fallback.id, chars: req.text.length });
     return { ...(await speakWithin(fallback, req, deadlineMs)), engine: fallback };
   }
+  const since = Date.now();
   const budget = fallback && engine.fallbackBudgetMs ? Math.min(deadlineMs, engine.fallbackBudgetMs) : deadlineMs;
   try {
     return { ...(await speakWithin(engine, req, budget)), engine };
   } catch (err) {
-    if (!fallback || !(err instanceof TtsError) || err.status === 499 || req.signal?.aborted) throw err;
+    if (!(err instanceof TtsError) || err.status === 499 || req.signal?.aborted) throw err;
+    if (!fallback) {
+      if (engine.id !== 'qwen' || Date.now() - since > RETRY_WITHIN_MS) throw err;
+      log.web.warn('tts engine failed, the piece is asked of it once more', { engine: engine.id, code: err.code, message: err.message });
+      return { ...(await speakWithin(engine, req, deadlineMs / 2)), engine };
+    }
     log.web.warn('tts engine failed, the piece goes to the fallback', { engine: engine.id, fallback: fallback.id, code: err.code, message: err.message });
     return { ...(await speakWithin(fallback, req, deadlineMs)), engine: fallback };
   }
@@ -224,12 +240,14 @@ async function speakWithin(engine: TtsEngine, req: TtsRequest, ms: number): Prom
   let timer: NodeJS.Timeout | undefined = setTimeout(() => deadline.abort(), ms);
   let settled = false;
   const signal = req.signal ? AbortSignal.any([req.signal, deadline.signal]) : deadline.signal;
-  // The engine's own earlier piece holds it: the clock starts again, whole, once that one is done.
+  // Something else holds the engine (its model's load, its own earlier piece): the clock starts again, whole, once all of it is done.
+  let holding = 0;
   const queuedBehind = (ahead: Promise<unknown>) => {
+    holding++;
     clearTimeout(timer);
     timer = undefined;
     void ahead.catch(() => {}).then(() => {
-      if (!settled && !deadline.signal.aborted) timer = setTimeout(() => deadline.abort(), ms);
+      if (--holding === 0 && !settled && !deadline.signal.aborted) timer = setTimeout(() => deadline.abort(), ms);
     });
   };
   try {

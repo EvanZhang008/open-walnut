@@ -1,8 +1,9 @@
 /**
- * Which engine reads a Chinese piece, and the local voice (Qwen3-TTS) behind it.
+ * Which engine reads a Chinese piece, and the local voice (Qwen3-TTS), which with
+ * its default model reads English pieces too.
  *
  * Only while the `local_chinese_voice` experiment is on; off, every piece is
- * read exactly as before. On: a zh* piece goes to `tts.zh_engine`, which is
+ * read exactly as before. On: a zh* piece (and an en* one, when that is the local voice) goes to `tts.zh_engine`, which is
  * `qwen` when unset on an Apple Silicon Mac (the experiment is the person's
  * pick) and today's engine elsewhere. The local voice is used once it is set up
  * (qwen-setup.ts) on a server that runs voice (voice-here.ts); until then, and
@@ -17,7 +18,7 @@ import { DEFAULT_MLX_PORT } from '../stt/engine-mlx.js';
 import { DEFAULT_CLEANUP_PORT } from '../stt/cleanup-mlx.js';
 import { log } from '../../logging/index.js';
 import {
-  createQwenTtsEngine, QWEN_TTS_DEFAULT_MODEL, QWEN_TTS_DEFAULT_PORT, QWEN_TTS_DEFAULT_VOICE, type QwenTtsEngine,
+  createQwenTtsEngine, QWEN_TTS_DEFAULT_MODEL, QWEN_TTS_DEFAULT_PORT, QWEN_TTS_DEFAULT_VOICE, QWEN_TTS_SPEAKERS_MODEL, type QwenTtsEngine,
 } from './engine-qwen.js';
 import {
   ensureQwenTtsSetup, getQwenTtsSetupStatus, isAppleSiliconHost, qwenTtsPython, qwenTtsSetupRefusal, type QwenTtsSetupStatus,
@@ -45,10 +46,33 @@ function warnOnce(message: string): void {
   log.stt.warn(message);
 }
 
+/**
+ * `language` is one Chinese's own engine reads: Chinese, and English as well with the
+ * local voice (the default model; a model of the person's own keeps to Chinese).
+ */
+export function localVoiceReads(config: Config, language: string | undefined, appleSilicon = isAppleSiliconHost()): boolean {
+  if (isChinese(language)) return true;
+  return !!language && zhEngineChoice(config, appleSilicon) === 'qwen' && localLanguages(config).includes(language.toLowerCase().split('-')[0]!);
+}
+
+/** The languages the local voice reads, by its model. */
+function localLanguages(config: Config): string[] {
+  return qwenModel(config) === QWEN_TTS_DEFAULT_MODEL ? ['zh', 'en'] : ['zh'];
+}
+
+/** The speaker: a Base model has only the reference recording's; one with speakers has the person's pick. */
+export function qwenVoice(config: Config): string {
+  return /-Base(-|$)/.test(qwenModel(config)) ? QWEN_TTS_DEFAULT_VOICE : config.tts?.qwen_voice || QWEN_TTS_DEFAULT_VOICE;
+}
+
 /** The model: an mlx-community repo, as the download takes (its id reaches a child's argv), else the default. */
 export function qwenModel(config: Config): string {
   const model = config.tts?.qwen_model;
-  if (!model) return QWEN_TTS_DEFAULT_MODEL;
+  if (!model) {
+    // Another speaker picked by name: only the model with named speakers has it.
+    const voice = config.tts?.qwen_voice;
+    return voice && voice.toLowerCase() !== QWEN_TTS_DEFAULT_VOICE.toLowerCase() ? QWEN_TTS_SPEAKERS_MODEL : QWEN_TTS_DEFAULT_MODEL;
+  }
   if (isAllowedMlxModel(model)) return model;
   warnOnce(`tts.qwen_model ${JSON.stringify(String(model)).slice(0, 160)} is not an mlx-community model: using ${QWEN_TTS_DEFAULT_MODEL}`);
   return QWEN_TTS_DEFAULT_MODEL;
@@ -71,7 +95,7 @@ let current: { daemonKey: string; engine: QwenTtsEngine } | null = null;
 /** The local voice engine for this config, kept across requests (its daemon stays warm). */
 export function qwenEngineFor(config: Config, make: typeof createQwenTtsEngine = createQwenTtsEngine): QwenTtsEngine {
   const model = qwenModel(config);
-  const voice = config.tts?.qwen_voice || QWEN_TTS_DEFAULT_VOICE;
+  const voice = qwenVoice(config);
   const port = qwenPort(config);
   const daemonKey = [qwenTtsPython(), model, port].join('|');
   if (current?.daemonKey === daemonKey) {
@@ -134,7 +158,7 @@ export interface LocalVoiceStatus {
 
 /** The local voice's status line, from facts (no side effects). */
 export function localVoiceStatus(config: Config, facts: LocalVoiceFacts, engine?: Pick<QwenTtsEngine, 'ready' | 'startError'> | null): LocalVoiceStatus {
-  const base = { id: 'qwen' as const, model: qwenModel(config), voice: config.tts?.qwen_voice || QWEN_TTS_DEFAULT_VOICE, languages: ['zh'] };
+  const base = { id: 'qwen' as const, model: qwenModel(config), voice: qwenVoice(config), languages: localLanguages(config) };
   const no = (state: LocalVoiceState, reason: string, extra: Partial<LocalVoiceStatus> = {}): LocalVoiceStatus => ({ ...base, available: false, state, reason, ...extra });
   if (!experimentalEnabled(config.experimental, 'local_chinese_voice')) return no('off', 'Turn on the experiment "Local Chinese voice" in Settings to read Chinese with it');
   if (!facts.appleSilicon) return no('unsupported', 'Qwen3-TTS runs on a Mac with Apple Silicon');

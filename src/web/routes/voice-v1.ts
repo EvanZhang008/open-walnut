@@ -24,11 +24,11 @@
  * streamed Chinese answer whose detail is English). With `engine: "device"` the client speaks the pieces with its own system
  * voice and never calls `speak`.
  *
- * A Chinese piece may have an engine of its own (the experimental local voice,
- * src/core/tts/local-voice.ts); `byLanguage.zh` names it once its model answers,
- * and a piece it cannot read in time (it has 8 s with `engine` behind it, and a long
- * piece goes straight to `engine`) is read by `engine`, which keeps its own full
- * deadline. `warmup`, called when voice mode opens, loads that model before the
+ * Chinese may have an engine of its own (the experimental local voice, which reads
+ * English too: src/core/tts/local-voice.ts); `byLanguage` names it for each language
+ * once its model answers. A piece asked for while the model loads waits for it. The
+ * first piece of an answer it cannot read in time (it has 8 s with `engine` behind
+ * it) is read by `engine`, which keeps its own full deadline. `warmup`, called when voice mode opens, loads that model before the
  * first Chinese sentence (and sets it up the first time), waiting a moment to
  * adopt a warm one so its answer can name it; status does the setup part too.
  *
@@ -48,7 +48,8 @@
  * back as `engine` (`elevenlabs` or `qwen`) and `voice` with every later piece of
  * the same reply. `engine: "elevenlabs"`: that engine alone, nothing behind it,
  * even for a Chinese piece the local voice could read. `engine: "qwen"`: the local
- * voice first with `engine` behind it, as without a pin. `voice` counts only with
+ * voice alone, asked again once when it fails soon, then an error: the answer it began is not finished by
+ * another voice, so the client ends the reading there and says so. `voice` counts only with
  * `engine: "elevenlabs"`, and only while its settings still name that voice (its
  * voice or its Chinese voice); the pinned voice then reads every language. A pin
  * the server cannot hold (the engine is not set up any more, an engine it does
@@ -108,7 +109,7 @@ voiceV1Router.get('/voice/status', async (_req: Request, res: Response, next: Ne
   } catch (err) { next(err) }
 })
 
-/** Voice mode opened: load the local voice now, so the first Chinese sentence finds it warm. */
+/** Voice mode opened: load the local voice now, so the first sentence finds it warm. */
 voiceV1Router.post('/voice/warmup', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const { getConfig } = await import('../../core/config-manager.js')

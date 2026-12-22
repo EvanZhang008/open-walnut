@@ -1,18 +1,16 @@
 /**
- * Qwen3-TTS on this Mac (mlx-audio), the local voice for Chinese pieces.
+ * Qwen3-TTS on this Mac (mlx-audio), the local voice.
  *
- * Measured 2026-11-22 on an M4 Pro with the 0.6B CustomVoice 8-bit model: load
- * about 25 s, the first generate after it about 7 s (the daemon does that one
- * itself before it says ready), then 0.1 to 0.3 s to first audio and 0.3 to 0.7
- * of real time for the whole piece, about 2 GB resident.
+ * Measured on an M4 Pro: load 6 to 25 s, the first generate after it up to 7 s
+ * (the daemon does that one itself before it says ready), then about 0.25 s to
+ * first audio and a third of real time for the whole piece.
  *
  * The daemon (qwen-daemon-script.ts) is the speech recognizer's kind
  * (src/core/stt/python-daemon.ts): a fixed port, adopted warm by the next
- * server, its own idle timer. A request never waits for a model load: while
- * the daemon loads (or when it is not up within a moment, the time an adopt
- * takes), synthesize() fails at once with `tts_unavailable` and the start goes
- * on in the background, so the piece is read by the fallback voice and a later
- * one by this one.
+ * server, its own idle timer. A piece asked for while the model loads waits for
+ * it, up to QWEN_LOAD_WAIT_MS and outside the caller's budget (`queuedBehind`):
+ * a few seconds' wait at the first sentence is better than an answer another
+ * voice begins. A start that fails, or is not done by then, fails the piece.
  *
  * With a fallback behind it the local voice has QWEN_BUDGET_MS for a piece, so
  * the fallback keeps its own full deadline; a piece too long to finish in that
@@ -35,20 +33,24 @@ import { createPythonDaemon, type PythonDaemon } from '../stt/python-daemon.js';
 import { isDaemonConnectionLost, probeDaemon, QUICK_PROBE_MS } from '../stt/daemon-health.js';
 import { voiceOffHere } from '../stt/voice-here.js';
 import { QWEN_TTS_PY, QWEN_TTS_REV } from './qwen-daemon-script.js';
+import { QWEN_REFERENCE_VOICE } from './qwen-reference.js';
 import { parseL16 } from './pcm.js';
 import { TtsError, type TtsAudio, type TtsEngine, type TtsRequest } from './types.js';
 
-export const QWEN_TTS_DEFAULT_MODEL = 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit';
+/** Speaks after the reference recording (qwen-reference.ts): the same voice in every piece. */
+export const QWEN_TTS_DEFAULT_MODEL = 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit';
+/** The model with speakers by name, for a person who picked one other than the default. */
+export const QWEN_TTS_SPEAKERS_MODEL = 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit';
 /** A male speaker of standard Mandarin (Dylan reads Beijing dialect, Eric Sichuanese). */
-export const QWEN_TTS_DEFAULT_VOICE = 'Uncle_Fu';
+export const QWEN_TTS_DEFAULT_VOICE = QWEN_REFERENCE_VOICE;
 /** Next to the speech recognizer's 7893 and the cleanup daemon's 7894. */
 export const QWEN_TTS_DEFAULT_PORT = 7895;
 // About 2 GB held while it runs: it leaves after 10 idle minutes like the other daemons.
 const IDLE_TTL_MS = 10 * 60 * 1000;
 // Load plus warm-up is about 30 s; the weights are downloaded beforehand (qwen-setup.ts).
 const STARTUP_TIMEOUT_MS = 180_000;
-/** How long a request waits for a daemon that is not answering yet (an adopt takes a probe). */
-const READY_WAIT_MS = 2_500;
+/** How long a piece waits for a daemon that loads its model (17 to 19 s measured on a loaded Mac; a warm one is adopted in a moment). */
+export const QWEN_LOAD_WAIT_MS = 25_000;
 /** The most a piece may take here when another voice stands behind this one. */
 export const QWEN_BUDGET_MS = 8_000;
 /**
@@ -56,11 +58,13 @@ export const QWEN_BUDGET_MS = 8_000;
  * about half of real time (0.3 to 0.7 measured), after about 0.3 s to start.
  */
 const MS_PER_CHAR = 110;
+/** A letter of an English word: about a third of that. */
+const MS_PER_LETTER = 35;
 const START_MS = 300;
 /** Room left for the piece queued ahead and a slow moment. */
 const BUDGET_MARGIN_MS = 1_000;
-/** A streamed piece's first audio after the daemon started it (0.1 to 0.3 s measured). */
-export const QWEN_FIRST_AUDIO_MS = 2_500;
+/** A streamed piece's first audio after the daemon started it (0.25 s measured; a loaded Mac takes longer, and waiting beats another voice). */
+export const QWEN_FIRST_AUDIO_MS = 6_000;
 
 export interface QwenTtsConfig {
   pythonPath: string;
@@ -68,7 +72,7 @@ export interface QwenTtsConfig {
   voice?: string;
   port?: number;
   /** Test seams. */
-  readyWaitMs?: number;
+  loadWaitMs?: number;
   deadlineMs?: (text: string) => number;
   firstAudioMs?: number;
   budgetMs?: number;
@@ -113,12 +117,23 @@ export function qwenStreamDeadlineMs(text: string): number {
 
 /** About how long the local voice takes to make a piece. */
 export function qwenEstimateMs(text: string): number {
-  return START_MS + [...text].length * MS_PER_CHAR;
+  const chars = [...text].length;
+  const letters = text.match(/[A-Za-z' ]/g)?.length ?? 0;
+  return START_MS + (chars - letters) * MS_PER_CHAR + letters * MS_PER_LETTER;
 }
 
 /** The piece can be made within the budget (about 60 Chinese characters at most). */
 export function qwenFitsBudget(text: string): boolean {
   return qwenEstimateMs(text) <= QWEN_BUDGET_MS - BUDGET_MARGIN_MS;
+}
+
+/**
+ * The language the model is told: Chinese whenever the piece holds any (English words in it
+ * are read in place), English for other words, and the answer's own for a piece with none ("42%.").
+ */
+export function qwenLangCode(text: string, language?: string): 'zh' | 'en' {
+  if (/\p{Script=Han}/u.test(text)) return 'zh';
+  return /[A-Za-z]/.test(text) || language?.toLowerCase().startsWith('en') ? 'en' : 'zh';
 }
 
 export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonDaemon } = {}): QwenTtsEngine {
@@ -153,6 +168,19 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
       log.stt.warn(`tts daemon could not start: ${lastStartError}`);
     });
     return p;
+  }
+
+  /** The daemon's port once it is up, waiting out a model load for at most `waitMs`; null when it is not up by then. */
+  async function portLoaded(waitMs: number, signal?: AbortSignal): Promise<number | null> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), waitMs); });
+    try {
+      const up = Promise.race([startInBackground().catch(() => null), late]);
+      if (signal) await untilAborted(up, signal);
+      return await up;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -192,7 +220,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
       return await fetch(`http://127.0.0.1:${port}/speak`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: req.text, voice, lang_code: 'zh', id, deadline_ms: ms, ...(stream ? { stream: true } : {}) }),
+        body: JSON.stringify({ text: req.text, voice, lang_code: qwenLangCode(req.text, req.language), id, deadline_ms: ms, ...(stream ? { stream: true } : {}) }),
         signal,
       });
     } catch (err) {
@@ -402,9 +430,12 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
     async synthesize(req: TtsRequest): Promise<TtsAudio> {
       const off = voiceOffHere();
       if (off) throw new TtsError(off, 503, 'tts_unavailable');
+      // The load is not this piece's own time: the caller's budget starts again once the daemon is up.
+      const loading = portLoaded(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS, req.signal);
+      loading.catch(() => {});
+      req.queuedBehind?.(loading);
+      const port = await loading;
       const end = Date.now() + (req.deadlineMs ?? Infinity);
-      const readyWait = cfg.readyWaitMs ?? READY_WAIT_MS;
-      const port = await portSoon(Math.min(readyWait, Math.max(0, (end - Date.now()) / 2)));
       if (port === null) {
         throw new TtsError(lastStartError ? `The local voice could not start: ${lastStartError}` : 'The local voice is still loading', 503, 'tts_unavailable');
       }

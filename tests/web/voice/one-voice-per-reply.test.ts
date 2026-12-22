@@ -26,8 +26,8 @@ const DEVICE = 'device/'
 interface FakeServer {
   /** ElevenLabs' voices, or null with no key. */
   eleven: (call: number) => { voice: string; voiceZh?: string } | null
-  /** The local voice is set up (it reads Chinese only). */
-  local: boolean
+  /** The local voice is set up (it reads Chinese and English). */
+  local: (call: number) => boolean
   /** Its model answers (false: still loading). */
   localReady: (call: number) => boolean
   /** This engine cannot read this piece (too slow once, unreachable). */
@@ -38,7 +38,7 @@ interface FakeServer {
 
 const healthy: FakeServer = {
   eleven: () => ({ voice: 'voice-main' }),
-  local: true,
+  local: () => true,
   localReady: () => true,
   dies: () => false,
   fails: () => null,
@@ -55,10 +55,12 @@ function serve(piece: Piece): { engine: Engine; voice: string } {
   if (failure) throw failure
   const eleven = server.eleven(call)
   const zh = !!piece.language?.toLowerCase().startsWith('zh')
-  // Unpinned: the local voice first for Chinese, the usual engine behind it.
-  let order: Engine[] = zh && server.local ? ['qwen', ...(eleven ? ['elevenlabs' as const] : [])] : eleven ? ['elevenlabs'] : []
-  // The pin rule: elevenlabs alone when it can read the piece; qwen is the unpinned order.
+  const local = server.local(call) && /^(zh|en)/i.test(piece.language ?? '')
+  // Unpinned: the local voice first, the usual engine behind it.
+  let order: Engine[] = local ? ['qwen', ...(eleven ? ['elevenlabs' as const] : [])] : eleven ? ['elevenlabs'] : []
+  // The pin rule: the engine named, alone, when it can read the piece.
   if (piece.engine === 'elevenlabs' && order.includes('elevenlabs')) order = ['elevenlabs']
+  if (piece.engine === 'qwen' && order.includes('qwen')) order = ['qwen']
   for (const engine of order) {
     if (server.dies(call, engine)) continue
     if (engine === 'qwen') {
@@ -115,14 +117,17 @@ class QuickContext {
 
 const reads: PieceRead[] = []
 let speaker: VoiceSpeaker
+/** Times the speaker said it stopped a reply part way. */
+let cutOffs = 0
 
 function open(engine: TtsEngineId = 'elevenlabs', byLanguage: Record<string, TtsEngineId> = {}): VoiceSpeaker {
-  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read) })
+  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read), onCutOff: () => { cutOffs++ } })
   return speaker
 }
 
 beforeEach(() => {
   server = healthy
+  cutOffs = 0
   calls.length = 0
   reads.length = 0
   clock = 0
@@ -203,7 +208,7 @@ const rows: Row[] = [
   },
   {
     name: 'the server refuses piece 2 (502): the device says it and the rest, never the server voice again in that reply',
-    server: { local: false, fails: (call) => (call === 2 ? new SpeakError('The engine refused the piece', 502, false, 'tts_failed') : null) },
+    server: { local: () => false, fails: (call) => (call === 2 ? new SpeakError('The engine refused the piece', 502, false, 'tts_failed') : null) },
     script: async () => {
       await say(en(1, 'One.', 'Two.', 'Three.', 'Four.'))
       await say(en(2, 'Five.', 'Six.'))
@@ -212,24 +217,31 @@ const rows: Row[] = [
     breaks: 1,
   },
   {
-    name: 'the pinned engine dies at piece 3: the reply moves to the engine behind it once, and stays there when the first is back',
+    name: 'the local voice cannot go on at piece 3: the reading ends there, no other voice goes on, and the next reply asks it again',
     server: { dies: (call, engine) => engine === 'qwen' && call === 3 },
     script: async () => {
       const warn = vi.spyOn(log, 'warn')
       await say(zh(1, 1, 2, 3, 4, 5))
-      // Said once, with the turn and both voices.
-      const moves = warn.mock.calls.filter((c) => /could not read a piece/.test(String(c[1])))
-      expect(moves).toHaveLength(1)
-      expect(moves[0]![2]).toEqual({ turn: 1, from: LOCAL, to: MAIN })
+      // A piece of the same reply that comes later (after a tool call) is not read either.
+      await say(zh(1, 6))
+      expect(cutOffs).toBe(1)
+      expect(warn.mock.calls.filter((c) => /stopped part way/.test(String(c[1])))).toHaveLength(1)
+      await say(zh(2, 7, 8))
+      // Said again without a replay (what a hold kept): still not read. Replay asks for the whole of it again.
+      await speaker.say(zh(1, 5, 6))
+      speaker.reread(1)
+      await speaker.say(zh(1, 1, 2, 3))
     },
-    turns: [[1, 5, [LOCAL, MAIN]]],
-    breaks: 1,
-    also: () => expect(calls.map((c) => c.engine)).toEqual([undefined, 'qwen', 'qwen', 'elevenlabs', 'elevenlabs']),
+    turns: [[1, 5, [LOCAL]], [2, 2, [LOCAL]]],
+    also: () => {
+      expect(calls.map((c) => c.engine)).toEqual([undefined, 'qwen', 'qwen', undefined, 'qwen', 'qwen', 'qwen', 'qwen'])
+      expect(speaker.currentEngine).toBe('elevenlabs')
+    },
   },
   {
     name: 'a voice the reply left answers again (the settings changed twice mid-reply): that piece is not played, the device says the rest',
-    // The local voice misses piece 2 (the reply moves to MAIN); from piece 3 on the key is gone, so the pin is ignored and LOCAL answers.
-    server: { dies: (call, engine) => engine === 'qwen' && call === 2, eleven: (call) => (call >= 3 ? null : { voice: 'voice-main' }) },
+    // The local voice is off at piece 2 (its pin is ignored, MAIN answers); from piece 3 on the key is gone, so that pin is ignored and LOCAL answers.
+    server: { local: (call) => call !== 2, eleven: (call) => (call >= 3 ? null : { voice: 'voice-main' }) },
     script: async () => { await say(zh(1, 1, 2, 3, 4)) },
     turns: [[1, 4, [LOCAL, MAIN, DEVICE]]],
     breaks: 2,
@@ -237,7 +249,7 @@ const rows: Row[] = [
   },
   {
     name: '"OK." then Chinese, with a Chinese voice of its own configured: the voice that said "OK." reads all of it; a reply that starts in Chinese gets the Chinese voice',
-    server: { local: false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) },
+    server: { local: () => false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) },
     script: async () => {
       void speaker.enqueue(en(1, 'OK.'))
       await say(zh(1, 1, 2, 3))
@@ -252,8 +264,10 @@ const rows: Row[] = [
     script: async () => {
       void speaker.enqueue(en(1, 'OK.'))
       await say(zh(1, 1, 2, 3))
+      await say(en(2, 'It is live.', 'Nothing is left.'))
     },
-    turns: [[1, 4, [MAIN]]],
+    // An English reply and a Chinese one sound like the same person.
+    turns: [[1, 4, [LOCAL]], [2, 2, [LOCAL]]],
   },
   {
     name: 'an idle gap and a stop inside a reply (its queue ran out during a tool call): the pieces after it are read by the same voice',
@@ -355,7 +369,7 @@ describe('one reply, one voice', () => {
 describe('every piece read is logged once, without its words', () => {
   it('piece read: the session, the turn, the engine, the voice and the length', async () => {
     const info = vi.spyOn(log, 'info')
-    server = { ...healthy, localReady: (call) => call >= 2, fails: (call) => (call === 4 ? new SpeakError('down', 502, false, 'tts_failed') : null) }
+    server = { ...healthy, localReady: () => false, fails: (call) => (call === 4 ? new SpeakError('down', 502, false, 'tts_failed') : null) }
     speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, 'elevenlabs', undefined, {}, undefined, { sessionId: () => 'session-one-voice' })
     await say(zh(7, 1, 2))
     await say(zh(8, 3, 4))
@@ -364,7 +378,7 @@ describe('every piece read is logged once, without its words', () => {
     expect(lines.map((c) => c[2])).toEqual([
       { sessionId: 'session-one-voice', turn: 7, engine: 'elevenlabs', voice: 'voice-main', chars: Z(1).length },
       { sessionId: 'session-one-voice', turn: 7, engine: 'elevenlabs', voice: 'voice-main', chars: Z(2).length },
-      { sessionId: 'session-one-voice', turn: 8, engine: 'qwen', voice: 'voice-local', chars: Z(3).length },
+      { sessionId: 'session-one-voice', turn: 8, engine: 'elevenlabs', voice: 'voice-main', chars: Z(3).length },
       { sessionId: 'session-one-voice', turn: 8, engine: 'device', voice: '', chars: Z(4).length },
     ])
   })
@@ -421,7 +435,7 @@ describe('the answer reader names the turn on everything it hands out', () => {
   // turn's first piece it pinned the Chinese answer after the tool call to that voice.
   it.each([
     ['the local voice', {}, LOCAL],
-    ['a Chinese voice of its own', { local: false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) }, ZH_VOICE],
+    ['a Chinese voice of its own', { local: () => false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) }, ZH_VOICE],
   ] as [string, Partial<FakeServer>, string][])('"OK.", a tool call, then the answer in Chinese: the answer is read by %s, whatever said "OK."', async (_name, set, voice) => {
     server = { ...healthy, ...set }
     open()
