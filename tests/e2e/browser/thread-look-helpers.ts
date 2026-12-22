@@ -25,8 +25,14 @@ export const T = { frame: tid('a1'), barrel: tid('a2'), hedge: tid('b1'), pond: 
 
 export interface Look { project: string; lead: string; child: string; childTitle: string; made: string[]; release?: RestoreServerFlags }
 
-/** The lead of a new project with its threads, and a task below with two of its own. */
-export async function seedLook(request: APIRequestContext, name: string, stamp: string): Promise<Look> {
+/** What `seedLook` hands a spec that adds threads of its own: one message of his with its answer, and a thread of such messages. */
+export interface SeedParts {
+  q: (min: number, asked: string, said: string, seen?: boolean) => unknown
+  thread: (id: string, title: string, messages: unknown[], idle?: number) => Record<string, unknown>
+}
+
+/** The lead of a new project with its threads (and `more`: a spec's own, after them), and a task below with two of its own. */
+export async function seedLook(request: APIRequestContext, name: string, stamp: string, more: (parts: SeedParts) => unknown[] = () => []): Promise<Look> {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const look: Look = { project: `${name} ${stamp}`, lead: '', child: '', childTitle: `Fruit cage ${stamp}`, made: [] }
@@ -50,6 +56,7 @@ export async function seedLook(request: APIRequestContext, name: string, stamp: 
     thread(T.pond, 'Pond liner', [q(280, 'Is the liner sound?', 'The liner has one small tear, patched today.')]),
     { ...thread(PARENT.child, 'Which base for the shed', [q(270, 'Which base?', 'Slabs on sand.')]), branchOf: { id: PARENT.id, name: PARENT.name, by: 'agent', at: ago(2 * 24 * 60), via: 'walnut' } },
     ...T.beds.map((id, i) => thread(id, `Bed ${i + 1}: confirm the planting date`, [q(200 - i, `When is bed ${i + 1} planted?`, `Bed ${i + 1} is planted next week.`)], 100 + i)),
+    ...more({ q, thread }),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${look.lead}.json`, JSON.stringify({ version: 1, taskId: look.lead, threads: seed }))
