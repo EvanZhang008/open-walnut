@@ -59,10 +59,10 @@ const refOf = (refs: ReturnType<typeof ask>['refs'], id: string) => [...refs].fi
 const holdTitle = (f: ThreadsFile, id: string, title: string, like: string, when: string): ThreadsFile =>
   ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, titleHeld: { title, like, at: when } } : t)) })
 
-/** His new thread as an older build left it: its line written, the title it gave like the open one held. */
+/** His new thread as an older build left it: its line's state written (a status answer writes no words), the title it gave like the open one held. */
 async function heldOnce(): Promise<{ first: string; second: string }> {
   const { f, first, second } = twoCards()
-  const lined = updateThread(f, second, { state: 'working', reply: 'Checking which ovens have the change.' }, NODE, at(43)).file
+  const lined = updateThread(f, second, { state: 'working' }, NODE, at(43)).file
   await seed(holdTitle(lined, second, REPEAT, first, at(43)))
   return { first, second }
 }
