@@ -100,14 +100,13 @@ describe('a thread\'s options', () => {
   beforeEach(() => setOneCard(true))
   afterEach(() => setOneCard(false))
 
-  // 2026-12-21 (ask-choice.ts): a card that asks him to choose with no buttons is refused whatever the setting.
-  it('with the one-card setting off, a needs write asking a choice without options is still refused', () => {
+  it('with the one-card setting off, a needs write listing choices without options goes as before', () => {
     setOneCard(false)
     const { file, id } = base()
     const reply = 'Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.'
-    expect(refused(() => updateThread(file, id, { state: 'needs', reply, ...KIND }, 'task:lead-1', at(1))).code).toBe('needs_options')
+    expect(updateThread(file, id, { state: 'needs', reply, ...KIND }, 'task:lead-1', at(1)).thread.state).toBe('needs')
     const input = { title: 'Notes and artifacts', text: 'Pick one.\nA: the vault\nB: the repo', reply: 'Where should notes and artifacts live? Pick A or B.\nA: the vault\nB: the repo', from: 'node' as const, ...KIND }
-    expect(refused(() => openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0))).code).toBe('needs_options')
+    expect(openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0)).thread.state).toBe('needs')
     // Options a node passes are still stored (additive), whatever the setting.
     expect(updateThread(file, id, { state: 'needs', reply, options: AB, ...KIND }, 'task:lead-1', at(1)).thread.options).toHaveLength(2)
   })
@@ -126,12 +125,9 @@ describe('a thread\'s options', () => {
     // A later summary listing choices while it stays in needs is checked too.
     const plain = updateThread(file, id, { state: 'needs', reply: 'Where should they live? Both places are backed up every night.', ...KIND }, 'task:lead-1', at(1)).file
     expect(refused(() => updateThread(plain, id, { reply }, 'task:lead-1', at(2))).code).toBe('needs_options')
-    // His own request listing choices is his words, but a card that asks him which one still carries them as
-    // buttons (2026-12-21, ask-choice.ts); with them it goes.
+    // His own request listing choices is his words: a summary that lists none goes.
     const asked = fileMessage(emptyThreads('lead-1'), { text: 'Pick one: A: the vault, B: the repo', via: 'chat', at: at(0) })
-    const ask = { ask: 'Pick one: A: the vault, B: the repo', state: 'needs' as const, reply: 'Which place do you want for the notes?', ...KIND }
-    expect(refused(() => updateThread(asked.file, asked.thread.id, ask, 'task:lead-1', at(1))).code).toBe('needs_options')
-    expect(updateThread(asked.file, asked.thread.id, { ...ask, options: AB }, 'task:lead-1', at(1)).thread.state).toBe('needs')
+    expect(updateThread(asked.file, asked.thread.id, { ask: 'Pick one: A: the vault, B: the repo', state: 'needs', reply: 'Which place do you want for the notes?', ...KIND }, 'task:lead-1', at(1)).thread.state).toBe('needs')
   })
 
   it('a thread the node opens in needs is held to the same rule', () => {

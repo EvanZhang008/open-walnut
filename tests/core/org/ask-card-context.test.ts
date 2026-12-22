@@ -137,7 +137,7 @@ describe('the refusal', () => {
   it('lettered choices of something that is no screen need no page, only their meaning', () => {
     const q = 'Back up by plan A or plan B?'
     expect(askClarityRefusal(q, '', ['Plan A', 'Plan B'], '', std)).toMatch(/names A, and nothing on the card says what A is/)
-    expect(askClarityRefusal(q, 'Plan A is a full copy every night. Plan B is an hourly copy of what changed, which costs twice the storage. Once you pick, I set it up tonight.', ['Plan A', 'Plan B'], '', std)).toBeNull()
+    expect(askClarityRefusal(q, 'Plan A is a full copy every night. Plan B is an hourly copy of what changed, which costs twice the storage.', ['Plan A', 'Plan B'], '', std)).toBeNull()
   })
 })
 

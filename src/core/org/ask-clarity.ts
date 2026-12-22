@@ -32,7 +32,6 @@
 
 import { firstSentence, letteredLacks, noBackground, PATH_OR_LINK, SCAN_MAX, shownBy, showsOnlyItsQuestion, unexplainedOption, weight, type CardShown } from './ask-card-context.js';
 import { unquoted } from './thread-summary-content.js';
-import { choiceCardRefusal, questionsIn } from './ask-choice.js';
 
 export { backgroundBeyond, firstSentence, questionOfCard, showsOnlyItsQuestion, unexplainedOption, type CardShown } from './ask-card-context.js';
 
@@ -237,7 +236,7 @@ export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], o
  * the body under it (a thread card: questionOfCard; the place and looks rules read only this);
  * `detail`: the rest the user reads beside it (where a picture may be).
  */
-export function askClarityRefusal(question: string, detail = '', labels: readonly string[] = [], review = '', opts: { reviewInText?: boolean; ownWords?: string; choices?: readonly ChoiceShape[]; standalone?: boolean; shown?: CardShown; freeText?: boolean } = {}): string | null {
+export function askClarityRefusal(question: string, detail = '', labels: readonly string[] = [], review = '', opts: { reviewInText?: boolean; ownWords?: string; choices?: readonly ChoiceShape[]; standalone?: boolean; shown?: CardShown } = {}): string | null {
   const q = question.slice(0, SCAN_MAX);
   const all = `${q}\n${detail.slice(0, SCAN_MAX)}`;
   const hasPicture = DESIGN.test(all);
@@ -279,13 +278,9 @@ export function askClarityRefusal(question: string, detail = '', labels: readonl
       + '("Show the sign-in entry under All devices and ship"), so the user can pick without reading back.';
   }
   const standalone = opts.standalone === true;
-  const text = `${all}\n${(opts.choices ?? []).map((c) => c.detail ?? '').join('\n')}`;
-  const bareCard = bareCardRefusal(text, opts.choices ?? labels.map((label) => ({ label })), {
+  return bareCardRefusal(`${all}\n${(opts.choices ?? []).map((c) => c.detail ?? '').join('\n')}`, opts.choices ?? labels.map((label) => ({ label })), {
     standalone, also: letteredLacks(q, detail, named, hasPicture), ...(standalone ? { shown: opts.shown ?? shownBy(question, detail, named) } : {}),
   });
-  // Last: a choice he is asked comes with its buttons, and says what follows a pick and who does it (ask-choice.ts).
-  // The question is its title and ask, and the body's first sentence when that asks (a question further down may be rhetorical).
-  return bareCard ?? (standalone ? choiceCardRefusal(`${q}\n${questionsIn(firstSentence(unquoted(detail.slice(0, SCAN_MAX))))}`, text, named, { freeText: opts.freeText === true }) : null);
 }
 
 /** A first sentence with no subject: "Go ahead with this plan? I recommend it." names nothing. */
@@ -365,7 +360,7 @@ export function longTextHint(text: string | undefined): string | null {
  */
 export function turnEndAskRefusal(r: { state?: string; ask?: string; ask_more?: string; ask_kind?: string; ask_options?: ReadonlyArray<{ label: string; detail?: string; recommended?: boolean }> }): string | null {
   if (r.state !== 'needs' || !r.ask?.trim()) return null;
-  return askClarityRefusal(r.ask, r.ask_more ?? '', (r.ask_options ?? []).map((o) => o.label), '', { reviewInText: true, choices: choiceShapes(r.ask_options, r.ask_kind), standalone: true, freeText: r.ask_kind === 'text' });
+  return askClarityRefusal(r.ask, r.ask_more ?? '', (r.ask_options ?? []).map((o) => o.label), '', { reviewInText: true, choices: choiceShapes(r.ask_options, r.ask_kind), standalone: true });
 }
 
 /** One AskUserQuestion question as the tool takes it. */
@@ -378,8 +373,7 @@ export function askUserQuestionRefusal(toolInput: unknown): string | null {
   for (const q of qs.slice(0, 8) as ToolQuestion[]) {
     const opts = Array.isArray(q?.options) ? (q.options as Array<{ label?: unknown; description?: unknown; preview?: unknown }>) : [];
     const detail = opts.map((o) => `${s(o?.description)}\n${s(o?.preview)}`).join('\n');
-    // In the chat, beside the work it is about: no background or names asked, only what each choice does;
-    // not standalone, so ask-choice.ts does not ask it what follows a pick (the work it follows is right above it).
+    // In the chat, beside the work it is about: no background or names asked, only what each choice does.
     const why = askClarityRefusal(`${s(q?.question)}\n${s(q?.header)}`, detail, opts.map((o) => s(o?.label)).filter(Boolean), '', { reviewInText: true, choices: choiceShapes(opts) });
     if (why) return why;
   }

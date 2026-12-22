@@ -154,7 +154,7 @@ function moves(before: Task, after: Task): Record<string, boolean> {
   const thread = (() => {
     const opened = openThread(emptyThreads('lead'), { title: 'The ask', text: 'x', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
     // The lead's summary gives the card its background (ask-clarity.ts bareCardRefusal refuses a bare ask).
-    const asked = updateThread(opened.file, opened.thread.id, { ask: before.status_report!.ask, reply: 'The lead checked the logs and the costs; each choice says what it does.', options: [{ label: 'Go with the recommendation' }, { label: 'Leave it as it is' }] }, 'task:lead', iso(NOW - 60_000))
+    const asked = updateThread(opened.file, opened.thread.id, { ask: before.status_report!.ask, reply: 'The lead checked the logs and the costs; each choice says what it does.' }, 'task:lead', iso(NOW - 60_000))
     return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs' }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
   })()
   const watched = askCheckedAtOf(
@@ -229,9 +229,8 @@ describe('a reworded ask is the same decision on every path', () => {
   })
 
   it('a task_report_set from its lead rewording the ask keeps it', () => {
-    // With its buttons on both: a choice asked with none is refused (ask-choice.ts).
-    const first = turn(answer(REWORDINGS[1]!.asks[0]!, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Go with the recommendation | Leave it as it is']), null, NOW - 3_600_000)
-    const set = stampSaidDecision(reportOfChange({ state: 'needs', ask: REWORDINGS[1]!.asks[1]!, ask_kind: 'single', ask_options: ['Go with the recommendation', 'Leave it as it is'], user_kind: 'user_own', user_kind_why: 'only the user owns this account' }, 'task:lead', 'Lead', NOW), first)
+    const first = turn(answer(REWORDINGS[1]!.asks[0]!), null, NOW - 3_600_000)
+    const set = stampSaidDecision(reportOfChange({ state: 'needs', ask: REWORDINGS[1]!.asks[1]!, user_kind: 'user_own', user_kind_why: 'only the user owns this account' }, 'task:lead', 'Lead', NOW), first)
     expect(set.ask_id).toBe(first.ask_id)
     expect(none(moves(taskOf(first), taskOf(set)))).toEqual([])
   })
@@ -521,7 +520,7 @@ describe('what keeps the decision quiet survives', () => {
     expect(askCheckedAtOf(watch, new Map([['trigger:j1', iso(NOW - 30_000)]]), reworded.ask, reworded.ask_id, reworded.ask_legacy_key)).toBe(iso(NOW - 30_000))
   })
   it('a thread ask with another number is news; the same ask reworded is not', () => {
-    const opened = openThread(emptyThreads('lead'), { title: 'Hosting', text: 'The plan covers three sites with daily backups; the free tier has neither.', from: 'node', state: 'needs', options: [{ label: 'Approve the hosting plan' }, { label: 'Stay on the free tier' }] }, 'human', iso(NOW - 120_000))
+    const opened = openThread(emptyThreads('lead'), { title: 'Hosting', text: 'The plan covers three sites with daily backups; the free tier has neither.', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
     const asked = updateThread(opened.file, opened.thread.id, { ask: 'Approve the hosting plan at $20 per month?' }, 'task:lead', iso(NOW - 60_000))
     expect(updateThread(asked.file, opened.thread.id, { ask: 'Approve the hosting plan at $200 per month?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(iso(NOW))
     expect(updateThread(asked.file, opened.thread.id, { ask: 'The hosting plan at $20 per month: approve it?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(asked.thread.updatedAt)
