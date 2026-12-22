@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { FULLSCREEN_SHEET_SELECTOR } from '@/components/layout/fullscreen-area';
 import { applyDialogSize, clampDialogSize, dialogKind, keepDialogSize, storedDialogSize, DIALOG_WINDOW_GAP, type DialogSize } from '@/utils/dialog-size';
 import '@/styles/dialog-resize.css';
@@ -158,7 +159,9 @@ const CURSOR: Record<Side, string> = {
 /** Mounted once in App: the edges of the topmost dialog, and a kept size on each dialog that opens. */
 export function DialogResizeEdges() {
   const phone = usePhoneLayout();
-  const [dialog, setDialog] = useState<HTMLElement | null>(null);
+  // Asked again at every change of the page, and mostly the same (none): a set of the dialog held
+  // is no set (useSetOnChange.ts), where each one was kept in this queue until the next dialog.
+  const [dialog, setDialog] = useSetOnChange<HTMLElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const sized = useRef(new WeakSet<HTMLElement>());
   // Each dialog gets its own layer, appended after it: a dialog opened over another is portalled
@@ -192,7 +195,7 @@ export function DialogResizeEdges() {
         }
         covered = !!top?.querySelector(FULLSCREEN_SHEET_SELECTOR);
         const now = top;
-        setDialog((d) => (d === now ? d : now));
+        setDialog(now);
       }
       const next = top && !covered ? boxOf(top) : null;
       if (!sameBox(last, next)) { last = next; setBox(next); if (next) placeStrips(next); }
