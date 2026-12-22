@@ -78,6 +78,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/loop-sqlite-budget.test.ts', // ~2.5 min (load 80; ~4 min at load 130): builds a home of a real user's size (8,344 sessions, 8,930 tasks, a 22,000-doc index) and holds every store's loop SQLite to the budget
   'tests/core/host-replica-loop-sqlite-budget.test.ts', // ~15s (load 55): builds a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload) and holds its loop SQLite to the budget
   'tests/core/session-write-loop-hold.test.ts', // ~50s: a child process drives every session write once with a slow disk under the store's WAL (walslow preload) and holds the loop to 50 ms per write
+  'tests/core/slow-call-sampler.test.ts', // ~44s alone (2026-12-22, the higher of two runs alone, 42605 and 43597 ms, 1-min load 44 to 52): stand-in samplers on the real clock; each long-call case holds the loop thread in SQLite until the stand-in step it needs
   'tests/core/search-loop-reads.test.ts', // ~2 min (load 150): builds a 22,000-doc search index, empties the OS cache and holds a search's loop thread to no index read and the loop budget
   'tests/core/search-task-update-writes.test.ts', // ~1 min: 3,000 real-size tasks indexed through the wiring, each kind of task:updated measured in WAL bytes
   'tests/core/search-replica-loop-sqlite-budget.test.ts', // a follower's search copy of a host's size (22,000 docs, all stamped) at a start, its stamps read with the file out of the OS cache, held to the loop budget

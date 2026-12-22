@@ -41,13 +41,19 @@
  * writes the full report, exit 0; SIGINT after its run, while it symbolicates, changes nothing. So the
  * frames of a sample are never logged as the call's when the call may have ended before the sampler
  * started (that 163 ms sample: launched at 172 ms, top frame kevent64, the idle loop), when it ended
- * before the first stack (the report has none), or when the report holds more stacks than the call
- * could have run for. The watcher stops polling (and so never signals) once the sampler's duration is
- * over. A long call seen while the probe's gap is closed is counted and sampled once the gap opens, if
- * it still runs; the line carries the skips since the last line. It waits for a sample of the other
- * budgets that is still running, and the line's heldMsAtLaunch then says how late it began.
- * The 120 ms samples' line drops its frames by the same rule when the call ended before the sampler
- * started (callEndedBeforeSamplerStart); their budgets and threshold are unchanged.
+ * before the first stack (the report has none), when the report holds more stacks than the call could
+ * have run for, or when it holds so few that all of them may have come after the stop. The watcher polls
+ * until the sampler exits and signals it when the call returns, whenever that is: `sample` counts its
+ * run from its first stack, after the attach, so the run's end is not known from outside, and a SIGINT
+ * that lands while it symbolicates changes nothing. A long call seen while the probe's gap is closed is
+ * counted and sampled once the gap opens, if it still runs; the line carries the skips since the last
+ * line (not counting a call it samples late, which says deferredByGap). It waits for a sample of the
+ * other budgets that is still running, and the line's heldMsAtLaunch then says how late it began.
+ * The 120 ms samples' line drops its frames when the call ended before the report's Date/Time
+ * (callEndedBeforeSamplerStart). It cannot see a call that ended during the sampler's attach (that
+ * sampler is not stopped, and Date/Time comes before the attach), so those frames may still be the idle
+ * loop's; the line says topOutsideSqlite when none of its frames is under a SQLite frame. Its budgets and
+ * threshold are unchanged.
  * Files: <log dir>/stall-samples/sample-*.txt, the newest SAMPLE_KEEP kept.
  * macOS only; WALNUT_STALL_SAMPLE=0 turns it off.
  */
@@ -183,7 +189,7 @@ export interface LongSampleTimes {
   sampleStartAt: number | null;
   /** The last time the watcher saw the call still running. */
   lastRunningAt: number;
-  /** The first time the watcher saw the call ended; null when it still ran when the sampler's run was over (or it exited). */
+  /** The first time the watcher saw the call ended; null when it still ran when the sampler exited. */
   endedAt: number | null;
   /** When the sampler exited. */
   exitAt: number;
@@ -191,12 +197,11 @@ export interface LongSampleTimes {
   stacks: number | null;
   /** Whether a report was read. */
   report: boolean;
-  /** The sampler's run (ms) and the time between two of its stacks (ms). */
-  durationMs: number;
+  /** The time between two of the sampler's stacks (ms). */
   intervalMs: number;
 }
 
-export type LongCallRunning = 'throughout' | 'until stopped' | 'ended before sampler start' | 'ended before first stack';
+export type LongCallRunning = 'throughout' | 'until stopped' | 'ended before sampler start' | 'ended before first stack' | 'no sample';
 
 export interface LongSampleVerdict {
   /**
@@ -205,66 +210,76 @@ export interface LongSampleVerdict {
    * it is given: the time a stack takes runs 11% (5 ms) to 35% (1 ms) over the interval and moves with
    * the load, so over a 3 s sample the estimate would be off by as much as the attach it would measure.
    */
-  heldMsAtSamplerStart: number;
+  heldMsAtSamplerStart?: number;
   /** Where the sampler's start came from: its report's Date/Time, else its launch. */
-  samplerStartFrom: 'report' | 'launch';
+  samplerStartFrom?: 'report' | 'launch';
   /**
-   * throughout: the call still ran when the sampler's run was over;
-   * until stopped: the call ran when the sampler started and returned in its run (the sampler was stopped then);
+   * throughout: the call still ran when the sampler exited, so it ran through every stack;
+   * until stopped: the call ran when the sampler started and returned before the sampler exited (it was
+   * sent SIGINT then: while it sampled, that stopped it; while it symbolicated, it changed nothing);
    * ended before sampler start: the call may have returned before the sampler started, so its stacks are
    * of whatever the thread did next (the idle loop), not of the call;
-   * ended before first stack: the call returned during the sampler's attach; the report holds no stack.
+   * ended before first stack: the call returned during the sampler's attach; the report holds no stack;
+   * no sample: no report was read (the sampler did not start, or exited without one).
    */
   callRunning: LongCallRunning;
-  /** How long the call ran inside the sampler's run (ms), at most its duration. */
-  callMsInSample: number;
-  /** How long the sampler's run lasted (ms), at most its duration. */
-  sampleMs: number;
+  /** How long the call ran after the sampler started (ms), up to the sampler's exit. */
+  callMsAfterSamplerStart?: number;
+  /** From the sampler's start to its exit (ms): its attach, its run and its symbolication. */
+  samplerMs?: number;
   /** From the call's end seen to the sampler's exit (ms): how long the stop took; only when it was stopped. */
   stopMs?: number;
   /** The most stacks the call could have given (its time since the launch over the interval); only when it was stopped. */
   callStacksAtMost?: number;
   /** Why the frames are left out though the call ran in the sample. */
-  topDropped?: 'more stacks than the call ran for';
+  topDropped?: 'more stacks than the call ran for' | 'too few stacks to tell from those after the stop';
 }
 
 /**
  * Judge one long-call sample. `callMs` is the call's own length from the ledger. The frames go with the
- * line only for 'throughout' and 'until stopped', and then not when the report holds more stacks than
- * the call could have run for: each stack takes at least the interval, so a call that ran T ms after the
- * launch gives at most T / interval + 1 of them, plus LONG_CALL_STACKS_AFTER_STOP after its end. That
- * check needs no Date/Time, and it only ever drops frames.
+ * line only for 'throughout' and 'until stopped', and for 'until stopped' only when the stack count fits
+ * the call: each stack takes at least the interval, so a call that ran T ms after the launch gives at
+ * most T / interval + 1 of them, and the sampler may take up to LONG_CALL_STACKS_AFTER_STOP after the
+ * call's end before the signal stops it. More than both: stacks from after the call are in the report.
+ * That many or fewer: all of them may be from after the call (a SIGINT landing right at the first
+ * stack; not read on the Mac). Neither check needs Date/Time, and they only ever drop frames.
  */
 export function longSampleVerdict(t: LongSampleTimes, callMs?: number): LongSampleVerdict & { keepTop: boolean } {
+  if (!t.report) return { callRunning: 'no sample', keepTop: false };
   const fromReport = t.sampleStartAt !== null && t.sampleStartAt >= t.launchAt;
   const samplerStart = fromReport ? t.sampleStartAt! : t.launchAt;
-  const runEnd = samplerStart + t.durationMs;
   const held = samplerStart - t.callStartAt;
+  const noStack = t.stacks === null || t.stacks === 0;
   let callRunning: LongCallRunning = t.endedAt === null ? 'throughout' : 'until stopped';
   if (t.endedAt !== null && (t.lastRunningAt < samplerStart || endedBeforeSamplerStart(callMs, t.launchAt - t.callStartAt, t.callStartAt, fromReport ? t.sampleStartAt : null))) {
     callRunning = 'ended before sampler start';
-  } else if (t.endedAt !== null && t.report && t.stacks === null) {
+  } else if (t.endedAt !== null && noStack) {
     callRunning = 'ended before first stack';
   }
   const ended = callRunning === 'ended before sampler start' || callRunning === 'ended before first stack';
-  const samplingEnd = Math.min(t.endedAt ?? t.exitAt, runEnd);
-  const runningUntil = t.endedAt === null ? samplingEnd : Math.min(t.lastRunningAt, runEnd);
+  const runningUntil = t.endedAt === null ? t.exitAt : t.lastRunningAt;
   let callStacksAtMost: number | undefined;
   let topDropped: LongSampleVerdict['topDropped'];
   if (callRunning === 'until stopped') {
     callStacksAtMost = Math.floor(Math.max(0, t.endedAt! - t.launchAt) / t.intervalMs) + 1;
-    if (t.stacks !== null && t.stacks > callStacksAtMost + LONG_CALL_STACKS_AFTER_STOP) topDropped = 'more stacks than the call ran for';
+    if (t.stacks! > callStacksAtMost + LONG_CALL_STACKS_AFTER_STOP) topDropped = 'more stacks than the call ran for';
+    else if (t.stacks! <= LONG_CALL_STACKS_AFTER_STOP) topDropped = 'too few stacks to tell from those after the stop';
   }
   return {
     heldMsAtSamplerStart: Math.round(held),
     samplerStartFrom: fromReport ? 'report' : 'launch',
     callRunning,
-    callMsInSample: ended ? 0 : Math.max(0, Math.round(runningUntil - samplerStart)),
-    sampleMs: Math.max(0, Math.round(samplingEnd - samplerStart)),
+    callMsAfterSamplerStart: ended ? 0 : Math.max(0, Math.round(runningUntil - samplerStart)),
+    samplerMs: Math.max(0, Math.round(t.exitAt - samplerStart)),
     ...(callRunning === 'until stopped' ? { stopMs: Math.max(0, Math.round(t.exitAt - t.endedAt!)), callStacksAtMost } : {}),
     ...(topDropped ? { topDropped } : {}),
-    keepTop: t.report && !ended && !topDropped,
+    keepTop: !ended && !noStack && !topDropped,
   };
+}
+
+/** Whether no frame of a 120 ms sample's top is under a SQLite frame (the idle loop's leaves never are). */
+export function topOutsideSqlite(top: SampleFrame[]): boolean {
+  return top.length > 0 && top.every((f) => !f.sqlite);
 }
 
 /** A statement's first word ('COMMIT', 'INSERT', 'transaction'): the line names the call, never its text. */
@@ -329,17 +344,17 @@ function watchThread(parse: (text: string) => unknown, reportStart: (text: strin
     long.last = Date.now();
     sampling = true;
     const launchAt = Date.now();
-    const runOver = launchAt + w.longSeconds * 1000;
+    // Sampled late, once the gap opened: the skip counted for it then is not a call left unsampled.
+    const deferred = longGapSeen === start;
     let lastRunningAt = launchAt;
     let endedAt: number | null = null;
-    let pastRun = false;
     let poll: ReturnType<typeof setInterval> | null = null;
     const finish = (err: (Error & { signal?: string | null; code?: unknown }) | null) => {
       const exitAt = Date.now();
       if (poll) clearInterval(poll);
       poll = null;
       // The call may have returned since the last poll: then it ended in the sample, not after it.
-      if (endedAt === null && !pastRun) { if (now[0] === start) lastRunningAt = exitAt; else endedAt = exitAt; }
+      if (endedAt === null) { if (now[0] === start) lastRunningAt = exitAt; else endedAt = exitAt; }
       let top: unknown = [];
       let sampleStartAt: number | null = null;
       let stacks: number | null = null;
@@ -359,7 +374,7 @@ function watchThread(parse: (text: string) => unknown, reportStart: (text: strin
       sampling = false;
       parentPort.postMessage({
         long: true, perfStart, callStartAt: start, launchAt, sampleStartAt, lastRunningAt, endedAt, exitAt, top, stacks, report,
-        durationMs: w.longSeconds * 1000, intervalMs: w.longIntervalMs,
+        intervalMs: w.longIntervalMs, deferred,
         file: nodePath.basename(file), ...(error ? { error } : {}),
         ...(err?.signal ? { signal: String(err.signal) } : {}), ...(typeof err?.code === 'number' ? { exitCode: err.code } : {}),
       });
@@ -367,16 +382,12 @@ function watchThread(parse: (text: string) => unknown, reportStart: (text: strin
     try {
       const child = execFile(w.bin, [String(w.pid), String(w.longSeconds), String(w.longIntervalMs), '-mayDie', '-file', file],
         { timeout: (w.longSeconds + 15) * 1000, killSignal: 'SIGKILL' }, (err: Error | null) => finish(err));
-      // Stop the sample when the call returns: the stacks after it would be of the idle loop. Once the
-      // sampler's run is over it takes no more stacks, so a call still running then ran through all of
-      // them: no signal after that (it would land while the sampler symbolicates).
+      // Stop the sample when the call returns: the stacks after it would be of the idle loop. Until the
+      // sampler exits: it counts its run from its first stack, after an attach whose length is not known
+      // here, and a signal that lands while it symbolicates changes nothing (read on the Mac).
       poll = setInterval(() => {
         const at = Date.now();
-        if (now[0] === start) {
-          lastRunningAt = at;
-          if (at >= runOver) { pastRun = true; if (poll) clearInterval(poll); poll = null; }
-          return;
-        }
+        if (now[0] === start) { lastRunningAt = at; return; }
         endedAt = at;
         if (poll) clearInterval(poll);
         poll = null;
@@ -438,6 +449,8 @@ function watchThread(parse: (text: string) => unknown, reportStart: (text: strin
 
 let watcher: Worker | null = null;
 let watcherOnline: Promise<void> = Promise.resolve();
+/** Resolves the current watcherOnline (a stop before the watcher armed would leave it pending). */
+let resolveOnline: () => void = () => {};
 const skipped = { gap: 0, max: 0, writes: 0 };
 /** Slow calls the watcher saw but did not sample (the shared budget's gap or per-boot cap; `writes`: those that may write, past both budgets). */
 export function slowCallSamplerSkips(): Readonly<typeof skipped> { return { ...skipped }; }
@@ -462,7 +475,7 @@ export interface SlowCallSamplerOptions {
   longAfterMs?: number;
   longGapMs?: number;
   longMax?: number;
-  /** The long-call sampler's run (s; LONG_CALL_SAMPLE_SECONDS). */
+  /** The long-call sampler's run (s; LONG_CALL_SAMPLE_SECONDS); tests pass a short one. */
   longSeconds?: number;
 }
 
@@ -471,7 +484,7 @@ interface ShortSampleMessage {
   callStartAt: number; sampleStartAt: number | null;
 }
 interface LongSampleMessage extends LongSampleTimes {
-  long: true; perfStart: number; top: SampleFrame[]; file: string; error?: string; signal?: string; exitCode?: number;
+  long: true; perfStart: number; top: SampleFrame[]; file: string; error?: string; signal?: string; exitCode?: number; deferred: boolean;
 }
 type WatcherMessage = ShortSampleMessage | LongSampleMessage | { longSkipped: 'gap' | 'max' } | { longError: true } | { ready: true };
 
@@ -488,12 +501,13 @@ function logLongSample(m: LongSampleMessage): void {
   // The loop handles this only once the call returned (it ran on this thread), so the ledger has it.
   const call = callAt(m.perfStart);
   const { keepTop, ...v } = longSampleVerdict(m, call?.maxMs);
-  const skips = { gap: longSkippedSinceLine.gap, max: longSkippedSinceLine.max };
+  // A call sampled once the gap opened was counted as a gap skip when first seen: not a call left unsampled.
+  const skips = { gap: Math.max(0, longSkippedSinceLine.gap - (m.deferred ? 1 : 0)), max: longSkippedSinceLine.max };
   longSkippedSinceLine.gap = 0;
   longSkippedSinceLine.max = 0;
   log.web.warn('loop thread sampled in a long call', {
     kind: 'sqlite', budget: 'long', heldMsAtLaunch: Math.round(m.launchAt - m.callStartAt), ...v,
-    ...(m.stacks !== null ? { mainStacks: m.stacks } : {}), skippedSinceLastLine: skips,
+    ...(m.stacks !== null ? { mainStacks: m.stacks } : {}), skippedSinceLastLine: skips, ...(m.deferred ? { deferredByGap: true } : {}),
     ...(call ? {
       statement: statementWord(call.what), callMs: call.maxMs, ...(call.site ? { site: call.site } : {}), ...(call.label ? { label: call.label } : {}),
       ...(call.wait ? { wait: call.wait } : {}),
@@ -528,6 +542,7 @@ export function startSlowCallSampler(options: SlowCallSamplerOptions = {}): bool
   worker.unref();
   let armed: () => void = () => {};
   watcherOnline = new Promise<void>((resolve) => { armed = resolve; worker.once('error', () => resolve()); });
+  resolveOnline = armed;
   worker.on('message', (msg: WatcherMessage) => {
     // A stopped watcher's messages still queued are not this watcher's: they would count into its tallies.
     if (watcher !== worker) return;
@@ -547,7 +562,8 @@ export function startSlowCallSampler(options: SlowCallSamplerOptions = {}): bool
         call: call.what, callMs: call.maxMs, ...(call.site ? { site: call.site } : {}), ...(call.label ? { label: call.label } : {}),
         ...(call.store ? { store: call.store } : {}), ...(call.otherCopy ? { otherCopy: true } : {}), ...(call.wait ? { wait: call.wait } : {}),
       } : {}),
-      ...(endedBefore ? { callEndedBeforeSamplerStart: true } : { top: m.top }), file: m.file, ...(m.error ? { error: m.error } : {}),
+      ...(endedBefore ? { callEndedBeforeSamplerStart: true } : { top: m.top, ...(m.kind === 'sqlite' && topOutsideSqlite(m.top) ? { topOutsideSqlite: true } : {}) }),
+      file: m.file, ...(m.error ? { error: m.error } : {}),
     });
   });
   worker.on('error', (err) => log.web.warn('the stack sampler stopped', { error: String(err) }));
@@ -562,6 +578,8 @@ export function slowCallSamplerOnline(): Promise<void> { return watcherOnline; }
 export async function _stopSlowCallSamplerForTesting(): Promise<void> {
   const w = watcher;
   watcher = null;
+  resolveOnline();
+  resolveOnline = () => {};
   watcherOnline = Promise.resolve();
   skipped.gap = 0;
   skipped.max = 0;

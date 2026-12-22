@@ -17,7 +17,7 @@ import {
   endedBeforeSamplerStart, LONG_CALL_AFTER_MS, LONG_CALL_GAP_MS, LONG_CALL_MAX, LONG_CALL_POLL_MS, LONG_CALL_SAMPLE_INTERVAL_MS,
   LONG_CALL_SAMPLE_SECONDS, LONG_CALL_STACKS_AFTER_STOP, longCallProbeSkips, longSampleVerdict, parseSampleMainThread,
   sampleMainThreadStacks, sampleReportStart, slowCallSamplerOnline, slowCallSamplerSkips, startSlowCallSampler, statementWord,
-  _stopSlowCallSamplerForTesting,
+  topOutsideSqlite, _stopSlowCallSamplerForTesting,
 } from '../../src/core/slow-call-sampler.js';
 
 const FIXTURE = path.join(__dirname, '../fixtures/stall-sample/sample-sqlite-wait.txt');
@@ -370,7 +370,7 @@ const count = (events: () => string[], e: string) => () => events().filter((l) =
 
 type LongLine = Record<string, unknown> & {
   kind: string; budget: string; heldMsAtLaunch: number; heldMsAtSamplerStart: number; samplerStartFrom: string; callRunning: string;
-  callMsInSample: number; sampleMs: number; stopMs?: number; callStacksAtMost?: number; topDropped?: string; mainStacks?: number;
+  callMsAfterSamplerStart?: number; samplerMs?: number; stopMs?: number; callStacksAtMost?: number; topDropped?: string; mainStacks?: number; deferredByGap?: true;
   skippedSinceLastLine: { gap: number; max: number }; statement?: string; callMs?: number; site?: string; label?: string;
   top?: Array<{ frame: string; n: number; sqlite?: string }>; report: string; error?: string; signal?: string; exitCode?: number;
 };
@@ -379,22 +379,25 @@ const shortLines = (warn: ReturnType<typeof vi.spyOn>) => warn.mock.calls.filter
 const shortBudgets = (warn: ReturnType<typeof vi.spyOn>) => shortLines(warn).map((l) => l.budget as string);
 
 /** The long line's keys, every one; each value has its shape (names, ms and counts only: no SQL text, no path, no message). */
-const LONG_KEYS = new Set(['kind', 'budget', 'heldMsAtLaunch', 'heldMsAtSamplerStart', 'samplerStartFrom', 'callRunning', 'callMsInSample', 'sampleMs',
+const LONG_KEYS = new Set(['kind', 'budget', 'heldMsAtLaunch', 'heldMsAtSamplerStart', 'samplerStartFrom', 'callRunning', 'callMsAfterSamplerStart', 'samplerMs', 'deferredByGap',
   'stopMs', 'callStacksAtMost', 'topDropped', 'mainStacks', 'skippedSinceLastLine', 'statement', 'callMs', 'site', 'label', 'wait', 'top', 'report',
   'error', 'signal', 'exitCode']);
 function expectLongLineShape(line: LongLine): void {
   for (const k of Object.keys(line)) expect(LONG_KEYS.has(k), `key ${k}`).toBe(true);
   const ms = (v: unknown) => expect(Number.isInteger(v) && (v as number) >= 0, String(v)).toBe(true);
-  for (const k of ['heldMsAtLaunch', 'heldMsAtSamplerStart', 'callMsInSample', 'sampleMs', 'stopMs', 'callStacksAtMost', 'mainStacks', 'callMs', 'exitCode']) {
+  for (const k of ['heldMsAtLaunch', 'heldMsAtSamplerStart', 'callMsAfterSamplerStart', 'samplerMs', 'stopMs', 'callStacksAtMost', 'mainStacks', 'callMs', 'exitCode']) {
     if (k in line) ms(line[k]);
   }
   expect(line.kind).toBe('sqlite');
   expect(line.budget).toBe('long');
-  expect(['report', 'launch']).toContain(line.samplerStartFrom);
-  expect(['throughout', 'until stopped', 'ended before sampler start', 'ended before first stack']).toContain(line.callRunning);
+  expect(['throughout', 'until stopped', 'ended before sampler start', 'ended before first stack', 'no sample']).toContain(line.callRunning);
+  // A sampler that never ran has no start or times of its own.
+  if (line.callRunning === 'no sample') for (const k of ['heldMsAtSamplerStart', 'samplerStartFrom', 'callMsAfterSamplerStart', 'samplerMs', 'stopMs', 'callStacksAtMost']) expect(line).not.toHaveProperty(k);
+  else expect(['report', 'launch']).toContain(line.samplerStartFrom);
+  if ('deferredByGap' in line) expect(line.deferredByGap).toBe(true);
   expect(Object.keys(line.skippedSinceLastLine).sort()).toEqual(['gap', 'max']);
   ms(line.skippedSinceLastLine.gap); ms(line.skippedSinceLastLine.max);
-  if ('topDropped' in line) expect(line.topDropped).toBe('more stacks than the call ran for');
+  if ('topDropped' in line) expect(['more stacks than the call ran for', 'too few stacks to tell from those after the stop']).toContain(line.topDropped);
   if ('statement' in line) expect(line.statement).toMatch(/^[A-Za-z]+$/);
   // A caller: function names and file names with lines, never a path.
   if ('site' in line) expect(line.site).toMatch(/^[\w$.<>\- ]+(?:\.[cm]?[jt]s:\d+)?(?: < [\w$.<>\- ]+(?:\.[cm]?[jt]s:\d+)?)*$/);
@@ -411,28 +414,38 @@ function expectLongLineShape(line: LongLine): void {
 }
 
 describe('longSampleVerdict', () => {
-  const base = { stacks: 40, report: true, durationMs: 10_000, intervalMs: 5 };
+  const base = { stacks: 40, report: true, intervalMs: 5 };
 
   it('judges the 2026-12-18 sample, launched at 172 ms of a 163 ms call, as begun after the call ended', () => {
     // The watcher saw the call running at the launch (a stale stamp); the ledger's length says it had ended.
     const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 172, sampleStartAt: null, lastRunningAt: 172, endedAt: 177, exitAt: 1_250 }, 163);
-    expect(v).toMatchObject({ heldMsAtSamplerStart: 172, samplerStartFrom: 'launch', callRunning: 'ended before sampler start', callMsInSample: 0, keepTop: false });
+    expect(v).toMatchObject({ heldMsAtSamplerStart: 172, samplerStartFrom: 'launch', callRunning: 'ended before sampler start', callMsAfterSamplerStart: 0, keepTop: false });
   });
 
   it('judges a call the watcher last saw running before the sampler started as ended before it', () => {
     const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_400, lastRunningAt: 1_390, endedAt: 1_395, exitAt: 2_400 });
-    expect(v).toMatchObject({ heldMsAtSamplerStart: 1_400, samplerStartFrom: 'report', callRunning: 'ended before sampler start', callMsInSample: 0, keepTop: false });
+    expect(v).toMatchObject({ heldMsAtSamplerStart: 1_400, samplerStartFrom: 'report', callRunning: 'ended before sampler start', callMsAfterSamplerStart: 0, keepTop: false });
   });
 
   it('judges a call that ended in the attach, the report holding no stack, as ended before the first stack', () => {
     const v = longSampleVerdict({ ...base, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_050, lastRunningAt: 1_150, endedAt: 1_155, exitAt: 2_000 }, 1_152);
-    expect(v).toMatchObject({ callRunning: 'ended before first stack', callMsInSample: 0, keepTop: false });
+    expect(v).toMatchObject({ callRunning: 'ended before first stack', callMsAfterSamplerStart: 0, keepTop: false });
+    // A main thread line with no stack is no stack either.
+    expect(longSampleVerdict({ ...base, stacks: 0, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_050, lastRunningAt: 1_150, endedAt: 1_155, exitAt: 2_000 }, 1_152))
+      .toMatchObject({ callRunning: 'ended before first stack', keepTop: false });
+  });
+
+  it('says a sampler whose report was never read took no sample, with no sampler times', () => {
+    expect(longSampleVerdict({ ...base, report: false, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: null, lastRunningAt: 1_015, endedAt: null, exitAt: 1_015 }, 2_000))
+      .toEqual({ callRunning: 'no sample', keepTop: false });
+    expect(longSampleVerdict({ ...base, report: false, stacks: null, callStartAt: 0, launchAt: 1_010, sampleStartAt: null, lastRunningAt: 1_100, endedAt: 1_105, exitAt: 1_200 }, 1_102))
+      .toEqual({ callRunning: 'no sample', keepTop: false });
   });
 
   it('says how long the call ran in a sample it was stopped at, how long the stop took and how many stacks it could have given', () => {
     const v = longSampleVerdict({ ...base, stacks: 400, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_060, lastRunningAt: 3_400, endedAt: 3_405, exitAt: 3_420 }, 3_402);
     expect(v).toEqual({
-      heldMsAtSamplerStart: 1_060, samplerStartFrom: 'report', callRunning: 'until stopped', callMsInSample: 2_340, sampleMs: 2_345, stopMs: 15,
+      heldMsAtSamplerStart: 1_060, samplerStartFrom: 'report', callRunning: 'until stopped', callMsAfterSamplerStart: 2_340, samplerMs: 2_360, stopMs: 15,
       callStacksAtMost: 480, keepTop: true,
     });
   });
@@ -445,10 +458,24 @@ describe('longSampleVerdict', () => {
     expect(v).toMatchObject({ callRunning: 'until stopped', topDropped: 'more stacks than the call ran for', keepTop: false });
   });
 
-  it('says a call still running at the end of the sampler\'s run ran throughout it, its times capped at the run', () => {
-    // The run ends at 1,070 + 10,000; the sampler then symbolicated until 11,500, and the call ended in that.
-    const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 1_020, sampleStartAt: 1_070, lastRunningAt: 11_030, endedAt: null, exitAt: 11_500 }, 11_400);
-    expect(v).toEqual({ heldMsAtSamplerStart: 1_070, samplerStartFrom: 'report', callRunning: 'throughout', callMsInSample: 10_000, sampleMs: 10_000, keepTop: true });
+  it('drops the frames of a stopped sample so short that all its stacks may be from after the stop', () => {
+    const t = { ...base, callStartAt: 0, launchAt: 1_010, sampleStartAt: 1_060, lastRunningAt: 1_300, endedAt: 1_305, exitAt: 1_700 };
+    // A SIGINT landing right at the first stack may leave one or more stacks of what came after the call.
+    expect(longSampleVerdict({ ...t, stacks: LONG_CALL_STACKS_AFTER_STOP }, 1_302))
+      .toMatchObject({ callRunning: 'until stopped', topDropped: 'too few stacks to tell from those after the stop', keepTop: false });
+    expect(longSampleVerdict({ ...t, stacks: LONG_CALL_STACKS_AFTER_STOP + 1 }, 1_302)).toMatchObject({ keepTop: true });
+  });
+
+  it('says a call still running when the sampler exited ran throughout it', () => {
+    // The sampler's run is counted from its first stack, so only its exit says the call outlived it.
+    const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 1_020, sampleStartAt: 1_070, lastRunningAt: 11_500, endedAt: null, exitAt: 11_500 }, 12_400);
+    expect(v).toEqual({ heldMsAtSamplerStart: 1_070, samplerStartFrom: 'report', callRunning: 'throughout', callMsAfterSamplerStart: 10_430, samplerMs: 10_430, keepTop: true });
+  });
+
+  it('tells a 120 ms sample whose frames are none of them under SQLite', () => {
+    expect(topOutsideSqlite([{ frame: 'kevent64 (libsystem_kernel.dylib)', n: 40 }])).toBe(true);
+    expect(topOutsideSqlite([{ frame: 'pread (libsystem_kernel.dylib)', n: 30, sqlite: 'sqlite3_step' }, { frame: 'kevent64 (libsystem_kernel.dylib)', n: 10 }])).toBe(false);
+    expect(topOutsideSqlite([])).toBe(false);
   });
 
   it('tells a 120 ms sample whose call ended before its sampler started', () => {
@@ -477,6 +504,18 @@ describe('longSampleVerdict', () => {
 });
 
 describe('the long-call probe', () => {
+  it('settles the online promise of a watcher stopped before it armed', async () => {
+    const dir = tempDir();
+    const fake = fakeSampler2(dir, 'early-stop', {});
+    installBlockingCallTiming();
+    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longMax: 0 });
+    let settled = false;
+    void slowCallSamplerOnline().then(() => { settled = true; });
+    // Stopped at once: its 'ready' comes after the stop and is not this watcher's any more.
+    await _stopSlowCallSamplerForTesting();
+    await vi.waitFor(() => expect(settled).toBe(true), { timeout: 2_000 });
+  });
+
   it('starts at 1 s, at most once a minute and 6 times a boot, for 10 s at most at 5 ms a stack, looking every 5 ms', () => {
     expect(LONG_CALL_AFTER_MS).toBe(1_000);
     expect(LONG_CALL_GAP_MS).toBe(60_000);
@@ -502,13 +541,13 @@ describe('the long-call probe', () => {
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);
-    expect(Object.keys(line).sort()).toEqual(['budget', 'callMs', 'callMsInSample', 'callRunning', 'callStacksAtMost', 'heldMsAtLaunch', 'heldMsAtSamplerStart',
-      'kind', 'label', 'mainStacks', 'report', 'sampleMs', 'samplerStartFrom', 'site', 'skippedSinceLastLine', 'statement', 'stopMs', 'top', 'wait'].sort());
+    expect(Object.keys(line).sort()).toEqual(['budget', 'callMs', 'callMsAfterSamplerStart', 'callRunning', 'callStacksAtMost', 'heldMsAtLaunch', 'heldMsAtSamplerStart',
+      'kind', 'label', 'mainStacks', 'report', 'samplerMs', 'samplerStartFrom', 'site', 'skippedSinceLastLine', 'statement', 'stopMs', 'top', 'wait'].sort());
     expect(line).toMatchObject({ samplerStartFrom: 'report', callRunning: 'until stopped', statement: 'transaction', label: 'test.long-section',
       skippedSinceLastLine: { gap: 0, max: 0 } });
     expect(line.heldMsAtLaunch).toBeGreaterThanOrEqual(300);
     expect(line.heldMsAtSamplerStart).toBeGreaterThanOrEqual(line.heldMsAtLaunch);
-    expect(line.callMsInSample).toBeGreaterThan(0);
+    expect(line.callMsAfterSamplerStart).toBeGreaterThan(0);
     expect(line.mainStacks!).toBeLessThanOrEqual(line.callStacksAtMost! + LONG_CALL_STACKS_AFTER_STOP);
     expect(line.top![0].frame).toBe('pread (libsystem_kernel.dylib)');
     // The sampler was asked for its longest run at the long interval, and stopped by the call's return.
@@ -538,19 +577,19 @@ describe('the long-call probe', () => {
   it('says a call that returned in the sampler\'s attach ended before the first stack, with no frames', async () => {
     const dir = tempDir();
     // The Mac's `sample` stopped in its attach writes a report that holds no stack, exit 0.
-    const fake = fakeSampler2(dir, 'attach', { attachMs: 1_500 });
+    const fake = fakeSampler2(dir, 'attach', { attachMs: 700 });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // 400 ms past the sampler's start, inside its 1.5 s attach: the watcher sees the call still running after that start.
+    // 400 ms past the sampler's start, inside its 700 ms attach: the watcher sees the call still running after that start.
     holdUntil(db, count(fake.events, 'began long'), 400);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);
     expect(fake.runs()[0].how).toBe('stopped in attach');
-    expect(line).toMatchObject({ callRunning: 'ended before first stack', callMsInSample: 0, samplerStartFrom: 'report' });
+    expect(line).toMatchObject({ callRunning: 'ended before first stack', callMsAfterSamplerStart: 0, samplerStartFrom: 'report' });
     expect(line).not.toHaveProperty('top');
     expect(line).not.toHaveProperty('mainStacks');
     db.close();
@@ -558,8 +597,8 @@ describe('the long-call probe', () => {
 
   it('never logs the frames of a sample that began after its call ended as the call\'s (2026-12-18: kevent64, the idle loop)', async () => {
     const dir = tempDir();
-    // A sampler that started 1 s late and did not take the signal: idle frames, Date/Time after the call's end.
-    const fake = fakeSampler2(dir, 'late', { startDelayMs: 1_000, ignoreStop: true, instant: true, idle: true });
+    // A sampler that started 600 ms late and did not take the signal: idle frames, Date/Time after the call's end.
+    const fake = fakeSampler2(dir, 'late', { startDelayMs: 600, ignoreStop: true, instant: true, idle: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0 });
@@ -571,7 +610,7 @@ describe('the long-call probe', () => {
     expectLongLineShape(line);
     expect(line.callRunning).toBe('ended before sampler start');
     expect(line.heldMsAtSamplerStart).toBeGreaterThan(line.callMs!);
-    expect(line.callMsInSample).toBe(0);
+    expect(line.callMsAfterSamplerStart).toBe(0);
     expect(line).not.toHaveProperty('top');
     expect(JSON.stringify(line)).not.toContain('kevent64');
     db.close();
@@ -594,24 +633,61 @@ describe('the long-call probe', () => {
     db.close();
   });
 
-  it('sends no signal once the sampler\'s run is over: a call that ends while it symbolicates ran throughout it', async () => {
+  it('signals a call that returns after launch + the run but before the run is over: it was stopped, its frames are its own', async () => {
     const dir = tempDir();
-    const fake = fakeSampler2(dir, 'symb', { attachMs: 100, symbMs: 1_500 });
+    // `sample` counts its run from its first stack: with a 500 ms attach a 1 s run is over at about launch + 1.5 s.
+    const fake = fakeSampler2(dir, 'b1', { attachMs: 500 });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0, longSeconds: 1 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // The run is over 1 s after the first stack; the call ends 500 ms into the 1.5 s of symbolication.
-    holdUntil(db, count(fake.events, 'run-over long'), 500);
+    // 800 ms after the first stack: past launch + 1 s (the first stack is 500 ms or more after the launch), inside the run.
+    holdUntil(db, count(fake.events, 'first-stack long'), 800);
+    await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
+    const line = longLines(warn)[0];
+    expectLongLineShape(line);
+    expect(fake.runs()[0]).toMatchObject({ how: 'stopped' });
+    expect(line).toMatchObject({ callRunning: 'until stopped' });
+    expect(line.top![0].frame).toBe('pread (libsystem_kernel.dylib)');
+    db.close();
+  });
+
+  it('signals a call that returns while the sampler symbolicates, and keeps its frames: every stack was the call\'s', async () => {
+    const dir = tempDir();
+    const fake = fakeSampler2(dir, 'symb', { attachMs: 100, symbMs: 500 });
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
+    installBlockingCallTiming();
+    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0, longSeconds: 1 });
+    await slowCallSamplerOnline();
+    const db = Database(':memory:');
+    // The call ends 200 ms into the 500 ms of symbolication: the signal then changes nothing (read on the Mac).
+    holdUntil(db, count(fake.events, 'run-over long'), 200);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = longLines(warn)[0];
     expectLongLineShape(line);
     expect(fake.runs()[0]).toMatchObject({ how: 'ran out' });
-    expect(fake.runs()[0]).not.toHaveProperty('stoppedAt');
-    expect(line).toMatchObject({ callRunning: 'throughout', sampleMs: 1_000 });
-    expect(line.callMsInSample).toBeLessThanOrEqual(1_000);
-    expect(line).not.toHaveProperty('stopMs');
+    expect(fake.runs()[0].stoppedAt).toBeGreaterThan(0);
+    expect(line).toMatchObject({ callRunning: 'until stopped' });
+    expect(line).not.toHaveProperty('topDropped');
+    expect(line.top![0].frame).toBe('pread (libsystem_kernel.dylib)');
+    db.close();
+  });
+
+  it('drops the frames of a stopped sample with so few stacks that all may be from after the stop', async () => {
+    const dir = tempDir();
+    const fake = fakeSampler2(dir, 'few', { stacks: 2 });
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
+    installBlockingCallTiming();
+    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 0 });
+    await slowCallSamplerOnline();
+    const db = Database(':memory:');
+    holdUntil(db, count(fake.events, 'first-stack long'), 300);
+    await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
+    const line = longLines(warn)[0];
+    expectLongLineShape(line);
+    expect(line).toMatchObject({ callRunning: 'until stopped', topDropped: 'too few stacks to tell from those after the stop', mainStacks: 2 });
+    expect(line).not.toHaveProperty('top');
     db.close();
   });
 
@@ -645,10 +721,11 @@ describe('the long-call probe', () => {
       longAfterMs: 1_500, longGapMs: 60_000, longMax: 1 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
-    // Two writes, each until its 120 ms sample began: the first takes the write budget, the second the shared one.
-    holdUntil(db, count(fake.events, 'began short'), 50);
+    // Two writes, each until its 120 ms sampler was launched (not until it started: a slow start would take them past
+    // the probe's threshold): the first takes the write budget, the second the shared one.
+    holdUntil(db, count(fake.events, 'launched short'), 50);
     await vi.waitFor(() => expect(shortBudgets(warn)).toEqual(['write']), { timeout: 10_000 });
-    holdUntil(db, () => count(fake.events, 'began short')() >= 2, 50);
+    holdUntil(db, () => count(fake.events, 'launched short')() >= 2, 50);
     await vi.waitFor(() => expect(shortBudgets(warn)).toEqual(['write', 'shared']), { timeout: 10_000 });
     holdUntil(db, count(fake.events, 'began long'), 300);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
@@ -659,24 +736,32 @@ describe('the long-call probe', () => {
     db.close();
   });
 
-  it('holds its own gap: a call seen while it is closed is counted, sampled once it opens, and the skip is on the next line', async () => {
+  it('holds its own gap: a call that ends in it is a skip on the next line, one that outlasts it is sampled and says it was deferred', async () => {
     const dir = tempDir();
     const fake = fakeSampler2(dir, 'gap', { instant: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
-    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 1_500 });
+    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), max: 0, writeMax: 0, longAfterMs: 300, longGapMs: 3_000 });
     await slowCallSamplerOnline();
     const db = Database(':memory:');
     const launched = count(fake.events, 'launched long');
     holdUntil(db, () => launched() >= 1, 50);
-    // Straight on: this call passes 300 ms inside the 1.5 s gap, and runs until the probe launches when the gap opens.
+    // Its sampler has exited (one sample at a time: a call seen while it runs is waited on, not counted).
+    await vi.waitFor(() => expect(longLines(warn)).toHaveLength(1), { timeout: 10_000 });
+    // A call 300 ms past the threshold inside the 3 s gap, over long before it opens: counted, never sampled.
+    holdUntil(db, () => true, 600);
+    await vi.waitFor(() => expect(longCallProbeSkips()).toEqual({ gap: 1, max: 0 }), { timeout: 10_000 });
+    // Straight on: this call passes 300 ms inside the gap too, and runs until the probe launches when the gap opens.
     holdUntil(db, () => launched() >= 2, 50);
     await vi.waitFor(() => expect(longLines(warn)).toHaveLength(2), { timeout: 10_000 });
     const [first, second] = longLines(warn);
     expect(first.skippedSinceLastLine).toEqual({ gap: 0, max: 0 });
+    expect(first).not.toHaveProperty('deferredByGap');
+    // The line counts the call left unsampled, not the one it samples late, and says that one was deferred.
     expect(second.skippedSinceLastLine).toEqual({ gap: 1, max: 0 });
+    expect(second.deferredByGap).toBe(true);
     expect(second.heldMsAtLaunch).toBeGreaterThan(first.heldMsAtLaunch);
-    expect(longCallProbeSkips()).toEqual({ gap: 1, max: 0 });
+    expect(longCallProbeSkips()).toEqual({ gap: 2, max: 0 });
     db.close();
   });
 
@@ -756,6 +841,7 @@ describe('the long-call probe', () => {
     expectLongLineShape(failed);
     expect(failed.error).toBe(error);
     expect(failed.exitCode).toBe(exitCode);
+    expect(failed.callRunning).toBe('no sample');
     expect(failed).not.toHaveProperty('top');
     expect(JSON.stringify(failed)).not.toContain(dir);
     if (!cfg) {
@@ -779,8 +865,8 @@ describe('the long-call probe', () => {
 describe('the 120 ms samples\' line', () => {
   it('drops the frames of a sample whose call ended before its sampler started, and says so', async () => {
     const dir = tempDir();
-    // The sampler stamps its start 800 ms after its launch: after the call below returned. Idle frames.
-    const fake = fakeSampler2(dir, 'short-late', { shortStartDelayMs: 800, idle: true });
+    // The sampler stamps its start 400 ms after its launch: after the call below returned. Idle frames.
+    const fake = fakeSampler2(dir, 'short-late', { shortStartDelayMs: 400, idle: true });
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     installBlockingCallTiming();
     startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), afterMs: 100, gapMs: 0, writeGapMs: 0, writeMax: 1, longMax: 0 });
@@ -807,7 +893,26 @@ describe('the 120 ms samples\' line', () => {
     await vi.waitFor(() => expect(shortLines(warn)).toHaveLength(1), { timeout: 10_000 });
     const line = shortLines(warn)[0];
     expect(line).not.toHaveProperty('callEndedBeforeSamplerStart');
+    expect(line).not.toHaveProperty('topOutsideSqlite');
     expect((line.top as Array<{ frame: string }>)[0].frame).toBe('pread (libsystem_kernel.dylib)');
+    db.close();
+  });
+
+  it('says so when no frame of a sample begun while its call ran is under SQLite (the attach it cannot see)', async () => {
+    const dir = tempDir();
+    // Date/Time while the call ran, idle frames: what a call that ended during the sampler's attach leaves.
+    const fake = fakeSampler2(dir, 'short-idle', { idle: true });
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
+    installBlockingCallTiming();
+    startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), afterMs: 100, gapMs: 0, writeGapMs: 0, writeMax: 1, longMax: 0 });
+    await slowCallSamplerOnline();
+    const db = Database(':memory:');
+    holdUntil(db, count(fake.events, 'began short'), 200);
+    await vi.waitFor(() => expect(shortLines(warn)).toHaveLength(1), { timeout: 10_000 });
+    const line = shortLines(warn)[0];
+    expect(line).not.toHaveProperty('callEndedBeforeSamplerStart');
+    expect(line).toMatchObject({ topOutsideSqlite: true });
+    expect((line.top as Array<{ frame: string }>)[0].frame).toBe('kevent64 (libsystem_kernel.dylib)');
     db.close();
   });
 });
