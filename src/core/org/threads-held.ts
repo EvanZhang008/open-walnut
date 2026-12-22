@@ -369,7 +369,7 @@ const HANDED_DEPTH_MAX = 20;
  */
 export async function handedToTask(taskId: string): Promise<OwnedThread[]> {
   try {
-    const [{ orgTasks }, { orgPlaces, isNode }, { readThreads }, { keepsThreads }, { orgDisplayTitle }] = await Promise.all([
+    const [{ orgTasks }, { orgPlaces }, { readThreads }, { keepsThreads, threadsLeader }, { orgDisplayTitle }] = await Promise.all([
       import('./org-store.js'), import('./thread-follow.js'), import('./threads-store.js'), import('./keeps-threads.js'), import('./org-tree.js'),
     ]);
     const p = orgPlaces(await orgTasks());
@@ -377,7 +377,7 @@ export async function handedToTask(taskId: string): Promise<OwnedThread[]> {
     if (!me) return [];
     const above: string[] = [];
     for (let up = me.parent_task_id; up && up !== taskId && !above.includes(up) && above.length < HANDED_DEPTH_MAX; up = p.byId.get(up)?.parent_task_id) above.push(up);
-    for (const t of p.all) if (isNode(t) && t.phase !== 'COMPLETE' && t.status !== 'done' && t.id !== taskId && !above.includes(t.id)) above.push(t.id);
+    for (const t of p.all) if (threadsLeader(t) && t.phase !== 'COMPLETE' && t.status !== 'done' && t.id !== taskId && !above.includes(t.id)) above.push(t.id);
     const out: OwnedThread[] = [];
     for (const id of above) {
       const holder = p.byId.get(id);

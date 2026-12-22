@@ -25,7 +25,7 @@ import { addTask, completeTask, updateTask, updateTaskRaw } from '../../src/core
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js';
-import { getQueue } from '../../src/core/session-message-queue.js';
+import { recordTold } from '../helpers/session-told.js';
 import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
@@ -44,11 +44,13 @@ beforeAll(async () => {
   const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) });
   expect(res.status).toBe(200);
 });
-afterAll(async () => { _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterAll(async () => { told.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 /** Every line about these threads that reached the lead's session: its queue, and what rides its next message. */
+// What the lead was told, recorded as stored: its queue alone loses a row a CLI already took (tests/helpers/session-told.ts).
+const told = recordTold();
 async function threadLines(sid: string, threads: readonly string[]): Promise<string[]> {
-  const queued = (await getQueue(sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || threads.some((id) => m.message.includes(id))).map((m) => m.message);
+  const queued = (await told.rowsTo(sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE || threads.some((id) => m.message.includes(id))).map((m) => m.message);
   const riding = ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').filter((l) => threads.some((id) => l.includes(id)));
   return [...queued, ...riding];
 }
@@ -98,7 +100,7 @@ describe('a task listed on two threads of its lead', () => {
     expect(await threadLines(sid, threads)).toEqual(before);
 
     // It completes: the lead hears it as the child's own news, never as a thread reminder.
-    const reminders = async () => (await getQueue(sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE).length;
+    const reminders = async () => (await told.rowsTo(sid)).filter((m) => m.source === THREAD_RECHECK_SOURCE).length;
     const remindersBefore = await reminders();
     await completeTask(child.id);
     for (const later of [6, 30, 120]) {

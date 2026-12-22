@@ -80,6 +80,8 @@ const CANNOT_EXPLAIN = new Set([
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
   'e.kind', 'e.at', 'e.key', 'e.described', 'e.exchange',
   'h.n', 'line.id', 'line.walnut',
+  // The Follow up box compares the card's holder with the node it is on (an id): its line names that task by its title.
+  'cardOwner.task_id',
 ])
 
 /**

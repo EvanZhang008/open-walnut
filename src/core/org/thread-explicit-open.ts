@@ -33,7 +33,7 @@ import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
 import { applyDescription, applyLatest, noteTitleTaken } from './thread-latest-write.js';
 import { stillChat } from './thread-chat-first.js';
-import { heldAsChat } from './thread-agent-files-switch.js';
+import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
@@ -171,7 +171,7 @@ export function chatChoiceLines(threads: readonly OrgThread[]): string[] {
 
 /** The receipt's words on the other open threads it lists (open_threads), and the merge if they are one matter. Pure. */
 export function chatChoiceWords(n: number, newId: string): string {
-  return ` You hold ${n} other open thread${n === 1 ? '' : 's'} (open_threads): if it is one of their matters, thread_update {"id":"${newId}","merge_into":"<its id>"}.`;
+  return ` You hold ${n} other open thread${n === 1 ? '' : 's'} (open_threads): if it is one of their matters, ${joinWords(newId, '<its id>')}.`;
 }
 
 /** The words the session reads after his messages went on an open thread (`into`). Pure. */

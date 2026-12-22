@@ -79,7 +79,7 @@ describe('every Follow up box names its thread', () => {
 
   it('the web box is given the card\'s own thread', () => {
     // His words go through the card's one way out of his sight (useLeaveCard.ts), to the card's own thread.
-    expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<FollowUp threadId=\{t\.id\} title=\{t\.title\} owner=\{owner\} failure=\{leave\.failure\} onSend=\{\(text, images\) => leave\.words\('follow-up', text, \(\) => onFollowUp\(t\.id, text, images\)\)\}/)
+    expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<FollowUp threadId=\{t\.id\} title=\{t\.title\} owner=\{owner\} cardOwner=\{t\.owner\} failure=\{leave\.failure\} onSend=\{\(text, images\) => leave\.words\('follow-up', text, \(\) => onFollowUp\(t\.id, text, images\)\)\}/)
   })
 
   it('no other Follow up composer exists unlisted', () => {
