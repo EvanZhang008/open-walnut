@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MinuteCollector } from '../../../src/core/health-monitor/collect.js'
 import { bootAfterReboot, bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation, type FixTaskInput, type TellTaskInput } from '../../../src/core/health-monitor/engine.js'
 import { BUILTIN_ALARMS, setCustomAlarms } from '../../../src/core/health-monitor/alarms.js'
@@ -44,6 +44,10 @@ interface Harness {
   mode: { v: 'record' | 'start' | 'off' }
   /** tellTask throws (a full host, a send that failed). */
   failTell?: boolean
+  /** The next auto-fixes end when the test says so. */
+  slowFix?: Promise<{ ok: boolean; detail: string }>
+  /** The next fix tasks open when the test says so. */
+  slowOpen?: Promise<void>
 }
 
 let dir: string
@@ -59,7 +63,7 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-async function harness(opts: { pid?: number; exitTrace?: string; now?: number; build?: string | null; lastPlannedStop?: { reason: string; pid: number; takenAt: number; build?: string } | null; machineBootAt?: number } = {}): Promise<Harness> {
+async function harness(opts: { pid?: number; exitTrace?: string; now?: number; build?: string | null; lastPlannedStop?: { reason: string; pid: number; takenAt: number; build?: string } | null; machineBootAt?: number; actsOn?: boolean; actWaitMs?: number } = {}): Promise<Harness> {
   const clock = { now: opts.now ?? START }
   const disk = { free: 200, usedPct: 40 }
   const GiB = 1024 ** 3
@@ -92,9 +96,11 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
     ...(opts.lastPlannedStop !== undefined ? { lastPlannedStop: async () => opts.lastPlannedStop ?? null } : {}),
     ...(opts.machineBootAt !== undefined ? { machineBootAt: () => opts.machineBootAt ?? null } : {}),
     ...(opts.actsOn === false ? { actsOn: () => false } : {}),
+    ...(opts.actWaitMs !== undefined ? { actWaitMs: opts.actWaitMs } : {}),
     fixMode: async () => h.mode.v,
-    autoFix: async (id, labels) => { h.autoFixes.push(id); h.autoFixLabels.push(labels); return { ok: true, detail: `${id} ran` } },
+    autoFix: async (id, labels) => { h.autoFixes.push(id); h.autoFixLabels.push(labels); if (h.slowFix) return h.slowFix; return { ok: true, detail: `${id} ran` } },
     openFixTask: async (input) => {
+      if (h.slowOpen) await h.slowOpen
       h.fixes.push(input); const id = `task-${++n}`; h.open.add(id)
       if (input.mode === 'start') h.live.add(id)
       return { taskId: id, started: input.mode === 'start' }
@@ -166,6 +172,62 @@ describe('health monitor engine', () => {
     expect(h.fixes).toHaveLength(1)
     expect(h.reopened.map((r) => r.taskId)).toEqual(['task-1'])
     expect(h.reopened[0]!.text).toContain('host.link{host=devbox}')
+  })
+
+  describe('an action that takes long never holds the ticks', () => {
+    it('sampling and the other alarms go on while an auto-fix runs, no second one starts, and its result is recorded when it ends', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      let end!: (r: { ok: boolean; detail: string }) => void
+      h.slowFix = new Promise((resolve) => { end = resolve })
+      h.disk.free = 20
+      h.disk.usedPct = 96
+      await minutes(h, 16)
+      expect(h.m.alarms['disk.free'].state).toBe('ALARM')
+      const rows = h.m.minuteRows.length
+      collectorHung(h, 3)
+      await minutes(h, 16)
+      expect(h.m.minuteRows.length).toBe(rows + 16)
+      expect(h.m.alarms['session.hung'].state).toBe('ALARM')
+      expect(h.autoFixes).toEqual(['disk-sweep'])
+      expect(h.m.alarms['disk.free'].actions).toEqual([])
+      end({ ok: true, detail: 'freed 3 GB' })
+      await vi.waitFor(() => expect(h.m.alarms['disk.free'].actions).toMatchObject([{ kind: 'auto-fix', ok: true, detail: 'freed 3 GB' }]))
+      // It ended between ticks, so it saved its own record.
+      await vi.waitFor(async () => {
+        await h.m.flushed()
+        expect((await new HealthStore(dir).loadState()).alarms['disk.free'].actions).toMatchObject([{ kind: 'auto-fix', ok: true }])
+      })
+    })
+
+    it('an auto-fix that outlasts its grace counts as failed, and the alarm still reaches its fix task', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      let end!: (r: { ok: boolean; detail: string }) => void
+      h.slowFix = new Promise((resolve) => { end = resolve })
+      h.disk.free = 20
+      h.disk.usedPct = 96
+      await minutes(h, 50)
+      expect(h.m.alarms['disk.free'].actions[0]).toMatchObject({ kind: 'auto-fix', ok: false, detail: 'disk-sweep was still running after 30 minutes' })
+      await vi.waitFor(() => expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.free']))
+      expect(h.autoFixes).toEqual(['disk-sweep'])
+      end({ ok: true, detail: 'freed 3 GB' })
+      await vi.waitFor(() => expect(h.m.alarms['disk.free'].actions.filter((a) => a.kind === 'auto-fix')).toMatchObject([{ ok: true, detail: 'freed 3 GB' }]))
+    })
+
+    it('a slow fix task holds no tick, opens once, and the next alarm waits its turn behind it', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      let open!: () => void
+      h.slowOpen = new Promise<void>((resolve) => { open = resolve })
+      h.disk.free = 20
+      h.disk.usedPct = 96
+      await minutes(h, 50)
+      const rows = h.m.minuteRows.length
+      collectorHung(h, 3)
+      await minutes(h, 16)
+      expect(h.m.minuteRows.length).toBe(rows + 16)
+      expect(h.fixes).toHaveLength(0)
+      open()
+      await vi.waitFor(() => expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.free', 'session.hung']))
+    })
   })
 
   it('disk: the auto-fix runs first; after its grace the user gets the card AND a task is filed to free space', async () => {

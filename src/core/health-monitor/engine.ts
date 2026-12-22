@@ -10,7 +10,10 @@
  *    as many again for investigations (log alarms and Walnut Health's own errors), each
  *    pool counted on its own so a day of log spikes never starves the disk alarm;
  *    an alarm over its cap says so on the Health page and tries again later;
- *  - an auto-fix runs once per episode; `then` waits its grace after it;
+ *  - an auto-fix runs once per episode; `then` waits its grace after it, and one still running when
+ *    the grace ends counts as failed;
+ *  - a tick waits for actions ACT_WAIT_MS at most, all alarms together: the sample and the other
+ *    alarms never wait for a slow one;
  *  - a muted or disabled alarm still evaluates but does nothing.
  */
 
@@ -48,6 +51,16 @@ const MAX_LOG_ALARMS = 60
  */
 export const BOOT_GRACE_MS = 10 * 60_000
 
+/** How long one tick waits for the actions it began, all alarms together; a slower one goes on beside the ticks. */
+const ACT_WAIT_MS = 5_000
+
+/** True when `p` ended within `ms`. `p` never rejects. */
+async function endsWithin(p: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); timer.unref?.() })
+  try { return await Promise.race([p.then(() => true), late]) } finally { clearTimeout(timer) }
+}
+
 export type { EngineDeps, FixMode, FixTaskInput, TellTaskInput, TellTaskResult } from './types.js'
 
 export class HealthMonitor {
@@ -65,6 +78,14 @@ export class HealthMonitor {
   private ticking = false
   private stopped = false
   private ticks = 0
+  /** What this tick may still wait for actions, in ms (ACT_WAIT_MS at its start). */
+  private actWaitLeft = 0
+  /** Alarms whose next step (a task, a route, a card) runs or waits its turn now. */
+  private readonly stepping = new Set<string>()
+  /** Next steps run one at a time: the daily caps and "one task per fault" are read, then written. */
+  private stepChain: Promise<void> = Promise.resolve()
+  /** Auto-fixes running now, by alarm, and when each began. */
+  private readonly autoFixing = new Map<string, number>()
   private saveChain: Promise<void> = Promise.resolve()
   readonly now: () => number
 
@@ -143,6 +164,7 @@ export class HealthMonitor {
       this.addRow(row)
       this.addSigs(t, sigs)
       void this.deps.store.appendMinute(row).catch((err) => log.obs.warn('health monitor: minute not written', { error: String(err) }))
+      this.actWaitLeft = this.deps.actWaitMs ?? ACT_WAIT_MS
       await this.evaluateAll(now)
       this.ticks++
       if (this.ticks % 5 === 0) this.saveLogs()
@@ -359,6 +381,26 @@ export class HealthMonitor {
     if (next === 'ALARM') await this.act(def, inst, reason, now)
   }
 
+  /**
+   * Wait for an action the tick began, within what the tick has left to wait; a slower one goes on by
+   * itself and saves the state when it ends (2026-12-22: the low-disk sweep ran 23 minutes inside its
+   * tick, and for all of them the monitor took no sample and judged no alarm).
+   */
+  private async besideTicks(inst: AlarmInstanceState, what: string, action: Promise<void>): Promise<void> {
+    let late = false
+    const done = action
+      .catch((err) => log.obs.warn('health monitor: action failed', { alarm: inst.id, action: what, error: err instanceof Error ? err.message : String(err) }))
+      // The tick that began a quick one saves; a late one saves its own record. Not after stop(): the
+      // next server owns the file then.
+      .then(() => { if (late && !this.stopped) this.save() })
+    const from = performance.now()
+    const ended = await endsWithin(done, Math.max(0, this.actWaitLeft))
+    this.actWaitLeft -= performance.now() - from
+    if (ended) return
+    late = true
+    log.obs.info('health monitor: action goes on beside the ticks', { alarm: inst.id, action: what })
+  }
+
   /** Back to OK: retire the card, and tell a task that works on it (never start one for that). */
   private recovered(def: AlarmDef, inst: AlarmInstanceState, now: number): void {
     inst.clearedAt = now
@@ -380,16 +422,50 @@ export class HealthMonitor {
     if (this.deps.actsOn?.() === false || this.held(inst, now)) return
     const { autoFix, then, graceMin = 30 } = def.action
     if (autoFix && !inst.actions.some((a) => a.kind === 'auto-fix')) {
-      let r: { ok: boolean; detail: string }
-      try { r = await this.deps.autoFix(autoFix, inst.labels) } catch (err) { r = { ok: false, detail: err instanceof Error ? err.message : String(err) } }
-      inst.actions.push({ at: now, kind: 'auto-fix', ok: r.ok, detail: r.detail })
-      log.obs.info('health monitor: auto-fix ran', { alarm: inst.id, fix: autoFix, ok: r.ok, detail: r.detail })
-      this.deps.onChange?.()
+      const running = this.autoFixing.get(inst.id)
+      if (running === undefined) await this.besideTicks(inst, autoFix, this.autoFix(autoFix, inst, now))
+      else if (now - running >= graceMin * MINUTE_MS) {
+        // One that never ends counts as failed after the grace, so the alarm still reaches a task.
+        this.autoFixed(inst, autoFix, running, { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
+      }
       return
     }
     const fixAt = inst.actions.find((a) => a.kind === 'auto-fix')?.at
     if (fixAt !== undefined && now - fixAt < graceMin * MINUTE_MS) return
-    if (then === 'none') return
+    if (then === 'none' || this.stepping.has(inst.id)) return
+    this.stepping.add(inst.id)
+    this.stepChain = this.stepChain.then(async () => {
+      // Its turn may come minutes later, behind a slow one: only what still rings and may act does.
+      if (!this.stopped && inst.state === 'ALARM' && !this.held(inst, this.now())) await this.nextStep(def, inst, reason, now)
+    }).catch((err) => log.obs.warn('health monitor: action failed', { alarm: inst.id, action: then, error: err instanceof Error ? err.message : String(err) }))
+      .finally(() => { this.stepping.delete(inst.id) })
+    await this.besideTicks(inst, then, this.stepChain)
+  }
+
+  /** Run an alarm's auto-fix and record how it ended, unless the alarm is in a later episode by then. */
+  private async autoFix(id: string, inst: AlarmInstanceState, now: number): Promise<void> {
+    const episode = inst.actions
+    this.autoFixing.set(inst.id, now)
+    let r: { ok: boolean; detail: string }
+    try { r = await this.deps.autoFix(id, inst.labels) } catch (err) { r = { ok: false, detail: err instanceof Error ? err.message : String(err) } }
+    this.autoFixing.delete(inst.id)
+    // The alarm cleared and rang again while it ran: that episode gets a fix of its own.
+    if (inst.actions === episode) this.autoFixed(inst, id, now, r)
+  }
+
+  /** One auto-fix record per episode: a late end replaces "was still running". */
+  private autoFixed(inst: AlarmInstanceState, id: string, at: number, r: { ok: boolean; detail: string }): void {
+    const rec: AlarmActionRecord = { at, kind: 'auto-fix', ok: r.ok, detail: r.detail }
+    const i = inst.actions.findIndex((a) => a.kind === 'auto-fix')
+    if (i >= 0) inst.actions[i] = rec
+    else inst.actions.push(rec)
+    log.obs.info('health monitor: auto-fix ran', { alarm: inst.id, fix: id, ok: r.ok, detail: r.detail })
+    this.deps.onChange?.()
+  }
+
+  /** The step after the auto-fix and its grace: the owner, the route, the card, a fix task. */
+  private async nextStep(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): Promise<void> {
+    const { then } = def.action
     // A task that owns the problem hears it instead of a new fix task (the user's card still goes out).
     const owner = ownerOf(effectiveOverride(this.state.overrides, inst.id, inst.defId), def.ownerTask)
     if (then === 'route') { await this.routed(def, inst, reason, now, owner); return }

@@ -58,7 +58,9 @@ export class FixTasks {
   ) {}
 
   record(inst: AlarmInstanceState, prev: AlarmActionRecord | undefined, r: Omit<AlarmActionRecord, 'at' | 'kind'>, now: number): void {
-    inst.actions = inst.actions.filter((a) => a !== prev)
+    // In place: the list itself is the episode (engine.ts autoFix tells a new one by a new list).
+    const i = prev ? inst.actions.indexOf(prev) : -1
+    if (i >= 0) inst.actions.splice(i, 1)
     inst.actions.push({ at: now, kind: 'fix-task', ...r })
     this.deps.onChange?.()
   }

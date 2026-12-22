@@ -176,6 +176,8 @@ export interface EngineDeps {
   /** The build this server runs (commit and build time, null from source): see bootOnSameBuild in exit-trace.ts. */
   build?: string | null
   now?: () => number
+  /** How long one tick waits for its actions (tests; ACT_WAIT_MS otherwise). */
+  actWaitMs?: number
   /** The server's exit trace (shutdown cut-offs are read from it at boot). */
   exitTraceFile?: string | null
   /** When the machine itself last started (ms): a boot after it with the boot before it earlier was a reboot of the machine, not of the server. Unset: never a reboot. */
