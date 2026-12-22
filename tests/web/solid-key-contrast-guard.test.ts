@@ -221,8 +221,16 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     expect(scopes.some((s) => /(^|,\s*)\.session-panel(,|$)/.test(s)), 'the rule that gives a chat its accent').toBe(true)
     expect(measured.length).toBe(scopes.length * 4)
     // No surface but the page sets the shares or the shade: the ones read above are the ones a key gets.
+    // The ink key of a thread card takes no accent: its own words and fill are read below.
+    const ink = '.org-thread.is-keys-below .org-thread-ack-all'
     for (const token of ['--btn-primary-share', '--btn-primary-share-hover', '--btn-shade', '--on-accent']) {
-      expect([...new Set(all.filter((d) => d.name === token).map((d) => d.scope))], token).toEqual([':root'])
+      expect([...new Set(all.filter((d) => d.name === token && d.scope !== ink).map((d) => d.scope))], token).toEqual([':root'])
+    }
+    const inkRule = Object.fromEntries(all.filter((d) => d.scope === ink).map((d) => [d.name, d.value]))
+    expect(inkRule).toMatchObject({ '--on-accent': 'var(--bg)', '--btn-primary-fill': 'var(--fg)', '--btn-primary-fill-hover': 'var(--fg-secondary)' })
+    for (const theme of THEMES) for (const fill of ['--fg', '--fg-secondary']) {
+      const r = ratio(colour(rootValue('--bg', theme), theme), colour(rootValue(fill, theme), theme))
+      expect(r, `${theme}: the ink key's words on ${fill} read ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
     }
   })
 

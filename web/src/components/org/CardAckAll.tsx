@@ -64,7 +64,7 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message this key reads.
   const carrier = below ? carrierOf(boxes) : null;
-  const n = all.n + (carrier && all.patch.ack_answers?.some((a) => a.id === carrier.id) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
+  const n = all.n + (carrier && !greyed(carrier) && isRead(carrier) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
       {ackRepliesLabel(n)}
