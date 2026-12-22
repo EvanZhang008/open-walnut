@@ -111,7 +111,7 @@ function liveNoteTitle(kind: 'missing' | 'empty', label: string): string {
 }
 
 /** The list's empty line: a title, what Enter does (hint), or a listing still on its way. */
-export interface PathListEmpty { title: string; hint?: string; loading?: boolean }
+export interface PathListEmpty { title: string; hint?: ReactNode; loading?: boolean }
 
 export const PathList = forwardRef<HTMLDivElement, Props>(function PathList(
   {

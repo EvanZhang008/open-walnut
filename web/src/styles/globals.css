@@ -3052,7 +3052,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* A question's options read as the permission rows beside them: one full-width row each. */
 .ask-user-question-card .qp-options:not(.qp-options--rows) { flex-direction: column; align-items: stretch; }
 .ask-user-question-card .qp-options:not(.qp-options--rows) > .qp-option { width: 100%; text-align: left; box-sizing: border-box; }
-.qp-option.qp-option--keyed { position: relative; padding-left: 32px; }
+.qp-option.qp-option--keyed { position: relative; }
+/* The inset holds the number cap. A touch screen draws no cap (wn-keyboard-only), so no inset there. */
+@media not all and (pointer: coarse) { .qp-option.qp-option--keyed { padding-left: 32px; } }
 /* Only colours ease on a question's choices: a choice's box never animates its size or place. */
 .ask-user-question-card .qp-option { transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
 /* Picked reads at once and as strongly as a picked permission row: the ring, no easing in. */
@@ -6100,10 +6102,8 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   color: var(--fg-secondary);
   font-size: var(--font-size-sm);
 }
-/* A finger has no arrow keys: the line says which message, the "+" menu steps. */
-@media (pointer: coarse) {
-  .chat-recall-hint-keys { display: none; }
-}
+/* A finger has no arrow keys: the line says which message, the "+" menu steps. The keys are
+   wn-keyboard-only (overlay-family.css); a phone's width has no room for them either. */
 .session-panel.is-phone-layer .chat-recall-hint-keys { display: none; }
 .chat-recall-hint-keys kbd {
   display: inline-block;
@@ -6364,6 +6364,8 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The key before the words is words too: the line's own type, no cap. */
+.mention-group-verb kbd { font: inherit; }
 .mention-row {
   display: flex;
   align-items: center;

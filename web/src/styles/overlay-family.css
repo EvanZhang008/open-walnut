@@ -309,6 +309,18 @@ html .wn-key {
   text-align: center;
 }
 
+/* What names a key shows only where keys are. On a touch screen (`pointer: coarse`, the app's one
+   sign of it: chat/touch-return.ts) a key hint, a foot that holds nothing but hints (KeyHints marks
+   it) and any cap or words marked wn-keyboard-only take no room: a finger has no arrows, Tab or Esc
+   to press (2026-12-22: at 393 px the mention palette and a draft's folder picker each ended in two
+   lines of key hints, 51 px). !important: a view's own display rule must not bring a key back.
+   A tablet with a keyboard beside it loses the hints too; its keys still act.
+   tests/web/keyboard-only-touch.test.ts. */
+@media (pointer: coarse) {
+  html .wn-key-hint,
+  html .wn-keyboard-only { display: none !important; }
+}
+
 /* A tooltip the hover tip hid (components/common/hover-tip.ts) takes no room and draws nothing. */
 html .wn-tip[hidden] { display: none; }
 

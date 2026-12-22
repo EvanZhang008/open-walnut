@@ -190,7 +190,7 @@ export function CeoComposer({ req, onClose }: { req: CeoComposerRequest; onClose
       </div>
       {error && <div className="ceo-composer-error" role="alert">{error}</div>}
       <div className="ceo-composer-foot">
-        <span className="ceo-composer-hint">⌘↵ to send</span>
+        <span className="ceo-composer-hint wn-keyboard-only">⌘↵ to send</span>
         <button type="button" className="btn btn-sm btn-ghost" disabled={sending} onClick={() => onClose(false)}>Cancel</button>
         <button aria-busy={sending ? true : undefined} type="button" className="btn btn-sm btn-primary" data-testid="ceo-composer-send" disabled={(!words && !gate.micBusy && !gate.waiting) || sending || waitingForList} onClick={gate.send} {...dictationWaitProps(gate)}>
           {sending ? 'Sending…' : 'Send'}

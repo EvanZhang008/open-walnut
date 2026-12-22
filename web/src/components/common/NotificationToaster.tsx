@@ -477,7 +477,7 @@ function MessageToast({ toast, phone, more, onDismiss, onPin, onRead, navigate, 
           }}
         >
           {toast.action.label}
-          {toast.actionKeyHint && keyed && <kbd className="notification-toast-kbd">{toast.actionKeyHint}</kbd>}
+          {toast.actionKeyHint && keyed && <kbd className="notification-toast-kbd wn-keyboard-only">{toast.actionKeyHint}</kbd>}
         </button>
       )}
       {/* A toast with its own clock (an Undo) shows how long it has left. */}

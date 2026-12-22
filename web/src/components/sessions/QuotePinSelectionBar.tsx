@@ -893,7 +893,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
           <div className="quote-pin-comment-foot">
             {/* The same promise as a doc comment's card (DocCommentCard), and what Esc does. */}
             <div className="quote-pin-comment-hint" title="Sent with your next message. Esc keeps a draft.">
-              Sent with your next message<span className="quote-pin-comment-keys"><span aria-hidden="true">{'\u00a0·\u00a0'}</span>Esc keeps a draft</span>
+              Sent with your next message<span className="quote-pin-comment-keys wn-keyboard-only"><span aria-hidden="true">{'\u00a0·\u00a0'}</span>Esc keeps a draft</span>
             </div>
             {/* Discard throws the words away; an Esc keeps them as the passage's draft. */}
             <button

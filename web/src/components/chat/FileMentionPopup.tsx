@@ -547,7 +547,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                   </Suspense>
                 ) : (
                   filtered[selectedIndex]?.type === 'dir'
-                    ? <EmptyState size="row" title="This is a folder" hint="Press → or ⏎ to open it, ⌘⏎ to select it." />
+                    ? <EmptyState size="row" title="This is a folder" hint={<span className="wn-keyboard-only">Press → or ⏎ to open it, ⌘⏎ to select it.</span>} />
                     : <EmptyState size="row" title="Select a file to preview" />
                 )}
               </div>

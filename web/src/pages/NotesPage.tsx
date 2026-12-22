@@ -1352,7 +1352,7 @@ function NotesEmptyState({ onNewNote }: { onNewNote: () => void }) {
       size="pane"
       icon={ICON_NOTE}
       title="No note open"
-      hint={<>Pick one from the list, or press <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd> to find one.</>}
+      hint={<>Pick one from the list<span className="wn-keyboard-only">, or press <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd> to find one</span>.</>}
       action={{ label: 'New note', onClick: onNewNote }}
       testId="notes-empty-state"
     />

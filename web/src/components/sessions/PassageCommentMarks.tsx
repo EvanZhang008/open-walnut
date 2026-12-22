@@ -420,7 +420,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
               />
               <div className="passage-comment-card-edit-foot">
                 <span className="passage-comment-card-edit-hint" data-testid="passage-comment-edit-hint" role={refused ? 'status' : undefined}>
-                  {refused ? 'Being sent now, so it keeps its words' : 'Enter saves · Esc keeps the old words'}
+                  {refused ? 'Being sent now, so it keeps its words' : <span className="wn-keyboard-only">Enter saves · Esc keeps the old words</span>}
                 </span>
                 <button
                   type="button"

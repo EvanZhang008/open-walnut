@@ -230,7 +230,7 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
                     {...(phone ? { role: q.multiSelect ? 'checkbox' : 'radio', 'aria-checked': picked.includes(opt.label) } : {})}
                     onClick={() => { setKeyPick(null); pick(qi, opt.label); }}
                   >
-                    {keyed && oi < 9 && <kbd className="prompt-key" aria-hidden="true">{oi + 1}</kbd>}
+                    {keyed && oi < 9 && <kbd className="prompt-key wn-keyboard-only" aria-hidden="true">{oi + 1}</kbd>}
                     {phone && <span className="qp-option-mark" aria-hidden="true" />}
                     <OptionLabel label={opt.label} {...(phone ? { className: 'qp-option-label' } : {})} />
                     {/* A description that only repeats the label says nothing. */}
@@ -259,7 +259,7 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
       })}
       {phone && !complete && <div className="ask-user-submit-hint">Answer every question to submit.</div>}
       {keysOn && questions[keyQ]?.options.length > 0 && (
-        <div className="permission-request-keyhint" aria-hidden="true">
+        <div className="permission-request-keyhint wn-keyboard-only" aria-hidden="true">
           {promptKeyHint(keyFocus, keyPick
             // Picked with a digit: what Enter does, in the permission card's words ("Enter: Allow once").
             ? `${complete ? (questions.length === 1 ? `Enter: ${(selections[questions[keyPick.qi]?.question ?? ''] ?? []).join(', ')}` : 'Enter: submit') : 'Enter: next question'} \u00b7 Esc: undo`
@@ -617,7 +617,7 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
                 send(c);
               }}
             >
-              {keysOn && keys[i] <= 9 && <kbd className="prompt-key" aria-hidden="true">{keys[i]}</kbd>}
+              {keysOn && keys[i] <= 9 && <kbd className="prompt-key wn-keyboard-only" aria-hidden="true">{keys[i]}</kbd>}
               {asRows ? (
                 <span className="permission-choice-text">
                   <span className="permission-choice-label">{label(c)}</span>
@@ -649,7 +649,7 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
         <div className={`permission-request-note-off${noteBlocked ? ' is-blocked' : ''}`}>Allow is off while a note is typed. Clear it to allow.</div>
       )}
       {keysOn && (
-        <div className={`permission-request-keyhint${noteBlocked || enterEarly ? ' is-blocked' : ''}`} aria-hidden="true">
+        <div className={`permission-request-keyhint wn-keyboard-only${noteBlocked || enterEarly ? ' is-blocked' : ''}`} aria-hidden="true">
           {promptKeyHint(keyFocus, picked !== null && choices[picked]
             // A pick made: say what Enter sends, and how to take it back.
             ? `Enter: ${choices[picked].savedTo ? `save to ${choices[picked].savedTo}` : label(choices[picked])} \u00b7 Esc: undo`

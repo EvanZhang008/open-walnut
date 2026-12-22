@@ -123,7 +123,7 @@ export function CodeContextMenu({ target, onClose, onCopy, onAsk, onFindReferenc
         {items.map((it) => (
           <button key={it.key} role="menuitem" onClick={run(it.action)}>
             <span className="code-ctx-label">{it.label}</span>
-            {it.hint && <span className="code-ctx-hint">{it.hint}</span>}
+            {it.hint && <span className="code-ctx-hint wn-keyboard-only">{it.hint}</span>}
           </button>
         ))}
       </div>

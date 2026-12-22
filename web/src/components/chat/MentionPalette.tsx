@@ -145,9 +145,11 @@ type GroupId = 'task' | 'files';
 
 const GROUP_LABEL: Record<GroupId, string> = { task: 'Tasks', files: 'Files' };
 const GROUP_VERB: Record<GroupId, string> = {
-  task: '⏎ inserts a task reference',
-  files: '⏎ inserts a file ref',
+  task: 'inserts a task reference',
+  files: 'inserts a file ref',
 };
+/** The key that takes a row, before a group's words: on a touch screen it goes and the words stay. */
+const VERB_KEY = <kbd className="wn-keyboard-only">⏎</kbd>;
 
 /** Render `text` with the fuzzy-matched positions wrapped in <mark>. */
 function Highlighted({ text, positions }: { text: string; positions: number[] }) {
@@ -536,7 +538,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
         <div key={`lg-${sourceId}`} data-group={`src:${sourceId}`} data-lane={lane}>
           <div className="mention-group-head">
             <span className="mention-group-name">{labelOf(sourceId)}</span>
-            <span className="mention-group-verb">⏎ inserts a reference</span>
+            <span className="mention-group-verb">{VERB_KEY} inserts a reference</span>
           </div>
           {rowsOf.map(renderSourceRow)}
         </div>
@@ -550,7 +552,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
         <div className="mention-group-head">
           <span className="mention-group-name">{activeSource.label}</span>
           <span className="mention-group-verb">
-            {sourceQuery.trim() ? '⏎ inserts a reference' : 'Recent · type to search · ⏎ inserts a reference'}
+            {!sourceQuery.trim() && 'Recent · type to search · '}{VERB_KEY} inserts a reference
           </span>
           {tabLoading && <span className="mention-searching" title="Searching…" />}
         </div>
@@ -581,7 +583,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
           <div data-group="task">
             <div className="mention-group-head">
               <span className="mention-group-name">{GROUP_LABEL.task}</span>
-              <span className="mention-group-verb">{GROUP_VERB.task}</span>
+              <span className="mention-group-verb">{VERB_KEY} {GROUP_VERB.task}</span>
               {search.loading && <span className="mention-searching" title="Searching…" />}
             </div>
             {taskRows.map((ranked) =>
@@ -607,7 +609,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
         <div className="mention-group-head">
           <span className="mention-group-name">{GROUP_LABEL.files}</span>
           <span className="mention-group-verb">
-            {GROUP_VERB.files}{atRoot ? '' : ` · in ${relativeTo(rootPath, browseDir)}`}
+            {VERB_KEY} {GROUP_VERB.files}{atRoot ? '' : ` · in ${relativeTo(rootPath, browseDir)}`}
           </span>
         </div>
         {filesError && <UnavailableState size="row" role="presentation" testId="mention-empty" title="Couldn't list files here" detail={filesError} />}

@@ -18,9 +18,9 @@ type LabelAction = { kind: 'close' } | { kind: 'tool'; tool: DrawingTool } | { k
 
 /** The three tools: one is always picked, so they are the shared segmented control (a radiogroup). */
 const TOOL_OPTIONS: ReadonlyArray<SegmentedOption<DrawingTool>> = [
-  { value: 'pen', label: <>Pen <kbd>P</kbd></>, ariaLabel: 'Pen' },
-  { value: 'eraser', label: <>Eraser <kbd>E</kbd></>, ariaLabel: 'Eraser' },
-  { value: 'text', label: <>Text <kbd>T</kbd></>, ariaLabel: 'Text' },
+  { value: 'pen', label: <>Pen <kbd className="wn-keyboard-only">P</kbd></>, ariaLabel: 'Pen' },
+  { value: 'eraser', label: <>Eraser <kbd className="wn-keyboard-only">E</kbd></>, ariaLabel: 'Eraser' },
+  { value: 'text', label: <>Text <kbd className="wn-keyboard-only">T</kbd></>, ariaLabel: 'Text' },
 ];
 
 const undoKeyLabel = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
@@ -276,15 +276,15 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
           {/* reselect: a press on the picked tool keeps the label being typed, as a press on any tool does. */}
           <SegmentedControl aria-label="Tool" value={tool} options={TOOL_OPTIONS} disabled={busy} reselect onChange={(name) => afterLabel({ kind: 'tool', tool: name })} />
           <span className="drawing-pad-tools-gap" />
-          <button type="button" className="btn btn-sm" disabled={busy || (!items.length && !text?.value.trim())} onClick={() => afterLabel({ kind: 'undo' })} aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">Undo <kbd>{undoKeyLabel}</kbd></button>
-          <button type="button" className="btn btn-sm" disabled={busy || !nonempty} onClick={() => afterLabel({ kind: 'clear' })} aria-label="Clear" title="Clear (Shift+Backspace)">Clear <kbd>⇧⌫</kbd></button>
+          <button type="button" className="btn btn-sm" disabled={busy || (!items.length && !text?.value.trim())} onClick={() => afterLabel({ kind: 'undo' })} aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">Undo <kbd className="wn-keyboard-only">{undoKeyLabel}</kbd></button>
+          <button type="button" className="btn btn-sm" disabled={busy || !nonempty} onClick={() => afterLabel({ kind: 'clear' })} aria-label="Clear" title="Clear (Shift+Backspace)">Clear <kbd className="wn-keyboard-only">⇧⌫</kbd></button>
         </div>
         <div className="drawing-pad-paper" data-tool={tool}>
           <canvas ref={canvas} width={DRAWING_WIDTH} height={DRAWING_HEIGHT} aria-label="Drawing canvas" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd} />
           {text && textLayout && <textarea ref={textArea} className="drawing-pad-text" aria-label="Canvas text" data-no-draft="document" disabled={busy} value={text.value} onChange={(e) => setText({ ...text, value: e.target.value })} style={{ left: `${textLayout.at.x / DRAWING_WIDTH * 100}%`, top: `${textLayout.at.y / DRAWING_HEIGHT * 100}%`, width: `${textLayout.width / DRAWING_WIDTH * 100}%`, height: `calc(var(--drawing-scale) * ${Math.min(DRAWING_HEIGHT - 4, textLayout.height)}px)`, fontSize: `calc(var(--drawing-scale) * ${DRAWING_TEXT_SIZE}px)` }} rows={1} wrap="soft" spellCheck={false} />}
         </div>
         <footer className="drawing-pad-footer">
-          <span role={error || !textFits ? 'alert' : undefined}>{!textFits ? 'This label is taller than the canvas. Shorten it or press Esc to cancel.' : error ?? (text ? 'Click the canvas or press ⌘Enter / Ctrl+Enter to keep text. Esc cancels text.' : 'Close keeps your sketch in this composer.')}</span>
+          <span role={error || !textFits ? 'alert' : undefined}>{!textFits ? <>This label is taller than the canvas. Shorten it<span className="wn-keyboard-only"> or press Esc to cancel</span>.</> : error ?? (text ? <>Click the canvas<span className="wn-keyboard-only"> or press ⌘Enter / Ctrl+Enter</span> to keep text.<span className="wn-keyboard-only"> Esc cancels text.</span></> : 'Close keeps your sketch in this composer.')}</span>
           {text && <BoxMic boxRef={textArea} text={text.value} setText={(value) => setText((t) => (t ? { ...t, value } : t))} handleRef={textMic} target={text.at} disabled={busy} />}
           <button type="button" className="btn btn-primary drawing-pad-attach" aria-busy={busy || undefined} onClick={attachGate.send} disabled={busy || ((!textFits || !nonempty || !canAttach) && !attachGate.waiting)} title={!canAttach ? 'Attachment limit reached' : 'Add this picture to your message'} {...dictationWaitProps(attachGate)}>{busy ? 'Attaching…' : 'Attach drawing'}</button>
         </footer>

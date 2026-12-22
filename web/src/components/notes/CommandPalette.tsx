@@ -335,7 +335,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       <PaletteModal onClose={close} />
       <div className="notes-cmdk wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="notes-cmdk-input-row">
-          <span className="notes-cmdk-glyph" aria-hidden>{'⌘K'}</span>
+          <span className="notes-cmdk-glyph wn-keyboard-only" aria-hidden>{'⌘K'}</span>
           <MicInput fieldClassName="mic-field-grow" data-no-draft="picker"
             ref={inputRef}
             className="notes-cmdk-input"
@@ -363,7 +363,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
           {rows.length === 0 && !searching && (
             q
               ? <EmptyState size="row" title={<>No notes match “{q}”</>} hint={<>Press <kbd className="wn-key">↵</kbd> to create <strong>{q}</strong>.</>} />
-              : <EmptyState size="row" title="No notes yet" hint={<>Press <kbd className="wn-key">⌘↵</kbd> for a blank note.</>} />
+              : <EmptyState size="row" title="No notes yet" hint={<span className="wn-keyboard-only">Press <kbd className="wn-key">⌘↵</kbd> for a blank note.</span>} />
           )}
           {/* First fetch in flight with nothing to keep showing — subtle hint
               instead of a lone "Create note" row flashing on every keystroke. */}

@@ -117,7 +117,10 @@ sheet as on a page (`tests/web/phone-finger-targets.test.ts`). A picker that pop
 draft's folder picker, the model picker) is a phone layer too. One with a box of its own over a
 list names the height it needs on a phone (`phoneMinHeight`, `useMenuPlacement`), lands over its
 pill when the room by it is less, and carries its own close key; a composer's menu stays in the
-room above the composer. Other keys: a chip's, pill's or row's remove draws
+room above the composer. What names a key (a key hint, a foot of hints, a cap beside a control,
+words such as "Shift+Tab") is `wn-key-hint` or `wn-keyboard-only`: on a touch screen
+(`pointer: coarse`) it takes no room, and the words that say what a tap does stay
+(`tests/web/keyboard-only-touch.test.ts`). Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it

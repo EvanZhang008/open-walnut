@@ -241,7 +241,7 @@ export function QuickTaskConfirm({
           {...dictationWaitProps({ waiting: !!createWaiting })}>
           {submitting ? 'Creating…' : 'Create'}
         </button>
-        <span className="qtc-confirm-key-hint">Enter to create · Esc to close</span>
+        <span className="qtc-confirm-key-hint wn-keyboard-only">Enter to create · Esc to close</span>
       </div>
     </div>
   );

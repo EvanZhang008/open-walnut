@@ -69,7 +69,7 @@ export function HostTabBar({ tabs, selected, dots, onSelect }: {
           </Chip>
         );
       })}
-      <span className="sps-host-hint">Shift+Tab</span>
+      <span className="sps-host-hint wn-keyboard-only">Shift+Tab</span>
     </div>
   );
 }

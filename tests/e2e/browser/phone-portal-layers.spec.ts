@@ -287,3 +287,80 @@ test('a draft\'s model picker is a phone layer: its engine keys and rows take a 
   await page.setViewportSize({ width: 320, height: 568 })
   await expectFingerTargets(page, '.model-picker', 'the model picker at 320 px')
 })
+
+/** What is in sight and names a key: a cap, a hint, or anything under the keyboard-only mark. */
+const keyNamesInSight = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('kbd, .wn-key-hint, .wn-keyboard-only'))
+  .filter((el) => el.getClientRects().length > 0)
+  .map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(' ')[0]} "${(el.textContent ?? '').trim().slice(0, 24)}"`))
+
+// 2026-12-22, measured at 393 px on a touch screen: the mention palette and the folder picker each
+// ended in two lines of key hints (51 px), the file popup in one, and the host row said "Shift+Tab".
+test('a touch screen shows nothing that names a key: the mention palette, the file popup and the folder picker', async ({ page }) => {
+  const draft = await openDraft(page)
+  // Typed and cleared, opened and closed: nothing is sent, nothing is started.
+  const input = draft.locator('.chat-input-textarea').first()
+  await input.click()
+  await input.pressSequentially('@')
+  const palette = page.locator('.mention-palette')
+  await expect(palette).toBeVisible()
+  await expect(palette.locator('.wn-menu-foot')).toHaveCount(1)
+  await expect(palette.locator('.wn-menu-foot')).toBeHidden()
+  // A group still says what a tap on its rows does; the key before the words is gone.
+  const verb = palette.locator('.mention-group-verb').first()
+  await expect(verb).toBeVisible()
+  await expect(verb).toContainText('inserts a')
+  await expect(verb.locator('kbd')).toBeHidden()
+  expect(await keyNamesInSight(page), 'the mention palette').toEqual([])
+
+  await input.fill('')
+  await input.pressSequentially('@?')
+  const files = page.locator('.file-mention-popup')
+  await expect(files).toBeVisible()
+  await expect(files.locator('.wn-menu-foot')).toHaveCount(1)
+  expect(await keyNamesInSight(page), 'the file popup').toEqual([])
+  await input.fill('')
+
+  await draft.locator('.draft-composer-bar .session-action-chip').first().click()
+  const picker = page.locator('.session-path-selector.is-phone-layer')
+  await expect(picker).toBeVisible()
+  await expect(picker.locator('.wn-menu-foot')).toHaveCount(1)
+  await expect(picker.locator('.sps-host-hint')).toHaveCount(1)
+  expect(await keyNamesInSight(page), 'the folder picker').toEqual([])
+  // The foot's two lines went to the list.
+  expect((await picker.locator('.sps-path-list').boundingBox())!.height, 'the list has the foot\'s room').toBeGreaterThanOrEqual(300)
+  await picker.locator('input').first().fill('/tm')
+  await expect(picker.locator('.sps-status-btn')).toBeVisible()
+  await expect(picker.locator('input').first()).toHaveAttribute('placeholder', 'Type your path…')
+  expect(await keyNamesInSight(page), 'the folder picker with a path typed').toEqual([])
+  await picker.locator('input').first().fill('')
+})
+
+test.describe('a narrow window with a keyboard', () => {
+  test.use({ hasTouch: false, isMobile: false })
+
+  // The hints go with the touch screen, not with the width: a pointer that is fine has keys beside it.
+  test('keeps its key hints at a phone\'s width', async ({ page }) => {
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'this page has a fine pointer').toBe(false)
+    const draft = await openDraft(page)
+    const input = draft.locator('.chat-input-textarea').first()
+    await input.click()
+    await input.pressSequentially('@')
+    const palette = page.locator('.mention-palette')
+    await expect(palette).toBeVisible()
+    await expect(palette.locator('.wn-menu-foot .wn-key-hint').first()).toBeVisible()
+    await expect(palette.locator('.mention-group-verb kbd').first()).toBeVisible()
+    // The key before a group's words is words: the line's own type, no cap.
+    const type = await palette.locator('.mention-group-verb').first().evaluate((el) => {
+      const key = getComputedStyle(el.querySelector('kbd')!)
+      const line = getComputedStyle(el)
+      return { key: [key.fontFamily, key.fontSize, key.fontWeight], line: [line.fontFamily, line.fontSize, line.fontWeight] }
+    })
+    expect(type.key).toEqual(type.line)
+    await input.fill('')
+    await draft.locator('.draft-composer-bar .session-action-chip').first().click()
+    const picker = page.locator('.session-path-selector')
+    await expect(picker).toBeVisible()
+    await expect(picker.locator('.wn-menu-foot .wn-key-hint').first()).toBeVisible()
+    await expect(picker.locator('.sps-host-hint')).toBeVisible()
+  })
+})

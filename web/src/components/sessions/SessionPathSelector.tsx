@@ -876,7 +876,7 @@ export function SessionPathSelector({
         ? (createOption && createTarget
           ? { title: 'Folder does not exist', hint: 'Press Enter to create it and start here.' }
           : { title: 'Folder not found', hint: 'Pick a host tab to create it.' })
-      : { title: 'No matches', hint: 'Press ⇧Enter to use this path.' })
+      : { title: 'No matches', hint: <span className="wn-keyboard-only">Press ⇧Enter to use this path.</span> })
     : dirs.length === 0
       ? { title: 'No session history yet', hint: 'Type a path (e.g. ~/projects) to browse.' }
       : { title: 'No paths match your search' };
@@ -908,7 +908,7 @@ export function SessionPathSelector({
           value={editMode ? shownFieldPath(editingPath, fieldHome) : query}
           ghost={ghost}
           editing={editMode}
-          placeholder={editMode ? 'Type your path… (Enter select, ⇧Enter use it, Esc back)' : 'Type a folder path, or pick one below'}
+          placeholder={editMode ? 'Type your path…' : 'Type a folder path, or pick one below'}
           onChange={v => {
             // A hand edit forgets the row the user took: a typed folder takes the tab's first row.
             takenRowRef.current = null;
@@ -1001,7 +1001,7 @@ export function SessionPathSelector({
 
       {/* Key hints live here (not in the placeholder) so the placeholder can say
           what the popover is FOR — new users scan purpose first, keys later. */}
-      <KeyHints className="sps-keys-hint" hints={[['↑↓', 'navigate'], ['Enter', 'select or use path'], ['→', 'complete'], ['⇧Enter', 'use it'], ['Esc', 'close']]} />
+      <KeyHints className="sps-keys-hint" hints={[['↑↓', 'navigate'], ['Enter', 'select or use path'], ['→', 'complete'], ['⇧Enter', 'use it'], ['Esc', editMode ? 'back' : 'close']]} />
 
     </div>
   );

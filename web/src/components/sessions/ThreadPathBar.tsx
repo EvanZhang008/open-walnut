@@ -120,7 +120,7 @@ export const ThreadPathBar = memo(function ThreadPathBar(p: ThreadPathBarProps) 
         })}
       </ol>
       {!p.narrow && p.segments.length > 1 && (
-        <span className="tree-path-hint" aria-hidden="true" title={`${mod}[ / ${mod}] ${p.split ? 'move the pages' : 'move along the path'}`}>
+        <span className="tree-path-hint wn-keyboard-only" aria-hidden="true" title={`${mod}[ / ${mod}] ${p.split ? 'move the pages' : 'move along the path'}`}>
           <kbd>{mod}[</kbd><kbd>{mod}]</kbd>
           <span>{p.split ? 'move the pages' : 'move along the path'}</span>
         </span>
