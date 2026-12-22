@@ -212,6 +212,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'voice_answer_dip',
+    category: 'voice',
     name: 'The voice dips when it hears you',
     description: 'In a browser that takes its own sound out of the microphone (Chrome), voice mode turns the answer it is reading down for a moment when the microphone hears the beginning of a sound. When it is you talking, you are heard sooner and the answer stops; when nothing follows, the answer is back at its level within a second. Other browsers and this device\'s own voice read as before. Needs Voice conversation on. "Every experiment on" does not turn this on: it changes how every answer sounds, so it keeps its own switch. Off: the answer is read at one level, as before.',
     summary: 'In Chrome, the voice dips for a moment when the mic hears something, so talking over it is heard sooner.',

@@ -119,14 +119,14 @@ describe('the rule that sets a dip off', () => {
     expect(DUCK_OPTIONS.depth).toBeGreaterThan(0)
     expect(DUCK_OPTIONS.depth).toBeLessThan(1)
     expect(DUCK_OPTIONS.holdMs).toBeGreaterThanOrEqual(200)
-    expect(dipMs(DUCK_OPTIONS.holdMs)).toBeLessThan(1000)
+    expect(dipMs(DUCK_OPTIONS.holdMs)).toBeLessThan(1000) // wall-clock-ok: a setting's own constants compared; no clock is read
     expect(DUCK_OPTIONS.startMs).toBeGreaterThanOrEqual(0)
     expect(DUCK_OPTIONS.startMs).toBeLessThan(CANCELLED_BARGE_IN_OPTIONS.startMs)
     // Once the free dips are spent it takes more than one loud sample, and still less than the talk-over itself.
     expect(DUCK_OPTIONS.strictMs).toBeGreaterThan(DUCK_OPTIONS.startMs)
     expect(DUCK_OPTIONS.strictMs).toBeLessThan(CANCELLED_BARGE_IN_OPTIONS.startMs)
     // The budget's bound: the dips of one window, each at its whole length, are a quarter of the window at most.
-    expect(DUCK_OPTIONS.maxDips * dipMs(DUCK_OPTIONS.holdMs)).toBeLessThanOrEqual(DUCK_OPTIONS.windowMs / 4)
+    expect(DUCK_OPTIONS.maxDips * dipMs(DUCK_OPTIONS.holdMs)).toBeLessThanOrEqual(DUCK_OPTIONS.windowMs / 4) // wall-clock-ok: a setting's own constants compared; no clock is read
   })
 
   it('a dip is not asked for again while it lasts, and the next one starts once it is back up', () => {
