@@ -30,8 +30,9 @@ export const LITERAL = /^(?:\(\)\s*=>\s*)?(?:'[^']*'|"[^"]*"|-?\d+|true|false|nu
 
 // Walnut's own two state hooks are React's state behind a setter that passes over the value held
 // (web/src/hooks/useSetOnChange.ts; web/src/hooks/held-state.ts, which hands a ref out between the
-// value and the setter): a choice kept in one is kept in component state all the same.
-const DECL = /const\s*\[\s*(\w+)\s*,\s*(?:\w+\s*,\s*)?(\w+)\s*,?\s*\]\s*=\s*(?:React\.)?(?:useState|useSetOnChange|useHeldState)\b\s*/g
+// value and the setter, a place a caller may leave empty): a choice kept in one is kept in
+// component state all the same.
+const DECL = /const\s*\[\s*(\w+)\s*,\s*(?:\w*\s*,\s*)?(\w+)\s*,?\s*\]\s*=\s*(?:React\.)?(?:useState|useSetOnChange|useHeldState)\b\s*/g
 const VIEW_DECL = /const\s*\[\s*(\w+)\s*,\s*(\w+)\s*[,\]][^\]=]*\]?\s*=\s*(?:[\w.]+\.)?useView\b/g
 
 export interface StateDecl { name: string; setter: string; start: string; line: number }
