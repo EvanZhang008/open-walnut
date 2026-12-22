@@ -79,7 +79,7 @@ export async function openLook(page: Page, look: Look, v: View, phone = false): 
   await expect(rail.getByTestId('thread-organize-key')).toBeVisible({ timeout: 30_000 })
   if (phone) {
     await page.setViewportSize({ width: v.width, height: v.height })
-    await expect.poll(() => page.evaluate((rail) => !!document.querySelector(rail)?.closest('.app-shell-navigation, .is-phone-layer') && window.innerWidth <= 768, RAIL), { timeout: 10_000, message: 'drawn in a phone layout' }).toBe(true)
+    await expect.poll(() => page.evaluate((rail) => !!document.querySelector(rail)?.closest('.app-shell-navigation, .is-phone-layer') && window.matchMedia('(max-width: 768px), (pointer: coarse) and (max-height: 500px)').matches, RAIL), { timeout: 10_000, message: 'drawn in a phone layout' }).toBe(true)
   }
   await framesDrawn(page, 8)
   return rail

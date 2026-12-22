@@ -231,15 +231,22 @@
   }
 
   /* 44 px in all, the picked pill still inset by 2 px (2026-11-04 review: with no padding the
-     picked segment drew as a square tab). */
+     picked segment drew as a square tab). Every segmented control of a pane is this one, a small
+     one too: the pane's rows are 44 px forms, so the family's small control (choice-controls.css,
+     a 28 px track with its targets in its own padding) is drawn as the rest here. */
   .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .settings-segmented {
     height: auto;
+    max-width: 100%;
+    margin: 0;
     padding: 2px;
+    background-clip: border-box;
+    clip-path: none;
   }
 
-  .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .settings-segment {
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .settings-segmented > .settings-segment {
     height: 40px;
     min-width: 44px;
+    margin: 0;
   }
 
   /* No text under 12 px on a phone (C19): every badge in the pane, the desktop ones are 11. */

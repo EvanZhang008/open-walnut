@@ -113,8 +113,8 @@ describe('each shared control has its phone finger rule at its definition', () =
     expect(find(list, /\.wn-seg\.wn-seg-sm > \.wn-seg-item::before$/, 'height')?.value).toBe('max(100%, 44px)');
     expect(find(list, /\.wn-seg\.wn-seg-sm > \.wn-seg-item::before$/, 'position')?.value).toBe('absolute');
     expect(px44(find(list, small, 'min-height')?.value), 'the strip holds the targets').toBe(true);
-    expect(find(list, small, 'padding')?.value).toBe('8px 0');
-    expect(find(list, small, 'margin-block')?.value, 'and takes no more room than its track').toBe('-8px');
+    expect(find(list, small, 'padding')?.value).toBe('8px');
+    expect(find(list, small, 'margin')?.value, 'and takes no more room than its track').toBe('-8px');
     expect(find(list, small, 'background-clip')?.value, 'the track is drawn 28 px tall').toBe('content-box');
     expect(px44(find(list, /\.wn-disclosure:not\(\.wn-disclosure-inline, \.wn-disclosure-icon\)$/, 'min-height')?.value)).toBe(true);
     expect(find(list, /\.toggle-switch\.settings-switch:not\(\.wn-switch-sm\)$/, 'width')?.value).toBe('51px');

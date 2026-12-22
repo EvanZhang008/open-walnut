@@ -1105,16 +1105,22 @@ fieldset.wn-group {
      key's centred 44 px target, so beside keys it is as tall as they are and its line does not grow
      (2026-12-22: the Threads list's List / Tree stood 48 px tall beside a 28 px Organize, two
      heights in one line). The strip scrolls sideways and so clips what is past its padding box: the
-     room for the targets is the strip's own padding, 8 px above and below the track, which takes no
-     room in the line (the margin takes it back) and draws nothing (the track is the content box,
-     its corners a 14 px circle). The track's 2 px round the segments are theirs: a margin above and
-     below each, and before the first and after the last. */
+     room for the targets is the strip's own padding, 8 px round the track, which takes no room in
+     the line (the margin takes it back, and a stretched strip is as wide as its line again) and
+     draws nothing: the track is the content box, round as ever (the family's radius less the
+     padding), and nothing shows or takes a tap beside it (segments scrolled past its ends are cut
+     there). The track's 2 px round the segments are theirs: a margin above and below each, and
+     before the first and after the last. */
   :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm {
     min-height: 44px;
-    margin-block: -8px;
-    padding: 8px 0;
-    border-radius: 14px / 22px;
+    max-width: calc(100% + 16px);
+    margin: -8px;
+    padding: 8px;
     background-clip: content-box;
+    clip-path: inset(0 8px);
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm.wn-seg-fill {
+    width: calc(100% + 16px);
   }
   :is(.app-shell-navigation, .is-phone-layer) .wn-seg.wn-seg-sm > .wn-seg-item {
     min-height: 0;
