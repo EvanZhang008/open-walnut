@@ -398,7 +398,7 @@ async function shotGreyed(page: Page, l: Layout, id: string): Promise<void> {
   const vp = page.viewportSize()!
   const x = Math.max(0, r.x - 8), y = Math.max(0, r.y - 8)
   console.log(`[thread-list-bar-one-height] picture one-${l.shot}-greyed: the row is ${r.height} px tall, ${r.width} px wide; the greyed card ${c.height} px tall`)
-  await page.screenshot({ path: `${SHOTS}/one-${l.shot}-greyed.png`, clip: { x, y, width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(c.y + Math.min(c.height, 320) + 8 - y, vp.height - y) } })
+  await page.screenshot({ path: `${SHOTS}/one-${l.shot}-greyed.png`, clip: { x, y, width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(c.y + Math.min(c.height, 480) + 8 - y, vp.height - y) } })
   await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
   await frames(page, 6)
 }
