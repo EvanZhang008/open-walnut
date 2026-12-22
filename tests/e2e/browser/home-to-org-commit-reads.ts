@@ -50,7 +50,9 @@ type Switch = 'home>org' | 'org>home'
  * file). A reader not on it fails, and so does a switch with more forced layouts than its `most`, or
  * a reader with more than its own. The list may only shrink, and ends empty.
  *
- * Home > Org made exactly 41 in every round of every run, in both engines (2026-12-15, 30 rounds
+ * Home > Org makes 21 at most in both engines since the chat box's controls row reads its controls'
+ * widths only when what they depend on changed (2026-12-22, main CI: four runs, three rounds each).
+ * Before that it made exactly 41 in every round of every run, in both engines (2026-12-15, 30 rounds
  * each; 42 while the reader anchor asked the first row's style to tell a live row's wrapper, and 38
  * before style reads stopped hiding the box read after them: the open measurement's visibility
  * check then its box, the thread map's padding then its height): its `most` is exact, and a switch
@@ -75,7 +77,7 @@ type Reader = { at: string; most?: number; exact?: boolean; sometimes?: undefine
 interface Allowed { most: number; exact?: boolean; whole?: number; readers: Record<string, Reader> }
 const READERS: Record<Switch, Allowed> = {
   'home>org': {
-    most: 41,
+    most: 21,
     exact: true,
     readers: {
       // The row measures its items in its commit (readWhole) and itself in its layout effect, the
