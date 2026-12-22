@@ -1,101 +1,417 @@
 {
+  "apps/mail/mail-groups.css": [
+    ".mail-group-twist svg",
+    ".mail-group-twist svg",
+    ".mail-group.open .mail-group-twist svg"
+  ],
   "apps/mail/mail.css": [
-    ".mail-row-strip > span"
+    ".mail-row-strip > span",
+    ".mail-tail-row[aria-expanded='true'] svg",
+    ".mail-tail-twist svg",
+    ".mail-twist svg",
+    ".mail-twist[aria-expanded='true'] svg"
+  ],
+  "components/actions/ask-card.css": [
+    ".app-shell-navigation .ask-card button:is(*, ._)"
   ],
   "components/approvals/approvals.css": [
     ".approval-aside > span",
-    ".approval-aside > span:nth-child(2)"
+    ".approval-aside > span:nth-child(2)",
+    ".approval-dialog-list li button",
+    ".approval-dialog-list li button:hover",
+    ".approval-ran-by code",
+    ".approval-thread-box[data-ack-stay-box] .approval-actions > button",
+    "[data-ack-stay] .approval-thread-box[data-approval-held] button:where(.approval-actions > button):is(*, ._)"
+  ],
+  "components/chat/camera/camera-dock.css": [
+    ".camera-dock-refused svg"
   ],
   "components/chat/drawing-pad.css": [
     ".drawing-pad-footer span",
     ".drawing-pad-footer span"
   ],
+  "components/common/empty-state.css": [
+    ".empty-state-actions > button",
+    ".empty-state-icon svg"
+  ],
   "components/drawing/drawing-workspace.css": [
     ".drawing-diagram-note[data-phase=\"error\"] span",
     ".drawing-name-button > span",
+    ".drawing-workspace .excalidraw .App-toolbar__extra-tools-trigger svg",
     ".drawing-workspace-conflict span",
     ".drawing-workspace-files-head > span:first-child",
     ".drawing-workspace-warning span"
   ],
+  "components/notes/extensions/math-render.css": [
+    ".tiptap code:has(> .notes-math-source-hidden)"
+  ],
+  "components/notes/notes-editor.css": [
+    ".notes-bubble-actions button code",
+    ".notes-editor .tiptap table td",
+    ".notes-editor .tiptap table td",
+    ".notes-editor:not(.global-notes-editor-inline) .tiptap code",
+    ".notes-editor:not(.global-notes-editor-inline) .tiptap pre code",
+    ".notes-format-toolbar button code"
+  ],
   "popout/ext-panel.css": [
-    ".ext-home-composer.is-grown .ext-home-act > span:last-child"
+    ".ext-chip-page .ext-chip-fav svg",
+    ".ext-home-composer.is-grown .ext-home-act > span:last-child",
+    ".ext-home-dock-chip .ext-chip-fav svg",
+    ".ext-panel-attached-page-ic svg",
+    ".ext-taskpage-back-icon svg"
+  ],
+  "styles/apps-page.css": [
+    ".app-shell-navigation :is(.apps-make-ideas, .apps-make-manual-row) button",
+    ".app-shell-navigation :is(.apps-make-ideas, .apps-make-manual-row) button::before",
+    ".apps-app-glyph svg",
+    ".apps-builtin-icon svg",
+    ".apps-fact-value code",
+    ".apps-fact-value code",
+    ".apps-make-ideas button",
+    ".apps-make-ideas button:hover",
+    ".apps-make-manual-row button",
+    ".apps-make-manual-row button:hover",
+    ".apps-quick-icon svg"
   ],
   "styles/attachments.css": [
+    ".attachment-ring svg",
     ".chat-attachments-note.is-warning > span:first-child",
-    ".file-card-progress > span"
+    ".chat-image-preview.is-waiting .attachment-ring svg",
+    ".chat-image-preview.is-waiting .attachment-ring svg",
+    ".file-card-progress > span",
+    ".file-glyph svg"
+  ],
+  "styles/attention-banner.css": [
+    ".hpb-message code",
+    ".nfc-host-list code"
+  ],
+  "styles/badge.css": [
+    ".badge > svg",
+    ".state-word > svg"
+  ],
+  "styles/board-kanban-controls.css": [
+    ".kanban-project-filter-x svg"
   ],
   "styles/board-status.css": [
     ".board-status .bs-c-next > span",
-    ".board-status .bs-c-where > span"
+    ".board-status .bs-c-where > span",
+    ".board-status .bs-ring svg",
+    ".board-status .bs-row td",
+    ".board-status .bs-row td",
+    ".board-status .bs-row-needs td",
+    ".board-status .bs-row:hover td"
+  ],
+  "styles/buttons.css": [
+    ".btn-icon svg",
+    ".btn-icon.btn-sm svg"
   ],
   "styles/chat-earlier.css": [
     ".chat-earlier-divider span"
   ],
+  "styles/chat-palette.css": [
+    ".chat-message-user .markdown-body :not(pre) > code",
+    ".session-msg-user .markdown-body :not(pre) > code"
+  ],
   "styles/code-block.css": [
+    ".markdown-body .md-code.md-code > pre > code",
+    ".md-code-btn > svg",
     ".md-code-rail > div"
+  ],
+  "styles/content-actions.css": [
+    ".ceo-composer-attached svg",
+    ".content-actions [data-state='done'] svg"
+  ],
+  "styles/context-menu-setting.css": [
+    ".wn-context-menu-pill-icon svg"
+  ],
+  "styles/corner-stack.css": [
+    ".corner-stack .notification-toast:not(.nfc-perm-toast) .notice-tools > button"
+  ],
+  "styles/draft-v6-menus.css": [
+    ".draft-v6-wm-name code"
+  ],
+  "styles/draft-v6-where.css": [
+    ".draft-v6-wc-chev svg"
+  ],
+  "styles/draft-v6.css": [
+    ".draft-v6-field button:not(.draft-v6-field-open)",
+    ".draft-v6-line-text code",
+    ".draft-v6-tile-icon.is-term svg"
+  ],
+  "styles/engine-settings-popover-footer.css": [
+    ".engine-settings-file-open code",
+    ".engine-settings-file-open:hover code",
+    ".engine-settings-popover .engine-settings-file code"
   ],
   "styles/engine-settings-popover.css": [
     ".engine-settings-popover-alert > span"
+  ],
+  "styles/engine-settings.css": [
+    ".engine-settings-file code"
   ],
   "styles/engine-switch.css": [
     ".task-earlier-divider span"
   ],
   "styles/file-doc-bar.css": [
-    ".fv-more-path-dir > span"
+    ".fv-doc-bar .fv-skip-btn svg",
+    ".fv-more-path-dir > span",
+    ".fv-save-state-mark svg",
+    ".session-file-explorer-node .sfe-icon svg",
+    ".sfe-crumb-sep svg",
+    ".sfe-recent-file .sfe-icon svg"
+  ],
+  "styles/filter-bar.css": [
+    ".fb-check svg",
+    ".fb-check-box svg",
+    ".fb-item-icon svg",
+    ".fb-page-head > button"
+  ],
+  "styles/filter-toolbar-base.css": [
+    ".tp-btn svg"
+  ],
+  "styles/focus-spaces.css": [
+    ".focus-banner svg"
   ],
   "styles/globals.css": [
     ".agent-card-meta > span::before",
     ".agent-card-meta > span:first-child::before",
+    ".agent-search-open-session-icon svg",
+    ".agent-search-row-circle svg",
     ".agent-search-skeleton span",
     ".agent-search-skeleton span",
     ".agent-search-skeleton span:nth-child(1)",
     ".agent-search-skeleton span:nth-child(2)",
     ".agent-search-skeleton span:nth-child(3)",
+    ".build-plugin-manual code",
+    ".cal-ctx-menu button",
+    ".cal-ctx-menu button:hover",
     ".chat-plus-menu-item > span:not(.chat-plus-menu-key)",
+    ".chat-plus-menu-item svg",
+    ".chat-plus-menu-key > svg",
     ".chat-plus-menu-toggle > span:not(.chat-plus-menu-switch)",
+    ".chat-tool-block-result.markdown-body code",
+    ".claude-stream-text.markdown-body code",
+    ".code-ctx-label code",
+    ".code-ctx-menu button",
+    ".create-plugin-command code",
+    ".create-plugin-command code",
+    ".draft-decision-glyph svg",
+    ".fv-sheet-table td",
+    ".markdown-body code",
+    ".markdown-body pre code",
+    ".markdown-body table code",
+    ".markdown-body tbody tr:nth-child(even)",
+    ".markdown-body td",
+    ".mic-btn-sm svg",
+    ".mic-error-bubble .mic-error-dismiss svg",
+    ".mic-error-bubble svg",
+    ".mic-silence-warning svg",
     ".model-picker-details-note > span:first-child",
     ".model-picker-details-note > span:last-child",
     ".model-picker-details-row > span:last-child",
     ".model-picker-live:not(.model-picker-live-warn) > span:not(.model-picker-live-dot)",
+    ".new-launcher-btn svg",
+    ".notes-context-menu button",
+    ".notes-context-menu button:hover",
+    ".notes-editor .tiptap code",
+    ".notes-editor .tiptap pre code",
     ".notes-editor .tiptap ul[data-type=\"taskList\"] li > div",
+    ".notes-search-folder > svg",
+    ".notes-tree-attachments svg",
+    ".notes-tree-item.notes-search-result > svg",
+    ".notification-feed-item[data-settling] button",
+    ".notification-toast[data-settling] button",
+    ".perm-options-stack > button",
+    ".permission-grant-target code",
+    ".pinned-phase-picker .task-phase-icon-btn svg",
+    ".plugin-chat-view-header button",
+    ".plugin-chat-view-header button:hover",
     ".plugin-error-boundary span",
+    ".provenance-address code",
+    ".provenance-followup code",
+    ".provider-rail-item-locked > .provider-rail-icon > svg:first-child",
+    ".provider-rail-item-unavailable .provider-rail-icon > svg:first-child",
+    ".provider-rail-lock svg",
     ".quote-ask-mode > span:first-of-type",
+    ".quote-ask-mode > svg",
     ".quote-pin-pill.is-compact .quote-pin-pill-btn > span:nth-child(2)",
+    ".ref-panel-title code",
+    ".routine-check-help code",
     ".session-diff-ai-skeleton span",
     ".session-diff-ai-skeleton span",
     ".session-diff-ai-skeleton span:nth-child(1)",
     ".session-diff-ai-skeleton span:nth-child(2)",
     ".session-diff-ai-skeleton span:nth-child(3)",
+    ".session-diff-ai-text code",
+    ".session-diff-compare-strip code",
+    ".session-diff-filepane-renamed code",
+    ".session-diff-jump-flash > td",
     ".session-diff-notice span",
+    ".session-diff-rendered .markdown-body code",
+    ".session-diff-rendered .markdown-body td",
+    ".session-diff-rendered .markdown-body tr:nth-child(2n) td",
+    ".session-folder-gone-banner code",
+    ".session-notes-heading-actions .mic-btn svg",
+    ".session-panel-missing-body code",
+    ".session-plan-write-muted code",
+    ".session-terminal-error-icon > svg",
+    ".session-terminal-header .header-fit-icon svg",
     ".session-terminal-inline-note > span",
+    ".session-terminal-pane-close svg",
     ".session-terminal-path-notice > span",
-    ".wf-stage-meter > span"
+    ".session-terminal-plain-text code",
+    ".session-terminal-plain-text code",
+    ".session-terminal-selection-pop svg",
+    ".session-terminal-tab-close svg",
+    ".session-terminal-tab-split svg",
+    ".setup-usable-label code",
+    ".sfe-notice code",
+    ".sfe-refresh-btn.is-refreshing svg",
+    ".sfe-refresh-btn.is-refreshing svg",
+    ".sidebar-link svg",
+    ".sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-later svg",
+    ".sps-create-row code",
+    ".sps-hist-marker > svg",
+    ".suggest-accuracy-table td",
+    ".suggest-accuracy-table td:first-child",
+    ".suggest-accuracy-total td",
+    ".task-action-btn svg",
+    ".task-kebab-tier-btn-icon svg",
+    ".task-selection-action-icon svg",
+    ".tier-project-label-icon svg",
+    ".todo-detail-note.markdown-body code",
+    ".todo-detail-note.markdown-body pre code",
+    ".todo-detail-note.markdown-body td",
+    ".todo-filter-footer-icon svg",
+    ".todo-item-select-checkbox svg",
+    ".todo-pinned-stale-fold svg",
+    ".todo-pinned-sublabel-icon svg",
+    ".todo-recent-tier-dot svg",
+    ".usage-table tbody tr:hover",
+    ".usage-table td",
+    ".usage-table.clickable tbody tr",
+    ".wf-stage-link path",
+    ".wf-stage-link path",
+    ".wf-stage-link--loop path",
+    ".wf-stage-link--next path",
+    ".wf-stage-link--stream path",
+    ".wf-stage-meter > span",
+    ".wn-glyph > svg",
+    ".wn-text-icon > svg",
+    ":is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > button",
+    ":is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > button",
+    ":is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > button:has(+ .perm-note-toggle)",
+    "button",
+    "code"
+  ],
+  "styles/header-fit.css": [
+    ":is(.wn-context-menu-icon, .task-kebab-icon) > .mirrored-icon > svg"
   ],
   "styles/health-monitor.css": [
+    ".health-detail-row td",
+    ".health-detail-sig code",
     ".health-name > span",
     ".health-name > span:not(:first-child)",
-    ".health-small-facts > div"
+    ".health-row td",
+    ".health-row.is-open td",
+    ".health-row:hover td",
+    ".health-small-facts > div",
+    ".health-spark path",
+    ".health-spark-ALARM path",
+    ".health-spark-OK path"
   ],
   "styles/home-board.css": [
+    ".home-board-actions > button",
+    ".home-board-actions > button:hover",
     ".home-board-column-head > span",
     ".home-board-error > span",
-    ".home-board-project h3 > span"
+    ".home-board-error button",
+    ".home-board-project h3 > span",
+    ".home-board-sheet button:disabled"
+  ],
+  "styles/home-navigation.css": [
+    ".home-navigation-scroll .task-group-chip-icon svg",
+    ".navigation-icon svg",
+    ".todo-minibar-icon svg"
   ],
   "styles/host-fleet.css": [
-    ".hf-numbers > div"
+    ".hf-fit code",
+    ".hf-gauge svg",
+    ".hf-numbers > div",
+    ".hf-topo-mark rect"
+  ],
+  "styles/host-status.css": [
+    ".hft-hint code",
+    ".hft-hint code"
   ],
   "styles/human-inbox-items.css": [
     ".hii-candidate-pick span",
+    ".hii-item button",
+    ".hii-item code",
+    ".hii-selector button:where(:not(.btn-icon))",
+    ".hii-selector code",
     ".hii-selector footer > div"
   ],
+  "styles/input-box.css": [
+    ".app-shell-navigation .wn-field-icon svg",
+    ".wn-field-icon svg",
+    ".wn-field-key svg",
+    ".wn-input-send svg"
+  ],
+  "styles/keyboard-shortcuts.css": [
+    "button:has(> .shortcut-hint)"
+  ],
+  "styles/leader-hosts.css": [
+    ".rh-leader-note code"
+  ],
+  "styles/notice-card.css": [
+    ".wn-notice-avatar svg"
+  ],
+  "styles/org-chart.css": [
+    ".oc-task-icon svg"
+  ],
+  "styles/org-leaders.css": [
+    ".org-leader-eye svg"
+  ],
   "styles/org-page.css": [
+    ".org-locked-dock-item svg",
     ".org-router-overview-facts > div"
+  ],
+  "styles/org-rail.css": [
+    ".org-task-row > .org-task-circle svg",
+    ".org-task-section-icon svg"
+  ],
+  "styles/org-threads.css": [
+    ".org-thread-watch svg",
+    ".org-thread-watching-eye svg"
+  ],
+  "styles/overlay-family.css": [
+    "html .wn-menu > button",
+    "html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button",
+    "html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button"
+  ],
+  "styles/page-head.css": [
+    ".app-shell.app-shell-navigation .page-search-row button:is(*, ._):not(.wn-field *)"
+  ],
+  "styles/page-use.css": [
+    ".page-use-table td",
+    ".page-use-table td:first-child",
+    ".page-use-table td:first-child",
+    ".page-use-table td:first-child",
+    ".page-use-table td:nth-child(2)"
+  ],
+  "styles/passage-comments.css": [
+    ".passage-comment-marker > svg"
   ],
   "styles/passwords.css": [
     ".pw-agent-row.pw-agent-bad .pw-agent-text > span:first-child",
     ".pw-agent-text > span",
     ".pw-agent-text > span:last-child:not(:first-child)",
+    ".pw-agent-why code",
+    ".pw-agents code",
     ".pw-ext-addr span",
+    ".pw-ext-steps code",
+    ".pw-fav-on svg",
     ".pw-form-row > span:first-child",
     ".pw-form-top > span:first-child",
     ".pw-hint-shown span",
@@ -103,68 +419,234 @@
     ".pw-import-stats span",
     ".pw-meter-bars span",
     ".pw-sec-row:hover span:nth-child(2)",
-    ".pw-sec-tile span"
+    ".pw-sec-tile span",
+    ".pw-side-brand svg",
+    ".pw-site svg"
   ],
   "styles/pdf-preview.css": [
+    ".fv-pdf-password button",
     ".fv-pdf-text .markedContent span:not(.markedContent)",
     ".fv-pdf-text span"
   ],
+  "styles/phone-fixes-r2.css": [
+    ".app-shell-navigation .routines-view button:is(*, ._):not(.toggle-switch)",
+    ".app-shell-navigation .session-panel.is-phone-layer .session-panel-input .session-mode-bar button",
+    ".notification-panel li.hpb-row button:is(*, ._)"
+  ],
+  "styles/phone-fixes-r4.css": [
+    ".app-shell-navigation .markdown-body td"
+  ],
+  "styles/phone-fixes.css": [
+    ".app-shell-navigation .cal-toolbar .cal-cals-btn svg",
+    ".app-shell-navigation .cal-toolbar .cal-grid-controls > button:not(.cal-hours-toggle)"
+  ],
+  "styles/phone-layout.css": [
+    ".app-shell-navigation .notes-phone-back > svg",
+    ".app-shell-navigation .phone-topbar-btn svg",
+    ".app-shell-navigation .sidebar .sidebar-link .sidebar-icon svg",
+    ".app-shell-navigation .sidebar .sidebar-link > svg",
+    ".app-shell-navigation button"
+  ],
+  "styles/phone-pages.css": [
+    ".app-shell-navigation .cal-grid-controls button",
+    ".app-shell-navigation .cal-toolbar .cal-nav-btns button",
+    ".app-shell-navigation .notes-split-view .notes-format-toolbar code",
+    "html body .notification-panel.nfc-panel-wide .nfc-quiet-toggle button",
+    "html body .notification-panel.nfc-panel-wide .notification-feed-item button",
+    "html body .notification-panel.nfc-panel-wide .notification-panel-header button"
+  ],
   "styles/phone-session.css": [
-    ".app-shell-navigation :is(.session-panel, .main-page-chat, .draft-session-panel) span:where(.chat-earlier-divider span):is(*, ._)"
+    ".app-shell-navigation :is(.session-panel, .main-page-chat, .draft-session-panel) span:where(.chat-earlier-divider span):is(*, ._)",
+    ".phone-topbar .phone-bar-slot .session-web-chip.is-compact .session-web-chip-icon svg",
+    ".phone-topbar .phone-bar-slot .task-waiting-chip-icon svg"
+  ],
+  "styles/plugin-updates.css": [
+    ".plugin-provenance-list code",
+    ".plugin-store-installed .settings-row-copy code"
   ],
   "styles/pr-pill.css": [
+    ".phone-topbar .phone-bar-slot .pr-pill.is-compact .pr-pill-icon svg",
     ".pr-card .pr-card-check > span:not(.pr-card-check-mark):not(.pr-card-required)",
+    ".pr-card .pr-card-error code",
+    ".pr-card .pr-card-note code",
+    ".pr-card .pr-card-sub code",
     ".pr-pill .pr-pill-short > span",
     ".pr-pill .pr-pill-short span",
     ".pr-pill .pr-pill-short span::before"
+  ],
+  "styles/provenance-fold.css": [
+    ".provenance-ids code"
+  ],
+  "styles/provenance-quote.css": [
+    ".provenance-actions code"
   ],
   "styles/quick-sort.css": [
     ".quick-sort-confirm span",
     ".quick-sort-tally > span:not(:first-child)"
   ],
   "styles/quickbar.css": [
-    ".qb-foot > span:first-child"
+    ".qb-foot > span:first-child",
+    ".qb-mic svg"
+  ],
+  "styles/real-use.css": [
+    ".real-use[data-fit='small'] .ru-watch-table tr",
+    ".real-use[data-fit='small'] .settings-data-row > .ru-watch-table > tbody > tr:last-child",
+    ".real-use[data-fit='small'] .settings-data-row > .ru-watch-table td",
+    ".ru-more-row td",
+    ".ru-spark path",
+    ".ru-table .health-row td",
+    ".ru-watch-table td"
+  ],
+  "styles/remote-hosts.css": [
+    ".rh-join-command code",
+    ".rh-join-command code"
+  ],
+  "styles/rich-ink.css": [
+    "[data-ink] code:not([style])",
+    "[data-ink] pre code:not([style])",
+    "pre[data-ink] code:not([style])"
   ],
   "styles/routines-groups.css": [
     ".routine-action-error > span",
+    ".routine-facts code",
     ".routine-restored > span"
   ],
   "styles/saved-strip.css": [
     ".saved-strip-notice span"
   ],
+  "styles/scroll-jump.css": [
+    ".app-shell-navigation .scroll-to-bottom-btn svg",
+    ".scroll-to-bottom-btn svg"
+  ],
   "styles/session-app-pane.css": [
     ".session-app-pane-title > span:last-child"
   ],
+  "styles/session-browser-card.css": [
+    ".session-browser-replay-icon svg",
+    ".session-browser-replay-play svg"
+  ],
+  "styles/session-browser-chip.css": [
+    ".app-shell-navigation .phone-topbar.phone-topbar .phone-bar-slot .session-browser-chip.is-compact .session-browser-chip-icon svg"
+  ],
+  "styles/session-commit.css": [
+    ".scd-ok code"
+  ],
+  "styles/session-cost.css": [
+    ".session-cost-compare-table tbody td:last-child",
+    ".session-cost-compare-table tbody td:nth-child(2)",
+    ".session-cost-compare-table tr.is-current td",
+    ".session-cost-table tbody td:last-child",
+    ".session-cost-table td",
+    ".session-cost-table tfoot td",
+    ".session-cost-table tfoot td",
+    ".session-cost-tier td"
+  ],
+  "styles/session-kebab-groups.css": [
+    ".task-pin-opt-icon svg"
+  ],
   "styles/session-servers.css": [
+    ".session-servers-notice svg",
     ".session-servers-strip-stop-label > span"
   ],
   "styles/session-speed.css": [
-    ".session-speed-average-value + span::before"
+    ".session-speed-average-value + span::before",
+    ".session-speed-table tbody td",
+    ".session-speed-table td"
+  ],
+  "styles/session-supervision.css": [
+    ".session-cron-job-heading code"
+  ],
+  "styles/session-taskbar.css": [
+    ".session-taskbar-close svg",
+    ".session-taskbar-keep svg",
+    ".session-taskbar-more-row .session-taskbar-close svg",
+    ".session-taskbar-recent-pill .session-taskbar-close svg"
   ],
   "styles/session-usage.css": [
+    ".session-usage-dialog button:disabled",
     ".session-usage-heading > div",
     ".session-usage-row > div"
   ],
+  "styles/settings-backup.css": [
+    ".settings-row-help code",
+    ".settings-steps code"
+  ],
+  "styles/settings-nav-state.css": [
+    ".settings-container .settings-pane-back-chevron svg"
+  ],
   "styles/settings-rows.css": [
+    ".settings-data-row > table > tbody > tr:last-child",
+    ".settings-data-row > table > tbody > tr:last-child > td",
+    ".settings-data-row > table td:first-child",
+    ".settings-data-row > table td:last-child",
+    ".settings-group-footer code",
+    ".settings-row-copy code",
+    ".settings-row-help code",
     ".settings-row.settings-row-stacked > .settings-row-actions > div:has(> :is(input, textarea, .mic-field))",
     ".settings-row.settings-row-stacked > .settings-row-actions > span:has(> :is(input, textarea, .mic-field))"
   ],
+  "styles/settings-sections-addons.css": [
+    ".settings-usage-table tbody tr.is-active td",
+    ".settings-usage-table tbody tr:hover td",
+    ".settings-usage-table td",
+    ".settings-usage-table td:first-child",
+    ".settings-usage-table td:last-child",
+    ".settings-usage-table tr:last-child td"
+  ],
+  "styles/settings-shell.css": [
+    ".settings-pane-tile svg",
+    ".settings-pane-tile.settings-pane-tile-20 svg",
+    ".settings-plugin-body button:not(.toggle-switch, .settings-switch, .settings-segment)"
+  ],
   "styles/ssh-walkthrough.css": [
+    ".fr-command code",
     ".fr-walk-steps li > span"
   ],
+  "styles/status-sections.css": [
+    ".project-status-count-icon svg",
+    ".project-status-fold .project-status-count-icon svg",
+    ".status-section-heading-icon svg",
+    "html .app-shell-navigation .project-status-count-icon svg"
+  ],
   "styles/step-rows.css": [
+    ":root .process-fold > .tool-run-toggle .process-fold-chevron > svg",
     ":root .session-history .provenance-card .op-card-main .op-card-title > span",
     ":root .session-history .provenance-card > .op-card-summary > span",
+    ":root .session-history .provenance-card[data-cut=\"true\"] .op-card-more-chevron > svg",
+    ":root .session-history .tool-run-chevron--lead > svg",
     ":root .step-lifted-head > span"
   ],
+  "styles/task-detail-pane.css": [
+    ".is-phone-layer .tdp-footer button"
+  ],
+  "styles/task-status.css": [
+    ".task-status-pill-icon svg",
+    ".task-status-until-icon svg"
+  ],
+  "styles/tasks-page.css": [
+    ".tp-proj-pill .wn-glyph > svg",
+    ".tp-th-arrow svg"
+  ],
   "styles/thread-ack-stay.css": [
-    ".org-thread-state-stay > span"
+    ".org-thread-state-stay > span",
+    ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) button:is(*, ._):is([data-stay-live], [data-stay-live] *):not(:disabled, [data-stay-quiet], [data-stay-quiet] *)",
+    ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) button:is(*, ._):is([data-stay-quiet], [data-stay-quiet] *)",
+    ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) button:where(button:not(.thread-ack-stay-key)):is(*, ._):not([data-stay-live], [data-stay-live] *, .thread-ack-stay-label, .thread-ack-stay-label *)"
   ],
   "styles/thread-stack-chrome.css": [
+    ".thread-stack-back > svg",
     ".thread-tree-secondary > span",
     ".thread-tree-secondary-text > span"
   ],
+  "styles/thread-stack.css": [
+    ".thread-status-word svg",
+    ".thread-status-word[data-kind=\"answered\"] svg"
+  ],
+  "styles/thread-sweep.css": [
+    ".thread-sweep-said svg"
+  ],
   "styles/topics.css": [
+    ".topic-add-row-icon svg",
     ".topic-msg.is-walnut > span"
   ],
   "styles/tree-split.css": [
@@ -176,7 +658,49 @@
     ".turns-strip > span"
   ],
   "styles/usage-breakdown.css": [
+    ".usage-bd-chart svg",
     ".usage-bd-name span",
-    ".usage-bd-tip-row span"
+    ".usage-bd-spark path",
+    ".usage-bd-table td",
+    ".usage-bd-table td:first-child",
+    ".usage-bd-table td:last-child",
+    ".usage-bd-table tr:last-child td",
+    ".usage-bd-tip-row span",
+    ".usage-bd-unrecorded rect",
+    ".usage-ec-table td:first-child",
+    ".usage-ec-tasks tr:hover td"
+  ],
+  "styles/view-menu-choices.css": [
+    ".task-filter-chips .usage-chip-x svg",
+    ".tp-chip-icon svg",
+    ".vd-cat-icon svg",
+    ".vd-search-clear svg"
+  ],
+  "styles/voice-accuracy.css": [
+    ".va-trend-line path",
+    ".va-trend-line[data-lead='true'] path",
+    ".va-trend-plot svg"
+  ],
+  "styles/voice-conversation.css": [
+    ".voice-key svg"
+  ],
+  "styles/walnut-agent.css": [
+    ".ask-walnut-drawer-link-ic svg",
+    ".ask-walnut-drawer-search-ic svg",
+    ".draft-intent-ic svg",
+    ".draft-walnut-suggests .session-action-chip-ic svg"
+  ],
+  "styles/worker-fold.css": [
+    ".worker-fold-action svg",
+    ".worker-fold-all svg",
+    ".worker-fold-icon svg",
+    ".worker-fold-row-back svg"
+  ],
+  "styles/workspaces.css": [
+    ".draft-workspace-setup code",
+    ".project-scripts-file-head code",
+    ".project-scripts-file-head code",
+    ".project-scripts-note code",
+    ".workspace-preparing-changed code"
   ]
 }

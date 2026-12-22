@@ -2,14 +2,23 @@
  * Two more kinds of rule that cost a page by its size, beside the rules filed under no key
  * (css-subject-keys.test.ts). Both lists only shrink.
  *
- * 1. A rule whose styled compound names a `span` or a `div` and nothing else (`.wave span`,
- *    `.box > div:first-child`). An engine files such a rule under the tag, and tries it on every
- *    element of that tag it styles, anywhere on the page (web/css-subject-keys.ts). For most tags
- *    that is a few elements: a rule on `td` is tried on the cells. `span` and `div` are what the
- *    page is made of: a large part of the elements of a chat's rows is one or the other, so a rule of
- *    something that is not on the page at all, `.qb-wave span` as it was, is tried on every span
- *    of every row that enters a chat. A rule on a span or a div names it by a class or an
- *    attribute of its own (`.wave-bar`, `span.wave-bar` where the weight must stay).
+ * 1. A rule whose styled compound names a tag and nothing else (`.wave span`,
+ *    `.box > div:first-child`, `.card svg`). An engine files such a rule under the tag, and tries
+ *    it on every element of that tag it styles, anywhere on the page (web/css-subject-keys.ts).
+ *    For most tags that is a few elements: a rule on `h2` is tried on the headings. Some tags are
+ *    what the page is made of, and a rule of something that is not on the page at all, `.qb-wave
+ *    span` as it was, is then tried on every span of every row that enters a chat.
+ *    Such a tag is a CROWD: its elements are 2 in 100 or more of the elements of the repo's heavy
+ *    Home (four long chats and a pinned one), counted four ways: the whole page and the rows of
+ *    its first chat, with that chat in its column and in full screen. At that share a family of
+ *    fifty rules on the tag costs every element styled one more rule tried, which is what the
+ *    guard of the built page counts (tests/e2e/browser/new-row-rule-attempts.spec.ts). Counted
+ *    2026-12-22 (19,210 elements on the page, 41,983 with the chat in full screen), the largest of
+ *    each tag's four shares, in 100: span 47.75, div 10.38, td 9.87, path 7.27, svg 6.65, button
+ *    6.61, code 3.45, rect 3.14, tr 2.71. Under the line and left out: p 1.59, link 1.36 (the
+ *    head's, never in a row), polyline 1.32, li 0.99, th 0.99, and every other tag under 0.5.
+ *    A rule on a crowd tag names its element by a class or an attribute of its own (`.wave-bar`,
+ *    `span.wave-bar` where the weight must stay).
  *    The ones the sheets still hold are in css-crowd-tag-subjects-baseline.json, sheet by sheet,
  *    as the build ships them. A new one fails with its name; one that is gone fails until the
  *    baseline is lowered (`CSS_CROWD_TAG_RECORD=1 bun run test:focus tests/web/css-crowd-tag-subjects.test.ts`,
@@ -38,16 +47,21 @@ import { BUILD_REWRITES, RUNTIME_SHEETS, recorded, shipped, without, type Debt }
 const SRC = path.resolve(__dirname, '../../web/src')
 const BASELINE = path.join(__dirname, 'css-crowd-tag-subjects-baseline.json')
 
-/** The tags a page is mostly made of: a rule filed under one of them is tried on a large part of every element styled. */
-const CROWD_TAGS: ReadonlySet<string> = new Set(['span', 'div'])
+/**
+ * The tags the page is made of, by the count in this file's header: each is 2 in 100 or more of the
+ * heavy page's elements, so a rule filed under one of them is tried on that share of every element
+ * styled. A tag joins or leaves this list by a new count, written into the header.
+ */
+const CROWD_TAGS: ReadonlySet<string> = new Set(['span', 'div', 'td', 'path', 'svg', 'button', 'code', 'rect', 'tr'])
 
 /**
- * How many selectors the baseline holds (2026-12-21). It only goes down. A record run cannot raise
- * the baseline, but a rule renamed or a sheet moved needs CSS_CROWD_TAG_RECORD_ADD=1, which takes in
+ * How many selectors the baseline holds (2026-12-22: 480 with the nine tags; 102 on 2026-12-21,
+ * when the list held span and div alone). It only goes down. A record run cannot raise the
+ * baseline, but a rule renamed or a sheet moved needs CSS_CROWD_TAG_RECORD_ADD=1, which takes in
  * every new selector the tree holds at that moment: a rename leaves this number as it is, and an
  * addition has to raise it here, where it is read.
  */
-const CROWD_TAG_SUBJECTS = 102
+const CROWD_TAG_SUBJECTS = 480
 
 /** The crowd tag a selector is filed under when a tag is the only key of its styled compound, else null. */
 function crowdTagOf(complex: string): string | null {
@@ -56,16 +70,18 @@ function crowdTagOf(complex: string): string | null {
   return CROWD_TAGS.has(tag) ? tag : null
 }
 
-describe('crowdTagOf: a styled compound keyed by a span or a div alone', () => {
-  it('takes a span or a div with nothing else to file the rule under', () => {
+describe('crowdTagOf: a styled compound keyed by a crowd tag alone', () => {
+  it('takes a crowd tag with nothing else to file the rule under', () => {
     for (const s of ['.a span', '.a > div', 'span', '.a + div:first-child', '.a span:not(.b)', '.a div::before', '.a SPAN', '.a span:hover', '.a ~ div:nth-child(2)', '.a span:is(*, ._)']) {
       expect(crowdTagOf(s), s).not.toBeNull()
     }
     expect(crowdTagOf('.a span')).toBe('span')
     expect(crowdTagOf('.a > DIV:last-child')).toBe('div')
+    // Each tag of the list, in the forms the sheets write them.
+    expect(['.a td', '.a tr:hover', '.card svg', '.card svg path', '.icon rect', '.bar > button', '.a button:disabled', '.md code'].map(crowdTagOf)).toEqual(['td', 'tr', 'svg', 'path', 'rect', 'button', 'button', 'code'])
   })
   it('leaves one with a class, an id or an attribute of its own, and every other tag', () => {
-    for (const s of ['.a span.b', '.a div#i', '.a span[data-x]', 'span.b', '.a td', '.a p', '.a svg', '.a li > a', '.span', '.a .div', '.a > *', '.a :is(span, div)', '.a :where(span)']) {
+    for (const s of ['.a span.b', '.a div#i', '.a span[data-x]', 'span.b', '.a td.num', '.a svg.icon', '.a button[disabled]', '.a code[data-lang]', '.a p', '.a h2', '.a li', '.a th', '.a li > a', '.span', '.a .div', '.a > *', '.a :is(span, div)', '.a :where(span)']) {
       expect(crowdTagOf(s), s).toBeNull()
     }
   })
@@ -74,7 +90,7 @@ describe('crowdTagOf: a styled compound keyed by a span or a div alone', () => {
   })
 })
 
-describe('rules filed under span or div alone', () => {
+describe('rules filed under a crowd tag alone', () => {
   // As the build ships them: its rewrite writes `.box :is(span, br)` out as `.box span, .box br`.
   const owed: Debt = {}
   for (const s of shipped(BUILD_REWRITES)) {
@@ -90,22 +106,23 @@ describe('rules filed under span or div alone', () => {
     fs.writeFileSync(BASELINE, JSON.stringify(next, null, 2) + '\n')
     console.warn(`css-crowd-tag-subjects-baseline.json: ${dropped.length} taken out${dropped.length ? `:\n  ${dropped.join('\n  ')}` : ''}`)
     if (added.length) console.warn(add
-      ? `css-crowd-tag-subjects-baseline.json: ${added.length} PUT IN (CSS_CROWD_TAG_RECORD_ADD=1), each tried on every span or div from now on:\n  ${added.join('\n  ')}`
+      ? `css-crowd-tag-subjects-baseline.json: ${added.length} PUT IN (CSS_CROWD_TAG_RECORD_ADD=1), each tried on every element of its tag from now on:\n  ${added.join('\n  ')}`
       : `css-crowd-tag-subjects-baseline.json: ${added.length} NOT put in (a record run only takes out; name the element by a class instead):\n  ${added.join('\n  ')}`)
   }
   const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8')) as Debt
   const count = (d: Debt) => Object.values(d).reduce((n, l) => n + l.length, 0)
 
-  it('reads the sheets: both tags, in more than one sheet', () => {
+  it('reads the sheets: every crowd tag, in more than one sheet', () => {
     const tags = Object.values(owed).flat().map((s) => crowdTagOf(s))
     expect(tags.filter((t) => t === 'span').length).toBeGreaterThan(20)
     expect(tags.filter((t) => t === 'div').length).toBeGreaterThan(2)
+    for (const tag of CROWD_TAGS) expect(tags.filter((t) => t === tag).length, `rules on ${tag}`).toBeGreaterThan(0)
     expect(Object.keys(owed).length).toBeGreaterThan(10)
   })
 
-  it('gains none: a new rule on a span or a div names it by a class or an attribute of its own', () => {
+  it('gains none: a new rule on a crowd tag names its element by a class or an attribute of its own', () => {
     const added = Object.entries(owed).flatMap(([file, list]) => without(list, baseline[file] ?? []).map((selector) => `${file}: ${selector}`))
-    expect(added, 'these selectors are tried on EVERY span (or div) the page styles, whatever it stands in: nothing but the tag files them. Give the element a class and name it (`.wave-bar`; `span.wave-bar` keeps the weight `.wave span` had). See this file\'s header').toEqual([])
+    expect(added, 'these selectors are tried on EVERY element of their tag the page styles, whatever it stands in (a span, a div, a table cell, an icon and its paths, a button, a piece of code: the tags the page is made of): nothing but the tag files them. Give the element a class and name it (`.wave-bar`; `span.wave-bar` keeps the weight `.wave span` had). See this file\'s header').toEqual([])
   })
 
   it('keeps no entry for a selector that is gone: the baseline only shrinks', () => {
