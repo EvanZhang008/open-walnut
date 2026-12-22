@@ -19,8 +19,8 @@
  * the speaker keeps the piece it was reading and what was queued behind it, and the
  * take says which it was. Words: the answer is cut (the session learns what was heard,
  * the rest of the turn is muted) and the words are sent. No words (a cough, typing, a
- * take nobody spoke into): the answer goes on from the start of the piece it was in,
- * then whatever came meanwhile. Every other way out of that take is a cut, decided in
+ * take nobody spoke into): the answer goes on from the start of the sentence or clause
+ * it was in, then whatever came meanwhile. Every other way out of that take is a cut, decided in
  * one place (`reduceVoice`), so no answer stays held with nobody to resume it.
  *
  * The answer is read as it streams: each `piece` (a few sentences of a turn still
@@ -85,7 +85,7 @@ export type VoiceEffect =
   | { type: 'stop-speaking' }
   /** The voice stops at once and the speaker keeps the answer: the piece being read and what is queued behind it. */
   | { type: 'hold-speaking' }
-  /** The held answer goes on, from the start of the piece it was in; `more` (what came meanwhile) is said after it. */
+  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. */
   | { type: 'resume-speaking'; more: string | null }
   /** Nothing more of the running turn is read (the person talked over it or stopped it). */
   | { type: 'mute-turn' }

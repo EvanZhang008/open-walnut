@@ -175,8 +175,19 @@ const lastReading = (page: Page) => page.evaluate(() => (window as unknown as { 
 /** Four sentences the voice reads as pieces: long enough that a sound lands inside one of them. */
 const LONG_ANSWER = 'The first point is about the build. The second point is about the tests. The third point is about the review. The fourth point is about the release.'
 
-/** The pieces asked of the server voice, each once, in the order they were first asked. */
-const piecesOf = (speaks: string[]) => [...new Set(speaks)]
+/** `text` is `answer` from the start of one of its sentences to its end. */
+const restFromASentence = (answer: string, text: string) => answer.endsWith(text) && (text.length === answer.length || answer.slice(0, answer.length - text.length).endsWith('. '))
+
+/** Every word of `answer` is in something that was asked of the voice (each a run of its words; the space between two is in neither). */
+function allAsked(answer: string, speaks: string[]): boolean {
+  const got = new Array<boolean>(answer.length).fill(false)
+  for (const text of speaks) {
+    const i = answer.indexOf(text)
+    if (i < 0) return false
+    got.fill(true, i, i + text.length)
+  }
+  return got.every((asked, k) => asked || answer[k] === ' ')
+}
 
 /** Every scenario, for the Chromium spec and its WebKit twin. */
 export function registerVoiceConversationScenarios(): void {
@@ -264,7 +275,7 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-21: with the softer levels for a mic the browser cancels, typing or a cough stops the voice. It must not lose the answer.
-  test('a noise over the answer only holds it: the take holds no words, and the answer is read on from the piece it was in, nothing sent, no cut told', async ({ page }, testInfo) => {
+  test('a noise over the answer only holds it: the take holds no words, and the answer is read on from the sentence it was in, nothing sent, no cut told', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'webkit', 'only a mic the browser cancels the output from holds the answer; WebKit is not asked to')
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
@@ -286,8 +297,9 @@ export function registerVoiceConversationScenarios(): void {
     expect(LONG_ANSWER).toContain(interrupted)
     // The take gives way after a moment, not after the six seconds of a take the person asked for.
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 4_000 })
-    // The piece it was in is asked for again, from its start.
-    await expect.poll(() => captured.speaks[askedBefore], { timeout: 10_000 }).toBe(interrupted)
+    // The piece it was in is asked for again: from the start of the sentence the voice was in (the piece's own start, when it was in its first).
+    await expect.poll(() => captured.speaks[askedBefore] ?? '', { timeout: 10_000 }).not.toBe('')
+    expect(restFromASentence(interrupted, captured.speaks[askedBefore]!)).toBe(true)
 
     // A longer one (a cough): the take hears something, and transcribes to nothing.
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
@@ -298,13 +310,12 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await expect.poll(() => captured.speaks.length, { timeout: 10_000 }).toBeGreaterThan(askedBeforeCough)
 
-    // Read to its end, then it listens: every piece of the answer was asked for, and after the last
-    // noise each remaining one exactly once, in order.
+    // Read to its end, then it listens: every word of the answer was asked for, and after the last noise
+    // the rest of it exactly once, in order, from the start of a sentence.
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
-    const pieces = piecesOf(captured.speaks)
-    expect(pieces.join(' ')).toBe(LONG_ANSWER)
+    expect(allAsked(LONG_ANSWER, captured.speaks)).toBe(true)
     const afterCough = captured.speaks.slice(askedBeforeCough)
-    expect(afterCough).toEqual(pieces.slice(pieces.indexOf(afterCough[0]!)))
+    expect(restFromASentence(LONG_ANSWER, afterCough.join(' '))).toBe(true)
     // A noise is no cut and no message.
     expect(captured.cuts).toEqual([])
     expect(await sends(page)).toHaveLength(1)

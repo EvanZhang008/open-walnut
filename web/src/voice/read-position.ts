@@ -1,7 +1,8 @@
 /**
  * Where the voice is in the words it says (voice-speaker.ts): from a share of a piece's sound to
- * a place in its text. Pure. The place is an estimate (no voice here reports word times), so it
- * is made to err behind the voice: a word half said does not count.
+ * a place in its text, and from a place to where a held piece goes on from. Pure. The place is an
+ * estimate (no voice here reports word times), so it is made to err behind the voice: a word half
+ * said does not count.
  */
 
 /** The piece being said and how many of its characters were said so far. */
@@ -54,4 +55,31 @@ export function charsSaid(text: string, share: number): number {
     if (sum > want + 1e-9) return i;
   }
   return text.length;
+}
+
+/**
+ * Where a sentence or a clause ends, up to the first character of what follows. Written with
+ * spaces: the mark, any closing quote or bracket, then white space or a Chinese or Japanese
+ * character (so "3.5", "1,000" and "10:30" hold none). Chinese and Japanese marks need no space
+ * after them. A line break is one too.
+ */
+const CLAUSE_END = /[.!?,;:]+["'\u2019\u201d)\]]*(?:\s+|(?=[\u3040-\u30ff\u3400-\u9fff]))|[\u3002\uff01\uff1f\uff0c\uff1b\uff1a\u2026]+[\u201d\u2019\u300d\u300f\uff09]*\s*|\n\s*/gu;
+const HAS_WORD = /[\p{L}\p{N}]/u;
+
+/**
+ * Where a piece held with `at` of its characters said goes on from: the start of the sentence or
+ * clause `at` is in (the last one that began at or before `at`), so it never goes on from the
+ * middle of a word and never leaves out a word that was not said. 0, the piece's start, when no
+ * sentence or clause ended before `at` (a hold in the first words, a piece with no mark in it).
+ * Something is always left to say from there: a mark that ends the piece is no place to go on from.
+ */
+export function clauseStart(text: string, at: number): number {
+  const upTo = Math.max(0, Math.min(text.length, at));
+  let start = 0;
+  for (const mark of text.matchAll(CLAUSE_END)) {
+    const end = (mark.index ?? 0) + mark[0].length;
+    if (end > upTo) break;
+    if (HAS_WORD.test(text.slice(end))) start = end;
+  }
+  return start;
 }

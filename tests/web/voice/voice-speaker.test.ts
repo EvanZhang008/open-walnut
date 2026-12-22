@@ -10,14 +10,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface Fetch {
-  text: string; previousText?: string; nextText?: string; signal?: AbortSignal
+  text: string; previousText?: string; nextText?: string; engine?: string; voice?: string; signal?: AbortSignal
   resolve: () => void; reject: (err: Error) => void; resolveWith: (audio: unknown) => void
+  /** Answered by a server that says which voice read it. */
+  resolveReadBy: (readBy: { engine: string; voice: string }) => void
 }
 const fetches: Fetch[] = []
 
 vi.mock('../../../web/src/api/voice', () => ({
   speakPiece: (piece: { text: string; previousText?: string; nextText?: string }, signal?: AbortSignal) => new Promise<unknown>((resolve, reject) => {
-    fetches.push({ ...piece, signal, resolve: () => resolve({ audio: new ArrayBuffer(8), readBy: null }), reject, resolveWith: (audio) => resolve({ audio, readBy: null }) })
+    fetches.push({ ...piece, signal, resolve: () => resolve({ audio: new ArrayBuffer(8), readBy: null }), reject, resolveWith: (audio) => resolve({ audio, readBy: null }), resolveReadBy: (readBy) => resolve({ audio: new ArrayBuffer(8), readBy }) })
   }),
   SpeakError: class extends Error {
     constructor(message: string, readonly status: number, readonly fallback: boolean, readonly code = '') { super(message) }
@@ -29,6 +31,7 @@ import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
 import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue'
 import { SpeakError } from '../../../web/src/api/voice'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
+import { clauseStart } from '../../../web/src/voice/read-position'
 
 interface FakeSource { onended: (() => void) | null; started: boolean; at?: number; stopped?: boolean; buffer: { duration: number; data: Float32Array[] } | null }
 
@@ -623,7 +626,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
   /** The newest fetch's audio comes and its piece starts to play. */
   const play = async () => { fetches.at(-1)!.resolve(); await settle() }
 
-  it('hold stops the sound at once and keeps the answer; resume reads the interrupted piece again from its start, then the rest, once', async () => {
+  it('hold stops the sound at once and keeps the answer; resume reads the interrupted piece again (from its start: no sentence or clause ended in it), then the rest, once', async () => {
     const outcome = vi.fn()
     void speaker.enqueue(reply('One two three four.', 'Two.', 'Three.')).then(outcome)
     await play()
@@ -649,6 +652,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
     // The interrupted piece is asked for again, not the one after it.
     expect(fetches.map((f) => f.text)).toEqual(['One two three four.', 'Two.', 'One two three four.'])
     expect(speaker.reading()).toBeNull()
+    expect(speaker.heard()).toBe('')
     await play()
     expect(ctx.sources).toHaveLength(2)
     expect(ctx.sources[1]!.started).toBe(true)
@@ -667,6 +671,175 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
     expect(outcome).toHaveBeenCalledWith('done')
     expect(speaker.heard()).toBe('One two three four. Two. Three.')
     expect(speaker.idle).toBe(true)
+  })
+
+  // 2026-12-22: a noise hold read the piece again from its start. Measured in real voice mode on a silent sound card
+  // (29 noise holds): 2.4 s said twice in the middle, 3.7 s on average, 12 s at most, a piece being up to 227 characters.
+  describe('the piece goes on from the start of the sentence or clause it was held in', () => {
+    /** Ten words, so 3 s a word in the fake's 30 s of sound; a sentence ends after the third, a clause after the seventh. */
+    const PIECE = 'First sentence here. Second one goes on, and ends here.'
+    /** The piece plays from the clock's 0, and is held with `s` seconds of it played. `said`: the queue's promise (in an object: awaiting this must not wait for the queue). */
+    const heldAt = async (s: number, ...more: string[]) => {
+      ctx.currentTime = 0
+      const said = speaker.enqueue(reply(PIECE, ...more))
+      await play()
+      ctx.currentTime = s
+      expect(speaker.hold()).toBe(true)
+      return { said }
+    }
+
+    it('what was said before that sentence is not asked for again, and counts as said once', async () => {
+      const { said } = await heldAt(14, 'Next.')
+      // The voice was in the fifth word.
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 28 })
+      expect(speaker.heard()).toBe('First sentence here. Second')
+
+      expect(speaker.resume()).toBe(true)
+      // Only the rest is asked for: from the sentence the voice was in, after the words just before it, before the next piece.
+      expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', previousText: 'First sentence here.', nextText: 'Next.' })
+      // The line over the composer stays on the whole piece, the voice back at the sentence's start, before any sound.
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 21 })
+      expect(speaker.heard()).toBe('First sentence here.')
+      await play()
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 21 })
+      // Half of the rest's sound: the voice is in its fourth word.
+      ctx.currentTime += 15
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 37 })
+      expect(speaker.heard()).toBe('First sentence here. Second one goes')
+      endPlaying()
+      await play()
+      // The next piece names the whole piece before it, as if nothing had happened.
+      expect(fetches.at(-1)).toMatchObject({ text: 'Next.', previousText: PIECE })
+      endPlaying()
+      expect(await said).toBe('done')
+      // Every word once.
+      expect(speaker.heard()).toBe(`${PIECE} Next.`)
+      expect(fetches.map((f) => f.text)).toEqual([PIECE, 'Next.', 'Second one goes on, and ends here.', 'Next.'])
+    })
+
+    it('a hold in the first words: the piece is read from its start, as before', async () => {
+      await heldAt(4)
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: PIECE })
+      expect(fetches.at(-1)!.previousText).toBeUndefined()
+      expect(speaker.reading()).toBeNull()
+    })
+
+    it('a hold within half a second of a sentence\'s start goes on from the one before: the place is an estimate, and no word may be left out', async () => {
+      // 9.2 s: the place is the start of "Second" (three words said); half a second earlier it was still in "here".
+      await heldAt(9.2)
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 21 })
+      speaker.resume()
+      expect(fetches.at(-1)!.text).toBe(PIECE)
+      // Half a second later the sentence had begun for sure.
+      speaker.stop()
+      await heldAt(9.7)
+      speaker.resume()
+      expect(fetches.at(-1)!.text).toBe('Second one goes on, and ends here.')
+    })
+
+    it('a hold at the piece\'s end: its last clause is said again, never nothing', async () => {
+      await heldAt(30)
+      expect(speaker.reading()).toEqual({ text: PIECE, at: PIECE.length })
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'and ends here.', previousText: 'First sentence here. Second one goes on,' })
+    })
+
+    it('held again while the rest is read: it goes on from the clause it is in now, and never from before where the rest began', async () => {
+      const { said } = await heldAt(14)
+      speaker.resume()
+      await play()
+      // At once (the rest's sound just began): the same rest again, not the piece from its start.
+      ctx.currentTime += 0.1
+      speaker.hold()
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', previousText: 'First sentence here.' })
+      await play()
+      // Two thirds of the rest: past its comma.
+      ctx.currentTime += 20
+      speaker.hold()
+      expect(speaker.heard()).toBe('First sentence here. Second one goes on,')
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'and ends here.', previousText: 'First sentence here. Second one goes on,' })
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 41 })
+      await play()
+      endPlaying()
+      expect(await said).toBe('done')
+      expect(speaker.heard()).toBe(PIECE)
+    })
+
+    it('held again before the rest sounds: the same rest is kept, with what was said before it', async () => {
+      await heldAt(14)
+      speaker.resume()
+      // Its audio is on its way.
+      speaker.hold()
+      expect(speaker.heard()).toBe('First sentence here.')
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', previousText: 'First sentence here.' })
+      expect(speaker.reading()).toEqual({ text: PIECE, at: 21 })
+    })
+
+    it('a hold whose take held words still cuts as before: what was heard is told up to where the voice was, and nothing is asked for again', async () => {
+      const { said } = await heldAt(14, 'Next.')
+      const asked = fetches.length
+      // The hook tells the cut from `heard()` and stops the speaker (useVoiceConversation.ts `stop-speaking`).
+      expect(speaker.heard()).toBe('First sentence here. Second')
+      speaker.stop()
+      expect(await said).toBe('stopped')
+      expect(speaker.resume()).toBe(false)
+      await settle()
+      expect(fetches).toHaveLength(asked)
+      expect(speaker.heard()).toBe('')
+    })
+
+    it('the rest is asked for in the turn\'s voice, like every piece after the first', async () => {
+      void speaker.enqueue({ ...reply(PIECE, 'Next.'), turn: 7 })
+      expect(fetches[0]!.engine).toBeUndefined()
+      fetches[0]!.resolveReadBy({ engine: 'qwen', voice: 'voice-local' })
+      await settle()
+      ctx.currentTime = 14
+      speaker.hold()
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', engine: 'qwen', voice: 'voice-local' })
+    })
+
+    it('a streamed piece goes on the same way', async () => {
+      void speaker.enqueue(reply('Aaaa bbbb, cccc dddd.'))
+      const s = pcmStream()
+      s.push(1500)
+      await answerStream(0, s)
+      // 1.5 s of its sound played (it began 0.2 s ahead): the voice is past the comma by more than half a second.
+      ctx.currentTime = 0.2 + 1.5
+      speaker.hold()
+      speaker.resume()
+      expect(fetches.at(-1)).toMatchObject({ text: 'cccc dddd.', previousText: 'Aaaa bbbb,' })
+    })
+
+    it('the device voice says the word it is at: the piece goes on from the clause that word is in', async () => {
+      const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
+      vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+      vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+      try {
+        const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+        void device.enqueue(reply(PIECE))
+        await settle()
+        utterances[0]!.onstart!()
+        // It starts the word "and", the first after the comma: nothing of that clause is said yet.
+        utterances[0]!.onboundary!({ charIndex: 41 })
+        device.hold()
+        expect(device.heard()).toBe('First sentence here. Second one goes on,')
+        device.resume()
+        await settle()
+        expect(utterances.map((u) => u.text)).toEqual([PIECE, 'and ends here.'])
+        utterances[1]!.onstart!()
+        utterances[1]!.onboundary!({ charIndex: 4 })
+        expect(device.reading()).toEqual({ text: PIECE, at: 45 })
+        utterances[1]!.onend!()
+        await settle()
+        expect(device.heard()).toBe(PIECE)
+        device.stop()
+      } finally { vi.unstubAllGlobals() }
+    })
   })
 
   it('pieces said to their end before the hold are not read again, and stay heard', async () => {
@@ -864,5 +1037,76 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
       expect(outcome).toHaveBeenCalledWith('done')
       expect(device.heard()).toBe('One two three four. Five.')
     } finally { vi.unstubAllGlobals() }
+  })
+})
+
+describe('where a held piece goes on from (read-position.ts clauseStart)', () => {
+  /** The words the piece goes on with, held with the words up to and including `upTo` said. */
+  const rest = (text: string, upTo: string) => text.slice(clauseStart(text, text.indexOf(upTo) + upTo.length))
+
+  it('the start of the sentence or clause the place is in: after a full stop, a comma, a semicolon, a colon, a question or an exclamation mark', () => {
+    const text = 'It builds. Does it pass? Yes! The tests, all of them; the review: done.'
+    expect(rest(text, 'It')).toBe(text)
+    expect(rest(text, 'Does it')).toBe('Does it pass? Yes! The tests, all of them; the review: done.')
+    expect(rest(text, 'Yes')).toBe('Yes! The tests, all of them; the review: done.')
+    expect(rest(text, 'The tests')).toBe('The tests, all of them; the review: done.')
+    expect(rest(text, 'all of')).toBe('all of them; the review: done.')
+    expect(rest(text, 'the review')).toBe('the review: done.')
+    expect(rest(text, 'done')).toBe('done.')
+  })
+
+  it('never from the middle of a word, and never past the place: a mark the voice has not passed is no start', () => {
+    const text = 'One two, three four.'
+    // Every place in the piece: the start is 0 or right after the comma and its space, and never after the place.
+    for (let at = 0; at <= text.length; at++) {
+      const from = clauseStart(text, at)
+      expect([0, 9]).toContain(from)
+      expect(from).toBeLessThanOrEqual(at)
+    }
+    // At the comma itself, and in the space after it, the clause after it has not begun.
+    expect(clauseStart(text, 7)).toBe(0)
+    expect(clauseStart(text, 8)).toBe(0)
+    expect(clauseStart(text, 9)).toBe(9)
+  })
+
+  it('a mark inside a number, a time or a name is no clause: 3.5, 1,000, 10:30, example.com', () => {
+    const text = 'It took 3.5 seconds for 1,000 rows at 10:30 on example.com today'
+    for (let at = 0; at <= text.length; at++) expect(clauseStart(text, at)).toBe(0)
+  })
+
+  it('a closing quote or bracket after the mark belongs to what was said', () => {
+    expect(rest('He said "stop." Then it stopped.', 'Then')).toBe('Then it stopped.')
+    expect(rest('The first (of two), then the second.', 'then the')).toBe('then the second.')
+  })
+
+  it('Chinese: the full-width marks, with no space after them, and a mark that ends the piece is no start', () => {
+    // "The build passed, the tests too; what is left? Only the review."
+    const text = '\u6784\u5efa\u901a\u8fc7\u4e86\uff0c\u6d4b\u8bd5\u4e5f\u901a\u8fc7\u4e86\uff1b\u8fd8\u5269\u4ec0\u4e48\uff1f\u53ea\u5269\u8bc4\u5ba1\u3002'
+    expect(clauseStart(text, 3)).toBe(0)
+    // Right after the comma: the clause after it starts there.
+    expect(clauseStart(text, 6)).toBe(6)
+    expect(clauseStart(text, 9)).toBe(6)
+    expect(clauseStart(text, 14)).toBe(13)
+    expect(clauseStart(text, 17)).toBe(13)
+    expect(clauseStart(text, 18)).toBe(18)
+    // All of it said: the last clause, never the empty end after the last mark.
+    expect(clauseStart(text, text.length)).toBe(18)
+    expect(text.slice(18)).toBe('\u53ea\u5269\u8bc4\u5ba1\u3002')
+  })
+
+  it('Chinese with a Western mark and no space, and English inside Chinese', () => {
+    // "OK, we use React; then deploy."
+    const text = '\u597d\u7684,\u6211\u4eec\u7528 React\uff1b\u7136\u540e\u90e8\u7f72\u3002'
+    expect(clauseStart(text, 5)).toBe(3)
+    expect(text.slice(clauseStart(text, text.length))).toBe('\u7136\u540e\u90e8\u7f72\u3002')
+  })
+
+  it('a piece with no mark in it, an empty one, and a place outside it: the piece\'s start', () => {
+    expect(clauseStart('One two three four', 11)).toBe(0)
+    expect(clauseStart('', 0)).toBe(0)
+    expect(clauseStart('One, two', -5)).toBe(0)
+    expect(clauseStart('One, two', 99)).toBe(5)
+    // A line break is a start too.
+    expect(clauseStart('First line\nsecond line', 15)).toBe(11)
   })
 })

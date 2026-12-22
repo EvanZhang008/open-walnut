@@ -13,7 +13,8 @@
  * read (`reading`), and when the person cuts the reading short it tells the server
  * what they heard (api/voice.ts voiceCut), so the session knows with its next message.
  * A sound heard over the answer holds it (the speaker keeps it); the take that follows
- * says whether it was words (a cut) or a noise (the answer goes on). Through a mic the
+ * says whether it was words (a cut) or a noise (the answer goes on, from the start of the
+ * sentence or clause it was in). Through a mic the
  * browser cancels the output from, that take's recording begins with the sound itself
  * (voice/take-recorder.ts), so the first words of someone who goes on talking are in it.
  * With the experiment `voice_answer_dip`, the answer read through such a mic turns itself
@@ -51,7 +52,7 @@ const LISTEN_FIRST_MS = 6_000;
 const HOLD_QUIET_MS = 1_500;
 /**
  * A noise that keeps coming (someone typing) would hold a cancelled mic's answer again and again, each
- * time back at the start of the same piece. After this many holds in a row in one answer whose take
+ * time back at the start of the same sentence or clause. After this many holds in a row in one answer whose take
  * held no words, the rest of that answer is heard with the stricter levels, which such a noise does not pass.
  */
 const NOISE_HOLDS_MAX = 2;
