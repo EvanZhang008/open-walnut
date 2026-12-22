@@ -28,6 +28,11 @@ export function ownWordsOf(text: string | null | undefined, card: CardWords): st
   return said && said !== flat(drawn(card.description ?? '')) ? said : '';
 }
 
+/** An answer he has not read whose words are only the title: drawn whole, title included, never an Acknowledge over nothing. */
+export function keepsTitle(b: Pick<CardBox, 'kind' | 'text' | 'ack'>, title: string | null | undefined): boolean {
+  return !!b.ack && b.kind !== 'opener' && !!b.text?.trim() && !bodyWithoutTitle(b.text, title).trim();
+}
+
 /** One box as a row of the card. */
 export function messageRowOf(b: RowBox, card: CardWords): MessageRow {
   if (b.kind === 'decision') return { who: 'ai', asks: 'decide', drawn: true };

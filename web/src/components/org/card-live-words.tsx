@@ -12,6 +12,7 @@
  *    `.org-thread-ack-all` only).
  * Guard: tests/web/card-stream-one-slot-guard.test.ts.
  */
+import { HisOwnWords } from './card-id-words';
 import type { ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
@@ -22,9 +23,11 @@ import { threadAnswerSource } from './thread-text-source';
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
-export function RowWords({ t, text, source, live, whole = false }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean }) {
-  // `whole`: an answer he has not read, drawn whole even where it repeats the title (thread-message-rows.ts).
-  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
+export function RowWords({ t, text, source, live, whole = false, his = false }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean }) {
+  // `whole`: an answer he has not read that is only the title, drawn whole (thread-message-rows.ts keepsTitle).
+  const words = live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
+  // `his`: words he wrote (an opener of his), drawn as he wrote them, an id he pasted included.
+  return his ? <HisOwnWords>{words}</HisOwnWords> : words;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {
