@@ -261,10 +261,11 @@ async function removeCleanRepo(repoDir: string, ctx: {
       .filter((e) => e.startsWith('!! ')).map((e) => e.slice(3).replace(/\/$/, ''))
     if (ignored.some((rel) => !(ctx.disposable ?? isDisposableIgnored)(rel))) return 'kept'
   } catch { return 'kept' }
-  let objects = ''
-  try { objects = await real(path.resolve(repoDir, (await git(repoDir, ['rev-parse', '--git-path', 'objects'])).trim())) } catch { return 'kept' }
+  // Only what lies inside the folder goes with it: a linked worktree's objects are its main repo's,
+  // which stays, so a clone borrowing them does not keep the worktree. 2026-12-22: one clone
+  // borrowing a task's main checkout kept all 11 of that checkout's clean, landed worktrees.
   const repoReal = await real(repoDir)
-  if ([...ctx.borrowed].some((b) => within(b, repoReal) || b === objects)) return 'kept'
+  if ([...ctx.borrowed].some((b) => within(b, repoReal))) return 'kept'
   if (!(await ctx.unused())) return 'stop'
   try {
     if (!ctx.dryRun) await fsp.rm(repoDir, { recursive: true, force: true })
@@ -371,7 +372,6 @@ export function pruneTaskBuilds(root: string, items: unknown[], opts: Omit<Prune
 }
 
 export interface RepoPruneOptions {
-  busy?: (dir: string, taskId: string) => boolean | Promise<boolean>
   git?: GitRunner
   volatile?: string[]
   dryRun?: boolean
@@ -407,9 +407,16 @@ async function repoTouchedAt(repoDir: string, git: GitRunner): Promise<number> {
  * checkouts, about 18 GB, in the Mac's task directories; one task held 11). A repo goes only when
  * it holds nothing unique (the removal rule: no uncommitted or untracked file, no stash, no commit
  * missing from its remotes, by the same checks a finished task's prune makes), nothing touched it
- * since `idleBefore`, no process has a file or working directory inside it, and it is not the
- * task's most recently touched repo, which stays for the task to come back to. A directory a live
- * session or host command of its task works in is skipped whole. Files that are not a repo stay.
+ * since `idleBefore`, no process has a file or working directory inside it (`openPaths`, which
+ * holds every live session's and host command's folder too), it does not hold a folder the task's
+ * sessions work in (`keepPaths`), and it is not the task's most recently touched repo, which stays
+ * for the task to come back to. Files that are not a repo stay.
+ *
+ * A live session of the task does not shield the whole directory: a lead or long task keeps its
+ * session up for days, working in the directory itself and making a checkout per change in it, and
+ * 2026-12-22 two such tasks on the Mac held 4.5 and 2.2 GB of landed, clean checkouts, skipped as
+ * "a live session works in it" in 29 of 30 rounds. For the same reason a session folder that holds
+ * clones (the task directory itself) shields none of them: only the clone a folder is inside stays.
  */
 export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: RepoPruneOptions): Promise<PruneResult> {
   const res: PruneResult = { pruned: [], kept: [], missing: [] }
@@ -429,8 +436,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
     const marker = await readMarkerAsync(dir)
     if (!marker) { res.missing.push(id); continue }
     if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
-    if (await opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
-    // Where the task's sessions work (their recorded folders): that clone is the task's own tree, idle or not.
+    // Where the task's sessions work (their recorded folders): the clone holding one is the task's own tree, idle or not.
     const keepPaths = typeof item === 'object' && Array.isArray(item.keepPaths)
       ? await realAll(item.keepPaths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p)))
       : []
@@ -445,8 +451,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
     // The task's latest checkout stays whatever its age: an open task comes back to it. A repo
     // whose time cannot be read is never "the latest" (it would shield nothing) and never goes.
     const known = touched.filter((r) => Number.isFinite(r.at)).sort((a, b) => b.at - a.at)
-    const idle = known.slice(1).filter((r) => r.at < opts.idleBefore
-      && !keepPaths.some((k) => within(k, r.real) || within(r.real, k)))
+    const idle = known.slice(1).filter((r) => r.at < opts.idleBefore && !keepPaths.some((k) => within(k, r.real)))
     const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
     if (idle.length > 0) {
       if (borrowed === undefined) borrowed = borrowedIn(await askLenders(opts.lenders ?? walkLenders(realRoot, opts.stop), res, opts.stop))
@@ -456,16 +461,19 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
         res.kept.push({ taskId: id, reasons: ['could not check which repos borrow objects'] }); continue
       }
       let stoppedHere: SweepStopWhy | null = null
+      // Open files that cannot be read now will not read for the next clone either: the rest waits.
+      let openUnknown = false
       for (const r of idle) {
         stoppedHere = opts.stop?.() ?? null
         if (stoppedHere) break
         // Read right before the removal: a session, a command, a write or a file opened while the checks ran wins.
+        // A live session's Bash folder lives in its own shell between commands, so a clone it cd'ed into and
+        // left idle past idleBefore may go: it holds nothing unique, and is cloned again in a minute.
         const unused = async (): Promise<boolean> => {
-          if (await opts.busy?.(dir, id)) return false
           if ((await repoTouchedAt(r.dir, git)) >= opts.idleBefore) return false
           try { if (await hasLocalChanges(r.dir, git)) return false } catch { return false }
           const open = await opts.openPaths().catch(() => null)
-          if (open === null) return false
+          if (open === null) { openUnknown = true; return false }
           const paths = await realAll(open)
           return !paths.some((o) => within(o, r.real))
         }
@@ -475,7 +483,10 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
           disposable: isRebuildableIgnored,
         })
         if (gone === 'removed') done.repos.push(path.relative(dir, r.dir))
-        else if (gone === 'stop' && (opts.stop?.() || await opts.busy?.(dir, id))) { stoppedHere = opts.stop?.() ?? null; break }
+        else if (gone === 'stop') {
+          stoppedHere = opts.stop?.() ?? null
+          if (stoppedHere || openUnknown) break
+        }
       }
       // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
       if (stoppedHere) {

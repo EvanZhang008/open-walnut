@@ -159,15 +159,16 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
     expect(fs.existsSync(path.join(shared, 'a.txt'))).toBe(true)
   })
 
-  it('a session that starts while the checks run keeps the clone, and a prune leaves the directory time and stamps the marker', async () => {
+  it('a clone a process works in, read right before its removal, stays, and a prune leaves the directory time and stamps the marker', async () => {
     const dir = (await ensureTaskDir(root, 'late-task'))!
-    clone(dir, 'old', now - 9 * DAY)
+    const old = clone(dir, 'old', now - 9 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
     const t = (now - 2 * DAY) / 1000
     fs.utimesSync(dir, t, t)
-    let calls = 0
-    // Free at the first look, busy by the recheck right before the removal.
-    const res = await pruneOpenTaskRepos(root, ['late-task'], { idleBefore, openPaths: noneOpen, busy: () => ++calls > 1 })
+    // A session starts working in the clone once its git checks ran: the open files are read after them, right before the removal.
+    let checked = false
+    const git = (cwd: string, args: string[], input?: string) => { if (args.includes('stash')) checked = true; return defaultGitRunner(cwd, args, input) }
+    const res = await pruneOpenTaskRepos(root, ['late-task'], { idleBefore, git, openPaths: async () => (checked ? [old] : []) })
     expect(res.pruned[0].repos).toEqual([])
     expect(fs.existsSync(path.join(dir, 'old', 'a.txt'))).toBe(true)
     expect(Math.floor(fs.statSync(dir).mtimeMs / 1000)).toBe(Math.floor(t))
@@ -180,20 +181,45 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
     const held = clone(dir, 'held', now - 9 * DAY)
     clone(dir, 'loose', now - 8 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
-    const unknown = await pruneOpenTaskRepos(root, ['held-task'], { idleBefore, openPaths: async () => null })
+    let asked = 0
+    const unknown = await pruneOpenTaskRepos(root, ['held-task'], { idleBefore, openPaths: async () => { asked++; return null } })
     expect(unknown.pruned[0].repos).toEqual([])
+    // Open files that did not read for one clone are not asked again for the next one.
+    expect(asked).toBe(1)
     const res = await pruneOpenTaskRepos(root, ['held-task'], { idleBefore, openPaths: async () => [path.join(held, 'a.txt')] })
     expect(res.pruned[0].repos).toEqual(['loose'])
     expect(fs.existsSync(path.join(held, 'a.txt'))).toBe(true)
   })
 
-  it('skips a directory a live session or host command of its task works in', async () => {
+  // 2026-12-22: two tasks whose sessions stayed up for days held 4.5 and 2.2 GB of landed, clean
+  // checkouts on the Mac: a live session skipped the whole directory, and its folder (the task
+  // directory itself) shielded every clone in it. Only the clone a live folder is inside stays.
+  it('a live session working in the task directory itself shields none of its idle clones; the clone a live folder is inside stays', async () => {
     const dir = (await ensureTaskDir(root, 'running-task'))!
-    clone(dir, 'old', now - 9 * DAY)
+    clone(dir, 'merged-a', now - 9 * DAY)
+    clone(dir, 'merged-b', now - 8 * DAY)
+    const inUse = clone(dir, 'in-use', now - 7 * DAY)
+    const recorded = clone(dir, 'recorded', now - 6 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
-    const res = await pruneOpenTaskRepos(root, ['running-task'], { idleBefore, openPaths: noneOpen, busy: () => true })
-    expect(res.kept).toEqual([{ taskId: 'running-task', reasons: ['a live session works in it'] }])
-    expect(fs.existsSync(path.join(dir, 'old', 'a.txt'))).toBe(true)
+    // What the host reads as open: the live session's folder (the task directory) and a command's
+    // working directory inside one clone. The recorded sessions worked in the task directory and in one clone.
+    const openPaths = async () => [dir, path.join(inUse, 'src')]
+    const res = await pruneOpenTaskRepos(root, [{ taskId: 'running-task', keepPaths: [dir, recorded] }], { idleBefore, openPaths })
+    expect(res.kept).toEqual([])
+    expect(res.pruned[0].repos.sort()).toEqual(['merged-a', 'merged-b'])
+    expect(fs.existsSync(path.join(dir, 'merged-a'))).toBe(false)
+    for (const name of ['in-use', 'recorded', 'latest']) expect(fs.existsSync(path.join(dir, name, 'a.txt'))).toBe(true)
+  })
+
+  it('a folder above the task directory, or one holding several clones, shields none of them', async () => {
+    const dir = (await ensureTaskDir(root, 'parent-task'))!
+    const group = path.join(dir, 'changes')
+    fs.mkdirSync(group)
+    clone(group, 'fix-1', now - 9 * DAY)
+    clone(group, 'fix-2', now - 8 * DAY)
+    clone(dir, 'latest', now - 5 * DAY)
+    const res = await pruneOpenTaskRepos(root, [{ taskId: 'parent-task', keepPaths: [root, group] }], { idleBefore, openPaths: async () => [group] })
+    expect(res.pruned[0].repos.sort()).toEqual([path.join('changes', 'fix-1'), path.join('changes', 'fix-2')])
   })
 
   it('keeps a clone another clone under the root borrows objects from', async () => {
@@ -209,6 +235,29 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
     fs.rmSync(path.join(other, 'borrower'), { recursive: true })
     const again = await pruneOpenTaskRepos(root, ['lender-task'], { idleBefore, openPaths: noneOpen })
     expect(again.pruned[0].repos).toEqual(['lender'])
+  })
+
+  // 2026-12-22: one clone borrowing a task's main checkout kept all of that checkout's clean worktrees,
+  // though removing a worktree's folder never removes the objects it shares with its main repo.
+  it('a linked worktree goes when another clone borrows its main repo\'s objects; the lender stays', async () => {
+    const dir = (await ensureTaskDir(root, 'worktree-task'))!
+    const main = clone(dir, 'walnut', now - 9 * DAY)
+    const wt = path.join(dir, 'wt-fix')
+    git(main, 'worktree', 'add', '-q', '-b', 'fix', wt, 'origin/main')
+    git(dir, 'clone', '-q', '--shared', main, 'main-base')
+    touchRepo(main, now - 9 * DAY)
+    touchRepo(path.join(dir, 'main-base'), now - 9 * DAY)
+    const s = (now - 8 * DAY) / 1000
+    for (const p of [path.join(wt, 'a.txt'), path.join(wt, '.gitignore'), path.join(wt, '.git'), wt]) fs.utimesSync(p, s, s)
+    const wtGit = path.join(main, '.git', 'worktrees', 'wt-fix')
+    for (const d of [path.join(wtGit, 'logs'), wtGit]) { for (const n of fs.readdirSync(d)) fs.utimesSync(path.join(d, n), s, s); fs.utimesSync(d, s, s) }
+    clone(dir, 'latest', now - 5 * DAY)
+    const res = await pruneOpenTaskRepos(root, ['worktree-task'], { idleBefore, openPaths: noneOpen })
+    expect(res.pruned[0].repos).toContain('wt-fix')
+    expect(res.pruned[0].repos).not.toContain('walnut')
+    expect(fs.existsSync(wt)).toBe(false)
+    expect(fs.existsSync(path.join(main, 'a.txt'))).toBe(true)
+    expect(git(main, 'worktree', 'list', '--porcelain')).not.toContain('wt-fix')
   })
 
   it("the sweep's own git reads never rewrite a repo's index, so its check does not make a clone look used", async () => {

@@ -28,10 +28,10 @@
  * GB of task directories on the Mac, which filled to 99%, because only a
  * finished task was ever pruned. Once per use too (`buildsPrunedAt`).
  *
- * An open task loses the clones it no longer uses (a day untouched, 6 hours while this machine's
- * disk is low; WALNUT_TASK_DIR_REPO_IDLE_DAYS, 0 = off) on a host with task-dir-prune-repos-v1:
- * never its latest clone, one with work of its own, or one a process has a file in
- * (task-dir-core.ts pruneOpenTaskRepos).
+ * An open task, its session running or not, loses the clones it no longer uses (a day untouched,
+ * 6 hours while this machine's disk is low; WALNUT_TASK_DIR_REPO_IDLE_DAYS, 0 = off) on a host with
+ * task-dir-prune-repos-v1: never its latest clone, one with work of its own, one holding a folder
+ * its sessions work in, or one a process has a file in (task-dir-core.ts pruneOpenTaskRepos).
  *
  * While the disk is low, an open task whose own directory is over a limit is
  * told to clear it (task-dir-size-notice.ts): run folders and data copies are
@@ -167,7 +167,8 @@ export function pickBuildPrunable(
  * The OPEN tasks whose idle clones the host should look at now (task-dir-prune-repos-v1): known
  * to this Walnut, not complete (a finished task's clones go by pickPrunable), not removed this
  * round. The host keeps the task's latest clone, any with work of its own, one touched since
- * idleBefore and one a process has a file in (task-dir-core.ts pruneOpenTaskRepos). 2026-12-12:
+ * idleBefore, one holding a folder its sessions work in and one a process has a file in
+ * (task-dir-core.ts pruneOpenTaskRepos). 2026-12-12:
  * open tasks held 70 clones, about 18 GB, on the Mac, and only a finished task's were removed.
  */
 export function pickRepoPrunable(

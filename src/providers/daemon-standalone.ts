@@ -6639,7 +6639,7 @@ async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd
       const o = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
       return o && [...o, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
     }
-    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { busy: taskDirBusy, idleBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
+    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { idleBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     const pruned = result.pruned.filter((p) => p.repos.length > 0)
     if (pruned.length > 0) logMsg('info', 'task dir idle repos removed', { pruned })
     return { ...result }

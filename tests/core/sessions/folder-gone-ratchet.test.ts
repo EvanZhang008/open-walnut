@@ -165,7 +165,7 @@ describe('every gone-folder refusal is recorded', () => {
       'taskdir.prune': 'removes a finished task\'s clean clones and build output: a session in a clone is inside, it goes on in the directory',
       'taskdir.pruneBuilds': 'removes build output only, never a folder a live session works in',
       'taskdir.pruneCaches': 'removes package caches, outside any task directory',
-      'taskdir.pruneRepos': 'removes an open task\'s idle clean clones, never its latest, one a live session works in or one with a file open',
+      'taskdir.pruneRepos': 'removes an open task\'s idle clean clones, never its latest, one a live session or process works in or has a file open',
     }
     const found = new Set<string>()
     // Every daemon module, so a command that moves to another file is still found.
