@@ -17,7 +17,11 @@ import { DECISION_QUIET_MS, planAwaySend } from '../../../src/core/human-inbox/a
 
 const NOW = Date.parse('2026-11-04T03:00:00Z')
 const iso = (agoMin: number) => new Date(NOW - agoMin * 60_000).toISOString()
-const KIND = { user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team' } as const
+// A choice handed to him carries its buttons and what each starts (ask-choice.ts).
+const KIND = {
+  user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team',
+  options: [{ label: 'Buy the team plan', detail: 'I buy it today on the team card' }, { label: 'Stay on the free tier', detail: 'I change nothing' }],
+} as const
 const NODE = 'task:lead-1' as const
 /** The background a card handed to the user carries (ask-clarity.ts bareCardRefusal: a bare ask says too little). */
 const BG = 'The team plan costs $96 a year for five seats; the free tier caps us at two.'
