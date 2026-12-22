@@ -303,6 +303,16 @@ Message-send latency is logged as `message delivered {deliveryMs, path, messageI
 - Measure end-to-end honestly: `browser [send] dispatching` and `web session message via RPC` share the **same server-logger clock**, so pair them by `sessionId` (not by external `date`/bash time). Stages: `dispatching`→`session message via RPC`→`message enqueued`→`messages batched`→`message delivered`. The `deliveryMs` field only covers enqueue→delivered, so it *misses* any pre-enqueue event-loop lag.
 - `scripts/walnut-logs.sh diagnose [sid] | busstorm [sid] | trace <sid> | pipe <sid> | session <sid> | delivery [sid] | slow [ms] | daemon <sid>`: see the log-toolkit section below. **For "send is slow", start with `diagnose <sid>`: it auto-labels the cause (Bug D mid-turn stall / event-loop starvation / slow resume).**
 
+## Who reads the Threads view
+
+With every `memory sample` (one per 10 minutes, logged just before it) comes one `node view readers` line: for each reader
+of the shared Threads view (`src/core/org/node-view-readers.ts`: `status-pass`, `threads-above`,
+`recheck`, `push`, `web`, `sweep`, `owed-waits`, `settle`, `held`, `note-count`, and `unlabeled` for a
+call that names none) the `reads`, the views `computed` and their `computeMs`, and the kept views'
+`tree` reads and their `treeMs` since the line before (wall time, awaits included). Readers with
+nothing new are left out. Labels and counts only. Beside it, the sample's `nodeViewAround` says why views were
+computed (`miss=`, `aroundWhy=`).
+
 ## How much the server writes to disk
 
 A file written over with the text it already holds takes no space, so no disk alarm rings; it wears

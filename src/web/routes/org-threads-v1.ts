@@ -369,7 +369,7 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
     if (!file?.threads.length) continue
     // A result below it carries stands in its own thread's place (thread-subject-pairs.ts): the card reads it as to read.
     // The node's shared view (core/org/node-view.ts): computed once per state of what it reads, for every reader.
-    const view = await nodeThreadsView(id)
+    const view = await nodeThreadsView(id, { reader: 'web' })
     const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working, backingNode(tasks.find((x) => x.id === id)))
     if (got) states[id] = got
   }
@@ -420,7 +420,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // threads_pop_up: the results of tasks below on the subjects of its own threads come with it (nodeView `carried`).
   // The node's shared view (core/org/node-view.ts); a task that keeps no Threads reads only the threads
   // opened for its questions, a list that is no node's stored one, computed for this read.
-  const view = askOnly ? await nodeView(task.id, sortedThreads(file.threads)) : await nodeThreadsView(task.id)
+  const view = askOnly ? await nodeView(task.id, sortedThreads(file.threads)) : await nodeThreadsView(task.id, { reader: 'web' })
   const all = await withKnownAwaits(view.threads)
   const shared = sharedAnswers(all)
   const now = Date.now()
@@ -639,7 +639,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // A task that keeps no Threads of its own is served a thread opened for its question, and no other.
   if (askOnly && !(await readThreads(task.id)).threads.some((t) => t.id === raw && isAskThread(t))) keeperOnly(task)
   if (isLineThreadId(raw)) {
-    const line = ownLineThreads(task, (await nodeThreadsView(task.id)).threads).find((t) => t.id === raw)
+    const line = ownLineThreads(task, (await nodeThreadsView(task.id, { reader: 'web' })).threads).find((t) => t.id === raw)
     if (!line) throw new RouteError(404, 'no_thread', `No line ${raw} on this task now.`)
     res.json({ task_id: task.id, thread: { ...line, shown: true } })
     return
@@ -651,7 +651,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
   const record = (await readThreads(task.id)).threads.find((t) => t.id === raw && mergedAway(t))
   const mergedFrom = record?.mergedInto ? { merged_from: { id: raw, into: record.mergedInto, words: mergedWords(record) } } : {}
-  const view = await nodeThreadsView(task.id)
+  const view = await nodeThreadsView(task.id, { reader: 'web' })
   const all = await withKnownAwaits(view.threads)
   const thread = named ? undefined : all.find((t) => t.id === id)
   if (!thread || movedAway(thread) || mergedAway(thread)) {
@@ -941,7 +941,7 @@ async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`; `status5` by the one serializer), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
   // As the node's list reads it (its shared view), so the client's copy is the list's.
-  const read = (await nodeThreadsView(taskId)).threads.find((t) => t.id === thread.id)
+  const read = (await nodeThreadsView(taskId, { reader: 'web' })).threads.find((t) => t.id === thread.id)
   return (await withKnownAwaits([read ?? thread]))[0] ?? thread
 }
 
@@ -1063,7 +1063,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     }
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
-    const carries = (await nodeThreadsView(task.id)).carried.find((c) => c.thread.id === id)?.carries
+    const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
      res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...(snoozeOnly ? {} : await cardRead(there.node, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
     return
   }

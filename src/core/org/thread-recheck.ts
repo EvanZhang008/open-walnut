@@ -467,7 +467,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       await settleRun.closeDoneDays(node.id, file, nowMs);
       // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
-      const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id)).threads;
+      const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id, { reader: 'recheck' })).threads;
       let due = threadsDueRecheck(threads, nowMs, all);
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
       let extra = reasons.length ? noteLinesDue(threads, { node, nowMs }, reasons) : [];

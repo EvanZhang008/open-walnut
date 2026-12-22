@@ -308,7 +308,7 @@ function threadsChanged(taskId?: string): void {
 type NodeView = import('./org/node-view.js').NodeThreadsView;
 async function joinedAsks(nodeId: string, all: readonly Task[]): Promise<NodeView> {
   const { nodeThreadsView } = await import('./org/node-view.js');
-  return nodeThreadsView(nodeId, { tasks: all });
+  return nodeThreadsView(nodeId, { tasks: all, reader: 'status-pass' });
 }
 
 /** A node's Threads as kept (nodeThreads), read when none is kept; null when unreadable. */

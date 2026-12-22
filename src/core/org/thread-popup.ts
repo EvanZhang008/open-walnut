@@ -257,7 +257,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
     const file = files[i];
     if (!file || !file.threads.some((t) => mayListAbove(t, reasons))) continue;
     // A completed task's reason (an unread answer) reads no ask of it: its threads as stored.
-    const read = reasons ? file.threads : (await (await import('./node-view.js')).nodeThreadsView(owner.id, { carry: false, tasks: c.all })).threads;
+    const read = reasons ? file.threads : (await (await import('./node-view.js')).nodeThreadsView(owner.id, { carry: false, tasks: c.all, reader: 'threads-above' })).threads;
     const shared = sharedAnswers(read);
     const listed = read.flatMap((t) => { const on = aboveOn(t, shared, now, reasons); return on ? [{ t, on }] : []; });
     if (!listed.length) continue;

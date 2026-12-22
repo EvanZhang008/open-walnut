@@ -34,7 +34,7 @@ async function tasksNow(): Promise<TasksNow> {
 export async function extrasOf(taskId: string): Promise<ReadonlyMap<string, ThreadExtras>> {
   const { nodeThreadsView } = await import('./node-view.js');
   const out = new Map<string, ThreadExtras>();
-  for (const t of (await nodeThreadsView(taskId, { carry: false })).threads) {
+  for (const t of (await nodeThreadsView(taskId, { carry: false, reader: 'settle' })).threads) {
     if (t.askedIn || t.heldAsk) out.set(t.id, { ...(t.askedIn ? { askedIn: t.askedIn } : {}), ...(t.heldAsk ? { heldAsk: t.heldAsk } : {}) });
   }
   return out;

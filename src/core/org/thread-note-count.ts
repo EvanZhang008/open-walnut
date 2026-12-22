@@ -79,7 +79,7 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
   const { pickDeliverySession } = await import('../routines/session-target.js');
   // The nodes the pass itself goes through (thread-recheck.ts nodesReminded).
   for (const node of await nodesReminded(all)) {
-    const threads = (await nodeThreadsView(node.id).catch(() => null))?.threads ?? [];
+    const threads = (await nodeThreadsView(node.id, { reader: 'note-count' }).catch(() => null))?.threads ?? [];
     if (!threads.length) continue;
     out.totals.nodesWithThreads += 1;
     const overdue = threadsDueRecheck(threads, nowMs, all);

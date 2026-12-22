@@ -402,7 +402,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // The node's shared view as written now (node-view.ts): a thread in needs reads its pointer by itself and its tasks.
     // A view that cannot be read asks the push of every thread that entered: a miss buzzes a thread a
     // task already asks him, never leaves one unbuzzed.
-    void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false }).then((v): ReadonlyArray<OrgThread & { askedIn?: unknown }> => v.threads, () => []))
+    void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false, reader: 'push' }).then((v): ReadonlyArray<OrgThread & { askedIn?: unknown }> => v.threads, () => []))
       .then(async (read) => {
         // A thread holding a decision letter buzzes nothing either: the letter's own push did (letter-thread-model.ts).
         const own = threads.filter((t) => !read.find((r) => r.id === t.id)?.askedIn && !liveLetter(t));

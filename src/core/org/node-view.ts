@@ -32,6 +32,7 @@ import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../ta
 import { markThreadsReadOnly } from './thread-kept.js';
 import { registerMemoryHolder, registerSampleNote } from '../observability/memory-ledger.js';
 import { keptViewsReading } from './node-view-memory.js';
+import { readerCounts, type NodeViewReader, type ReaderCounts } from './node-view-readers.js';
 
 export type NodeThreadsView = NodeViewOf<OrgThread>;
 
@@ -165,15 +166,18 @@ function sortedOnce(threads: readonly OrgThread[]): OrgThread[] {
  * The node's Threads as he reads them: its stored threads (readThreads), open first and newest
  * first, each with what a task's ask or a result below adds (node-view-compute.ts), and the results
  * below it carries. `carry: false` for a reader of its needs alone; `tasks`, the store's list when
- * the caller holds it. Never change what it returns.
+ * the caller holds it; `reader`, who asks (node-view-readers.ts: every call in src names one).
+ * Never change what it returns.
  */
-export function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] } = {}): Promise<NodeThreadsView> {
+export function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[]; reader?: NodeViewReader } = {}): Promise<NodeThreadsView> {
   // One read (read-scope.ts): its files asked about once, or once in the read it runs inside.
   return withReadScope(() => viewNow(taskId, opts));
 }
 
-async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] }): Promise<NodeThreadsView> {
+async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[]; reader?: NodeViewReader }): Promise<NodeThreadsView> {
   stats.reads++;
+  const by = readerCounts(opts.reader);
+  by.reads++;
   const [{ readThreads }, { taskStoreSnapshot }, { STORE_FREEZE_ENABLED }] = await Promise.all([
     import('./threads-store.js'), import('../task-manager.js'), import('../task-cache-rows.js'),
   ]);
@@ -183,13 +187,18 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
   // status pass): no store read per node. The view is of the rows it is given, checked as any list.
   const all = opts.tasks ?? await taskStoreSnapshot();
   opts = { carry: opts.carry };
-  if (!STORE_FREEZE_ENABLED) { stats.computed++; return (await computeNodeView(taskId, threads, all, opts)).view; }
+  if (!STORE_FREEZE_ENABLED) {
+    stats.computed++;
+    by.computed++;
+    const t0 = performance.now();
+    try { return (await computeNodeView(taskId, threads, all, opts)).view; } finally { by.computeMs += performance.now() - t0; }
+  }
   noteList(all);
   const key = `${taskId}\u0000${opts.carry === false ? 0 : 1}`;
   const now = Date.now();
   prune(now);
   const hit = kept.get(key);
-  const miss = hit ? await whyNotHeld(hit, taskId, source, all) : 'none';
+  const miss = hit ? await whyNotHeld(hit, taskId, source, all, by) : 'none';
   if (miss === null) {
     stats.hits++;
     hit!.usedAt = now;
@@ -207,14 +216,18 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
     // Computed from what it read when it started: still the view now when every input holds, as a
     // kept view's (another node's threads or his word to a task may have moved while it ran).
     const done = kept.get(key);
-    if (done?.view === view && await holds(done, taskId, source, all)) return view;
+    if (done?.view === view && await holds(done, taskId, source, all, by)) return view;
   }
   const p = (async () => {
     // Read before the computation: a session write while it runs leaves the kept view checked again.
     const { sessionStoreGenerationNow } = await import('../session-tracker.js');
     const sessionGen = await sessionStoreGenerationNow().catch(() => null);
     stats.computed++;
-    const { view, inputs } = await computeNodeView(taskId, threads, all, opts);
+    by.computed++;
+    const t0 = performance.now();
+    let computed: { view: NodeThreadsView; inputs: ViewInputs };
+    try { computed = await computeNodeView(taskId, threads, all, opts); } finally { by.computeMs += performance.now() - t0; }
+    const { view, inputs } = computed;
     freezeReadForTests(view);
     if (inputs.keep) {
       // A kept view is read only: its threads' readings are kept with them (thread-kept.ts).
@@ -237,13 +250,13 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
 }
 
 /** Whether the kept view is the view of the inputs as they are now (see the file's comment). */
-async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[]): Promise<boolean> {
-  return (await whyNotHeld(hit, taskId, source, all)) === null;
+async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[], by: ReaderCounts): Promise<boolean> {
+  return (await whyNotHeld(hit, taskId, source, all, by)) === null;
 }
 
 /** Why a kept view is not the view of the inputs now (null: it is): what the memory sample counts (`miss`). */
 type Miss = 'threads' | 'switch' | 'clock' | 'node' | 'around' | 'below' | 'person';
-async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[]): Promise<Miss | null> {
+async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[], by: ReaderCounts): Promise<Miss | null> {
   if (hit.source !== source) return 'threads';
   if (hit.epoch !== switchEpoch()) return 'switch';
   if (!clockFactsHold(hit.inputs.facts, Date.now())) return 'clock';
@@ -253,7 +266,7 @@ async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[
   if (list && list.id !== id) {
     if (inputs.node !== undefined && (taskByIdIn(all, taskId) ?? null) !== inputs.node) return 'node';
     const shape = treeShapeIdOf(all);
-    if (inputs.around && !(await aroundHolds(hit, inputs.around, list, shape, taskId, all))) return 'around';
+    if (inputs.around && !(await aroundHolds(hit, inputs.around, list, shape, taskId, all, by))) return 'around';
     // The same rows on this list: its next read does not compare them again.
     hit.list = { id, shape };
   }
@@ -280,11 +293,11 @@ async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[
  * with the tree in the same shape: each row at its place (every id is where it was). Else the rows
  * around read again.
  */
-async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[]): Promise<boolean> {
+async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[], by: ReaderCounts): Promise<boolean> {
   hit.aroundWhy = undefined;
-  return aroundRowsHold(hit, around, list, shape, taskId, all);
+  return aroundRowsHold(hit, around, list, shape, taskId, all, by);
 }
-async function aroundRowsHold(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[]): Promise<boolean> {
+async function aroundRowsHold(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[], by: ReaderCounts): Promise<boolean> {
   const from = recent.find((r) => r.id === list.id)?.list;
   const changed = from ? changedRows(list.id, from, all) : null;
   if (changed) {
@@ -320,6 +333,8 @@ async function aroundRowsHold(hit: Kept, around: readonly Task[], list: { id: nu
   const now = treeAroundTasks(taskId, all, { allOpen: true });
   stats.aroundTree++;
   stats.aroundTreeMs += performance.now() - startedAt;
+  by.tree++;
+  by.treeMs += performance.now() - startedAt;
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
   let swaps: Array<[number, Task]> | null = null;

@@ -91,7 +91,7 @@ const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${
  */
 async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number): Promise<SweepTarget[]> {
   // The one shared view every reader of a node's Threads reads (core/org/node-view.ts).
-  const view = await nodeThreadsView(node)
+  const view = await nodeThreadsView(node, { reader: 'sweep' })
   const threads = await withKnownAwaits(view.threads)
   const shared = sharedAnswers(threads)
   const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped

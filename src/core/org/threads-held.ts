@@ -346,7 +346,7 @@ export async function belowOf(nodeId: string, now: number = Date.now()): Promise
   let rows: OwnedThread[] = [];
   if (await popup.threadsPopUpOn()) {
     const popped = await popup.poppedThreadsFor(nodeId);
-    const view = await (await import('./node-view.js')).nodeThreadsView(nodeId);
+    const view = await (await import('./node-view.js')).nodeThreadsView(nodeId, { reader: 'held' });
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
   const listed = new Set(rows.map((t) => t.id));
