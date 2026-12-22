@@ -42,8 +42,11 @@
  * or clause it was in (a noise set the hold off: what came before is not said
  * twice), then the rest; `stop()` drops it (the person said something). What goes
  * on is asked for as a piece of its own, in the turn's voice like every piece, and
- * the part before it stays said once for `reading()` and `heard()`. The audio
- * context is never suspended for it: the mic's analyser runs on the same one.
+ * the part before it stays said once for `reading()` and `heard()`. The sentence
+ * or clause is the one the voice was in when the noise began, as heard (see
+ * RESUME_BEHIND_S), and only where the place is exact: a piece whose length is
+ * still an estimate goes on from its start. The audio context is never suspended
+ * for it: the mic's analyser runs on the same one.
  *
  * With `duck` (the experiment `voice_answer_dip`, answer-duck.ts) every piece the
  * server reads, decoded bytes and streamed runs alike, goes through one gain before
@@ -60,7 +63,7 @@ import { log } from '../utils/log';
 import { analyserRms } from './voice-mic';
 import { estimatedSeconds } from './stream-reader';
 import { joinSpoken } from './conversation-machine';
-import { charsSaid, clauseStart, saidUpTo, type Reading } from './read-position';
+import { charsSaid, clauseStart, saidBy, saidUpTo, type Reading, type SaidAt } from './read-position';
 
 export type { Reading } from './read-position';
 import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
@@ -70,14 +73,25 @@ import { DuckGain } from './answer-duck';
 /** How long after a dip the output's level is still no measure of the room (see `dipped()`). */
 const DIP_TRAIL_S = 0.5;
 /**
- * Where a held piece goes on from is looked for this much sound before the place the voice is
- * taken to be at. The place is worked out from the share of the sound played, every word one beat
- * (read-position.ts), and it runs ahead of the voice where a clause ends: measured 2026-12-22 on
- * the speech of the sound-card harness (a piece of 227 characters, 12.7 s), the place passed each
- * of its four marks 0.4 to 0.55 s before the voice had said the last word in front of it (in a
- * second piece it was within 0.2 s). Going on from the next clause then would leave those words
- * out. The price is one more clause said twice when the hold came within half a second of a
- * clause's start.
+ * Where a held piece goes on from is looked for behind the place the voice is taken to be at when
+ * the hold comes. Three parts, each for one thing (`rest()` adds them up):
+ *
+ * 1. The time since the noise began (`hold(noiseMs)`, from the hook). The hold comes after the
+ *    noise: a talk-over takes 250 ms of loud time on a mic the browser cancels the output from
+ *    (voice-activity.ts), and 460 to 530 ms were measured from a noise's beginning to the answer
+ *    stopping. The words said in that time were under the noise, so they are read again.
+ * 2. The output's latency (`ctx.outputLatency`, 0.1 to 0.3 s on a wireless headset; 0 where the
+ *    browser reports none). The context's clock is that far ahead of what is heard.
+ * 3. This much sound, for the error of the place itself. It is worked out from the share of the
+ *    sound played, every word one beat (read-position.ts), and it runs ahead of the voice where a
+ *    clause ends: measured 2026-12-22 on the speech of the sound-card harness (a piece of 227
+ *    characters, 12.7 s), the place passed each of its four marks 0.4 to 0.55 s before the voice
+ *    had said the last word in front of it (in a second piece it was within 0.2 s). All of the
+ *    half second goes to that, which is why the two parts above are not taken out of it. A place
+ *    the device's own voice reported is no estimate and gets none of this part.
+ *
+ * Going on from the next clause instead would leave words out that were never heard. The price is
+ * one more clause said twice when the noise began within this much of a clause's start.
  */
 const RESUME_BEHIND_S = 0.5;
 
@@ -145,12 +159,20 @@ interface Playing {
   startedAt: number | null;
   /** How long its sound lasts: exact once known, an estimate from its words before. */
   seconds: number;
+  /**
+   * `seconds` is its real length: all of its sound was decoded, or its stream ended as it should.
+   * Until then the length is an estimate (0.4 s a word), and the place worked out from it can be
+   * more than a second ahead of the voice: good enough for `reading()`, not for leaving words out.
+   */
+  exact: boolean;
   /** Where the sound scheduled so far ends (context time); null while none is. */
   until: number | null;
   /** Silence inside it so far: a stream that fell behind starts its next run later. */
   gap: number;
   /** The character of `text` the device's own voice is at, when it says so; fixed at the place a hold came. */
   chars: number | null;
+  /** Every place the device's own voice reported and when (context time), oldest first: where it was a moment ago. */
+  marks: SaidAt[];
   /** The furthest place in `text` reported, so it never goes back. */
   reached: number;
 }
@@ -219,6 +241,8 @@ export class VoiceSpeaker {
   private current: Queued | null = null;
   /** The answer `hold()` keeps: the piece that was being read, then the ones queued behind it. */
   private held: Queued[] | null = null;
+  /** A held answer that went on and has not sounded yet: what its log line says, and when it went on (`wentOnSounds`). */
+  private wentOn: { from: number; at: number; of: number; askedAt: number } | null = null;
 
   constructor(
   private readonly ctx: AudioContext,
@@ -310,15 +334,26 @@ export class VoiceSpeaker {
     return { text: p.before + p.text, at: p.before.length + p.reached };
   }
 
-  /** How many characters of the sound playing were said, or had been `behindS` of sound ago. */
-  private place(p: Playing, behindS = 0): number {
+  /**
+   * How many characters of the sound playing were said: now, or `agoS` seconds ago on the clock,
+   * and for a place worked out from the clock `behindS` of sound before that (see RESUME_BEHIND_S).
+   */
+  private place(p: Playing, agoS = 0, behindS = 0): number {
     if (p.startedAt === null) return 0;
-    if (p.chars !== null) return Math.min(p.text.length, p.chars);
+    const then = this.ctx.currentTime - agoS;
+    // The device's voice said where it is: that, or the last place it had said by then.
+    if (p.chars !== null) return Math.min(p.text.length, agoS > 0 && p.marks.length ? saidBy(p.marks, then) : p.chars);
     if (p.seconds <= 0) return 0;
     // Only sound that played counts: not the wait for a stream's next chunk, nor the gaps before it.
-    const played = Math.min(this.ctx.currentTime, p.until ?? this.ctx.currentTime) - p.startedAt - p.gap - behindS;
+    const played = Math.min(then, p.until ?? then) - p.startedAt - p.gap - behindS;
     const share = Math.max(0, Math.min(1, played / p.seconds));
     return saidUpTo(p.text, charsSaid(p.text, share));
+  }
+
+  /** How far the context's clock is ahead of what is heard, in seconds: 0 where the browser reports none. */
+  private outputLatency(): number {
+    const latency: unknown = this.ctx.outputLatency;
+    return typeof latency === 'number' && Number.isFinite(latency) && latency > 0 ? latency : 0;
   }
 
   /** What was said since the last `forget()` or `stop()`: the whole pieces, and the one playing up to where it is. */
@@ -401,7 +436,7 @@ export class VoiceSpeaker {
       const item = this.queue.shift();
       if (!item) break;
       this.current = item;
-      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), until: null, gap: 0, chars: null, reached: 0 };
+      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, until: null, gap: 0, chars: null, marks: [], reached: 0 };
       this.prefetchOpen = !this.served(item);
       if (this.served(item)) {
         const ownVoice = this.engine === 'device';
@@ -452,6 +487,8 @@ export class VoiceSpeaker {
       this.pieceSaid(run, item, await this.sayOnDevice(item, run));
     }
     if (run !== this.run || this.drain !== drain) return;
+    // An answer that went on and ran out with no sound at all (a device with no voice): its line is still written.
+    this.wentOnSounds(null);
     this.current = null;
     this.drain = null;
     this.abort = null;
@@ -552,12 +589,14 @@ export class VoiceSpeaker {
    * The sound stops at once and the answer is kept: the piece being read (its place stays where
    * it was, for `reading()` and `heard()`) and the ones queued behind it. The queue's promise
    * stays open: `resume()` goes on with it, `stop()` ends it. Answers whether anything is held.
+   * `noiseMs`: how long ago the sound that holds it began (the answer went on under it since), so
+   * the piece goes on from where the voice was then; 0 when that is not known.
    */
-  hold(): boolean {
+  hold(noiseMs = 0): boolean {
     if (this.held) return true;
     if (!this.drain) return false;
     // Where the piece being read goes on from, and where the voice is now, before its clock is lost: the place is fixed there.
-    const pieces = this.current ? [this.rest(this.current), ...this.queue] : this.queue;
+    const pieces = this.current ? [this.rest(this.current, noiseMs), ...this.queue] : this.queue;
     const p = this.playing;
     const at = this.reading()?.at;
     if (p && at !== undefined) p.chars = at - p.before.length;
@@ -570,17 +609,23 @@ export class VoiceSpeaker {
 
   /**
    * What is left to say of the piece being read, as a piece of its own: from the start of the
-   * sentence or clause the voice is in (read-position.ts `clauseStart`), looked for a little
-   * behind the place it is taken to be at (RESUME_BEHIND_S). The piece as it is when its sound has
-   * not started, or no sentence or clause ended in what was said of it: it is read from its start.
+   * sentence or clause the voice was in (read-position.ts `clauseStart`) when the noise began
+   * `noiseMs` ago, as heard, looked for a little behind the place it is taken to have been at
+   * (RESUME_BEHIND_S says what each part is for). The piece as it is, read from its start, when
+   * its sound has not started, when no sentence or clause ended in what was said of it, and when
+   * its place is not exact.
    */
-  private rest(item: Queued): Queued {
+  private rest(item: Queued, noiseMs: number): Queued {
     const p = this.playing;
     if (!p || p.startedAt === null) return item;
+    // A length still estimated (a stream not ended, or one that broke off; the device's voice naming no word)
+    // puts the place more than a second ahead of the voice at times: no clause is safe to go on from.
+    if (!p.exact && p.chars === null) return item;
     const before = item.before ?? '';
     const whole = before + item.text;
+    const agoS = (Number.isFinite(noiseMs) ? Math.max(0, noiseMs) / 1000 : 0) + this.outputLatency();
     // Never before where this sound began: that place is known, not estimated.
-    const from = Math.max(before.length, clauseStart(whole, before.length + this.place(p, RESUME_BEHIND_S)));
+    const from = Math.max(before.length, clauseStart(whole, before.length + this.place(p, agoS, RESUME_BEHIND_S)));
     if (from === before.length) return item;
     const said = whole.slice(0, from);
     // The words just before it are what the voice keeps its tone from.
@@ -597,13 +642,11 @@ export class VoiceSpeaker {
     const drain = this.drain;
     this.held = null;
     if (!held || !drain) return false;
-    // One line for each, numbers only: of the piece's characters, how many were said when it was held (`at`)
-    // and which one it goes on from, so `at - from` of them are said twice.
+    // Its log line is written at its first sound (`wentOnSounds`), to say how long that took.
     const first = held[0];
     if (first) {
-      const sessionId = this.opts.sessionId?.();
       const from = first.before?.length ?? 0;
-      log.info('voice', 'the held answer goes on', { ...(sessionId ? { sessionId } : {}), from, at: this.reading()?.at ?? from, of: from + first.text.length });
+      this.wentOn = { from, at: this.reading()?.at ?? from, of: from + first.text.length, askedAt: performance.now() };
     }
     this.playing = null;
     this.queue = [...held, ...this.queue];
@@ -613,8 +656,31 @@ export class VoiceSpeaker {
     return true;
   }
 
+  /**
+   * One line for each held answer that went on, numbers only: of the piece's characters, how many
+   * were said when it was held (`at`) and which one it goes on from (`from`), so `at - from` of
+   * them are said twice; and `soundMs`, from going on to the first sound after it. What goes on is
+   * asked for anew (other words than the piece's, so nothing the server kept answers it), and this
+   * is what that costs. `soundMs` null: stopped or held again before anything sounded.
+   */
+  private wentOnSounds(inSeconds: number | null): void {
+    const on = this.wentOn;
+    if (!on) return;
+    this.wentOn = null;
+    const sessionId = this.opts.sessionId?.();
+    const soundMs = inSeconds === null ? null : Math.round(performance.now() - on.askedAt + inSeconds * 1000);
+    log.info('voice', 'the held answer goes on', { ...(sessionId ? { sessionId } : {}), from: on.from, at: on.at, of: on.of, soundMs });
+  }
+
+  /** A piece's sound starts, `inSeconds` from now. */
+  private sounds(inSeconds: number): void {
+    this.wentOnSounds(inSeconds);
+    this.onSound?.(inSeconds);
+  }
+
   /** Every sound and every fetch of this run ends; what is queued, held or was said is left to the caller. */
   private silence(): void {
+    this.wentOnSounds(null);
     this.run++;
     this.abort?.abort();
     this.abort = null;
@@ -648,9 +714,9 @@ export class VoiceSpeaker {
       const watchdog = setTimeout(done, buffer.duration * 1000 + 1500);
       this.wake = done;
       source.onended = done;
-      if (this.playing) { this.playing.startedAt = this.ctx.currentTime; this.playing.seconds = buffer.duration; this.playing.until = this.ctx.currentTime + buffer.duration; }
+      if (this.playing) { this.playing.startedAt = this.ctx.currentTime; this.playing.seconds = buffer.duration; this.playing.exact = true; this.playing.until = this.ctx.currentTime + buffer.duration; }
       source.start();
-      this.onSound?.(0);
+      this.sounds(0);
     });
     this.sources.delete(source);
   }
@@ -677,7 +743,7 @@ export class VoiceSpeaker {
       if (last && at < now) this.streamLead = Math.min(STREAM_MAX_LEAD_S, this.streamLead * 2);
       const start = Math.max(now + this.streamLead, at);
       const playing = this.playing;
-      if (playing && playing.startedAt === null) { playing.startedAt = start; this.onSound?.(Math.max(0, start - now)); }
+      if (playing && playing.startedAt === null) { playing.startedAt = start; this.sounds(Math.max(0, start - now)); }
       else if (playing && last) playing.gap += start - at;
       at = start;
       source.start(at);
@@ -694,7 +760,10 @@ export class VoiceSpeaker {
     if (run !== this.run) return false;
     // The stream ended: the piece lasts exactly the sound that came. One that broke off keeps its
     // estimate: the sound that came is only part of the piece.
-    if (!feed.failed && this.playing && this.playing.startedAt !== null && at > this.playing.startedAt) this.playing.seconds = at - this.playing.startedAt - this.playing.gap;
+    if (!feed.failed && this.playing && this.playing.startedAt !== null && at > this.playing.startedAt) {
+      this.playing.seconds = at - this.playing.startedAt - this.playing.gap;
+      this.playing.exact = true;
+    }
     if (feed.failed) log.warn('voice', 'the streamed piece broke off part way: it ends there', { error: String(feed.failed), piece });
     const final = last;
     if (!final || !this.sources.has(final)) return !feed.failed;
@@ -726,12 +795,16 @@ export class VoiceSpeaker {
       utterance.onerror = done;
       // The device says which word it is at; a voice that does not is placed by the time passed.
       // (The word it names is the one it starts: what was said ends before it.)
-      utterance.onboundary = (e) => { if (this.playing?.text === text && run === this.run) this.playing.chars = e.charIndex; };
+      utterance.onboundary = (e) => {
+        if (this.playing?.text !== text || run !== this.run) return;
+        this.playing.chars = e.charIndex;
+        this.playing.marks.push([this.ctx.currentTime, e.charIndex]);
+      };
       // Its clock starts when it starts to speak, not when it is asked to.
       utterance.onstart = () => {
         if (run !== this.run) return;
         if (this.playing?.text === text) { this.playing.startedAt = this.ctx.currentTime; this.playing.until = null; }
-        this.onSound?.(0);
+        this.sounds(0);
       };
       this.deviceSpeaking = true;
       speechSynthesis.speak(utterance);

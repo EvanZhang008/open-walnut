@@ -206,6 +206,8 @@ export class VoiceActivity {
   private soundSamples = 0;
   /** Loud time counted toward a speech start, less what quiet samples took off; null with no loud sample to count from. */
   private loudMs: number | null = null;
+  /** When the count in `loudMs` began: the time of its first loud sample. */
+  private loudFrom = 0;
   private lastAt: number | null = null;
   /** What was heard under the answer since the last reset, for the log line real use tunes these numbers by. */
   private heard = { micPeak: 0, outPeak: 0, level: 0, earlier: false };
@@ -239,6 +241,15 @@ export class VoiceActivity {
   /** The loud time counted toward a speech start now (ms, less what quiet samples took off); null with none being counted. */
   get loudTime(): number | null {
     return this.loudMs;
+  }
+
+  /**
+   * When the loud time being counted began (the time of its first loud sample, on the clock of
+   * `push`); null with none being counted. A speech start is reported `startMs` of loud time and
+   * more after this: what it stops (the answer) went on sounding under the noise since then.
+   */
+  get loudSince(): number | null {
+    return this.loudMs === null ? null : this.loudFrom;
   }
 
   /**
@@ -317,7 +328,10 @@ export class VoiceActivity {
     this.lastAt = nowMs;
     if (!this.speaking) {
       if (loud) {
-        this.loudMs = this.loudMs === null ? 0 : this.loudMs + dt;
+        if (this.loudMs === null) {
+          this.loudMs = 0;
+          this.loudFrom = nowMs;
+        } else this.loudMs += dt;
         if (this.loudMs >= this.opts.startMs) {
           this.speaking = true;
           this.quietSince = null;

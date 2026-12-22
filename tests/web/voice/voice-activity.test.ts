@@ -653,7 +653,10 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   })
 
   it('a sound over the answer holds it: the cut is told only when the answer is let go, and the message waits for it', () => {
-    expect(hook).toContain("case 'hold-speaking':\n        speakerRef.current?.hold();")
+    // The hold is told how long ago its sound began (the answer went on under it since), read before the take's
+    // effect, which comes after it in the same step, resets the count.
+    expect(hook).toMatch(/case 'hold-speaking': \{\n(\s*\/\/[^\n]*\n)*\s*const began = activityRef\.current\.loudSince;\n\s*speakerRef\.current\?\.hold\(began === null \? 0 : performance\.now\(\) - began\);/)
+    expect(hook.match(/\.hold\(/g)?.length).toBe(1)
     // The one place a cut is reported for the voice stopping: a held answer is not idle, so it is reported there too.
     expect(hook).toContain('if (speaker && !speaker.idle) reportCut();')
     expect(hook).toContain('const cut = cutReportRef.current;')
@@ -704,6 +707,45 @@ describe('the options for talking over an answer, by the mic', () => {
       expect(under(opts, [0.3, ...repeat([0.001], 2000)])).toBeNull()
       expect(under(opts, repeat([0.2, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001], 5000))).toBeNull()
     }
+  })
+
+  // 2026-12-22 (review): where a held answer goes on from was looked for from the place the voice had at the hold,
+  // a quarter second and more after the noise began, so the words the noise covered were not read again.
+  it('says when the loud time it counts began: the hold comes that long after the noise', () => {
+    /** The answer plays over a quiet mic, then `voice`; the time of the first sample of it, and of the talk-over. */
+    const heard = (voice: number[]) => {
+      const v = new VoiceActivity(LISTEN_OPTIONS)
+      v.forgetRoom(CANCELLED_ROOM_LEAK)
+      let t = feed(v, 0.001, 2000, 0).t
+      v.reset(CANCELLED_BARGE_IN_OPTIONS)
+      for (let i = 0; i < 40; i++) { t += 50; v.push(0.001, t, 0.1) }
+      expect(v.loudSince).toBeNull()
+      const first = t + 50
+      for (const rms of voice) { t += 50; if (v.push(rms, t, 0.1) === 'speech-start') return { v, first, at: t } }
+      throw new Error('no talk-over')
+    }
+    // A steady soft voice: the talk-over comes with 250 ms of loud time counted from its first sample.
+    const steady = heard(repeat([0.01], 1000))
+    expect(steady.v.loudSince).toBe(steady.first)
+    expect(steady.at - steady.first).toBe(250)
+    // A voice in bursts: the quiet between them takes loud time back, so the talk-over comes later than the loud
+    // time counted says. The noise still began at its first sample.
+    const broken = heard(repeat([0.03, 0.03, 0.03, 0.001, 0.001, 0.001], 3000))
+    expect(broken.v.loudSince).toBe(broken.first)
+    expect(broken.at - broken.first).toBe(700)
+    expect(broken.v.loudTime).toBeLessThan(broken.at - broken.first)
+    // A count spent to nothing is over: the next loud sample begins another, and a reset leaves none.
+    const v = new VoiceActivity(CANCELLED_BARGE_IN_OPTIONS)
+    v.push(0.001, 0)
+    v.push(0.3, 50)
+    expect(v.loudSince).toBe(50)
+    v.push(0.001, 100)
+    v.push(0.001, 150)
+    expect(v.loudSince).toBeNull()
+    v.push(0.3, 200)
+    expect(v.loudSince).toBe(200)
+    v.reset()
+    expect(v.loudSince).toBeNull()
   })
 })
 

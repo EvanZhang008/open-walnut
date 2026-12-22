@@ -11,6 +11,19 @@ export interface Reading {
   at: number;
 }
 
+/** A place a voice reported itself: when (any clock, in seconds) and how many characters were said by then. */
+export type SaidAt = readonly [at: number, chars: number];
+
+/** The last place reported at or before `then` (`marks` oldest first); 0, nothing said, before the first. */
+export function saidBy(marks: readonly SaidAt[], then: number): number {
+  let chars = 0;
+  for (const [at, said] of marks) {
+    if (at > then) break;
+    chars = said;
+  }
+  return chars;
+}
+
 const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
 /** A character of a word written with spaces around it (not Chinese or Japanese). */
 const inWord = (ch: string) => /[\p{L}\p{N}'\u2019]/u.test(ch) && !CJK.test(ch);

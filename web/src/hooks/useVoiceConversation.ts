@@ -272,9 +272,14 @@ export function useVoiceConversation(
       case 'enqueue':
         say(effect.type, effect.text, gen);
         return;
-      case 'hold-speaking':
-        speakerRef.current?.hold();
+      case 'hold-speaking': {
+        // The sound that holds it began before it was reported (the loud time counted first), and the answer went on
+        // under it meanwhile: the speaker looks for where the answer goes on from where the voice was when it began.
+        // (Read before the take's effect resets the count.)
+        const began = activityRef.current.loudSince;
+        speakerRef.current?.hold(began === null ? 0 : performance.now() - began);
         return;
+      }
       case 'resume-speaking': {
         const speaker = speakerRef.current;
         // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.

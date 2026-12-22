@@ -32,12 +32,15 @@ import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue
 import { SpeakError } from '../../../web/src/api/voice'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 import { clauseStart } from '../../../web/src/voice/read-position'
+import { log } from '../../../web/src/utils/log'
 
 interface FakeSource { onended: (() => void) | null; started: boolean; at?: number; stopped?: boolean; buffer: { duration: number; data: Float32Array[] } | null }
 
 class FakeContext {
   state: AudioContextState = 'running'
   currentTime = 0
+  /** How far the clock is ahead of what is heard; a browser that reports none leaves it out. */
+  outputLatency: number | undefined = undefined
   destination = {}
   sources: FakeSource[] = []
   oscillators = 0
@@ -803,16 +806,235 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
       expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', engine: 'qwen', voice: 'voice-local' })
     })
 
-    it('a streamed piece goes on the same way', async () => {
+    it('a streamed piece whose stream ended goes on the same way: its length is known', async () => {
       void speaker.enqueue(reply('Aaaa bbbb, cccc dddd.'))
       const s = pcmStream()
       s.push(1500)
       await answerStream(0, s)
+      s.end()
+      await settle()
       // 1.5 s of its sound played (it began 0.2 s ahead): the voice is past the comma by more than half a second.
       ctx.currentTime = 0.2 + 1.5
       speaker.hold()
       speaker.resume()
       expect(fetches.at(-1)).toMatchObject({ text: 'cccc dddd.', previousText: 'Aaaa bbbb,' })
+    })
+
+    // 2026-12-22 (review): a length that is still an estimate (0.4 s a word) put the place more than a second ahead of
+    // the voice, so going on from a clause's start could leave out words never said. Only an exact place may.
+    describe('a place that is not exact: the piece is read from its start, as it always was', () => {
+      /** The same piece and the same hold as the test above, with the stream as `then` leaves it. */
+      const streamHeld = async (then: (s: ReturnType<typeof pcmStream>) => void) => {
+        void speaker.enqueue(reply('Aaaa bbbb, cccc dddd.'))
+        const s = pcmStream()
+        s.push(1500)
+        await answerStream(0, s)
+        then(s)
+        await settle()
+        ctx.currentTime = 0.2 + 1.5
+        // The place itself is well past the comma, as it is for the line over the composer.
+        expect(speaker.heard()).toBe('Aaaa bbbb, cccc')
+        speaker.hold()
+        speaker.resume()
+        return fetches.at(-1)!
+      }
+
+      it('a stream still open at the hold: how long the piece lasts is not known yet', async () => {
+        const again = await streamHeld(() => {})
+        expect(again.text).toBe('Aaaa bbbb, cccc dddd.')
+        expect(again.previousText).toBeUndefined()
+      })
+
+      it('a stream that broke off: the sound that came is only part of the piece', async () => {
+        const again = await streamHeld((s) => s.fail())
+        expect(again.text).toBe('Aaaa bbbb, cccc dddd.')
+        expect(again.previousText).toBeUndefined()
+      })
+
+      it('the device voice naming no word: it is placed by the time passed alone', async () => {
+        const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
+        vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+        try {
+          const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+          void device.enqueue(reply(PIECE))
+          await settle()
+          utterances[0]!.onstart!()
+          // Ten words, taken to last 4 s; 3.9 s on, with no word mark, the place is taken to be in the last clause.
+          ctx.currentTime = 3.9
+          expect(device.reading()!.at).toBeGreaterThan(41)
+          device.hold()
+          device.resume()
+          await settle()
+          expect(utterances.map((u) => u.text)).toEqual([PIECE, PIECE])
+          device.stop()
+        } finally { vi.unstubAllGlobals() }
+      })
+
+      it('the rest of a held piece, held again before its length is known: the same rest, never the piece from its start', async () => {
+        await heldAt(14)
+        speaker.resume()
+        const s = pcmStream()
+        s.push(1500)
+        await answerStream(fetches.length - 1, s)
+        ctx.currentTime += 0.2 + 1.5
+        speaker.hold()
+        speaker.resume()
+        expect(fetches.at(-1)).toMatchObject({ text: 'Second one goes on, and ends here.', previousText: 'First sentence here.' })
+        expect(speaker.reading()).toEqual({ text: PIECE, at: 21 })
+      })
+    })
+
+    // 2026-12-22 (review): the half second behind the voice is all spent on the estimate's own error. The hold comes
+    // after the noise began (460 to 530 ms measured), and the output has a latency, so the last words of the clause
+    // the noise covered were not read again.
+    describe('the clause is the one the voice was in when the noise began, as heard', () => {
+      const REST = 'Second one goes on, and ends here.'
+      const LAST = 'and ends here.'
+      /** The piece plays from the clock's 0 and is held at `s` seconds by a noise that began `noiseMs` before; what it goes on with. */
+      const goesOnWith = async (s: number, noiseMs?: number) => {
+        speaker.stop()
+        ctx.currentTime = 0
+        void speaker.enqueue(reply(PIECE))
+        await play()
+        ctx.currentTime = s
+        expect(speaker.hold(noiseMs)).toBe(true)
+        speaker.resume()
+        return fetches.at(-1)!.text
+      }
+
+      it('a noise that began half a second before the hold: one clause earlier than the same hold with none', async () => {
+        // 21.7 s: half a second behind, the voice is in "and" (the eighth word, from 21 s). When the noise began it was in "on".
+        expect(await goesOnWith(21.7)).toBe(LAST)
+        expect(await goesOnWith(21.7, 500)).toBe(REST)
+        // 9.7 s: in "Second"; when the noise began, still in the first sentence, so the piece is read from its start.
+        expect(await goesOnWith(9.7)).toBe(REST)
+        expect(await goesOnWith(9.7, 500)).toBe(PIECE)
+        // A time that is no time is taken for none.
+        expect(await goesOnWith(21.7, 0)).toBe(LAST)
+        expect(await goesOnWith(21.7, -500)).toBe(LAST)
+        expect(await goesOnWith(21.7, Number.NaN)).toBe(LAST)
+      })
+
+      it('a latency the output reports moves it the same way: the clock is that far ahead of what is heard', async () => {
+        ctx.outputLatency = 0.3
+        expect(await goesOnWith(21.7)).toBe(REST)
+        expect(await goesOnWith(9.7)).toBe(PIECE)
+      })
+
+      it('the two add up', async () => {
+        // Either alone leaves the voice in "and" (from 21 s); together they put it back in "on".
+        ctx.outputLatency = 0.15
+        expect(await goesOnWith(21.75)).toBe(LAST)
+        expect(await goesOnWith(21.75, 150)).toBe(REST)
+        ctx.outputLatency = undefined
+        expect(await goesOnWith(21.75, 150)).toBe(LAST)
+      })
+
+      it('no latency reported changes nothing', async () => {
+        for (const none of [undefined, 0, Number.NaN, -0.3, Number.POSITIVE_INFINITY]) {
+          ctx.outputLatency = none
+          expect(await goesOnWith(21.7)).toBe(LAST)
+          expect(await goesOnWith(9.7)).toBe(REST)
+        }
+      })
+
+      it('the device voice naming its words: the last word it had named when the noise began', async () => {
+        const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
+        vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+        /** It names "First" at 0.1 s, "on" at 9.5 s and "and" at 10 s, and is held at 10.2 s by a noise that began `noiseMs` before. */
+        const deviceGoesOnWith = async (noiseMs?: number) => {
+          utterances.length = 0
+          ctx.currentTime = 0
+          const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+          void device.enqueue(reply(PIECE))
+          await settle()
+          utterances[0]!.onstart!()
+          for (const [at, charIndex] of [[0.1, 0], [9.5, 37], [10, 41]] as const) {
+            ctx.currentTime = at
+            utterances[0]!.onboundary!({ charIndex })
+          }
+          ctx.currentTime = 10.2
+          device.hold(noiseMs)
+          // What was heard is where the voice is, whenever the noise began.
+          expect(device.heard()).toBe('First sentence here. Second one goes on,')
+          device.resume()
+          await settle()
+          device.stop()
+          return utterances.at(-1)!.text
+        }
+        try {
+          expect(await deviceGoesOnWith()).toBe(LAST)
+          // Half a second before, it was saying "on": that clause is read again.
+          expect(await deviceGoesOnWith(500)).toBe(REST)
+          // Before it had named any word past the first: from the start.
+          expect(await deviceGoesOnWith(10_000)).toBe(PIECE)
+          expect(await deviceGoesOnWith(60_000)).toBe(PIECE)
+        } finally { vi.unstubAllGlobals() }
+      })
+    })
+
+    // What goes on is other words than the piece's, so nothing the server kept answers it: real use shows what that costs.
+    describe('the line logged when it goes on says how long the first sound after it took', () => {
+      const lines = (info: { mock: { calls: unknown[][] } }) => info.mock.calls.filter((c) => c[1] === 'the held answer goes on').map((c) => c[2])
+
+      it('written once, at the first sound: the place, and the milliseconds since it went on', async () => {
+        const info = vi.spyOn(log, 'info')
+        const clock = vi.spyOn(performance, 'now')
+        try {
+          await heldAt(14)
+          clock.mockReturnValue(1000)
+          speaker.resume()
+          // Nothing sounds yet.
+          expect(lines(info)).toEqual([])
+          clock.mockReturnValue(1840)
+          await play()
+          expect(lines(info)).toEqual([{ from: 21, at: 28, of: PIECE.length, soundMs: 840 }])
+          // Once: the pieces after it write none.
+          endPlaying()
+          await settle()
+          expect(lines(info)).toHaveLength(1)
+        } finally { clock.mockRestore(); info.mockRestore() }
+      })
+
+      it('a streamed piece is scheduled a moment ahead: that moment counts', async () => {
+        const info = vi.spyOn(log, 'info')
+        const clock = vi.spyOn(performance, 'now')
+        try {
+          await heldAt(14)
+          clock.mockReturnValue(1000)
+          speaker.resume()
+          clock.mockReturnValue(1300)
+          const s = pcmStream()
+          s.push(100)
+          await answerStream(fetches.length - 1, s)
+          // 300 ms to its first audio, which starts 0.2 s from then.
+          expect(lines(info)).toEqual([{ from: 21, at: 28, of: PIECE.length, soundMs: 500 }])
+        } finally { clock.mockRestore(); info.mockRestore() }
+      })
+
+      it('held again, or stopped, before anything sounded: the line says so, and the next going on has its own', async () => {
+        const info = vi.spyOn(log, 'info')
+        const clock = vi.spyOn(performance, 'now')
+        try {
+          await heldAt(14)
+          clock.mockReturnValue(1000)
+          speaker.resume()
+          speaker.hold()
+          expect(lines(info)).toEqual([{ from: 21, at: 28, of: PIECE.length, soundMs: null }])
+          clock.mockReturnValue(5000)
+          speaker.resume()
+          clock.mockReturnValue(5200)
+          await play()
+          expect(lines(info).at(-1)).toEqual({ from: 21, at: 21, of: PIECE.length, soundMs: 200 })
+          speaker.hold()
+          speaker.resume()
+          speaker.stop()
+          expect(lines(info)).toHaveLength(3)
+          expect(lines(info).at(-1)).toMatchObject({ soundMs: null })
+        } finally { clock.mockRestore(); info.mockRestore() }
+      })
     })
 
     it('the device voice says the word it is at: the piece goes on from the clause that word is in', async () => {
