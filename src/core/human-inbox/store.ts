@@ -47,7 +47,10 @@ import { letterOriginOf } from './letter-origin.js';
 import { awaitsUserDecision } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
-import { letterJoinedBy, matterLetterFor, noteJoinedOp } from './letter-fold.js';
+import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, moveAlertLettersInto } from './letter-fold.js';
+import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
+import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
+import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialAskLeft, type CredentialKind, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
@@ -136,11 +139,18 @@ const noteInboxRead = copyCallerCounter('inboxReads', 4, 3);
 /** Who lists the whole inbox (`letterListsBy`): listLetters reads the index inside the write lock's closure. */
 const noteListLetters = copyCallerCounter('letterLists', 2, 3);
 
+/** The index made afresh, with what an older Walnut's rewrite dropped filled back (fold-keep.ts). */
+async function normalizedIndex(raw: unknown, dir = INBOX_DIR): Promise<LetterStoreFile> {
+  const store = normalizeStore(raw);
+  if (!store.foldsKept && store.letters.length) restoreFolds(store, await readFoldKeep(dir));
+  return store;
+}
+
 async function readStore(dir = INBOX_DIR): Promise<LetterStoreFile> {
   // Before the await: the frames above are the readers that asked.
   noteInboxRead();
   try {
-    return withOrigins(normalizeStore(await readIndexRaw(dir === INBOX_DIR ? INDEX_FILE : path.join(dir, 'index.json'))));
+    return withOrigins(await normalizedIndex(await readIndexRaw(dir === INBOX_DIR ? INDEX_FILE : path.join(dir, 'index.json')), dir));
   } catch (err) {
     log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
     return emptyStore();
@@ -164,6 +174,7 @@ async function readLetterRecord(id: string, dir = INBOX_DIR): Promise<LetterReco
       if ((entry as { id?: unknown } | null)?.id !== id) continue;
       const record = normalizeLetterRecord(entry);
       if (!record) continue;
+      if ((raw as { foldsKept?: unknown }).foldsKept !== true) restoreFold(record, await readFoldKeep(dir));
       record.origin = letterOriginOf(record, !!kindOfLetter(record));
       return record;
     }
@@ -192,11 +203,18 @@ async function withStore<R>(fn: (store: LetterStoreFile) => R): Promise<R> {
 async function withStoreStamped<R>(fn: (store: LetterStoreFile) => R): Promise<{ out: R; stamp: string }> {
   let out!: R;
   let stamp = '';
+  // What folds wrote, kept beside the index through an older Walnut's rewrite (fold-keep.ts).
+  const keep = await readFoldKeep(INBOX_DIR);
+  let next: FoldKeep | null = null;
   const apply = (raw: unknown): LetterStoreFile => {
-    const store = withOrigins(normalizeStore(raw));
+    const store = normalizeStore(raw);
+    restoreFolds(store, keep);
+    withOrigins(store);
     out = fn(store);
     stamp = new Date().toISOString();
     store.lastUpdated = stamp;
+    store.foldsKept = true;
+    next = foldKeepOf(store);
     return store;
   };
   try {
@@ -208,6 +226,13 @@ async function withStoreStamped<R>(fn: (store: LetterStoreFile) => R): Promise<{
     log.notif.warn('human-inbox: corrupt index — resetting', { error: errMsg(err) });
     try { fs.renameSync(INDEX_FILE, `${INDEX_FILE}.corrupt`); } catch { /* already gone */ }
     await updateJsonFile<unknown>(INDEX_FILE, null, apply);
+  }
+  // Assigned inside the callback, so read back through a cast (TS keeps its `null` narrowing).
+  const written = next as FoldKeep | null;
+  if (written) {
+    try { await writeFoldKeep(INBOX_DIR, keep, written); } catch (err) {
+      log.notif.warn('human-inbox: could not keep the folds beside the index', { error: errMsg(err) });
+    }
   }
   for (const cb of storeWriteListeners) {
     try { cb(); } catch { /* one listener never stops the others */ }
@@ -231,7 +256,7 @@ export function onLetterStoreWritten(cb: () => void): () => void {
  */
 export async function readLetterIndexForReplica(opts: { readErrors?: 'fallback' | 'throw' } = {}): Promise<LetterRecord[]> {
   noteInboxRead();
-  return withOrigins(normalizeStore(await readIndexRaw(INDEX_FILE, opts))).letters;
+  return withOrigins(await normalizedIndex(await readIndexRaw(INDEX_FILE, opts))).letters;
 }
 
 // ── Ids + body files ──
@@ -657,7 +682,7 @@ function lettersOf(entries: unknown[] | undefined): LetterRecord[] {
 /** Read older letter scopes before admission. A failed read is retried, never "no prior ask". */
 async function credentialCandidates(ask: import('./credential-ask.js').CredentialAsk): Promise<Map<string, import('./credential-ask.js').CredentialAsk>> {
   const raw = await readIndexRaw(INDEX_FILE, { readErrors: 'throw' });
-  const letters = normalizeStore(raw).letters.filter(l => !l.archived || (ask.expiresAt !== undefined && !!l.createdByOp));
+  const letters = (await normalizedIndex(raw)).letters.filter(l => !l.archived || (ask.expiresAt !== undefined && !!l.createdByOp));
   const context = await credentialAskContext();
   const out = new Map<string, import('./credential-ask.js').CredentialAsk>();
   for (const letter of letters) {
@@ -703,7 +728,10 @@ export async function findLetterByOp(opKey: string): Promise<LetterRecord | null
     log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
     return null;
   }
-  return lettersOf(letterOpIndex(raw).get(opKey))[0] ?? null;
+  const letter = lettersOf(letterOpIndex(raw).get(opKey))[0] ?? null;
+  // An alert's close finds its letter here: what an older Walnut dropped from it is filled first.
+  if (letter && (raw as { foldsKept?: unknown } | null)?.foldsKept !== true) restoreFold(letter, await readFoldKeep(INBOX_DIR));
+  return letter;
 }
 
 /**
@@ -724,7 +752,13 @@ export async function archiveAlertLetter(
   ref: { letterId?: string; opKey: string },
   opts: { done?: { host: string; kinds?: readonly CredentialKind[] }; reason: string; joinedNote?: string },
 ): Promise<'archived' | 'settled' | 'narrowed' | 'kept' | 'none'> {
-  const letter = ref.letterId ? await getLetter(ref.letterId, { deferBodies: true }) : await findLetterByOp(ref.opKey);
+  let letter = ref.letterId ? await getLetter(ref.letterId, { deferBodies: true }) : await findLetterByOp(ref.opKey);
+  // Its letter moved into another sender's letter about the same matter (moveAlertLettersInto): that
+  // one is the letter its close is about now.
+  if (!letter || letter.archived) {
+    const moved = letterJoinedBy(ref.opKey, (await readStore()).letters);
+    if (moved && !moved.archived) letter = moved;
+  }
   if (!letter || letter.archived) return 'none';
   const own = letter.createdByOp === ref.opKey;
   const ask = letter.credentialAsk;
@@ -872,6 +906,12 @@ export async function sendLetterOnce(
   // read as a corrupt letter. A body file with no index entry is invisible junk.
   const bodyFile = path.join(BODIES_DIR, `${id}.${bodyExt(bodyFormat)}`);
   await commitBodySource(`${id}.${bodyExt(bodyFormat)}`, bodySource);
+  // The words Walnut adds itself (a moved alert's close, a full letter's pointer) are in the user's language.
+  const lang = await walnutLetterLanguage().catch(() => 'en' as const);
+  // Walnut's alert letters this letter took in (moveAlertLettersInto), closed in the same write.
+  let moved: LetterRecord[] = [];
+  // A letter that already names as many machines as it holds, told where this ask went instead.
+  let fullLetter: LetterRecord | null = null;
   let first: LetterRecord | null = null;
   // Set when `first` is not this op's own letter but one this ask joined.
   let joined: JoinedLetter | null = null;
@@ -899,7 +939,22 @@ export async function sendLetterOnce(
       const credentialLetter = credentialAsk ? findCredentialLetter(credentialAsk, store.letters.map(l => ({
         ...l, ...(oldScopes.has(l.id) ? { credentialAsk: lockedScope(l.credentialAsk, oldScopes.get(l.id)!) } : {}),
       }))) : undefined;
-      if (credentialLetter) {
+      const full = credentialLetter && credentialAsk && credentialLetter.credentialAsk
+        && credentialScopes(credentialAsk).some((s) => !credentialScopes(credentialAfterFold(credentialAsk, credentialLetter.credentialAsk!)).some((h) => h.host === s.host));
+      const beyond = full ? credentialAskBeyond(credentialAsk!, credentialLetter!.credentialAsk!) : undefined;
+      if (credentialLetter && beyond) {
+        // Every machine it can hold is named already: what this ask adds is a letter of its own, and
+        // the full letter says so in a turn, instead of dropping the machines it cannot take (Walnut
+        // VP, 12-22). The machines the full letter names stay asked there alone.
+        record.credentialAsk = beyond;
+        fullLetter = store.letters.find(l => l.id === credentialLetter.id)!;
+        // What it asks of the machines the full letter names folds there as ever (a newer expiry,
+        // another kind), and the full letter knows this op took part of it.
+        const within = credentialAskWithin(credentialAsk!, fullLetter.credentialAsk!);
+        if (within) fullLetter.credentialAsk = credentialAfterFold(within, fullLetter.credentialAsk!);
+        noteJoinedOp(fullLetter, opKey);
+        fullLetter.thread.push({ from: 'agent', text: credentialFullNote(lang, beyond, record.subject), at: Date.now(), sender: record.sender });
+      } else if (credentialLetter) {
         const kept = store.letters.find(l => l.id === credentialLetter.id)!;
         // An old ask with no expiry is not proof that this certificate was announced, and another
         // part of the machine's sign-in may need another step: that same thread gets the new words
@@ -928,6 +983,9 @@ export async function sendLetterOnce(
         const dup = findDuplicateLetter(record, store.letters, now);
         if (dup) throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
       }
+      // The other way round: a letter from anyone else about the matter of Walnut's open alert letter
+      // takes that letter in (letter-fold.ts), so the matter still has one letter.
+      moved = moveAlertLettersInto(record, alertLettersAbout(record, store.letters), lang, (l, reason) => settleOne(l, settleReason(reason)));
       store.letters.push(record);
     }));
   } catch (err) {
@@ -954,6 +1012,16 @@ export async function sendLetterOnce(
     letterId: id, type: record.type, senderSessionId: record.sender.sessionId, host: record.sender.host,
     ...(opKey ? { opKey, createdAt } : {}),
   });
+  if (moved.length) {
+    log.notif.info('human-inbox: a letter took in open alert letters about its matter', { letterId: id, moved: moved.map((l) => l.id) });
+    announceSettled(moved.map((l) => l.id));
+  }
+  if (fullLetter) {
+    const told: LetterRecord = fullLetter;
+    log.notif.info('human-inbox: a sign-in letter was full, so the ask is a letter of its own', { letterId: id, fullLetterId: told.id });
+    // Its pointer is no news of its own: the new letter is.
+    emitLetterEvent(told, 'reply', told.thread.at(-1)?.text ?? '', true);
+  }
   emitLetterEvent(record, 'new', record.textPreview, opts.quiet === true);
   return { letter: record, duplicate: false };
 }
@@ -993,7 +1061,7 @@ export async function openLettersShared(): Promise<readonly LetterRecord[]> {
     const hit = key ? openShared.get(key) : undefined;
     if (hit) return hit;
     noteInboxRead();
-    const open = frozenDeep(sortLetters(withOrigins(normalizeStore(raw)).letters.filter((l) => !l.archived)));
+    const open = frozenDeep(sortLetters(withOrigins(await normalizedIndex(raw)).letters.filter((l) => !l.archived)));
     if (key) openShared.set(key, open);
     return open;
   } catch (err) {

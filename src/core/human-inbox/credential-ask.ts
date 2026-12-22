@@ -24,7 +24,14 @@ export interface CredentialAsk extends CredentialScope {
 export const CREDENTIAL_KINDS = ['ssh-certificate', 'login-cookie', 'login'] as const
 export type CredentialKind = typeof CREDENTIAL_KINDS[number]
 const isKind = (k: unknown): k is CredentialKind => (CREDENTIAL_KINDS as readonly unknown[]).includes(k)
-const ALSO_MAX = 8
+/** The most machines one send names besides its own (credential_ask.also; letter-check.ts says the same). */
+export const ALSO_MAX = 8
+/**
+ * The most machines one letter holds besides its own, after folds: more than any one user's machines.
+ * An ask past it is a letter of its own, and the full letter says so (credential-full.ts), never a
+ * machine dropped without a word (Walnut VP, 12-22).
+ */
+export const LETTER_ALSO_MAX = 31
 
 function normalizeScope(raw: unknown): CredentialScope | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
@@ -47,7 +54,7 @@ function withAlso(primary: CredentialScope, others: readonly CredentialScope[]):
   const also: CredentialScope[] = []
   for (const s of others) {
     if (s.host === primary.host || also.some((a) => a.host === s.host)) continue
-    if (also.length < ALSO_MAX) also.push(s)
+    if (also.length < LETTER_ALSO_MAX) also.push(s)
   }
   return { ...primary, ...(also.length ? { also } : {}) }
 }
@@ -174,8 +181,9 @@ export function credentialFoldAddsTurn(asked: CredentialAsk, first: CredentialAs
   const held = credentialScopes(first)
   return credentialScopes(asked).some((s) => {
     const match = held.find((h) => h.host === s.host)
-    // A letter already naming as many machines as it holds (ALSO_MAX) takes no more: no turn either.
-    if (!match) return held.length <= ALSO_MAX
+    // A letter already naming as many machines as it holds takes no more (the store makes the ask a
+    // letter of its own): no turn either.
+    if (!match) return held.length <= LETTER_ALSO_MAX
     return scopeFoldAddsTurn(s, match)
   })
 }

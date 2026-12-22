@@ -84,8 +84,7 @@ export const LOCAL_NETWORK_BLOCKED = letterKind<LocalNetworkBlockedParams>({
   // Another letter about macOS blocking this Mac's local network takes the alert's words as a turn.
   matter: {
     // macOS keeping Walnut off the local network, not any letter that names it.
-    same: (l) => {
-      const t = `${l.subject}\n${l.textPreview}`;
+    same: (t) => {
       return /local[ -]network|\u672c\u5730\u7f51\u7edc|\u5c40\u57df\u7f51/iu.test(t)
         && /\b(?:block(?:s|ed|ing)?|denied|cannot|can't|no route)\b|\u963b\u6b62|\u4e0d\u8ba9|\u62e6|\u4e0d\u5141\u8bb8|\u8fde\u4e0d\u4e0a|\u8bbf\u95ee\u4e0d\u4e86/iu.test(t);
     },

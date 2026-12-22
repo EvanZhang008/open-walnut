@@ -39,6 +39,7 @@ import { OUTSIDE_DATA_NOTE } from '../core/outside-content.js'
 import { agentReadsFramed } from './outside-api-routes.js'
 import { DEFERRED_READ_BYTES, compactEnvelope, envelope, readLetter, type LetterRow } from './letter-rows.js'
 import { joinedInstruction, type JoinedLetter } from '../core/human-inbox/joined-letter.js'
+import { ALSO_MAX } from '../core/human-inbox/credential-ask.js'
 
 /** The sender's open decision letter asking the same thing, from the send's answer (duplicate-letter.ts). */
 function openAskOf(body: unknown): { letterId: string; subject: string; sentAt: string; hint: string } | undefined {
@@ -147,7 +148,7 @@ defineOp({
         host: z.string().min(1).max(200),
         kind: z.enum(['ssh-certificate', 'login-cookie', 'login']),
         expiresAt: z.number().finite().positive().optional(),
-      })).max(8).optional().describe('Other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
+      })).max(ALSO_MAX).optional().describe('Other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
     }).optional().describe('For a credential renewal letter: identify its machine and kind, and state where to run the exact renewal command in the body. Same credential requests from any task or from Walnut itself reuse the open letter about that machine.'),
     user_asked: z.boolean().optional().describe(
       'The user themself asked this task for this letter or report. Required on every info letter. Only then does a report letter go out '

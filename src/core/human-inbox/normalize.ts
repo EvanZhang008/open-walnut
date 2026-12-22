@@ -47,6 +47,8 @@ export interface LetterStoreFile {
    * the newer content, instead of the box whose 30s tick happened to commit last.
    */
   lastUpdated?: string;
+  /** Written by a Walnut that keeps folds beside the index (fold-keep.ts); an older one drops it. */
+  foldsKept?: true;
   letters: LetterRecord[];
 }
 
@@ -255,6 +257,7 @@ export function normalizeStore(raw: unknown): LetterStoreFile {
   return {
     version: 1,
     ...(typeof parsed.lastUpdated === 'string' ? { lastUpdated: parsed.lastUpdated } : {}),
+    ...(parsed.foldsKept === true ? { foldsKept: true as const } : {}),
     letters,
   };
 }

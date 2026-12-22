@@ -223,7 +223,8 @@ export function inboxFollower(): RowSetFollower {
       // No `lastUpdated`: that is the Mac's own clock (human-inbox/replica-state.ts drops an
       // overlay once the index's lastUpdated passes its ack), and this side never read it.
       // The copy's write time goes by its own name.
-      await writeCopyFile(indexFile(), { version: 1, copiedAt: new Date().toISOString(), letters: listed.map((id) => byId.get(id)!) })
+      // `foldsKept`: the leader's rows are whole, so a keep left here from before is never filled in (fold-keep.ts).
+      await writeCopyFile(indexFile(), { version: 1, copiedAt: new Date().toISOString(), foldsKept: true, letters: listed.map((id) => byId.get(id)!) })
       return { skipped: [] }
     },
     held: async () => (await import('../../../replica/journal-overlay.js')).journalHeld('inbox'),

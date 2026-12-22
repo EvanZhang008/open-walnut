@@ -56,17 +56,17 @@ describe('a kind that folds by matter: another sender\'s open letter about it ta
   for (const kind of SAME) {
     const m = kind.matter as Extract<typeof kind.matter, { same: unknown }>
     it(`${kind.id}: recognises another sender's words and its own, in every language`, () => {
-      for (const text of m.samples) expect(m.same({ subject: text, textPreview: '' }), text).toBe(true)
+      for (const text of m.samples) expect(m.same(text), text).toBe(true)
       for (const lang of LETTER_LANGUAGES) {
         for (const p of kind.samples) {
           const r = kind.render(lang, p)
-          expect(m.same({ subject: r.subject, textPreview: r.markdown.slice(0, 400) }), `${lang}: ${r.subject}`).toBe(true)
+          expect(m.same(r.subject), `${lang}: ${r.subject}`).toBe(true)
         }
       }
       // Words that name its subject but not its matter now.
       for (const subject of ['Weekly report: the deploy finished', 'Mac battery health report: cycle count 312, condition normal',
         'Fixed local network discovery in the iOS app']) {
-        expect(m.same({ subject, textPreview: '' }), `${kind.id} folds an unrelated letter: ${subject}`).toBe(false)
+        expect(m.same(subject), `${kind.id} folds an unrelated letter: ${subject}`).toBe(false)
       }
     })
     it(`${kind.id}: its send goes into an agent's open letter about it as a turn, once; its close keeps that letter`, async () => {
@@ -116,6 +116,44 @@ describe('a kind that folds by matter: another sender\'s open letter about it ta
       expect(own.letter.id).not.toBe(agent.letter.id)
       expect(own.duplicate).toBe(false)
       expect((await send()).letter.id).toBe(own.letter.id)
+    })
+    it(`${kind.id}: the other way round, an agent's letter about it takes its open letter in, buttons kept; its next sends and close go there`, async () => {
+      const r = kind.render('en', kind.samples[0])
+      const opKey = letterOpKey(kind.id, 'episode-5')
+      const send = (key = opKey) => sendLetterOnce({ subject: r.subject, type: kind.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: key, quiet: true })
+      const alert = await send()
+      expect(alert.duplicate).toBe(false)
+      const agent = await sendLetterOnce({ subject: m.samples[0]!, type: 'action_required', markdown: 'Details below.', sender: { sessionId: 'session-agent', taskId: 'task-agent' },
+        actions: [{ id: 'swapped', label: 'Done' }, { id: 'later', label: 'Not now' }] }, { quiet: true })
+      expect(agent.duplicate).toBe(false)
+      expect(agent.letter.actions?.map((a) => a.id)).toEqual(['swapped', 'later'])
+      // One letter about the matter: the agent's, holding the alert's words as a turn.
+      expect((await listLetters()).letters.filter((l) => !l.archived).map((l) => l.id)).toEqual([agent.letter.id])
+      const closed = await getLetter(alert.letter.id)
+      expect(closed?.settled?.reason).toContain(m.samples[0]!.slice(0, 20))
+      const took = await getLetter(agent.letter.id)
+      expect(took?.thread).toHaveLength(1)
+      expect(took?.thread[0]!.text).toBe(alert.letter.textPreview)
+      // The alert's retry adds nothing; its next send goes into the agent's letter.
+      expect((await send()).letter.id).toBe(alert.letter.id)
+      expect((await getLetter(agent.letter.id))?.thread).toHaveLength(1)
+      const nextSend = await send(letterOpKey(kind.id, 'episode-5b'))
+      expect(nextSend.letter.id).toBe(agent.letter.id)
+      expect((await getLetter(agent.letter.id))?.thread).toHaveLength(2)
+      // Its close, by the letter id it holds, keeps the agent's letter and says its part is over.
+      expect(await archiveAlertLetter({ letterId: alert.letter.id, opKey }, { reason: 'Nothing waits on it.', joinedNote: 'Its matter is over.' })).toBe('kept')
+      const after = await getLetter(agent.letter.id)
+      expect(after?.archived).toBe(false)
+      expect(after?.thread.at(-1)?.text).toBe('Its matter is over.')
+    })
+    it(`${kind.id}: a letter that names it only in its body is not about it, in either order`, async () => {
+      const r = kind.render('en', kind.samples[0])
+      const report = () => sendLetterOnce({ subject: 'Weekly report: the deploy finished', type: 'review', markdown: m.samples[0]!, sender: { sessionId: 'session-agent', taskId: 'task-agent' } }, { quiet: true })
+      const alert = await sendLetterOnce({ subject: r.subject, type: kind.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: letterOpKey(kind.id, 'episode-6'), quiet: true })
+      expect((await report()).letter.thread).toHaveLength(0)
+      expect((await getLetter(alert.letter.id))?.archived).toBe(false)
+      const later = await sendLetterOnce({ subject: r.subject, type: kind.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: letterOpKey(kind.id, 'episode-7'), quiet: true })
+      expect(later.duplicate).toBe(false)
     })
     it(`${kind.id}: a closed letter about it takes nothing`, async () => {
       const agent = await sendLetterOnce({ subject: m.samples[0]!, type: 'review', markdown: 'Details below.', sender: { sessionId: 'session-agent', taskId: 'task-agent' } })

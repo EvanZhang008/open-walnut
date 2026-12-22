@@ -46,7 +46,12 @@ export type StillNeededRule =
  *   - `none`: why no other letter can be about its matter.
  */
 export type MatterRule =
-  | { same: (letter: Pick<LetterRecord, 'subject' | 'textPreview'>) => boolean; samples: readonly string[] }
+  /**
+   * `same` reads a letter's subject alone, what its sender says the letter is about: a report that
+   * names the battery in its body is no battery letter (2026-12-22: a guard's report took a battery
+   * alert in by its body).
+   */
+  | { same: (subject: string) => boolean; samples: readonly string[] }
   | { signIn: string }
   | { none: string };
 

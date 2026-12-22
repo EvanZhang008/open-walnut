@@ -122,8 +122,7 @@ export const MAC_BATTERY_LOW = letterKind<MacBatteryLowParams>({
   // An agent's letter about the Mac's battery (2026-12-21: "the Mac's battery is at 5%, change the charger") takes the alert's words as a turn.
   matter: {
     // The Mac's battery, and its state now: a level, low, a charger, plugging in (not "battery health").
-    same: (l) => {
-      const t = `${l.subject}\n${l.textPreview}`;
+    same: (t) => {
       return /\bbattery\b|\u7535\u91cf|\u7535\u6c60/iu.test(t) && /\bmac\b|\u672c\u673a|\u8fd9\u53f0/iu.test(t)
         && /(?<![\d.])(?:[0-9]|1[0-9]|20)\s*%|\b(?:low|empty|dying|plug|charger|charging)\b|\u5145\u7535|\u63a5\u4e0a\u7535\u6e90|\u6ca1\u7535|\u5feb\u6ca1/iu.test(t);
     },
