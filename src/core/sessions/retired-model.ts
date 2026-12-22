@@ -7,8 +7,10 @@
  *
  * modelOverrides cannot fix this: the CLI ignores a full provider id used as
  * an override key. The host's own catalog (the rows its CLI offers today) is
- * the authority, so a retired Claude version moves to the ONE row of the same
- * family there. Anything we cannot decide safely is left to the CLI.
+ * the authority, so a retired Claude version moves to the ONE version of the same
+ * family there. The menu can hold that version twice (the "opus" alias and its full
+ * id, 2026-12-22: five sessions stayed on Opus 5.5); the alias wins, since it
+ * follows the next version too. Anything we cannot decide safely is left to the CLI.
  */
 import { matchSessionModelCatalogEntry, type SessionModelCatalogEntry } from '../types.js'
 
@@ -35,10 +37,15 @@ export function successorForRetiredModel(
     const fv = familyVersion(row.resolvedModel) ?? familyVersion(row.value)
     return fv?.family === want.family
   })
-  if (sameFamily.length !== 1) return null
-  const row = sameFamily[0]
-  const have = familyVersion(row.resolvedModel) ?? familyVersion(row.value)
+  const versionOf = (row: SessionModelCatalogEntry) => (familyVersion(row.resolvedModel) ?? familyVersion(row.value))?.version
+  const versions = new Set(sameFamily.map(versionOf))
+  if (versions.size !== 1) return null
+  // A 1M session takes a 1M row when there is one.
+  const sameWindow = sameFamily.filter((r) => (r.resolvedModel ?? r.value).includes('[1m]') === stored.includes('[1m]'))
+  const rows = sameWindow.length > 0 ? sameWindow : sameFamily
+  const row = rows.find((r) => !familyVersion(r.value)) ?? rows[0]
+  const version = versionOf(row)
   // Same version under another spelling (claude-opus-5-5 vs the global [1m]
   // row) is still allowed; only a different version is retired.
-  return have && have.version !== want.version ? row.value : null
+  return version && version !== want.version ? row.value : null
 }

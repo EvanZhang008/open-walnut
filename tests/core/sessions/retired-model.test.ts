@@ -64,6 +64,19 @@ describe('successorForRetiredModel', () => {
     expect(successorForRetiredModel(rows, 'global.anthropic.claude-haiku-5-5[1m]')).toBeNull()
   })
 
+  it('takes one version listed twice (alias and full id) as one, and prefers the alias', () => {
+    const alias: SessionModelCatalogEntry = { value: 'opus', resolvedModel: 'claude-opus-5-6[1m]', displayName: 'Opus 5.6' }
+    const full: SessionModelCatalogEntry = { value: 'global.anthropic.claude-opus-5-6[1m]', displayName: 'Opus 5.6' }
+    for (const rows of [[alias, full], [full, alias]]) {
+      expect(successorForRetiredModel(rows, 'global.anthropic.claude-opus-5-5[1m]')).toBe('opus')
+      expect(successorForRetiredModel(rows, 'global.anthropic.claude-opus-5-6[1m]')).toBeNull()
+    }
+    const alias200k = { ...alias, resolvedModel: 'claude-opus-5-6' }
+    expect(successorForRetiredModel([alias200k, full], 'global.anthropic.claude-opus-5-5[1m]')).toBe(full.value)
+    const older: SessionModelCatalogEntry = { value: 'global.anthropic.claude-opus-5-5[1m]', displayName: 'Opus 5.5' }
+    expect(successorForRetiredModel([alias, full, older], 'global.anthropic.claude-opus-4-8[1m]')).toBeNull()
+  })
+
   it('skips disabled rows', () => {
     const disabled: SessionModelCatalogEntry[] = [
       { value: 'global.anthropic.claude-fable-5-1[1m]', displayName: 'Fable', disabled: true },
