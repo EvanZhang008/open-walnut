@@ -45,6 +45,8 @@
  *   lib/readback-cant-read.ts). The person asked a question and the first paragraph of the reply only says it was not
  *   checked, or only hands the question on: once a turn; a cause with a bare "did not check" beside it: once a turn
  *   (2026-12-20: lib/readback-no-answer.ts, which also adds one line to a prompt that asks an earlier question again).
+ *   A source line that names a task whose newest report was made hours ago goes back once a turn: that task reads it
+ *   again first (2026-12-22: lib/readback-old-report.ts).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -67,6 +69,7 @@ import {
 } from '../lib/readback-kinds.js'
 import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
 import { NO_ANSWER_AWK, NO_ANSWER_VARS } from './readback-no-answer-awk.js'
+import { OLD_REPORT_AWK, OLD_REPORT_VARS } from './readback-old-report-awk.js'
 import { userNameWords } from '../lib/user-name-words.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
@@ -247,7 +250,7 @@ function load(   line, f) {
     else if (f[1] == "y") RDY += f[2]
     else if (f[1] == "u" || f[1] == "U") { if (!PA) { QF = ""; QW = "" } LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0; RDY = 0 } NA = 1; NT = fit(NT f[3] " ") } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT) ("a" in CT) ("us" in CT) ("up" in CT); EQF = QF; EQW = QW; QF = ""; QW = ""; EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT) ("a" in CT) ("us" in CT) ("up" in CT) ("os" in CT) ("op" in CT); EQF = QF; EQW = QW; QF = ""; QW = ""; EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "a") { if (NOW - f[2] < KNOWNSECS) AL[++NAL] = line; if (PA && f[2] + 0 >= LU) { QF = QF f[3]; if (index(f[3], "q")) QW = f[4] } }
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
@@ -260,13 +263,15 @@ function load(   line, f) {
     # decisions asked about in it.)
     else if ((f[1] == "p" || f[1] == "P") && NOW - f[2] < KNOWNSECS) { if (f[1] == "p") PL[++NP] = line; else OL[++NO] = line; PT[++NPT] = " " f[3] " "; PBY += length(line); nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) SEENP[hk[ik]] = 1 }
     else if (f[1] == "q" && NOW - f[2] < KNOWNSECS) { ASKED = ASKED f[3] " "; QL[++NQ] = line }
-    # (HEARD: the ids heard from, the newest last; HTM its time, HFC and HFN what its words carried.)
-    else if (f[1] == "s" && NOW - f[2] < KNOWNSECS) { nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) { split(hk[ik], hp, ":"); kk = hp[1]; jk = index(HEARD, " " kk " "); if (jk) HEARD = substr(HEARD, 1, jk) substr(HEARD, jk + length(kk) + 2); HEARD = HEARD kk " "; if (f[2] + 0 > HTM[kk]) HTM[kk] = f[2] + 0; if (index(hp[2], "c")) HFC[kk] = 1; if (index(hp[2], "n")) HFN[kk] = 1 } }
+    # (HEARD: the ids heard from, the newest last; HTM its time, HRT when its newest report was made (the third part of
+    # its entry, else the line's own time), HST that report was a task's status read by its id ("t"), HFC and HFN what
+    # its words carried.)
+    else if (f[1] == "s" && NOW - f[2] < KNOWNSECS) { nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) { split(hk[ik], hp, ":"); kk = hp[1]; jk = index(HEARD, " " kk " "); if (jk) HEARD = substr(HEARD, 1, jk) substr(HEARD, jk + length(kk) + 2); HEARD = HEARD kk " "; if (f[2] + 0 > HTM[kk]) HTM[kk] = f[2] + 0; if ((hp[3] != "" ? hp[3] : f[2]) + 0 >= HRT[kk]) { HRT[kk] = (hp[3] != "" ? hp[3] : f[2]) + 0; HST[kk] = index(hp[2], "t") > 0 } if (index(hp[2], "c")) HFC[kk] = 1; if (index(hp[2], "n")) HFN[kk] = 1 } }
   }
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (substr(EK, 7, 1) == "1") CT["gs"] = 1; if (substr(EK, 8, 1) == "1") CT["gp"] = 1; if (substr(EK, 9, 1) == "1") CT["a"] = 1; if (substr(EK, 10, 1) == "1") CT["us"] = 1; if (substr(EK, 11, 1) == "1") CT["up"] = 1; QF = EQF; QW = EQW; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (substr(EK, 7, 1) == "1") CT["gs"] = 1; if (substr(EK, 8, 1) == "1") CT["gp"] = 1; if (substr(EK, 9, 1) == "1") CT["a"] = 1; if (substr(EK, 10, 1) == "1") CT["us"] = 1; if (substr(EK, 11, 1) == "1") CT["up"] = 1; if (substr(EK, 12, 1) == "1") CT["os"] = 1; if (substr(EK, 13, 1) == "1") CT["op"] = 1; QF = EQF; QW = EQW; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
 # The cause holds of the two sites: none; kept as the ones before a turn end; back from them (a hold after the turn
 # end counts on from them, so it wins); a source read came after them.
 function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[x] = 0; RH[x] = 0; HS[x] = 0; HW[x] = "" } }
@@ -363,8 +368,9 @@ function seenplace(m,   i) {
 # A Walnut op: a source read; a read of another's words (a task's report, a thread: a relay, never a read of
 # what it names); a read of Walnut's own state (a source read for this turn, naming nothing read); or the
 # receipt of the session's own write. Any other op (a send, a move) reads nothing. An op that writes with some
-# actions and reads with others is a state read by its reading actions (ar: its arguments).
-function wop(s, ti, op, ar,   p) { if (op ~ WSRC) { readt(s, ti); seen(s, ti, 0) } else if (op ~ WRELAY) { p = index(s, "\"tool_response\":"); if (p) heard(dec(rawval(ar, "id")), carries(dec(substr(s, p, LIM)))); return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
+# actions and reads with others is a state read by its reading actions (ar: its arguments). (A report longer than
+# LIM is read at its end too, for its time and for what it carried: the rows of a conversation stand oldest first.)
+function wop(s, ti, op, ar,   p, x, a, f, lv) { if (op ~ WSRC) { readt(s, ti); seen(s, ti, 0) } else if (op ~ WRELAY) { p = index(s, "\"tool_response\":"); if (p) { x = 0; f = ""; lv = 0; if (length(s) - p >= LIM) { f = dec(substr(s, length(s) - LIM + 1)); x = reportat(f); lv = ORLIVE; f = carries(f) } p = dec(substr(s, p, LIM)); a = reportat(p); if (a > x) { x = a; lv = ORLIVE } p = carries(p); heard(dec(rawval(ar, "id")), p (index(f, "c") && !index(p, "c") ? "c" : "") (index(f, "n") && !index(p, "n") ? "n" : "") (lv ? "t" : ""), x) } return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
 # What a message or a report carried, as a source line may pass it on: c a cause, n a number.
 function carries(t,   f) {
   t = tolower(substr(t, 1, LIM)); f = ""
@@ -373,8 +379,10 @@ function carries(t,   f) {
   return f
 }
 # A task or session whose words reached this session (id: its id as written, its first 8 characters are kept), with
-# what they carried: a source line may name it for a day. Words that carried neither make no source.
-function heard(id, f) { id = tolower(id); sub(/^[^0-9a-z]+/, "", id); id = substr(id, 1, 8); if (length(id) == 8 && id ~ /^[0-9a-z]+$/ && f != "") print "s\t" NOW "\t" id ":" f >> F }
+# what they carried: a source line may name it for a day, for what they carried (words that carried neither a cause
+# nor a number speak for nothing, and still say when the task last reported: lib/readback-old-report.ts). at: when
+# the report was made, for one read by its id that says so; else now.
+function heard(id, f, at) { id = tolower(id); sub(/^[^0-9a-z]+/, "", id); id = substr(id, 1, 8); if (length(id) == 8 && id ~ /^[0-9a-z]+$/) print "s\t" NOW "\t" id ":" f ":" (at ? at : NOW) >> F }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -649,13 +657,14 @@ function failed(s) { return s ~ REFUSEDRE && s ~ NAMEDRE && s !~ SPENTRE }
 # What the source lines of a text speak for ("c" its causes, "n" its numbers, "" none): a line that opens with
 # "Source:" and names a task or session whose words reached this session (lib/readback-kinds.ts SOURCE_LINE), by
 # what those words carried. The id may stand on the next line when the label's own line names nothing.
+# (OLDK: the first task it names whose newest report is older than ORSECS, OLDAGE by how much.)
 function srcline(low,   r, l, e, nxl, ws, nw, i, k, f) {
-  r = low; f = ""
+  r = low; f = ""; OLDK = ""
   while (match(r, SRCLINERE)) {
     r = substr(r, RSTART + RLENGTH); l = substr(r, 1, 400); e = match(l, /\n|\\n/)
     if (e) { nxl = substr(l, e + RLENGTH); l = substr(l, 1, e - 1); if (l !~ /[0-9a-z]/) { l = nxl; e = match(l, /\n|\\n/); if (e) l = substr(l, 1, e - 1) } }
     gsub(/[^0-9a-z]+/, " ", l); nw = split(l, ws, " ")
-    for (i = 1; i <= nw; i++) { k = substr(ws[i], 1, 8); if (length(k) == 8 && index(HEARD, " " k " ")) { if (HFC[k]) f = f "c"; if (HFN[k]) f = f "n" } }
+    for (i = 1; i <= nw; i++) { k = substr(ws[i], 1, 8); if (length(k) == 8 && index(HEARD, " " k " ")) { if (HFC[k]) f = f "c"; if (HFN[k]) f = f "n"; if (OLDK == "" && NOW - HRT[k] > ORSECS) { OLDK = k; OLDAGE = NOW - HRT[k] } } }
   }
   return f
 }
@@ -825,6 +834,15 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     print "c\tk" site >> F; CT["k" site] = 1
     return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now, in that sentence or the next, naming what you tried to read (I opened the shop's site: it answered 429). Look commands this turn used up are no reason: read it next turn. Or, " SRCLINEASK ". Asked once."
   }
+  # A source line names a task whose newest report was made hours ago (2026-12-22, lib/readback-old-report.ts: a
+  # status of 16:21 told at 22:30 as why, under "Source: task <id>; not checked by me"): what it said may no longer
+  # hold. Only a text that gives a cause or a number of something live: that report was a task's status read by its id
+  # (working, waiting, needs: not done, read or a result), or the sentence tells it as holding now ("still", "not yet"); a finding about a fixed thing does not go old.
+  # Once a turn at each site, not on an op whose causes and numbers the server checks.
+  if (!(("o" site) in CT) && !NC && OLDK != "" && nowclaim(low, HST[OLDK] ? 1 : 2) >= (HST[OLDK] ? 1 : 2)) {
+    print "c\to" site >> F; CT["o" site] = 1
+    return "Walnut readback: " who " names task " OLDK " as its source, and the newest report of that task this session has is " oldfor(OLDAGE) " old. " ORASK " " again ". " ORUNTIL " Asked once."
+  }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
   # note started relays that report: its numbers are held further down, and a cause it gives is held like one
@@ -904,6 +922,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
 }
 ${HIS_RULE_AWK}
 ${NO_ANSWER_AWK}
+${OLD_REPORT_AWK}
 # The turn's end: only the writes still open stay.
 function compact(   i, N, k, x) {
   N = F ".new"; printf "" > N
@@ -930,13 +949,15 @@ function compact(   i, N, k, x) {
   if ("a" in CT) print "c\ta" > N
   if ("us" in CT) print "c\tus" > N
   if ("up" in CT) print "c\tup" > N
+  if ("os" in CT) print "c\tos" > N
+  if ("op" in CT) print "c\top" > N
   # (What the person asked in the last day, the newest QKEPT: after his message's line, so this turn's count for it.)
   for (i = (NAL > QKEPT ? NAL - QKEPT + 1 : 1); i <= NAL; i++) print AL[i] > N
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
   # (The ids heard from or read in the last day, the newest SRCIDSMAX, each with its own time.)
-  nk = split(HEARD, hk, " "); for (ik = (nk > SRCIDSMAX ? nk - SRCIDSMAX + 1 : 1); ik <= nk; ik++) print "s\t" HTM[hk[ik]] "\t" hk[ik] ":" (HFC[hk[ik]] ? "c" : "") (HFN[hk[ik]] ? "n" : "") > N
+  nk = split(HEARD, hk, " "); for (ik = (nk > SRCIDSMAX ? nk - SRCIDSMAX + 1 : 1); ik <= nk; ik++) print "s\t" HTM[hk[ik]] "\t" hk[ik] ":" (HFC[hk[ik]] ? "c" : "") (HFN[hk[ik]] ? "n" : "") (HST[hk[ik]] ? "t" : "") ":" HRT[hk[ik]] > N
   # (A read of a source since the message that started the turn: after that message's line.)
   if (DM) print "m\t" LM > N
   # (The links and files the reads of the last day showed, the newest PLKEEP bytes; the decisions asked about in it.)
@@ -979,7 +1000,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     while ((i = index(r, "<walnut-message")) > 0) {
       r = substr(r, i + 15); j = index(r, ">"); if (!j) break
       hd = substr(r, 1, j - 1); e = index(r, "</walnut-message>"); body = e ? substr(r, j + 1, e - j - 1) : substr(r, j + 1); r = e ? substr(r, e + 17) : ""
-      if (hd ~ KINDRE && (f = carries(body)) != "") while (match(hd, HEARDRE)) { m = substr(hd, RSTART, RLENGTH); hd = substr(hd, RSTART + RLENGTH); sub(/^[^"]*"/, "", m); heard(m, f) }
+      if (hd ~ KINDRE) { f = carries(body); while (match(hd, HEARDRE)) { m = substr(hd, RSTART, RLENGTH); hd = substr(hd, RSTART + RLENGTH); sub(/^[^"]*"/, "", m); heard(m, f) } }
     }
     # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
     # gave: seen with the message, so a read after it. One a notice quotes is none.)
@@ -999,11 +1020,12 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     STX = rawval(s, "last_assistant_message"); x = dec(STX); HRTEXT = x; SLEN = plen(x); DQ = deccard(tolower(x)); STX = dec(cut(STX, Q, Q, 1))
     r = claim("s", STX, "Your reply", "answer from what you read")
     # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
-    # as long as a held reply of some length is asked once to be written whole.
-    if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it. The person never saw that reply, so a correction of it or a pointer to it tells them nothing: write your reply again, whole, with everything that reply told them that still holds, and what is not checked said as not checked. If this reply already is all of that, write it again as it is. Asked once." }
+    # as long as a held reply of some length is asked once to be written whole (not after the old report check, whose
+    # answer is short: "not known yet, and who is reading it").
+    if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL && !("os" in CT)) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it. The person never saw that reply, so a correction of it or a pointer to it tells them nothing: write your reply again, whole, with everything that reply told them that still holds, and what is not checked said as not checked. If this reply already is all of that, write it again as it is. Asked once." }
     # The person asked a question and the first paragraph of the reply only says it was not checked, or hands it on
-    # (lib/readback-no-answer.ts): once a turn, after the holds above, not in a turn whose reply a cause check sent back.
-    if (r == "" && PA && index(QF, "q") && !("a" in CT) && !(HC["s"] > 0) && !("us" in CT) && (m = noanswer(tolower(HRTEXT))) != "") {
+    # (lib/readback-no-answer.ts): once a turn, after the holds above, not in a turn whose reply a cause check or the old report check sent back.
+    if (r == "" && PA && index(QF, "q") && !("a" in CT) && !(HC["s"] > 0) && !("us" in CT) && !("os" in CT) && (m = noanswer(tolower(HRTEXT))) != "") {
       print "c\ta" >> F; CT["a"] = 1; x = whole(substr(QW, 1, QSHOW)); gsub(/["\\]/, " ", x)
       r = "Walnut readback: the person asked a question (\"" x "\") and the first paragraph of your reply says only " m ". " NAASK " Asked once."
     }
@@ -1137,6 +1159,7 @@ ${PATTERNS}
   CRENDRE = ${str(CANT_READ_SENTENCE_END)}
 ${HIS_RULE_VARS}
 ${NO_ANSWER_VARS}
+${OLD_REPORT_VARS}
   OUTTOOL = ${str(names(OUTSIDE_READ_TOOLS))}
   OUTCMDRE = ${str(OUTSIDE_READ_COMMAND)}
   SRCLINERE = ${str(SOURCE_LINE)}

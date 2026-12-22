@@ -9,6 +9,7 @@
  * Command patterns match the command as written (case kept, a heredoc's body left out); claim
  * patterns match the text lowercased.
  */
+import { OLD_REPORT_HOURS } from './readback-old-report.js'
 
 /** A word starts here: never inside another word, path or flag. */
 export const W = '(^|[^A-Za-z0-9_./-])'
@@ -827,7 +828,7 @@ export const SOURCE_LINE = `(^|\n|\\\\n|":")[ \\t>*_#|0-9.)-]*${alt(SOURCE_LINE_
 export const SOURCE_LINE_KINDS = ['reply', 'peer-note'] as const
 export const SOURCE_LINE_HEARD = ['from-task', 'from-session'] as const
 export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one whose report you read), tell it in your own words and end with one line such as "Source: task <id>, <its file path or link>; not checked by me": '
-  + 'that line covers the causes and numbers that task reported, with no label on each sentence'
+  + `that line covers the causes and numbers that task reported, with no label on each sentence (a report over ${OLD_REPORT_HOURS} h old: that task reads it again first)`
 /**
  * A source line naming the thread's own replies, in a node's combined words (thread_compact). The hook no
  * longer asks for it: that op's causes and numbers are checked by the route against the replies

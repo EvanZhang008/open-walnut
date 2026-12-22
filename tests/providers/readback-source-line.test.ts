@@ -185,23 +185,27 @@ describe('readback check: what a source line does not pass', () => {
   it('an id is a source for a day from when its words came, whatever came after (review 2026-12-16)', () => {
     const T0 = 1797000000
     const H = 3600
-    const run = (named: string, other: boolean) => {
+    const END = (KNOWN_READ_HOURS + 6) * H
+    /** `other`: how long before the question another task's report came (0: none came). */
+    const run = (named: string, other: number) => {
       const s = session()
       s.at(T0)
       s.ask(REPORT)
       expect(s.stop('Noted.')).toBeNull()
       if (other) {
-        s.at(T0 + 20 * H)
+        s.at(T0 + END - other)
         s.ask(REPORT.replace(ID, 'nb5t1xyz-0c0c').replace('0a1b2c3d', '9f8e7d6c'))
         expect(s.stop('Noted.')).toBeNull()
       }
-      s.at(T0 + (KNOWN_READ_HOURS + 6) * H)
+      s.at(T0 + END)
       s.ask('why did the build break?')
       return s.stop(`${OWN}\n\nSource: task ${named}.`)?.reason
     }
-    expect(run(ID, false)).toMatch(CAUSE)
-    expect(run(ID, true)).toMatch(CAUSE)
-    expect(run('nb5t1xyz-0c0c', true)).toBeUndefined()
+    expect(run(ID, 0)).toMatch(CAUSE)
+    expect(run(ID, 10 * H)).toMatch(CAUSE)
+    expect(run('nb5t1xyz-0c0c', 1 * H)).toBeUndefined()
+    // Hours old within the day: a source still for what was found (told as holding now, lib/readback-old-report.ts holds it).
+    expect(run('nb5t1xyz-0c0c', 10 * H)).toBeUndefined()
   })
 
   it('a relay marked not checked with no line is asked as before', () => {
@@ -235,7 +239,9 @@ describe('readback check: the ids a session heard from', () => {
     const s = session()
     s.ask(REPORT)
     expect(s.stop('Noted.')).toBeNull()
-    const keys = () => s.state().split('\n').filter((l) => l.startsWith('s\t')).map((l) => l.split('\t')[2]!)
+    // (An entry is id:what its words carried:when its newest report was made, the last for lib/readback-old-report.ts.)
+    const entries = () => s.state().split('\n').filter((l) => l.startsWith('s\t')).map((l) => l.split('\t')[2]!)
+    const keys = () => entries().map((e) => e.replace(/:\d+$/, ''))
     expect(keys()).toEqual(expect.arrayContaining(['mk7w2abc:cn', '0a1b2c3d:cn']))
     // Far more ids than the limit: the newest stay, and an id heard from again is among them.
     for (let i = 0; i < 15; i++) {
@@ -246,6 +252,7 @@ describe('readback check: the ids a session heard from', () => {
     const kept = keys()
     expect(kept.length).toBe(SOURCE_LINE_IDS_MAX)
     expect(kept.every((k) => /^[0-9a-z]{8}:(c|n|cn)$/.test(k))).toBe(true)
+    expect(entries().every((e) => /^[0-9a-z]{8}:(c|n|cn):\d{9,}$/.test(e))).toBe(true)
     expect(kept).toContain('mk7w2abc:cn')
     expect(kept).toContain('t0000149:c')
     expect(kept).not.toContain('t0000000:c')
