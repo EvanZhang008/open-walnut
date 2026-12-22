@@ -8,7 +8,7 @@
 
 import { HOST_RUNTIME_MESSAGES, type HostPreflightResult } from '../../providers/host-runtime-core.js'
 import type { HostFixAction } from '../../providers/host-fix-core.js'
-import { claudeVersionAtLeast, type ClaudeCliFloor } from './claude-version-floor.js'
+import { claudeCliFloorFor, claudeVersionAtLeast, higherClaudeFloor, type ClaudeCliFloor } from './claude-version-floor.js'
 import { asPackageManager, compilerInstallCommands } from './compiler-install.js'
 import { REMOTE_TERMINALS_HERE } from './remote-terminals-here.js'
 
@@ -82,6 +82,7 @@ export function parsePreflight(raw: unknown): HostPreflightResult | null {
   if (str(c.minVersion) && VERSION.test(str(c.minVersion)!)) claude.minVersion = str(c.minVersion)
   const installMethod = oneOf(c.installMethod, INSTALL_METHODS)
   if (installMethod) claude.installMethod = installMethod
+  if (/^claude-[a-z0-9.-]{1,60}$/.test(str(c.settingsModel) ?? '')) claude.settingsModel = str(c.settingsModel)
   if (!claude.found && str(c.unknown)) claude.unknown = str(c.unknown)!.slice(0, 160)
   const cc = obj(r.compiler)
   const dt = obj(r.dtach)
@@ -97,13 +98,20 @@ export function parsePreflight(raw: unknown): HostPreflightResult | null {
 }
 
 /**
- * A daemon from before the floor check (no `versionOk`) still reports its
- * version, so the server compares it itself. A daemon's own answer wins.
+ * The preflight answer judged by the floor that host needs, and that floor: `asked` (the one the
+ * host was asked with), or the floor of the model its own CLI settings name when that is higher.
+ * Sessions and helper calls with no model of their own run the settings' model, so a machine set to
+ * Opus 5.6 with a CLI too old for it read "nothing wrong" while every such call failed (2026-12-22).
+ * An answer without `versionOk` (a daemon from before the floor check) is compared here; the
+ * daemon's own answer stands for the floor it was asked with.
  */
-export function applyClaudeFloor(p: HostPreflightResult, floor: ClaudeCliFloor | null): HostPreflightResult {
-  if (!floor || !p.claude.found || typeof p.claude.versionOk === 'boolean') return p
-  const ok = claudeVersionAtLeast(p.claude.version, floor.minVersion)
-  return ok === null ? p : { ...p, claude: { ...p.claude, versionOk: ok, minVersion: floor.minVersion } }
+export function applyClaudeFloor(p: HostPreflightResult, asked: ClaudeCliFloor | null): { preflight: HostPreflightResult; floor: ClaudeCliFloor | null } {
+  const floor = higherClaudeFloor(asked, claudeCliFloorFor(p.claude.settingsModel))
+  if (!floor || !p.claude.found || (floor === asked && typeof p.claude.versionOk === 'boolean')) return { preflight: p, floor }
+  const { versionOk: _, ...claude } = p.claude
+  const ok = claudeVersionAtLeast(claude.version, floor.minVersion)
+  if (ok === null && floor === asked) return { preflight: p, floor }
+  return { preflight: { ...p, claude: { ...claude, minVersion: floor.minVersion, ...(ok === null ? {} : { versionOk: ok }) } }, floor }
 }
 
 /** How long a definite sign-in answer stands in for re-checks that could not tell. */

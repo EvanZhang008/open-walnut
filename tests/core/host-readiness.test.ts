@@ -419,11 +419,11 @@ describe('claude_outdated and claude_not_logged_in', () => {
 
   it('a daemon from before the floor check still gets compared, by the server', () => {
     const old = parsePreflight({ ...READY, claude: { ...READY.claude, version: '2.1.258' } })!
-    expect(applyClaudeFloor(old, OPUS_55).claude).toMatchObject({ versionOk: false, minVersion: '2.1.280' })
+    expect(applyClaudeFloor(old, OPUS_55).preflight.claude).toMatchObject({ versionOk: false, minVersion: '2.1.280' })
     // The daemon's own answer wins, and no floor or no version changes nothing.
-    expect(applyClaudeFloor(claude({ versionOk: true }), OPUS_55).claude.versionOk).toBe(true)
-    expect(applyClaudeFloor(old, null)).toBe(old)
-    expect(applyClaudeFloor(claude({ version: undefined }), OPUS_55).claude.versionOk).toBeUndefined()
+    expect(applyClaudeFloor(claude({ versionOk: true }), OPUS_55).preflight.claude.versionOk).toBe(true)
+    expect(applyClaudeFloor(old, null).preflight).toBe(old)
+    expect(applyClaudeFloor(claude({ version: undefined }), OPUS_55).preflight.claude.versionOk).toBeUndefined()
   })
 
   it('the floor table: Opus 5.5 by any provider id needs 2.1.280; other models need nothing', () => {

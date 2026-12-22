@@ -128,7 +128,7 @@ async function collectLocal(p: DiagnosticsProbes, env: Env, b: LocalBudgets, war
   const outcome: Outcome = {}
   if (!raw) raw = await bounded(warnings, 'claude preflight', preflightMs, () => p.preflight(pathStr, floor?.minVersion), outcome)
   // A daemon too old to compare still gets the floor applied here, as host-readiness does.
-  const pre = raw ? applyClaudeFloor(raw, floor) : undefined
+  const pre = raw ? applyClaudeFloor(raw, floor).preflight : undefined
   let fallbackPath: string | null = null
   if (!pre) {
     try { fallbackPath = p.claudePath(pathStr) } catch { /* reported as unknown */ }

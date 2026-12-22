@@ -9,7 +9,7 @@ import { log } from '../../logging/index.js'
 import type { HostPreflightResult } from '../../providers/host-runtime-core.js'
 import { withFixState } from './host-autofix.js'
 import { readinessProblems, type ReadinessProblem } from './host-readiness-problems.js'
-import { claudeCliFloorFor, claudeVersionAtLeast, configuredClaudeCliFloor, type ClaudeCliFloor } from './claude-version-floor.js'
+import { claudeCliFloorFor, claudeVersionAtLeast, configuredClaudeCliFloor, higherClaudeFloor, type ClaudeCliFloor } from './claude-version-floor.js'
 import { fixState, getHostReadiness, notifyReadiness, problemCtx, store, type HostReadiness, type StoredReadiness } from './host-readiness-store.js'
 
 /** Test seam: the host fixture's floors replace the model table (host-fixture.ts). */
@@ -80,7 +80,8 @@ export async function recomputeHostReadinessFloors(floorArg?: ClaudeCliFloor | n
   const floor = floorArg !== undefined ? floorArg : floorOverride ? floorOverride.configured() : await configuredClaudeCliFloor()
   const changed: string[] = []
   for (const [host, base] of [...store]) {
-    const { parsed, problems } = problemsAgainst(host, base, floor)
+    // The host's own settings may name a model that needs more, as its preflight was judged (applyClaudeFloor).
+    const { parsed, problems } = problemsAgainst(host, base, floorOverride ? floor : higherClaudeFloor(floor, claudeCliFloorFor(base.claude.settingsModel)))
     if (problemKey(problems) === problemKey(base.problems) && parsed.claude.minVersion === base.claude.minVersion) continue
     store.set(host, { ...base, claude: parsed.claude, problems })
     changed.push(host)

@@ -13,7 +13,7 @@
  *   - the local readiness check takes the version as its floor, so Settings says
  *     `claude_outdated` with its Update button.
  */
-import { claudeCliFloorFor, claudeVersionAtLeast, configuredClaudeCliFloor, type ClaudeCliFloor } from './claude-version-floor.js'
+import { claudeCliFloorFor, claudeVersionAtLeast, configuredClaudeCliFloor, higherClaudeFloor, type ClaudeCliFloor } from './claude-version-floor.js'
 
 /** One background call in this long still asks the CLI, in case its settings changed. */
 export const RECHECK_MS = 10 * 60_000
@@ -91,10 +91,7 @@ export function learnedCliFloor(now = Date.now()): ClaudeCliFloor | null {
 
 /** This machine's floor: the configured model's, or what its own CLI asked for when that is higher. */
 export async function localClaudeCliFloor(): Promise<ClaudeCliFloor | null> {
-  const configured = await configuredClaudeCliFloor()
-  const learned = learnedCliFloor()
-  if (!configured || !learned) return learned ?? configured
-  return claudeVersionAtLeast(configured.minVersion, learned.minVersion) ? configured : learned
+  return higherClaudeFloor(await configuredClaudeCliFloor(), learnedCliFloor())
 }
 
 export function resetCliVersionRefusalsForTest(): void { refusals.clear() }

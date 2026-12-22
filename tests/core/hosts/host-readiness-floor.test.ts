@@ -9,7 +9,7 @@ import {
   clearHostReadiness, hostReadinessForLaunch, hostReadinessForModel, onHostReadinessChange, recomputeHostReadinessFloors, refreshHostReadiness,
   setHostReadinessForTest, setReadinessProbeSkip,
 } from '../../../src/core/hosts/host-readiness.js'
-import { parsePreflight, readinessProblems } from '../../../src/core/hosts/host-readiness-problems.js'
+import { applyClaudeFloor, parsePreflight, readinessProblems } from '../../../src/core/hosts/host-readiness-problems.js'
 import type { HostPreflightResult } from '../../../src/providers/host-runtime-core.js'
 
 const pre = (version: string): HostPreflightResult => ({
@@ -84,5 +84,39 @@ describe('readiness against a floor', () => {
     expect(parsed.claude).toEqual({ found: false, unknown: 'the login shell did not answer in time' })
     expect(readinessProblems(parsed, { hostLabel: 'Build box' })).toEqual([])
     expect(readinessProblems({ ...parsed, claude: { found: false } }, { hostLabel: 'Build box' }).map((p) => p.kind)).toEqual(['claude_missing'])
+  })
+
+  describe('the model the host\'s own Claude Code settings name (2026-12-22: set to Opus 5.6 on 2.1.322, and every surface read OK)', () => {
+    const on = (version: string, settingsModel: string): HostPreflightResult => {
+      const p = pre(version)
+      return { ...p, claude: { ...p.claude, versionOk: true, minVersion: FLOOR.minVersion, settingsModel } }
+    }
+
+    it('outranks a lower floor the host was asked with and passed, and is never lowered by it', () => {
+      const old = applyClaudeFloor(on('2.1.322', 'claude-opus-5-6'), FLOOR)
+      expect(old.floor).toEqual({ minVersion: '2.1.323', model: 'Opus 5.6' })
+      expect(old.preflight.claude).toMatchObject({ versionOk: false, minVersion: '2.1.323' })
+      expect(applyClaudeFloor(on('2.1.323', 'claude-opus-5-6'), FLOOR).preflight.claude).toMatchObject({ versionOk: true, minVersion: '2.1.323' })
+      for (const model of ['claude-haiku-4-5', 'claude-opus-5-5']) {
+        const same = on('2.1.322', model)
+        expect(applyClaudeFloor(same, FLOOR)).toEqual({ preflight: same, floor: FLOOR })
+      }
+    })
+
+    it('reaches a remote host\'s readiness from its preflight, stays through a config change, and refuses no start', async () => {
+      const wire = { ok: true, ...on('2.1.322', 'claude-opus-5-6') }
+      const conn = { hasCapability: () => true, send: async () => wire }
+      const r = await refreshHostReadiness('buildbox', {
+        getConnection: () => conn, force: true, autofix: false,
+        hostContext: async () => ({ label: 'Build box', sshTarget: 'alice@build.example.com', floor: FLOOR }),
+      })
+      expect(r!.problems).toMatchObject([{ kind: 'claude_outdated' }])
+      expect(r!.problems[0].message).toContain('Opus 5.6')
+      expect(await recomputeHostReadinessFloors(FLOOR)).toEqual([])
+      expect(hostReadinessForModel('buildbox', undefined)!.claude).toMatchObject({ versionOk: false, minVersion: '2.1.323' })
+      // A start with no known model (another engine's too) is not judged by it; one that names its model is judged by that alone.
+      expect(hostReadinessForLaunch('buildbox', null)!.problems).toEqual([])
+      expect(hostReadinessForLaunch('buildbox', 'claude-opus-5-5')!.problems).toEqual([])
+    })
   })
 })

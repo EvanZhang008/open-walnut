@@ -212,9 +212,11 @@ export function refreshLocalClaude(opts: { maxAgeMs?: number } = {}): Promise<Lo
   if (inFlight) return inFlight
   const job = (async (): Promise<LocalClaudeStatus | null> => {
     try {
-      const floor = await io.floor()
-      const answer = await io.preflight(floor?.minVersion)
-      const parsed = answer.result ? withConclusiveAuth(applyClaudeFloor(answer.result, floor), stored?.claude, io.now()) : null
+      const asked = await io.floor()
+      const answer = await io.preflight(asked?.minVersion)
+      const judged = answer.result ? applyClaudeFloor(answer.result, asked) : null
+      const floor = judged?.floor ?? asked
+      const parsed = judged ? withConclusiveAuth(judged.preflight, stored?.claude, io.now()) : null
       if (!parsed) {
         log.session.warn('local claude check returned no usable answer', { error: answer.error, source: answer.source })
         markFailed(answer.error || 'no usable answer', answer.source)

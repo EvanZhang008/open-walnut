@@ -71,6 +71,8 @@ export interface ClaudeCheckResult {
   versionOk?: boolean
   minVersion?: string
   installMethod: ClaudeInstallMethod
+  /** The public name of the model this CLI's own user settings pick ("claude-opus-5-6"). Absent: they name none. */
+  settingsModel?: string
 }
 
 export interface ClaudeCheckInput {
@@ -231,15 +233,35 @@ export function createClaudeCheck(deps: ClaudeCheckDeps) {
     return r.timedOut ? null : parseAuthStatus(r.stdout)
   }
 
-  function readSettings(dir: string): { env: Record<string, unknown>; helper: boolean } {
-    var out = { env: {} as Record<string, unknown>, helper: false }
+  function readSettings(dir: string): { env: Record<string, unknown>; helper: boolean; model: string } {
+    var out = { env: {} as Record<string, unknown>, helper: false, model: '' }
     if (!deps.fs) return out
     try {
       var j = JSON.parse(String(deps.fs.readFileSync(dir + '/settings.json', 'utf8')))
       if (j && j.env && typeof j.env === 'object') out.env = j.env
       out.helper = !!(j && typeof j.apiKeyHelper === 'string' && j.apiKeyHelper.trim())
+      if (j && typeof j.model === 'string') out.model = j.model.trim()
     } catch { /* absent or not JSON */ }
     return out
+  }
+
+  /**
+   * The CLI's own order: ANTHROPIC_MODEL (settings.json `env` over the process
+   * env), then settings.json `model`. A family alias ("opus", "opus[1m]",
+   * "opusplan") stands for ANTHROPIC_DEFAULT_<FAMILY>_MODEL when that is set.
+   * Only the public name in it is reported ("claude-opus-5-6"), never the string:
+   * an ARN carries an account id. '' when it names none. What a host's shell_setup,
+   * the user's rc file or a project's settings set is not seen here, so this may
+   * word a machine's readiness but never refuses a start.
+   */
+  function settingsModel(): string {
+    var settings = readSettings((deps.env.CLAUDE_CONFIG_DIR || home() + '/.claude').replace(/\/$/, ''))
+    var merged: Record<string, unknown> = Object.assign({}, deps.env, settings.env)
+    var text = function (v: unknown): string { return typeof v === 'string' ? v.trim() : '' }
+    var model = text(merged.ANTHROPIC_MODEL) || settings.model
+    var alias = /^(opus|sonnet|haiku)(plan)?(\[1m\])?$/i.exec(model)
+    var named = /claude-[a-z0-9.-]{1,60}/i.exec((alias && text(merged['ANTHROPIC_DEFAULT_' + alias[1].toUpperCase() + '_MODEL'])) || model)
+    return named ? named[0].toLowerCase() : ''
   }
 
   /** Rule 2: presence of a provider switch, a key, a key helper, or the credentials file. */
@@ -416,6 +438,8 @@ export function createClaudeCheck(deps: ClaudeCheckDeps) {
       var ok = versionAtLeast(input.version, input.minVersion)
       if (ok !== null) out.versionOk = ok
     }
+    var model = settingsModel()
+    if (model) out.settingsModel = model
     var a: Answer
     try { a = await authState(input) } catch (e) { a = { state: 'unknown', detail: String((e as Error).message || e).slice(0, 120) } }
     out.auth = a.state

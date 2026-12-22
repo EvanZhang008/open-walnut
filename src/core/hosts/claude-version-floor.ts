@@ -42,6 +42,12 @@ export function claudeCliFloorFor(model: string | undefined | null): ClaudeCliFl
   return row ? { minVersion: row.minVersion, model: row.model } : null
 }
 
+/** The floor that asks for the newer CLI; the first when both ask for the same. */
+export function higherClaudeFloor(a: ClaudeCliFloor | null, b: ClaudeCliFloor | null): ClaudeCliFloor | null {
+  if (!a || !b) return a ?? b
+  return claudeVersionAtLeast(a.minVersion, b.minVersion) === false ? b : a
+}
+
 /** The floor of the configured model; null when it has none or config is unreadable. */
 export async function configuredClaudeCliFloor(): Promise<ClaudeCliFloor | null> {
   try {

@@ -101,6 +101,8 @@ export interface ClaudeProbe {
   versionOk?: boolean
   minVersion?: string
   installMethod?: ClaudeCheckResult['installMethod']
+  /** The model the CLI's own settings name on that host; absent from older daemons. */
+  settingsModel?: string
   /** Set (with the reason) when the probe could not tell: never read as missing. */
   unknown?: string
 }

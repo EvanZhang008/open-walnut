@@ -381,7 +381,8 @@ export function refreshHostReadiness(
       const answered = reply.ok ? parsePreflight(reply) : null
       // The daemon's own word wins; the probed kernel only fills in for an older daemon.
       const raw = answered && !answered.wsl && ctx.wsl && answered.platform === 'linux' ? { ...answered, wsl: ctx.wsl } : answered
-      const parsed = raw ? withConclusiveAuth(applyClaudeFloor(raw, ctx.floor), store.get(host)?.claude, now()) : null
+      const judged = raw ? applyClaudeFloor(raw, ctx.floor) : null
+      const parsed = judged ? withConclusiveAuth(judged.preflight, store.get(host)?.claude, now()) : null
       if (!parsed) {
         log.session.warn('host preflight returned no usable answer', { host, error: reply.error })
         markCheckFailed(host, reply.error || 'the host gave no usable answer', now())
@@ -395,7 +396,7 @@ export function refreshHostReadiness(
       problemCtx.set(host, { prebuiltDtach: prebuilt, hostLabel: ctx.label, sshTarget: ctx.sshTarget, ...(ctx.terminals === false ? { terminals: false } : {}), ...(ctx.terminalFixes ? { terminalFixes: ctx.terminalFixes } : {}) })
       store.set(host, {
         ...parsed, checkedAt: now(), probeEpoch: epoch,
-        problems: readinessProblems(parsed, { prebuiltDtach: prebuilt, hostLabel: ctx.label, sshTarget: ctx.sshTarget, floorModel: ctx.floor?.model, ...(ctx.terminals === false ? { terminals: false } : {}) }),
+        problems: readinessProblems(parsed, { prebuiltDtach: prebuilt, hostLabel: ctx.label, sshTarget: ctx.sshTarget, floorModel: judged?.floor?.model, ...(ctx.terminals === false ? { terminals: false } : {}) }),
       })
       const readiness = getHostReadiness(host)!
       log.session.info('host preflight', {

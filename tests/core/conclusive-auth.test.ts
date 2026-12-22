@@ -104,6 +104,6 @@ describe('guard: every writer of a fresh preflight answer applies the rule', () 
   })
 
   it.each(writers.filter((w) => !EXEMPT[w]))('%s calls withConclusiveAuth', (rel) => {
-    expect(fs.readFileSync(path.join(root, rel), 'utf8')).toMatch(/withConclusiveAuth\(applyClaudeFloor\(/)
+    expect(fs.readFileSync(path.join(root, rel), 'utf8')).toMatch(/(\w+) = [^\n]*applyClaudeFloor\([\s\S]*withConclusiveAuth\(\1\.preflight\b/)
   })
 })

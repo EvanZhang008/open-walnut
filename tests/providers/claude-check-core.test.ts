@@ -508,3 +508,27 @@ describe('platform wiring', () => {
     expect(fs.readFileSync(path.join(root, 'daemon-standalone.ts'), 'utf8')).toMatch(/claudeCheck: createClaudeCheck\(\{[^}]*platform: process\.platform/);
   });
 });
+
+describe('the model its settings name', () => {
+  const asked = async (settings: unknown, env: Record<string, string> = {}, dir = `${HOME}/.claude`) => {
+    const { deps } = fake({ files: { [`${dir}/settings.json`]: JSON.stringify(settings) }, env, script: () => ({ code: 0, stdout: BEDROCK }) })
+    return (await createClaudeCheck(deps).check(input())).settingsModel
+  }
+
+  it('follows the CLI\'s order, resolves a family alias its env names, and reports only a public model name', async () => {
+    expect(await asked({ model: 'global.anthropic.claude-opus-5-6[1m]' })).toBe('claude-opus-5-6')
+    expect(await asked({ model: 'claude-opus-5-5' }, { ANTHROPIC_MODEL: 'claude-opus-5-6' })).toBe('claude-opus-5-6')
+    expect(await asked({ env: { ANTHROPIC_MODEL: 'claude-sonnet-5-6' } }, { ANTHROPIC_MODEL: 'claude-opus-5-6' })).toBe('claude-sonnet-5-6')
+    for (const alias of ['opus', 'opus[1m]', 'opusplan']) {
+      expect(await asked({ model: alias, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-6' } })).toBe('claude-opus-5-6')
+      expect(await asked({ model: alias })).toBeUndefined()
+    }
+    expect(await asked({ model: 'claude-opus-5-6' }, { CLAUDE_CONFIG_DIR: '/srv/claude' }, '/srv/claude')).toBe('claude-opus-5-6')
+    // Only the public name leaves the host: an ARN carries an account id.
+    const arn = 'arn:aws:bedrock:us-west-2:123456789012:'
+    expect(await asked({ model: `${arn}inference-profile/global.anthropic.claude-opus-5-6` })).toBe('claude-opus-5-6')
+    expect(await asked({ model: `${arn}application-inference-profile/abc123` })).toBeUndefined()
+    expect(await asked({ model: 7 })).toBeUndefined()
+    expect(await asked({})).toBeUndefined()
+  })
+})
