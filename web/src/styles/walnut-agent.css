@@ -568,10 +568,13 @@
 /* The draft's column says once, on itself, that other session columns stand beside it, and the
    draft's rules read the answer. A `:has()` on the element it styles: WebKit walks no document for
    it, where the same question asked from the tool row did (css-has-invalidation-ratchet.test.ts).
-   It asks the column's children only (`>`): a draft's panel is drawn right under its column
-   (pages/MainPage.tsx), and asked of everything under a column the engine went through each
-   column's whole chat and had a new row's ancestors styled again
-   (tests/e2e/browser/new-row-restyle-budget.spec.ts). */
+   It asks the column's children only (`>`): the column's own draft, the one New task opens in the
+   strip, is drawn right under it (pages/MainPage.tsx), and asked of everything under a column the
+   engine went through each column's whole chat and had a new row's ancestors styled again
+   (tests/e2e/browser/new-row-restyle-budget.spec.ts). A draft drawn deeper in a column is not
+   matched, on purpose: the Drawing app's assistant in a session's App pane draws one
+   (SessionPluginAppPane, DrawingAssistant, AskObjectDrawer), as a plain chat, which has no header
+   to give two rows to (tests/web/pane-head-guard.test.ts holds that it is one). */
 .main-page-session-column:has(> .draft-session-panel):has(~ .main-page-session-column),
 .main-page-session-column ~ .main-page-session-column:has(> .draft-session-panel) { --draft-tool-row: flex; }
 /* Outranks `.session-meta-row-2 { display: flex }` (globals.css, loaded later), which a bare

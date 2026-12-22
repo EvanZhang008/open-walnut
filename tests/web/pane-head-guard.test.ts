@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walk, scanCss, type Decl } from './css-scan';
 import { besideIn, classWords, classesOf, elementEnd, subjectOf } from './class-words-scan';
-import { openingTagEnd } from './jsx-scan';
+import { openingTagEnd, openingTags, topLevelProps } from './jsx-scan';
 import { stripComments } from './source-text-scan';
 
 const ROOT = path.join(__dirname, '../..');
@@ -212,6 +212,34 @@ describe('the head of a list column stands on the shell row', () => {
     }
     const lifted = sheets.flatMap((s) => s.decls.filter((d) => d.prop === 'top' && d.selectors.some((sel) => sel.includes('.draft-session-panel') && classesOf(subjectOf(sel)).includes('session-panel-close'))).map((d) => d.value));
     expect(lifted, "the draft's lifted close stands at the column's answer, 12 px where it gives none (a phone)").toEqual(['var(--draft-close-top, 12px)']);
+  });
+
+  it('a draft drawn deeper in a session column is a plain chat: it has no header for the column to give two rows', () => {
+    // The column's rule finds its own draft, its child. One more draft can stand in a column, deeper:
+    // the Drawing app's assistant, in a session's App pane (SessionPluginAppPane draws the app's pane
+    // in the panel; DrawingWorkspace, DrawingAssistant, AskObjectDrawer, DraftSessionPanel). The rule
+    // does not find it and need not while it is a plain chat, which draws no session header: every
+    // reader of what the column says stands under that header.
+    const code = (file: string) => tsx.find((t) => t.file === file)!.code;
+    const drawers = openingTags(code('web/src/components/drawing/DrawingAssistant.tsx'), 'AskObjectDrawer');
+    expect(drawers.length, 'DrawingAssistant draws its chat through AskObjectDrawer').toBeGreaterThan(0);
+    for (const tag of drawers) expect(['', '{true}'], 'every AskObjectDrawer of DrawingAssistant is a plain chat').toContain(topLevelProps(tag).get('plainChat'));
+    const drafts = openingTags(code('web/src/components/chat/AskObjectDrawer.tsx'), 'DraftSessionPanel');
+    expect(drafts.length, 'AskObjectDrawer draws a draft').toBeGreaterThan(0);
+    for (const tag of drafts) expect(tag, 'AskObjectDrawer hands plainChat on to its draft').toMatch(/\{\.\.\.\(props\.plainChat\s*\?\s*\{\s*plainChat:\s*true\b/);
+    const draft = code('web/src/components/sessions/DraftSessionPanel.tsx');
+    expect(draft.match(/className="session-panel-header"/g) ?? [], 'DraftSessionPanel draws one session header').toHaveLength(1);
+    expect(draft, 'and only when it is not a plain chat').toMatch(/\{!plainChat\s*&&\s*<div className="session-panel-header">/);
+    const header = draft.indexOf('<div className="session-panel-header">');
+    const titleRows = [...draft.matchAll(/className="session-panel-header-top"/g)].map((m) => m.index!);
+    expect(titleRows.length, "the draft's title row").toBeGreaterThan(0);
+    for (const at of titleRows) expect(at > header && at < elementEnd(draft, header), "the draft's title row is drawn inside its session header").toBe(true);
+    // Whatever the header holds reads the column: no rule of the draft's two rows names an element outside it.
+    const readers = sheets.flatMap((s) => s.decls
+      .filter((d) => /var\(--draft-(tool-row|row-gap|head-pad-bottom|close-top)\b/.test(d.value))
+      .flatMap((d) => d.selectors.map((sel) => ({ where: `${s.name}:${d.line}`, sel: sel.trim() }))));
+    expect(readers.length, 'the rules that read what the column says').toBeGreaterThan(0);
+    for (const r of readers) expect(r.sel, `${r.where}: read under the draft's session header`).toMatch(/\.session-panel-header/);
   });
 
   it.each(headNames.map((name) => [name] as const))('.%s: no rule that outranks or ties the family sizes the head', (name) => {
