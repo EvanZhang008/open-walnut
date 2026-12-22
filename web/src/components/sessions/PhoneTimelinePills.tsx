@@ -12,9 +12,11 @@
  * Both read the DOM of the scroller they live in, so they count exactly what
  * the timeline draws.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useHeldState } from '@/hooks/held-state';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { ScrollToBottomButton, setJumpHidden } from '@/components/common/ScrollToBottomButton';
 import { chatRoom } from '@/utils/chat-room';
 import { anyOutOfView } from './own-sends';
@@ -53,7 +55,8 @@ function useScrollerWatch(ref: RefObject<HTMLElement | null>, active: boolean, r
  */
 export function useJumpCount(containerRef: RefObject<HTMLElement | null>, buttonRef: RefObject<HTMLElement | null>, visible: boolean): number {
   const phone = usePhoneLayout();
-  const [count, setCount] = useState(0);
+  // Set to 0 as the hook mounts and at every read with nothing new: no set (useSetOnChange.ts).
+  const [count, setCount] = useSetOnChange(0);
   const lastSeen = useRef<Element | null>(null);
 
   // The last row on screen when the button appeared: every row after it is new.
@@ -132,9 +135,14 @@ function inView(card: Element, box: HTMLElement): boolean {
   return promptCardSeen(card.getBoundingClientRect(), last, box.getBoundingClientRect());
 }
 
+const NO_PROMPTS = { n: 0, show: false };
+/** The count held when the one read says the same. */
+const samePromptsKept = (held: { n: number; show: boolean }, next: { n: number; show: boolean }) => (held.n === next.n && held.show === next.show ? held : next);
+
 export function PromptWaitingPill({ containerRef, stacked }: { containerRef: RefObject<HTMLElement | null>; stacked: boolean }) {
   const phone = usePhoneLayout();
-  const [state, setState] = useState<{ n: number; show: boolean }>({ n: 0, show: false });
+  // Counted at every scroll, and mostly to the count held: that is no set (held-state.ts).
+  const [state, , setState] = useHeldState<{ n: number; show: boolean }>(NO_PROMPTS, samePromptsKept);
   const read = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -142,7 +150,7 @@ export function PromptWaitingPill({ containerRef, stacked }: { containerRef: Ref
     const n = cards.length;
     const keyboard = document.documentElement.dataset.wnKeyboard === 'open';
     const show = n > 0 && (keyboard || !inView(cards[0]!, el));
-    setState((s) => (s.n === n && s.show === show ? s : { n, show }));
+    setState({ n, show });
   }, [containerRef]);
   useScrollerWatch(containerRef, phone, read);
 
@@ -219,7 +227,7 @@ export const FAILED_OUT_OF_SIGHT_LABEL = 'Scroll to bottom, a message was not se
  * own changes (the watch the other pills use), so a chat with nothing failed does no work.
  */
 function useFailedOutOfSight(containerRef: RefObject<HTMLElement | null>, ids: readonly string[], visible: boolean): boolean {
-  const [out, setOut] = useState(false);
+  const [out, setOut] = useSetOnChange(false);
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const active = visible && ids.length > 0;

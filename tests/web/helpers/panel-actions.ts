@@ -640,8 +640,6 @@ export const HELD_AT_REST: Readonly<Record<string, number>> = {
   ComposerControlsBarBody: 5,
   // The clock of a queued message's note, set at its mount to the time it started with (web/src/components/sessions/QueuedRowNotes.tsx).
   QueuedWaitNote: 1,
-  // The pill of a prompt that waits, counted again to the same count: set with a function that hands back the state it was given (web/src/components/sessions/PhoneTimelinePills.tsx).
-  PromptWaitingPill: 1,
 }
 
 /** A name as `takeRan` lists it, without the mark of a run that changed nothing. */
