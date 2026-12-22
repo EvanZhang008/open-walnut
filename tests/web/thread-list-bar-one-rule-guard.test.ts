@@ -47,7 +47,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(rulesOf(BAR + SWEEP).filter(([, body]) => /flex-wrap:\s*wrap/.test(body)).map(([sel]) => sel)).toEqual([])
     // A line under the count is a line by its place, not by its name: a new one needs no rule.
     expect(bodyOf(SWEEP, '.thread-sweep > p')).toMatch(/flex-wrap:\s*nowrap/)
-    expect(bodyOf(SWEEP, '.thread-sweep > p > :is(button, .btn)')).toMatch(/flex:\s*none/)
+    expect(bodyOf(SWEEP, '.thread-sweep > p > .btn')).toMatch(/flex:\s*none/)
   })
 
   it('what is cut is cut on one line: the note, the words in the count\'s place, the words of every line under it, Clear all\'s', () => {

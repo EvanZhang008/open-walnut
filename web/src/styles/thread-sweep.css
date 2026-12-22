@@ -37,7 +37,7 @@
    no rule of its own. */
 .thread-sweep > p { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin: 0; min-width: 0; }
 .thread-sweep > p > span { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-sweep > p > :is(button, .btn) { flex: none; white-space: nowrap; }
+.thread-sweep > p > .btn { flex: none; white-space: nowrap; }
 /* The cards unread from before the switch, and the line that says they were acknowledged, which takes
    its place after his press: one quiet line under the key, on a soft ground of its own (the ground a
    card has), so it reads as one thing apart from the cards under it. */

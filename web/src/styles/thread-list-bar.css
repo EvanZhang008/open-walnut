@@ -35,7 +35,8 @@
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 28px; margin-left: 8px; }
 .thread-list-bar-keys > * { flex: none; }
 .thread-list-bar-keys > .thread-list-clear { flex: 0 1 auto; min-width: 0; }
-.thread-list-clear > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The span takes no press of its own: what is under the pointer at the key is the key. */
+.thread-list-clear > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* Under a count, a narrow row: the count's line first, the row's whole width; the keys on the line
    under it, at its right (there before any key is, while Clear all may come: ThreadListBar.tsx); then
    the sweep's other lines, each the row's whole width. */
