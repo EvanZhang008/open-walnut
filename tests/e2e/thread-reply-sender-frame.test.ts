@@ -45,6 +45,7 @@ import { _setActiveLeaderSideForTesting, activeLeaderSide } from '../../src/core
 import { queueLinesOnHost } from '../../src/core/sessions/handed-holds.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import type { QueuedLine, SendBody } from '../../src/core/session-channel/host-api.js'
+import { recordTold } from '../helpers/session-told.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let server: Server
@@ -98,6 +99,9 @@ function attrsOf(line: string, words: string): { from?: string; fromTask?: strin
 /** Every line the CLI of `sid` was given, written into its live process. */
 const linesTo = (sid: string): string[] => daemon.getFifoWrites().filter((w) => w.sid === sid).map((w) => w.message)
 
+/** Every row the owner's queue stored, as stored, whether or when its CLI took it (tests/helpers/session-told.ts). */
+const toldLog = recordTold()
+
 const deliveryOf = async (taskId: string, id: string) => (await readThreads(taskId)).threads.flatMap((t) => t.messages).find((m) => m.id === id)?.delivery
 
 /**
@@ -139,6 +143,7 @@ beforeAll(async () => {
 }, 150_000)
 
 afterAll(async () => {
+  toldLog.stop()
   sessionRunner.setTestDaemonUrl(undefined)
   await stopServer()
   await daemon?.stop()
@@ -186,8 +191,15 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     expect([a.status, b.status]).toEqual([200, 200])
     const gotPlan = await arrived(fromPlan, a.json.message.id)
     const gotWeed = await arrived(fromWeed, b.json.message.id)
-    expect(gotPlan.line).not.toContain(fromWeed)
-    expect(gotWeed.line).not.toContain(fromPlan)
+    // One message per writer: each reply is a queue row of its own, holding only its writer's words.
+    // Rows that wait together go out in one CLI line (session-message-queue.ts markProcessing: "the
+    // batch is one stdin line"), as when the owner's CLI had ended and both wait for its resume, so
+    // the line may hold both; each envelope in it still names one writer (below).
+    const rowOf = (words: string) => toldLog.rowsTo(basil.sid).filter((r) => r.message.includes(words))
+    expect(rowOf(fromPlan)).toHaveLength(1)
+    expect(rowOf(fromWeed)).toHaveLength(1)
+    expect(rowOf(fromPlan)[0]!.message).not.toContain(fromWeed)
+    expect(rowOf(fromWeed)[0]!.message).not.toContain(fromPlan)
     expect([gotPlan.sentBy, gotWeed.sentBy]).toEqual(['agent', 'agent'])
     expect(frameOf(gotPlan.line, fromPlan).fromTask).toBe(plan.taskId)
     expect(frameOf(gotWeed.line, fromWeed)).toEqual({ from: 'Weed the herb bed', fromTask: weed.taskId })
