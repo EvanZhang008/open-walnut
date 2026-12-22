@@ -95,7 +95,7 @@ describe('readback check: a source line passes a task\'s findings on in the sess
       const p = session()
       p.ask(REPORT)
       expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
-      expect(p.pre('mcp__walnut__thread_update', { id: 'th-0a1b2c3d4e5f', reply: text })?.permissionDecision, text).toBeUndefined()
+      expect(p.pre('mcp__walnut__human_inbox_send', { subject: 'Pump', markdown: text })?.permissionDecision, text).toBeUndefined()
     }
   })
 

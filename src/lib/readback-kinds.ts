@@ -831,8 +831,8 @@ export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one w
   + `that line covers the causes and numbers that task reported, with no label on each sentence (a report over ${OLD_REPORT_HOURS} h old: that task reads it again first)`
 /**
  * A source line naming the thread's own replies, in a node's combined words (thread_compact). The hook no
- * longer asks for it: that op's causes and numbers are checked by the route against the replies
- * (user-text-ops.ts `factsChecked`, thread-compact-causes.ts causesNoReplyGave). A node that still writes it
+ * longer asks for it: it reads no thread write, and that op's causes are checked by the route against the
+ * replies (thread-compact-causes.ts causesNoReplyGave). A node that still writes it
  * (2026-12-17: one asked for it stayed on his card) has it taken off the words he reads
  * (thread-compact-run.ts withoutThreadSourceLine). Only that form: a looser one took lines with facts off.
  */
@@ -841,9 +841,9 @@ export const THREAD_SOURCE_LINE = `${SOURCE_LINE}[ \\t*_]*this thread(.|\u2019)?
 export const SOURCE_LINE_IDS_MAX = 100
 
 /**
- * A decision put to the user: a thread card line that waits on him (state="needs"), a Walnut op that moves a thread
- * or a task's report to needs or carries one of his kinds (a letter that needs his decision, a new thread waiting on
- * him), or a message that decides a teammate's question in his place. He takes what it recommends as checked.
+ * A decision put to the user: a thread card line that waits on him (state="needs"), a Walnut op that moves a task's
+ * report to needs or carries one of his kinds (a letter that needs his decision; a thread op goes as sent, the hook
+ * reads none), or a message that decides a teammate's question in his place. He takes what it recommends as checked.
  * 2026-12-16, the third time in nine days in one team: a card recommended that he approve a write to production on
  * a test report nobody had checked; the recording, the test page and the target's own state were each one read
  * away, and the first read showed the step would have failed as written. The rule to check before recommending

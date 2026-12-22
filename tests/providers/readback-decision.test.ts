@@ -6,7 +6,7 @@
  * 2026-12-16, the third time in nine days in one team: a card recommended that the user approve a write to
  * production on a worker's test report nobody had checked. The recording, the test page and the target's own state
  * were each one read away; the first read showed the step would have failed as written. The class: a text that
- * hands the user a decision (a thread card line that waits on him, a Walnut op that moves a thread or a report to
+ * hands the user a decision (a thread card line that waits on him, a Walnut op that moves a report to
  * needs or carries one of his kinds, a message that decides a teammate's question in his place) is taken by him
  * as checked. So it says what it rests on in a line of its own, "Checked: ..." on a read, or "Not checked: ..."
  * with why it cannot be checked now, and names no commit, link or evidence file this session has no read of. A
@@ -26,6 +26,7 @@ import {
 } from '../../src/lib/readback-kinds.js'
 import { USER_KINDS } from '../../src/core/org/user-kind.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
+import { REPORT_OPS } from '../../src/providers/readback-guard-hook.js'
 
 // Every hook run is a spawnSync: a macrotask between tests lets the worker answer vitest (readback-guard-hook.test.ts).
 afterEach(() => new Promise<void>((done) => setImmediate(done)))
@@ -186,7 +187,7 @@ describe('readback check: a decision put to the user says what was checked', () 
     expect(afterReport(card({ kind }))).toBeUndefined()
     const s = session()
     s.ask(REPORT)
-    expect(s.pre('mcp__walnut__thread_update', { id: 'th-1a2b3c4d5e6f', state: 'needs', ask: ASK, user_kind: kind, user_kind_why: 'only he knows' })?.permissionDecision).toBeUndefined()
+    expect(s.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: kind, user_kind_why: 'only he knows' } })?.permissionDecision).toBeUndefined()
   })
 
   it.each(['working', 'update', 'waiting', 'answered', 'done'])('a card line of state %s puts no decision to him', (state) => {
@@ -214,7 +215,7 @@ describe('readback check: a decision put to the user says what was checked', () 
     const t = session()
     t.ask(REPORT)
     expect(t.stop(card())?.reason).toMatch(HELD)
-    expect(t.pre('mcp__walnut__thread_update', { id: 'th-1a2b3c4d5e6f', state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' })?.permissionDecision).toBeUndefined()
+    expect(t.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } })?.permissionDecision).toBeUndefined()
     // The next turn states the same ask again: not asked. Another ask is.
     s.ask('what does keep it off mean?')
     expect(s.stop(card())).toBeNull()
@@ -337,25 +338,21 @@ describe('readback check: a decision, what passed the first version (class guard
   })
 })
 
-/** A call of each op that hands the user a decision. */
+/** A call of each op the hook reads that hands the user a decision (a thread write goes as sent: thread-write-hooks.test.ts). */
 const DECISION_CALLS: Record<string, Record<string, unknown>> = {
-  thread_update: { id: 'th-1a2b3c4d5e6f', state: 'needs', reply: 'Ready on test.', ask: ASK, options: [{ label: 'Turn it on' }], user_kind: 'irreversible', user_kind_why: 'a write to prod' },
-  thread_create: { title: 'Board in prod', text: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' },
   task_update: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
   task_report_set: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
   human_inbox_send: { type: 'action_required', subject: ASK, markdown: 'It is ready on test.', actions: [{ label: 'Turn it on' }], user_kind: 'irreversible', user_kind_why: 'a write to prod' },
 }
 /** The same call with its line on what was checked, in the field the user reads. */
 const withLine = (op: string, args: Record<string, unknown>): Record<string, unknown> => {
-  if (op === 'thread_update') return { ...args, reply: `Ready on test.\n${CHECKED}` }
-  if (op === 'thread_create') return { ...args, text: `${ASK}\n${CHECKED}` }
   if (op === 'human_inbox_send') return { ...args, markdown: `It is ready on test.\n\n${CHECKED}` }
   return { ...args, report: { ...(args.report as Record<string, unknown>), ask_more: CHECKED } }
 }
 
 describe('readback check: a decision through a Walnut op (class guard)', () => {
   it('every op that carries one of his kinds has a call here', () => {
-    const carriers = Object.entries(USER_TEXT_OPS).filter(([, spec]) => Object.keys(spec.others ?? {}).some((k) => k.endsWith('user_kind_why'))).map(([op]) => op).sort()
+    const carriers = REPORT_OPS.filter((op) => Object.keys(USER_TEXT_OPS[op]!.others ?? {}).some((k) => k.endsWith('user_kind_why')))
     expect(carriers).toEqual(Object.keys(DECISION_CALLS).sort())
   })
 
@@ -403,19 +400,19 @@ describe('readback check: a decision through a Walnut op (class guard)', () => {
   })
 
   it('a line in a CLI call\'s JSON ends with its field: a reason in another field is none', () => {
-    const args = { id: 'th-1a2b3c4d5e6f', state: 'needs', reply: 'Ready.\nNot checked: the recording.', ask: ASK, user_kind: 'irreversible', user_kind_why: 'the host is offline so it cannot be undone' }
+    const args = { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: 'Ready.\nNot checked: the recording.', user_kind: 'irreversible', user_kind_why: 'the host is offline so it cannot be undone' } }
     const s = session()
     s.ask(REPORT)
-    expect(s.pre('Bash', { command: `walnut tools call thread_update '${JSON.stringify(args)}'` })?.permissionDecisionReason).toMatch(NO_WHY)
+    expect(s.pre('Bash', { command: `walnut tools call task_update '${JSON.stringify(args)}'` })?.permissionDecisionReason).toMatch(NO_WHY)
     const t = session()
     t.ask(REPORT)
-    expect(t.pre('mcp__walnut__thread_update', args)?.permissionDecisionReason).toMatch(NO_WHY)
+    expect(t.pre('mcp__walnut__task_update', args)?.permissionDecisionReason).toMatch(NO_WHY)
   })
 
   it('an op that hands him nothing to decide goes', () => {
     const s = session()
     s.ask(REPORT)
-    expect(s.pre('mcp__walnut__thread_update', { id: 'th-1a2b3c4d5e6f', state: 'working', reply: 'On it.' })?.permissionDecision).toBeUndefined()
+    expect(s.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'working', ask_more: 'On it.' } })?.permissionDecision).toBeUndefined()
     expect(s.pre('mcp__walnut__task_send', { to: 'mk7w2abc', text: 'Thanks, noted.' })?.permissionDecision).toBeUndefined()
     expect(s.pre('mcp__walnut__task_send', { to: 'mk7w2abc', text: 'Thanks, noted.', answers_ask: false })?.permissionDecision).toBeUndefined()
   })

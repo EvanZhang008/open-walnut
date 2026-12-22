@@ -1,7 +1,6 @@
 /**
  * The causes a node's combined words give that no reply on the thread gave (thread_compact `text`). The
- * route checks them against the replies themselves, so the readback hook leaves this op's causes to it
- * (lib/user-text-ops.ts `factsChecked`). Pure.
+ * route checks them against the replies themselves (the readback hook reads no thread write). Pure.
  *
  * A sentence gives a cause when it has one of CAUSE_MARK or one of the readback hook's own cause words
  * (readback-kinds.ts CAUSE_CLAIM: one list for both checks); then each word of the cause must be the

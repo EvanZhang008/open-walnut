@@ -26,13 +26,6 @@ export interface UserTextSpec {
    * each on its own (reply-language-gate.ts userLinesOf).
    */
   userLines?: 'user-progress'
-  /**
-   * The server checks every cause, number, path and link of `fields` against its source before it
-   * writes them, and refuses words that miss: the readback hook (providers/readback-guard-hook.ts
-   * FACT_CHECKED_OPS) leaves causes and numbers to that check and still holds every other claim (done,
-   * a decision). Why, in a line. A new entry is reviewed: tests/providers/readback-guard-hook.test.ts.
-   */
-  factsChecked?: string
 }
 
 const HIS_WORDS = 'the user\'s own words, quoted as he wrote them'
@@ -87,9 +80,6 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   // A node's combined words become the reply he reads on the card (ops/thread-compact.ts).
   thread_compact: {
     fields: ['text'], what: 'Your combined reply (thread_compact)', links: 'Combine them again with the links (thread_compact with text).',
-    // 2026-12-17: the hook refused 3 of 4 combined answers for numbers the note itself quoted from the replies;
-    // 2026-12-18: it held 10 of 80 for causes the replies gave, and once a date ("due to arrive").
-    factsChecked: 'its source is the thread\'s own replies: the route refuses a fact of the newest one left out, a number no reply gave (thread-compact-facts.ts compactWordsMiss) and a cause no reply gave (thread-compact-causes.ts causesNoReplyGave)',
   },
   human_inbox_send: {
     fields: ['subject', 'markdown', 'html', 'text', 'actions.label', 'actions.description'],

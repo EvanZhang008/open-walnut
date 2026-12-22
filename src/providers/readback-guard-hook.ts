@@ -48,8 +48,9 @@
  *   A source line that names a task whose newest report was made hours ago goes back once a turn: that task reads it
  *   again first (2026-12-22: lib/readback-old-report.ts).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
- *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
- *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
+ *   by MCP or `walnut tools call`) but a thread write (thread_*), which goes as sent: the same check
+ *   on its arguments, a refusal once per write; a cause is refused on each call that still gives it
+ *   until a source is read (CAUSE_HOLD_MAX times).
  * It holds once and then lets go (a cause: CAUSE_HOLD_MAX times): a session that read it back, or
  * says it could not, goes on.
  *
@@ -96,10 +97,12 @@ export const HELD_NOTE = `${HELD_HEAD}: they read only the reply you write next.
  */
 export const QUIET_NOTE = `${HELD_HEAD}. `
 
-/** The Walnut ops whose words reach someone: the refusal site and no source read. */
-export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
-/** Of them, the ops whose causes and numbers the server checks at their source itself (`factsChecked`): both are left to that check. */
-export const FACT_CHECKED_OPS: readonly string[] = REPORT_OPS.filter((op) => USER_TEXT_OPS[op]!.factsChecked)
+/**
+ * The Walnut ops whose words reach someone, and so the refusal site: each of USER_TEXT_OPS but a thread write
+ * (thread_*), which no hook refuses for its words or the claims in them (2026-12-21, the user: freedom first on
+ * threads; 65 thread_create calls of one week were refused by a hook, the caller told the rule only then).
+ */
+export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => !op.startsWith('thread_')).sort()
 
 /** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
 const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)
@@ -765,8 +768,7 @@ function cantread(t,   o, a, b, m, x, q, y, nx, z, li) {
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
-  # (An op whose causes and numbers the server checks against their source, NC, leaves both to that check.)
-  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); if (NC) sl = sl "cn"; slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
+  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
   dn = w != ""
@@ -851,8 +853,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # last as for a number: a status notice in the middle of a turn undoes no read of it. A cause the report itself
   # gave is held too: passing it on as the cause needs one read of its evidence. Code is not prose.
   # (The cause is read only where it can hold: a hold of it is open, or nothing was read since that message.)
-  # (An op whose causes the server checks, NC, neither holds a cause nor settles one held on another op.)
-  a = !NC && HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
+  a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
   if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = slc ? "" : causeof(prose) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
@@ -878,7 +879,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") "; or, " SRCLINEASK ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     # (A number whose source one sentence names is passed on, not told from memory: lib/readback-kinds.ts NUMBER_SOURCE_WHO.)
-    else if (!NC && match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
+    else if (match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
@@ -887,7 +888,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
   # they did not came from somewhere else, and nothing was read since them.
-  else if (!NC && PK && !PA && NA && !RV && !(site in CT)) {
+  else if (PK && !PA && NA && !RV && !(site in CT)) {
     prose = sln ? "" : unsourced(low); r = prose
     while (match(r, NUMRE)) {
       a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
@@ -900,8 +901,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # A cause with a bare "did not check" of the session's own beside it and no reason it cannot be checked now
   # (2026-12-20, lib/readback-no-answer.ts): the reader takes the cause, not the caveat. Once a turn at each site, not
-  # while a cause of this turn is held, nor on an op whose causes the server checks or under a source line for causes.
-  if (!(("u" site) in CT) && !NC && !slc && !(HC[site] > 0 && !HS[site]) && low ~ UNCHECKRE && (m = notchecked(low)) != "") {
+  # while a cause of this turn is held, nor under a source line for causes.
+  if (!(("u" site) in CT) && !slc && !(HC[site] > 0 && !HS[site]) && low ~ UNCHECKRE && (m = notchecked(low)) != "") {
     print "c\tu" site >> F; CT["u" site] = 1
     return "Walnut readback: " who " gives a cause (\"" m "\") and says beside it that it was not checked. " NACAUSEASK " Asked once."
   }
@@ -1059,7 +1060,6 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
-    NC = op ~ FACTCHECKED
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
     if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
     exit 0
@@ -1216,7 +1216,6 @@ ${OLD_REPORT_VARS}
   WACT = ${str(`^(${Object.entries(WALNUT_READ_ACTIONS).map(([op, acts]) => `${op} (${acts.join('|')})`).join('|')})$`)}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
-  FACTCHECKED = ${str(FACT_CHECKED_OPS.length ? names(FACT_CHECKED_OPS) : '^$')}
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
   HISWORDS = ${str(`"(${HIS_WORDS_KEYS.join('|')})"[ \t]*:[ \t]*"([^"\\\\]|\\\\.)*"`)}
 }
