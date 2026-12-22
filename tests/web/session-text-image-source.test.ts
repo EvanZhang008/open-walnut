@@ -17,7 +17,7 @@
  *  - a mounted row loads a picture while its machine is unknown, or keeps the old machine's
  *    picture after the session's host changed.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
@@ -69,6 +69,13 @@ describe('localImageSrc', () => {
 // ── Ratchet over the session row files ─────────────────────────────────────
 
 const WEB = path.resolve('web/src')
+const held = new Map<string, string>()
+/** A web/src file's text, read once for every check below. */
+const src = (file: string) => {
+  let text = held.get(file)
+  if (text === undefined) held.set(file, text = fs.readFileSync(path.join(WEB, file), 'utf8'))
+  return text
+}
 const ROW_FILES = [
   'components/sessions/SessionMessage.tsx',
   'components/sessions/StreamingBlockView.tsx',
@@ -78,7 +85,7 @@ const ROW_FILES = [
 const SLOTS = new Set(['RichMarkdown', 'SuggestSegments', 'StableMarkdownBody', 'ReplyImageStrip'])
 
 function slotUses(file: string): { tag: string; attrs: Set<string>; line: number }[] {
-  const text = fs.readFileSync(path.join(WEB, file), 'utf8')
+  const text = src(file)
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const out: { tag: string; attrs: Set<string>; line: number }[] = []
   const visit = (n: ts.Node) => {
@@ -96,7 +103,7 @@ function slotUses(file: string): { tag: string; attrs: Set<string>; line: number
 describe('session row render slots', () => {
   it('no session row file builds a local-image URL by hand', () => {
     for (const f of ROW_FILES) {
-      const text = fs.readFileSync(path.join(WEB, f), 'utf8')
+      const text = src(f)
       expect(text.includes('/api/local-image?path='), f).toBe(false)
     }
   })
@@ -117,7 +124,7 @@ describe('session row render slots', () => {
 describe('plan slots', () => {
   /** Attributes of every <Tag> in a file. */
   const uses = (file: string, tag: string) => {
-    const text = fs.readFileSync(path.join(WEB, file), 'utf8')
+    const text = src(file)
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const out: Set<string>[] = []
     const visit = (n: ts.Node) => {
@@ -139,18 +146,18 @@ describe('plan slots', () => {
     for (const k of ['sessionId', 'sessionHost', 'cwd', 'onFileOpen', 'writerSessionId']) expect(pops[0]!.has(k), k).toBe(true)
     // The live plan carries its writer (a from-plan session shows ANOTHER session's plan), and the
     // card and the popover take that writer, never the panel's host, for it.
-    const panelSrc = fs.readFileSync(path.join(WEB, 'components/sessions/SessionPanel.tsx'), 'utf8')
+    const panelSrc = src('components/sessions/SessionPanel.tsx')
     expect(panelSrc).toContain('writerSessionId: plan.sourceSessionId || sessionId')
     expect(panelSrc).toContain('writerSessionId={plan.sourceSessionId || sessionId}')
-    const msgSrc = fs.readFileSync(path.join(WEB, 'components/sessions/SessionMessage.tsx'), 'utf8')
+    const msgSrc = src('components/sessions/SessionMessage.tsx')
     expect(msgSrc).toContain('livePlan.writerSessionId !== sessionId')
     for (const t of [panelSrc, msgSrc]) expect(t).toContain('foreign ? writer.onFileOpen : onFileOpen')
     // A plan read for one session is never shown for the next one.
-    const hook = fs.readFileSync(path.join(WEB, 'hooks/useSessionPlan.ts'), 'utf8')
+    const hook = src('hooks/useSessionPlan.ts')
     expect(hook).toContain('held && held.sessionId === sessionId ? held.plan : null')
     // Both render from the session's own machine, a link while it is unknown.
     for (const f of ['components/sessions/SessionMessage.tsx', 'components/sessions/SessionPanel.tsx']) {
-      const text = fs.readFileSync(path.join(WEB, f), 'utf8')
+      const text = src(f)
       const fn = f.endsWith('SessionPanel.tsx') ? 'function PlanPopoverContent' : 'export function PlanCard'
       const body = text.slice(text.indexOf(fn), text.indexOf('\n}\n', text.indexOf(fn)))
       expect(body, f).toContain('useSessionTextRender(')
@@ -162,39 +169,36 @@ describe('plan slots', () => {
 
 // ── Mounted rows ───────────────────────────────────────────────────────────
 
-let doc: Document
-let SessionMessage: typeof import('../../web/src/components/sessions/SessionMessage').SessionMessage
-let ReplyImageStrip: typeof import('../../web/src/components/sessions/SessionMessage').ReplyImageStrip
-let MemoryRouter: typeof import('../../web/node_modules/react-router-dom').MemoryRouter
+const requested: string[] = []
 let root: Root | null = null
 let box: Element | null = null
-const requested: string[] = []
+
+// The document and the boundaries linkedom lacks are set while the file is collected, and the row
+// module loads there too: its graph is large, and a beforeAll that imports it races the hook's limit
+// on a loaded host (before-all-cold-import-ratchet.test.ts). The document comes first: the markdown
+// sanitizer binds to it at import.
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+const g = globalThis as unknown as Record<string, unknown>
+g.window = dom.window
+g.document = dom.document
+g.IS_REACT_ACT_ENVIRONMENT = true
+const doc = dom.document as unknown as Document
+// An empty selection, and the server's config read (an empty config; any other request answers 404
+// and is recorded, never sent).
+const noSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', toString: () => '', removeAllRanges() {}, addRange() {}, getRangeAt() { throw new Error('no range') } })
+;(dom.window as unknown as Record<string, unknown>).getSelection = noSelection
+;(dom.document as unknown as Record<string, unknown>).getSelection = noSelection
+g.getSelection = noSelection
+vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input instanceof Request ? input.url : input)
+  requested.push(url)
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  return url.startsWith('/api/config') ? json({}) : json({ error: 'not in this test' }, 404)
+}))
+const { SessionMessage, ReplyImageStrip } = await import('../../web/src/components/sessions/SessionMessage')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 
 afterAll(() => { vi.unstubAllGlobals() })
-
-beforeAll(async () => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = dom.window
-  g.document = dom.document
-  g.IS_REACT_ACT_ENVIRONMENT = true
-  doc = dom.document as unknown as Document
-  // Boundaries linkedom lacks: an empty selection, and the server's config read (an empty config;
-  // any other request answers 404 and is recorded, never sent).
-  const noSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', toString: () => '', removeAllRanges() {}, addRange() {}, getRangeAt() { throw new Error('no range') } })
-  ;(dom.window as unknown as Record<string, unknown>).getSelection = noSelection
-  ;(dom.document as unknown as Record<string, unknown>).getSelection = noSelection
-  g.getSelection = noSelection
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input instanceof Request ? input.url : input)
-    requested.push(url)
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-    return url.startsWith('/api/config') ? json({}) : json({ error: 'not in this test' }, 404)
-  }))
-  // After the document exists: the markdown sanitizer binds to it at import.
-  ;({ SessionMessage, ReplyImageStrip } = await import('../../web/src/components/sessions/SessionMessage'))
-  ;({ MemoryRouter } = await import('../../web/node_modules/react-router-dom'))
-})
 
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })

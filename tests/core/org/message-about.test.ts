@@ -16,6 +16,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-message-a
 import { aboutIds, envelopeFromTask, messageAbout, readAboutTag, sentToTasks, stripAboutTag } from '../../../src/core/org/message-about.js'
 import { parseSessionMessages } from '../../../src/core/session-history.js'
 import { MESSAGE_ABOUT_LINE, buildSessionContext } from '../../../src/core/sessions/session-context.js'
+// What buildSessionContext loads on its first call, loaded while the file is collected, where no test
+// limit applies: the task store and the process manager's client are about 300 modules, and their
+// cold import made the first call take 9 s of the rule test's 15 s on a loaded host (2026-12-21;
+// the next call took 17 ms).
+import '../../../src/core/task-manager.js'
+import '../../../src/providers/daemon-connection.js'
 import type { Task } from '../../../src/core/types.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')

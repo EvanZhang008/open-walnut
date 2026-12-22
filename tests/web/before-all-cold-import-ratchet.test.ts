@@ -13,8 +13,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.join(__dirname)
-/** Files that still import cold in a beforeAll (2026-12-14). Lower it when one moves; never raise it. */
-const MAX = 62
+/** Files that still import cold in a beforeAll (2026-12-21). Lower it when one moves; never raise it. */
+const MAX = 61
 
 function testFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -52,6 +52,7 @@ describe('no web test imports the app cold inside a beforeAll', () => {
       .filter((f) => beforeAllBodies(fs.readFileSync(f, 'utf8')).some((b) => /\bawait import\(/.test(b)))
       .map((f) => path.relative(ROOT, f))
     expect(doing).not.toContain('chat-message-text-source.test.ts')
+    expect(doing).not.toContain('session-text-image-source.test.ts')
     expect(doing.length, doing.join('\n')).toBeLessThanOrEqual(MAX)
   })
 })
