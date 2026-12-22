@@ -10,8 +10,9 @@
  * node's own post) moves nothing.
  */
 import type { Task } from '../types.js';
+import type { ThreadDoor } from './threads-store.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, threadIdNow, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
+import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, threadIdNow, withHisWordsFrom, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
 
 export interface TreeMergeResult {
   /** The merged thread, where it lives now. */
@@ -25,7 +26,7 @@ export interface TreeMergeResult {
  * merge on `from`'s own Threads answers (the target is there, or `from` has no such thread: its own
  * refusals apply). Throws no_thread, saying so, when no node holds the target.
  */
-export async function mergeAcrossNodes(input: { from: Task | string; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'carry' | 'sameDecision'> }): Promise<TreeMergeResult | null> {
+export async function mergeAcrossNodes(input: { from: Task | string; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'carry' | 'sameDecision'> & { hisWords?: ThreadDoor['hisWords'] } }): Promise<TreeMergeResult | null> {
   const { threadId, by } = input;
   if (threadId === input.intoId) return null;
   const store = await import('./threads-store.js');
@@ -51,8 +52,9 @@ export async function mergeAcrossNodes(input: { from: Task | string; threadId: s
   const on: MoveEnd = { task: holder.id, title: orgDisplayTitle(holder) };
   const at = new Date().toISOString();
   const trial = moveThreadIn(await store.readThreads(holder.id), cur, { task: from.id, title: orgDisplayTitle(from) }, by, at);
-  const opts = input.opts ?? {};
-  mergeThreads(trial.file, threadId, intoId, by, at, opts);
+  const { hisWords, ...opts } = input.opts ?? {};
+  // His words that ask for the merge, read on the caller's node where he wrote them, go with it (as threads-store.ts mergeThread carries them).
+  mergeThreads(hisWords && opts.userWords ? withHisWordsFrom(trial.file, threadId, opts.userWords, hisWords) : trial.file, threadId, intoId, by, at, opts);
   const { moveThreadTo, tellMergedIn } = await import('./thread-follow.js');
   const why = `merged into ${JSON.stringify(target.title)} there`;
   // The node there is told once the merge has ended, with the id the thread is under then.
@@ -63,7 +65,7 @@ export async function mergeAcrossNodes(input: { from: Task | string; threadId: s
   try {
     // The record of the merge is the pointer on the caller's node (markMergedThere), where he saw the
     // thread: the copy that came in here for the merge leaves none (thread-merged-record.ts).
-    const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, record: false });
+    const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, ...(hisWords ? { hisWords } : {}), record: false });
     // His follow-up from a card of the old thread goes to the one it joined (review 2026-11-23).
     await store.markMergedThere(from.id, threadId, { id: intoId, title: thread.title, task: holder.id, taskTitle: on.title }, by).catch(() => undefined);
     await tellMergedIn(told, { id: intoId, title: thread.title });

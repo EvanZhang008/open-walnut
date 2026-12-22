@@ -70,6 +70,10 @@ const FERN = 'th-a11e000a'
 const SID2 = '55555555-5555-6666-7777-0000000a11e2'
 const CLOSE_WORDS = 'the kettle pond card is done now, close it'
 const COMBINE_WORDS = 'lily pads one and two are one subject, combine them'
+const MOSS = 'th-a11e000b'
+const HEDGE = 'th-a11e000c'
+const THIRD_WORDS = 'the pond moss and the orchard hedge moss are one subject, combine them'
+let thirdId = ''
 
 /** The writer's own thread, nothing of his unanswered on it. */
 const own = (): OrgThread[] => [
@@ -77,7 +81,8 @@ const own = (): OrgThread[] => [
     messages: [{ id: 'tm-a11e0001', at: ago(40), text: 'How often should the heap be turned?', via: 'chat', answer: { text: 'Weekly in summer.', at: ago(30) } },
       // His words about the other task's threads, said in this task's chat.
       { id: 'tm-a11e0011', at: ago(3), text: CLOSE_WORDS, via: 'chat' },
-      { id: 'tm-a11e0012', at: ago(2), text: COMBINE_WORDS, via: 'chat' }] },
+      { id: 'tm-a11e0012', at: ago(2), text: COMBINE_WORDS, via: 'chat' },
+      { id: 'tm-a11e0013', at: ago(1), text: THIRD_WORDS, via: 'chat' }] },
 ] as OrgThread[]
 
 const plain = (id: string, title: string, text: string, n: number): OrgThread => ({ id, title, titled: true, state: 'working', reply: `Looking at the ${title.toLowerCase()}.`, replyAt: ago(30), createdAt: ago(50), updatedAt: ago(30), by: 'task:y',
@@ -97,6 +102,7 @@ const others = (): OrgThread[] => [
   plain(REED1, 'Reed bed', 'Do the reeds need cutting?', 4),
   plain(REED2, 'Reed cutting', 'When should the reeds be cut?', 5),
   plain(FERN, 'Fern bank', 'Should the ferns by the bank be moved?', 6),
+  plain(MOSS, 'Pond moss', 'Is the moss on the pond stones a problem?', 7),
   { id: BEDS, title: 'Marsh beds', titled: true, state: 'needs', ask: 'Dig the marsh beds now or in spring?', reply: 'The marsh beds are waterlogged. I recommend spring: the soil is too wet now.',
     options: [{ id: 'o1', label: 'Spring', recommended: true }, { id: 'o2', label: 'Now' }], user_kind: 'user_own', user_kind_why: 'He digs the beds himself.',
     needsAt: ago(10), replyAt: ago(10), createdAt: ago(60), updatedAt: ago(10), by: 'task:y',
@@ -136,6 +142,10 @@ beforeAll(async () => {
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, `${taskId}.json`), JSON.stringify({ version: 1, taskId, threads: own() }))
   await fs.writeFile(path.join(dir, `${otherId}.json`), JSON.stringify({ version: 1, taskId: otherId, threads: others() }))
+  // A third project's task, for a merge whose two threads live on two nodes, neither of them the writer.
+  thirdId = (await addTask({ title: 'Orchard VP', project: 'Orchard' })).task.id
+  await updateTaskRaw(thirdId, { phase: 'IN_PROGRESS', org_role: 'lead' }, { source: 'test' })
+  await fs.writeFile(path.join(dir, `${thirdId}.json`), JSON.stringify({ version: 1, taskId: thirdId, threads: [plain(HEDGE, 'Hedge moss', 'Should the moss under the orchard hedge go?', 8)] }))
   await setFlags()
 }, 30_000)
 
@@ -227,6 +237,16 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect(across.ok, JSON.stringify(across)).toBe(true)
     expect((await on(taskId, OWN)).messages.map((m) => m.text)).toContain('Should the ferns by the bank be moved?')
     expect((await on(otherId, FERN)).movedTo?.task).toBe(taskId)
+  })
+
+  // Review 2026-12-21: three nodes. The writer merges a thread of one task into a thread of another on his words,
+  // said in the writer's chat: the merge lands there, and his words go with it, read where he wrote them.
+  it('a merge on his words of one task\'s thread into a third task\'s: it lands there, his words with it', async () => {
+    const r = await executeOp('thread_update', { id: MOSS, merge_into: HEDGE, user_words: THIRD_WORDS }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const hedge = await on(thirdId, HEDGE)
+    expect(hedge.messages.map((m) => m.text)).toEqual(expect.arrayContaining(['Is the moss on the pond stones a problem?', THIRD_WORDS]))
+    expect((await on(otherId, MOSS)).movedTo?.task).toBe(thirdId)
   })
 
   it('a supersedes of the other task\'s decision waiting on him steps it aside: the new card asks the decision', async () => {

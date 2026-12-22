@@ -127,7 +127,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         } else {
           // The target lives on another node: the thread moves there and is merged there (thread-tree-merge.ts).
           const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
-          await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, opts: c.words ? { userWords: c.words } : {} }));
+          await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, opts: { ...(c.words ? { userWords: c.words } : {}), ...(hisWords ? { hisWords } : {}) } }));
         }
         carried(c);
       } else if (closesNow(c)) {

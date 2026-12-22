@@ -281,7 +281,7 @@ export function mergedSubjectOf(title: string, taskId: string, tree: readonly Tr
 
 /**
  * Entrance 1 for a status answer's new subjects (sessions/status-threads.ts applyThreadLines): with
- * the switch on, each `fresh` one (no title repeats an open thread) is checked like a card made by
+ * the switch on, each `fresh` one (every new subject as given) is checked like a card made by
  * thread_create. The answer has no caller to refuse, and a wrong "same" must cost him nothing
  * (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done
  * line closed a card the node opened; on another task's card it opened nothing and only a log row

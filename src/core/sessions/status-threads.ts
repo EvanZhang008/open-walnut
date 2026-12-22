@@ -370,8 +370,7 @@ export { lineWords, patchForLine, planThreadWrites } from './status-thread-line.
  * places go to `out.said` (org/thread-requests-said.ts); the status question's own lines give none.
  */
 export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: OwnWritesOut['made'] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
-  // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
-  // thread of the task is that thread's line; any other opens as given.
+  // A new subject opens where it says, whatever open thread its title repeats (2026-12-21: dedupe is the agent's job).
   // One matter, one card (threads_card_check): a new subject a small model reads as an
   // open card's matter still opens as given (a wrong "same" must cost him nothing); the node is told
   // which card it read, and merges them itself.

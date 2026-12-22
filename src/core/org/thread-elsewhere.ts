@@ -57,12 +57,12 @@ export async function mergeElsewhere(x: { writer: string; id: string; into: stri
   if (!there) return null;
   const file = await store.readThreads(there.node);
   const intoId = threadIdNow(file, x.into);
+  const hisWords = x.userWords ? await hisWordsOn(x.writer, x.userWords) : undefined;
   if (!file.threads.some((t) => t.id === intoId && !movedAway(t))) {
     const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
-    const across = await mergeAcrossNodes({ from: there.node, threadId: there.thread.id, intoId: x.into, by: x.by, opts: { ...(x.userWords ? { userWords: x.userWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) } });
+    const across = await mergeAcrossNodes({ from: there.node, threadId: there.thread.id, intoId: x.into, by: x.by, opts: { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) } });
     if (across) return { node: across.on.task, title: across.on.title, thread: across.thread };
   }
-  const hisWords = x.userWords ? await hisWordsOn(x.writer, x.userWords) : undefined;
   const thread = await store.mergeThread(there.node, there.thread.id, intoId, x.by, { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) });
   await (await import('./thread-holder-told.js')).tellHolder(there.node, x.writer, there.thread, undefined, intoId);
   const title = (await (await import('../task-manager.js')).listTasksByIds([there.node]).catch(() => []))[0]?.title ?? there.node;
