@@ -52,16 +52,36 @@ const SEEN_LINES_MAX = 200;
 export const LOST_REMIND_AFTER_MS = 24 * 3600_000;
 
 /**
- * The file becomes the mark the next pass compares with: `lines` as the pass compared them (2026-12-02 audit: a
+ * The time alone of a mark whose lines are the file's goes to the disk at most this often; between,
+ * `seenAt` holds it. A pass runs about every five minutes per node, and each rewrote the node's whole
+ * state (600 KB on the live server, 2026-12-22: about 300 MB a day) to move this one time. A restart
+ * within it says "since" up to this much earlier, which is as true.
+ */
+export const MARK_TIME_EVERY_MS = 3600_000;
+/** When each node's guidance was last seen as its mark has it (ISO), in this process. */
+const seenAt = new Map<string, string>();
+
+/**
+ * The file becomes the mark the next pass compares with: `compared` as the pass compared them (2026-12-02 audit: a
  * re-read after the note took in what the node wrote meanwhile, and its losses were never named), or read now.
  */
-export async function markGuidanceSeen(nodeId: string, nowMs: number, lines?: readonly string[]): Promise<void> {
-  const texts = lines ?? (await readGuidanceStrict(nodeId))?.map((l) => l.text);
+export async function markGuidanceSeen(nodeId: string, nowMs: number, compared?: readonly string[]): Promise<void> {
+  const texts = compared ?? (await readGuidanceStrict(nodeId))?.map((l) => l.text);
   // A file that cannot be read now says nothing: the mark stays as it was.
   if (!texts) return;
-  await updateReflectionState(nodeId, (s) => {
-    s.guidanceSeen = { at: new Date(nowMs).toISOString(), lines: texts.slice(0, SEEN_LINES_MAX) };
-  }, nowMs);
+  const at = new Date(nowMs).toISOString();
+  const lines = texts.slice(0, SEEN_LINES_MAX);
+  const was = (await readReflectionState(nodeId, nowMs)).guidanceSeen;
+  const age = was ? nowMs - Date.parse(was.at) : NaN;
+  seenAt.set(nodeId, at);
+  if (was && age >= 0 && age < MARK_TIME_EVERY_MS && JSON.stringify(was.lines) === JSON.stringify(lines)) return;
+  await updateReflectionState(nodeId, (s) => { s.guidanceSeen = { at, lines }; }, nowMs);
+}
+
+/** When the guidance was last seen whole: the later of the stored mark's time and this process's. */
+function lastSeen(nodeId: string, stored: string): string {
+  const here = seenAt.get(nodeId);
+  return here && Date.parse(here) > Date.parse(stored) ? here : stored;
 }
 
 export const LOST_SYSTEM = [
@@ -312,7 +332,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const again = stillGone.filter((x) => gone.has(x));
   if (!told.length && !hisGone.length && !left.length && !named.length && !again.length) return quiet();
   const count = told.length + hisGone.length + left.length + named.length + again.length;
-  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), seen.at, left, named, again, hisGone, told), `Team guidance: ${count} line(s) left it`).catch(() => false);
+  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), lastSeen(node.id, seen.at), left, named, again, hisGone, told), `Team guidance: ${count} line(s) left it`).catch(() => false);
   // Put back but not said: kept to be said on the next pass that sends, never lost with the failed send.
   await updateReflectionState(node.id, (s) => { if (ok) delete s.limitsToTell; else if (told.length) s.limitsToTell = told.slice(-50); }, nowMs);
   // Said once: the mark moves to the file as it was compared, so the same loss is not named again and what the

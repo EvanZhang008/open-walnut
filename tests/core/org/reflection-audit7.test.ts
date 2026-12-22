@@ -14,12 +14,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, renderGuidance } from '../../../src/core/org/reflection/records.js'
-import { readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { readReflectionState, stateFileOf, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import {
   ASK_FIRST_SYSTEM, GATE_SYSTEM, GATE_VERSION, askFirstLesson, checkCached, readGateAnswer, resetForGateVersion, stepFreeRest, type GateResult,
 } from '../../../src/core/org/reflection/step-gate.js'
 import { tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
-import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
+import { MARK_TIME_EVERY_MS, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { addGuidance, replaceGuidanceLines } from '../../../src/core/org/reflection/records.js'
 
 const NOW = Date.parse('2026-11-30T12:00:00Z')
@@ -178,6 +178,22 @@ describe('what a team guidance lost between two passes', () => {
     const { sent, d } = sentTo()
     expect(await tellLostGuidance(vp, d, NOW + 120_000)).toBe(true)
     expect(sent[0]).toContain(`- ${his}`)
+  })
+
+  it('a pass that found nothing changed leaves the state file as it is, and the note still says since that pass', async () => {
+    await writeGuidance(['Rewrite cards so they read alone.', 'Check links before a letter.'])
+    const { sent, d } = sentTo()
+    await tellLostGuidance(vp, d, NOW)
+    const { ino, mtimeMs } = await fs.stat(stateFileOf(vp.id))
+    const PASS = 5 * 60_000
+    for (let t = PASS; t < MARK_TIME_EVERY_MS; t += PASS) await tellLostGuidance(vp, d, NOW + t)
+    expect(await fs.stat(stateFileOf(vp.id))).toMatchObject({ ino, mtimeMs })
+    await writeGuidance(['Rewrite cards so they read alone.'])
+    expect(await tellLostGuidance(vp, d, NOW + MARK_TIME_EVERY_MS)).toBe(true)
+    expect(sent[0]).toContain(`Since ${new Date(NOW + MARK_TIME_EVERY_MS - PASS).toISOString()}`)
+    // The time is kept on the disk too, once an hour, for a restart.
+    await tellLostGuidance(vp, d, NOW + 2 * MARK_TIME_EVERY_MS)
+    expect((await readReflectionState(vp.id, NOW)).guidanceSeen?.at).toBe(new Date(NOW + 2 * MARK_TIME_EVERY_MS).toISOString())
   })
 
   it('says nothing on the first pass (it marks the file), or when nothing left', async () => {
