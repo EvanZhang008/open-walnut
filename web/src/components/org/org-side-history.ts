@@ -33,6 +33,19 @@ export function entryIndex(): number | null {
   return typeof idx === 'number' ? idx : null;
 }
 
+/** The index `placeIndex` gives a place the browser has already left: no entry's, so what comes next is a move. */
+export const LEFT_ENTRY = -1;
+
+/**
+ * The entry a place drawn with `open` stands on, for an effect that runs after that drawing reached the
+ * screen. A Back pressed in between has already moved the browser: its index is then the next place's,
+ * and read as this one's the Back looked like the page's own write and the panel it closed came back
+ * (2026-12-22: a task opened, Back at once, the panel stayed). The address says which place it is on.
+ */
+export function placeIndex(open: string | null, search: string = window.location.search): number | null {
+  return (new URLSearchParams(search).get('open') || null) === (open || null) ? entryIndex() : LEFT_ENTRY;
+}
+
 export interface SideMark { orgSide: true; over: string | null }
 
 /** The entry's mark when an opening beside the page pushed it, else null. */

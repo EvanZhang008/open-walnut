@@ -59,7 +59,7 @@ import { useOrgSettings } from '@/components/org/useOrgSettings';
 import { useAvatarEditor } from '@/components/org/useAvatarEditor';
 import { OrgNodeDetail, type OrgAnswers, type OrgTab } from '@/components/org/OrgNodeDetail';
 import type { AnswerFailure } from '@/components/org/OrgInlineAnswer';
-import { closePlan, entryIndex, entryState, poppedSideClosed, sideOpenNav, type SidePlace } from '@/components/org/org-side-history';
+import { closePlan, entryIndex, entryState, placeIndex, poppedSideClosed, sideOpenNav, type SidePlace } from '@/components/org/org-side-history';
 import { OrgSidePanel, parseSideTarget, sideTargetParam, type OrgSideTarget } from '@/components/org/OrgSidePanel';
 import {
   adoptLegacyPins, homeLocksFor, HOME_OFF_MAX, HOME_OFF_VIEW, orgStripToggleLock, orgStripView, pinsOfNode, readNodeOpen,
@@ -451,7 +451,7 @@ export function OrgPage() {
   useEffect(() => {
     if (!nodePlaced) return;
     const prev = lastPlace.current;
-    const idx = entryIndex();
+    const idx = placeIndex(openParam);
     lastPlace.current = { node: selected.key, open: openParam, idx };
     // A history move lands on another entry; the page's own writes here replace (same entry). The
     // router renders a Back inside the popstate itself, so no listener of ours would hear it first,

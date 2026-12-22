@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { closePlan, poppedSideClosed, sideMark, sideOpenNav } from '../../web/src/components/org/org-side-history'
+import { describe, expect, it, vi } from 'vitest'
+import { closePlan, LEFT_ENTRY, placeIndex, poppedSideClosed, sideMark, sideOpenNav } from '../../web/src/components/org/org-side-history'
 
 /**
  * What a thing opened beside or over a page does to the browser history
@@ -42,6 +42,20 @@ describe('the Org side panel history rule', () => {
     expect(poppedSideClosed(was, { node: 'other', open: null }, true)).toBe(false)
     expect(poppedSideClosed(was, { node: 'main', open: 'task:b' }, true)).toBe(false)
     expect(poppedSideClosed(null, { node: 'main', open: null }, true)).toBe(false)
+  })
+  it('a Back pressed before the opening was noted still reads as a Back (2026-12-22: the panel stayed)', () => {
+    vi.stubGlobal('window', { location: { search: '?node=main' }, history: { state: { idx: 1 } } })
+    try {
+      // The page's note of the panel it drew runs after the Back: the browser is on the entry before it.
+      const drawn = placeIndex('task:a')
+      const after = placeIndex(null)
+      expect(drawn).toBe(LEFT_ENTRY)
+      expect(after).toBe(1)
+      expect(poppedSideClosed({ node: 'main', open: 'task:a' }, { node: 'main', open: null }, drawn !== after)).toBe(true)
+      // On its own entry the place has the browser's index, and a write in place keeps it.
+      vi.stubGlobal('window', { location: { search: '?node=main&open=task%3Aa' }, history: { state: { idx: 2 } } })
+      expect(placeIndex('task:a')).toBe(2)
+    } finally { vi.unstubAllGlobals() }
   })
 })
 
@@ -107,6 +121,8 @@ describe('every opening beside a page follows the rule (a new way in fails here)
     const close = body(src, 'const closeSide = useCallback(')
     expect(close).toMatch(/closePlan\(\)/)
     expect(close).toMatch(/plan !== 'replace'\) \{ navigate\(-1\)/)
+    // The note of the place shown runs after its drawing: it takes that place's entry, not the browser's now.
+    expect(src).toMatch(/const idx = placeIndex\(openParam\);\n\s+lastPlace\.current = /)
     // A close over a panel closes that one too, on the entry it lands on.
     expect(close).toMatch(/closeAfterBack\.current = entryIndex\(\)/)
   })
