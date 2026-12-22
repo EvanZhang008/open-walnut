@@ -1,12 +1,14 @@
 /**
- * A thread card's status, said once in its head (experiment threads_conversation_status;
- * conversation-status.ts holds the rule and the one table). A box says none: only what it asks of him
- * (thread-message-rows.ts).
+ * A thread card's status in its head and each box's own (experiment threads_conversation_status;
+ * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus, a
+ * dot and a word), never a style of its own.
  */
 import { useMemo, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
-import { conversationsOf, headBadgeOf, type ThreadConversations } from './conversation-status';
+import { NoticeStatus } from '@/components/common/NoticeCard';
+import { pointInTime } from '@/utils/time';
+import { boxStatusOf, conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
@@ -65,6 +67,16 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: ThreadCo
   const { group, label, dot, stands } = badge ?? {};
   const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status }) : null), [group, label, dot, stands, status]);
   return (made ?? badge) as B;
+}
+
+/** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. */
+export function ConversationWord({ status, until, now }: NonNullable<ReturnType<typeof boxStatusOf>> & { now: number }) {
+  const look = STATUS_LOOK[status];
+  return (
+    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={status}>
+      <NoticeStatus tone={look.tone} whole>{until ? `${look.word}, snoozed until ${pointInTime(until, { now })}` : look.word}</NoticeStatus>
+    </span>
+  );
 }
 
 /** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */

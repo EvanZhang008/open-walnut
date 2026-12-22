@@ -5,15 +5,18 @@
  * Fails when a RequestStatus has no place in the one table (word, tone, dot), when the thread's status
  * is not the most urgent of its conversations for any combination, when a linked task still working
  * changes a thread whose conversations are all Done, when a thread with no request data gets a status
- * of its own (it must keep today's word). A box draws no state word (tests/web/card-message-rows.test.ts).
+ * of its own (it must keep today's word).
  * With the server's five-status served (`status5`, src/core/org/thread-status5.ts), fails when the head
  * does not read it, says another word than his design's, or a thread served without it does not read
- * today's rule.
+ * today's rule. A box's (boxStatusOf): fails when a box of any kind has no status, when it is not its
+ * message's served one (Wait with the time it comes back), when his ask with no answer yet is not WIP, or
+ * when a thread served without it does not read main's rule. The boxes as drawn: card-message-rows.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { conversationsOf, headBadgeOf, mostUrgentOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
-import { STATUS5_WORDS, THREAD_STATUSES5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
+import { boxStatusOf, conversationsOf, headBadgeOf, mostUrgentOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
+import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
 
 const NOW = Date.parse('2026-12-15T12:00:00Z');
@@ -28,14 +31,14 @@ const read = { acted: { at: at(1), how: 'ack' as const } };
 
 describe('the one table', () => {
   it('places every status: a word, a tone and a dot', () => {
-    for (const s of [...REQUEST_STATUSES, ...THREAD_STATUSES5]) {
+    for (const s of [...REQUEST_STATUSES, ...THREAD_STATUSES5, ...MESSAGE_STATUSES5]) {
       const look = STATUS_LOOK[s];
       expect(look, `${s} has no place in STATUS_LOOK`).toBeDefined();
       expect(look.word.trim(), `${s} word`).not.toBe('');
       expect(look.tone, `${s} tone`).toBeTruthy();
       expect(look.dot, `${s} dot`).toBeTruthy();
     }
-    expect(Object.keys(STATUS_LOOK).sort()).toEqual([...new Set([...REQUEST_STATUSES, ...THREAD_STATUSES5])].sort());
+    expect(Object.keys(STATUS_LOOK).sort()).toEqual([...new Set([...REQUEST_STATUSES, ...THREAD_STATUSES5, ...MESSAGE_STATUSES5])].sort());
     expect([...URGENCY].sort(), 'every status has an urgency').toEqual([...REQUEST_STATUSES].sort());
   });
 
@@ -48,6 +51,8 @@ describe('the one table', () => {
     expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Need you to decide', 'Need you to read', 'WIP', 'Wait', 'Done']);
     expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s]));
     expect(THREAD_STATUSES5.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['decide']);
+    expect(MESSAGE_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Need you to decide', 'Need you to read', 'Wait', 'Acknowledged']);
+    expect(MESSAGE_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(MESSAGE_STATUSES5.map((s) => STATUS5_WORDS[s]));
   });
 });
 
@@ -70,14 +75,15 @@ describe('the thread status from its conversations', () => {
     expect(threadStatusOf({ status5: { thread: 'later' as ThreadStatus5, messages: {} } }, ['fyi'])).toBe('fyi');
   });
 
-  it('a thread with no request data reads the served status first: its head says it (review r1, 6)', () => {
+  it('a thread with no request data reads the served status first: its head says it, its answer in the box still his to read (review r1, 6)', () => {
     const old = thread('th-old2', [msg('tm-1', 300, 'Water the lilies?', { answer: { text: 'Watered.', at: at(200) } } as Partial<Msg>)], { status5: { thread: 'read', messages: { 'tm-1': 'acknowledged' } } });
     const c = conversationsOf(old)!;
-    expect(c).toEqual({ requests: [], status: 'read' });
+    expect(c).toEqual({ requests: c.requests, status: 'read', of: old });
+    expect(boxStatusOf(c, { key: 'tm-1', kind: 'answer', messages: [{ id: 'tm-1' }], text: 'Watered.', ack: {} })).toEqual({ status: 'read' });
     expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Need you to read', dot: STATUS_LOOK.read.dot });
   });
 
-  it('the head says the served status (a box says none: card-message-rows.test.ts)', () => {
+  it('the head says the served status', () => {
     const t = thread('th-pond', [
       msg('tm-1', 60, 'Is the pond pump on?', { req: 4, round: 'A', replies: [reply('A1', 50, 'answer', 'It runs, the water is clear.')] }),
     ], { state: 'answered', tno: 7, status5: { thread: 'wait', messages: { 'tm-1': 'acknowledged' } } });
@@ -119,5 +125,68 @@ describe('the thread status from its conversations', () => {
     const t = thread('th-mint', [msg('tm-1', 60, 'Cut back the mint?', { req: 3, round: 'A', replies: [reply('A1', 50, 'working', 'On it.')] })], { state: 'working' });
     const head = headBadgeOf({ group: 'working', label: 'Working', dot: 'x' }, conversationsOf(t));
     expect(head).toEqual({ group: 'working', label: 'In progress', dot: STATUS_LOOK.working.dot });
+  });
+});
+
+describe('which conversation a box draws, a thread served without the five-status', () => {
+  const t = thread('th-plot', [
+    msg('tm-1', 300, 'Dig the potato rows?', { req: 11, round: 'A', replies: [reply('A1', 250, 'answer', 'Dug.', read)] }),
+    msg('tm-2', 200, 'Net the berries?', { req: 12, round: 'B', replies: [reply('B1', 150, 'ask', 'Fine net or coarse?', { from: 'ask', options: ['fine', 'coarse'] })] }),
+  ], { state: 'needs', opener: { from: 'node', at: at(400), text: 'The plot plan is ready.', req: 10, round: 'A', replies: [reply('A1', 400, 'update', 'The plot plan is ready.', { from: 'opener' })] }, tno: 6 });
+  const c = conversationsOf(t)!;
+  const said = (b: Parameters<typeof boxStatusOf>[1]) => boxStatusOf(c, b)?.status;
+
+  it('by his messages, by its key, the opener box, the decision box; the node\'s own update is the newest\'s', () => {
+    expect(c.requests.map((r) => r.status)).toEqual(['fyi', 'done', 'needs']);
+    expect(said({ key: 'tm-1', kind: 'answer', messages: [{ id: 'tm-1' }] })).toBe('done');
+    expect(said({ key: 'tm-2' })).toBe('needs');
+    expect(said({ key: 'opener', kind: 'opener', messages: [] })).toBe('fyi');
+    expect(said({ key: 'decision', kind: 'decision', messages: [] })).toBe('needs');
+    // The node's own update: the newest conversation, the one its summary speaks for.
+    expect(said({ key: 'description', kind: 'update', messages: [] })).toBe('needs');
+    // Its words stored as a reply of one conversation (the opener's first post here): that one.
+    expect(said({ key: 'description', kind: 'update', messages: [], text: 'The plot plan  is ready.' })).toBe('fyi');
+  });
+
+  it('a box of his messages from two conversations reads the more urgent', () => {
+    expect(said({ key: 'tm-1', messages: [{ id: 'tm-1' }, { id: 'tm-2' }] })).toBe('needs');
+  });
+
+  it('every kind of box has a status, served the five-status or not', () => {
+    const served = conversationsOf({ ...t, status5: status5Of(t as never, NOW) } as OrgThread)!;
+    for (const kind of BOX_KINDS) {
+      const b = { key: kind === 'opener' ? 'opener' : kind === 'decision' ? 'decision' : kind === 'update' ? 'description' : 'tm-unknown', kind, messages: [] };
+      expect(boxStatusOf(c, b), `a ${kind} box`).not.toBeNull();
+      expect(boxStatusOf(served, b), `a ${kind} box, served`).not.toBeNull();
+    }
+  });
+});
+
+describe('a box reads its message\'s served status', () => {
+  const UNTIL = new Date(NOW + 3 * 3_600_000).toISOString();
+  const one = (replies: ThreadReply[], more: Record<string, unknown> = {}) => {
+    const t = thread('th-net', [msg('tm-1', 60, 'Net the berries?', { req: 4, round: 'A', replies })], { state: 'answered', tno: 5, ...more });
+    return conversationsOf({ ...t, status5: status5Of(t as never, NOW) } as OrgThread)!;
+  };
+  const box = { key: 'tm-1', kind: 'answer', messages: [{ id: 'tm-1' }] };
+
+  it('every message status, served by its id: the box says it, a snoozed one with its time', () => {
+    for (const s of MESSAGE_STATUSES5) {
+      const t = thread('th-net', [msg('tm-1', 60, 'Net the berries?', { req: 4, round: 'A', replies: [reply('A1', 50, 'answer', 'Netted.', { id: 'rp-1', snoozed: { until: UNTIL, by: 'person', at: at(1) } } as Partial<ThreadReply>)] })],
+        { tno: 5, status5: { thread: 'read', messages: { 'tm-1': 'acknowledged', 'rp-1': s } as Record<string, MessageStatus5> } });
+      expect(boxStatusOf(conversationsOf(t)!, { ...box, text: 'Netted.' }), s).toEqual({ status: s, ...(s === 'wait' ? { until: UNTIL } : {}) });
+    }
+  });
+
+  it('his ask with no answer yet is WIP, only "on it" too; answered it is his to read, acknowledged it says so', () => {
+    expect(boxStatusOf(one([], { state: 'working' }), box)).toEqual({ status: 'wip' });
+    expect(boxStatusOf(one([reply('A1', 50, 'working', 'On it.')], { state: 'working' }), box)).toEqual({ status: 'wip' });
+    expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.')]), { ...box, text: 'Netted.' })).toEqual({ status: 'read' });
+    expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', read)]), { ...box, text: 'Netted.' })).toEqual({ status: 'acknowledged' });
+    expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', { snoozed: { until: UNTIL, by: 'person', at: at(1) } } as Partial<ThreadReply>)]), { ...box, text: 'Netted.' })?.status, 'a reply written before ids: the rule reads it').toBe('read');
+  });
+
+  it('a box with an Acknowledge asks him to read it, whatever its words were filed as', () => {
+    expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', read)]), { ...box, text: 'Netted.', ack: {} })).toEqual({ status: 'read' });
   });
 });

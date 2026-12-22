@@ -1140,9 +1140,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_conversation_status',
-    name: 'A thread shows its status once, one of five',
-    description: 'On the Threads cards and the thread cards in the chat, the card\'s head shows the thread\'s own status once, one of five, the most urgent of its messages winning: Need you to decide (a decision with choices waits on you), Need you to read (words for you you have not acknowledged or answered), WIP (the agent has it), Wait (you or the agent snoozed it, until its time) or Done (closed). Only acting on a message changes it: seeing one does not. A message of the agent can be snoozed for a while on its own. The head shows the thread\'s title and a one-line summary under it, and a Threads card its folded Description, then its conversations oldest first, older ones behind Load earlier. A conversation says no status word of its own: only what it asks of you (its choices, its Acknowledge). Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
-    summary: 'A thread shows its status once: decide, read, WIP, Wait or Done.',
+    name: 'A thread and each of its messages show their own status',
+    description: 'On the Threads cards and the thread cards in the chat, each message shows its own status: Need you to decide, Need you to read, Wait (with the time it comes back when it is snoozed) or Acknowledged; WIP while the agent has not answered your ask yet. The card\'s head shows the thread\'s, one of five, the most urgent of its messages winning: Need you to decide (a decision with choices waits on you), Need you to read (words for you you have not acknowledged or answered), WIP (the agent has it), Wait (you or the agent snoozed it, until its time) or Done (closed). Only acting on a message changes it: seeing one does not. A message of the agent can be snoozed for a while on its own. The head shows the thread\'s title and a one-line summary under it, and a Threads card its folded Description, then its conversations oldest first, older ones behind Load earlier. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
+    summary: 'Each message shows its own status; the thread shows the most urgent: decide, read, WIP, Wait or Done.',
     default: false,
     inThreadsSet: true,
   },

@@ -16,7 +16,8 @@
  *     line (2026-12-19, QA on his data: 10 closed cards read a reply word for word under the title);
  *  2. the title's words are drawn once on the card, his own message bubble aside (the decision box asks
  *     nothing the head says);
- *  3. no box draws a status word (the head says it once, 2026-12-21), in a decision box and a normal one;
+ *  3. every conversation status word has room after it before the words beside it, measured in pixels by a
+ *     Range to the next text in its box, in a decision box and a normal one (0 fails);
  *  4. every folded row (folded by its word at the start, a closed card, one folded by his \u00d7) draws its line
  *     from the thread's data, never the title; a row he folds shows the head's line;
  *  5. in Closed, the rows that keep no words of their own (2026-12-18, QA: 44 of his cards there drew only
@@ -227,7 +228,7 @@ async function headlineOf(card: Locator, title: string, line?: string | null): P
   // His own message keeps its words in his bubble (the conversation): the title is counted on the rest of the card.
   const text = await card.evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.session-msg-user').forEach((n) => n.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t })
   expect(text.split(title).length - 1, `the title is drawn once on the card:\n${text}`).toBe(1)
-  await noBoxStatus(card)
+  await gapsAfterStatus(card)
 }
 
 /**
@@ -247,14 +248,42 @@ async function titleLeaves(card: Locator, title: string, more: string): Promise<
   expect(leaves, `the title is one leaf on the card: ${leaves.join(', ')}`).toEqual(['SPAN#org-thread-title'])
 }
 
+/** Each kind of box whose status word was measured with words after it, over the whole run (a decision box and a normal one, at least). */
+const measured = new Set<string>()
+
 /**
- * No box draws a status word: the card says its state once, in its head (2026-12-21,
- * web/src/components/org/thread-message-rows.ts). Its boxes behind Earlier too, opened as he opens them.
+ * Every status word has room after it, MEASURED in pixels (QA 12-18 05:10Z: a text read passes a glued
+ * word): from its right edge to the left edge of the next text in document order inside its box, by a
+ * Range, a bare text node too. On the same line it is 4 px or more; 0 fails.
  */
-async function noBoxStatus(card: Locator): Promise<void> {
+async function gapsAfterStatus(card: Locator): Promise<void> {
+  // Its boxes behind Earlier too (a read one, the opener's "<task> opened this"), opened as he opens them.
   const earlier = card.getByTestId('org-thread-history')
   if ((await earlier.count()) && (await earlier.first().getAttribute('aria-expanded')) !== 'true') await earlier.first().click()
-  await expect(card.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-entry-head"], [data-testid="org-thread-boxes"] [data-testid="org-thread-entry-head"]').getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(0)
+  const gaps = await card.locator('[data-testid="org-conversation-status"]').evaluateAll((els) => els.map((el) => {
+    const box = el.closest('[data-kind], .org-thread-box, [data-testid="org-thread"]') ?? el.parentElement!
+    const kind = el.closest('[data-kind]')?.getAttribute('data-kind') ?? (el.closest('.org-thread-decision, [data-testid*="decision"]') ? 'decision' : 'other')
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+    let node: Node | null = null
+    let past = false
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (el.contains(n)) { past = true; continue }
+      if (past && (n.textContent ?? '').trim()) { node = n; break }
+    }
+    if (!past || !node) return { kind, gap: null as number | null, sameLine: false }
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const after = Array.from(range.getClientRects()).find((r) => r.width > 0)
+    const me = el.getBoundingClientRect()
+    if (!after) return { kind, gap: null, sameLine: false }
+    const sameLine = after.top < me.bottom && after.bottom > me.top
+    return { kind, gap: Math.round(after.left - me.right), sameLine }
+  }))
+  for (const g of gaps) {
+    if (g.gap === null || !g.sameLine) continue
+    measured.add(g.kind)
+    expect(g.gap, `room after a status word in a ${g.kind} box`).toBeGreaterThanOrEqual(4)
+  }
 }
 
 /** A folded row (by its word, by his \u00d7, a closed one): its line from the thread's data (data-tldr), never the title. */
@@ -397,5 +426,8 @@ test('a task\'s own Threads tab beside its chat: the same', async ({ page, reque
   await checkWent(pane, R2)
   await foldByHim(pane, T2.hisSummary, TITLES.hisSummary)
   await foldByHim(pane, T2.below, TITLES.below)
+  // The gap was measured, in pixels, in a decision box and in a box of another kind (never passed for want of one).
+  expect(measured.has('decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
+  expect([...measured].some((k) => k !== 'decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
 })
 

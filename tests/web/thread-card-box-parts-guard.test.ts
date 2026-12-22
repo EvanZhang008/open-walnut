@@ -49,6 +49,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   // Not read yet (the earlier update behind Earlier while its summary is unread): the one unread dot.
   'org-thread-entry-unread': 'its label',
   'task-unread-dot org-thread-box-unread': 'its label',
+  // Its own status (threads_conversation_status, ConversationStatus.tsx), first in its label row.
+  ConversationWord: 'its label',
   // The box itself (data-entry, data-ack-id: what the close motion reads).
   'org-thread-entry': 'its keys',
   // Its slot for its stay label drawn at his press (stay-label.tsx): the stay's own keys (Undo), out of the flow.

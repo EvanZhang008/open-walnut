@@ -1,14 +1,14 @@
 /**
- * The thread's status comes from its conversations, said once in the card's head; a box says none
- * (2026-12-21, web/src/components/org/thread-message-rows.ts) (experiment threads_conversation_status; web/src/components/org/conversation-status.ts, ConversationStatus.tsx).
+ * Each conversation shows its own status; the thread's status comes from them (experiment
+ * threads_conversation_status; web/src/components/org/conversation-status.ts, ConversationStatus.tsx).
  *
  * One lead thread holds three conversations stored with request data (numbers and replies): one Done
  * (its answer acknowledged), one For your information (its answer unread, the chat reply's part) and
  * one In progress (no answer yet). Invented garden data.
  *
- *  1. The old Threads list at 1440 px: the card's head says the thread's status, the most urgent: For
- *     your information; no box says a state word (the Done one behind Earlier included).
- *  2. The chat card of that reply: its head says the thread's status, once.
+ *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
+ *     Earlier), the card's head says the thread's, the most urgent: For your information.
+ *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
  *  3. The switch off: no conversation word, and the head reads today's word again.
  *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
  *  sentence (thread-tldr.ts headTldrOf): the thread has no description of its own, so the Threads card
@@ -100,7 +100,9 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
 }
 
-test('the old Threads list: the head says the thread\'s status once, no box a word of its own; off: as before', async ({ page }) => {
+const word = (box: Locator) => box.getByTestId('org-conversation-status')
+
+test('the old Threads list: each conversation its own status, the head the thread\'s; off: as before', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -127,14 +129,23 @@ test('the old Threads list: the head says the thread\'s status once, no box a wo
   await expect(card.getByTestId('org-thread-description-row')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(TLDR)
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).not.toHaveText(OPENED)
-  // The card says its state once, in its head: no box draws a state word (2026-12-21, thread-message-rows.ts),
-  // open or behind Earlier (convstatus/left.md: M.fyi's answer is behind Earlier, open it first).
+  // Each box its own conversation's status. The old view reads an answer as read once a later message of
+  // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
+  // while its stored reply is still unacted (For your information). Open Earlier first (convstatus/left.md).
   const box = (id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
   await card.getByTestId('org-thread-history').click()
+  await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
+  await expect(word(box(M.fyi))).toHaveText('For your information')
+  await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
+  await expect(word(box(M.working))).toHaveText('In progress')
+  // The Done one is behind Earlier too: it says Done.
+  await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
+  await expect(word(box(M.done))).toHaveText('Done')
+  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too).
   const entries = card.getByTestId('org-thread-entry')
-  await expect.poll(() => entries.count()).toBeGreaterThan(2)
-  await expect(card.getByTestId('org-thread-entry').getByTestId('org-thread-state')).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-entry').getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(0)
+  const n = await entries.count()
+  expect(n).toBeGreaterThan(2)
+  for (let i = 0; i < n; i++) await expect(word(entries.nth(i)), `box ${i} (${await entries.nth(i).getAttribute('data-entry')})`).toHaveCount(1)
   // Everything the card had is still there: the answer's words, the title.
   await expect(box(M.fyi)).toContainText('three times as deep')
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
@@ -148,7 +159,7 @@ test('the old Threads list: the head says the thread\'s status once, no box a wo
   expect(errors).toEqual([])
 })
 
-test('the chat card: its head says the thread\'s status once', async ({ page }) => {
+test('the chat card: its head the thread\'s status, its conversation its own', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -170,7 +181,7 @@ test('the chat card: its head says the thread\'s status once', async ({ page }) 
   await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
-  await expect(card.getByText(/^(For your information|In progress|Done|Needs you|Need you to decide|Need you to read|WIP|Wait|Working|Snoozed)$/)).toHaveCount(1)
+  await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
   // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')

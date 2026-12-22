@@ -49,7 +49,7 @@
  * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
  * themselves are unchanged: the card's own "Acknowledge n replies" and the stay read them as before.
  */
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -88,7 +88,8 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
-import { useCardNames, useStayHeld } from './ConversationStatus';
+import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
+import { boxStatusOf } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -125,6 +126,8 @@ interface BoxProps {
   cardTask: string | undefined;
   /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge. */
   earlier: boolean; chatSid: string | null;
+  /** Its own status (ConversationWord), in its head row; none: no word. */
+  status: ReactNode;
 }
 
 /**
@@ -132,7 +135,7 @@ interface BoxProps {
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, t, parts, onShow }: { b: Box; t: OrgThread; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
+function DecisionRow({ b, t, parts, onShow, status }: { b: Box; t: OrgThread; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null; status: ReactNode }) {
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
   const words = own ? b.text : parts.description;
@@ -145,10 +148,10 @@ function DecisionRow({ b, t, parts, onShow }: { b: Box; t: OrgThread; parts: Dec
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
-  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
+  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, cardTask }: BoxProps) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask);
   const ack = !earlier ? b.ack : null;
@@ -181,9 +184,10 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, cardTask
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
-      {label && (
+      {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
-          {/* A box says no state word: the card's head says it once, a box only by what it asks (thread-message-rows.ts). */}
+          {/* Its own status first (threads_conversation_status), then the quiet head of the node's own words. */}
+          {status}
           {label}
           {/* Not read yet (the carried note while its summary is unread): the one unread dot every list uses. */}
           {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
@@ -351,12 +355,15 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const beside = useChatBeside();
   const toast = useThreadToast();
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
+  // Each box's own status (boxStatusOf): none with the switch off, or on a thread with no request data the server served no status for.
+  const conv = useConversations(t);
+  const wordOf = (b: Box): ReactNode => { const s = conv && boxStatusOf(conv, b); return s ? <ConversationWord {...s} now={now} /> : null; };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} />
+    ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
-    <ThreadCompactBox key={b.key} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} />
+    <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} cardTask={t.owner?.task_id ?? node} />
+    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b)} cardTask={t.owner?.task_id ?? node} />
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];

@@ -1,6 +1,5 @@
 /**
- * The thread's status comes from its conversations' statuses, said once in the card's head; a box says
- * none (thread-message-rows.ts) (experiment
+ * Each message shows its own status; the thread's status, in the card's head, comes from them (experiment
  * threads_conversation_status; 2026-12-15, the user: "Thread has a status, the conversation each has
  * its own status", "a thread is a super set, basically each thread is one task").
  *
@@ -18,8 +17,8 @@
  * A thread with no request data (written before the numbers, or the store switch off: every request
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
-import { REQUEST_STATUSES, type RequestStatus, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
-import { STATUS5_WORDS, THREAD_STATUSES5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
+import { askHasChoices, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
@@ -30,13 +29,15 @@ export interface StatusLook { word: string; tone: NoticeTone; dot: string }
 
 /** A card head's status: a conversation's (today's rule) or the thread's five-status the server served. */
 export type HeadStatus = RequestStatus | ThreadStatus5;
+/** A box's: its message's status the server served, WIP for his ask with no answer yet; a conversation's (today's rule) when none is served. */
+export type BoxStatus = MessageStatus5 | 'wip' | RequestStatus;
 
 /**
  * THE one table: every RequestStatus and every five-status placed (tests/web/conversation-status.test.ts
  * fails on one that is not). Red only where it needs him, green while the agent has it, grey otherwise,
  * as the card's dots. Both say Done the same way.
  */
-export const STATUS_LOOK: Record<HeadStatus, StatusLook> = {
+export const STATUS_LOOK: Record<HeadStatus | BoxStatus, StatusLook> = {
   needs: { word: REQUEST_GROUP_LABEL.needs, tone: 'error', dot: GROUP_DOT.needs },
   fyi: { word: REQUEST_GROUP_LABEL.fyi, tone: 'muted', dot: GROUP_DOT.read },
   working: { word: REQUEST_GROUP_LABEL.working, tone: 'ok', dot: GROUP_DOT.working },
@@ -45,6 +46,7 @@ export const STATUS_LOOK: Record<HeadStatus, StatusLook> = {
   read: { word: STATUS5_WORDS.read, tone: 'muted', dot: GROUP_DOT.read },
   wip: { word: STATUS5_WORDS.wip, tone: 'ok', dot: GROUP_DOT.working },
   wait: { word: STATUS5_WORDS.wait, tone: 'muted', dot: GROUP_DOT.waiting },
+  acknowledged: { word: STATUS5_WORDS.acknowledged, tone: 'muted', dot: GROUP_DOT.finished },
 };
 
 /** Most urgent first: the order the one rule lists them in. */
@@ -69,21 +71,98 @@ export function threadStatusOf(t: ServedStatus5, statuses: readonly RequestStatu
   return mostUrgentOf(statuses);
 }
 
-/** A thread's conversations and its status (threadStatusOf). */
-export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus }
+/** A thread's conversations and its status (threadStatusOf); `of`: the thread, when the server served its five-status (its boxes read their messages' statuses from it). */
+export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus; of?: OrgThread & { status5: Status5 } }
 
 /**
  * The thread's conversations and its status. The served five-status is read first, whatever the thread
- * holds: a thread with no request data (every request only derived) gets it for its head and no
- * conversations for its boxes (they draw no word, as before). Without it, null for such a thread (the
- * card keeps today's word). Pure.
+ * holds, a thread with no request data too (every request only derived): its head and its boxes read
+ * it. Without it, null for such a thread (the card keeps today's word). Pure.
  */
 export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversations | null {
   const served = threadStatusOf(t, []);
   const requests = entriesOf(t).map((e) => e.r);
-  if (!requests.some((r) => !r.derived)) return served ? { requests: [], status: served } : null;
-  const status = served ?? threadStatusOf(t, requests.map((r) => r.status));
+  if (served) return { requests, status: served, of: t as OrgThread & { status5: Status5 } };
+  if (!requests.some((r) => !r.derived)) return null;
+  const status = threadStatusOf(t, requests.map((r) => r.status));
   return status ? { requests, status } : null;
+}
+
+/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, and whether they ask him to read them. */
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true }
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** The requests a box draws: his messages', or the first post's for the opener box. */
+const requestsIn = (c: ThreadConversations, b: BoxRef): ThreadRequestView[] => {
+  const ids = b.messages?.length ? b.messages.map((m) => m.id) : [b.key];
+  const hits = c.requests.filter((r) => r.messageIds.some((id) => ids.includes(id)));
+  return hits.length || (b.kind !== 'opener' && b.key !== 'opener') ? hits : c.requests.filter((r) => r.from !== 'person' && !r.messageIds.length).slice(0, 1);
+};
+
+/**
+ * What a box of the card says of itself, for EVERY box of every card (the user, 12-16 and 12-22: every
+ * message shows its own status): with the five-status served, its message's (servedBoxStatus); else its
+ * conversation's by today's rule (requestBoxStatus). `until`: when a snoozed one comes back. Pure.
+ */
+export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string } | null {
+  if (c.of) return servedBoxStatus(c.of, c, b);
+  const status = requestBoxStatus(c, b);
+  return status && { status };
+}
+
+/**
+ * The served status of the message a box draws: the reply with its words, else the most urgent of its
+ * request's. His ask with no answer yet (none, or only "on it") is WIP while its request still works. A
+ * box with an Acknowledge asks him to read it, whatever its words were filed as. A reply written before
+ * ids has no served key: the one rule (thread-status5.ts messageStatus) reads it. None only for words no
+ * box holds and no reply says (a chat card's part not filed here: `key` empty).
+ */
+function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string } | null {
+  const served = t.status5.messages;
+  const opener = t.opener as (OrgThread['opener'] & { id?: string; snoozed?: { until: string } }) | undefined;
+  const read = (r: ThreadReply, all: readonly ThreadReply[]) => {
+    const post = r.from === 'opener' ? opener : undefined;
+    const stands = r.kind === 'ask' && standingAsk(all, t) === r;
+    const status = served[r.id ?? post?.id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: stands && askHasChoices(r, t), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
+    const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
+    return { r, status, ...(until ? { until } : {}) };
+  };
+  const urgent = (xs: ReturnType<typeof read>[]) => MESSAGE_STATUSES5.flatMap((s) => xs.filter((x) => x.status === s))[0];
+  const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && b.ack ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
+  if (b.kind === 'decision') {
+    const asked = urgent(c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies))));
+    return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: 'decide' };
+  }
+  const mine = requestsIn(c, b);
+  const his = !!b.messages?.length || (b.kind === 'opener' && opener?.by === 'human') || mine.some((r) => r.messageIds.length > 0);
+  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working') : b.kind === 'opener');
+  const words = flat(b.text ?? '');
+  const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
+  const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];
+  // His own words, or his ask on "on it": no word of the node here is for him.
+  const answers = (b.kind === 'opener' && opener?.by === 'human' ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !his || x.r.kind !== 'working');
+  const best = b.live ? undefined : urgent(answers);
+  if (best) return said(best);
+  if (b.ack || b.unread) return { status: 'read' };
+  if (!b.key) return null;
+  return { status: b.live || (his && works) ? 'wip' : 'acknowledged' };
+}
+
+/**
+ * Today's rule: the status of the conversation a box draws. By his messages in it (several requests: the
+ * most urgent), the opener box by the first post's request, a decision box with none of his words by the
+ * request whose decision stands. The node's own news (an update, an earlier update, the note it carried)
+ * is a reply stored under a request too: the request holding a reply with its words, else the newest, the
+ * one the thread's summary speaks for. None only with no request at all.
+ */
+function requestBoxStatus(c: ThreadConversations, b: BoxRef): RequestStatus | null {
+  const hits = requestsIn(c, b);
+  if (hits.length) return mostUrgentOf(hits.map((r) => r.status));
+  const newest = c.requests[c.requests.length - 1]?.status ?? null;
+  if (b.kind === 'decision') return c.requests.some((r) => r.status === 'needs') ? 'needs' : newest;
+  const words = b.text ? flat(b.text) : '';
+  const held = words ? c.requests.filter((r) => r.replies.some((x) => x.from !== 'answer' && flat(x.text) === words)) : [];
+  return held[held.length - 1]?.status ?? newest;
 }
 
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */

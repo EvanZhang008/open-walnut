@@ -322,7 +322,7 @@ yet. "Every experiment on" turns it on.
   decide with choices, read for a task's held ask in words) on every answer of the threads routes that
   carries a thread, by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
-  threadStatusOf), each box keeps its conversation's word, and the list reads again at the soonest
+  threadStatusOf), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Wait with its end time), and the list reads again at the soonest
   reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:

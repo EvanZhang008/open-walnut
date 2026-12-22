@@ -47,7 +47,7 @@ export interface DecisionParts {
 /** A decision's question line when its words were only a thread id (taken out of what the card draws). */
 export const THIS_DECISION = "This thread's decision";
 
-export function DecisionBox({ parts, description, lead, label, stay }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay }) {
+export function DecisionBox({ parts, description, lead, label, stay, status }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode }) {
   const { controls } = parts;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
@@ -57,7 +57,8 @@ export function DecisionBox({ parts, description, lead, label, stay }: { parts: 
     <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
-          {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
+          {/* `status`: its own status word (threads_conversation_status), in the same head row. */}
+          {(label || status) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}{label}</div>}
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description}

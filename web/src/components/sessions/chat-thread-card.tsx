@@ -66,7 +66,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
@@ -164,9 +165,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
-  // threads_conversation_status: a full card's head says the thread's status from its conversations, once (thread-message-rows.ts); a light card keeps its part's word.
+  // threads_conversation_status: a full card's head says the thread's status, and the message this part
+  // answers (its box; a decision or words on no box: the filed reply with these words) its own above the
+  // words, as in the list; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
   const badge = useHeadBadge(fullBadge, conv);
+  const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
   // cards of one row stay two after a later merge) and this reply row (its message id; its time when it has none).
@@ -326,6 +330,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       </> : light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
+        {said && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord {...said} now={now} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>

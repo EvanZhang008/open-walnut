@@ -45,7 +45,9 @@ import '@/styles/thread-compact.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
-export function ThreadCompactBox({ fold, t, now, leave, tasks, card, words, onShow }: {
+export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, words, onShow }: {
+  /** Its own status word, its newest reply's (all its replies are unread), in the head row every box has; none: no word. */
+  status?: ReactNode;
   fold: CompactFold<OrgThreadMessage>; t: OrgThread; now: number; leave: CardLeave; tasks: readonly Task[];
   /** The card it is drawn in: its boxes and whether it draws its own "Acknowledge n replies" (CardAckAll.tsx reads the same). */
   card: { boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open'>; compact: boolean; decides: boolean };
@@ -70,6 +72,7 @@ export function ThreadCompactBox({ fold, t, now, leave, tasks, card, words, onSh
   const view = foldView(fold);
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
+      {status && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
       {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
       {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}

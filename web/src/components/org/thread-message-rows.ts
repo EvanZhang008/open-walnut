@@ -2,12 +2,12 @@
  * One row per message of a thread card, the seed of stage 3 ("#n · who · state"; 2026-12-21, the user:
  * "find a generic way, not an infinite fix"): who wrote what a box says ('ai': words for him; 'him': only
  * his messages, an opener he wrote too), and what it asks ('decide': its choices; 'read': AI words he has
- * not acted on, its Acknowledge; null: nothing). A box says its state only by what it asks: the state word
- * is the card's head's. A box with nothing of its own (no words but the title or Description, none of
- * his, nothing handed on) is not drawn; the head's origin line says who opened it, the card's own
- * Acknowledge reads it. An answer he has not read is always drawn with its Acknowledge, whatever it
- * repeats. Every boxed card reads it (OrgThreads.tsx, PoppedThreadCard.tsx: the card's own Acknowledge
- * too, saysToHim); "Acknowledge n replies" counts what it leaves an `ack`. Guard: tests/web/card-message-rows.test.ts. Pure.
+ * not acted on, its Acknowledge; null: nothing). Its status word is conversation-status.ts boxStatusOf's.
+ * A box with nothing of its own (no words but the title or Description, none of his, nothing handed on)
+ * is not drawn; the head's origin line says who opened it, the card's own Acknowledge reads it. An
+ * answer he has not read is always drawn with its Acknowledge, whatever it repeats. Every boxed card
+ * reads it (OrgThreads.tsx, PoppedThreadCard.tsx: the card's own Acknowledge too, saysToHim);
+ * "Acknowledge n replies" counts what it leaves an `ack`. Guard: tests/web/card-message-rows.test.ts. Pure.
  */
 import { bodyWithoutTitle } from './thread-tldr';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';

@@ -8,10 +8,12 @@
  * (PoppedThreadCard.tsx), folded to its row), over every box shape: an empty opener, an opener that is
  * only the title, one that is only the Description, an opener he wrote, his message alone, his message
  * and a reply, AI words alone, a holding line, two replies, with numbered requests in every state. Fails
- * when a box draws a state word, when a box with no words of its own is drawn, when an Acknowledge
+ * when a drawn box does not say its own status in exactly one word (2026-12-22, the user: every message
+ * shows its own status), over every message status and on the chat card too, or when a thread served
+ * without the five-status leaves main's four words; when a box with no words of its own is drawn, when an Acknowledge
  * stands over no AI words for him, when the card's "Acknowledge n replies" counts other than its boxes'
- * Acknowledges. The chat card reads the same rule
- * (its Acknowledge only over words of its own): its source, read here. Invented garden data.
+ * Acknowledges. The chat card reads the same rule (its Acknowledge only over words of its own): its
+ * source, read here. Invented garden data.
  */
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -48,6 +50,9 @@ const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+// The threads the chat card reads (useOrgThreads); a card of a list is given its own.
+const hold = { threads: [] as unknown[] }
+vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useOrgThreads: () => stateOf(...hold.threads) }))
 vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
 
 {
@@ -71,12 +76,18 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS } = await import('../../web/src/components/org/ack-stay')
-const { NOW, BELOW, ID, at, owner } = await import('./helpers/reply-place-walk')
-const { STATUS_LOOK } = await import('../../web/src/components/org/conversation-status')
+const { NOW, BELOW, ID, TASK, at, owner } = await import('./helpers/reply-place-walk')
+const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
+const { conversationsOf } = await import('../../web/src/components/org/conversation-status')
+const { status5Of, STATUS5_WORDS } = await import('../../src/core/org/thread-status5')
+const { REQUEST_GROUP_LABEL } = await import('../../web/src/components/org/request-view-model')
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -84,10 +95,12 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
+  hold.threads = []
+  vi.useRealTimers()
   for (const k of Object.keys(flags)) delete flags[k]
 })
 
-const stateOf = (t: unknown) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
+const stateOf = (...threads: unknown[]) => ({ threads, error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
 const underStays = (tree: ReturnType<typeof createElement>) =>
   createElement(AckStaysStoreContext.Provider, { value: { get: () => NO_STAYS as never, subscribe: () => () => {} } }, createElement(AckStayContext.Provider, { value: NO_STAYS as never }, tree))
 
@@ -106,6 +119,20 @@ async function draw(t: Record<string, unknown>, way: Way): Promise<Element> {
   if (close) await act(async () => { close.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   return host
 }
+/** The chat card of the reply `text` of the one thread `t`, as the chat draws it. */
+async function drawChat(t: Record<string, unknown>, text: string): Promise<Element> {
+  hold.threads = [t]
+  const card = createElement(ChatThreadCard, { piece: { kind: 'card' as const, thread: ID, text, closed: true }, rowAt: at(27), rowId: 'msg-mulch-1', rowStreaming: false, scope: 'card-0', streaming: false, md: {} })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value: { chat: TASK, showOwn: () => {}, replyField: ChatCardReplyRow } as never }, card))) })
+  return host
+}
+/** The thread as the server serves it with threads_conversation_status on. */
+const served = (t: Record<string, unknown>) => ({ ...t, status5: status5Of(t as never, NOW) })
+const threadOf = (shape: Record<string, unknown>) => {
+  const messages = (shape.messages as unknown[]) ?? []
+  return { id: ID, title: TITLE, titled: true, createdAt: at(90), updatedAt: at(5), state: 'answered', tno: messages.length + 1, ...shape }
+}
+const turnOn = () => { for (const k of Object.keys(flags)) delete flags[k]; for (const k of ON) flags[k] = true }
 
 const TITLE = 'Mulch for the roses'
 const DESC = 'Which mulch the roses get before the frost, and how deep.'
@@ -146,20 +173,24 @@ const HIS = ['hisOpener', 'hisOnly', 'hisCarried']
 /** The shapes with unread answers: how many Acknowledges a Threads list card draws for them at least. */
 // The update's: its first answer is read by the later message after it (thread-view.ts exchangesOf `later`).
 const UNREAD: Record<string, number> = { answerRepeatsTitle: 1, updateRepeatsDescription: 2 }
-const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card']
+const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card', 'ask_threads', 'threads_chat_cards', 'threads_choice_reads_box']
 
-/** Every state word a card's head may say (STATUS_LOOK, the five-status ones included), and the list's own: never in a box. */
-const STATE_WORDS = new RegExp(`^(${[...Object.values(STATUS_LOOK).map((l) => l.word), 'Working', 'Snoozed'].join('|')})$`)
+/** A message's own status, in his words; and main's four, on a thread served without the five-status. */
+const FIVE = new RegExp(`^(${STATUS5_WORDS.decide}|${STATUS5_WORDS.read}|${STATUS5_WORDS.wip}|${STATUS5_WORDS.wait}(, snoozed until .+)?|${STATUS5_WORDS.acknowledged})$`)
+const FOUR = new RegExp(`^(${Object.values(REQUEST_GROUP_LABEL).join('|')})$`)
+const wordsIn = (el: Element) => Array.from(el.querySelectorAll('[data-testid="org-conversation-status"]')).map((x) => (x.textContent ?? '').trim())
 /** What is wrong with one drawn card, in words. */
-function wrongOf(card: Element, name: string, way: string): string[] {
+function wrongOf(card: Element, name: string, way: string, t: Record<string, unknown>): string[] {
   const out: string[] = []
   const boxes = Array.from(card.querySelectorAll('[data-testid="org-thread-entry"]'))
   let acks = 0
   for (const b of boxes) {
     const at = `${name} box ${b.getAttribute('data-entry')}`
-    const said = Array.from(b.querySelectorAll('[data-testid="org-thread-entry-head"] *, [data-testid="org-thread-entry-head"]')).some((x) => STATE_WORDS.test((x.textContent ?? '').trim()))
-      || !!b.querySelector('[data-testid="org-thread-state"], [data-testid="org-conversation-status"]')
-    if (said) out.push(`${at}: draws a state word`)
+    const said = wordsIn(b)
+    // Served the five-status, every box says one; without it, a thread with request data keeps main's words (the box that
+    // holds all its unread replies said none), and one with none says none.
+    const older = conversationsOf(t as never) && !b.classList.contains('is-combined')
+    if (t.status5 ? said.length !== 1 || !FIVE.test(said[0]!) : older ? said.length !== 1 || !FOUR.test(said[0]!) : said.length) out.push(`${at}: says ${JSON.stringify(said)} for its status`)
     const ai = !!b.querySelector('[data-testid="org-thread-reply"], [data-testid="org-thread-live"]')
     const his = !!b.querySelector('[data-testid="org-thread-bubble"]')
     // A decision speaks by its question and its choices (it asks him to decide).
@@ -167,6 +198,7 @@ function wrongOf(card: Element, name: string, way: string): string[] {
     if (!ai && !his && !decides && !b.querySelector('.org-thread-box-handed')) out.push(`${at}: drawn with no words of its own`)
     const ack = b.querySelector('[data-testid="org-thread-entry-ack"]')
     if (ack) acks++
+    if (ack && t.status5 && said[0] !== STATUS5_WORDS.read) out.push(`${at}: an Acknowledge beside "${said[0]}"`)
     if (ack && (!ai || HIS.includes(name))) out.push(`${at}: an Acknowledge over no AI words for him`)
   }
   // The card's own Acknowledge reads the words its head draws (an opener that is only the title is the AI's words for
@@ -181,28 +213,61 @@ function wrongOf(card: Element, name: string, way: string): string[] {
   return out
 }
 
-describe('one row per message: no state word in a box, no empty box, an Acknowledge only over AI words for him', () => {
+describe('one row per message: its own status on every box, no empty box, an Acknowledge only over AI words for him', () => {
   for (const way of WAYS) {
-    it(`${way}: every box shape`, async () => {
+    it(`${way}: every box shape, served the five-status or not`, async () => {
       const wrong: string[] = []
-      for (const [name, shape] of Object.entries(SHAPES)) {
-        for (const k of Object.keys(flags)) delete flags[k]
-        for (const k of ON) flags[k] = true
-        const messages = (shape.messages as unknown[]) ?? []
-        const t = { id: ID, title: TITLE, titled: true, createdAt: at(90), updatedAt: at(5), state: 'answered', tno: messages.length + 1, ...shape }
+      for (const [name, shape] of Object.entries(SHAPES)) for (const t of [served(threadOf(shape)), threadOf(shape)]) {
+        turnOn()
         const el = await draw(t, way)
         const card = el.querySelector('[data-testid="org-thread"], [data-testid="org-thread-popped"]')
-        if (card) wrong.push(...wrongOf(card, name, way))
+        if (card) wrong.push(...wrongOf(card, 'status5' in t ? name : `${name} (not served)`, way, t))
         await act(async () => { root!.render(null) })
       }
       expect(wrong).toEqual([])
     })
   }
-  it('the chat card: its one answer keeps its Acknowledge whatever it repeats, and no box state word', () => {
+
+  // One thread per message status: his ask and what the node said to it.
+  const UNTIL = new Date(NOW + 3 * 3_600_000).toISOString()
+  const SAID = 'Five centimetres, clear of the stems.'
+  const asked = (replies: unknown[], more: Record<string, unknown> = {}, answer?: Record<string, unknown>) =>
+    threadOf({ messages: [numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', undefined, { replies, ...(answer ? { answer: { text: SAID, at: at(27), ...answer } } : {}) })], ...more })
+  const STATUSES: Array<[string, Record<string, unknown>, RegExp]> = [
+    ['decide', asked([reply('A1', 27, 'ask', SAID, { id: 'rp-1', from: 'ask', options: ['Now', 'After'] })], { state: 'needs', ask: SAID, options: [{ id: 'now', label: 'Now' }, { id: 'after', label: 'After' }] }), /^Need you to decide$/],
+    ['read', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1' })], {}, {}), /^Need you to read$/],
+    ['wait', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', snoozed: { until: UNTIL, by: 'person', at: at(5) } })], {}, {}), /^Wait, snoozed until \S/],
+    ['acknowledged', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })], { messages: [{ ...numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', SAID, done), replies: [reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })] }] }), /^Acknowledged$/],
+    ['wip', asked([], { state: 'working' }), /^WIP$/],
+    ['wip on a holding reply', asked([reply('A1', 27, 'working', SAID, { id: 'rp-1' })], { state: 'working' }, { interim: true }), /^WIP$/],
+  ]
+  for (const way of ['list', 'below'] as const) for (const [name, t, word] of STATUSES) {
+    it(`${way}: a box whose message is ${name} says so`, async () => {
+      turnOn()
+      const card = await draw(served(t), way)
+      // One he has read is behind Earlier: opened as he opens it.
+      const earlier = card.querySelector('[data-testid="org-thread-history"]')
+      if (earlier && earlier.getAttribute('aria-expanded') !== 'true') await act(async () => { earlier.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+      const said = wordsIn(card)
+      expect(said.length, 'a drawn status').toBeGreaterThan(0)
+      for (const w of said) expect(w).toMatch(word)
+    })
+  }
+  for (const [name, t, word] of STATUSES.filter(([n]) => n !== 'wip')) {
+    it(`the chat card: a reply that is ${name} says so`, async () => {
+      turnOn()
+      const el = await drawChat(served(t), SAID)
+      const said = Array.from(el.querySelectorAll('[data-testid="chat-thread-card-conversation"]')).flatMap(wordsIn)
+      expect(said, el.textContent ?? '').toEqual([expect.stringMatching(word)])
+    })
+  }
+
+  it('the chat card: its one answer keeps its Acknowledge whatever it repeats, and its status is the one rule\'s', () => {
     const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
     expect(src).toMatch(/const boxAck = asks\.ack \? ack : null;/)
     expect(src).toMatch(/ack=\{markAck && asks\.ack \?/)
-    expect(src).not.toMatch(/boxStatusOf|ConversationWord|ownWordsOf/)
+    expect(src).toMatch(/boxStatusOf\(conv, answer \? \{ key: answer\.box, text: words, ack: answer\.ack \}/)
+    expect(src).toMatch(/<ConversationWord \{\.\.\.said\}/)
   })
   it('a stuck field keeps an opaque ground while the card is greyed (review r2, M3: the stay clears every ground inside it)', () => {
     const css = fs.readFileSync('web/src/styles/thread-card-boxes.css', 'utf8')
