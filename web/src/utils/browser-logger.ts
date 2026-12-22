@@ -20,6 +20,7 @@
  *   - Ring buffer capped at 200 entries — no unbounded memory growth
  */
 
+import { runBeforeLogBeacon } from './log-beacon-hooks'
 import { wsClient } from '../api/ws'
 import { getDeviceToken } from '../api/device-token'
 import { detectInputClient } from './input-latency-monitor'
@@ -250,6 +251,8 @@ function flush(): void {
  * log until the stale-build reload was found from the server side alone.
  */
 export function beaconFlush(): void {
+  // Lines that must be in this beacon (log-beacon-hooks.ts) are written first.
+  runBeforeLogBeacon()
   if (buffer.length === 0) return
   sendBrowserReport({ entries: buffer.splice(0, buffer.length) }, 'beacon')
 }

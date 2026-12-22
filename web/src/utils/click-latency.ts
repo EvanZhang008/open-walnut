@@ -60,6 +60,7 @@ import { frameCause, markFrameCause } from './frame-cause';
 import { chatDrawsBetween } from './chat-draw-clock';
 import { readFrameTiming, type FrameSpan } from './frame-timing';
 import { fitLine } from './line-fit';
+import { MODEL_NAME_PREFIX } from './model-names';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -148,11 +149,12 @@ interface Measure {
 
 /**
  * The class that names the control best: the longest of its first few (`btn btn-icon
- * session-panel-expand` is the expand key, not a `btn`; `task-row selected` is a task row).
+ * session-panel-expand` is the expand key, not a `btn`; `task-row selected` is a task row). Never a
+ * class a model wrote in a reply (model-names.ts keeps it as `wnm-<its text>`): the reply's words.
  */
 function mostSpecificClass(list: string): string {
   let best = '';
-  for (const c of list.trim().split(/\s+/).slice(0, 8)) if (/^[\w-]{1,40}$/.test(c) && c.length > best.length) best = c;
+  for (const c of list.trim().split(/\s+/).slice(0, 8)) if (/^[\w-]{1,40}$/.test(c) && !c.startsWith(MODEL_NAME_PREFIX) && c.length > best.length) best = c;
   return best;
 }
 

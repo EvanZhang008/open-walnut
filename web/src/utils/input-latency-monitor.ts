@@ -22,12 +22,17 @@
  * input method's key; never the key itself) and its parts, which add up to its time with the
  * line's `frame`:
  *   delay     its time stamp to the document's capture listener for its keydown (the wait before
- *             any of the app's handlers)
+ *             the app's handlers, and the window's own capturing keydown listeners, which run
+ *             before it: the mention and file popups')
  *   handlers  from there to the end of its `input` dispatch (a bubbling listener on the window, after
  *             React's own, and after React's commit of what they set: a synchronous update commits
  *             in the microtask after React's listener); missing when a handler stopped the input's
  *             propagation, and then toFrame starts at the keydown's listener
  *   toFrame   from there to the frame callback that drew it (other tasks, earlier frame callbacks)
+ *   frame     (on the line beside them, client-budgets.ts) from that frame callback to the task it
+ *             posted: the frame's style, layout and paint, and also the frame callbacks asked for
+ *             after it and any task the engine runs before that task (Chromium runs an expired
+ *             timer there, after the frame is drawn: then `eventTiming.presented` is well under `ms`)
  * Per key that is a class from a few comparisons and one more clock read: no DOM read, no work.
  *
  * Why: on 2026-09-02 the Mac app felt laggy while Chrome on the same server
@@ -84,7 +89,8 @@ export function isSlowWindow(w: LatencyWindow): boolean {
 }
 
 /** A key by its class: never which character. */
-export type KeyClass = 'char' | 'enter' | 'backspace' | 'delete' | 'ime' | 'shortcut' | 'other';
+export const KEY_CLASSES = ['char', 'enter', 'backspace', 'delete', 'ime', 'shortcut', 'other'] as const;
+export type KeyClass = (typeof KEY_CLASSES)[number];
 
 export function keyClass(e: { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean }): KeyClass {
   if (isImeKey({ isComposing: e.isComposing === true, keyCode: e.keyCode })) return 'ime';

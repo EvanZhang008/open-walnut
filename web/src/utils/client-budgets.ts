@@ -32,8 +32,18 @@ import { frameCause, markFrameCause } from './frame-cause';
 import { inputPressedAt } from './input-time';
 import { afterFrameTiming, flushFrameTimingWaits, type FrameSpan } from './frame-timing';
 import { fitLine } from './line-fit';
+import { beforeLogBeacon } from './log-beacon-hooks';
+import { MODEL_NAME_PREFIX } from './model-names';
 
 const FLUSH_MS = 60_000;
+/**
+ * The most budget lines (over budget, filled late, never ready, left) one page writes a minute; the
+ * rest are counted, and the count is written once the minute ends, when the page hides and before
+ * its last beacon. Clicks have their own cap (click-latency.ts). Once budget lines were no longer
+ * folded into one (browser-logger.ts), a held key on a slow page wrote 30 a second and pushed
+ * everything else out of the logger's ring.
+ */
+export const MAX_LINES_PER_MIN = 30;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
 const READY_GIVE_UP_MS = 10_000;
 
@@ -124,8 +134,10 @@ export interface ClientBudgets {
   until(name: BudgetName, startedAt: number, ready: () => boolean, stages?: UntilStages): UntilMeasure;
   /** Sends the window and starts the next one, if it holds anything; `beacon` when the page is going away. */
   flush(how: 'live' | 'beacon'): void;
-  /** The page went hidden (visibilitychange): measures running through it are dropped. */
+  /** The page went hidden (visibilitychange): measures running through it are dropped; the lines the cap held back are counted in the log. */
   noteHidden(): void;
+  /** The count of lines the cap held back this minute, written now (before the page's last beacon). */
+  writeHeldLines(): void;
 }
 
 /**
@@ -166,7 +178,8 @@ function describeActive(): string {
   if (typeof document === 'undefined') return '';
   const el = document.activeElement;
   if (!el || el === document.body) return 'body';
-  const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+  // Never a class a model wrote in a reply (model-names.ts): it is the reply's words.
+  const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter((c) => c && !c.startsWith(MODEL_NAME_PREFIX)).slice(0, 3).join('.') : '';
   return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`;
 }
 
@@ -175,15 +188,33 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
   const win = new BudgetWindow(deps.now());
   let hiddenAt = -Infinity;
   const hiddenSince = (t0: number) => deps.hidden() || hiddenAt >= t0;
+  let lineWindow = -Infinity;
+  let lines = 0;
+  let held: Record<string, number> = {};
+  /** The lines the cap held back, as one line, and a new count. */
+  const writeHeld = () => {
+    const count = Object.values(held).reduce((a, b) => a + b, 0);
+    if (count) deps.note('budget lines not logged', { count, by: held });
+    held = {};
+  };
+  const noteLine = (message: string, data: Record<string, unknown>) => {
+    const now = deps.now();
+    if (now - lineWindow >= 60_000) { writeHeld(); lineWindow = now; lines = 0; }
+    if (lines >= MAX_LINES_PER_MIN) { held[message] = (held[message] ?? 0) + 1; return; }
+    lines++;
+    deps.note(message, data);
+  };
   const startOf = (startedAt: number | undefined) => {
     const now = deps.now();
     return startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 && startedAt <= now ? startedAt : now;
   };
   /**
-   * `drawn`: the frame that ended it (start's measures). Its line then also carries `frame`, that
-   * frame's own time (its callbacks to the task after: style, layout, paint), the measure's
-   * `detail`, and what the browser reported of its frames (deps.timing), so it is written once
-   * those are in.
+   * `drawn`: the frame that ended it (start's measures). Its line then also carries `frame`, from
+   * this measure's frame callback to the task it posted: that frame's style, layout and paint, and
+   * also the frame callbacks asked for after this one and any task the engine ran before that task
+   * (Chromium runs an expired timer there, after the frame is drawn), as clickFrame does; the
+   * measure's `detail`; and what the browser reported of its frames (deps.timing), so it is written
+   * once those are in.
    */
   const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>, cause?: () => Record<string, unknown>, drawn?: { t0: number; painted: number; frameAt: number; detail?: MeasureDetail }) => {
     api.record(name, ms);
@@ -195,12 +226,12 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       data.steps = Object.fromEntries(steps.map(([step, t]) => { const d = Math.round(t - at); at = t; return [step, d]; }));
       data.paint = Math.round(ms - at);
     }
-    if (!drawn) { deps.note(`${name} over budget`, { ...data, ...cause?.() }); return; }
+    if (!drawn) { noteLine(`${name} over budget`, { ...data, ...cause?.() }); return; }
     const { t0, painted, frameAt, detail } = drawn;
     // In whole ms from the rounded total, so the parts before it and it add up to `ms`.
     const frame = (data.ms as number) - Math.round(Math.min(Math.max(frameAt, t0), painted) - t0);
     const line = { ...data, frame, ...detail?.(painted, frameAt), ...cause?.() };
-    deps.timing({ t0, frameAt, painted, inputType: INPUT_OF[name] }, (fields) => deps.note(`${name} over budget`, { ...line, ...fields }));
+    deps.timing({ t0, frameAt, painted, inputType: INPUT_OF[name] }, (fields) => noteLine(`${name} over budget`, { ...line, ...fields }));
   };
   const finish = (name: BudgetName, t0: number, steps: Array<[string, number]>, cause: () => Record<string, unknown>, detail?: MeasureDetail) => {
     api.afterPaint((at, frameAt) => { if (!hiddenSince(t0)) end(name, at - t0, steps, cause, { t0, painted: at, frameAt, detail }); });
@@ -257,7 +288,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
         const committed = stages.committed;
         const commit = committed !== undefined && committed >= t0 && committed <= presentAt ? Math.round(committed - t0) : null;
         const present = Math.round(presentAt - t0) - (commit ?? 0);
-        deps.note(late ? `${name} over budget` : `${name} filled late`, {
+        noteLine(late ? `${name} over budget` : `${name} filled late`, {
           ms, budget, ...stages.data,
           steps: { ...(commit !== null ? { commit } : {}), present, paint: ms - (commit ?? 0) - present },
           ...(filledMs !== undefined ? { filled: filledMs === null ? null : Math.round(filledMs), longestFrame: Math.round(longestFrame) } : {}),
@@ -278,7 +309,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       const look = (inFrame: boolean) => {
         if (!live()) return;
         if (inFrame) frameAt(deps.now());
-        if (deps.now() - t0 > READY_GIVE_UP_MS) { over = true; deps.note(`${name} never ready`, { waitedMs: Math.round(deps.now() - t0), active: describeActive(), ...stages?.data }); return; }
+        if (deps.now() - t0 > READY_GIVE_UP_MS) { over = true; noteLine(`${name} never ready`, { waitedMs: Math.round(deps.now() - t0), active: describeActive(), ...stages?.data }); return; }
         if (!ready()) { deps.raf(() => look(true)); return; }
         presentAt = deps.now();
         // Complete as it showed: filled in the same frame.
@@ -306,7 +337,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
             const waited = deps.now() - t0;
             if (waited > CLIENT_BUDGETS[name]) {
               api.record(name, waited);
-              deps.note(`${name} left before shown`, { waitedMs: Math.round(waited), budget: CLIENT_BUDGETS[name], ...stages?.data });
+              noteLine(`${name} left before shown`, { waitedMs: Math.round(waited), budget: CLIENT_BUDGETS[name], ...stages?.data });
             }
           }
           cancelled = true;
@@ -317,7 +348,8 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       const report = win.take(deps.now());
       if (report) deps.send(report, how);
     },
-    noteHidden: () => { hiddenAt = deps.now(); },
+    noteHidden: () => { hiddenAt = deps.now(); writeHeld(); },
+    writeHeldLines: writeHeld,
   };
   return api;
 }
@@ -357,8 +389,10 @@ export function initClientBudgets(send: BudgetSender): void {
   installed = true;
   const b = clientBudgets();
   setInterval(() => b.flush('live'), FLUSH_MS);
-  // Over-budget lines still waiting for the browser's report of their frames go as they are.
-  beforeLastReport(flushFrameTimingWaits);
+  // Before the logger's last beacon: over-budget lines still waiting for the browser's report of
+  // their frames go as they are, then the count of lines the cap held back.
+  beforeLogBeacon(flushFrameTimingWaits);
+  beforeLogBeacon(() => b.writeHeldLines());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') b.noteHidden(); });
   // pagehide, not beforeunload: WKWebView (the Mac app) never fires beforeunload. The write is
   // browser-logger.ts's sendBeacon (the sender main.tsx passes).

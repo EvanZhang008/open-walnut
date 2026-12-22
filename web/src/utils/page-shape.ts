@@ -13,16 +13,19 @@
  */
 
 /** The first part of the app's routes (App.tsx, and the pages its catch-all serves). */
-const ROUTES = new Set([
+export const ROUTES: ReadonlySet<string> = new Set([
   'tasks', 'org', 'apps', 'settings', 'notes', 'routines', 'passwords', 'mail', 'sessions', 'memory', 'agents',
   'commands', 'plugins', 'open-ref', 'connect-extension', 'search', 'chat', 'quickbar', 'popout', 'cron', 'usage',
-  'skills', 'hooks', 'repos', 'time', 'timeline',
+  'skills', 'hooks', 'repos', 'time', 'timeline', 'calendar',
 ]);
 
 /** The document's size is counted at most this often: a run of slow keys counts it once. */
 const NODES_FRESH_MS = 2_000;
 
-export type FieldKind = 'composer' | 'thread-reply' | 'editor' | 'textarea' | 'input' | 'other' | 'none';
+export const FIELD_KINDS = ['composer', 'thread-reply', 'editor', 'textarea', 'input', 'other', 'none'] as const;
+export type FieldKind = (typeof FIELD_KINDS)[number];
+export const FIELD_PLACES = ['panel', 'org', 'other'] as const;
+export const TEXT_CLASSES = ['0', '<100', '<1k', '<10k', '10k+'] as const;
 
 export interface PageShape {
   route: string;
@@ -32,7 +35,7 @@ export interface PageShape {
   fullscreen: boolean;
   field: FieldKind;
   /** Where a composer is: a Home or side panel, an Org node's chat, elsewhere. */
-  fieldIn?: 'panel' | 'org' | 'other';
+  fieldIn?: (typeof FIELD_PLACES)[number];
   /** The text in the box with the caret, by its length's size class. */
   text?: string;
 }

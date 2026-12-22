@@ -11,7 +11,9 @@
  * PerformanceObserver.supportedEntryTypes; a field the engine lacks is left out, never made up):
  *  - Event Timing (`event`: Chromium 76+, Safari 26.2+): an input event's own time stamp, when its
  *    handlers began and ended, and its duration to the next frame presented (8 ms steps). Only
- *    events of DURATION_THRESHOLD_MS and over are reported, so a quick key costs nothing.
+ *    events of DURATION_THRESHOLD_MS and over are reported: under the 50 ms budget, so every
+ *    over-budget key's entry is there, and over most events of a heavy page (at the API's floor
+ *    of 16 ms nearly every key, hover and pointer event built an entry).
  *  - Long Animation Frames (`long-animation-frame`: Chromium 123+, no WebKit): every frame, or
  *    task with no frame, of 50 ms and over: its work before rendering, its rendering, style and
  *    layout, the scripts it ran (the longest one named, its forced style and layout). A frame under
@@ -22,14 +24,19 @@
  * copy a few numbers of each entry into a small ring; nothing runs on a key's own path. A reader
  * only filters those rings.
  *
- * Privacy: an entry may carry an element id, a script URL and its query. Kept from it are numbers,
- * the script entry's kind from a fixed set, and names from the code only: an invoker or a function
- * name that is an identifier, an element's tag with its id and attributes taken off, a script's file
- * name without its path, query or hash (`codeName`, `fileName`). Nothing typed can reach the line.
+ * Privacy: an entry may carry an element id, a src attribute, a script URL (the document's own URL
+ * for a script block with none of its own) and its query. Kept from it are numbers, the script
+ * entry's kind from a fixed set, and names from the code only (TOP_SCRIPT is the whole grammar):
+ *  - an event listener's invoker as its target's leading name and its event, whatever was between
+ *    (`DIV#any.thing[src="..."].onclick` is `DIV.onclick`, `#document.onkeydown` `document.onkeydown`);
+ *  - any other invoker only when it is an interface's dotted name (`TimerHandler:setTimeout`);
+ *  - a script's file only when it is one of the app's own bundle files (same origin, under
+ *    /assets/, a .js name), `inline` for the document itself, else nothing; and a function name
+ *    only from such a file.
  */
 
 /** Event Timing reports events at least this long (the API's own floor). */
-const DURATION_THRESHOLD_MS = 16;
+const DURATION_THRESHOLD_MS = 40;
 const EVENT_RING = 48;
 const LOAF_RING = 24;
 /** A reader that waits for its key's entry gives up after this long. */
@@ -80,24 +87,49 @@ function ring<T>(list: T[], item: T, size: number): void {
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
+const NAME = '[A-Za-z][A-Za-z0-9]{0,39}';
+/** An interface's dotted name, as a non-listener invoker is (`Window.requestAnimationFrame`). */
+const INTERFACE_NAME = new RegExp(`^[A-Z][A-Za-z0-9]{0,39}(?:[.:]${NAME}){0,3}$`);
+/** A function's own name in the bundle. */
+const FUNCTION_NAME = /^[A-Za-z_$][\w$]{0,59}$/;
+/** The app's own bundle files (the build's assets). */
+const BUNDLE_FILE = /^\/assets\/([\w.-]{1,80}\.m?js)$/;
+
 /**
- * A name from the code, or undefined. An invoker like `BUTTON#row-3.onclick` or
- * `DIV[data-x="..."].onclick` keeps `BUTTON.onclick`; anything left that is not dotted identifiers
- * (a URL, text, quotes, spaces) is dropped whole.
+ * A script entry's invoker as code names, or undefined. An event listener's is its target's leading
+ * name and its event only: Chromium writes the target as its node name, then `#` and the raw id, or
+ * `[src="..."]` with the raw attribute, so nothing between is kept, whatever it holds.
  */
-export function codeName(raw: unknown): string | undefined {
-  if (typeof raw !== 'string' || !raw) return undefined;
-  const cut = raw.replace(/\[[^\]]*\]/g, '').replace(/#[^.:\s]*/g, '');
-  return /^[A-Za-z_$][\w$]*(?:[.:][A-Za-z_$][\w$]*){0,4}$/.test(cut) && cut.length <= 80 ? cut : undefined;
+export function invokerName(type: string, raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw || raw.length > 400) return undefined;
+  if (type === 'event-listener') {
+    const name = /^#?([A-Za-z][A-Za-z0-9]{0,39})/.exec(raw)?.[1];
+    const event = /\.on([a-z]{1,40})$/.exec(raw)?.[1];
+    return name && event ? `${name}.on${event}` : undefined;
+  }
+  return INTERFACE_NAME.test(raw) ? raw : undefined;
 }
 
-/** A script's file name, without its path, query or hash; undefined for anything else. */
-export function fileName(raw: unknown): string | undefined {
-  if (typeof raw !== 'string' || !raw) return undefined;
-  const path = raw.split(/[?#]/)[0] ?? '';
-  if (!/^(?:https?:\/\/[^/]+)?\//.test(path)) return undefined;
-  const base = path.slice(path.lastIndexOf('/') + 1);
-  return /^[\w.-]{1,80}$/.test(base) ? base : undefined;
+/** Where the page is, for telling the app's own files and the document itself (tests pass their own). */
+export interface PageAt { origin: string; href: string }
+const pageAt = (): PageAt | undefined => {
+  const l = (globalThis as { location?: { origin?: string; href?: string } }).location;
+  return l?.origin && l.href ? { origin: l.origin, href: l.href } : undefined;
+};
+
+/**
+ * A script's file, as kept: the name of one of the app's own bundle files (the page's origin, under
+ * /assets/, a .js name), `inline` when it is the document itself (a script block with no URL of its
+ * own), undefined for anything else (another origin, a path or a name that may be data).
+ */
+export function fileName(raw: unknown, at: PageAt | undefined = pageAt()): string | undefined {
+  if (typeof raw !== 'string' || !raw || !at) return undefined;
+  let url: URL;
+  try { url = new URL(raw, at.href); } catch { return undefined; }
+  if (url.origin !== at.origin) return undefined;
+  const doc = new URL(at.href);
+  if (url.pathname === doc.pathname && url.search === doc.search) return 'inline';
+  return BUNDLE_FILE.exec(url.pathname)?.[1];
 }
 
 interface ScriptLike {
@@ -105,16 +137,28 @@ interface ScriptLike {
   sourceCharPosition?: number; forcedStyleAndLayoutDuration?: number;
 }
 
-/** The longest script of a long frame, in code names: `event-listener BUTTON.onclick fn@index.js:1234`. */
-export function describeScript(s: ScriptLike): string {
+/**
+ * The longest script of a long frame, in code names: `event-listener BUTTON.onclick fn@index-x.js:1234`.
+ * The function and its place only from one of the app's own files.
+ */
+export function describeScript(s: ScriptLike, at: PageAt | undefined = pageAt()): string {
   const type = typeof s.invokerType === 'string' && INVOKER_TYPES.has(s.invokerType) ? s.invokerType : 'script';
-  const file = fileName(s.sourceURL);
-  const invoker = type === 'classic-script' || type === 'module-script' ? file : codeName(s.invoker);
-  const fn = codeName(s.sourceFunctionName);
+  const file = fileName(s.sourceURL, at);
+  const own = file !== undefined && file !== 'inline';
+  const invoker = type === 'classic-script' || type === 'module-script' ? file : invokerName(type, s.invoker);
+  const fn = own && typeof s.sourceFunctionName === 'string' && FUNCTION_NAME.test(s.sourceFunctionName) ? s.sourceFunctionName : '';
   const pos = num(s.sourceCharPosition);
-  const at = file ? `${fn ?? ''}@${file}${pos !== undefined && pos >= 0 ? `:${Math.round(pos)}` : ''}` : fn;
-  return [type, invoker, at].filter(Boolean).join(' ');
+  const where = own ? `${fn}@${file}${pos !== undefined && pos >= 0 ? `:${Math.round(pos)}` : ''}` : undefined;
+  return [type, invoker, where].filter(Boolean).join(' ');
 }
+
+/** Every `topScript` a line can hold (tests/web/budget-line-frame.test.ts checks each line's against it). */
+export const TOP_SCRIPT = new RegExp(
+  '^(?:event-listener(?: ' + NAME + '\\.on[a-z]{1,40})?'
+  + '|(?:user-callback|resolve-promise|reject-promise|script)(?: [A-Z][A-Za-z0-9]{0,39}(?:[.:]' + NAME + '){0,3})?'
+  + '|(?:classic-script|module-script)(?: (?:inline|[\\w.-]{1,80}\\.m?js))?)'
+  + '(?: (?:[A-Za-z_$][\\w$]{0,59})?@[\\w.-]{1,80}\\.m?js(?::\\d+)?)? \\(\\d+ms\\)$',
+);
 
 /** One long frame entry, as kept (exported for tests). */
 export function loafRec(e: PerformanceEntry): LoafRec {
@@ -197,18 +241,25 @@ export interface FrameSpan { t0: number; frameAt: number; painted: number; input
 
 const r = (n: number) => Math.round(n);
 
-/** Event Timing of the measure's own input (the entry at its time stamp), when the engine reports one. */
+/**
+ * Event Timing of the measure's own input (the entry at its time stamp), when the engine reports one:
+ * null when it reported none, `evicted` when the ring no longer reaches back to it (a held key's
+ * repeats can push it out before its line is written).
+ */
 function eventFields(span: FrameSpan): Record<string, unknown> {
   if (!support.event || !span.inputType) return {};
   const own = events.find((e) => e.name === span.inputType && Math.abs(e.start - span.t0) < 1);
-  if (!own) return { eventTiming: null };
+  if (!own) return { eventTiming: events.length >= EVENT_RING && events[0]!.start > span.t0 ? 'evicted' : null };
   // The handlers of every event dispatched for it before its frame (a key's keydown, keypress,
-  // beforeinput and input; a click's pointerup, mouseup and click), each at its own stamp.
+  // beforeinput and input; a click's pointerup, mouseup and click), each at its own stamp, and
+  // before the next input of its kind: a key typed before the slow key's frame is that key's.
   // Their union: Chromium dispatches a key's input inside its keydown's processing, so summing the
   // two would count that time twice.
   const kinds = DISPATCHED_FOR[span.inputType] ?? new Set([span.inputType]);
+  let next = Infinity;
+  for (const e of events) if (e.name === span.inputType && e.start > own.start + 1 && e.start < next) next = e.start;
   const spans = events
-    .filter((e) => kinds.has(e.name) && e.start >= span.t0 - 1 && e.procStart <= span.frameAt)
+    .filter((e) => kinds.has(e.name) && e.start >= span.t0 - 1 && e.start < next && e.procStart <= span.frameAt)
     .map((e) => [e.procStart, e.procEnd] as const)
     .sort((a, b) => a[0] - b[0]);
   let handlers = 0;
@@ -269,17 +320,24 @@ export function afterFrameTiming(span: FrameSpan, then: (fields: Record<string, 
   if (!support.event && !support.loaf) { then({}); return; }
   let done = false;
   let framed = false;
+  // The input's own fields, taken as soon as its entry is seen: later entries may push it out of the ring.
+  let seen: Record<string, unknown> | null = null;
   const finish = () => {
     if (done) return;
     done = true;
     waiters.delete(check);
     pending.delete(finish);
     clearTimeout(timer);
-    then(readFrameTiming(span));
+    const fields = readFrameTiming(span);
+    then(seen ? { ...fields, ...seen } : fields);
   };
-  const own = () => !support.event || !span.inputType || events.some((e) => e.name === span.inputType && Math.abs(e.start - span.t0) < 1);
+  const own = () => {
+    if (!support.event || !span.inputType) return true;
+    if (!seen && events.some((e) => e.name === span.inputType && Math.abs(e.start - span.t0) < 1)) seen = eventFields(span);
+    return seen !== null;
+  };
   const longFrame = () => !support.loaf || loafs.some((f) => f.end >= span.frameAt);
-  const check = () => { if (framed && own() && longFrame()) finish(); };
+  const check = () => { if (own() && framed && longFrame()) finish(); };
   waiters.add(check);
   pending.add(finish);
   const timer = setTimeout(finish, SETTLE_MAX_MS);

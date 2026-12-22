@@ -3,36 +3,59 @@
  * data at LINE_MAX characters (browser-logger.ts MAX_ARGS_LEN, and the server again), and a cut
  * line is no longer JSON, so every field of it is lost to a reader, not just the last ones.
  *
- * Fields are taken off, least telling first, until it fits; the line then names them (`cut`), so a
- * reader knows they were there. Its own numbers (ms, budget, the parts) are never taken.
+ * Least telling first, until it fits: a list is first cut to its few longest items, then fields go
+ * whole; the line then names what it lost (`dropped`; not `cut`, which a click line uses for a click
+ * cut short by the next one). Its own numbers are never taken. A line still too long after all of
+ * that (fields of its own, a page switch's) keeps only its numbers, with `dropped: 'all'`.
  */
 
 /** browser-logger.ts MAX_ARGS_LEN (held equal in tests/web/budget-line-frame.test.ts). */
 export const LINE_MAX = 1_000;
 
-/** Least telling first. `loafs` loses its frames past the first before it goes whole. */
-const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases', 'loafs+', 'listWrite', 'eventTiming', 'loafs', 'page', 'slowCallbacks'] as const;
+/** The longest few items a list keeps before it goes whole. */
+const KEEP_ITEMS = 2;
+
+/**
+ * Least telling first. `x+`: list x cut to its longest items (by `ms`, or the number in its text);
+ * a small field that tells much (eventTiming) goes after a big one (loafs).
+ */
+export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'slowCallbacks'] as const;
 
 const size = (v: unknown): number => JSON.stringify(v).length;
+
+/** An item's weight: a long frame's ms, or the ms in a callback's or phase's text (`name (42ms)`, `name(+40ms)`). */
+function weight(item: unknown): number {
+  if (item && typeof item === 'object' && typeof (item as { ms?: unknown }).ms === 'number') return (item as { ms: number }).ms;
+  const m = typeof item === 'string' ? /\(\+?(\d+)ms\)\s*$/.exec(item) : null;
+  return m ? Number(m[1]) : 0;
+}
+
+/** The longest few, in their order. */
+function longest(list: unknown[]): unknown[] {
+  const keep = new Set([...list].sort((a, b) => weight(b) - weight(a)).slice(0, KEEP_ITEMS));
+  return list.filter((x) => keep.has(x));
+}
 
 export function fitLine(data: Record<string, unknown>, max = LINE_MAX): Record<string, unknown> {
   if (size(data) <= max) return data;
   const out: Record<string, unknown> = { ...data };
-  const cut: string[] = [];
-  // Room for the `cut` list itself.
-  const room = () => size({ ...out, cut: [...cut, 'slowCallbacks'] }) <= max;
+  const dropped: string[] = [];
+  // Room for the `dropped` list itself.
+  const room = () => size({ ...out, dropped: [...dropped, 'slowCallbacks+'] }) <= max;
   for (const name of DROP_ORDER) {
     if (room()) break;
-    if (name === 'loafs+') {
-      const frames = out.loafs;
-      if (Array.isArray(frames) && frames.length > 1) {
-        // The longest one stays.
-        out.loafs = [frames.reduce((a: { ms?: number }, b: { ms?: number }) => ((b.ms ?? 0) > (a.ms ?? 0) ? b : a))];
-        cut.push('loafs+');
-      }
+    if (name.endsWith('+')) {
+      const field = name.slice(0, -1);
+      const list = out[field];
+      if (Array.isArray(list) && list.length > KEEP_ITEMS) { out[field] = longest(list); dropped.push(name); }
       continue;
     }
-    if (name in out) { delete out[name]; cut.push(name); }
+    if (name in out) { delete out[name]; dropped.push(name); }
   }
-  return cut.length ? { ...out, cut } : out;
+  const fitted = dropped.length ? { ...out, dropped } : out;
+  if (size(fitted) <= max) return fitted;
+  // Still too long: its numbers alone (and its parts and steps, which are numbers too).
+  const numbers = (v: unknown) => typeof v === 'number'
+    || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'number'));
+  return { ...Object.fromEntries(Object.entries(data).filter(([, v]) => numbers(v))), dropped: 'all' };
 }

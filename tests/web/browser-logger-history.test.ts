@@ -28,7 +28,9 @@ import {
   initBrowserLogger,
   destroyBrowserLogger,
   getRecentEntries,
+  beaconFlush,
 } from '../../web/src/utils/browser-logger';
+import { beforeLogBeacon } from '../../web/src/utils/log-beacon-hooks';
 
 describe('browser-logger history ring', () => {
   beforeEach(() => {
@@ -65,6 +67,19 @@ describe('browser-logger history ring', () => {
     console.info('[budget] key over budget', { ms: 140, key: 'backspace' });
     const lines = getRecentEntries().filter((e) => e.message === '[budget] key over budget');
     expect(lines.map((e) => [e.args, e.count])).toEqual([['{"ms":61,"key":"char"}', undefined], ['{"ms":140,"key":"backspace"}', undefined]]);
+  });
+
+  it('a line written before the last beacon (a slow key still waiting for its frame report) goes in that beacon', async () => {
+    const sent: Blob[] = [];
+    vi.stubGlobal('navigator', { sendBeacon: (_url: string, body: Blob) => { sent.push(body); return true; } });
+    try {
+      beforeLogBeacon(() => console.info('[budget] key over budget', { ms: 90, key: 'char' }));
+      beaconFlush();
+      const bodies = await Promise.all(sent.map((b) => b.text()));
+      expect(bodies.join('\n')).toContain('{\\"ms\\":90,\\"key\\":\\"char\\"}');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('returns clones — mutating a returned entry does not corrupt the ring', () => {

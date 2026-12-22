@@ -15,7 +15,8 @@
  *    Not a timer the key's own input starts: Chromium runs that one after the key's frame was drawn
  *    and before the task that ends the measure, WebKit after both, so it holds no frame of the key;
  *  - style and layout the browser runs itself: an input that restyles the whole page once the
- *    page's own handlers ran (no part of the handlers: Chromium lays the page out to show the caret
+ *    page's own handlers ran, the page first grown until that restyle takes three times the hold on
+ *    the machine running it (no part of the handlers: Chromium lays the page out to show the caret
  *    right after the key's events, outside any script, so its long frame's time is not script);
  *  - forced layout: a handler that reads layout after each write (`handlers` is the largest, and
  *    where the engine reports it, Chromium, the long frame's forced layout holds most of it).
@@ -75,6 +76,27 @@ async function arm(page: Page, cause: Cause, holdMs: number): Promise<void> {
         sheet.id = 'pw-restyle'
         sheet.textContent = '.pw-restyle * { letter-spacing: 0.02em; word-spacing: 0.05em }'
         document.head.append(sheet)
+        // Sized on this machine: rows of text the restyle lays out again are added until one restyle
+        // and layout of the page takes three times the hold, so the cause outweighs the rest of the
+        // key on a fast machine as on a slow one.
+        const load = document.createElement('div')
+        load.id = 'pw-restyle-load'
+        load.setAttribute('aria-hidden', 'true')
+        load.style.cssText = 'position:absolute;left:0;top:0;width:400px;opacity:0;pointer-events:none'
+        document.body.append(load)
+        const restyleMs = () => {
+          void document.body.offsetHeight
+          const t = performance.now()
+          document.body.classList.toggle('pw-restyle')
+          void document.body.offsetHeight
+          const took = performance.now() - t
+          document.body.classList.toggle('pw-restyle')
+          void document.body.offsetHeight
+          return took
+        }
+        for (let rows = 500; restyleMs() < 3 * (ms as number) && rows <= 256_000; rows *= 2) {
+          for (let i = 0; i < rows; i++) { const r = document.createElement('span'); r.textContent = 'row of words '; load.append(r) }
+        }
       }
       // After the page's own input handlers (a bubbling listener on the window): the composer's
       // handler reads layout, and a restyle before it would be paid there, in its handlers.
@@ -103,7 +125,11 @@ test('a slow key on the heavy Home names the kind of thing that held it', async 
   const seen = keyLines(page)
   await openHeavyHome(page)
   const c = await census(page)
-  const engine = await page.evaluate(() => ({ event: 'PerformanceEventTiming' in window, loaf: 'PerformanceLongAnimationFrameTiming' in window }))
+  // As the app tells (frame-timing.ts initFrameTiming): the entry types the engine reports.
+  const engine = await page.evaluate(() => {
+    const types = (globalThis as unknown as { PerformanceObserver?: { supportedEntryTypes?: readonly string[] } }).PerformanceObserver?.supportedEntryTypes ?? []
+    return { event: types.includes('event'), loaf: types.includes('long-animation-frame') }
+  })
 
   const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
   await box.click()

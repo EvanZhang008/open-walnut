@@ -103,6 +103,7 @@ const NOT_SPEED: Record<string, string> = {
   'session-cost-picker.spec.ts': 'cost is money: the model picker shows a session cost',
   'session-speed-readout.spec.ts': 'speed is a model output rate shown in the picker, not the app',
   'session-usage-budget.spec.ts': 'budget is a session token allowance and its pauses',
+  'slow-key-line-names-cause.spec.ts': 'it makes one key slow on purpose and checks what its log line names, not how fast a key is',
   'thread-close-motion-density.spec.ts': 'it measures and reports what runs while a card closes, and judges only that the close ends',
   'trigger-fire-budget.spec.ts': 'budget is how often a trigger may fire a day',
   'usage-costs.spec.ts': 'costs are money: the Usage and Costs settings page',
