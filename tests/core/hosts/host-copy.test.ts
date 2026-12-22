@@ -674,6 +674,12 @@ describe('a copy refused the same way again logs one warn line (2026-12-15 log s
   }
   afterEach(() => { vi.restoreAllMocks() })
 
+  it('a loop that names a new file each round stops warning after three', async () => {
+    const count = lines()
+    for (let i = 0; i < 8; i++) await refusal(copyBetweenHosts({ from_host: 'macbox', from: `~/rl/s1w${i}.out`, to: `~/rl/s1w${i}.txt` }, SID))
+    expect(count()).toEqual({ warn: 3, info: 5 })
+  })
+
   it('the first refusal of a copy is a warn line; each repeat of it is info', async () => {
     const count = lines()
     const poll = (i: number) => refusal(copyBetweenHosts({ from_host: 'macbox', from: '~/rl/s03-guard.done', to: '~/rl/s03-guard.done', copy_id: `hc-poll-000${i}` }, SID))

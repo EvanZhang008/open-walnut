@@ -40,7 +40,7 @@ import { log } from '../../logging/index.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { HostExecError, hostAwayError, hostLostError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
-import { noteFinalAnswer } from './repeat-answers.js'
+import { noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from './repeat-answers.js'
 import { durationSaid, ownerSaid, placeOwner } from './host-exec-slots.js'
 import { clause } from '../../utils/format.js'
 
@@ -407,9 +407,15 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     // 15 s; each source_missing logged a warn here (51 in an hour) until the log-spike alarm rang.
     // The route's own line and the answer's `repeats` are counted there, per caller
     // (handled-failure.ts markHostRefusalRepeat). A 5xx (a deadline, a checksum, a host away) stays a warn each.
-    const repeats = failure.status < 500
-      ? noteFinalAnswer(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.from}\u0000${job.toHost}\u0000${job.to}`)
-      : 0
+    // A new file name each round is bounded per rule (noteRuleRefusal), as the route's line is.
+    let repeats = 0
+    if (failure.status < 500) {
+      repeats = noteFinalAnswer(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.from}\u0000${job.toHost}\u0000${job.to}`)
+      if (repeats === 0) {
+        const others = noteRuleRefusal(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.toHost}`)
+        if (others >= RULE_WARNS_PER_HOUR) repeats = others
+      }
+    }
     job.failure = failure
     log.session[repeats > 0 ? 'info' : 'warn']('host copy failed', {
       copyId: job.id, taskId: job.taskId, fromHost: job.fromHost, toHost: job.toHost, from: job.from, to: job.to,

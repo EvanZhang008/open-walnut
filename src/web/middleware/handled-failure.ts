@@ -14,7 +14,7 @@
  */
 import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
-import { forgetFinalAnswer, noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
+import { forgetFinalAnswer, noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from '../../core/hosts/repeat-answers.js'
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { countBusyCall } from '../../core/hosts/busy-count.js'
 import { requestOrigin } from './request-origin.js'
@@ -117,7 +117,11 @@ function requestPrint(body: unknown): string {
  *    from the request alone, so the same caller sending the same request (its body, less the run id
  *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
  *    host_exec every minute to look at a file in ~/Downloads, a folder macOS guards; each call was
- *    refused may_prompt, a warn line each, until the log-spike alarm rang.
+ *    refused may_prompt, a warn line each, until the log-spike alarm rang. A loop whose request changes
+ *    each round is the same stuck caller, so one caller's refusals by one rule (route, code, hosts) are
+ *    at most RULE_WARNS_PER_HOUR warn lines each clock hour, whatever each asked. 2026-12-22: a
+ *    session's script copied a new file name off the Mac every minute, refused user_data_copy each
+ *    round, 30 warn lines in an hour.
  *  - a host away (a code in HOST_AWAY_CODES, host_offline): one outage is one signal for each caller
  *    and host, whichever of its jobs or methods a call names, until that host answers it again
  *    (noteHostAnswered). 2026-12-01: while the Mac slept, a session's six job reads of clouddev
@@ -147,10 +151,12 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
   }
   if (err.status === 429) return
   const repeats = noteFinalAnswer(`refusal\u0000${req.method} ${req.path}\u0000${callerOf(req)}\u0000${err.code}\u0000${requestPrint(req.body)}`)
-  if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
+  if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res); return }
+  const others = noteRuleRefusal(ruleKey(req, err.code))
+  if (others >= RULE_WARNS_PER_HOUR) { err.data.repeats = others; markRepeatAnswer(res) }
 }
 
-type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
+type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown>; route?: { path?: unknown } }
 
 /**
  * What a busy call's resends share, for counting it once: a read of a job, that job (the same caller
@@ -199,6 +205,17 @@ function hostLateKey(req: HostCallRequest, now = Date.now()): string {
  */
 function busyKey(req: HostCallRequest, cap: string, now = Date.now()): string {
   return `busy\u0000${req.method} ${req.path}\u0000${hostOfCall(req)}\u0000${callerOf(req)}\u0000${cap}\u0000${Math.floor(now / 3_600_000)}`
+}
+
+/**
+ * One rule refusing one caller: the route as its template (a path's job or server id changes per
+ * call), the code and the hosts named (a copy names two).
+ */
+function ruleKey(req: HostCallRequest, code: string): string {
+  const b = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {}
+  const hosts = [req.params?.host, b.host, b.from_host, b.to_host].map((h) => (typeof h === 'string' ? h.slice(0, 120) : '')).join('>')
+  const route = typeof req.route?.path === 'string' ? req.route.path : req.path
+  return `${req.method} ${route}\u0000${hosts}\u0000${callerOf(req)}\u0000${code}`
 }
 
 /** This caller's call on its host was answered: the host's next away answer is a new outage's first (warn). */

@@ -443,3 +443,35 @@ describe('the class: answers about an id with no run', () => {
     expect(last).toContain('no later read finds it: stop reading, and send this host_exec call again with "job_id":"hx-1234", which runs it at most once')
   })
 })
+
+describe('request log: one rule refusing one caller is a few warn lines each clock hour, whatever it asked', () => {
+  // 2026-12-22: a session's script copied a new output file off the Mac every minute, each refused
+  // user_data_copy. Each request was new (a new file name), so each was a warn line: 30 in an hour.
+  const inOneHour = (body: () => void) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try { vi.setSystemTime(Date.UTC(2026, 11, 22, 16, 0, 30)); body() } finally { vi.useRealTimers() }
+  }
+  const URL = '/api/v1/host-copy'
+  const round = (n: number, code = 'user_data_copy', sid = 's1', toHost = 'clouddev') =>
+    fire(403, undefined, URL, code, { from_host: '__local__', from: `/w/out/s1w${n}.out`, to_host: toHost, to: `/w/s1w${n}.txt` }, sid)
+
+  it('a loop whose request changes each round stops warning after three', () => {
+    inOneHour(() => {
+      let warns = 0
+      for (let n = 0; n < 40; n++) warns += round(n).warn
+      expect(warns).toBe(3)
+      expect(round(41)).toEqual({ warn: 0, info: 1, repeats: 40 })
+    })
+  })
+
+  it('another rule, caller or pair of hosts still warns, and so does the next hour', () => {
+    inOneHour(() => {
+      for (let n = 0; n < 5; n++) round(n)
+      expect(round(10, 'protected_path')).toMatchObject({ warn: 1, info: 0 })
+      expect(round(11, 'user_data_copy', 's2')).toMatchObject({ warn: 1, info: 0 })
+      expect(round(12, 'user_data_copy', 's1', 'newdev')).toMatchObject({ warn: 1, info: 0 })
+      vi.setSystemTime(Date.UTC(2026, 11, 22, 17, 0, 30))
+      expect(round(13)).toMatchObject({ warn: 1, info: 0 })
+    })
+  })
+})

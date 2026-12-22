@@ -24,6 +24,19 @@ export function noteFinalAnswer(key: string, now = Date.now()): number {
   return repeats
 }
 
+/** Different requests of one caller that one rule refuses at warn each clock hour; the rest log at info. */
+export const RULE_WARNS_PER_HOUR = 3
+
+/**
+ * The refusals before this one in this clock hour by one rule (`rule`: caller, code and hosts, never
+ * what was asked). A loop whose request changes each round is new to noteFinalAnswer's key every
+ * time; past RULE_WARNS_PER_HOUR its caller logs at info. 2026-12-22: a session's script copied a
+ * new file name off the Mac every minute, refused user_data_copy each round, 30 warn lines in an hour.
+ */
+export function noteRuleRefusal(rule: string, now = Date.now()): number {
+  return noteFinalAnswer(`rule\u0000${rule}\u0000${Math.floor(now / 3_600_000)}`, now)
+}
+
 /** The thing answered differently since (a route whose host is back): its next such answer is a first one again. */
 export function forgetFinalAnswer(key: string): void {
   seen.delete(key)
