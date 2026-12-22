@@ -10,8 +10,10 @@
  *     messages:  [{ id: 'tm-...', reply_to?: { thread, id } | null }]
  *     check: true checks it all and writes nothing (thread_update asks it before its own write).
  *
- * 409 requests_off while threads_requests is off (nothing is written); 409 thread_elsewhere when the
- * thread moved to another node or was merged into another (naming where); 404 when the thread or a
+ * The fields are set where the thread lives now (thread-id-place.ts livesOn: a thread moved to another
+ * node, or merged into another, is written there, 2026-12-21). 409 requests_off while threads_requests
+ * is off (nothing is written); 409 thread_changed when it moved or merged under the write (naming
+ * where); 404 when the thread or a
  * named message is not on that node. The check runs under the node's lock, inside the write
  * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
  * what was set (stampsHeld).
@@ -21,6 +23,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, ThreadError, parseSnoozeUntil, threadIdNow, type OrgThread } from '../../core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
+import { livesOn } from '../../core/org/thread-id-place.js'
 import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
 import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
 import { body, RouteError } from './board-v1.js'
@@ -149,11 +152,13 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const task = await nodeOf(req, b.node)
   await itemsWritable()
   if (typeof b.thread !== 'string' || !THREAD_ID_RE.test(b.thread)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
-  const id = threadIdNow(await readThreads(task.id), b.thread)
+  // Where the thread lives now: a thread moved to another node, or merged into another, is set there.
+  const node = await livesOn(task.id, b.thread)
+  const id = threadIdNow(await readThreads(node), b.thread)
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
-  if (b.check === true) { refuseItems((await readThreads(task.id)).threads, stamps); res.json({ ok: true }); return }
-  const thread = await writeItemStamps(task.id, stamps)
-  log.task.info('org thread items set', { taskId: task.id, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
+  if (b.check === true) { refuseItems((await readThreads(node)).threads, stamps); res.json({ ok: true }); return }
+  const thread = await writeItemStamps(node, stamps)
+  log.task.info('org thread items set', { taskId: node, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
   res.json({ thread })
 }))

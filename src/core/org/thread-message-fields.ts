@@ -101,7 +101,7 @@ function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
 }
 
 /** Why a door's fields by id cannot go on this thread now, or null: read under the lock, on the file the write holds. */
-export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no_message' | 'thread_elsewhere' | 'bad_input'; message: string }
+export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no_message' | 'thread_changed' | 'bad_input'; message: string }
 
 /**
  * The refusal of `s` on the file's thread `s.thread`, or null. A thread that moved to another node
@@ -112,8 +112,8 @@ export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no
 export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): ItemsRefusal | null {
   const t = threads.find((x) => x.id === s.thread);
   if (!t) return { status: 404, code: 'no_thread', message: `No thread ${s.thread} on this node.` };
-  if (t.movedTo) return { status: 409, code: 'thread_elsewhere', message: `Thread ${s.thread} moved to ${t.movedTo.title} (${t.movedTo.task}): set its fields there (node "${t.movedTo.task}").` };
-  if (t.mergedInto) return { status: 409, code: 'thread_elsewhere', message: `Thread ${s.thread} was merged into ${t.mergedInto.id}: read that thread and name its ids.` };
+  if (t.movedTo) return { status: 409, code: 'thread_changed', message: `Thread ${s.thread} moved to ${t.movedTo.title} (${t.movedTo.task}): set its fields there (node "${t.movedTo.task}").` };
+  if (t.mergedInto) return { status: 409, code: 'thread_changed', message: `Thread ${s.thread} was merged into ${t.mergedInto.id}: read that thread and name its ids.` };
   if (!t.messages.length && !t.opener) return { status: 404, code: 'no_thread', message: `Thread ${s.thread} holds no messages here.` };
   const { node, his } = idsOf(t);
   const missing = [...(s.replies ?? []).filter((r) => !node.has(r.id)), ...(s.messages ?? []).filter((m) => !his.has(m.id))].map((x) => x.id);

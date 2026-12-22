@@ -39,7 +39,7 @@ describe('what the door is refused, under the lock', () => {
     const f = numbered()
     for (const out of [moveThreadOut(f, A, { task: 'node-shed', title: 'Shed' }, 'agent', at(20)).file, relocateThreadOut(f, A, { task: 'node-shed', title: 'Shed' }, 'agent', at(20)).file]) {
       const r = itemsRefusal(out.threads, stamps(f))
-      expect(r).toMatchObject({ status: 409, code: 'thread_elsewhere' })
+      expect(r).toMatchObject({ status: 409, code: 'thread_changed' })
       expect(r!.message).toContain('node-shed')
     }
   })
@@ -48,7 +48,7 @@ describe('what the door is refused, under the lock', () => {
     const f = numbered()
     const merged = mergeThreads(f, A, B, 'human', at(20)).file
     const r = itemsRefusal(merged.threads, stamps(f))
-    expect(r).toMatchObject({ status: 409, code: 'thread_elsewhere' })
+    expect(r).toMatchObject({ status: 409, code: 'thread_changed' })
     expect(r!.message).toContain(B)
   })
 
@@ -92,8 +92,8 @@ describe('the answer is 200 only for what was stored', () => {
     expect(write.indexOf('heldOrRefused(thread, stamps)')).toBeLessThan(write.indexOf('return thread'))
     expect(src.slice(src.indexOf('export function heldOrRefused('))).toMatch(/^export function heldOrRefused\([^)]*\): void \{\n\s*if \(!stampsHeld\(thread, stamps\)\) throw/)
     const route = src.slice(src.indexOf(".post('/org/thread-items'"))
-    expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeGreaterThan(0)
-    expect(route.indexOf('await writeItemStamps(task.id, stamps)')).toBeLessThan(route.indexOf('res.json({ thread })'))
+    expect(route.indexOf('await writeItemStamps(node, stamps)')).toBeGreaterThan(0)
+    expect(route.indexOf('await writeItemStamps(node, stamps)')).toBeLessThan(route.indexOf('res.json({ thread })'))
     expect(src).not.toMatch(/readThreads\(task\.id\)\)\.threads\.find\(\(x\) => x\.id === id\)/)
     // The thread PATCH writes a snooze alone through the same helper, never a write of its own (with other fields: patchThread's `items`).
     const patch = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')

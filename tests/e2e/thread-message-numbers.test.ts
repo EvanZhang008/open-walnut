@@ -28,6 +28,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadRead } from '../../src/ops/org-answer-shapes.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
 
 const SID = '88888888-7777-4888-9999-000000000001'
 let base = ''
@@ -114,7 +115,7 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
     expect(read.artifacts).toHaveLength(1)
   }, 60_000)
 
-  it('a TL;DR that is no line: 400 naming the cap, the stored one kept; a thread moved to a task below: 409 naming it, nothing stored', async () => {
+  it('a TL;DR that is no line: 400 naming the cap, the stored one kept; a thread moved to a task below: set where it lives now', async () => {
     const child = (await addTask({ title: 'Mulch the rose beds', project: 'Garden', parent_task_id: lead })).task.id
     await updateTaskRaw(child, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
     const posted = await api<{ thread: OrgThread }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Which mulch for the roses?' })
@@ -141,9 +142,11 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
 
     const moved = await api('POST', `/api/v1/tasks/${lead}/threads/${id}/move`, { to: child, why: 'The mulching task does this.' }, asLead)
     expect(moved.status, JSON.stringify(moved.json)).toBe(200)
-    const there = await api<{ error?: string; code?: string; message?: string }>('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Bark mulch' }] }, asLead)
-    expect(there.status, JSON.stringify(there.json)).toBe(409)
-    expect(JSON.stringify(there.json)).toContain(child)
+    // Moved to the task below: the call naming the lead's node is set where the thread lives now (2026-12-21).
+    const there = await api<{ thread?: { id: string } }>('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: rid, tldr: 'Bark mulch' }] }, asLead)
+    expect(there.status, JSON.stringify(there.json)).toBe(200)
+    const below = (await readThreads(child)).threads.find((t) => t.id === id)!
+    expect(below.messages[0]!.replies!.find((x) => x.id === rid)!.tldr).toBe('Bark mulch')
   }, 60_000)
 
   it('with the switch off the door writes nothing (409) and a new message gets no number', async () => {
