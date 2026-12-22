@@ -91,16 +91,16 @@ describe('the status question after the turn', () => {
   // 2026-11-26, a live trial: a job's thread had its working line in the reply, the question listed
   // the other threads and offered a new subject "none of these threads covers", and the session
   // opened a second thread for the same job.
-  it('a task is told which threads its reply already keeps, so a new subject is never one of them', async () => {
+  // The status answer opens no new subject at all now (explicit open: only thread_create opens one).
+  it('a task is told which threads its reply already keeps, and is offered no new subject', async () => {
     setThreadsKept(true)
     setReplyTag(true)
     noteCarded(WORKER.id, [{ id: FENCE, upTo: 'tm-feec0de1' }])
     const { block, refs } = await threadQuestionFor(WORKER)
     expect([...refs.values()].map((r) => r.id)).toEqual([SEEDS])
     const kept = block.indexOf('Open threads your reply\'s card lines already keep (no line here): "Orchard fence".')
-    const fresh = block.indexOf('A subject you now follow that none of these threads covers')
     expect(kept).toBeGreaterThan(-1)
-    expect(fresh).toBeGreaterThan(kept)
+    expect(block).not.toContain('FOR_USER_THREAD_NEW')
     // Named, never listed: it has no ref, so no line can be written for it here.
     expect(block).not.toMatch(/t\d+ "Orchard fence"/)
     expect(spokenPart([], (t) => t)).toBe('')

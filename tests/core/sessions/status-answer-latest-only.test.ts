@@ -1,11 +1,12 @@
 /**
- * With threads_reply_is_card on, a status answer says where a thread stands: its state and its one
- * `latest` line, nothing else (src/core/org/reply-part.ts statusLineWords, src/core/sessions/
- * status-thread-line.ts planThreadWrites and answerInReply). 2026-12-03, the half hour after the
- * switch went on: of 12 card descriptions not written by an op, 6 were a status answer's 7 to 41
- * characters on a thread it set to answered, an answer of up to 819 characters under his message
- * beside them; on one card the same 27 characters were the description and the answer under his
- * message. Off: as before. Invented garden data.
+ * A status answer says where a thread stands by its state alone: its words are written nowhere, not
+ * the description, not the `latest` line, not under his message (src/core/sessions/status-thread-line.ts
+ * stateOnlyLine, planThreadWrites and answerInReply; explicit open, always on). 2026-12-03, the half
+ * hour after threads_reply_is_card went on: of 12 card descriptions not written by an op, 6 were a
+ * status answer's 7 to 41 characters on a thread it set to answered, an answer of up to 819
+ * characters under his message beside them; on one card the same 27 characters were the
+ * description and the answer under his message. QA 2026-12-18: a status answer's latest line gave a
+ * reason the reply never gave, so it writes none either. Invented garden data.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -57,7 +58,7 @@ function waiting(holding = true): ThreadsFile {
   return holding ? setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Measuring the slope first.', at: at(1), part: true, interim: true }]])).file : f
 }
 
-describe('3a: a status answer writes the state and the latest line only', () => {
+describe('3a: a status answer writes the state only', () => {
   for (const state of ['answered', 'done', 'working'] as const) {
     it(`${state}: the description a reply's part wrote stays, and the answer under his message`, () => {
       setThreadsKept(true); replyIsCard()
@@ -66,8 +67,8 @@ describe('3a: a status answer writes the state and the latest line only', () => 
       const t = apply(f, status(f, id, state), at(7)).threads[0]
       expect(descriptionOf(t)).toBe(PART)
       expect(t.messages[0].answer).toMatchObject({ text: PART, part: true })
-      if (state !== 'done') expect(t.latest).toBe(SHORT)
-      expect(JSON.stringify({ ...t, latest: undefined })).not.toContain(SHORT)
+      // Its words are written nowhere, its latest line included.
+      expect(JSON.stringify(t)).not.toContain(SHORT)
     })
   }
 
@@ -84,16 +85,16 @@ describe('3a: a status answer writes the state and the latest line only', () => 
 })
 
 describe('3b: a thread with no description at all', () => {
-  it('its card draws "No answer yet" with the latest line on its own row: never empty, never the same line twice', () => {
+  it('its card draws "No answer yet": never empty, the status answer\'s words on it nowhere', () => {
     setThreadsKept(true); replyIsCard()
     const f = waiting(false)
     const id = f.threads[0].id
     const t = apply(f, status(f, id, 'working', 'Measuring the slope of the pond bed.'), at(7)).threads[0]
-    expect(t.latest).toBe('Measuring the slope of the pond bed.')
+    expect(t.latest).toBeUndefined()
     expect(descriptionOf(t)).toBeUndefined()
     const card = cardView(t, undefined, { reply: true })
     expect(card.summary).toMatchObject({ text: 'No answer yet', from: 'none' })
-    expect(card.summary.text).not.toBe(t.latest)
+    expect(JSON.stringify(t)).not.toContain('Measuring the slope of the pond bed.')
   })
 })
 
@@ -120,12 +121,15 @@ describe('3c: answered or done, his newest message still waiting, no part of the
     expect(told).toContain('above this thread\'s card line')
   })
 
-  it('a working line on such a thread still goes on as its latest line; an answered one where his newest message has its answer is written', () => {
+  it('a working line on such a thread keeps it working, its words nowhere; an answered one where his newest message has its answer is not refused', () => {
     setThreadsKept(true); replyIsCard()
     const w = waiting(true)
-    expect(apply(w, status(w, w.threads[0].id, 'working', 'Still measuring.'), at(7)).threads[0].latest).toBe('Still measuring.')
+    const t = apply(w, status(w, w.threads[0].id, 'working', 'Still measuring.'), at(7)).threads[0]
+    expect(t.state).toBe('working')
+    expect(t.latest).toBeUndefined()
     const a = answeredByPart()
-    expect(status(a, a.threads[0].id, 'answered').outcomes[0].why).toBe('written')
+    // Already answered: the state it names stands, nothing to write.
+    expect(status(a, a.threads[0].id, 'answered').outcomes[0].why).toBe('same')
   })
 })
 
@@ -145,7 +149,8 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
     const first = done(f)
     expect(first.outcomes.map((o) => o.why)).toEqual(['written'])
     const back = apply(f, first, at(7))
-    expect(back.threads[0]).toMatchObject({ state: 'answered', latest: SHORT })
+    expect(back.threads[0].state).toBe('answered')
+    expect(back.threads[0].latest).toBeUndefined()
     expect(back.threads[0].messages[0].answer).toMatchObject({ text: PART, part: true })
     // ...and the next one closes it (before the fix both were refused as answer_in_reply: never closed).
     expect(apply(back, done(back), at(8)).threads[0].closed).toBeTruthy()
@@ -162,7 +167,7 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
 })
 
 describe('3c and a hand-off: his request handed on to another task waits on it, not on this reply', () => {
-  it('an answered status line on a hand-off row writes the state and the latest line, and fills nothing', () => {
+  it('an answered status line on a hand-off row with nothing to read writes nothing, and fills nothing (nothing_to_read, told)', () => {
     setThreadsKept(true); replyIsCard()
     let f = fileMessage(emptyThreads('lead-1'), { text: 'why is the hen house door loose?', via: 'chat', at: at(0) }).file
     const id = f.threads[0].id
@@ -170,20 +175,24 @@ describe('3c and a hand-off: his request handed on to another task waits on it, 
     const HANDED = 'I passed this to the hen house task; it reports back.'
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: HANDED, at: at(1), part: true, interim: true, handedTo: ['task-hens'] }]])).file
     const plan = status(f, id, 'answered', 'The hen house task is 60% done.')
-    expect(plan.outcomes.map((o) => o.why)).toEqual(['written'])
+    // Its words written nowhere, an answered card would have nothing to read: it stays as it was.
+    expect(plan.outcomes.map((o) => o.why)).toEqual(['nothing_to_read'])
     const t = apply(f, plan, at(7)).threads[0]
-    expect(t).toMatchObject({ state: 'answered', latest: 'The hen house task is 60% done.' })
+    expect(t.state).toBe('pending')
+    expect(t.latest).toBeUndefined()
     expect(t.messages[0].answer).toMatchObject({ text: HANDED, interim: true, handedTo: ['task-hens'] })
   })
 })
 
 describe('3d: the switch off', () => {
-  it('a status answer writes as before: its words the summary, no answer_in_reply', () => {
+  it('a status answer still writes no words: no summary, no answer_in_reply; with nothing to read it is not answered', () => {
     setThreadsKept(true)
     const f = waiting(true)
     const id = f.threads[0].id
     const plan = status(f, id, 'answered', 'Result: 80 cm at the deep end.')
-    expect(plan.outcomes.map((o) => o.why)).toEqual(['written'])
-    expect(apply(f, plan, at(7)).threads[0]).toMatchObject({ state: 'answered', reply: 'Result: 80 cm at the deep end.' })
+    expect(plan.outcomes.map((o) => o.why)).toEqual(['nothing_to_read'])
+    const t = apply(f, plan, at(7)).threads[0]
+    expect(t.state).toBe('working')
+    expect(JSON.stringify(t)).not.toContain('Result: 80 cm at the deep end.')
   })
 })

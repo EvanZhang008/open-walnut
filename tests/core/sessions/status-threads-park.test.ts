@@ -5,8 +5,8 @@
  * queue; each status answer said "working", the thread went back to working, and the 30-minute
  * overdue clock nagged it five times).
  *
- * Through the store: the task's own pending survives a "working" line (its words written quietly,
- * still out of his sight, no overdue clock); a pending a line set moves with the next line; any
+ * Through the store: the task's own pending survives a "working" line (its words written nowhere: a
+ * status answer moves the state alone, stateOnlyLine; still out of his sight, no overdue clock); a pending a line set moves with the next line; any
  * other state write (the task's thread_update, his Acknowledge) makes the pending the task's own again.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -58,20 +58,22 @@ beforeEach(async () => {
 describe('a status line that names a thread merged into another since', () => {
   it('is written on the thread it is under', async () => {
     await seed([thread(BUSY, 'Fence posts', { state: 'working', was: ['th-a1b2c3d6'] })])
-    const changed = await applyThreadLines(TASK, line('th-a1b2c3d6', 'Fence wire', 'working', 'The wire came; stringing it.'))
+    const changed = await applyThreadLines(TASK, line('th-a1b2c3d6', 'Fence wire', 'waiting', 'The wire comes Friday.'))
     expect(changed).toEqual([BUSY])
-    expect((await get(BUSY)).reply).toBe('The wire came; stringing it.')
+    // Its state, never its words (a status answer moves the state alone).
+    expect(await get(BUSY)).toMatchObject({ state: 'pending' })
+    expect((await get(BUSY)).reply).toBeUndefined()
     expect(await get('th-a1b2c3d6')).toBeUndefined()
   })
 })
 
 describe('a status answer and a thread the task parked', () => {
-  it('a working line keeps it pending, writes its words quietly, and arms no overdue clock', async () => {
+  it('a working line keeps it pending, writes none of its words, and arms no overdue clock', async () => {
     for (let turn = 0; turn < 3; turn++) {
       await applyThreadLines(TASK, line(PARKED, 'Audit fixes', 'working', `Twelve fixes done, the land is queued (turn ${turn}).`))
       const t = await get(PARKED)
       expect(t.state).toBe('pending')
-      expect(t.reply).toBe(`Twelve fixes done, the land is queued (turn ${turn}).`)
+      expect(t.reply).toBe('Fixes done, the land is queued.')
       expect(t.lineState).toBeUndefined()
       expect(shownToHim(t)).toBe(false)
       expect(threadOverdue(t, Date.now() + 2 * 3600_000)).toBeNull()

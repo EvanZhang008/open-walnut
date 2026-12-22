@@ -34,6 +34,8 @@ const HALF_HOUR_AGO = new Date(Date.now() - 1800_000).toISOString()
 const SETTLED = 'th-a1b2c3e1'
 const HIS = 'th-a1b2c3e3'
 const UNREAD = 'th-a1b2c3e5'
+/** His question with no answer and a card with nothing to read yet. */
+const EMPTY = 'th-a1b2c3e7'
 const RESULT = 'Basil and thyme are on the rail.'
 /** A result he has not read, too long to keep whole under a line's words. */
 const LONG = `${'The rail planter holds basil, thyme and chives in a row. '.repeat(34)}End.`
@@ -56,6 +58,8 @@ beforeEach(async () => {
     closed(SETTLED, 'Balcony herbs', { how: 'acked', at: HALF_HOUR_AGO, by: 'agent', settled: 'chat' }),
     closed(HIS, 'Rail planter', { how: 'acked', at: HALF_HOUR_AGO, by: 'human' }),
     (() => { const { closed: _c, known: _k, ...t } = closed(UNREAD, 'Planter rows', undefined); return { ...t, reply: LONG } })(),
+    { id: EMPTY, title: 'Window box', titled: true, state: 'working', createdAt: HOUR_AGO, updatedAt: HOUR_AGO,
+      messages: [{ id: 'tm-a1b2c3e7', at: HOUR_AGO, text: 'which soil for the window box?', via: 'chat' }] } as OrgThread,
   ] }
   await fs.writeFile(path.join(dir, `${TASK}.json`), JSON.stringify(file))
 })
@@ -139,29 +143,29 @@ describe('the status answer\'s lines that wrote nothing', () => {
   }
   const WORDS = 'Potting the chives now; the second planter comes on Friday, and the soil is already in.'
 
-  it('with the switch on: told to its session once per thread and reason, with the room its words may take', async () => {
-    setLineWordsCurrent(true)
-    const o = await status(lineOf(UNREAD, 'working', WORDS))
-    expect(o).toEqual([{ id: UNREAD, why: 'kept_result', news: true, room: expect.any(Number) }])
+  // The status answer moves a thread's state alone (status-thread-line.ts stateOnlyLine): its words are
+  // never written, so nothing about them is kept_result or told; the card stands whole.
+  for (const on of [true, false]) {
+    it(`its words over a result he has not read are written nowhere, nothing told (switch ${on ? 'on' : 'off'})`, async () => {
+      setLineWordsCurrent(on)
+      const o = await status(lineOf(UNREAD, 'working', WORDS))
+      expect(o).toEqual([{ id: UNREAD, why: 'same', news: false }])
+      expect(pendingRiding(SID)).toBeNull()
+      expect((await get(UNREAD)).reply).toBe(LONG)
+    })
+  }
+
+  it('a line that wrote nothing is told to its session once per thread and reason, whatever the switch says', async () => {
+    // An answered line on a card with nothing to read: not marked answered (nothing_to_read), told.
+    const o = await status(lineOf(EMPTY, 'answered', WORDS))
+    expect(o.map((x) => x.why)).toEqual(['nothing_to_read'])
+    expect((await get(EMPTY)).state).toBe('working')
     const ride = pendingRiding(SID)
-    expect(ride?.text).toContain(UNREAD)
-    expect(ride?.text).toContain(`at most ${o[0].room} characters`)
+    expect(ride?.text).toContain(EMPTY)
     expect(ride?.text).toContain('status answer')
     ride!.markTold()
     // The same line next time: the reason still stands, so it is not said again.
-    await status(lineOf(UNREAD, 'working', WORDS))
-    expect(pendingRiding(SID)).toBeNull()
-    expect((await get(UNREAD)).reply).toBe(LONG)
-    // Words that fit are written above the result; that write ends the reason, so the next one is told again.
-    expect((await status(lineOf(UNREAD, 'working', 'Chives in.'))).map((x) => x.why)).toEqual(['written'])
-    expect((await get(UNREAD)).reply).toContain(LONG)
-    await status(lineOf(UNREAD, 'waiting', WORDS))
-    expect(pendingRiding(SID)?.text).toContain(UNREAD)
-  })
-
-  it('with the switch off: nothing rides, as before', async () => {
-    const o = await status(lineOf(UNREAD, 'working', WORDS))
-    expect(o.map((x) => x.why)).toEqual(['kept_result'])
+    await status(lineOf(EMPTY, 'answered', WORDS))
     expect(pendingRiding(SID)).toBeNull()
   })
 })
