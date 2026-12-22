@@ -23,5 +23,5 @@
 /* The line a row's key stands on (request-view-tree.tsx RowLine). The row he came from (back in the
    Tree after its card) is the list's selected row: the light accent fill, under the key, in the key's corner. */
 .org-request-tree-line { display: flex; min-width: 0; border-radius: var(--radius-sm); }
-.org-request-tree-line:has(> [aria-current='true']) { background: var(--accent-subtle); }
+.org-request-tree-line:has(> .org-request-tree-open[aria-current='true']) { background: var(--accent-subtle); }
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .org-request-tree-open.btn { min-height: 44px; align-items: center; } }
