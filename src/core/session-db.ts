@@ -1004,9 +1004,11 @@ export function _sessionDbOpenForTesting(): boolean {
  * Intended for test teardown and graceful shutdown.
  */
 export function closeDb(): void {
-  // The sections since the last line: a clean stop keeps its last minutes.
-  reportWriteSections();
   closes += 1;
+  // The sections since the last line, a clean stop's last minutes: the writes this close makes give
+  // up counted in it (they give up only on their next try, after it).
+  countClosedWaits();
+  reportWriteSections();
   for (const fn of onClose) fn();
   // Its reads waiting answer from the store if it is open again by then, else fail (readRepeatedSessionRowsOffLoop).
   offLoopReader?.reader.close();
@@ -1184,13 +1186,23 @@ export const WRITE_SECTIONS_REPORT_MS = 10 * 60_000;
 
 // The numbers of a label, at its slot: sections; statement ms (the section's own work, its
 // transaction or savepoint included) and the longest; BEGIN IMMEDIATE ms (every try); COMMIT ms and
-// the longest; waits that got the lock and their ms (off the loop); waits given up; sections run inside
-// a caller's transaction (a savepoint, no BEGIN or COMMIT of their own).
+// the longest; waits that got the lock and their ms (off the loop); waits given up because the lock
+// stayed held past the budget (contention) and because the store closed; sections run inside a
+// caller's transaction (a savepoint, no BEGIN or COMMIT of their own) and their statement ms.
+//
+// stmtMs is inclusive: a section's statements take in every section nested in them, which counts its
+// own statements under its own label too (and in nestedMs). A label's numbers are right on their own;
+// a total over labels takes stmtMs - nestedMs, or the nested work is counted twice.
 const S_N = 0, S_STMT_MS = 1, S_STMT_MAX_MS = 2, S_BEGIN_MS = 3, S_COMMIT_MS = 4, S_COMMIT_MAX_MS = 5;
-const S_LOCK_WAITS = 6, S_LOCK_WAIT_MS = 7, S_GAVE_UP = 8, S_NESTED = 9, S_FIELDS = 10;
+const S_LOCK_WAITS = 6, S_LOCK_WAIT_MS = 7, S_GAVE_UP_BUSY = 8, S_GAVE_UP_CLOSED = 9, S_NESTED = 10, S_NESTED_MS = 11, S_FIELDS = 12;
 const sectionLabels: string[] = [...WRITE_SECTION_LABELS];
 const sectionIndex = new Map<string, number>(sectionLabels.map((l, i) => [l, i * S_FIELDS]));
 let sectionCounts = new Float64Array(sectionLabels.length * S_FIELDS);
+/**
+ * Per label, the sections waiting for the lock now that no close has counted yet: kept apart from the
+ * numbers (a line starts those again; a wait goes on). closeDb counts them as given up (countClosedWaits).
+ */
+let sectionsWaiting = new Float64Array(sectionLabels.length);
 let sectionsSince = performance.now();
 let sectionsTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -1208,6 +1220,9 @@ function sectionSlot(label: string): number {
     const grown = new Float64Array(sectionLabels.length * S_FIELDS);
     grown.set(sectionCounts);
     sectionCounts = grown;
+    const waiting = new Float64Array(sectionLabels.length);
+    waiting.set(sectionsWaiting);
+    sectionsWaiting = waiting;
   }
   sectionCounts[at + S_N] += 1;
   return at;
@@ -1227,7 +1242,7 @@ function countedBegin(at: number, handle: DatabaseType): boolean {
  * `fn` in handle.transaction, its time counted to the section at `at` as its statements: inside
  * runLocked's BEGIN, or a section with none of its own (in a caller's transaction, a replica's read).
  */
-function countedStatements<T>(at: number, handle: DatabaseType, fn: (db: DatabaseType) => T): T {
+function countedStatements<T>(at: number, handle: DatabaseType, fn: (db: DatabaseType) => T, nested = false): T {
   const start = performance.now();
   try {
     return handle.transaction(fn)(handle);
@@ -1235,31 +1250,54 @@ function countedStatements<T>(at: number, handle: DatabaseType, fn: (db: Databas
     const ms = performance.now() - start;
     sectionCounts[at + S_STMT_MS] += ms;
     if (ms > sectionCounts[at + S_STMT_MAX_MS]) sectionCounts[at + S_STMT_MAX_MS] = ms;
+    if (nested) sectionCounts[at + S_NESTED_MS] += ms;
   }
+}
+
+/** A close: every section waiting for the lock gives up on its next try, counted now so it is on the close's line. */
+function countClosedWaits(): void {
+  for (let i = 0; i < sectionsWaiting.length; i++) {
+    if (sectionsWaiting[i] === 0) continue;
+    sectionCounts[i * S_FIELDS + S_GAVE_UP_CLOSED] += sectionsWaiting[i];
+    sectionsWaiting[i] = 0;
+  }
+}
+
+/** Whether any number of the label at `at` moved since the last line (a wait that ended after it moves no n). */
+function sectionMoved(at: number): boolean {
+  for (let k = 0; k < S_FIELDS; k++) if (sectionCounts[at + k] !== 0) return true;
+  return false;
 }
 
 /** Ms to the microsecond: a section's statements often take less than 0.1 ms. */
 const micro = (ms: number): number => Math.round(ms * 1000) / 1000;
 
-/** The line of totals since the last one (labels that ran only), then the numbers start again. */
+/**
+ * The line of totals since the last one, then the numbers start again: every label any of whose
+ * numbers moved (a section that started before the last line and ended after it moves its own, not
+ * n). pid: another process that opens the store (a CLI command) writes its lines to the same day's
+ * file, and a reader sums per process.
+ */
 function reportWriteSections(): void {
   const now = performance.now();
   const sections: Array<Record<string, string | number>> = [];
   for (let i = 0; i < sectionLabels.length; i++) {
     const at = i * S_FIELDS;
-    if (sectionCounts[at + S_N] === 0) continue;
+    if (!sectionMoved(at)) continue;
     const c = sectionCounts;
     sections.push({
       label: sectionLabels[i], n: c[at + S_N], stmtMs: micro(c[at + S_STMT_MS]), stmtMaxMs: micro(c[at + S_STMT_MAX_MS]),
       beginMs: micro(c[at + S_BEGIN_MS]), commitMs: micro(c[at + S_COMMIT_MS]), commitMaxMs: micro(c[at + S_COMMIT_MAX_MS]),
-      lockWaits: c[at + S_LOCK_WAITS], lockWaitMs: micro(c[at + S_LOCK_WAIT_MS]), gaveUp: c[at + S_GAVE_UP], nested: c[at + S_NESTED],
+      lockWaits: c[at + S_LOCK_WAITS], lockWaitMs: micro(c[at + S_LOCK_WAIT_MS]),
+      gaveUpBusy: c[at + S_GAVE_UP_BUSY], gaveUpClosed: c[at + S_GAVE_UP_CLOSED],
+      nested: c[at + S_NESTED], nestedMs: micro(c[at + S_NESTED_MS]),
     });
   }
   const perMs = Math.round(now - sectionsSince);
   sectionsSince = now;
   if (sections.length === 0) return;
   sectionCounts.fill(0);
-  log.session.info('session-db: write sections', { perMs, sections });
+  log.session.info('session-db: write sections', { pid: process.pid, perMs, sections });
 }
 
 /** Tests: the line of totals now, as the timer writes it. */
@@ -1297,7 +1335,7 @@ function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: Data
     const handle = handleNow();
     if (handle.inTransaction) {
       sectionCounts[at + S_NESTED] += 1;
-      return countedStatements(at, handle, fn);
+      return countedStatements(at, handle, fn, true);
     }
     if (countedBegin(at, handle)) return runLocked(handle, fn, at);
     return waitForLockThenRun(label, handleNow, fn, at);
@@ -1407,43 +1445,50 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
   let delay = 1;
   let looked = false;
   lockWaitStats.retries += 1;
-  for (;;) {
-    const waited = performance.now() - start;
-    // While the lock is still held: which processes have the store open (at most once a minute).
-    if (!looked && waited >= LOCK_WAIT_LOG_MS) {
-      looked = true;
-      lookForHolders(SESSION_DB_PATH, 'BEGIN IMMEDIATE', waited);
+  const waitingAt = at / S_FIELDS;
+  sectionsWaiting[waitingAt] += 1;
+  try {
+    for (;;) {
+      const waited = performance.now() - start;
+      // While the lock is still held: which processes have the store open (at most once a minute).
+      if (!looked && waited >= LOCK_WAIT_LOG_MS) {
+        looked = true;
+        lookForHolders(SESSION_DB_PATH, 'BEGIN IMMEDIATE', waited);
+      }
+      if (waited >= lockBudgetMs) {
+        lockWaitStats.gaveUp += 1;
+        sectionCounts[at + S_GAVE_UP_BUSY] += 1;
+        log.session.warn('session-db: write gave up waiting for the lock', { waitedMs: Math.round(waited), tries });
+        throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
+      delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
+      // The store closed during the wait (a shutdown, a test's teardown): give up, never open it
+      // again behind the close and commit there, which would leave its handles open after it.
+      if (closes !== closesAtStart) {
+        // Counted as given up by the close (countClosedWaits), on its line.
+        lockWaitStats.gaveUp += 1;
+        log.session.info('session-db: a write waiting for the lock gave up, the store closed', { tries });
+        throw Object.assign(new Error('session-db: the store closed while this write waited for the lock'), { code: 'SESSION_DB_CLOSED' });
+      }
+      // A test's wipe in the wait replaced the connection: try on the one there is now.
+      const handle = handleNow();
+      if (inLabelledSection(label, () => countedBegin(at, handle))) {
+        const total = performance.now() - start;
+        lockWaitStats.waits += 1;
+        lockWaitStats.waitedMs += total;
+        if (total > lockWaitStats.maxMs) lockWaitStats.maxMs = total;
+        sectionCounts[at + S_LOCK_WAITS] += 1;
+        sectionCounts[at + S_LOCK_WAIT_MS] += total;
+        if (total >= LOCK_WAIT_LOG_MS) log.session.info('session-db: write waited for the lock', { waitedMs: Math.round(total), tries });
+        return inLabelledSection(label, () => runLocked(handle, fn, at));
+      }
+      tries += 1;
+      lockWaitStats.retries += 1;
     }
-    if (waited >= lockBudgetMs) {
-      lockWaitStats.gaveUp += 1;
-      sectionCounts[at + S_GAVE_UP] += 1;
-      log.session.warn('session-db: write gave up waiting for the lock', { waitedMs: Math.round(waited), tries });
-      throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
-    delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
-    // The store closed during the wait (a shutdown, a test's teardown): give up, never open it
-    // again behind the close and commit there, which would leave its handles open after it.
-    if (closes !== closesAtStart) {
-      lockWaitStats.gaveUp += 1;
-      sectionCounts[at + S_GAVE_UP] += 1;
-      log.session.info('session-db: a write waiting for the lock gave up, the store closed', { tries });
-      throw Object.assign(new Error('session-db: the store closed while this write waited for the lock'), { code: 'SESSION_DB_CLOSED' });
-    }
-    // A test's wipe in the wait replaced the connection: try on the one there is now.
-    const handle = handleNow();
-    if (inLabelledSection(label, () => countedBegin(at, handle))) {
-      const total = performance.now() - start;
-      lockWaitStats.waits += 1;
-      lockWaitStats.waitedMs += total;
-      if (total > lockWaitStats.maxMs) lockWaitStats.maxMs = total;
-      sectionCounts[at + S_LOCK_WAITS] += 1;
-      sectionCounts[at + S_LOCK_WAIT_MS] += total;
-      if (total >= LOCK_WAIT_LOG_MS) log.session.info('session-db: write waited for the lock', { waitedMs: Math.round(total), tries });
-      return inLabelledSection(label, () => runLocked(handle, fn, at));
-    }
-    tries += 1;
-    lockWaitStats.retries += 1;
+  } finally {
+    // A close since the wait began counted it already (countClosedWaits).
+    if (closes === closesAtStart) sectionsWaiting[waitingAt] -= 1;
   }
 }
 

@@ -4,7 +4,9 @@
  * that ran and every section of it. Against a real store in a temp home:
  *  - per label, the line's n is the number of sections that ran, on the free path and after a wait for the lock;
  *  - a section inside a caller's transaction is counted as nested, with no BEGIN or COMMIT of its own;
- *  - a section that gives up waiting for the lock is counted as gaveUp;
+ *  - a section that gives up waiting for the lock is counted as gaveUpBusy, one the store's close stops as
+ *    gaveUpClosed, on the close's own line; a wait that ends after a line is on the next one, with no n;
+ *  - a nested section's statements are its nestedMs too (its parent's stmtMs takes them in);
  *  - the line holds labels and numbers only;
  *  - the labels it keeps numbers for from the start are the literal labels of src/ (the label ratchet's scan).
  */
@@ -26,12 +28,13 @@ import { log } from '../../src/logging/index.js'
 const ROOT = path.resolve(__dirname, '../..')
 const SID = '44444444-4444-4444-8444-444444444444'
 const MESSAGE = 'session-db: write sections'
-const FIELDS = ['label', 'n', 'stmtMs', 'stmtMaxMs', 'beginMs', 'commitMs', 'commitMaxMs', 'lockWaits', 'lockWaitMs', 'gaveUp', 'nested']
+const FIELDS = ['label', 'n', 'stmtMs', 'stmtMaxMs', 'beginMs', 'commitMs', 'commitMaxMs', 'lockWaits', 'lockWaitMs', 'gaveUpBusy', 'gaveUpClosed', 'nested', 'nestedMs']
 
 type Section = Record<string, number | string>
+type Line = { pid: number; perMs: number; sections: Section[] }
 /** The write-sections lines the spy saw, each as its meta. */
-function lines(info: ReturnType<typeof vi.spyOn>): Array<{ perMs: number; sections: Section[] }> {
-  return info.mock.calls.filter((c) => c[0] === MESSAGE).map((c) => c[1] as { perMs: number; sections: Section[] })
+function lines(info: ReturnType<typeof vi.spyOn>): Line[] {
+  return info.mock.calls.filter((c) => c[0] === MESSAGE).map((c) => c[1] as Line)
 }
 /** The one line's entry for `label`. */
 function entry(info: ReturnType<typeof vi.spyOn>, label: string): Section | undefined {
@@ -77,10 +80,10 @@ describe('session write sections counted per label', () => {
     await holder.release()
     await waited
     sessionDb._reportWriteSectionsForTesting()
-    expect(entry(info, 'test.count-a')).toMatchObject({ n: 7, lockWaits: 0, gaveUp: 0, nested: 0 })
-    expect(entry(info, 'test.count-b')).toMatchObject({ n: 3, lockWaits: 0, gaveUp: 0, nested: 0 })
+    expect(entry(info, 'test.count-a')).toMatchObject({ n: 7, lockWaits: 0, gaveUpBusy: 0, gaveUpClosed: 0, nested: 0 })
+    expect(entry(info, 'test.count-b')).toMatchObject({ n: 3, lockWaits: 0, gaveUpBusy: 0, gaveUpClosed: 0, nested: 0 })
     const w = entry(info, 'test.count-waited')!
-    expect(w).toMatchObject({ n: 1, lockWaits: 1, gaveUp: 0, nested: 0 })
+    expect(w).toMatchObject({ n: 1, lockWaits: 1, gaveUpBusy: 0, gaveUpClosed: 0, nested: 0 })
     expect(w.lockWaitMs as number).toBeGreaterThan(0)
     for (const label of ['test.count-a', 'test.count-b', 'test.count-waited']) {
       const e = entry(info, label)!
@@ -111,8 +114,13 @@ describe('session write sections counted per label', () => {
       sessionDb.transactionWhenFree('test.inner', write('inner'))
     })
     sessionDb._reportWriteSectionsForTesting()
-    expect(entry(info, 'test.outer')).toMatchObject({ n: 1, nested: 0 })
-    expect(entry(info, 'test.inner')).toMatchObject({ n: 1, nested: 1, beginMs: 0, commitMs: 0, commitMaxMs: 0, lockWaits: 0 })
+    expect(entry(info, 'test.outer')).toMatchObject({ n: 1, nested: 0, nestedMs: 0 })
+    const inner = entry(info, 'test.inner')!
+    expect(inner).toMatchObject({ n: 1, nested: 1, beginMs: 0, commitMs: 0, commitMaxMs: 0, lockWaits: 0 })
+    // All of the inner section's statements ran nested, inside the outer one's (whose stmtMs takes them in).
+    expect(inner.nestedMs as number).toBeGreaterThan(0)
+    expect(inner.nestedMs).toBe(inner.stmtMs)
+    expect(entry(info, 'test.outer')!.stmtMs as number).toBeGreaterThanOrEqual(inner.stmtMs as number)
   })
 
   it('counts a section that gave up waiting for the lock', async () => {
@@ -124,7 +132,51 @@ describe('session write sections counted per label', () => {
       await holder.release()
     }
     sessionDb._reportWriteSectionsForTesting()
-    expect(entry(info, 'test.gave-up')).toMatchObject({ n: 1, gaveUp: 1, lockWaits: 0, stmtMs: 0, commitMs: 0 })
+    // The lock stayed held past the budget: contention, not a close.
+    expect(entry(info, 'test.gave-up')).toMatchObject({ n: 1, gaveUpBusy: 1, gaveUpClosed: 0, lockWaits: 0, stmtMs: 0, commitMs: 0 })
+  }, 30_000)
+
+  it('a wait that began before a line and gave up after it is on the next line, though the label did not start again', async () => {
+    sessionDb._setSessionLockBudgetForTesting(300)
+    const holder = await holdWriteLock(sessionDb.SESSION_DB_PATH)
+    let gaveUp: Promise<unknown>
+    try {
+      const waiting = sessionDb.transactionWhenFree('test.across', write('never'))
+      expect(waiting).toBeInstanceOf(Promise)
+      gaveUp = expect(waiting).rejects.toMatchObject({ code: 'SQLITE_BUSY' })
+      // The line while it waits: it started, nothing else yet.
+      sessionDb._reportWriteSectionsForTesting()
+      await gaveUp
+    } finally {
+      await holder.release()
+    }
+    // Another label runs, so the next line has something of its own as well.
+    sessionDb.transactionWhenFree('test.other', write('other'))
+    sessionDb._reportWriteSectionsForTesting()
+    const all = lines(info)
+    expect(all).toHaveLength(2)
+    expect(all[0]!.sections.find((s) => s.label === 'test.across')).toMatchObject({ n: 1, gaveUpBusy: 0 })
+    expect(all[1]!.sections.find((s) => s.label === 'test.across')).toMatchObject({ n: 0, gaveUpBusy: 1, gaveUpClosed: 0 })
+  }, 30_000)
+
+  it('a write the store\'s close stops is counted on the close\'s own line, as gaveUpClosed, once', async () => {
+    const holder = await holdWriteLock(sessionDb.SESSION_DB_PATH)
+    try {
+      const waiting = sessionDb.transactionWhenFree('test.closed', write('never'))
+      expect(waiting).toBeInstanceOf(Promise)
+      const stopped = expect(waiting).rejects.toMatchObject({ code: 'SESSION_DB_CLOSED' })
+      sessionDb.closeDb()
+      // The close's line has it, before the write itself sees the close on its next try.
+      const all = lines(info)
+      expect(all).toHaveLength(1)
+      expect(all[0]!.sections.find((s) => s.label === 'test.closed')).toMatchObject({ n: 1, gaveUpClosed: 1, gaveUpBusy: 0, lockWaits: 0 })
+      await stopped
+    } finally {
+      await holder.release()
+    }
+    // Not counted again when it gives up.
+    sessionDb._reportWriteSectionsForTesting()
+    expect(lines(info).flatMap((l) => l.sections).filter((s) => s.label === 'test.closed')).toHaveLength(1)
   }, 30_000)
 
   it('the line holds labels and numbers only', () => {
@@ -134,8 +186,10 @@ describe('session write sections counted per label', () => {
     const all = lines(info)
     expect(all).toHaveLength(1)
     const line = all[0]
-    expect(Object.keys(line!).sort()).toEqual(['perMs', 'sections'])
+    expect(Object.keys(line!).sort()).toEqual(['perMs', 'pid', 'sections'])
     expect(Number.isFinite(line!.perMs)).toBe(true)
+    // The writing process: another one that opens the store writes to the same day's log.
+    expect(line!.pid).toBe(process.pid)
     expect(line!.sections.length).toBeGreaterThanOrEqual(2)
     for (const s of line!.sections) {
       expect(Object.keys(s).sort()).toEqual([...FIELDS].sort())
