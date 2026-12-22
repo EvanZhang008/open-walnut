@@ -14,9 +14,12 @@
  * with the cards (`data-scrolls-away`). With nothing in it, in a list where the key
  * may come (`kept`), its room is kept, empty and unmarked (the same element, named as the room and
  * not as the bar), so the key's coming and going moves no card; else there is no row
- * (thread-list-bar-model.ts barRow). In a narrow row with three keys or more its keys are drawn tight
- * (Clear all without its number, as on a card) beside the count; only a row with no room for both puts
- * them on a line of their own under it (barFit, useBarFit.ts).
+ * (thread-list-bar-model.ts barRow).
+ *
+ * The row's height depends only on its width and on which lines it has, never on the words in a line:
+ * under a count the keys stand at the right of the count's line in a wide row and on a line of their
+ * own under it in a narrow one, by the row's width alone (thread-list-bar.css, a container query).
+ * That line is there whenever a key is or may come (`kept`), so Clear all's coming adds no line.
  *
  * After a press on the key the focus follows one rule (thread-list-bar-model.ts focusAfterClear),
  * read once the list stands still: the key keeps it while it is still drawn, else the first card that
@@ -27,12 +30,11 @@ import { Children, useEffect, useLayoutEffect, useReducer, useRef, useState, typ
 import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
-import { CLEAR_ALL_WORD, clearAllName } from './stay-words';
+import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_ROW, barKeptAtTop, barRow, clearKeyRoom, clearKeyWords, keepFocusAfterClear, keepTabFocusBelowBar, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
+import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keepTabFocusBelowBar, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
-import { BarKeysTight, CLEAR_ROOM, useBarFit } from './useBarFit';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
 import type { ThreadSweep } from './useThreadSweep';
@@ -57,15 +59,6 @@ export interface ThreadListBarProps {
   children?: ReactNode;
 }
 
-/**
- * The key's words with its number, over the room of its widest label (thread-list-bar-model.ts
- * clearKeyRoom; thread-list-bar.css): a count that gains a digit changes no width. A tight key says no number.
- */
-function ClearWords({ n, tight }: { n: number; tight: boolean }) {
-  if (tight) return <>{CLEAR_ALL_WORD}</>;
-  return <span className="thread-list-clear-words" data-room={clearKeyRoom(n)}><span>{clearKeyWords(n)}</span></span>;
-}
-
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
 const NO_ROW = { current: null };
 
@@ -74,26 +67,20 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const more = Children.toArray(children);
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
   const rowRef = useRef<HTMLDivElement>(null);
-  const lastN = useRef(1);
   const keyRef = useRef<HTMLButtonElement>(null);
-  // Three keys or more, counting a Clear all that may come: in a narrow row they are drawn tight, and only
-  // a row that still has no room for the count beside them stacks them under it (thread-list-bar-model.ts
-  // barFit). Counted with the key that may come, so its coming and going never changes the layout.
-  const fit = useBarFit(rowRef, row === 'bar' && more.length + (clear || kept ? 1 : 0) >= 3, kept, !!clear);
-  const tight = fit !== 'line';
   // Kept at the top of the list's view only while it takes no more than its share of it (barKeptAtTop):
   // in a short pane it is the list's first row and scrolls away with the cards. Read as the row and
   // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
-  // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size, row width or layout of its keys decides afresh.
+  // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size or row width decides afresh.
   const [atTop, setAtTop] = useState(true);
   useLayoutEffect(() => {
     const el = rowRef.current;
     // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
     const view = row === 'bar' && el && typeof getComputedStyle === 'function' ? scrollBoxOf(el) : null;
     if (!el || !view) { setAtTop(true); return; }
-    // A new width, or a new layout of its keys (barFit, a frame after the width: this effect runs again),
-    // is a new layout too: the window resized (2026-12-20, from 359 to 1256 px the view kept its 312 px by
-    // chance, and the row, 72 px of it on one line, stayed unkept from the 192 px it took stacked at 359).
+    // A new width is a new layout too (the row's lines are laid out by its width: thread-list-bar.css):
+    // the window resized (2026-12-20, from 359 to 1256 px the view kept its 312 px by chance, and the
+    // row, 72 px of it on one line, stayed unkept from the 192 px it took at 359).
     let seen = { view: -1, width: -1, kept: true };
     const read = () => {
       const h = view.clientHeight;
@@ -108,7 +95,7 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     ro.observe(el);
     ro.observe(view);
     return () => ro.disconnect();
-  }, [row, fit]);
+  }, [row]);
   const keptAtTop = row === 'bar' && atTop;
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
@@ -133,12 +120,6 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     stopFocus.current = keepFocusAfterClear(pressed.list, () => keyRef.current, door, pressed.letGo);
   });
   useLayoutEffect(() => () => stopFocus.current?.(), []);
-  // While Clear all may come, the keys' column keeps its room (the key drawn unseen in its place): what
-  // stands beside it (the count, the decisions key under it when both do not fit) keeps its width, so the
-  // row's height stays as the key comes and goes (2026-12-20, QA on a copy of his data: a row of 442 px, 72
-  // px tall, 95 once the key came, the decisions key gone under the count). Its words read the last count.
-  const slotKept = row === 'bar' && kept;
-  if (clear) lastN.current = clear.n;
   if (row === 'none') return null;
   const press = (key: HTMLButtonElement) => {
     const list = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
@@ -149,14 +130,13 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     drawn();
   };
   return (
-    <div ref={rowRef} className={BAR_ROW} {...(tight ? { 'data-fit': fit } : {})} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
+    <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
-      {(more.length > 0 || clear || slotKept) && (
+      {/* The keys' line: there under a count while Clear all may come too, nothing in it, so the key's coming adds no line to a narrow row. */}
+      {(more.length > 0 || clear || (swept && kept)) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
-          {clear && <button ref={keyRef} type="button" className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}><ClearWords n={clear.n} tight={tight} /></button>}
-          {/* Its room while it is not there: the same key drawn unseen (thread-list-bar.css), so the keys' column keeps its width. */}
-          {!clear && slotKept && <span className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} {...{ [CLEAR_ROOM]: '' }} aria-hidden="true"><ClearWords n={lastN.current} tight={tight} /></span>}
-          <BarKeysTight.Provider value={tight}>{more}</BarKeysTight.Provider>
+          {clear && <button ref={keyRef} type="button" className="btn btn-sm" data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{clearKeyWords(clear.n)}</button>}
+          {more}
         </div>
       )}
     </div>

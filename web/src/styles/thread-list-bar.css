@@ -3,35 +3,62 @@
    its right the list's keys ("Clear all (n)", experiment threads_ack_clear). With neither, and no key
    that may come, there is no row: every rule here hangs on the row. */
 
-/* Two columns: what is said takes the room, the keys keep theirs at the right and never move down. A
-   key's column is as wide as its keys, and no wider with none (the gap is the keys' own margin).
-   One row, at least one key's line tall whatever is in it: a row with nothing in it (its room kept
-   for a key that may come, thread-list-bar-model.ts barRow) is exactly as tall as with the key, so
-   the key's coming and going moves nothing below. */
+/* ONE RULE: the row's height depends only on its WIDTH and on which LINES it has, never on the words
+   in a line. No line of the row wraps by what it says: the count's line cuts its note, the keys never
+   wrap, and where a part of a line goes to a line of its own is decided by the row's width alone, in
+   the two container queries below. Held by tests/e2e/browser/thread-list-bar-one-height.spec.ts, which
+   draws every wording at every width and fails when a new thing in the row can change its height. */
+
+/* The row is its own query container and one grid of two columns: what is said takes the room, the
+   keys keep theirs at the right. One line at least, one key's line tall whatever is in it: a row with
+   nothing in it (its room kept for a key that may come, thread-list-bar-model.ts barRow) is exactly as
+   tall as with the key, so the key's coming and going moves nothing below. The sweep's own box draws
+   nothing (thread-sweep.css): its lines and the keys are lines of this grid, 4 px apart. */
 .thread-list-bar {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(28px, auto); align-items: start;
+  container: thread-list-bar / inline-size;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(28px, auto); row-gap: 4px; align-items: start;
   margin: 0 -4px; padding: 4px;
   font-size: var(--font-size-md);
 }
-/* The keys: one plain row, as tall as the count's line beside it, and never more than that one line
-   whatever the width (the keys do not wrap; each is a .btn, whose words do not wrap either). The grid
-   counts on it: what the sweep says is one item in row 1 that spans both columns, only its first line
-   (the count) keeps to column 1, and the keys are laid over column 2 of that same row. Keys taller
-   than the count's line would stand over the lines the sweep draws under its count. Held by
-   tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). A narrow row with three keys
-   draws them tight, or on a line of their own (`data-fit`, at the end of this file). */
+/* The keys: one plain row at the right, never more than one line whatever the width (the keys do not
+   wrap; each is a .btn, whose words do not wrap either). Clear all is the first of them, so it comes,
+   goes and gains a digit at the left of the keys that are always there, which stay where they are.
+   With no count in the row (the sweep off) they stand on the row's one line. */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
-/* Clear all's room while it may come and is not there (ThreadListBar.tsx): the key drawn unseen, so the
-   keys' column, and what stands beside it, keep their width as it comes and goes. */
-.thread-list-bar-keys > [data-clear-room] { visibility: hidden; pointer-events: none; }
-/* Clear all's words with its number (ThreadListBar.tsx ClearWords): drawn over the unseen room of its
-   widest label (`data-room`, thread-list-bar-model.ts clearKeyRoom), in tabular figures, so the key and
-   its room are as wide at 9 as at 10 and at 99 as at 100: nothing in the row moves when only the number
-   changes. */
-/* The words take no pointer of their own: the point at the key's middle is the key itself. */
-.thread-list-clear-words { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; pointer-events: none; }
-.thread-list-clear-words::before { content: attr(data-room); grid-area: 1 / 1; visibility: hidden; }
-.thread-list-clear-words > span { grid-area: 1 / 1; }
+/* Under a count, a narrow row: the count's line first, the row's whole width; the keys on the line
+   under it, at its right (there before any key is, while Clear all may come: ThreadListBar.tsx); then
+   the sweep's other lines, each the row's whole width. */
+.thread-sweep > .thread-sweep-top { grid-row: 1; }
+.thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
+/* THE KEYS' THRESHOLD, written once: from this width of the row the keys stand at the right of the
+   count's line, always; under it they are on their own line, always. It is what that line holds at
+   its widest, measured in Chromium in a phone layout (its List / Tree is the wider one), in px:
+     170  the words in the count's place, "All recent seen, 999 older" (the widest count key, "999 to acknowledge", is 129)
+   +   4  the line's gap, less what the dot before the decisions key takes back (thread-sweep.css)
+   + 115  the decisions key behind its dot, "99 decisions open"
+   +   8  the line's gap before the note (the note is always in the line; it is cut to nothing)
+   +   8  the keys' margin
+   +  98  "Clear all (999)"
+   +   6 + 94   the keys' gap, List / Tree
+   +   6 + 105  the keys' gap, Organize while it runs ("Organizing" and its spinner, its widest)
+   = 614, and 26 to spare for a system font a little wider than the one measured. */
+@container thread-list-bar (min-width: 640px) {
+  .thread-sweep > .thread-sweep-top { grid-column: 1; }
+  .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
+}
+/* THE OLDER LINE'S THRESHOLD, written once (the line itself: thread-sweep.css): from this width of
+   the row the key "Acknowledge all before <day>" stands beside its words, always; under it the key is
+   on the line under them, always. What the line holds at its widest, in px:
+      10  the line's padding
+   + 158  "999 older cards not marked"
+   +  12  the gap
+   + 215  "Acknowledge all before Mar 30, 2026" (a day of another year says its year)
+   +  10  the line's padding
+   = 405, and 15 to spare (a font wider than that cuts the words with an ellipsis, never the key). */
+@container thread-list-bar (min-width: 420px) {
+  .thread-list-bar .thread-sweep-older { flex-wrap: nowrap; }
+  .thread-list-bar .thread-sweep-older-words { flex: 0 1 auto; }
+}
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
    thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,
@@ -58,44 +85,19 @@
 .org-threads:has(> [data-thread-list-bar]) > .org-thread-list { isolation: isolate; }
 /* Cards scrolled under it (thread-sweep-stuck.ts): an edge at its bottom, only then. */
 .thread-list-bar[data-stuck] { box-shadow: 0 -12px 0 var(--bg), 0 1px 0 var(--border); }
-/* A bar row with a segmented switch among its keys (the list's List / Tree, thread-cards-tree.tsx;
-   ThreadListBar.tsx `segmented`). On a phone a segment is drawn 44 px tall (choice-controls.css, the
-   finger rule at its one definition), its track 48: the row stands 48 tall and centres the count and
-   every key on its middle line (standard.md: a strip taller than its keys centres them, never
-   stretches them). What the sweep writes under its count starts below that line, clear of the keys. */
+/* On a phone a key takes a finger, 44 px tall about its middle (buttons.css): under a count each line
+   of the row that holds keys is that tall and centres them, so the targets of one line never meet
+   those of the line above or below it. With a segmented switch among the keys (the list's List / Tree,
+   thread-cards-tree.tsx; ThreadListBar.tsx `segmented`), whose segments are drawn 44 px tall in a
+   track of 48 (choice-controls.css), every such line and the row's one line are 48 (standard.md: a
+   strip taller than its keys centres them, never stretches them). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar .thread-sweep-top,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar .thread-sweep-refused,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar .thread-sweep-older,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar .thread-sweep-undone { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] .thread-sweep-top,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
-  /* The count's line wraps on a phone (its decisions key goes under the count): a zero-width strut, the
-     first item of its first line, makes that line 48 tall, so the count key is centred on the row's
-     middle line and what wraps comes under it. Its negative margin takes back the line's gap. */
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] .thread-sweep-top::before {
-    content: ''; flex: none; width: 0; height: 48px; margin-right: -8px;
-  }
 }
-
-/* A narrow row with three keys or more (thread-list-bar-model.ts barFit, ThreadListBar.tsx `data-fit`):
-   its keys drawn tight (each the standard's .btn-tight) a little closer together, beside the count. A
-   row that still has no room for the count beside them (`stacked`) keeps the count on its first line and
-   puts the keys on the line under it, at its right, then the sweep's other lines, each the row's whole
-   width (an exception to the two columns above). On a phone the count's line keeps its 48 px strut
-   there, so the 44 px of the count key and of the keys under it never meet. Held by
-   tests/e2e/browser/thread-list-bar-short-pane.spec.ts. */
-.thread-list-bar[data-fit] > .thread-list-bar-keys { gap: 4px; margin-left: 6px; }
-/* What the sweep says of the card in his focus, a live region always in the count's line: empty, it
-   gives back the line's gap, so it never takes a line of its own after a count that fills its line (in
-   WebKit it did, 4 px of the line's row gap, as Clear all came). */
-.thread-list-bar .thread-sweep-note:empty { margin-left: -8px; }
-/* The count key keeps its own width there: never squeezed under its words (a phone's .btn min-width
-   replaces the flex item's own minimum), so the row reads its width as it is (useBarFit.ts). */
-.thread-list-bar[data-fit] .thread-sweep-top > .btn { flex-shrink: 0; }
-/* Stacked: the count first, the line he reads first; the keys on the line under it, at its right; then
-   the sweep's other lines. The sweep's own box steps aside (display: contents: it draws nothing of its
-   own, and its parts are found by their own names) so its parts and the keys share the row's lines. */
-.thread-list-bar[data-fit='stacked'] > .thread-sweep { display: contents; }
-.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-top { grid-column: 1 / -1; grid-row: 1; }
-.thread-list-bar[data-fit='stacked'] > .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin: 4px 0 0; }
-.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-refused,
-.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-older,
-.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-undone,
-.thread-list-bar[data-fit='stacked'] > .thread-sweep > .org-thread-error { grid-column: 1 / -1; margin-top: 4px; }

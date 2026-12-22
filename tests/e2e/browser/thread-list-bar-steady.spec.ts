@@ -2,10 +2,11 @@
  * The Threads list's bar row holds still and covers nothing he focuses
  * (web/src/components/org/ThreadListBar.tsx, web/src/styles/thread-list-bar.css).
  *
- *  1. Only the number changes: nothing moves. Clear all's key, and its unseen room while it is not
- *     there, keep the width of the key's widest label (thread-list-bar-model.ts clearKeyRoom), so the
- *     count key, the decisions key, List / Tree and Organize stand at the same pixel with no key, with
- *     "Clear all (1)", "(9)" and "(10)" (QA 2026-12-20: about 7 px a digit). Ten real Acknowledges.
+ *  1. Clear all comes and its number grows: nothing else moves. The keys are at the row's right and
+ *     Clear all is the first of them, so it comes, and gains a digit, at the left of List / Tree and
+ *     Organize: the count key, the decisions key, List / Tree and Organize stand at the same pixel
+ *     with no key, with "Clear all (1)", "(9)" and "(10)", and the row is as tall (QA 2026-12-20:
+ *     about 7 px a digit). Ten real Acknowledges.
  *  2. A control that takes the keyboard focus is never under the row kept at the list's top: walking
  *     back up a scrolled list with Shift+Tab, in the Org page's rail AND in a task's Threads-only page
  *     (its see-through header over the scroller's top as well), what has the focus is below the row
@@ -27,7 +28,7 @@ import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Garden steady ${STAMP}`
-/** Wide enough that the rail's row draws its keys on one line with their words whole ("Clear all (n)"). */
+/** A wide window: the rail's row beside the chat. */
 const V: View = { width: 1800, height: 900, theme: 'light' }
 const ON = [...PROD, 'threads_ack_clear', 'threads_cards_tree', 'threads_organize', 'threads_sweep']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, [SWEEP_ID]: true, threads_one_card: true, threads_ack_stays: true }
@@ -80,15 +81,15 @@ const rowPlaces = (page: Page, root: string) => page.evaluate((sel) => {
   const out: Record<string, string> = {}
   const put = (name: string, el: Element | null) => { if (el) { const r = el.getBoundingClientRect(); out[name] = `${r.left.toFixed(1)} + ${r.width.toFixed(1)}` } }
   put('row', row)
-  put('keys', row.querySelector('.thread-list-bar-keys'))
   put('count', row.querySelector('[data-testid="thread-sweep-key"]'))
   put('decisions', row.querySelector('[data-testid="thread-sweep-open"]'))
   put('list', row.querySelector('[data-testid="org-threads-view-list"]'))
   put('tree', row.querySelector('[data-testid="org-threads-view-tree"]'))
-  row.querySelectorAll('.thread-list-bar-keys > :not([data-testid="thread-list-clear"]):not([data-clear-room])').forEach((el, i) => put(`key ${i}`, el))
-  // Clear all's own place, or its unseen room's.
-  put('clear', row.querySelector('[data-testid="thread-list-clear"], [data-clear-room]'))
-  return { places: out, fit: row.getAttribute('data-fit'), height: row.getBoundingClientRect().height }
+  row.querySelectorAll('.thread-list-bar-keys > :not([data-testid="thread-list-clear"])').forEach((el, i) => put(`key ${i}`, el))
+  const clear = row.querySelector('[data-testid="thread-list-clear"]')?.getBoundingClientRect()
+  // Clear all's right edge against the left edge of the key after it (px): it stands at their left.
+  const next = row.querySelector('[data-testid="thread-list-clear"]')?.nextElementSibling?.getBoundingClientRect()
+  return { places: out, clearToNext: clear && next ? next.left - clear.right : null, height: row.getBoundingClientRect().height }
 }, root)
 
 /**
@@ -196,9 +197,7 @@ test('the bar row moves nothing when only Clear all\'s number changes: no key, (
   const key = topKey(page)
   await expect(key).toHaveCount(0)
   const before = await rowPlaces(page, RAIL)
-  // One line with the words whole: the layout where the key says its number.
-  expect(before.fit, 'the row draws its keys on one line, their words whole').toBeNull()
-  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['keys', 'list', 'tree', 'clear']))
+  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['count', 'list', 'tree', 'key 0']))
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
   for (let n = 1; n <= 10; n++) {
     await acknowledge(page, A[A.length - n]!)
@@ -206,9 +205,8 @@ test('the bar row moves nothing when only Clear all\'s number changes: no key, (
     if (n === 1 || n === 9 || n === 10) read.push({ n, row: await rowPlaces(page, RAIL) })
   }
   for (const { n, row } of read) {
-    expect(row.places, `with Clear all (${n}) every key stands where it stood with no key`).toEqual(before.places)
+    expect(row.places, `with Clear all (${n}) the count and every other key stand where they stood with no key`).toEqual(before.places)
     expect(row.height, `with Clear all (${n}) the row is as tall`).toBe(before.height)
+    expect(Math.abs(row.clearToNext! - 6), `Clear all (${n}) stands at the left of the keys that are always there, the keys' gap away (px off 6)`).toBeLessThanOrEqual(0.5)
   }
-  // Its figures are tabular: every digit one width.
-  expect(await key.locator('.thread-list-clear-words').evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toContain('tabular-nums')
 })

@@ -13,16 +13,15 @@
  *  2. the row is kept at the top exactly when it takes no more than its share of the view; scrolled
  *     down, a row not kept is out of the view and the cards have all of it, a kept one stays at the top;
  *  3. at 390, an Acknowledge brings Clear all into the row and moves no card in his view, every frame
- *     for 3 s; with its three keys drawn tight the count keeps its line beside them, its words inside
- *     its key, every key on one middle line and no two tap targets meeting (thread-list-bar-model.ts barFit);
- *  4. in a window 20 px too narrow for one line with Clear all (about 360 px, wide enough without it)
- *     the count stays first and the keys take a line of their own under it, no tap target of one line
- *     meeting one of the other; the key lets the card go and a new Acknowledge brings it back, each with
- *     the row's height and the cards in his view kept (the room counted for a key that may come);
- *  5. at 1440 (the side bar's row is narrow too, about 356 px), the same one line of tight keys, held
- *     while a key runs (Organize, its words longer); an
- *     Acknowledge at the list's top brings Clear all in with the row's height and every card in his view
- *     unchanged, and Clear all takes it out with the height kept.
+ *     for 3 s. The row is narrow (under the keys' threshold, thread-list-bar.css): the count stays
+ *     first and the keys stand on a line of their own under it, the count's words inside its key,
+ *     every key on one middle line and no two tap targets meeting;
+ *  4. at 359 the same; the key lets the card go and a new Acknowledge brings it back, each with the
+ *     row's height and the cards in his view kept (the keys' line is there before the key is);
+ *  5. at 1440 (the side bar's row is narrow too, about 356 px) the same two lines; an Acknowledge at the
+ *     list's top brings Clear all in with the row's height and every card in his view unchanged, and
+ *     Clear all takes it out with the height kept.
+ * Every wording of the row at every width: thread-list-bar-one-height.spec.ts.
  * Made-up garden threads, seeded per run. Never production.
  */
 import fs from 'node:fs'
@@ -92,7 +91,6 @@ interface Read {
   view: number
   row: number
   kept: boolean
-  fit: string | null
   /** The row's top and bottom against the view's top (px). */
   rowTop: number
   rowBottom: number
@@ -106,7 +104,7 @@ const read = (page: Page): Promise<Read> => page.evaluate((rail) => {
   const v = body.getBoundingClientRect(), r = row.getBoundingClientRect()
   const whole = (sel: string) => { const el = row.querySelector<HTMLElement>(sel); if (!el) return false; const b = el.getBoundingClientRect(); return b.height > 0 && b.top >= v.top - 0.5 && b.bottom <= v.bottom + 0.5 }
   return {
-    view: body.clientHeight, row: Math.round(r.height), kept: row.hasAttribute('data-thread-list-bar'), fit: row.getAttribute('data-fit'),
+    view: body.clientHeight, row: Math.round(r.height), kept: row.hasAttribute('data-thread-list-bar'),
     rowTop: Math.round(r.top - v.top), rowBottom: Math.round(r.bottom - v.top),
     parts: { count: whole('[data-testid="thread-sweep-key"]'), older: whole('[data-testid="thread-sweep-older"]'), list: whole('[data-testid="org-threads-view-list"]'), tree: whole('[data-testid="org-threads-view-tree"]'), organize: whole('[data-testid="thread-organize-key"]') },
   }
@@ -217,26 +215,18 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
     const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
     if (x > 0.5 && y > 0.5) meet.push(`${a.t} and ${b.t}: ${Math.round(x)} x ${Math.round(y)} px`)
   }
-  // What one line needs: the count, its gap and the keys (thread-list-bar.css: 6 px in a tight row), against the row's width inside.
-  const cs = getComputedStyle(row)
-  const keysBox = row.querySelector<HTMLElement>('.thread-list-bar-keys')!.getBoundingClientRect()
-  // The count's side holds its widest key, as useBarFit.ts counts it (the decisions key goes under the count where both do not fit).
-  const side = Math.max(c.width, row.querySelector<HTMLElement>('[data-testid="thread-sweep-decisions"]')?.getBoundingClientRect().width ?? 0)
-  const need = Math.ceil(side + 6 + keysBox.width)
-  const inner = Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))
-  return { need, inner, countBottom: Math.round(c.bottom), keysTop: Math.round(Math.min(...keys.map((k) => k.getBoundingClientRect().top))), fit: row.getAttribute('data-fit'), spill: count.scrollWidth - count.clientWidth, inPane: c.left >= v.left - 0.5 && c.right <= v.right + 0.5, countMid: mid(count), mids: keys.map(mid), apart, meet, words: keys[0]!.textContent }
+  return { countBottom: Math.round(c.bottom), keysTop: Math.round(Math.min(...keys.map((k) => k.getBoundingClientRect().top))), spill: count.scrollWidth - count.clientWidth, inPane: c.left >= v.left - 0.5 && c.right <= v.right + 0.5, mids: keys.map(mid), apart, meet, words: keys[0]!.textContent }
 }, RAIL)
 
-/** The row with its three keys holds: `oneLine`, the count on the keys' line (tight keys); else the count first and the keys on a line of their own under it. */
-function keysHold(k: Awaited<ReturnType<typeof keysAt>>, oneLine: boolean): void {
-  expect(k.fit, oneLine ? 'the keys drawn tight beside the count' : 'the keys on a line of their own under the count').toBe(oneLine ? 'tight' : 'stacked')
-  if (!oneLine) expect(k.countBottom, 'stacked, the count is first: above the keys (its bottom against their top, px)').toBeLessThanOrEqual(k.keysTop)
+/** A narrow row with its three keys holds: the count first, the keys on a line of their own under it. */
+function keysHold(k: Awaited<ReturnType<typeof keysAt>>): void {
+  expect(k.countBottom, 'the count is first: above the keys (its bottom against their top, px)').toBeLessThanOrEqual(k.keysTop)
   expect(k.spill, 'the count\'s words run past its key (px)').toBeLessThanOrEqual(0)
   expect(k.inPane, 'the count key is whole in the pane').toBe(true)
   expect(k.apart, 'no key stands over the count').toBe(true)
   expect(k.meet, 'no two tap targets of the row meet').toEqual([])
   expect(Math.max(...k.mids) - Math.min(...k.mids), 'the row\'s keys stand on one middle line (px)').toBeLessThanOrEqual(1)
-  if (oneLine) expect(Math.abs(k.countMid - k.mids[0]!), 'the count stands on the keys\' middle line (px)').toBeLessThanOrEqual(1)
+  expect(k.words, 'Clear all says its number at every width').toMatch(/^Clear all \(\d+\)$/)
 }
 
 
@@ -268,20 +258,10 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   await expect(rail).toHaveAttribute('data-placement', 'side')
   const wide = await rowHolds(page, 'wide-1440')
   expect(wide.kept, 'beside the chat at 1440 the row is kept at the top, as before').toBe(true)
-  // At 1440 the side bar's row (about 356 px) is narrow too: its three keys, the Clear all that may come
-  // counted, are drawn tight beside the count, on its one line. His Acknowledge at the list's top brings the
-  // key in with the row's height and every card in his view where they were; Clear all takes the key out
-  // with the row's height as it was.
+  // At 1440 the side bar's row (about 356 px) is narrow too: the count first, its keys on the line under
+  // it. His Acknowledge at the list's top brings the key in with the row's height and every card in his
+  // view where they were; Clear all takes the key out with the row's height as it was.
   await scrollTo(page, 0)
-  // A key in a passing state (Organize while it runs, its words longer) never lays the row out again.
-  const fitAt = async () => (await page.locator(`${RAIL} [data-testid="thread-list-bar"]`).getAttribute('data-fit'))
-  await expect.poll(fitAt, { timeout: 10_000 }).toBe('tight')
-  await page.locator(`${RAIL} [data-testid="thread-organize-key"]`).evaluate((key) => { key.setAttribute('aria-busy', 'true'); const s = document.createElement('span'); s.id = 'probe-busy'; s.textContent = ' while it runs, for a long while'; key.append(s) })
-  await frames(page, 6)
-  expect(await fitAt(), 'a key that runs keeps the row as it was laid out').toBe('tight')
-  await page.locator(`${RAIL} [data-testid="thread-organize-key"]`).evaluate((key) => { key.querySelector('#probe-busy')?.remove(); key.removeAttribute('aria-busy') })
-  await frames(page, 6)
-  expect(await fitAt()).toBe('tight')
   const wideAck = await ackHolds(page, PLAIN[2]!)
   console.log(`[thread-list-bar-short-pane] 1440: the Acknowledge, 3 s of frames: ${JSON.stringify(wideAck)}`)
   expect(wideAck.tracked, 'cards in his view were read').toBeGreaterThan(0)
@@ -289,8 +269,7 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   expect(wideAck.rowAfter, 'the key comes into the row and its height stays (px)').toBe(wideAck.rowBefore)
   const wideKeys = await keysAt(page)
   console.log(`[thread-list-bar-short-pane] 1440 with Clear all: ${JSON.stringify(wideKeys)}`)
-  keysHold(wideKeys, true)
-  expect(wideKeys.words, 'a tight Clear all reads as on a card, without its number').toBe('Clear all')
+  keysHold(wideKeys)
   await scrollTo(page, 0)
   await frames(page, 5)
   await shot(page, 'wide-1440-key')
@@ -322,25 +301,20 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   await scrollTo(page, 0)
   await frames(page, 5)
   await shot(page, 'narrowed-390-key')
-  // With its three keys drawn tight the count keeps its line beside them (standard.md: a strip taller than its keys centres them).
   const phoneKeys = await keysAt(page)
   console.log(`[thread-list-bar-short-pane] 390 with Clear all: ${JSON.stringify(phoneKeys)}`)
-  keysHold(phoneKeys, true)
+  keysHold(phoneKeys)
   await ringsHold(page, '390')
-  // A window 20 px too narrow for one line with Clear all, wide enough without it (the key and its gap
-  // take more than 32 px): the count stays first and the keys take a line of their own under it, no tap
-  // target of one line meets one of the other, and the key's going and coming keeps the row so (the room
-  // counted for it): no card in his view moves either way.
-  const narrow = 390 - (phoneKeys.inner - phoneKeys.need) - 20
+  // A narrower phone: the same two lines, and the key's going and coming keeps the row so (the keys' line
+  // is there before the key is): no card in his view moves either way.
+  const narrow = 359
   await page.setViewportSize({ width: narrow, height: 700 })
-  await expect.poll(async () => (await keysAt(page)).fit, { timeout: 10_000 }).toBe('stacked')
   await scrollTo(page, 0)
   await frames(page, 5)
-  await shot(page, 'narrowed-stacked-key')
+  await shot(page, 'narrowed-359-key')
   const smallKeys = await keysAt(page)
   console.log(`[thread-list-bar-short-pane] ${narrow} with Clear all: ${JSON.stringify(smallKeys)}`)
-  keysHold(smallKeys, false)
-  expect(Math.abs(smallKeys.inner - (smallKeys.need - 20)), 'the row is 20 px short of one line (px, read whole)').toBeLessThanOrEqual(1)
+  keysHold(smallKeys)
   // The keys' line at the top of his view, the cards under the row in it: the one the key lets go and
   // the one above it (read: it stays where it is).
   await page.evaluate((rail) => { const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!; const keys = body.querySelector<HTMLElement>('[data-testid="thread-list-bar-keys"]')!; body.scrollTop += Math.round(keys.getBoundingClientRect().top - body.getBoundingClientRect().top) - 2 }, RAIL)
@@ -353,22 +327,21 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   await expect(card).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`)).toHaveCount(0)
   expect(keyOut.tracked, 'a card above the one let go was in his view').toBeGreaterThan(0)
-  expect(keyOut.moved, 'the cards in his view above the one let go, stacked (px, every frame for 3 s)').toBeLessThanOrEqual(1)
-  expect(keyOut.rowAfter, 'the key goes out of the stacked row and its height stays (px)').toBe(keyOut.rowBefore)
+  expect(keyOut.moved, 'the cards in his view above the one let go, 359 (px, every frame for 3 s)').toBeLessThanOrEqual(1)
+  expect(keyOut.rowAfter, 'the key goes out of the row and its height stays, 359 (px)').toBe(keyOut.rowBefore)
   await scrollTo(page, 0)
   await frames(page, 5)
-  await shot(page, 'narrowed-stacked-nokey')
-  // Stacked, an Acknowledge brings the key back in with the row's height and the cards in his view where they were.
+  await shot(page, 'narrowed-359-nokey')
+  // An Acknowledge brings the key back in with the row's height and the cards in his view where they were.
   const stackedAck = await ackHolds(page, PLAIN[3]!)
   console.log(`[thread-list-bar-short-pane] ${narrow}: the Acknowledge, 3 s of frames: ${JSON.stringify(stackedAck)}`)
   expect(stackedAck.tracked, 'cards in his view were read').toBeGreaterThan(0)
-  expect(stackedAck.moved, 'the cards in his view at the Acknowledge, stacked (px, every frame for 3 s)').toBeLessThanOrEqual(1)
-  expect(stackedAck.rowAfter, 'the key comes into the stacked row and its height stays (px)').toBe(stackedAck.rowBefore)
-  expect((await keysAt(page)).fit, 'the row is still stacked').toBe('stacked')
+  expect(stackedAck.moved, 'the cards in his view at the Acknowledge, 359 (px, every frame for 3 s)').toBeLessThanOrEqual(1)
+  expect(stackedAck.rowAfter, 'the key comes into the row and its height stays, 359 (px)').toBe(stackedAck.rowBefore)
   await page.locator(`${RAIL} [data-testid="thread-list-clear"]`).click()
   await expect(page.locator(cardSel(PLAIN[3]!))).toHaveCount(0, { timeout: 15_000 })
 
-  // His window (1256 x 775): the list above the chat, its row wide enough for one line (no tight keys).
+  // His window (1256 x 775): the list above the chat, its row wide enough for the keys beside the count.
   // A Clear all in the row kept at the top, pressed with his pointer and left resting on it, lets a
   // greyed card above his view go: the scroll takes its gap, so the card in his view stays where it is
   // (leave-motion-parts.ts readAt: the bar names no place among the cards).
@@ -376,7 +349,6 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   check((await read(page)).kept, `at ${narrow} the row is not kept at the top`).toBe(false)
   await page.setViewportSize({ width: 1256, height: 775 })
   await expect(rail).toHaveAttribute('data-placement', 'top')
-  await expect.poll(fitAt, { timeout: 10_000 }).toBe(null)
   const his = await rowHolds(page, 'his-1256')
   expect(his.kept, 'at 1256 the row is kept at the top of the list\'s view').toBe(true)
   await ringsHold(page, '1256')

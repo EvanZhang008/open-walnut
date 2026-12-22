@@ -2161,12 +2161,29 @@ alone.
   it, and the jump waits for the second reading (a jump made while the cards above still fold lands
   somewhere else). In between, a focus that fell to the page (what took it left) is placed again; a
   focus he moved himself is left alone.
-- **The keys are one line.** The row's grid lays the keys over the count's line (the sweep's content is
-  one item spanning both columns, only its first line keeps to the left column), so the keys never wrap
-  and are never taller than that line; a second key goes in the same slot.
+- **One rule for the row's height** (2026-12-21): it depends only on the row's width and on which lines
+  it has, never on the words in a line. On real data an Acknowledge took the count from 11 to 10 and
+  brought a "1 decision open" key; it wrapped under the count, the row kept at the top grew from 72 to
+  95 px, and the card under the pointer went down with it. Earlier fixes each took one case (a kept
+  unseen room for Clear all, a measured fit of the keys with a band, the widest label's room); all of
+  them are gone. Now no line wraps by what it says: the count's line keeps the count key (or the words
+  in its place) and the decisions key at their size and cuts its note with an ellipsis; the keys are
+  one line, at the row's right, Clear all the first of them (it comes, and gains a digit, at the left
+  of the keys that are always there); and where a part goes to a line of its own is decided by the
+  row's width alone, in two container queries on the row (`thread-list-bar.css`, each threshold
+  written once with the sum it comes from): under a count the keys stand at the right of the count's
+  line from the keys' threshold up and on the line under it below that; the older cards' key stands
+  beside its words from its own threshold up and under them below that. The keys' line is there
+  before any key is while Clear all may come, so its coming adds no line. On a phone each line with
+  keys is a finger tall, so the targets of two lines never meet. The rule is about the lines that
+  stand while he reads (the count's line, the keys, the older cards' line). The lines that say what a
+  press of his own on the row did come and go with that press; two of them (what an Undo could not
+  bring back, why a press failed) wrap, so that he reads them whole.
 
 Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-list-bar-model.test.ts` (the tables),
 `tests/web/thread-sweep-bar-top-guard.test.ts` (the row's place and layer),
+`tests/e2e/browser/thread-list-bar-one-height.spec.ts` (the guard of the rule: every wording at every
+width, and every part of those lines drawn with six times its words),
 `tests/e2e/browser/thread-clear-all-top.spec.ts` (the Threads list),
 `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for 4.5 s after
 the press; the focus after a press by Enter, Space and the mouse, the sweep off and on).

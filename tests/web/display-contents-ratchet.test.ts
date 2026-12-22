@@ -107,9 +107,9 @@ const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/styles/settings-task-providers.css :: .tp-rule-list', 'one value'],
   ['web/src/styles/sidebar-peek.css :: .rail-item-pill-body', 'one value'],
   ['web/src/styles/tasks-page.css :: .tp-toolbar .tp-chip[data-fit-button] .wn-chip-label', 'one value'],
-  // With the bar's `data-fit='stacked'` (ThreadListBar.tsx, useBarFit.ts). The sweep bar draws keys, words and notes.
-  ["web/src/styles/thread-list-bar.css :: .thread-list-bar[data-fit='stacked'] > .thread-sweep", 'flips, no container'],
   ['web/src/styles/thread-map.css :: .thread-map-list', 'one value'],
+  // The sweep's box in a Threads list's bar row (ThreadSweepBar.tsx): its lines and the row's keys share the row's own grid, at every width.
+  ['web/src/styles/thread-sweep.css :: .thread-sweep', 'one value'],
   ['web/src/styles/thread-stay-field.css :: .thread-stay-live', { flips: "with a card held by his choice (stay-said.tsx keeps one tree: thread-stay-live, then thread-stay-field and thread-stay-under); the decision's field and its composer stand inside", guard: 'tests/e2e/browser/thread-reply-stays.spec.ts' }],
   ['packages/browser-extension/src/ui.css :: .item:has(.revealed) .row-text', 'flips, no container'],
 ];

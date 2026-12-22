@@ -46,7 +46,7 @@ export const keyMayCome = (clears: boolean, cards: boolean): boolean => clears &
 export const BAR_KEPT_SHARE = 0.25;
 /**
  * How far the row's own growth or shrinking may carry it past that share before it changes over:
- * a key that comes into it or a count's line that wraps, while he reads, never sends the row and the
+ * a key that comes into it or a line that comes under its count, while he reads, never sends the row and the
  * key he is about to press out of his view (or back) in the same moment. A new view size decides afresh.
  */
 export const BAR_KEPT_BAND = 0.05;
@@ -68,51 +68,8 @@ export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean): bool
  */
 export const listRowOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.classList.contains(BAR_ROW) && el.getAttribute('data-testid') === 'thread-list-bar') ?? null;
 
-/**
- * How the row lays out its keys and the sweep's count (`data-fit`). `line`: as it always did, the count
- * at the left, the keys at the right of the same line. A narrow row with three keys or more (Clear all,
- * List / Tree, Organize: about 266 px of 356 in the Org side bar at its default width beside the chat)
- * squeezed the count key until its words ran past its edges. There the keys are drawn tight (`tight`:
- * the standard's tight key, and Clear all without its number, as on a card) and the count keeps the
- * line beside them; only a row that still has no room for both puts the keys on a line of their own
- * under the count (`stacked`: the count stays first).
- */
-export type BarFit = 'line' | 'tight' | 'stacked';
-/** Below this width (px) a row with three keys or more draws them tight. */
-export const BAR_TIGHT_BELOW = 420;
-/** How much room a stacked row must have to spare before it goes back to one line (px): a count that grows or shrinks by a digit while he reads never flips it to and fro. */
-export const BAR_FIT_BAND = 12;
-
-/** What the row measures: its width inside, the count key's own width (0: none), the keys' width, and what a Clear all that may come will take beside them (0: it is there, or will not come). */
-export interface BarRoom { many: boolean; row: number; count: number; keys: number; reserve: number; gap: number }
-
-/**
- * The row's layout, from what it measures and the layout it has now. Measured with the Clear all that
- * may come counted (`reserve`), so the key's coming and going never changes it. From `line` a narrow
- * row goes `tight` first (its keys were measured at their full width); from `stacked` it goes back to
- * one line only with BAR_FIT_BAND to spare. A row not laid out (no width, or not a number): `line`. Pure.
- */
-export function barFit(m: BarRoom, was: BarFit): BarFit {
-  if (!m.many || !(m.row > 0) || m.row >= BAR_TIGHT_BELOW) return 'line';
-  if (was === 'line') return 'tight';
-  const need = (m.count > 0 ? m.count + m.gap : 0) + m.keys + m.reserve;
-  // A tight row stacks only past a pixel: widths read whole, one at a time, may add up a pixel apart.
-  return need <= m.row + (was === 'stacked' ? -BAR_FIT_BAND : 1) ? 'tight' : 'stacked';
-}
-
 /** The key's words: the stay's own "Clear all" (stay-words.ts) and how many cards it lets go. Pure. */
 export const clearKeyWords = (n: number): string => `${CLEAR_ALL_WORD} (${n})`;
-
-/** How many digits of its number the key always keeps room for: a count up to 999 never changes its width. */
-export const CLEAR_ROOM_DIGITS = 3;
-
-/**
- * The words the key keeps room for, whatever its number says now: its widest label, the number as
- * CLEAR_ROOM_DIGITS digits at least (drawn in tabular figures, every digit one width). So the key, its
- * unseen room while it is not there, and the keys' column are as wide at 9 as at 10 and at 99 as at
- * 100, and nothing beside them moves when only the number changes (2026-12-20, QA: 7 px a digit). Pure.
- */
-export const clearKeyRoom = (n: number): string => `${CLEAR_ALL_WORD} (${'0'.repeat(Math.max(CLEAR_ROOM_DIGITS, String(Math.max(0, Math.trunc(n))).length))})`;
 
 /** Where the focus goes after a press on the bar's Clear all (focusAfterClear). */
 export type AfterClear = { to: 'key' } | { to: 'card'; at: number } | { to: 'none' };

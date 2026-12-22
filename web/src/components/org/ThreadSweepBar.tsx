@@ -154,7 +154,7 @@ function rowKeys(e: KeyboardEvent<HTMLDivElement>): void {
   rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1) + rows.length) % rows.length]!.focus({ preventScroll: true });
 }
 
-/** "18 older cards not marked · Acknowledge all before Dec 14", and the choice of which cards its press reads. */
+/** "18 older cards not marked" and its key "Acknowledge all before Dec 14" (two wholes, a gap between them: thread-sweep.css), and the choice of which cards its press reads. */
 function OlderLine({ node, older, day, onPress, onDone }: { node: string; older: number; day: string; onPress: () => void; onDone: (b: Batch) => void }) {
   const [open, setOpen] = useState(false);
   // On a phone the choice's keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
@@ -200,7 +200,7 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
   };
   return (
     <p className="thread-sweep-older" data-testid="thread-sweep-older">
-      <span data-testid="thread-sweep-older-words">{olderWords(older)}</span>{' · '}
+      <span className="thread-sweep-older-words" data-testid="thread-sweep-older-words">{olderWords(older)}</span>
       <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" {...{ [SWEEP_OLDER_KEY]: '' }} aria-haspopup="dialog" aria-expanded={open} onClick={() => { onPress(); setOpen(!open); }}>{label}</button>
       {open && createPortal(
         <div ref={menuRef} className={`org-answer-menu thread-sweep-scope wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>

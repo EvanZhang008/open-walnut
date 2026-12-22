@@ -1,10 +1,11 @@
 /**
  * The Threads list's bar row (ThreadListBar.tsx) in a side bar a little wider than its default: its row
- * about 442 px, wide enough for one line of keys with their words (no tight keys), the count and a
- * "2 decisions open" key at its left. A 2026-12-20 walk on a copy of real data, 1256 x 775, found the row
- * 72 px tall, 95 px once Clear all came (the decisions key went under the count, the keys' column grew),
- * 72 again once it went, and the first card moving 32 px up in one frame as Clear all let a greyed box of
- * it go, his pointer resting on the key.
+ * about 442 px, the count and a "2 decisions open" key at its left. A 2026-12-20 walk on a copy of real
+ * data, 1256 x 775, found the row 72 px tall, 95 px once Clear all came (the decisions key went under
+ * the count, the keys' column grew), 72 again once it went, and the first card moving 32 px up in one
+ * frame as Clear all let a greyed box of it go, his pointer resting on the key. The row's height now
+ * depends on its width and its lines alone (thread-list-bar.css; every wording at every width:
+ * thread-list-bar-one-height.spec.ts); this walk holds the presses themselves.
  *
  * At 1440 x 775 with the side bar set to that width:
  *  1. an Acknowledge on a card in his view brings Clear all into the row: the row's height and every
@@ -129,10 +130,9 @@ test('a side bar a little wider than its default: Clear all comes and goes, the 
   await expect(rail).toHaveAttribute('data-placement', 'side')
   const bar = page.locator(`${RAIL} [data-testid="thread-list-bar"]`)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`), 'the row draws its decisions key').toBeVisible({ timeout: 30_000 })
-  const shape = await bar.evaluate((row) => { const cs = getComputedStyle(row); return { inner: Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), fit: row.getAttribute('data-fit'), kept: row.hasAttribute('data-thread-list-bar'), h: Math.round(row.getBoundingClientRect().height) } })
+  const shape = await bar.evaluate((row) => { const cs = getComputedStyle(row); return { inner: Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), kept: row.hasAttribute('data-thread-list-bar'), h: Math.round(row.getBoundingClientRect().height) } })
   console.log(`[thread-list-bar-side-wide] the row: ${JSON.stringify(shape)}`)
-  expect(shape.fit, 'a row of about 442 px draws its keys with their words, on one line').toBeNull()
-  expect(shape.inner, 'the row is wider than the tight keys\' limit (px)').toBeGreaterThanOrEqual(420)
+  expect(shape.inner, 'the side bar\'s row is wider than its default, about 442 px (px inside)').toBeGreaterThanOrEqual(420)
   expect(shape.kept, 'the row is kept at the top of the list\'s view').toBe(true)
   fs.mkdirSync(OUT, { recursive: true })
 
@@ -188,8 +188,7 @@ test('a side bar a little wider than its default: Clear all comes and goes, the 
   expect(boxOut.tracked, 'the tall card was read').toBe(1)
   expect(boxOut.moved, 'the tall card\'s top as its greyed box goes, his pointer on the bar (px, every frame for 3 s)').toBeLessThanOrEqual(1)
   expect([boxOut.rowLeast, boxOut.rowMost], 'the row\'s height through it (px, least and most)').toEqual([boxOut.rowBefore, boxOut.rowBefore])
-  // One height through the whole walk: with Clear all's room kept, the decisions key keeps its line under
-  // the count whether the key is there or not (the count's line holds both only in a wider row).
+  // One height through the whole walk.
   check(boxOut.rowAfter, 'the row\'s height at the end, as at the start (px)').toBe(shape.h)
   expect(errors).toEqual([])
 })

@@ -333,11 +333,10 @@ test('a list too short to scroll: the pressed card and the card above it stand w
   expect(f.inView, 'the focused head is in his view').toBe(true)
 })
 
-/** The row's keys hold no key: only Clear all's room while it may come, the key drawn unseen. */
+/** Under a count the row holds no key, and its keys' line is there for the one that may come: no Clear all, nothing unseen in its place. */
 async function noKeyInRow(p: Page): Promise<void> {
-  const keys = rail(p).getByTestId('thread-list-bar-keys')
-  await expect(keys.locator(':scope > :not([data-clear-room])'), 'no key in the row').toHaveCount(0)
-  await expect(keys.locator(':scope > [data-clear-room]'), 'Clear all\'s room is kept unseen').toBeHidden()
+  await expect(rail(p).getByTestId('thread-list-bar-keys'), 'the keys\' line is there before the key').toHaveCount(1)
+  await expect(rail(p).locator('[data-testid="thread-list-bar-keys"] > *'), 'no key in the row').toHaveCount(0)
 }
 
 // ── 5. With the sweep on too ───────────────────────────────────────────────────────────────────────────
@@ -346,7 +345,7 @@ test('with threads_sweep on too: one row, the count at the left and the key at t
   await preparePage(both, V, [...ON, SWEEP_ID], [])
   await openLead(both, PROJECT, fresh.both)
   await expect(countKey(both)).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
-  // Nothing greyed yet: the row holds the count and no key, only Clear all's room kept unseen (ThreadListBar.tsx).
+  // Nothing greyed yet: the row holds the count and no key, its keys' line there for the one that may come (ThreadListBar.tsx).
   await expect(row(both)).toHaveCount(1)
   await noKeyInRow(both)
   await acknowledge(both, A.p[3]!)
@@ -448,7 +447,7 @@ test('Threads only: the key is there, below the header, and works', async ({ pag
 
 // ── 7. Narrow and dark, both on ───────────────────────────────────
 
-test('390 px wide and dark with both on: one row, the key at the right of the count\'s line, nothing overlaps', async ({ page: narrow }) => {
+test('390 px wide and dark with both on: one row, the key at the right on the line under the count, nothing overlaps', async ({ page: narrow }) => {
   await preparePage(narrow, { width: 1440, height: 900, theme: 'dark' }, [...ON, SWEEP_ID], [])
   await openLead(narrow, PROJECT, fresh.narrow)
   await acknowledge(narrow, A.p[4]!)
@@ -462,7 +461,8 @@ test('390 px wide and dark with both on: one row, the key at the right of the co
   const r = await boxOf(row(narrow)), c = await boxOf(countKey(narrow)), k = await boxOf(key)
   expect(r.x, 'the row: left edge').toBeGreaterThanOrEqual(0)
   expect(r.x + r.width, 'the row: right edge').toBeLessThanOrEqual(390)
-  expect(Math.abs((c.y + c.height / 2) - (k.y + k.height / 2)), 'the key stands on the count\'s line, never under it').toBeLessThanOrEqual(3)
+  // A narrow row (under the keys' threshold, thread-list-bar.css): the count's line first, the key on the line under it.
+  expect(k.y, 'the key stands on the line under the count').toBeGreaterThanOrEqual(c.y + c.height - 0.5)
   expect(k.x + k.width, 'the key is at the row\'s right').toBeGreaterThanOrEqual(r.x + r.width - 12)
   expect(k.x + k.width, 'the key is inside the row').toBeLessThanOrEqual(r.x + r.width + 0.5)
   // Nothing of the row is under or over the key: the count's line, and every line the sweep draws under it.
@@ -473,8 +473,8 @@ test('390 px wide and dark with both on: one row, the key at the right of the co
   for (const p of parts.filter((x) => x !== mine)) expect(overlap(p, mine), `${p.id} and the key do not overlap`).toBe(false)
   // Nothing scrolls sideways for it.
   expect(await narrow.locator(`${RAIL} .org-rail-body`).evaluate((el) => el.scrollWidth - el.clientWidth), 'the list is no wider than its pane').toBeLessThanOrEqual(1)
-  // A second key in the slot (another key of the list will stand there): the keys are still one line, the
-  // count's line, inside the row; the row's grid lays them over that line and counts on it (thread-list-bar.css).
+  // A second key in the slot (another key of the list will stand there): the keys are still one line,
+  // inside the row, above every line the sweep draws under its count (thread-list-bar.css).
   const two = await row(narrow).evaluate((el) => {
     const slot = el.querySelector<HTMLElement>('[data-testid="thread-list-bar-keys"]')!
     const own = slot.querySelector<HTMLElement>('[data-testid="thread-list-clear"]')!
@@ -487,8 +487,10 @@ test('390 px wide and dark with both on: one row, the key at the right of the co
     return out
   })
   console.log(`clear-all-top: two keys at 390 px: the slot is ${two.slot.height} px tall, the count's line ${two.line.height} px`)
-  expect(two.slot.height, 'two keys: the keys are one line tall').toBeLessThanOrEqual(28.5)
+  // On a phone a line of keys under a count is a finger tall (44 px), as the count's line is.
+  expect(two.slot.height, 'two keys: the keys are one line tall').toBeLessThanOrEqual(44.5)
   expect(two.slot.height, 'two keys: no taller than the count\'s line').toBeLessThanOrEqual(two.line.height + 0.5)
+  expect(two.slot.y, 'two keys: under the count\'s line').toBeGreaterThanOrEqual(two.line.y + two.line.height - 0.5)
   expect(Math.abs(two.keys[0]!.y - two.keys[1]!.y), 'two keys: side by side').toBeLessThanOrEqual(0.5)
   expect(two.keys[0]!.x + two.keys[0]!.width, 'two keys: one after the other').toBeLessThanOrEqual(two.keys[1]!.x + 0.5)
   expect(two.slot.x + two.slot.width, 'two keys: inside the row').toBeLessThanOrEqual(two.row.x + two.row.width + 0.5)

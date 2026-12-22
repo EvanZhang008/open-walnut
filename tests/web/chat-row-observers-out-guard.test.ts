@@ -164,7 +164,6 @@ const OBSERVERS: Record<string, Entry> = {
   'components/org/thread-seen-write.ts': { kinds: ['not in a chat row'], note: 'the Threads list', users: ['components/org/thread-card-boxes.tsx'] },
   'components/org/TopThreadRow.tsx': { kinds: ['not in a chat row', 'not in a chat row'], note: 'the top thread, in the panel\'s strip', users: ['components/org/TopThread.tsx'] },
   'components/org/TopThread.tsx': { kinds: ['not in a chat row'], note: 'the top thread', users: ['components/actions/SessionActionStrip.tsx'] },
-  'components/org/useBarFit.ts': { kinds: ['not in a chat row'], note: 'the Threads list\'s bar', users: ['components/org/ThreadListBar.tsx', 'components/org/ThreadOrganizeKey.tsx'] },
   'components/org/useThreadCompact.ts': { kinds: ['not in a chat row'], note: 'the Threads list', users: ['components/org/OrgThreads.tsx', 'components/org/PoppedThreadCard.tsx', 'components/org/ThreadLayerMenu.tsx', 'components/org/thread-card-boxes.tsx'] },
   'components/org/useThreadSweep.ts': { kinds: ['not in a chat row', 'not in a chat row'], note: 'the Threads list', users: ['components/org/OrgThreads.tsx'] },
   'components/quickbar/QuickBarPanelPage.tsx': { kinds: ['not in a chat row'], note: 'quick bar page', users: ['App.tsx'] },

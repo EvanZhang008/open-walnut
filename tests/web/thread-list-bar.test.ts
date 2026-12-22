@@ -262,22 +262,23 @@ describe('the row\'s place', () => {
     expect(row.children.length).toBe(0)
   })
 
-  it('the sweep\'s count in a row whose room is kept: the same row, the list\'s bar, with Clear all\'s room kept unseen in its keys', async () => {
+  it('the sweep\'s count in a row where Clear all may come: the same row, the list\'s bar, with the keys\' line kept, nothing in it', async () => {
     let list = await draw({ kept: true, sweep: sweepOf() })
     const row = q(list, 'thread-list-bar')!
     expect(row.hasAttribute(LIST_BAR)).toBe(true)
+    // The keys' line is there before the key: in a narrow row it is a line of its own (thread-list-bar.css), so the key's coming adds no line.
     expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
-    // The key's room while it is not there: the same key's words, out of the accessibility tree, no key to press.
-    const room = q(list, 'thread-list-bar-keys')!.children
-    expect(room.length).toBe(1)
-    expect(room[0]!.tagName).toBe('SPAN')
-    expect(room[0]!.hasAttribute('data-clear-room')).toBe(true)
-    expect(room[0]!.getAttribute('aria-hidden')).toBe('true')
-    expect(room[0]!.textContent).toBe('Clear all (1)')
-    // The key comes in its place, and its room goes.
+    expect(q(list, 'thread-list-bar-keys')!.children.length).toBe(0)
+    // Nothing unseen stands in for the key: no copy of it out of the accessibility tree.
+    expect(row.querySelector('[aria-hidden="true"]')).toBeNull()
     list = await draw({ kept: true, sweep: sweepOf(), clear: { n: 3, run: () => {} } })
     expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-list-clear'])
-    expect(list.querySelector('[data-clear-room]')).toBeNull()
+    expect(q(list, 'thread-list-clear')!.textContent).toBe('Clear all (3)')
+  })
+
+  it('a row with the sweep\'s count and no key that can come draws no keys\' line', async () => {
+    const list = await draw({ sweep: sweepOf() })
+    expect(Array.from(q(list, 'thread-list-bar')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep'])
   })
 })
 

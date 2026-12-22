@@ -15,7 +15,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, clearKeyRoom, CLEAR_ROOM_DIGITS, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf, barFit, BAR_TIGHT_BELOW, BAR_FIT_BAND } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -42,15 +42,6 @@ describe('barRow: how the row is drawn', () => {
   it('the key\'s words are the stay\'s word and the number', () => {
     expect(clearKeyWords(1)).toBe('Clear all (1)')
     expect(clearKeyWords(12)).toBe('Clear all (12)')
-  })
-  it('the key keeps the room of its widest label: the same for every count up to three digits, so a digit more moves nothing', () => {
-    // 9 -> 10 and 99 -> 100 (2026-12-20, QA: the keys beside it moved 7 px a digit).
-    const rooms = [1, 9, 10, 99, 100, 999].map((n) => clearKeyRoom(n))
-    expect(new Set(rooms).size).toBe(1)
-    expect(rooms[0]).toBe('Clear all (000)')
-    expect(CLEAR_ROOM_DIGITS).toBeGreaterThanOrEqual(3)
-    // The room is never narrower than the words drawn over it, whatever the count.
-    for (const n of [0, 1, 9, 10, 99, 100, 999, 1000, 12345]) expect(clearKeyRoom(n).length).toBeGreaterThanOrEqual(clearKeyWords(n).length)
   })
 })
 
@@ -399,48 +390,5 @@ describe('listRowOf: the bar row to find a key of the row in, kept at the top or
     ['only its room kept, nothing in it', '<div class="thread-list-bar" data-testid="thread-list-bar-room" id="room"></div>', null],
   ] as const)('%s', (_name, rows, id) => {
     expect(listRowOf(list(rows))?.id ?? null).toBe(id)
-  })
-})
-
-describe('barFit: a narrow row with three keys draws them tight beside the count, and stacks them only with no room for both', () => {
-  // The Org side bar at its default width beside the chat at 1440: a row of 356 px inside, a count key of
-  // 115 px, three tight keys of 214 px.
-  const side = { many: true, row: 356, count: 115, keys: 214, reserve: 0, gap: 6 }
-  it.each([
-    ['fewer than three keys: as always', { ...side, many: false }, 'tight', 'line'],
-    ['a row wide enough: as always', { ...side, row: BAR_TIGHT_BELOW }, 'tight', 'line'],
-    ['not laid out yet', { ...side, row: 0 }, 'tight', 'line'],
-    ['a width that is not a number (a document that draws nothing)', { ...side, row: Number.NaN }, 'tight', 'line'],
-    ['narrow, from the full keys: tight first, its keys measured tight next', { ...side, keys: 266 }, 'line', 'tight'],
-    ['the side bar at 1440: the count beside the tight keys', side, 'tight', 'tight'],
-    ['no room for both: the keys under the count', { ...side, row: 296 }, 'tight', 'stacked'],
-    ['a count a digit longer, past the room: stacked', { ...side, count: 138 }, 'tight', 'stacked'],
-  ] as const)('%s', (_name, room, was, fit) => {
-    expect(barFit(room, was)).toBe(fit)
-  })
-
-  it('a Clear all that may come is counted: its coming and going changes nothing', () => {
-    const clear = 54
-    for (const row of [330, 340, 350, 360, 380]) {
-      for (const was of ['tight', 'stacked'] as const) {
-        const without = barFit({ ...side, row, keys: side.keys - clear, reserve: clear }, was)
-        expect(barFit({ ...side, row, reserve: 0 }, was), `row ${row}, ${was}`).toBe(without)
-      }
-    }
-  })
-
-  it('a stacked row goes back to one line only with the band to spare: a count a digit shorter never flips it to and fro', () => {
-    const need = side.count + side.gap + side.keys
-    expect(barFit({ ...side, row: need }, 'stacked')).toBe('stacked')
-    expect(barFit({ ...side, row: need + BAR_FIT_BAND - 1 }, 'stacked')).toBe('stacked')
-    expect(barFit({ ...side, row: need + BAR_FIT_BAND }, 'stacked')).toBe('tight')
-    expect(barFit({ ...side, row: need }, 'tight')).toBe('tight')
-    // A pixel's rounding of the widths read one at a time never stacks it; two do.
-    expect(barFit({ ...side, row: need - 1 }, 'tight')).toBe('tight')
-    expect(barFit({ ...side, row: need - 2 }, 'tight')).toBe('stacked')
-  })
-
-  it('a row with no count: only the keys need the room', () => {
-    expect(barFit({ ...side, count: 0, row: 220 }, 'tight')).toBe('tight')
   })
 })
