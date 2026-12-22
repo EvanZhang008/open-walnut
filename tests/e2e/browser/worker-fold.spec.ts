@@ -74,6 +74,11 @@ test.describe('worker fold', () => {
     const item1 = tree.locator(`[data-fold-task-id="${w1}"]`)
     await expect(item1).toContainText('Fold worker one')
     await expect(item1).toContainText('Waiting')
+    // Whatever a line holds beside its title's button sits 4 px down, on the first line's middle. The rule names
+    // the action by its class (worker-fold.css); written `> :not(.worker-fold-open)` it reached any other child too.
+    const beside = await tree.locator('.worker-fold-item > :not(.worker-fold-open)').evaluateAll((els) => els.map((el) => `${el.className}: ${getComputedStyle(el).marginTop}`))
+    expect(beside.length, 'each line has its action').toBeGreaterThanOrEqual(2)
+    expect(beside.filter((b) => !b.endsWith(': 4px')), 'a child of a line beside its title that the rule does not reach').toEqual([])
 
     // Take one out: it is a row again, and its line wears the put-back arrow. The arrow says what
     // it does as soon as the pointer is on it (no native title delay).

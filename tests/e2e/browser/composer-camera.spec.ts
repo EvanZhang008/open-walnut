@@ -290,6 +290,9 @@ test('a refused camera says what to do, and Pick a file instead opens the picker
   const refused = dock(page).getByTestId('camera-refused')
   await expect(refused).toContainText('Walnut can’t use the camera')
   await expect(refused).toContainText('Allow the camera for this site')
+  // A refusal fills the view: nothing that stands after it there is drawn. The rule names the flash and the
+  // recording's line by their classes (camera-dock.css); written `~ *` it hid whatever else came after.
+  expect(await dock(page).locator('.camera-dock-refused ~ *').evaluateAll((els) => els.map((el) => `${el.className}: ${getComputedStyle(el).display}`).filter((d) => !d.endsWith(': none'))), 'drawn after the refusal, over it').toEqual([])
   await shot(page, 'refused')
   await refused.getByRole('button', { name: 'Try again' }).click()
   await expect(refused).toBeVisible()

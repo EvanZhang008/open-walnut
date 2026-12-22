@@ -84,6 +84,9 @@ async function openQuick(page: Page): Promise<Quick> {
 async function takeHeard(page: Page): Promise<void> {
   await page.keyboard.press(MIC)
   await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 20_000 })
+  // Every column of the meter is 3 px wide: the rule names a column by its class (quickbar.css `span.qb-wave-bar`), so a
+  // span drawn in the meter without the class would be no column.
+  await expect(page.locator('.qb-center .qb-wave span').first()).toHaveCSS('width', '3px')
   await expect.poll(() => page.locator('.qb-center .qb-wave span').evaluateAll((columns) => columns.some((column) => {
     const scale = /scaleY\(([\d.]+)\)/.exec((column as HTMLElement).style.transform)
     return !!scale && Number(scale[1]) > 0.21
