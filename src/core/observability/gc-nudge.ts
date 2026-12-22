@@ -8,6 +8,7 @@ import { log } from '../../logging/index.js';
 import { sleepLedgerMonoNow, sleepLedgerNow } from '../../lib/sleep-ledger.js';
 import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
+import { memoryPressureLevel } from '../memory-pressure.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
 import { judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency, type GcVerdict } from './gc-nudge-gate.js';
 
@@ -56,6 +57,9 @@ const MB = 1048576;
 // the loop, and still takes 26 of the 41 GB they gave back. Every ask over 250 ms (39) came while no
 // page or phone had Walnut in front of the person, so a rule on their presence would have cut none.
 export const GC_NUDGE_RSS_MB = 2560;
+/** The line while the kernel reads critical: one pause beats paging, as before (gc-nudge-gate.ts emergencyOf). */
+export const GC_NUDGE_CRITICAL_RSS_MB = 1536;
+const underLine = (rssMb: number): boolean => rssMb < (memoryPressureLevel() === 'critical' ? GC_NUDGE_CRITICAL_RSS_MB : GC_NUDGE_RSS_MB);
 export const GC_NUDGE_EVERY_MS = 3 * 60_000;
 // 2026-11-24, after the caches that cut the steady footprint to 1.3 to 2.3 GB: the bursts left
 // still climbed 2 to 3 GB in 4 to 6 s (2.3 to 5.0 GB, 13:53), and one ask brought each back to
@@ -142,7 +146,7 @@ export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc()
   troughMb = Math.min(troughMb, rssMb);
   noteGcReading(rssMb);
   noteHeapReading(rssMb, heap);
-  if (rssMb < GC_NUDGE_RSS_MB) return;
+  if (underLine(rssMb)) return;
   if (now - lastNudgeAt < GC_NUDGE_EVERY_MS && rssMb - troughMb < GC_NUDGE_RISE_MB) return;
   if (!garbageToTake(heap)) return;
   const verdict = judgeGcAsk(now, rssMb, 'tick');
@@ -166,7 +170,7 @@ export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb
   troughMb = Math.min(troughMb, rssMb);
   noteGcReading(rssMb);
   noteHeapReading(rssMb, heap);
-  if (rssMb < GC_NUDGE_RSS_MB || rssMb - troughMb < GC_NUDGE_RISE_MB || now - lastNudgeAt < GC_NUDGE_MIN_GAP_MS) return false;
+  if (underLine(rssMb) || rssMb - troughMb < GC_NUDGE_RISE_MB || now - lastNudgeAt < GC_NUDGE_MIN_GAP_MS) return false;
   // Both are read: garbageToTake also lowers what the last full collection left.
   const garbage = garbageToTake(heap);
   if (!garbage && (!heapStoodStill(rssMb) || now < stillHeldUntil)) return false;

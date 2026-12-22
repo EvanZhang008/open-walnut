@@ -702,8 +702,8 @@ export interface BuildTranscriptOptions {
    * Page backwards: only history messages strictly OLDER than this ISO
    * timestamp (the oldest row the client already holds). Rows of one history
    * message share its timestamp, so the boundary never splits a message.
-   * Reaching past a whale's bounded read window costs one full read, or, past
-   * the full read's byte ceiling, a few bounded window reads.
+   * Reaching past a bounded read window costs one full read of a small file, or a
+   * few bounded window reads of a large one (session-history-pages.ts olderPageRead).
    */
   before?: string
   /**

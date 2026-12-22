@@ -14,7 +14,7 @@ import type { Request, Response } from 'express'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
-import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_RSS_MB } from '../../../src/core/observability/gc-nudge.js'
+import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_RSS_MB, GC_NUDGE_CRITICAL_RSS_MB } from '../../../src/core/observability/gc-nudge.js'
 import {
   GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_PERSON_TAIL_MS,
   GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS, GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading,
@@ -226,6 +226,16 @@ describe('the footprint line', () => {
     expect(gc).not.toHaveBeenCalled()
     expect(GC_NUDGE_RSS_MB).toBeGreaterThanOrEqual(2_500)
     nudgeGcUnderPressure(wall, gc, GC_NUDGE_RSS_MB, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the kernel at critical the line is 1.5 GB: one pause beats paging', () => {
+    const gc = gcTaking(70)
+    awake(60_000)
+    applyPressureReading('critical', wall)
+    nudgeGcUnderPressure(wall, gc, GC_NUDGE_CRITICAL_RSS_MB - 1, HEAP)
+    expect(gc).not.toHaveBeenCalled()
+    nudgeGcUnderPressure(wall, gc, GC_NUDGE_CRITICAL_RSS_MB, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
   })
 })
