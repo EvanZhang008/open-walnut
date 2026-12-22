@@ -27,6 +27,12 @@ const listeners = new Set<(v: boolean) => void>();
 const SELF_CHANGE_COOLDOWN = 3000;
 
 function publish(v: boolean) {
+  // Every instance holds the value last published, so a read that finds it again (a change in
+  // another key of the `ui` block) tells none of them. A setter called with the value its state
+  // holds starts no render, but React keeps the call in the hook's queue and runs the component
+  // once more for it later (useSetOnChange.ts tells the rule); 2026-12-22, read on a chat page:
+  // the task panel held one more such call after each config change.
+  if (v === cached) return;
   cached = v;
   for (const l of listeners) l(v);
 }

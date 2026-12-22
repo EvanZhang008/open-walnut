@@ -211,6 +211,22 @@ describe('config:changed', () => {
     row.unmount()
   })
 
+  it('a change that leaves the flag as it is tells no instance', async () => {
+    fetchConfig.mockResolvedValue({ ui: { show_priority: true } })
+    const row = mount()
+    await flush()
+    row.set.mockClear()
+
+    // Another key of the `ui` block changed: the read finds the flag where it was. A setter
+    // called with the value held starts no render, yet React keeps the call in the hook's queue.
+    onConfigChanged!({ key: 'ui' })
+    await flush()
+
+    expect(fetchConfig).toHaveBeenCalledTimes(2)
+    expect(row.set).not.toHaveBeenCalled()
+    row.unmount()
+  })
+
   it('ignores a change to an unrelated config key', async () => {
     const row = mount()
     await flush()
