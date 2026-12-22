@@ -10,6 +10,7 @@ import { isHiddenFromTaskLists } from '@open-walnut/org-tree';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { usePageView } from '@/utils/view-memory';
 import { taskStatusLabel, taskUserState } from '@/utils/session-status';
@@ -50,15 +51,15 @@ function BoardTask({ family, mode, onOpen, onMove, onSnooze, onDone, depth = 0, 
     drag.listeners?.onPointerDown?.(e);
   }} style={{ '--board-depth': Math.min(depth, 4) } as CSSProperties}>
     <div className="home-board-card-top">
-      <button type="button" className="home-board-title" onClick={() => onOpen(task)}>{orgDisplayTitle(task)}</button>
-      {mode === 'pin' && <button ref={drag.setActivatorNodeRef} type="button" className="home-board-drag wn-text-icon" disabled={moving} aria-label={`Drag ${orgDisplayTitle(task)}`} title="Drag to another pin tier" {...drag.attributes} {...drag.listeners}>{ICON_GRIP}</button>}
+      <button type="button" className="home-board-title wn-finger-target" onClick={() => onOpen(task)}>{orgDisplayTitle(task)}</button>
+      {mode === 'pin' && <button ref={drag.setActivatorNodeRef} type="button" className="home-board-drag wn-text-icon wn-finger-target" disabled={moving} aria-label={`Drag ${orgDisplayTitle(task)}`} title="Drag to another pin tier" {...drag.attributes} {...drag.listeners}>{ICON_GRIP}</button>}
     </div>
     <div className="home-board-meta"><span className={`home-board-state home-board-state-${state}`}><i />{taskStatusLabel(task)}</span>{mode === 'status' && <span>{tierLabel(task)}</span>}
       {until && <span className="home-board-snoozed" data-board-snoozed>{/^snoozed/i.test(taskStatusLabel(task)) ? `until ${until}` : `Snoozed until ${until}`}</span>}
       {open && <span className="home-board-actions">
-        <button type="button" data-board-snooze aria-haspopup="dialog" aria-label={`Snooze ${orgDisplayTitle(task)}`} onClick={e => onSnooze(task, e.currentTarget)}>Snooze<MenuCaret /></button>
-        <button type="button" data-board-done-button aria-label={`Mark ${orgDisplayTitle(task)} done`} onClick={() => onDone(task)}>Done</button>
-        {mode === 'pin' && <button type="button" data-board-move disabled={moving} aria-haspopup="menu" aria-label={`Move ${orgDisplayTitle(task)} to pin tier`} onClick={e => onMove(task, e.currentTarget)}>Move<MenuCaret /></button>}
+        <button type="button" className="wn-finger-target" data-board-snooze aria-haspopup="dialog" aria-label={`Snooze ${orgDisplayTitle(task)}`} onClick={e => onSnooze(task, e.currentTarget)}>Snooze<MenuCaret /></button>
+        <button type="button" className="wn-finger-target" data-board-done-button aria-label={`Mark ${orgDisplayTitle(task)} done`} onClick={() => onDone(task)}>Done</button>
+        {mode === 'pin' && <button type="button" className="wn-finger-target" data-board-move disabled={moving} aria-haspopup="menu" aria-label={`Move ${orgDisplayTitle(task)} to pin tier`} onClick={e => onMove(task, e.currentTarget)}>Move<MenuCaret /></button>}
       </span>}
     </div>
     {!depth && parent && <div className="home-board-parent" title={orgDisplayTitle(parent)}>Under {orgDisplayTitle(parent)}</div>}
@@ -94,6 +95,8 @@ const BOARD_MODES = [
 
 export function HomeBoardSheet() {
   const openTask = useOpenTask();
+  // On a phone its keys and its field take the finger's size (is-phone-layer, as every portalled layer).
+  const phone = usePhoneLayout();
   const { tasks: storeTasks, loading, error, refetch, ensureAllTasks, completedHidden, update, setPhase } = useTasksContext();
   // A focus space shows only its tasks on the board (experiment focus_workspace; null = no focus).
   const focusView = useFocusView();
@@ -319,7 +322,7 @@ export function HomeBoardSheet() {
   const total = mode === 'sort' ? tasks.filter(t => !isHiddenFromTaskLists(t) && taskUserState(t) !== 'done').length : columns.filter(c => c.id !== 'done').reduce((n, c) => n + c.count, 0);
   const completed = (columns.find(c => c.id === 'done')?.count ?? 0) + (query.trim() ? 0 : completedHidden);
   if (!fullscreen.isFullscreen) return null;
-  return <>{fullscreen.FullscreenBackdrop}{createPortal(<section ref={sheetRef} className={`home-board-sheet${fullscreen.fullscreenClass}`} onPointerDownCapture={e => {
+  return <>{fullscreen.FullscreenBackdrop}{createPortal(<section ref={sheetRef} className={`home-board-sheet${fullscreen.fullscreenClass}${phone ? ' is-phone-layer' : ''}`} onPointerDownCapture={e => {
     const target = e.target as Element;
     if (e.isPrimary && e.button === 0 && mode === 'pin' && !moving && (target.closest('.home-board-drag') || (e.pointerType === 'mouse' && target.closest('[data-board-task]') && !target.closest('button, a, input, textarea, select, [contenteditable="true"]')))) pointerHeld.current = true;
   }} onKeyDownCapture={e => {

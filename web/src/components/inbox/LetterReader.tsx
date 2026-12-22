@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay, hasActiveModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { FileViewer } from '@/components/common/FileViewer';
 import type { LetterEnvelope } from '@/api/human-inbox';
 import { LetterView, type LetterFileTarget } from './LetterView';
@@ -91,9 +92,11 @@ export function LetterReader({
  *  preview opened over it takes the first Escape). */
 function ReaderOverlay({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   useModalOverlay(onClose);
+  // On a phone its keys and its boxes take the finger's size (is-phone-layer, as every portalled layer).
+  const phone = usePhoneLayout();
   return createPortal(
     <div
-      className="hib-reader-overlay wn-scrim"
+      className={`hib-reader-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={label}

@@ -389,6 +389,20 @@
     width: max(100%, 44px);
     transform: translate(-50%, -50%);
   }
+  /* A key that is no family key (a card's title, its text keys, a grip) keeps its drawn size and
+     takes a finger the same way: `wn-finger-target` on it is a centred target 44 px each way at
+     least. Its view keeps the targets clear of each other (44 px between two lines of them). */
+  :is(.app-shell-navigation, .is-phone-layer) .wn-finger-target { position: relative; }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-finger-target::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    z-index: 1;
+  }
   /* A link inside a sentence is 44 px tall for real (its text centred, nothing drawn around it): its
      line grows on a phone only, and the row never reads as a key. */
   .btn-link.btn-link-inline { min-height: 44px; min-width: 44px; vertical-align: middle; }

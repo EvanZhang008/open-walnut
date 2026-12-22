@@ -429,7 +429,9 @@
     padding-right: 62px;
   }
 
-  html body .is-phone-layer .mic-field-inline > :is(input, textarea) {
+  /* Never the search field's box (`wn-field`): its mic stands beside the words, not over them
+     (2026-12-22: the Home board's search lost 52 px of its words' room as a phone layer). */
+  html body .is-phone-layer .mic-field-inline:where(:not(.wn-field)) > :is(input, textarea) {
     padding-right: 52px;
   }
 

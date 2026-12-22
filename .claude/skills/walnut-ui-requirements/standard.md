@@ -37,7 +37,9 @@ outlined pin. Both used the same `.btn` class, but each card restyled it in its 
    centred 44 px `::before` and a 44 px width (`buttons.css`, as the phone app's keys keep their
    drawing); a tab and a segment are drawn 44 px tall, as their strip scrolls and clips an outset;
    a disclosure line, a list row and a chip row are 44 px apart; a switch is 51x31 with a 45 px
-   target (`choice-controls.css`). A key draws no `::before` of its own (the outset takes it).
+   target (`choice-controls.css`). A key draws no `::before` of its own (the outset takes it). A
+   key that is no family key (a card's title, its text keys, a grip) takes `wn-finger-target`
+   (`buttons.css`): the same centred target, and its view keeps two lines of them 44 px apart.
    Guards: `tests/web/phone-finger-targets.test.ts` and
    `tests/e2e/browser/phone-finger-targets.spec.ts` (every routed and plugin page, every screen
    down it). Source: the audit at 390 px on 2026-11-27, when 63 of 210 taps on the first screens
@@ -108,7 +110,8 @@ dialog's is the same key marked `wn-dialog-close`; a card's or notice's is `Noti
 class only places it (a margin, a position, a negative block margin where its row is a line of text)
 and names it for tests: it never gives the key a size, a fill, a colour or a cross of its own. On a
 phone the key keeps its size and takes the family's 44 px target: an overlay portalled to the body
-joins the phone layer (`is-phone-layer`) for it. Other keys: a chip's, pill's or row's remove draws
+joins the phone layer (`is-phone-layer`) for it, a sheet whose root has a class of its own too
+(`tests/web/portal-root-phone-layer.test.ts`). Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it

@@ -572,5 +572,14 @@ a.hib-origin-name:hover { text-decoration: underline; }
 .hib-reader-from { flex: 1 0 100%; display: flex; min-width: 0; }
 .hib-reader-title { flex-wrap: wrap; row-gap: 4px; }
 
+/* The reader's own layer on a phone (LetterReader.tsx, a phone layer): the close key is drawn 28 px
+   and its target reaches 8 px past it, so the tools stand 8 px apart and it never meets the
+   Archive key's; beside the More key, drawn 28 px too (it shows once Pin and Archive have folded
+   into it), 16 px. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .hib-reader-tools { gap: 8px; }
+  .is-phone-layer [data-fit-overflow='true'] .hib-reader-tools > [data-fit-more] + .btn-icon { margin-inline-start: 8px; }
+}
+
 /* A badge that is the mark alone (its name is the kind, "Walnut") is a square, not an empty pill. */
 .hib-origin-badge.hib-origin-badge--mark { width: var(--badge-h); padding: 0; justify-content: center; }

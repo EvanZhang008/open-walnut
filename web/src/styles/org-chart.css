@@ -333,3 +333,16 @@
 html .org-sheet-layer.wn-scrim {
   z-index: var(--z-sheet);
 }
+
+/* On a phone the chart is a phone layer (OrgChartSheet.tsx), and what is no family key takes a
+   finger too (C19: 44 px): a card's main area, a project's row and a task's row grow to it; the
+   role's name keeps its line, and its box reaches past it inside the card (8 px up, 14 px down
+   over the "You" under it) and is 44 px wide for a short name too; a mouse over it in a narrow
+   window draws no edge round that box, a rename that failed keeps its red one. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .oc-card-btn { min-height: 44px; }
+  .is-phone-layer .oc-project-btn { min-height: 44px; padding-block: 12px; }
+  .is-phone-layer .oc-task { min-height: 44px; padding-block: 14px; }
+  .is-phone-layer .oc-founder .org-name-edit { position: relative; z-index: 1; min-width: 44px; min-height: 44px; margin-block: -8px -14px; }
+  .is-phone-layer .oc-founder .org-name-edit:hover:not(.is-failed) { border-color: transparent; }
+}

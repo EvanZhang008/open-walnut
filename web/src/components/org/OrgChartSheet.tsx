@@ -25,6 +25,7 @@ import { projectKey } from '@open-walnut/org-tree';
 import { setProjectVp } from '@/api/org';
 import { projectDisplayName, projectGroupKey } from '@/utils/project-display';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useMasonryRows } from '@/hooks/useMasonryRows';
 import { log } from '@/utils/log';
@@ -75,6 +76,8 @@ const OWN = '__own__';
 
 export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick, startWith }: Props) {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer).
+  const phone = usePhoneLayout();
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
   const [pending, setPending] = useState<DropPlan | null>(() => {
@@ -290,7 +293,7 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
 
   const sheet = (
     <div
-      className="org-sheet-layer wn-scrim"
+      className={`org-sheet-layer wn-scrim${phone ? ' is-phone-layer' : ''}`}
       data-testid="org-chart"
       // Not part of the board: a pointer here must never start the home page's drag sensors.
       onPointerDown={(e) => { e.stopPropagation(); pressAt(e.target, e.currentTarget); }}

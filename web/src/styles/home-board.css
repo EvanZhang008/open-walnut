@@ -60,3 +60,16 @@
   .home-board-controls > .home-board-search { flex: 1 1 180px; min-width: 0; }
   .home-board-hint { flex-basis: 76px; padding: 9px 12px; }
 }
+/* On a phone the board is a phone layer (HomeBoardSheet.tsx), and a card's own keys take a finger
+   (C19: 44 px): the title, the grip, Snooze, Done and Move keep their drawn size and carry the
+   shared target (`wn-finger-target`, buttons.css). The keys take a line of their own under the
+   state, at the right, which puts their line 52 px under a one-line title's, so no target lies on
+   another and a card with no keys gains nothing; a subtask's card stands 28 px from the next for
+   the same reason, the grip 6 px from the title; the card's small words read 12 px. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .home-board-card-top { gap: 6px; }
+  .is-phone-layer .home-board-meta { font-size: var(--font-size-sm); }
+  .is-phone-layer .home-board-actions { flex-basis: 100%; justify-content: flex-end; }
+  .is-phone-layer .home-board-actions > .wn-finger-target { font-size: var(--font-size-sm); }
+  .is-phone-layer .home-board-card.home-board-child { margin-bottom: 0; padding-block: 14px; }
+}

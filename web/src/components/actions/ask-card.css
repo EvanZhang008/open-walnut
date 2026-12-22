@@ -247,6 +247,9 @@
   .app-shell-navigation .ask-card :is(.ask-card-status, .org-answer-note, .org-answer-error) { font-size: var(--font-size-sm); }
   /* Its keys and box share one height there too: a finger's 44 px (the box's from input-box.css). */
   .app-shell-navigation .ask-card .ask-card-answer :is(.btn, .approval-btn, .org-answer-check):not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) { min-height: 44px; }
+  /* A letter's option rows are the same rows, in the page or in the reader's own layer: a row
+     34 px tall under another, 8 px apart, laid its target over its neighbour's. */
+  :is(.app-shell-navigation, .is-phone-layer) .hib-actions .btn.hib-action-btn { min-height: 44px; }
 }
 
 /* The card's × (NoticeClose) at its top right, over the end of its first line, which leaves it room.

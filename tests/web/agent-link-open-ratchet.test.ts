@@ -261,7 +261,7 @@ describe('the app-level opener', () => {
     const backdrop = layer('styles/globals.css', '.notification-panel-backdrop')
     const center = layer('styles/globals.css', '.notification-panel')
     // The reader sits on the overlay family's scrim, whose layer is the --z-modal token.
-    expect(read('components/inbox/LetterReader.tsx')).toMatch(/className="hib-reader-overlay wn-scrim"/)
+    expect(read('components/inbox/LetterReader.tsx')).toMatch(/className=\{`hib-reader-overlay wn-scrim\$\{/)
     const family = read('styles/overlay-family.css')
     expect(family).toMatch(/html \.wn-scrim \{[^}]*z-index: var\(--z-modal\);/)
     const reader = Number(family.match(/--z-modal:\s*(\d+);/)?.[1])

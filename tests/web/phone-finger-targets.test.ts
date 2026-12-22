@@ -22,6 +22,7 @@ import path from 'node:path';
 import { scanCss, walk, type Decl } from './css-scan';
 import { FAMILY, WEB_SRC, btnCompanions, keyFiles, lastCompoundClasses, pluginStyles } from './ui-standard-scan';
 import { compoundsOf, specificity } from './ui-off-key-scan';
+import { portalCalls, portalLayers } from './portal-scan';
 
 const PHONE = /max-width:\s*768px/;
 const read = (rel: string) => fs.readFileSync(path.join(WEB_SRC, rel), 'utf8');
@@ -247,9 +248,13 @@ describe('a key draws no ::before of its own', () => {
  * above (`.app-shell-navigation .btn`) misses its keys unless it joins the phone layer
  * (`is-phone-layer`, as OrgSettingsMenu and TaskDetailModal do). 2026-11-29 review: both Calendar
  * popovers' keys took a 28 px tap at 390 px wide. The overlays below were written before this check
- * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails).
+ * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails). The file viewer
+ * and the model picker hand their root as a variable, which this check could not read until
+ * 2026-12-22 (portalLayers): measured at 393 px then, the picker's rail keys are 40 px wide.
  */
 const PORTAL_WITHOUT_PHONE_LAYER = new Set([
+  'components/common/FileViewer.tsx',
+  'components/sessions/ModelPicker.tsx',
   'components/sessions/QuotePinSelectionBar.tsx',
 ]);
 
@@ -259,11 +264,11 @@ const PORTAL_WITHOUT_PHONE_LAYER = new Set([
  * off the phone layer unseen (choice rows 24 px, keys with no target). Every portalled layer that is
  * not a menu joins the phone layer. The ones below were written before this check and none was
  * measured on a phone yet: the list only shrinks. A menu (`wn-menu`) is left out here: its rows are
- * not family keys.
+ * not family keys. The folder picker's root is a variable, read since 2026-12-22: measured at
+ * 393 px then (its box 34 px, its host chips 24 px), not fixed yet.
  */
 const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/common/MicPopover.tsx',
-  'components/inbox/LetterReader.tsx',
   'components/layout/ScratchpadHost.tsx',
   'components/notes/CommandPalette.tsx',
   'components/notes/slash-commands/SlashCommandPortal.tsx',
@@ -273,6 +278,7 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/sessions/ProjectStartFlyout.tsx',
   'components/sessions/SessionBrowserChip.tsx',
   'components/sessions/SessionHeaderLabels.tsx',
+  'components/sessions/SessionPathSelector.tsx',
   'components/sessions/SessionServersChip.tsx',
   'components/sessions/SessionTerminal.tsx',
   'components/settings/PluginProvenanceFlyout.tsx',
@@ -286,17 +292,6 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
 ]);
 const isLayerOffPhone = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && !/\bwn-menu\b/.test(call) && !/is-phone-layer/.test(call);
 
-/** Each `createPortal(...)` call's text, its parentheses balanced. */
-function portalCalls(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(/createPortal\(/g)) {
-    let depth = 1;
-    let i = m.index! + m[0].length;
-    for (; i < text.length && depth; i++) { if (text[i] === '(') depth++; else if (text[i] === ')') depth--; }
-    out.push(text.slice(m.index!, i));
-  }
-  return out;
-}
 const FAMILY_KEY = /className=(?:"btn[\s"]|\{`btn[\s`$]|\{['"]btn[\s'"])/;
 /** The date picker draws family keys of its own (its pills, the month's steps). */
 const HOLDS_PICKER = /<DatePicker(Content)?\b/;
@@ -304,7 +299,7 @@ const missesPhoneLayer = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) &
 
 describe('an overlay portalled to the body joins the phone layer', () => {
   const missing = () => walk(WEB_SRC, ['.tsx']).map((f) => path.relative(WEB_SRC, f).split(path.sep).join('/')).sort()
-    .filter((rel) => portalCalls(read(rel)).some(missesPhoneLayer));
+    .filter((rel) => portalLayers(read(rel)).some(missesPhoneLayer));
   it('no new overlay with family keys stays off it, and the list follows every fix', () => {
     const now = missing();
     expect(now.filter((f) => !PORTAL_WITHOUT_PHONE_LAYER.has(f)), 'portalled with family keys: add is-phone-layer on a phone (usePhoneLayout)').toEqual([]);
@@ -321,7 +316,7 @@ describe('an overlay portalled to the body joins the phone layer', () => {
   });
   it('no new portalled layer that is not a menu stays off it, whoever draws its keys', () => {
     const now = walk(WEB_SRC, ['.tsx']).map((f) => path.relative(WEB_SRC, f).split(path.sep).join('/')).sort()
-      .filter((rel) => portalCalls(read(rel)).some(isLayerOffPhone))
+      .filter((rel) => portalLayers(read(rel)).some(isLayerOffPhone))
       .filter((rel) => !PORTAL_WITHOUT_PHONE_LAYER.has(rel));
     expect(now.filter((f) => !PORTAL_LAYER_NOT_MEASURED.has(f)), 'a portalled layer: add is-phone-layer on a phone (usePhoneLayout) and measure it there').toEqual([]);
     expect([...PORTAL_LAYER_NOT_MEASURED].filter((f) => !now.includes(f)), 'joined the phone layer: drop it from the list').toEqual([]);
