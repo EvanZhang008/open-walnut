@@ -187,6 +187,8 @@ export function createTransferPack(deps: TransferPackDeps) {
       for (var i = 0; i < REDIRECT_VARS.length; i++) delete env[REDIRECT_VARS[i]]
       env.GIT_OPTIONAL_LOCKS = '0'
       env.GIT_TERMINAL_PROMPT = '0'
+      // Each step here has its own time limit, and a moved checkout has no source on this host to share with (checkout-share.ts).
+      env.WALNUT_CHECKOUT_SHARE = '0'
     }
     // bsdtar on macOS would add AppleDouble `._` members for extended attributes.
     env.COPYFILE_DISABLE = '1'

@@ -120,7 +120,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
       'git init -q src && cd src', 'i=0; while [ $i -lt 300 ]; do echo $i > file-with-a-long-name-$i.txt; i=$((i+1)); done',
       'git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm one && cd ..',
       'git clone -q --shared src co && cd co', '[ -e .git/walnut-share.json ] && echo by-git',
-      'n=$((GIT_CONFIG_COUNT - 1)); eval "hook=\\$GIT_CONFIG_VALUE_$n"',
+      'hook=$(git config --get hook.walnut-share-checkout.command)',
       '/bin/sh -c "$hook \\"\\$@\\"" hook 0000000000000000000000000000000000000000 1 1; echo "exit $?"',
       'cat .git/walnut-share.json; git status --porcelain',
     ].join('\n')

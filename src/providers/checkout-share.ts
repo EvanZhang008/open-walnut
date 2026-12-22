@@ -49,16 +49,17 @@ const WORKERS = 8
 const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 /**
- * The hook's shell line. git appends its three arguments: the old HEAD, the new one, and 1 for a
- * checkout of a branch. An old HEAD of all zeros is a new clone or worktree; any other is a normal
- * `git checkout`, which counts only for a checkout made with --no-checkout minutes ago. An index
- * under 16 KB (about 150 files: test fixtures) is not worth a program start.
+ * The hook's shell line. git appends its three arguments; the third is 1 for a checkout of a branch
+ * (a clone and a new worktree too). New means made minutes ago, by the one file git writes only then:
+ * a worktree's `.git`, a clone's `.git/description`. The old HEAD cannot tell: leaving an unborn
+ * branch in an old checkout says all zeros as a clone does, and a clone made with --no-checkout does
+ * not. An index under 16 KB (about 150 files: test fixtures) is not worth a program start.
  */
 export function checkoutShareHookLine(shim: string): string {
   return [
     'walnut_share() {',
-    '[ "$3" = 1 ] && [ -e .git ] || return 0',
-    'case $1 in *[!0]*) [ -n "$(find .git .git/description -maxdepth 0 -type f -mmin -10 2>/dev/null)" ] || return 0 ;; esac',
+    '[ "$3" = 1 ] && [ -e .git ] && [ "$WALNUT_CHECKOUT_SHARE" != 0 ] || return 0',
+    '[ -n "$(find .git .git/description -maxdepth 0 -type f -mmin -10 2>/dev/null)" ] || return 0',
     'g=$(git rev-parse --git-dir 2>/dev/null) || return 0',
     `[ ! -e "$g/${CHECKOUT_SHARE_RECORD}" ] && [ -n "$(find "$g/index" -size +31 2>/dev/null)" ] || return 0`,
     `w=${shQuote(shim)}; [ -x "$w" ] || return 0`,
@@ -68,25 +69,21 @@ export function checkoutShareHookLine(shim: string): string {
   ].join('\n')
 }
 
+/** Our own settings in GIT_CONFIG_PARAMETERS, as checkoutShareEnv writes them. */
+const OWN_PARAMETERS = new RegExp(` ?'${HOOK.replace(/\./g, '\\.')}\\.[^']*'(?:\\\\''[^']*')*`, 'g')
+
 /**
- * The variables that give a child's git the hook, added after any config the environment already
- * carries (its own earlier pair is replaced in place: a Walnut started inside a session).
- * WALNUT_CHECKOUT_SHARE=0 turns it off.
+ * The variable that gives a child's git the hook, beside any setting it already carries (its own
+ * earlier ones are replaced: a Walnut started inside a session). It is the variable `git -c` itself
+ * passes on. GIT_CONFIG_COUNT with its KEY_n and VALUE_n would do the same, but an engine that drops
+ * variables named *KEY* (a Codex setting) leaves the count without its keys, and then every git
+ * command stops; one variable is there whole or not at all. WALNUT_CHECKOUT_SHARE=0 turns it off.
  */
 export function checkoutShareEnv(env: Record<string, string | undefined>, shim: string): Record<string, string> {
   if (env.WALNUT_CHECKOUT_SHARE === '0') return {}
-  const had = Number(env.GIT_CONFIG_COUNT)
-  let n = Number.isInteger(had) && had > 0 ? had : 0
-  const out: Record<string, string> = {}
-  for (const [key, value] of [[`${HOOK}.event`, 'post-checkout'], [`${HOOK}.command`, checkoutShareHookLine(shim)]]) {
-    let at = -1
-    for (let i = 0; i < n && at < 0; i++) if ((out[`GIT_CONFIG_KEY_${i}`] ?? env[`GIT_CONFIG_KEY_${i}`]) === key) at = i
-    if (at < 0) at = n++
-    out[`GIT_CONFIG_KEY_${at}`] = key
-    out[`GIT_CONFIG_VALUE_${at}`] = value
-  }
-  out.GIT_CONFIG_COUNT = String(n)
-  return out
+  const others = (env.GIT_CONFIG_PARAMETERS ?? '').replace(OWN_PARAMETERS, '').trim()
+  const own = [`${HOOK}.event=post-checkout`, `${HOOK}.command=${checkoutShareHookLine(shim)}`].map(shQuote)
+  return { GIT_CONFIG_PARAMETERS: [...(others ? [others] : []), ...own].join(' ') }
 }
 
 export interface CheckoutShareResult {
@@ -113,11 +110,11 @@ const cloneForced = (from: string, to: string): Promise<void> =>
 
 interface NewFile { rel: string; st: BigIntStats }
 
-function gitOut(cwd: string, args: string[]): string | null {
+function gitOut(cwd: string, args: string[], timeout = 60_000): string | null {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }
   for (const k of GIT_REPO_REDIRECT_VARS) delete env[k]
   try {
-    return execFileSync('git', args, { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    return execFileSync('git', args, { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout, stdio: ['ignore', 'pipe', 'ignore'] })
   } catch { return null }
 }
 
@@ -136,10 +133,10 @@ function treesOf(repo: string): Array<{ top: string; head: string; main: boolean
 
 /**
  * The checkouts this one most likely repeats: its repository's other worktrees, and those of the
- * local repository it was cloned from (its alternates, or an origin that is a path). A tree at the
+ * local repository it was cloned from (its alternates, or an origin that is a path), on the same disk. A tree at the
  * same commit first, then a repository's main tree, then the rest.
  */
-export function shareSources(top: string): string[] {
+export function shareSources(top: string, disk = fs.statSync(top).dev): string[] {
   const common = gitOut(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim()
   const head = gitOut(top, ['rev-parse', '-q', '--verify', 'HEAD'])?.trim() ?? ''
   if (!common) return []
@@ -156,7 +153,7 @@ export function shareSources(top: string): string[] {
   for (const repo of repos) {
     for (const t of treesOf(repo)) {
       const at = real(t.top)
-      if (at && at !== self && !found.has(at)) found.set(at, (head && t.head === head ? 0 : 2) + (t.main ? 0 : 1))
+      if (at && at !== self && !found.has(at) && fs.statSync(at).dev === disk) found.set(at, (head && t.head === head ? 0 : 2) + (t.main ? 0 : 1))
     }
   }
   return [...found].sort((a, b) => a[1] - b[1]).slice(0, MAX_SOURCES).map(([p]) => p)
@@ -204,7 +201,10 @@ export async function shareCheckout(dir: string, deps: CheckoutShareDeps = {}): 
   if (!top || !gitDir) return r
   const record = path.join(gitDir, CHECKOUT_SHARE_RECORD)
   if (fs.existsSync(record)) return { ...r, outcome: 'already' }
-  r.sources = shareSources(top)
+  // A clone and a rename both stay on one disk: the private name is in the git dir, so that counts too.
+  const disk = fs.statSync(top).dev
+  if (fs.statSync(gitDir).dev !== disk) return { ...r, outcome: 'unsupported' }
+  r.sources = shareSources(top, disk)
   if (!r.sources.length) return { ...r, outcome: 'no-source' }
 
   let left: NewFile[] = []
@@ -269,7 +269,7 @@ export async function shareCheckout(dir: string, deps: CheckoutShareDeps = {}): 
     if (now() > deadline) r.leftForTime = left.reduce((n, f) => n + Number(f.st.size), 0)
     r.outcome = r.files ? 'shared' : 'none'
     // git knows a file by its inode and times: learn the new ones now, not on the first status.
-    if (r.files) gitOut(top, ['update-index', '-q', '--refresh'])
+    if (r.files) gitOut(top, ['update-index', '-q', '--refresh'], Math.max(0, deadline - now()) + 5_000)
     r.ms = now() - t0
     return r
   } finally {

@@ -133,6 +133,31 @@ describe('shareCheckout', () => {
   })
 })
 
+describe('disks', () => {
+  /** A second disk this machine has anyway (Linux's memory disk). */
+  const other = (() => { try { return fs.statSync('/dev/shm').dev !== fs.statSync(os.tmpdir()).dev ? fs.mkdtempSync('/dev/shm/checkout-share-') : '' } catch { return '' } })()
+  afterAll(() => { if (other) fs.rmSync(other, { recursive: true, force: true }) })
+
+  it.skipIf(!other)('a worktree on another disk than its repository tries nothing', async () => {
+    const wt = path.join(other, 'wt')
+    git(src, ['worktree', 'add', '-q', '--detach', wt])
+    let asked = 0
+    const r = await shareCheckout(wt, { clone: (a, b) => { asked++; copy(a, b) } })
+    git(src, ['worktree', 'remove', '--force', wt])
+    expect([r.outcome, asked]).toEqual(['unsupported', 0])
+  })
+
+  it.skipIf(!other)('a source on another disk is passed over for one on this disk', async () => {
+    const own = path.join(root, `src-${n}`)
+    git(root, ['clone', '-q', src, own])
+    const far = path.join(other, 'far')
+    git(own, ['worktree', 'add', '-q', '--detach', far])
+    git(root, ['clone', '-q', '--shared', own, dst])
+    expect(shareSources(dst)).toEqual([own])
+    expect(shareSources(far)).toEqual([])
+  })
+})
+
 describe('shareSources', () => {
   it('finds the source of a --shared clone, a plain local clone and a worktree; the same commit first', async () => {
     const own = path.join(root, `src-${n}`)
@@ -178,6 +203,8 @@ describe('the hook', () => {
     hook(line, dst, 'b'.repeat(40), 'a'.repeat(40), '0')
     fs.utimesSync(path.join(dst, '.git', 'description'), old, old)
     hook(line, dst, 'b'.repeat(40), 'a'.repeat(40), '1')
+    // Leaving an unborn branch (`checkout --orphan`) says all zeros too.
+    hook(line, dst, ZERO, 'a'.repeat(40), '1')
     const small = path.join(root, `small-${n}`)
     fs.mkdirSync(small)
     git(small, ['init', '-q'])
@@ -195,23 +222,33 @@ describe('the hook', () => {
     expect(calls()).toHaveLength(1)
   })
 
+  it('one command can turn it off', () => {
+    git(root, ['clone', '-q', '--shared', src, dst])
+    execFileSync('/bin/sh', ['-c', `${checkoutShareHookLine(shim())} "$@"`, 'hook', ZERO, 'a'.repeat(40), '1'], { cwd: dst, env: { ...base, WALNUT_CHECKOUT_SHARE: '0' } })
+    expect(calls()).toEqual([])
+  })
+
   it('a missing shim is silent', async () => {
     git(root, ['clone', '-q', '--shared', src, dst])
     expect(hook(checkoutShareHookLine(path.join(root, 'gone')), dst, ZERO, 'a'.repeat(40), '1')).toBe('')
   })
 
-  it('rides git\'s environment beside what is there, once, and off by its switch', async () => {
-    const own = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'Me' }
-    const one = { ...own, ...checkoutShareEnv(own, '/a/walnut') }
-    expect(one).toMatchObject({ ...own, GIT_CONFIG_COUNT: '3', GIT_CONFIG_VALUE_1: 'post-checkout' })
-    const two = { ...one, ...checkoutShareEnv(one, '/b/walnut') }
-    expect(two.GIT_CONFIG_COUNT).toBe('3')
-    expect(two.GIT_CONFIG_VALUE_2).toContain("'/b/walnut'")
+  it('rides git\'s own variable beside what is there, once, and off by its switch', () => {
+    const own = { GIT_CONFIG_PARAMETERS: "'user.name=It'\\''s me' 'alias.x'='status'" }
+    const one = { ...base, ...own, ...checkoutShareEnv(own, shim()) }
+    // Replaced, not repeated, when a Walnut starts inside a session; the last shim is the one that runs.
+    const two = { ...one, ...checkoutShareEnv({ ...one, ...checkoutShareEnv(one, "/b/it's/walnut") }, shim()) }
+    expect(two.GIT_CONFIG_PARAMETERS).toBe(one.GIT_CONFIG_PARAMETERS)
+    expect(two.GIT_CONFIG_PARAMETERS!.startsWith(`${own.GIT_CONFIG_PARAMETERS} `)).toBe(true)
+    expect(git(src, ['config', '--get', 'user.name'], two)).toBe("It's me")
+    expect(git(src, ['config', '--get', 'alias.x'], two)).toBe('status')
+    expect(git(src, ['-c', 'user.name=Other', 'config', '--get', 'hook.walnut-share-checkout.event'], two)).toBe('post-checkout')
+    expect(git(src, ['config', '--get', 'hook.walnut-share-checkout.command'], two)).toBe(checkoutShareHookLine(shim()))
     expect(checkoutShareEnv({ WALNUT_CHECKOUT_SHARE: '0' }, '/a')).toEqual({})
-    // git reads it: every version lists it, and one that knows config hooks (2.54) runs it.
-    const env = { ...base, ...checkoutShareEnv(base, shim()) }
-    expect(git(src, ['config', '--get', 'hook.walnut-share-checkout.event'], env)).toBe('post-checkout')
-    git(root, ['clone', '-q', '--shared', src, dst], env)
+    // One variable, and no name an engine's secret filter drops half of (*KEY*, *SECRET*, *TOKEN*).
+    expect(Object.keys(checkoutShareEnv({}, '/a'))).toEqual(['GIT_CONFIG_PARAMETERS'])
+    // git reads it: one that knows hooks named in config (2.54) runs it.
+    git(root, ['clone', '-q', '--shared', src, dst], two)
     const [major, minor] = git(root, ['--version']).replace(/^\D+/, '').split('.').map(Number)
     expect(calls()).toHaveLength(major! > 2 || minor! >= 54 ? 1 : 0)
   })
