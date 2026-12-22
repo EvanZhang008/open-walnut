@@ -15,9 +15,10 @@
  * hook reports it (`current`) so Home can mark that column, the one the keys act on.
  * Off Home (MainPage stays mounted behind other routes) nothing here listens.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { SessionSlot } from './sessionColumns';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { hasOpenOverlayLayer } from '@/hooks/useOverlayLayer';
 import { getActiveSessionId, setActiveSession } from '@/stores/active-session';
 import { focusWhenShown } from '@/utils/focus-when-shown';
@@ -342,8 +343,11 @@ function editorFocused(): boolean {
 export function useHomeKeyboard(deps: Deps): { jumpHints: boolean; env: KeyEnv; current: string | null } {
   const latest = useRef(deps);
   latest.current = deps;
-  const [jumpHints, setJumpHints] = useState(false);
-  const [current, setCurrent] = useState<string | null>(null);
+  // Both are set from listeners and effects that often set the value held (a press outside every
+  // column while none is current, Home going out of sight with no numbers up): the setters do
+  // nothing then, so no such call waits in the home page's queue for its next render.
+  const [jumpHints, setJumpHints] = useSetOnChange(false);
+  const [current, setCurrent] = useSetOnChange<string | null>(null);
   const env = useRef<KeyEnv>(detectKeyEnv()).current;
   const { visible } = deps;
 
