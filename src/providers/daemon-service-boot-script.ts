@@ -54,6 +54,7 @@ export function renderDaemonBootScript(config: DaemonServiceConfig): string {
     `STATE=${shq(c.stateDir)}`,
     `export HOME=${shq(c.home)}`,
     `export PATH=${shq(c.path)}`,
+    'export LANG="${LANG:-en_US.UTF-8}"',
     `export WALNUT_DAEMON_DIR=${shq(c.runtimeDir)}`,
     `export WALNUT_DAEMON_STATE_DIR=${shq(c.stateDir)}`,
     ...serviceSetExportLines(c.serviceSet, c.stateDir),

@@ -7,6 +7,7 @@
  * The spawn shell's second opinion lives in host-runtime-preflight-shell.test.ts.
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, it, expect } from 'vitest'
@@ -127,6 +128,12 @@ describe('buildDaemonPath', () => {
     expect(buildDaemonPath('/a::/b:/a', ['/b', '/c'], '/c:/d::/a')).toBe('/a:/b:/c:/d')
   })
 
+  it('drops what no dir can be named: text a start file printed, a name past 255 bytes', () => {
+    const warning = "\x1b[31mWARNING!\x1b[39m Your terminal\'s LANG is set to C\n\tPlease set it\n/u/first"
+    const parts = buildDaemonPath(`${warning}:/u/bin:relative/bin`, [`/x/${'n'.repeat(256)}`, `/x/${'n'.repeat(255)}`], `/usr/bin:${'w'.repeat(360)}`)
+    expect(parts).toBe(`/u/bin:relative/bin:/x/${'n'.repeat(255)}:/usr/bin`)
+  })
+
   it('with no user PATH: fallbacks first, then the inherited PATH', () => {
     expect(buildDaemonPath('', ['/x', '/y'], '/y:/z')).toBe('/x:/y:/z')
   })
@@ -149,18 +156,39 @@ describe('computeDaemonPath: login-shell capture', () => {
     expect(syncCalls[0].args[0]).toBe('-lc')
     expect(syncCalls[0].args[1]).toContain('. "$HOME/.zshrc"')
     expect(syncCalls[0].opts.timeout).toBe(5000)
-    expect(syncCalls[0].opts.env).toEqual({ PATH: '/usr/bin:/bin', TERM: 'dumb', HOME, USER: 'dev', SHELL: '/bin/zsh' })
+    expect(syncCalls[0].opts.env).toEqual({ PATH: '/usr/bin:/bin', TERM: 'dumb', HOME, USER: 'dev', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8' })
     const parts = out.path.split(':')
     expect(parts[0]).toBe('/u/nvm22/bin')
     expect(parts.indexOf('/opt/homebrew/opt/node@18/bin')).toBe(parts.length - 1)
   })
 
   it('falls back to rc sourcing (inherited env) when $SHELL is missing', () => {
-    const { rt, syncCalls } = withSyncExec(usrBinEnv(), () => '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')
+    const { rt, syncCalls } = withSyncExec(usrBinEnv(), () => 'WARNING! set your LANG\n/not/a/path:/x\n\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')
     const out = rt.computeDaemonPath()
     expect(out.source).toBe('rc')
-    expect(syncCalls[0].args).toEqual(['-c', `source ${JSON.stringify(`${HOME}/.zshrc`)} 2>/dev/null; echo "$PATH"`])
+    expect(syncCalls[0].args[0]).toBe('-c')
+    expect(syncCalls[0].args[1]).toContain(`source ${JSON.stringify(`${HOME}/.zshrc`)}`)
     expect(out.path.split(':')[0]).toBe('/from/rc/bin')
+    expect(out.path).not.toContain('WARNING')
+  })
+
+  it('every script that asks a shell for its PATH answers the PATH alone, whatever its rc file prints (real shell)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-path-'))
+    try {
+      const rc = path.join(dir, '.bashrc')
+      fs.writeFileSync(rc, 'echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:/usr/bin:/bin"\n')
+      for (const failLogin of [true]) {
+        const { deps } = fakeHost({ '/bin/bash': { content: ELF, exec: true }, [rc]: { content: '' } }, () => ({ code: 0 }), { HOME: dir, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' })
+        deps.execFileSync = (file, args, opts) => {
+          if (failLogin && args[0] === '-lc') throw new Error('timed out')
+          return execFileSync(file, args, opts as Parameters<typeof execFileSync>[2]) as unknown as string
+        }
+        const out = createHostRuntime(deps).computeDaemonPath()
+        expect(out.source).toBe('rc')
+        expect(out.path.split(':')[0]).toBe('/from/rc/bin')
+        expect(out.path).not.toMatch(/WARNING|no newline|[\n\t]/)
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
   it('falls back when the login shell fails, and answers extras + inherited when nothing works', () => {

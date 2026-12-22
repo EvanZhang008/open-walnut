@@ -35,6 +35,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       + ' Install the native build, which needs no Node.',
   }
   var LOGIN_MARK = '__WALNUT_LOGIN_PATH__='
+  var PRINT_MARKED_PATH = 'printf "\\n' + LOGIN_MARK + '%s\\n" "$PATH"'
   var nodeCache: { key: string; path: string; dir: string | null; version: string } | null = null
 
   function now(): number { return deps.now ? deps.now() : Date.now() }
@@ -126,11 +127,17 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     var out: string[] = []
     for (var i = 0; i < all.length; i++) {
       var p = all[i]
-      if (!p || seen[p]) continue
+      if (!p || seen[p] || !isPathDir(p)) continue
       seen[p] = true
       out.push(p)
     }
     return out.join(':')
+  }
+
+  function isPathDir(entry: string): boolean {
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(entry)) return false
+    return entry.split('/').every(function (name) { return Buffer.byteLength(name, 'utf-8') <= 255 })
   }
 
   /** Script for `<shell> -lc`: login files + the interactive rc, then a marked PATH line. */
@@ -139,7 +146,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     if (['zsh', 'bash', 'sh', 'dash', 'ksh', 'mksh'].indexOf(b) < 0) return null
     var rc = b === 'zsh' ? '.zshrc' : b === 'bash' ? '.bashrc' : ''
     var source = rc ? '[ -f "$HOME/' + rc + '" ] && . "$HOME/' + rc + '" >/dev/null 2>&1; ' : ''
-    return source + 'printf "\\n' + LOGIN_MARK + '%s\\n" "$PATH"'
+    return source + PRINT_MARKED_PATH
   }
 
   function parseLoginShellPath(stdout: string): string | null {
@@ -201,6 +208,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     var clean: Record<string, string> = { PATH: '/usr/bin:/bin', TERM: 'dumb' }
     var keep = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR']
     for (var i = 0; i < keep.length; i++) { var v = deps.env[keep[i]]; if (v) clean[keep[i]] = v }
+    if (!clean.LANG || clean.LANG === 'C' || clean.LANG === 'POSIX') clean.LANG = 'en_US.UTF-8'
     return clean
   }
 
@@ -235,7 +243,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       if (!deps.fs.existsSync(rc)) continue
       var shells = r === 0 ? ['/bin/zsh', '/usr/bin/zsh', '/bin/bash'] : ['/bin/bash', '/bin/sh']
       for (var s = 0; s < shells.length; s++) {
-        if (deps.fs.existsSync(shells[s])) out.push({ shell: shells[s], script: 'source ' + JSON.stringify(rc) + ' 2>/dev/null; echo "$PATH"' })
+        if (deps.fs.existsSync(shells[s])) out.push({ shell: shells[s], script: 'source ' + JSON.stringify(rc) + ' >/dev/null 2>&1; ' + PRINT_MARKED_PATH })
       }
     }
     return out
@@ -243,7 +251,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
 
   /** What an rc-sourcing shell printed, when it is a PATH. */
   function rcPathOf(stdout: string): string | null {
-    var res = stdout.trim()
+    var res = parseLoginShellPath(stdout)
     return res && res.indexOf('/') >= 0 && res.length > 20 ? res : null
   }
 
@@ -574,7 +582,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   async function shellSetupPath(setupFile: string, timeoutMs: number): Promise<{ path: string; timedOut: boolean }> {
     var basePath = deps.env.PATH || ''
     if (!setupFile || !deps.spawnPreamble) return { path: basePath, timedOut: false }
-    var script = deps.spawnPreamble(setupFile) + '; printf "\\n' + LOGIN_MARK + '%s\\n" "$PATH"'
+    var script = deps.spawnPreamble(setupFile) + '; ' + PRINT_MARKED_PATH
     var r = await run(userShell(), ['-c', script], timeoutMs)
     return { path: parseLoginShellPath(r.stdout) || basePath, timedOut: r.timedOut }
   }
