@@ -23,15 +23,22 @@
  *    read changed.
  * What it does not see is listed in the scan's own header.
  *
- * A land runs it for every change under web/src: scripts/test-layers.mjs takes a test for a scan
- * of the tree by its name (hence "guard": this file's reading is in its helper, so its own text
- * would not say so), and for the reach of one by the paths its own text names (TREE below).
+ * A land takes it for every change under web/src and for a change to the scan's own files:
+ * scripts/test-layers.mjs takes a test for a scan of the tree by its name (hence "guard": this
+ * file's reading is in its helper, so its own text would not say so), and for the reach of one by
+ * the paths its own text names (TREE and SCAN_FILES below). It is recorded over the land's limit
+ * for a quick guard, so it runs as a slow one (tests/setup/land-guards-first.txt orders it early):
+ * a slow guard the land's hold ends before gives no verdict. No local command runs it for a change
+ * under web/src (`bun run test`, test:changed, test:pre-commit, test:land): `bun run test:focus`
+ * with this file's path does.
  */
 import { describe, expect, it } from 'vitest'
 import { scanLabelReads } from './helpers/label-read-scan'
 
 /** The tree the scan reads (the helper's WEB_SRC), from the repo root. */
 const TREE = 'web/src'
+/** The scan's own files: a change to either can change what it reports, so a land runs this guard for one too. */
+const SCAN_FILES = ['tests/web/helpers/label-read-scan.ts', 'tests/web/agent-guard-ast.ts']
 
 /** What a unit reads outside a scope (each read by its name, sorted), why it needs no reader, and what draws its words again. `namedBy`: for a held helper, the units that name it. */
 interface Held { reads: string[]; why: string; drawnAgainBy: string; namedBy?: string[] }
@@ -133,7 +140,7 @@ const owner = (...lines: string[]) => ({ 'components/Owner.tsx': `${lines.join('
 
 describe('every read of the entity-label store on the render path is some reader\'s', () => {
   it('a unit that reads outside labels.read(...) is listed, with what it reads, why and what draws it again', () => {
-    console.log(`ENTITY-LABEL-READ-SCOPE ${scan.reads.length} units read the store and pass the read on; ${Object.keys(scan.unscoped).length} units read outside a scope (${scan.sites.length} reads)`)
+    console.log(`ENTITY-LABEL-READ-SCOPE ${TREE}, scanned by ${SCAN_FILES.join(' and ')}: ${scan.reads.length} units read the store and pass the read on; ${Object.keys(scan.unscoped).length} units read outside a scope (${scan.sites.length} reads)`)
     expect(scan.unscoped, `a read of the label store under ${TREE} outside labels.read(() => ...) is noted for nobody, so its component is never told: read it through the component's own reader (const labels = useLabelReader()), or say in HELD why it needs none and what draws it again. The reads:\n${scan.sites.join('\n')}`).toEqual(Object.fromEntries(Object.entries(HELD).map(([unit, held]) => [unit, held.reads])))
     for (const [unit, held] of Object.entries(HELD)) {
       expect(held.why.length, unit).toBeGreaterThan(20)
