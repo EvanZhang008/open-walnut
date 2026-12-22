@@ -528,7 +528,7 @@ const STARTS_FIRST = new Set(['fill', 'fill-wallet', 'open-menu-here'])
 const START_WAIT_MS = 3000
 ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!cs.off || !STARTS_FIRST.has(msg?.type)) return onAsked(msg, sendResponse)
-  void within(start(), START_WAIT_MS, undefined).then(() => onAsked(msg, sendResponse))
+  void within(start(), START_WAIT_MS, undefined).then(() => onAsked(msg, sendResponse)).catch(() => sendResponse({ ok: false, filled: false }))
   return true
 })
 function onAsked(msg: any, sendResponse: (r?: unknown) => void): true | void {

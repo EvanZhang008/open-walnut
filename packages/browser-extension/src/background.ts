@@ -400,9 +400,7 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
         if (msg.top) {
           // A new top page: frames off its site can no longer be filled. The rest stay (a frame of
           // this page may have registered first); a stale one refuses a fill itself.
-          const all = (await frames.get(tabId)) ?? {}
-          for (const [id, f] of Object.entries(all)) if (!frameOnSite(f.origin, page)) delete all[id]
-          await frames.set(tabId, all)
+          await frames.merge(tabId, (all = {}) => Object.fromEntries(Object.entries(all).filter(([, f]) => frameOnSite(f.origin, page))))
           void setBadge(tabId, count)
         }
         if (pageFill) barNonce = await barNonceFor(tabId, page)
@@ -427,10 +425,11 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
       const origin = originOf(String(sender.url ?? ''))
       // The top page, and frames on its site (frameOnSite): the ones a fill may go to.
       if (!origin || !frameOnSite(String(sender.url ?? ''), top) || await isWalnutPage(origin)) return { ok: false }
-      const all = (await frames.get(tabId)) ?? {}
-      if (msg.hasLogin) all[String(sender.frameId)] = { origin, url: String(sender.url ?? ''), at: Date.now() }
-      else delete all[String(sender.frameId)]
-      await frames.set(tabId, all)
+      const id = String(sender.frameId)
+      await frames.merge(tabId, (all = {}) => {
+        const { [id]: _was, ...rest } = all
+        return msg.hasLogin ? { ...rest, [id]: { origin, url: String(sender.url ?? ''), at: Date.now() } } : rest
+      })
       return { ok: true }
     }
     case 'connect-hello': {

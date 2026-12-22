@@ -520,7 +520,8 @@ for (const lost of ['the background forgot the tab', 'the page never got its fir
         const g = globalThis as any
         g.realGet = chrome.storage.session.get.bind(chrome.storage.session)
         g.refused = 0
-        chrome.storage.session.get = (async () => { g.refused++; throw new Error('lost') }) as never
+        chrome.storage.session.get = (async () => { throw new Error('lost') }) as never
+        chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'page-init') g.refused++ })
       })
     }
     const w = await pageInWindow(site('www.autofill.test', '/pw-only'))

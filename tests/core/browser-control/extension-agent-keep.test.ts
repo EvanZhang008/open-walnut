@@ -642,14 +642,14 @@ describe('Safari: an update gives everything a new id, and the old agent window 
   })
 
   // The same class right after Safari unloaded the background and an event woke it: the memory of the
-  // marked pages is gone, and changes that keep coming may keep the next write from ever ending.
+  // marked pages is gone, and changes that keep coming may put the next write off for long.
   it.each<[string, () => Promise<void> | void]>([
     ['an agent took it for the person (taken)', () => fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', taken: true, history: [] } } })],
     ['the person drives it', () => fake.storage.session.set({ agentTabs: { 31: { owner: 'task:a', driving: 5, history: [] } } })],
     ['the person took it back with Stop', () => fake.storage.session.set({ agentTabs: {}, agentMade: {} })],
     ['the person dragged it out', () => { b.tabs.get(31)!.windowId = 1; for (const f of listeners.attached) f(31) }],
     ['the person opened a tab of theirs beside it', () => { b.tabs.set(38, { id: 38, windowId: 3, url: 'https://news.example.com/' }); for (const f of listeners.tabCreated) f({ id: 38, windowId: 3 }) }],
-  ])('a woken background still clears the page\'s mark at once, while no mirror write ever ends, when %s', async (_name, change) => {
+  ])('a woken background still clears the page\'s mark at once, before the mirror is written again, when %s', async (_name, change) => {
     for (const when of ['the change woke it', 'it was awake again'] as const) {
       reload()
       b.local = {}; b.tabs = new Map(); b.windows = new Map()

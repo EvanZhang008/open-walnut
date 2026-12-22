@@ -21,6 +21,8 @@ export function tabStore<T>(key: string, ready?: () => Promise<void>) {
     async get(tabId: number): Promise<T | undefined> { await chain; return (await all())[String(tabId)] },
     set: (tabId: number, v: T) => write((a) => { a[String(tabId)] = v }),
     delete: (tabId: number) => write((a) => { delete a[String(tabId)] }),
+    /** Change an entry inside the write, made from nothing when there is none: two callers at once never lose each other's change. */
+    merge: (tabId: number, f: (v: T | undefined) => T) => write((a) => { a[String(tabId)] = f(a[String(tabId)]) }),
     /** Change an entry inside the write, only while it still exists (a delete meanwhile wins). */
     update: (tabId: number, f: (v: T) => T) => write((a) => { const v = a[String(tabId)]; if (v !== undefined) a[String(tabId)] = f(v) }),
     /** Every entry `stale` says is done, decided inside the write (a newer one set meanwhile stays). */

@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ASK_AGAIN_MS, pageStarter } from '../../../packages/browser-extension/src/page-start'
+import { ASK_AGAIN_MS, LOST_MS, pageStarter } from '../../../packages/browser-extension/src/page-start'
 
 type R = { ok: boolean; n?: number }
 beforeEach(() => { vi.useFakeTimers() })
@@ -56,7 +56,26 @@ describe('the page script asks until the background answers', () => {
     expect(s.asked()).toBe(1)
   })
 
-  it('a new start drops the round before it: its late answer starts nothing twice', async () => {
+  it('a question whose promise never settles is lost too: the next one starts the page', async () => {
+    let asked = 0
+    const got: R[] = []
+    const start = pageStarter<R>(() => (++asked === 1 ? new Promise(() => {}) : Promise.resolve({ ok: true, n: asked })), (r) => r.ok, (r) => { got.push(r) }, () => true)
+    void start()
+    await vi.advanceTimersByTimeAsync(LOST_MS + ASK_AGAIN_MS[0] + 10)
+    expect(got).toEqual([{ ok: true, n: 2 }])
+  })
+
+  it('an answer that is only slow (a long vault list) starts the page, and nothing is asked after it', async () => {
+    let asked = 0
+    const got: R[] = []
+    const start = pageStarter<R>(() => { asked++; return asked === 1 ? new Promise((r) => setTimeout(() => r({ ok: true, n: 1 }), LOST_MS + 500)) : Promise.resolve({ ok: true, n: asked }) }, (r) => r.ok, (r) => { got.push(r) }, () => true)
+    void start()
+    await vi.advanceTimersByTimeAsync((LOST_MS + ALL) * 3)
+    expect(got).toEqual([{ ok: true, n: 1 }])
+    expect(asked).toBe(1)
+  })
+
+  it('an answer to an older question never starts the page after a newer one did', async () => {
     const answers: Array<(r: R) => void> = []
     const got: R[] = []
     const start = pageStarter<R>(() => new Promise((r) => { answers.push(r) }), (r) => r.ok, (r) => { got.push(r) }, () => true)

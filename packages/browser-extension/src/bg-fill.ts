@@ -16,6 +16,21 @@ import { matchItem } from '../../../src/core/vault/url-match'
 import { reachPage, sleep } from './page-reach'
 
 /**
+ * The tab's frames with a login form, as their scripts told it. None known: a tab older than the
+ * extension has no page script yet, so it is put in; and a script that was there all along told of
+ * its form once, before the background's memory was cleared or in a message that was lost, so every
+ * frame says it again. Their word comes a little later: waited for.
+ */
+async function loginFrames(tabId: number): Promise<Record<string, { origin: string; url?: string }>> {
+  const known = async () => (await stores.frames.get(tabId)) ?? {}
+  let all = await known()
+  if (Object.keys(all).length || !(await reachPage(tabId, false)).ok) return all
+  void Promise.resolve(ext.tabs.sendMessage(tabId, { type: 'report-login' })).catch(() => undefined)
+  for (let i = 0; i < 10 && !Object.keys(all).length; i++) { await sleep(200); all = await known() }
+  return all
+}
+
+/**
  * Send a login to fill: to `frameId` alone (the menu's frame, whose page is `expected`, matched
  * against that page by the caller), else to the tab's frames that registered a login form, top
  * frame first (then `expected` is the top page, the one the login was matched against). Without a
@@ -37,18 +52,7 @@ export async function fillFrames(tabId: number, frameId: number | undefined, cre
   }
   const origin = originOf(top)
   if (!origin || origin !== originOf(expected)) return false
-  const { frames } = stores
-  // A tab older than the extension has no page script yet (and so no frames known): put it in first.
-  if (!Object.keys((await frames.get(tabId)) ?? {}).length) {
-    // Its frames register as the script starts and finds the login fields: wait for them a little.
-    if ((await reachPage(tabId, false)).ok) {
-      // A script that was there all along told this once, before the background's memory was cleared
-      // or in a message that was lost: every frame says it again.
-      void Promise.resolve(ext.tabs.sendMessage(tabId, { type: 'report-login' })).catch(() => undefined)
-      for (let i = 0; i < 10 && !Object.keys((await frames.get(tabId)) ?? {}).length; i++) await sleep(200)
-    }
-  }
-  const targets = Object.entries((await frames.get(tabId)) ?? {})
+  const targets = Object.entries(await loginFrames(tabId))
     .filter(([, f]) => f.origin === origin || (!!urls && !!f.url && frameOnSite(f.url, top) && !!matchItem(urls, f.url)))
     .map(([id, f]) => ({ id: Number(id), origin: f.origin }))
     .sort((a, b) => a.id - b.id)
@@ -65,13 +69,14 @@ export async function fillFrames(tabId: number, frameId: number | undefined, cre
  * load of the page mends that, and the page may hold what the person typed, so they are asked.
  */
 export async function whyNotFilled(tabId: number, noForm: string): Promise<string> {
-  const r = await reachPage(tabId, false, { quick: true, deadlineMs: 3000 })
-  return !r.ok && r.why === 'no_script' ? 'Walnut cannot reach this page. Reload the page, then fill again.' : noForm
+  const r = await reachPage(tabId, false, { deadlineMs: 3000 })
+  // (A page only busy may hold what the person typed: no word of a reload.)
+  return !r.ok && r.why === 'no_script' && !r.busy ? 'Walnut cannot reach this page. Reload the page, then fill again.' : noForm
 }
 
 /** Where a tab's sign-in is: the top page (no frame named), unless it has no login form and a frame on its site has one. */
 export async function signInFrame(tabId: number, top: string): Promise<{ frameId?: number; page: string }> {
-  const all = (await stores.frames.get(tabId)) ?? {}
+  const all = await loginFrames(tabId)
   if (all['0']) return { page: top }
   const framed = Object.entries(all)
     .map(([id, f]) => ({ id: Number(id), url: f.url ?? '' }))
@@ -84,7 +89,9 @@ export async function signInFrame(tabId: number, top: string): Promise<{ frameId
 export async function fillWalletFrame(tabId: number, frameId: number, values: Record<string, string>, kind: string, expected: string): Promise<boolean> {
   const tab = await ext.tabs.get(tabId).catch(() => undefined)
   if (!frameOnSite(expected, tab?.url ?? '')) return false
-  const r = await ext.tabs.sendMessage(tabId, { type: 'fill-wallet', origin: originOf(expected), kind, values }, { frameId }).catch(() => null)
+  const send = () => ext.tabs.sendMessage(tabId, { type: 'fill-wallet', origin: originOf(expected), kind, values }, { frameId }).catch(() => null)
+  // No answer at all: a tab older than the extension has no page script yet. Put it in, and ask once more.
+  const r = await send() ?? ((await reachPage(tabId, false)).ok ? await send() : null)
   return r?.filled === true
 }
 

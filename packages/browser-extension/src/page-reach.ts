@@ -98,12 +98,12 @@ const UNREACHABLE_MS = 10_000
  * the browser discarded comes back the same way when they click it).
  * `quick`: a tab that failed in the last few seconds fails at once (the side panel's refresh).
  */
-export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?: number; quick?: boolean; reload?: () => Promise<boolean> | boolean } = {}): Promise<{ ok: true; walnut: boolean; href: string; doc?: string; hidden?: boolean } | { ok: false; why: ReachError }> {
+export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?: number; quick?: boolean; reload?: () => Promise<boolean> | boolean } = {}): Promise<{ ok: true; walnut: boolean; href: string; doc?: string; hidden?: boolean } | { ok: false; why: ReachError; busy?: boolean }> {
   const end = Date.now() + (opts.deadlineMs ?? 8000)
   const left = () => end - Date.now()
-  const fail = (why: ReachError) => { if (why === 'no_script') unreachable.set(tabId, Date.now()); return { ok: false as const, why } }
   // A check that ran to its time limit: the page may be busy, not cut off (no new load then).
   let held = false
+  const fail = (why: ReachError) => { if (why === 'no_script') unreachable.set(tabId, Date.now()); return { ok: false as const, why, ...(held ? { busy: true } : {}) } }
   const check = async (ms: number) => {
     const at = Date.now()
     const r = await pageCheck(tabId, ms)

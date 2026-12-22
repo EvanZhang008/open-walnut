@@ -101,7 +101,7 @@ describe('a page that runs what is put into it while every message comes back em
 
   it('a page that is only slow to answer (a check ran to its time limit) is never loaded again: it may hold typed text', async () => {
     page.slow = true
-    expect(await settle(reach.reachPage(tab, true, own))).toEqual({ ok: false, why: 'no_script' })
+    expect(await settle(reach.reachPage(tab, true, own))).toEqual({ ok: false, why: 'no_script', busy: true })
     expect(page.injections).toBe(1)
     expect(page.loads).toEqual([])
   })
