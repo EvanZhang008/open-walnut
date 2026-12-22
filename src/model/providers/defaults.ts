@@ -26,7 +26,7 @@ export const KNOWN_PROVIDERS: Record<string, Omit<ProviderConfig, 'api_key'>> = 
 };
 
 /** Default model constant — backward compat. */
-export const DEFAULT_MODEL = 'global.anthropic.claude-opus-5-5';
+export const DEFAULT_MODEL = 'global.anthropic.claude-opus-5-6';
 /**
  * Conservative default — works with every known model.
  * A call that wants more output passes its own maxTokens.

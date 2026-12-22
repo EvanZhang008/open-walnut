@@ -1492,7 +1492,7 @@ export interface AgentConfig {
   /** Default reasoning-effort passed as --effort to claude CLI sessions (low/medium/high/max).
    *  Unset = let the CLI/API pick its default (resolves to 'high'). */
   session_effort?: SessionEffort;
-  /** Model ID for the main AI agent. Defaults to DEFAULT_MODEL (Opus 5). */
+  /** Model ID for the main AI agent. Defaults to DEFAULT_MODEL. */
   main_model?: string;
   /** Model ID for cheap background parses (quick-task parse, fork/conversation titles); unset = first haiku in the provider catalog. */
   fast_model?: string;
