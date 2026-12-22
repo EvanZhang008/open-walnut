@@ -68,6 +68,14 @@ proto.readRangeBytes = async function (this: typeof proto, p: string, start: num
   const { buf, size } = await readFrom(abs, start, Number.MAX_SAFE_INTEGER);
   return { buf, fileSize: size };
 };
+// A whole-file read is another method: counted too, or a reader that reads whole files reads "nothing".
+const whole = proto as unknown as { readFile(p: string): Promise<string | null> };
+const readWhole = whole.readFile;
+whole.readFile = async function (this: typeof proto, p: string) {
+  const text = await readWhole.call(this, p);
+  if (text !== null) { io.reads++; io.bytes += Buffer.byteLength(text); }
+  return text;
+};
 for (const spec of ['src/core/daemon-file-reader.ts', 'src/core/daemon-file-reader.js']) mock.module(path.join(ROOT, spec), () => readerModule);
 
 await import(path.join(ROOT, 'src/core/config-manager.ts'));
