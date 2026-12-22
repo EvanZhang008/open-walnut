@@ -13,6 +13,7 @@ import { SESSION_QUEUE_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
 import { exitsBetween, placesOf, recordQueueExits, type QueueExit } from './session-queue-exits.js';
 import type { RelayFates } from './relay-fates.js';
+import type { StepClock } from '../lib/step-clock.js';
 
 // ── Types ──
 
@@ -307,10 +308,19 @@ export async function getStore(): Promise<QueueStore> {
  *   re-insert of revertToPending and parkMessages, for a row a cleanup removed
  *   while its delivery ran, stays best effort: it has no sender to tell, so it
  *   waits for the disk in the replay rather than throw the row away.)
+ *
+ * `clock`: a send's step clock (lib/step-clock.ts), marked at each part of the write, so a slow
+ * send's 'session:send steps' line names which held it: `enqueue.store` (the caller's time up to here),
+ * `enqueue.store.fifo` (this process's earlier writes ahead of it), `enqueue.store.lock` (the
+ * cross-process file lock, every round of its wait), `enqueue.store.read` (the fresh read of the
+ * file and the change), `enqueue.store.write` (the write and its sync; none when nothing changed).
+ * A group's write marks every clock of the group at each part. 2026-12-21: the store step was the
+ * send's longest tail in real use, and the line could not say which part.
  */
-export function mutateStore<R>(fn: (s: QueueStore) => R, strict = false, durable = false, group = false): Promise<R> {
+export function mutateStore<R>(fn: (s: QueueStore) => R, strict = false, durable = false, group = false, clock?: Pick<StepClock, 'mark'>): Promise<R> {
+  clock?.mark('enqueue.store');
   return new Promise<R>((resolve, reject) => {
-    waiting.push({ fn, strict, durable, group, resolve: resolve as (r: unknown) => void, reject });
+    waiting.push({ fn, strict, durable, group, clock, resolve: resolve as (r: unknown) => void, reject });
     if (!committing) void commitWaiting();
   });
 }
@@ -328,6 +338,8 @@ interface Waiting {
   strict: boolean;
   durable: boolean;
   group: boolean;
+  /** The step clock of the send this write is for (mutateStore). */
+  clock?: Pick<StepClock, 'mark'>;
   resolve: (r: unknown) => void;
   reject: (err: unknown) => void;
 }
@@ -359,12 +371,14 @@ const wroteExits: QueueExit[] = [];
 async function commit(batch: Waiting[]): Promise<void> {
   const results: unknown[] = [];
   let fnThrew = false;
+  const mark = (step: string): void => { for (const w of batch) w.clock?.mark(step); };
+  mark('enqueue.store.fifo');
   try {
     store = await persist((s) => {
       for (const w of batch) {
         try { results.push(w.fn(s)); } catch (err) { fnThrew = true; throw err; }
       }
-    }, () => {}, batch.some((w) => w.durable));
+    }, () => {}, batch.some((w) => w.durable), mark);
     await recordQueueExits(wroteExits.splice(0));
   } catch (err) {
     // A write that reached the disk before the throw (the lock's release) still tells its exits,
@@ -512,10 +526,11 @@ export function pendingReplayCount(): number {
   return replays.length;
 }
 
-async function persist<R>(fn: (s: QueueStore) => R, take: (r: R) => void, durable: boolean): Promise<QueueStore> {
+async function persist<R>(fn: (s: QueueStore) => R, take: (r: R) => void, durable: boolean, mark: (step: string) => void): Promise<QueueStore> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await withFileLock(SESSION_QUEUE_FILE, async () => {
+        mark('enqueue.store.lock');
         // A file that exists but cannot be read (EMFILE, EACCES) throws: read as empty, this write
         // would replace every session's queue with this one change (2026-11-23, no message is lost).
         const s = normalizeShape(await readJsonFile<QueueStore>(SESSION_QUEUE_FILE, { version: 1, queues: {} }, { readErrors: 'throw' }));
@@ -526,9 +541,12 @@ async function persist<R>(fn: (s: QueueStore) => R, take: (r: R) => void, durabl
         const waiting = replays;
         for (const patch of waiting) applyPatch(s, patch);
         take(fn(s));
-        if (JSON.stringify(s) !== before) {
+        const changed = JSON.stringify(s) !== before;
+        mark('enqueue.store.read');
+        if (changed) {
           await writeJsonFile(SESSION_QUEUE_FILE, s, { durable });
           wroteExits.push(...exitsBetween(places, s));
+          mark('enqueue.store.write');
         }
         // On disk now (or nothing to write): those replays are done.
         if (replays === waiting) replays = [];

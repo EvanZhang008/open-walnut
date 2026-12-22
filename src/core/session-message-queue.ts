@@ -158,7 +158,9 @@ export async function enqueueMessage(
      */
     onceById?: boolean;
     /** Who sent it and its task, for the delivery ledger only (sessions/delivery-ledger.ts recordQueuedRow). */
-    source?: string; taskId?: string },
+    source?: string; taskId?: string;
+    /** The send's step clock: the store's parts are marked on it (session-queue-store.ts mutateStore). */
+    clock?: Pick<import('../lib/step-clock.js').StepClock, 'mark'> },
 ): Promise<QueuedMessage> {
   // A stopping Demo queues nothing more (sessions/demo-admission.ts); checked again inside the write.
   assertDemoAdmission();
@@ -233,7 +235,7 @@ export async function enqueueMessage(
     const spooled = await spool.spooledRow(opts.id);
     if (spooled?.sessionId === sessionId) return spooled;
   }
-  const outcome = await storeRow(sessionId, msg, write, !(opts?.relayTaken || opts?.onceById));
+  const outcome = await storeRow(sessionId, msg, write, !(opts?.relayTaken || opts?.onceById), opts?.clock);
   if (outcome.refused) throw new DemoAdmissionClosedError();
   if (outcome.ranAlready) {
     log.session.info('message enqueue skipped: this queue took the id once already', { sessionId, messageId: msg.id });
@@ -271,11 +273,11 @@ const ENQUEUE_RETRY_MS = [100, 500];
  * never sends a second copy). Still not written: into the spool when `spoolable`, else
  * QueueNotStoredError.
  */
-async function storeRow(sessionId: string, msg: QueuedMessage, write: (s: QueueStore) => EnqueueOutcome, spoolable: boolean): Promise<EnqueueOutcome> {
+async function storeRow(sessionId: string, msg: QueuedMessage, write: (s: QueueStore) => EnqueueOutcome, spoolable: boolean, clock?: Pick<import('../lib/step-clock.js').StepClock, 'mark'>): Promise<EnqueueOutcome> {
   let last: unknown;
   for (let attempt = 0; ; attempt++) {
     try {
-      return await mutateStore(write, true, true, true);
+      return await mutateStore(write, true, true, true, clock);
     } catch (err) {
       last = err;
       // Read back: a row that is there was written. A read that fails says nothing (the next try,
@@ -616,6 +618,7 @@ export async function sendMessageToSession(
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
         ...(heldCold ? { heldReason: heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.source ? { source: opts.source } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}),
+        ...(opts?.clock ? { clock: opts.clock } : {}),
       });
     } catch (err) {
       appState?.release();
