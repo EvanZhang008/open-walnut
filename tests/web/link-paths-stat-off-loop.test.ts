@@ -17,7 +17,7 @@ import path from 'node:path'
 import express from 'express'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import Database from '../../src/lib/sqlite.js'
+import Database, { sqliteHasOpen } from '../../src/lib/sqlite.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 
 const { filesRouter, linkPathsExist, linkPathsStat } = await import('../../src/web/routes/files.js')
@@ -27,6 +27,9 @@ const SYNC = Object.keys(fs).filter((k) => /Sync$/.test(k) && typeof (fs as unkn
 /**
  * Every fs.*Sync call Walnut's own code makes while `fn` runs: the frame that called the spied
  * function is under src/. The stack runs this mock, then the spy's own frame, then that caller.
+ * A stack with no spy frame is recorded too, so a spy that stopped telling callers apart fails.
+ * Last in the window a canary, sqliteHasOpen (its fileIdOf stats with fs.statSync), must be seen,
+ * else the spy sees nothing and every count here would pass: it is checked and left out.
  */
 async function syncFsCallsOf(fn: () => Promise<unknown>): Promise<string[]> {
   const calls: string[] = []
@@ -34,13 +37,21 @@ async function syncFsCallsOf(fn: () => Promise<unknown>): Promise<string[]> {
     const orig = (fs as unknown as Record<string, (...a: unknown[]) => unknown>)[k]
     vi.spyOn(fs, k as never).mockImplementation(function (this: unknown, ...a: unknown[]) {
       const stack = (new Error().stack ?? '').split('\n')
-      const caller = stack[stack.findIndex((l) => l.includes('tinyspy')) + 1] ?? ''
-      if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${k}(${JSON.stringify(a[0])}) ${caller.trim()}`)
+      const spy = stack.findIndex((l) => l.includes('tinyspy'))
+      const caller = spy < 0 ? '' : stack[spy + 1] ?? ''
+      if (spy < 0) calls.push(`${k}(${JSON.stringify(a[0])}) with no spy frame in its stack`)
+      else if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${k}(${JSON.stringify(a[0])}) ${caller.trim()}`)
       return orig.apply(this, a)
     } as never)
   }
-  try { await fn() } finally { vi.restoreAllMocks() }
-  return calls
+  let seen = 0
+  try {
+    await fn()
+    seen = calls.length
+    sqliteHasOpen(path.join(tmp, 'canary.db'))
+  } finally { vi.restoreAllMocks() }
+  expect(calls.slice(seen).some((c) => / at fileIdOf /.test(c)), 'the spy saw the canary\'s fs.statSync (else it sees no call at all)').toBe(true)
+  return calls.slice(0, seen)
 }
 
 let tmp: string
@@ -150,8 +161,14 @@ describe('linkPathsStat answers what it answered before', () => {
       process.env.HOME = demoHome
       process.env.WALNUT_DEMO_ROOT = path.join(tmp, 'demo-root')
       process.env.WALNUT_DEMO_GENERATION = '1'
-      expect(await linkPathsStat([key, keyLink, path.join(demoHome, '.ssh', 'gone'), plain], undefined))
-        .toEqual({ exists: { [plain]: true }, sizes: { [plain]: 42 } })
+      const paths = [key, keyLink, path.join(demoHome, '.ssh', 'gone'), plain]
+      // Once before the count: the passwd entry sshDirs asks for is read once per process and kept.
+      await linkPathsStat([plain], undefined)
+      let answer: unknown
+      const calls = await syncFsCallsOf(async () => { answer = await linkPathsStat(paths, undefined) })
+      expect(answer).toEqual({ exists: { [plain]: true }, sizes: { [plain]: 42 } })
+      // The Demo's .ssh check (its realpaths) is off the loop too.
+      expect(calls, 'a sync fs call on the link-exists path of a Walnut Demo').toEqual([])
     } finally {
       for (const [k, v] of [['HOME', saved.HOME], ['WALNUT_DEMO_ROOT', saved.root], ['WALNUT_DEMO_GENERATION', saved.gen]] as const) {
         if (v === undefined) delete process.env[k]

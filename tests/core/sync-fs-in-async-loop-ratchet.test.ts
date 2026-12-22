@@ -162,8 +162,11 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
         const orig = (fs as unknown as Record<string, (...a: unknown[]) => unknown>)[k as string]
         vi.spyOn(fs, k as never).mockImplementation(function (this: unknown, ...a: unknown[]) {
           const stack = (new Error().stack ?? '').split('\n')
-          const caller = stack[stack.findIndex((l) => l.includes('tinyspy')) + 1] ?? ''
-          if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${String(k)}(${JSON.stringify(a[0])}) ${caller.trim()}`)
+          const spy = stack.findIndex((l) => l.includes('tinyspy'))
+          const caller = spy < 0 ? '' : stack[spy + 1] ?? ''
+          // A stack with no spy frame is recorded too: a spy that stopped telling callers apart fails here.
+          if (spy < 0) calls.push(`${String(k)}(${JSON.stringify(a[0])}) with no spy frame in its stack`)
+          else if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${String(k)}(${JSON.stringify(a[0])}) ${caller.trim()}`)
           return orig.apply(this, a)
         } as never)
       }
@@ -179,7 +182,13 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
       expect(removed.removed).toEqual(['task-0'])
       // A start's marker too (a session or a host_exec run): it takes its turn with the stamps, off the loop.
       expect(await core.ensureTaskDir(root, 'task-started')).toBe(path.join(root, 'task-started'))
-      expect(calls, 'a sync fs call in a task-dir sweep or a start\'s marker holds the server loop').toEqual([])
+      // A canary last in the window: sqliteHasOpen's fileIdOf stats with fs.statSync, and the spy
+      // must see it, else it sees no call at all and the count below passes whatever src does.
+      const seen = calls.length
+      const { sqliteHasOpen } = await import('../../src/lib/sqlite.js')
+      sqliteHasOpen(path.join(tmp, 'canary.db'))
+      expect(calls.slice(seen).some((c) => / at fileIdOf /.test(c)), 'the spy saw the canary\'s fs.statSync').toBe(true)
+      expect(calls.slice(0, seen), 'a sync fs call in a task-dir sweep or a start\'s marker holds the server loop').toEqual([])
       // An async busy that answers true keeps everything (a missed await would read a Promise as true or as not true).
       const busyTrue = async () => true
       expect((await core.removeTaskDirs(root, ['task-1'], { git: fakeGit, busy: busyTrue })).removed).toEqual([])
@@ -527,7 +536,7 @@ describe('the modules a host_exec run or a transcript restore runs through make 
  * tests/helpers/sync-fs-via-helpers.ts follows them (it says there what it cannot see). A loop is
  * not told apart by what it walks: one over a list of the server's own counts as one over a
  * request's. Each member holds at most its count; a new one fails: take the helper's disk work on
- * fs/promises (file-content.ts assertLocalFileAllowedAsync did it for this one).
+ * fs/promises (file-content.ts statPathAllowed did it for this one).
  */
 const REQUEST_MEMBERS = /^src\/web\/routes\/[^/]+\.ts$/
 /** Helpers whose sync fs call runs once per process and is kept: the scan stops there. */

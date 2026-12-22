@@ -24,7 +24,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
 import { sqliteBaseOf, sqliteFileId, sqliteHasOpen, sqliteHasOpenIds } from '../../lib/sqlite.js'
 import os from 'node:os'
-import fs from 'node:fs'
+import fs, { type Stats } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { createFileReader } from '../../core/session-file-reader.js'
 import type { DaemonFileReader } from '../../core/daemon-file-reader.js'
@@ -455,10 +455,12 @@ export function assertPathAllowed(
 
 /**
  * The checks of assertPathAllowed that read only the path and this server's role, never the disk.
- * Alone it is not the sandbox: a local path must clear assertLocalFileAllowed (or
- * assertLocalFileAllowedAsync) too before anything reads it.
+ * Alone it is not the sandbox, so it is not exported: a local path must clear
+ * assertLocalFileAllowed (or the async form in statPathAllowed) too before anything reads it, or a
+ * plain open and close of a database this server has open drops SQLite's locks on it
+ * (src/lib/sqlite.ts fileConnections).
  */
-export function assertPathShapeAllowed(
+function assertPathShapeAllowed(
   rawPath: unknown,
   host: string | undefined,
   intent: 'read' | 'write' = 'read',
@@ -515,20 +517,37 @@ function assertLocalFileAllowed(filePath: string): void {
   }
 }
 
-/**
- * assertLocalFileAllowed with each disk read on fs/promises, for a path a request lists among
- * others (POST /api/files/exists, the task detail's link pills): the same refusals, the same
- * errors, and no synchronous stat or realpath on the server's loop for each path. `stat` is
- * filePath's stat when the caller already took one (null: it could not be stat'd), so the file
- * is not stat'd twice; undefined, it is stat'd here.
- */
-export async function assertLocalFileAllowedAsync(filePath: string, stat?: { dev: number | bigint; ino: number | bigint } | null): Promise<void> {
+/** assertLocalFileAllowed with each disk read on fs/promises; `stat` is filePath's own (null: it could not be stat'd). */
+async function assertLocalFileAllowedAsync(filePath: string, stat: Stats | null): Promise<void> {
   if (!confinesLocalFiles() && demoServer() && await underSshDirAsync(filePath)) throw new FileContentError('Path not permitted', 403)
   if (walnutDatabaseFile(filePath)) throw new FileContentError(OPEN_DATABASE, 409)
-  const idOf = (p: string) => fsp.stat(p).then(sqliteFileId, () => null)
-  const own = stat === undefined ? await idOf(filePath) : stat === null ? null : sqliteFileId(stat)
+  const own = stat ? sqliteFileId(stat) : null
   const base = sqliteBaseOf(filePath)
-  if (sqliteHasOpenIds(filePath, base === filePath ? [own] : [await idOf(base), own])) throw new FileContentError(OPEN_DATABASE, 409)
+  const baseId = base === filePath ? null : await fsp.stat(base).then(sqliteFileId, () => null)
+  if (sqliteHasOpenIds(filePath, base === filePath ? [own] : [baseId, own])) throw new FileContentError(OPEN_DATABASE, 409)
+}
+
+/** What statPathAllowed answers: a remote path to stat on its host, or a local path's stat. */
+export type AllowedPathStat =
+  | { filePath: string; isRemote: true }
+  | { filePath: string; isRemote: false; stat: Stats | null; code?: string }
+
+/**
+ * assertPathAllowed for a path a request lists among others (POST /api/files/exists, the task
+ * detail's link pills), with no synchronous fs call: the same refusals and errors, its disk
+ * checks on fs/promises. A local path is stat'd here, and its stat is the answer (null, with the
+ * error's code, when it could not be stat'd): nothing is opened, so SQLite's locks on a database
+ * this server has open stay as they are, and the open-database check reuses the stat's inode. A
+ * remote path comes back as assertPathAllowed returns it, for its host to stat.
+ */
+export async function statPathAllowed(rawPath: unknown, host: string | undefined): Promise<AllowedPathStat> {
+  const { filePath, isRemote } = assertPathShapeAllowed(rawPath, host, 'read')
+  if (isRemote) return { filePath, isRemote: true }
+  let stat: Stats | null = null
+  let code: string | undefined
+  try { stat = await fsp.stat(filePath) } catch (err) { code = (err as NodeJS.ErrnoException).code }
+  await assertLocalFileAllowedAsync(filePath, stat)
+  return { filePath, isRemote: false, stat, ...(code ? { code } : {}) }
 }
 
 /**

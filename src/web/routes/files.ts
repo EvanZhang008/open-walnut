@@ -463,30 +463,25 @@ export async function linkPathsStat(rawPaths: readonly unknown[], rawHost: strin
   const sizes: Record<string, number> = {}
   // A box where no session runs (the companion) holds no "local" session's files (the Mac's are).
   if (paths.length === 0 || (!host && !runsSessions())) return { exists, sizes }
-  // The file routes' sandbox (assertPathAllowed), its disk checks on fs/promises: a synchronous stat
+  // The file routes' sandbox, its disk checks on fs/promises (statPathAllowed): a synchronous stat
   // per path held the server's loop once for each path a request lists (the live server's stall
   // profiles, 2026-12-22; tests/web/link-paths-stat-off-loop.test.ts).
-  const { assertPathShapeAllowed, assertLocalFileAllowedAsync } = await import('./file-content.js')
-  const allowed: { raw: string; filePath: string }[] = []
-  for (const raw of paths) {
-    if (isUnsafePathRef(raw)) continue
-    try { allowed.push({ raw, filePath: assertPathShapeAllowed(raw, host, 'read').filePath }) } catch { /* not ours to answer */ }
-  }
+  const { statPathAllowed } = await import('./file-content.js')
+  const checked = await Promise.all(paths.filter((raw) => !isUnsafePathRef(raw)).map(async (raw) => {
+    try { return { raw, at: await statPathAllowed(raw, host) } } catch { return null /* not ours to answer */ }
+  }))
   if (!host) {
-    await Promise.all(allowed.map(async ({ raw, filePath }) => {
-      // Only a stat, never an open: SQLite's locks on a database this server has open stay as they
-      // are, so the stat may come before the open-database check, which then reuses its inode.
-      let stat: Awaited<ReturnType<typeof fsp.stat>> | null = null
-      let code: string | undefined
-      try { stat = await fsp.stat(filePath) } catch (err) { code = (err as NodeJS.ErrnoException).code }
-      try { await assertLocalFileAllowedAsync(filePath, stat) } catch { return /* not ours to answer */ }
+    for (const c of checked) {
+      if (!c || c.at.isRemote) continue
+      const { stat, code } = c.at
       if (stat) {
-        exists[raw] = true
-        if (stat.isFile()) sizes[raw] = stat.size
-      } else if (code === 'ENOENT' || code === 'ENOTDIR') exists[raw] = false
-    }))
+        exists[c.raw] = true
+        if (stat.isFile()) sizes[c.raw] = stat.size
+      } else if (code === 'ENOENT' || code === 'ENOTDIR') exists[c.raw] = false
+    }
     return { exists, sizes }
   }
+  const allowed = checked.flatMap((c) => (c ? [{ raw: c.raw, filePath: c.at.filePath }] : []))
   const config = await getConfig()
   const hostDef = hostEntryOf(config.hosts, host)
   if (!hostDef?.hostname) return { exists, sizes }

@@ -809,7 +809,7 @@ export function sqliteFileId(st: { dev: number | bigint; ino: number | bigint })
  * sqliteHasOpen with the stats already taken, so it makes no fs call: `fileIds` are the device and
  * inode (sqliteFileId) of sqliteBaseOf(file) and, for a side file, of `file`; null for one that
  * could not be stat'd. A caller on the server's loop takes them with fs/promises
- * (src/web/routes/file-content.ts assertLocalFileAllowedAsync).
+ * (src/web/routes/file-content.ts statPathAllowed).
  */
 export function sqliteHasOpenIds(file: string, fileIds: readonly (string | null)[]): boolean {
   const base = sqliteBaseOf(file)
