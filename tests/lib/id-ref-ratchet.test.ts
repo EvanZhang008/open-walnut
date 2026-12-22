@@ -70,6 +70,8 @@ function lastName(expr: string): string {
 
 /** The `.startsWith(...)` calls on a line that prefix-match an id, as `receiver.startsWith(arg)`. */
 export function idPrefixCalls(line: string): string[] {
+  // The pattern tries every name chain of a line: only a line that has the call can match, and few do.
+  if (!line.includes('.startsWith(')) return []
   const out: string[] = []
   const re = /([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*|!|\[[^\]]*\]|\(\))*)\??\.startsWith\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g
   for (const m of line.matchAll(re)) {

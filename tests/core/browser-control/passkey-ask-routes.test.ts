@@ -18,6 +18,7 @@
  * Fake data only.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { loadScaled } from '../../helpers/load-timeout-scale.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -77,7 +78,7 @@ async function answer(id: string, decision: 'approve' | 'deny') {
   await store.answerApproval(id, { decision, digest: approval!.digest, device: { kind: 'mac-app', name: 'Test Mac' } })
 }
 const until = async (ok: () => boolean | Promise<boolean>, ms = 3000) => {
-  const end = Date.now() + ms
+  const end = Date.now() + loadScaled(ms)
   while (Date.now() < end) { if (await ok()) return; await new Promise((r) => setTimeout(r, 20)) }
   expect(await ok(), 'waited for it').toBe(true)
 }
@@ -161,6 +162,8 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
   })
 
   it('a browser too old to be taken over is not told to hold: the browser answers as before', async () => {
+    // Its polls carry what this browser can do: the new one's, 10 ms later, would say it can be taken over.
+    clearInterval(timer)
     h._resetBrowserHubForTesting()
     await h.poll({ ...A, caps: ['screenshot'] }, 0)
     h.ownTab(A.device, TAB, 'agent', { url: PAGE })
