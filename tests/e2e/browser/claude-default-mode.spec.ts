@@ -221,8 +221,9 @@ test('a draft names no mode before Claude Code settings are read, and keeps it w
 // From February 16, 2027 Claude Code's Auto check runs only on the server. The day itself cannot be
 // set on the fixture's server, so its answers are given here; who gives them is unit tested
 // (tests/core/sessions/auto-mode-check.test.ts).
-test('Auto that cannot run here says why in the draft and in Settings', async ({ page }) => {
+test('Auto that cannot run here says why in the draft and in Settings', async ({ page, request }) => {
   test.setTimeout(90000)
+  await request.patch('/api/engines/claude/settings', { data: { unset: ['permissions.defaultMode'] } })
   let limit: Record<string, unknown> = { reason: 'cli_too_old', version: '2.1.330', active: false }
   let mode = 'auto'
   const models: Array<string | null> = []
@@ -233,6 +234,11 @@ test('Auto that cannot run here says why in the draft and in Settings', async ({
   await openSessionsSection(page)
   const row = page.locator('.settings-row', { has: page.getByTestId('claude-default-mode') })
   await expect(row).toContainText('From February 16, 2027, Auto mode needs Claude Code 2.1.345 or later. This machine has 2.1.330. New sessions will ask first until it is updated.')
+  // An Auto the person sets stays, so the warning says what that means instead of going away.
+  await page.getByTestId('claude-default-mode').selectOption('auto')
+  await expect(row).toContainText('This machine has 2.1.330. Claude Code will refuse actions it cannot check until it is updated.')
+  await page.getByTestId('claude-default-mode').selectOption('plan')
+  await expect(row).toContainText("New sessions use Claude Code's mode on that machine")
 
   mode = 'default'; limit = { ...limit, active: true }
   await page.locator('.sidebar-nav a[href="/"]').first().click()
