@@ -228,6 +228,53 @@ describe('health monitor engine', () => {
       open()
       await vi.waitFor(() => expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.free', 'session.hung']))
     })
+
+    it('an alarm that clears while its step runs still retires its card and tells its task; one that clears while queued does nothing', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      h.mode.v = 'start'
+      let open!: () => void
+      h.slowOpen = new Promise<void>((resolve) => { open = resolve })
+      collectorHung(h, 3)
+      await minutes(h, 16)
+      h.disk.free = 20
+      h.disk.usedPct = 96
+      await minutes(h, 50)
+      expect(h.m.alarms['disk.free'].state).toBe('ALARM')
+      collectorHung(h, 0)
+      h.disk.free = 200
+      h.disk.usedPct = 40
+      await minutes(h, 30)
+      expect(h.m.alarms['session.hung'].state).toBe('OK')
+      expect(h.m.alarms['disk.free'].state).toBe('OK')
+      open()
+      await vi.waitFor(() => expect(h.told.map((t) => [t.taskId, t.start])).toEqual([['task-1', false]]))
+      await minutes(h, 2)
+      expect(h.fixes.map((f) => f.alarmId)).toEqual(['session.hung'])
+      expect(h.notified).toEqual([])
+    })
+
+    it('an alarm that rings again while its old auto-fix runs gets the whole grace, then a fix of its own', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      let end!: (r: { ok: boolean; detail: string }) => void
+      h.slowFix = new Promise((resolve) => { end = resolve })
+      const low = (on: boolean) => { h.disk.free = on ? 20 : 200; h.disk.usedPct = on ? 96 : 40 }
+      low(true)
+      await minutes(h, 16)
+      low(false)
+      await minutes(h, 90)
+      expect(h.m.alarms['disk.free'].state).toBe('OK')
+      low(true)
+      await minutes(h, 20)
+      expect(h.m.alarms['disk.free'].state).toBe('ALARM')
+      expect(h.m.alarms['disk.free'].actions).toEqual([])
+      expect(h.autoFixes).toEqual(['disk-sweep'])
+      h.slowFix = undefined
+      end({ ok: false, detail: 'the old one' })
+      await new Promise((resolve) => setImmediate(resolve))
+      await minutes(h, 1)
+      expect(h.autoFixes).toEqual(['disk-sweep', 'disk-sweep'])
+      await vi.waitFor(() => expect(h.m.alarms['disk.free'].actions).toMatchObject([{ kind: 'auto-fix', ok: true, detail: 'disk-sweep ran' }]))
+    })
   })
 
   it('disk: the auto-fix runs first; after its grace the user gets the card AND a task is filed to free space', async () => {

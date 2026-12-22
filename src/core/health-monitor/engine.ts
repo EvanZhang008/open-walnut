@@ -390,9 +390,9 @@ export class HealthMonitor {
     let late = false
     const done = action
       .catch((err) => log.obs.warn('health monitor: action failed', { alarm: inst.id, action: what, error: err instanceof Error ? err.message : String(err) }))
-      // The tick that began a quick one saves; a late one saves its own record. Not after stop(): the
-      // next server owns the file then.
-      .then(() => { if (late && !this.stopped) this.save() })
+      // The tick that began a quick one saves; a late one saves its own record, after stop()
+      // too: a task it opened must be known to the next server, which starts once this one is gone.
+      .then(() => { if (late) this.save() })
     const from = performance.now()
     const ended = await endsWithin(done, Math.max(0, this.actWaitLeft))
     this.actWaitLeft -= performance.now() - from
@@ -401,13 +401,18 @@ export class HealthMonitor {
     log.obs.info('health monitor: action goes on beside the ticks', { alarm: inst.id, action: what })
   }
 
-  /** Back to OK: retire the card, and tell a task that works on it (never start one for that). */
   private recovered(def: AlarmDef, inst: AlarmInstanceState, now: number): void {
     inst.clearedAt = now
-    if (inst.actions.some((a) => a.kind === 'notify')) this.deps.recover?.(inst.id)
+    this.tellRecovered(def, inst, inst.actions)
+  }
+
+  /** Back to OK: retire the card, and tell a task that works on it (never start one for that). */
+  private tellRecovered(def: AlarmDef, inst: AlarmInstanceState, actions: readonly AlarmActionRecord[]): void {
+    const now = inst.clearedAt ?? this.now()
+    if (actions.some((a) => a.kind === 'notify')) this.deps.recover?.(inst.id)
     // The task that has it now (a deleted owner's old step is not it).
     const works = (a: AlarmActionRecord) => a.kind === 'fix-task' && a.ok && !!a.taskId && !!a.started
-    const told = inst.actions.find((a) => works(a) && a.taskId === inst.fixTaskId) ?? inst.actions.find(works)
+    const told = actions.find((a) => works(a) && a.taskId === inst.fixTaskId) ?? actions.find(works)
     if (told?.taskId) {
       void this.deps.tellTask({ taskId: told.taskId, text: recoveredNote(def, inst, now), start: false })
         .catch((err) => log.obs.warn('health monitor: recovery note not sent', { alarm: inst.id, error: String(err) }))
@@ -419,14 +424,15 @@ export class HealthMonitor {
   }
 
   private async act(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): Promise<void> {
-    if (this.deps.actsOn?.() === false || this.held(inst, now)) return
+    if (this.stopped || this.deps.actsOn?.() === false || this.held(inst, now)) return
     const { autoFix, then, graceMin = 30 } = def.action
     if (autoFix && !inst.actions.some((a) => a.kind === 'auto-fix')) {
       const running = this.autoFixing.get(inst.id)
       if (running === undefined) await this.besideTicks(inst, autoFix, this.autoFix(autoFix, inst, now))
-      else if (now - running >= graceMin * MINUTE_MS) {
-        // One that never ends counts as failed after the grace, so the alarm still reaches a task.
-        this.autoFixed(inst, autoFix, running, { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
+      // One that never ends counts as failed after the grace, so the alarm still reaches a task. The
+      // grace is this episode's: a fix begun in the last one may have run for longer.
+      else if (now - Math.max(running, inst.since) >= graceMin * MINUTE_MS) {
+        this.autoFixed(inst, autoFix, Math.max(running, inst.since), { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
       }
       return
     }
@@ -434,9 +440,15 @@ export class HealthMonitor {
     if (fixAt !== undefined && now - fixAt < graceMin * MINUTE_MS) return
     if (then === 'none' || this.stepping.has(inst.id)) return
     this.stepping.add(inst.id)
+    const episode = inst.actions
     this.stepChain = this.stepChain.then(async () => {
       // Its turn may come minutes later, behind a slow one: only what still rings and may act does.
-      if (!this.stopped && inst.state === 'ALARM' && !this.held(inst, this.now())) await this.nextStep(def, inst, reason, now)
+      const rings = this.state.alarms[inst.id] === inst && inst.state === 'ALARM' && inst.actions === episode
+      if (this.stopped || !rings || this.held(inst, this.now())) return
+      const before = [...episode]
+      await this.nextStep(def, inst, reason, now)
+      // It cleared while the step ran, so the recovery did not know what the step then did.
+      if (inst.state === 'OK') this.tellRecovered(def, inst, inst.actions.filter((a) => !before.includes(a)))
     }).catch((err) => log.obs.warn('health monitor: action failed', { alarm: inst.id, action: then, error: err instanceof Error ? err.message : String(err) }))
       .finally(() => { this.stepping.delete(inst.id) })
     await this.besideTicks(inst, then, this.stepChain)
@@ -449,16 +461,16 @@ export class HealthMonitor {
     let r: { ok: boolean; detail: string }
     try { r = await this.deps.autoFix(id, inst.labels) } catch (err) { r = { ok: false, detail: err instanceof Error ? err.message : String(err) } }
     this.autoFixing.delete(inst.id)
-    // The alarm cleared and rang again while it ran: that episode gets a fix of its own.
-    if (inst.actions === episode) this.autoFixed(inst, id, now, r)
+    // The alarm cleared and rang again while it ran: that episode gets a fix of its own, unless it
+    // already counted this one as "still running".
+    if (inst.actions === episode || inst.actions.some((a) => a.kind === 'auto-fix')) this.autoFixed(inst, id, now, r)
   }
 
   /** One auto-fix record per episode: a late end replaces "was still running". */
   private autoFixed(inst: AlarmInstanceState, id: string, at: number, r: { ok: boolean; detail: string }): void {
-    const rec: AlarmActionRecord = { at, kind: 'auto-fix', ok: r.ok, detail: r.detail }
-    const i = inst.actions.findIndex((a) => a.kind === 'auto-fix')
-    if (i >= 0) inst.actions[i] = rec
-    else inst.actions.push(rec)
+    const said = inst.actions.find((a) => a.kind === 'auto-fix')
+    if (said) Object.assign(said, r)
+    else inst.actions.push({ at, kind: 'auto-fix', ok: r.ok, detail: r.detail })
     log.obs.info('health monitor: auto-fix ran', { alarm: inst.id, fix: id, ok: r.ok, detail: r.detail })
     this.deps.onChange?.()
   }
