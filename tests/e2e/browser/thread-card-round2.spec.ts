@@ -320,7 +320,12 @@ for (const width of [390, 800] as const) {
     expect(moved.next, `the next card's top moved ${moved.next} px across ${all.length} frames`).toBeLessThanOrEqual(1)
     // The card's stay ends (the card holds its place after news till then): the stored message is drawn, the line gone.
     await endTimer(page)
-    await expect.poll(async () => (await reach(view, ids.old).then(() => true, () => false)), { timeout: 30_000 }).toBe(true)
+    // Where the card is once it may move (its send makes it work: another state group); if it is gone, what the list holds.
+    const where = async () => (await reach(view, ids.old).then(() => 'reached', async () => `not in the list: ${JSON.stringify(await view.evaluate((v) => ({
+      cards: Array.from(v.querySelectorAll('[data-testid="org-thread"]')).map((c) => `${c.getAttribute('data-thread-id')}:${c.getAttribute('data-group') ?? ''}`),
+      groups: Array.from(v.querySelectorAll('[data-testid="org-thread-group-head"]')).map((g) => `${(g.textContent ?? '').trim().slice(0, 40)}:${g.getAttribute('aria-expanded')}`),
+    })))}`))
+    await expect.poll(where, { timeout: 30_000 }).toBe('reached')
     const stored = card.locator('[data-testid="org-thread-bubble"]', { hasText: words })
     await expect.poll(async () => ((await stored.count()) ? 'drawn' : `not drawn: ${slots.join(' > ')}; ${(await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 300) : 'no card'}`), { timeout: 30_000 }).toBe('drawn')
     await expect(card.getByTestId('org-thread-sending')).toHaveCount(0)
