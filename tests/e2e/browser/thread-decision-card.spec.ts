@@ -438,12 +438,19 @@ test('Y: the card\'s one field is the decision\'s; his words in it stay, with th
     expect(await filesUnder(card), `${what}: it files under the decision`).toBe('decision')
   }
   // A step behind: the task's ask item put aside, the thread still holding the ask (OrgThreads.tsx heldItem).
+  // The threads read after that holds no ask (thread-report-ask.ts taskAskNow), so on a quick read the step
+  // is over before it is looked at: the list's reads wait until the ask is back.
+  let readOn = () => {}
+  const back = new Promise<void>((resolve) => { readOn = resolve })
+  const list = (url: URL) => url.pathname === `/api/v1/tasks/${cards.y.task}/threads`
+  await page.route(list, async (route) => { if (route.request().method() === 'GET') await back; await route.continue() })
   await snooze(new Date(Date.now() + 3_600_000).toISOString())
   await expect(card.locator(`[data-item-id="${held}"]`), 'a step behind: no item of the ask').toHaveCount(0, { timeout: 30_000 })
   await expect(card).toHaveAttribute('data-held-ask', /.+/)
   await kept('a step behind')
   // And back: held again.
   await snooze(null)
+  readOn()
   await expect(card.locator(`[data-item-id="${held}"]`), 'held again').toHaveCount(1, { timeout: 30_000 })
   await kept('held again')
   await still(card, `${TAG}-Y-one-field-kept`)
