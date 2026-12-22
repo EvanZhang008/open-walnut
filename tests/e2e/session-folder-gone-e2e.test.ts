@@ -319,11 +319,8 @@ describe('a folder of the user\'s own comes back by a way no remake knows of', (
     await fs.rm(cwd, { recursive: true, force: true })
 
     // A row an older Walnut parked on the folder: the same words, no mark.
-    const { enqueueMessage, parkMessages } = await import('../../src/core/session-message-queue.js')
-    const { mutateStore } = await import('../../src/core/session-queue-store.js')
-    const older = await enqueueMessage(sid, 'An older park', { sentBy: 'person' })
-    await parkMessages([older], { reason: `Working directory no longer exists: ${cwd}`, code: 'cwd_missing' })
-    await mutateStore((s) => { delete s.queues[sid]!.find((m) => m.id === older.id)!.folderWait })
+    const { enqueueParked } = await import('../helpers/park-at-birth.js')
+    const older = await enqueueParked(sid, 'An older park', { reason: `Working directory no longer exists: ${cwd}`, code: 'cwd_missing' }, { sentBy: 'person', unmarked: true })
 
     await sendMessageToSession(sid, 'Sent while the folder was gone', { source: 'user' })
     await vi.waitFor(async () => {

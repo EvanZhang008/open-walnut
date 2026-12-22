@@ -413,10 +413,9 @@ await serveProbe({
   // A line this host parked because the session's folder was gone (its refusal's park, the verdict's
   // words and code); unmarked=1: as an older Walnut parked it, with no mark (sessions/folder-wait.ts).
   '/park-gone': async (q) => {
-    const smq = await import(${url('src/core/session-message-queue.ts')})
-    const row = await smq.enqueueMessage(q.get('sid'), q.get('text'), { sentBy: 'person' })
-    await smq.parkMessages([row], { reason: 'Working directory no longer exists: ' + q.get('cwd'), code: 'cwd_missing' })
-    if (q.get('unmarked') === '1') await (await import(${url('src/core/session-queue-store.ts')})).mutateStore((st) => { delete st.queues[q.get('sid')].find((m) => m.id === row.id).folderWait })
+    // Parked from its first write: a pending row the host's runner may send first (tests/helpers/park-at-birth.ts).
+    const { enqueueParked } = await import(${url('tests/helpers/park-at-birth.ts')})
+    const row = await enqueueParked(q.get('sid'), q.get('text'), { reason: 'Working directory no longer exists: ' + q.get('cwd'), code: 'cwd_missing' }, { sentBy: 'person', unmarked: q.get('unmarked') === '1' })
     return { id: row.id }
   },
   // A start or resume a leader asks waits here until on=0: over the daemon link (the routes' handle,

@@ -29,8 +29,8 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner, slowHostReason } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
-import { parkMessages } from '../../src/core/session-queue-park.js'
+import { getQueue, resetCache } from '../../src/core/session-message-queue.js'
+import { enqueueParked } from '../helpers/park-at-birth.js'
 import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getOp } from '../../src/ops/index.js'
@@ -166,8 +166,7 @@ describe('a message to a task whose host did not start it in time', () => {
 describe('a message the user set aside', () => {
   it("an agent's send now leaves it for the user's Retry, and request_get says so", async () => {
     const target = await startOn('Stopped by the user')
-    const row = await enqueueMessage(target.sid, 'held by a stop')
-    await parkMessages([row], STOP_PARKED_REASON)
+    const row = await enqueueParked(target.sid, 'held by a stop', STOP_PARKED_REASON)
     const out = await api<{ error?: { code?: string }; parkedReason?: string }>('POST', `/messages/${row.id}/send-now`, {}, asker.sid)
     expect(out.status).toBe(409)
     expect(out.json.error?.code).toBe('parked')
