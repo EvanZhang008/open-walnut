@@ -7,11 +7,11 @@
  * a card he acknowledged (greyed whole, Undo), one box of a card with two (greyed at its row's end,
  * Undo), a decision he chose on (no Undo), a card its node closed as finished (Reopen, no Undo), and
  * an approval he answered on a card still his (greyed alone, at its row's end, no Undo); the card he
- * acknowledged draws its Clear all in its tools row, beside Snooze and the menu, none over another. For each
+ * acknowledged and the box draw their Clear all in the box's foot, beside Undo (the word gives way to its
+ * check mark where the foot is narrow: thread-box-clear.spec.ts walks that at every width). For each
  * label: the label and every key in it inside its card, overlapping no other visible thing on the
- * card, and nothing on the card pushed past the card's edge. A place where Clear all does not fit
- * draws none (tests/web/ack-clear-guard.test.ts EXEMPT says why), and the card-level label of the
- * same list still offers it. Stills of each, light theme, in test-results/ackclear-fit.
+ * card, and nothing on the card pushed past the card's edge. A card its node closed draws none (its note
+ * and Reopen take the row); every other label of the same list offers it. Stills of each, light theme, in test-results/ackclear-fit.
  *
  * And his Clear all on a card his choice greyed in Needs you, whose real group is now another (the
  * groups it may go to opened, so it lands on screen): the card goes with no "Moved to" line where it
@@ -30,6 +30,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { holdApprovalsLock } from './approvals-lock'
 import { CLEAR_ALL_WORD } from '../../../web/src/components/org/stay-words'
+import { fit } from './stay-fit'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 // The rail's floor and the key its width is kept under, read from the app's own layout (OrgNodeDetail.tsx
@@ -44,12 +45,11 @@ const WIDTHS = [{ name: 'rail', window: 1280 }, { name: 'pane', window: 1000 }] 
 type Kind = 'card' | 'box' | 'choice' | 'node-closed' | 'approval'
 const KINDS: readonly Kind[] = ['card', 'box', 'choice', 'node-closed', 'approval']
 /**
- * Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. `card` is pressed
- * on its only box's Acknowledge, so its label stands in that box's foot (ack-stay.ts cardLabelBox), the
- * place a box's label goes without Clear all; that card draws its Clear all in its own tools row, the
- * row of Snooze (stay-label.tsx CardStayTools), measured there.
+ * Where Clear all is not drawn: a card its node closed (stay-label.tsx AckStayLabel: beside Reopen it cut
+ * the note). `card` is pressed on its only box's Acknowledge, so its label stands in that box's foot
+ * (ack-stay.ts cardLabelBox), with Undo and Clear all, as a greyed box's does.
  */
-const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box', 'node-closed'])
+const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['node-closed'])
 const leads = new Map<string, { project: string; lead: string; below: string; sid: string; ids: Record<Kind, string> }>()
 /** The lead whose greyed choice Clear all lets go: the card he presses, the cards beside it, and a card in each folded group it may go to. */
 const CLEAR = { name: 'clear', window: 1280 } as const
@@ -140,29 +140,6 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** One greyed label as drawn: its box and its card's, whether it and its keys stay inside the card, what visible thing it overlaps, what on the card is pushed past its edge. */
-async function fit(slot: Locator): Promise<{ label: number; card: number; inside: boolean; overlaps: string[]; pushed: string[]; keys: string[] }> {
-  return slot.evaluate((el) => {
-    const card = el.closest<HTMLElement>('[data-testid="org-thread"]')!
-    const r = el.getBoundingClientRect()
-    const c = card.getBoundingClientRect()
-    const within = (b: DOMRect) => b.left >= c.left - 0.5 && b.right <= c.right + 0.5
-    const name = (e: Element) => `${e.tagName.toLowerCase()}${e.getAttribute('data-testid') ? `[${e.getAttribute('data-testid')}]` : ''} "${(e.textContent ?? '').trim().slice(0, 24)}"`
-    const shown = (e: Element) => { const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0 }
-    // The things a person sees on the card: an element with words of its own, a key, a field, an icon.
-    const things = Array.from(card.querySelectorAll('*')).filter((e) => !el.contains(e) && !e.contains(el) && shown(e)
-      && (e.matches('button, input, textarea, svg, img') || Array.from(e.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim())))
-      .filter((e) => !e.closest('svg') || e.tagName.toLowerCase() === 'svg')
-    const overlaps = things.filter((e) => {
-      const b = e.getBoundingClientRect()
-      return b.width > 0 && b.height > 0 && Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1
-    }).map(name)
-    const pushed = things.filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && !within(b) }).map(name)
-    const keys = Array.from(el.querySelectorAll('button'))
-    return { label: r.width, card: c.width, inside: within(r) && keys.every((k) => within(k.getBoundingClientRect())), overlaps, pushed, keys: keys.map((k) => (k.textContent ?? '').trim()) }
-  })
-}
-
 async function open(page: Page, w: { name: string; window: number }, l: { project: string; ids: { card: string } } = leads.get(w.name)!): Promise<{ rail: Locator }> {
   await page.setViewportSize({ width: w.window, height: 900 })
   await isolateUiPrefs(page)
@@ -247,7 +224,7 @@ for (const w of WIDTHS) {
     // Each greyed label with its keys (the slot), as drawn.
     const SLOT = '[data-testid="thread-ack-stay-slot"]'
     const slotOf: Record<Kind, Locator> = {
-      card: page.locator(`${cardSel(l.ids.card)} [data-testid="thread-stay-tools"]`),
+      card: page.locator(`${cardSel(l.ids.card)} [data-ack-id] ${SLOT}`),
       box: page.locator(`${cardSel(l.ids.box)} [data-ack-stay-box] ${SLOT}`),
       choice: page.locator(`${cardSel(l.ids.choice)} ${SLOT}`),
       'node-closed': page.locator(`${cardSel(l.ids['node-closed'])} ${SLOT}`),
@@ -268,13 +245,8 @@ for (const w of WIDTHS) {
       const cardEl = page.locator(cardSel(l.ids[kind]))
       await cardEl.screenshot({ path: `${SHOTS}/fit-${w.name}-${kind}.png` })
     }
-    // The card greyed by its only box's Acknowledge: its label with Undo in that box's foot fits too, with no
-    // Clear all there, and in its tools row Clear all, Snooze and the menu stand side by side, none over another.
-    const foot = page.locator(`${cardSel(l.ids.card)} [data-ack-id] ${SLOT}`).first()
-    const f = await fit(foot)
-    measured.cardFoot = f
-    expect(f.keys.includes(CLEAR_ALL_WORD), 'card: no Clear all in the box foot').toBe(false)
-    expect(f.inside && f.overlaps.length === 0 && f.pushed.length === 0, `card: the box foot's label fits (${JSON.stringify(f)})`).toBe(true)
+    // The card greyed by its only box's Acknowledge: its tools row holds Snooze and the menu, drawn greyed, and
+    // no key of the stay (2026-12-12: Clear all there wrapped the side rail's row onto a second line).
     const tools = await page.locator(cardSel(l.ids.card)).evaluate((card) => {
       const keys = Array.from(card.querySelectorAll<HTMLElement>('.ask-card-tools button')).filter((b) => getComputedStyle(b).visibility === 'visible' && b.getBoundingClientRect().width > 0)
       const rects = keys.map((b) => ({ name: b.dataset.testid ?? (b.textContent ?? '').trim(), r: b.getBoundingClientRect() }))
@@ -285,9 +257,10 @@ for (const w of WIDTHS) {
       return { names: rects.map((x) => x.name), over }
     })
     measured.cardTools = tools
-    expect(tools.names, 'card: Clear all and Snooze in its tools row').toEqual(expect.arrayContaining(['thread-ack-stay-clear', 'org-thread-snooze']))
-    expect(tools.names.length, 'card: the menu there too').toBeGreaterThanOrEqual(3)
-    expect(tools.over, 'card: Clear all, Snooze and the menu do not overlap').toEqual([])
+    expect(tools.names, 'card: Snooze in its tools row').toContain('org-thread-snooze')
+    expect(tools.names, 'card: no Clear all in its tools row').not.toContain('thread-ack-stay-clear')
+    expect(tools.names.length, 'card: the menu there too').toBeGreaterThanOrEqual(2)
+    expect(tools.over, 'card: Snooze and the menu do not overlap').toEqual([])
     console.log('ackclear fit', w.name, JSON.stringify(measured))
     expect(errors).toEqual([])
   })

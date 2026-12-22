@@ -220,11 +220,11 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   await heldCard.locator('[data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"], [data-testid="org-thread-entry-ack"]').first().click()
   await expect(heldGrey.or(heldCard.and(page.locator('[data-ack-stay]'))).first(), 'greyed at the press, its write still out').toBeVisible({ timeout: 30_000 })
   await expect(cardClear(page, sent)).toHaveAccessibleName(clearAllName(2), { timeout: 30_000 })
-  // A greyed box is marked on the box, not on its card, and has no Clear all of its own
+  // A greyed box is marked on the box, not on its card, and offers Clear all in its own label
   // (QA 2026-12-17 read the card's mark and the card's foot key after a box's Acknowledge).
   if (await heldGrey.count()) {
     await expect(heldCard).not.toHaveAttribute('data-ack-stay', '')
-    await expect(heldGrey.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+    await expect(heldGrey.getByTestId('thread-ack-stay-clear')).toHaveCount(1)
   }
   await cardClear(page, sent).click()
   await expect(card(page, sent)).toHaveCount(0, { timeout: 30_000 })

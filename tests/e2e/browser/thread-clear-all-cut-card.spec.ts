@@ -308,8 +308,9 @@ for (const { shape, way, motion } of WALKS) {
     expect((await answered).status()).toBe(200)
     await expect(card.locator('[data-ack-stay-box]'), 'the box greys').toHaveCount(1, { timeout: 15_000 })
     await expect(card, 'the card does not grey whole').not.toHaveAttribute('data-ack-stay', '')
-    // The tall card offers no Clear all (a greyed box has none of its own), nor does the bar row: the key is the bed's.
-    await expect(card.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+    // The tall card's greyed box offers Clear all in its own label (thread-box-clear.spec.ts); the bar row holds none.
+    // The key pressed below is the bed's, out of his view.
+    await expect(card.getByTestId('thread-ack-stay-clear')).toHaveCount(1)
     await noBarClear(page)
     await framesDrawn(page, 30)
     const greyed = await shapeOf(page)

@@ -161,8 +161,8 @@ for (const width of WIDTHS) {
     console.log(`clear-all-top-boxes: ${width} px, a box's Acknowledge: ${JSON.stringify(ack)}`)
     await expect(card.locator('[data-ack-stay-box]'), 'the box greys').toHaveCount(1)
     await expect(card, 'the card does not grey whole').not.toHaveAttribute('data-ack-stay', '')
-    // A greyed box offers no Clear all of its own, and the bar row holds none.
-    await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-clear"]')).toHaveCount(0)
+    // A greyed box offers Clear all in its own label, as every stay does (thread-box-clear.spec.ts), and the bar row holds none.
+    await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-clear"]')).toHaveCount(1)
     await noBarClear(page)
     expect(ack.tracked, 'cards in his view were read').toBeGreaterThan(0)
     expect(ack.scrolls, 'the list\'s scroll at the Acknowledge, every change (px)').toHaveLength(1)
