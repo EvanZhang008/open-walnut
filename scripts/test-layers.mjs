@@ -10,7 +10,8 @@
  *   L1 land   `bun run test:land`         before a land: every test the change needs, run to the end:
  *                                          its own tests (quick and slow tier), every quick test
  *                                          importing or naming a changed file, the scan tests up to
- *                                          6 s; no timer, no budget. A few minutes
+ *                                          6 s and the listed ones over it that the change reaches
+ *                                          (LAND_LISTED_SCANS); no timer, no budget. A few minutes
  *   L2 deep   push gate + CI              the whole quick, slow, e2e, frontend and browser tiers,
  *                                          on GitHub's runners, after the land (unchanged)
  *
@@ -79,6 +80,26 @@ export const LEFT_TO_LAND = 'the land runs the guard tests among them and the de
 export const UNMEASURED_SCAN_MS = 400
 /** The land layer runs scan tests up to this long. */
 export const LAND_SCAN_MAX_MS = 6000
+/**
+ * Scan tests recorded over LAND_SCAN_MAX_MS that the land layer takes all the same, for a change
+ * that reaches them (scanReach over the paths each one's own text names).
+ *
+ * The land layer leaves out a scan over its limit, and the land tool runs the ones a change
+ * reaches as slow guards, one at a time for as long as the land's hold lasts: one the hold ends
+ * before gives no verdict, and the land goes on. A guard a land should not go on without is
+ * named here instead: it is in the land layer for every change that reaches it, so it runs with
+ * the land's quick guards, which run first and together. (2026-12-22: the label read-scope
+ * guard, a slow guard for a change under web/src, was in neither list of the check a land ran
+ * together with the commits of main under it. The tool then counted a guard for the two only
+ * when both had it in the same lane, and that land's own change had it as a quick one.)
+ *
+ * Every land that reaches one pays for its whole run: tests/setup/land-listed-scans-guard.test.ts
+ * holds each to a quick-tier scan test with a recorded cost that names what it reads, and the
+ * sum of those costs under LAND_LISTED_SCANS_MAX_MS, so that one more here is a decision.
+ */
+export const LAND_LISTED_SCANS = ['tests/web/entity-label-read-scope-guard.test.ts']
+/** The recorded costs of LAND_LISTED_SCANS add up to at most this: what a land that reaches them all pays over its other guards. */
+export const LAND_LISTED_SCANS_MAX_MS = 20_000
 /** These paths change how every test runs: the land layer adds the whole local layer for them. */
 const SETUP_PATH = /^(vitest[^/]*\.config\.ts|tests\/setup\/[^/]+\.ts|bun\.lock|package\.json)$/
 // Directories with a vitest config of their own: never in the quick or the slow tier.
@@ -268,11 +289,13 @@ export const LIMITS = {
  *     the readers of every op judging the ops' words also for a change to any file of src/ an op
  *     module imports, however deep (2026-12-12: src/core/org/user-kind.ts holds part of an op's text),
  *   every fast scan test (ratchets, guards: they caught most real problems, in milliseconds),
+ *   for the land layer, each scan test of LAND_LISTED_SCANS the change reaches, whatever it is
+ *     recorded at,
  *   for the land layer, every slow-tier guard of a changed source file (tests/setup/slow-tests.ts
  *     SLOW_GUARD_SOURCES), with the change's own slow-tier files,
  *   and for a change to the test setup, the tests of the setup itself.
  */
-export function scopedLayer(layer, changed, { universe = quickUniverse(), slow = slowUniverse(), durations = readDurations(), graph, namedBy = namers, opReaders, read, limits = {}, exists = (f) => fs.existsSync(path.join(ROOT, f)), guardSources = SLOW_GUARD_SOURCES } = {}) {
+export function scopedLayer(layer, changed, { universe = quickUniverse(), slow = slowUniverse(), durations = readDurations(), graph, namedBy = namers, opReaders, read, limits = {}, exists = (f) => fs.existsSync(path.join(ROOT, f)), guardSources = SLOW_GUARD_SOURCES, listedScans = LAND_LISTED_SCANS } = {}) {
   const { fileMaxMs, maxReached, maxFiles = Infinity, scanMaxMs, depth, hubAt, broadScanMs, slowEveryOpReaders } = { ...LIMITS[layer], ...limits }
   const inTier = new Set(universe)
   const why = new Map()
@@ -330,6 +353,9 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
     let spent = 0
     for (const f of broad) { if (spent + scanCost(f) > broadScanMs) break; spent += scanCost(f); add(f, 'scan test over the whole tree') }
   }
+  // A listed scan over the land's limit, for a change that reaches it: with the reason land-guards
+  // picks the layer's scan tests by, so it runs with the quick guards and not as a slow one.
+  if (layer === 'land') for (const f of listedScans) if (scanReach(changed, scanPaths(textOf(f))) !== null) add(f, 'scan test')
   // After the scan tests: a reader that is a scan test keeps that reason (land-guards picks the
   // land layer's scan tests by it). No count cap: they reach the change only through the registry.
   for (const [f, r] of viaRegistry) if (inTier.has(f)) { if (cost(durations, f) <= fileMaxMs) add(f, r, true); else if (!why.has(f)) leftToGate.push(f) }

@@ -2,10 +2,9 @@
 #
 # A land's guard check runs its quick guards together, then its slow ones one at a time for as
 # long as its hold lasts; a slow guard the hold ends before gives no verdict and the land goes on.
-# The guards named here are the ones that say whether a change made the app do more work, or left
-# a part of the page that is not told when what it shows changes, so they go before every other
-# slow guard the change reaches. This file only orders: a guard the change does not reach is not
-# run for being here.
+# The guards named here are the ones that say whether a change made the app do more work, so they
+# go before every other slow guard the change reaches. This file only orders: a guard the change
+# does not reach is not run for being here.
 #
 # Read by the land tool: one path from the repo root a line, # starts a comment, blank lines do
 # not count. tests/setup/land-guards-first-guard.test.ts holds each path to a test file that is
@@ -15,10 +14,6 @@
 # LAND_SCAN_MAX_MS), the cheapest first: seconds each, most of it loading the app's modules.
 tests/web/row-fanout-draws-ratchet.test.ts
 tests/core/send-io-counts-ratchet.test.ts
-
-# Who is told when a name changes: a read of the label store that no reader holds leaves its part
-# of the page with the old name. One scan of web/src, recorded over the same limit: seconds.
-tests/web/entity-label-read-scope-guard.test.ts
 
 # What a click draws in every open chat panel: minutes each on a busy host.
 tests/web/session-panel-draws.test.ts

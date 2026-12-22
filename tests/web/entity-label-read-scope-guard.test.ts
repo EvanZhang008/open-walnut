@@ -27,10 +27,12 @@
  * scripts/test-layers.mjs takes a test for a scan of the tree by its name (hence "guard": this
  * file's reading is in its helper, so its own text would not say so), and for the reach of one by
  * the paths its own text names (TREE and SCAN_FILES below). It is recorded over the land's limit
- * for a quick guard, so it runs as a slow one (tests/setup/land-guards-first.txt orders it early):
- * a slow guard the land's hold ends before gives no verdict. No local command runs it for a change
- * under web/src (`bun run test`, test:changed, test:pre-commit, test:land): `bun run test:focus`
- * with this file's path does.
+ * for a quick guard, and a land should not go on without it: a slow guard gives no verdict when
+ * the land's hold ends before it. So it is on the list of scans the land layer takes whatever they
+ * are recorded at (scripts/test-layers.mjs LAND_LISTED_SCANS), runs with the quick guards of
+ * every such change, and `bun run test:land` runs it. `bun run test`, test:changed and
+ * test:pre-commit do not for a change under web/src: `bun run test:focus` with this file's path
+ * does.
  */
 import { describe, expect, it } from 'vitest'
 import { scanLabelReads } from './helpers/label-read-scan'

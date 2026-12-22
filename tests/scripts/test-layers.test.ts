@@ -182,6 +182,30 @@ describe('scan tests', () => {
     expect(layers.localLayer(['src/m.ts'], opts).files).toEqual(['tests/a-guard.test.ts'])
     expect(layers.landLayer(['src/m.ts'], opts).files).toEqual(['tests/a-guard.test.ts', 'tests/b-guard.test.ts'])
   })
+
+  it('the land layer takes a listed scan over its limit for a change that reaches it, and no other layer or change does', () => {
+    // 2026-12-22: a guard recorded at 12 s was left out of the land layer, so the land tool ran it
+    // as a slow guard, and for one land on top of other commits in neither of its lanes.
+    const heavy = 'tests/heavy-guard.test.ts'
+    const universe = ['tests/a-guard.test.ts', heavy]
+    const durations = { 'tests/a-guard.test.ts': 100, [heavy]: layers.LAND_SCAN_MAX_MS + 1 }
+    const read = (f: string) => (f === heavy ? "const TREE = 'web/src'\nconst SCAN_FILES = ['tests/helpers/heavy-scan.ts']" : '')
+    const opts = { universe, durations, namedBy: () => new Set<string>(), graph: fakeGraph({}), read }
+    const listed = { ...opts, listedScans: [heavy] }
+    // Not listed: over the limit, so left out.
+    expect(layers.landLayer(['web/src/a.tsx'], opts).files).toEqual(['tests/a-guard.test.ts'])
+    // Listed: taken for a change under the tree it names and for one to a file it names, as a scan test.
+    const plan = layers.landLayer(['web/src/a.tsx'], listed)
+    expect(plan.files).toEqual(['tests/a-guard.test.ts', heavy])
+    expect(plan.why.get(heavy)).toBe('scan test')
+    expect(layers.landLayer(['tests/helpers/heavy-scan.ts'], listed).why.get(heavy)).toBe('scan test')
+    // A change it does not reach pays nothing for it.
+    expect(layers.landLayer(['src/core/m.ts'], listed).files).toEqual(['tests/a-guard.test.ts'])
+    // The local layer keeps its own limit.
+    expect(layers.localLayer(['web/src/a.tsx'], listed).files).toEqual(['tests/a-guard.test.ts'])
+    // One that is not in the quick tier is no file of the layer.
+    expect(layers.landLayer(['web/src/a.tsx'], { ...listed, universe: ['tests/a-guard.test.ts'] }).files).toEqual(['tests/a-guard.test.ts'])
+  })
 })
 
 describe("the local layer's scan tests: the ones the change reaches", () => {
