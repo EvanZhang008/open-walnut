@@ -140,8 +140,8 @@ describe('two deploys of one source', () => {
     expect(written()).toBe(before)
     expect(second.file).toBe(first.file)
     const text = second.data.toString()
-    // Every module's line says what it is: Walnut's, a package's, the plugin's own.
-    expect(text.split('\n').filter((l) => /^\/\/ .*\.[jt]s$/.test(l)).sort()).toEqual([
+    // Every module's line says what it is: Walnut's, a package's, the plugin's own (one written in two parts has two).
+    expect([...new Set(text.split('\n').filter((l) => /^\/\/ .*\.[jt]s$/.test(l)))].sort()).toEqual([
       '// node_modules/dep/index.js', '// plugin/demo/index.ts', '// plugin/demo/own.ts',
       ...['other', 'report', 'stamp', 'table', 'tasks'].map((m) => `// walnut/src/core/${m}.ts`),
     ])
