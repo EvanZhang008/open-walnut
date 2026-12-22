@@ -414,17 +414,19 @@ describe('a name that changes draws the surfaces that show it', () => {
       createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
       createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
     ]
-    await mount(...rows())
+    // A row that names another task stays on the page all through: letting the id go tells it nothing.
+    const other = () => createElement(Words, { key: 'other', name: 'words-other', text: `Water <task-ref id="${idOf(1)}"/>.` })
+    await mount(other(), ...rows())
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(asked).toEqual([[outside]])
     // The rows leave. The pause ends with nobody showing the id: not asked, nobody told.
-    await mount()
+    await mount(other())
     offline = false
     const gone = await change(async () => { await vi.advanceTimersByTimeAsync(31_000) })
     expect(asked).toHaveLength(1)
     expect(gone).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
     // The rows come back: rendered again, asked for, and named.
-    await mount(...rows())
+    await mount(other(), ...rows())
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(asked).toEqual([[outside], [outside]])
     expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
@@ -495,17 +497,20 @@ describe('a name that changes draws the surfaces that show it', () => {
       createElement(Words, { key: 'bare', name: 'words-bare', text: `It is ${outside} in full.` }),
       createElement(Words, { key: 'tag', name: 'words-outside', text: `Then <task-ref id="${outside}" label="the shed"/>.` }),
     ]
-    await mount(...rows())
+    // A row that names another task stays on the page all through: letting the id go tells it nothing.
+    const other = () => createElement(Words, { key: 'other', name: 'words-other', text: `Water <task-ref id="${idOf(1)}"/>.` })
+    await mount(other(), ...rows())
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(asked).toEqual([[outside]])
     expect(shown('words-outside')).toBe('Then the shed.')
-    // The rows leave, and the server learns of the task. Ten minutes on nobody shows the id: no request.
-    await mount()
+    // The rows leave, and the server learns of the task. Ten minutes on nobody shows the id: no request, nobody told.
+    await mount(other())
     known = true
-    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000) })
+    const gone = await change(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000) })
     expect(asked).toHaveLength(1)
+    expect(gone).toEqual({ told: 0, changed: 0, drew: [], parsed: 0 })
     // The rows come back: their kept renders ended with the ten minutes, so they ask and are named.
-    await mount(...rows())
+    await mount(other(), ...rows())
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(asked).toEqual([[outside], [outside]])
     expect(shown('words-bare')).toBe('It is Fix the shed roof in full.')
