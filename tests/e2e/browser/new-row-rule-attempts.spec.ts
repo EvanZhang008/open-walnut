@@ -81,11 +81,13 @@ const PANEL = `.main-page-session-column .session-panel[data-session-id="${COLUM
  */
 const LIMIT = { stylesPerNewElement: 1.27, attemptsPerNewElement: 347, universalAttemptsPerNewElement: 255 }
 /**
- * Distinct selectors of the build whose subject carries no key of its own (2026-12-17: 286; of
- * them 259 are web/src's debt and 12 exempt in css-subject-keys.test.ts, the rest packages'; 459
- * before the build rewrote list subjects). It only goes down: lower it with the count this test prints.
+ * Distinct selectors of the build whose subject carries no key of its own (2026-12-22: 279; the
+ * build before held 281 under a limit left at 286, so five could have come in unseen; 2026-12-17:
+ * 286, of them 259 web/src's debt and 12 exempt in css-subject-keys.test.ts, the rest packages';
+ * 459 before the build rewrote list subjects). It only goes down: lower it with the count this
+ * test prints, each time it prints less.
  */
-const BUILT_UNIVERSAL_SELECTORS = 286
+const BUILT_UNIVERSAL_SELECTORS = 279
 /**
  * The rules of the build on a highlight pseudo-element that stand under a selector, each with why:
  * packages' own. One of web/src has no place here (tests/web/css-subject-keys.test.ts).
