@@ -93,8 +93,7 @@ test('the box under a task\'s card on the lead says where his reply goes, and hi
   await expect(sent).toBeVisible({ timeout: 20_000 })
   await expect(sent.getByTestId('org-thread-unread-by-task')).toContainText(TASK)
   // The line drawn is not the server's write: poll the server until it holds his words.
-  const storedTexts = async () => ((await (await page.request.get(`/api/v1/tasks/${ids.owner}/threads/${ids.card}`)).json()).thread as { messages: Array<{ text: string }> }).messages.map((m) => m.text)
-  await expect.poll(storedTexts, { timeout: 20_000 }).toContain(words)
+  await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${ids.owner}/threads/${ids.card}`)).json()).thread as { messages: Array<{ text: string }> }).messages.map((m) => m.text), { timeout: 20_000 }).toContain(words)
   await theirs.screenshot({ path: `${SHOTS}/thread-reply-goes-to-2-sent-${test.info().project.name}.png` })
   expect(pageErrors).toEqual([])
 })
