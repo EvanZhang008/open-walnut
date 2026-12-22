@@ -28,7 +28,8 @@
    the row's one line. The line is never wider than the row (its column gives way down to nothing,
    and so does the line). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 28px; margin-left: 8px; }
-.thread-list-bar-keys > * { flex: none; }
+/* Its keys keep their size (named: a rule on every child is tried on every element of the page). */
+.thread-list-bar-keys > .btn, .thread-list-bar-keys > .wn-seg { flex: none; }
 /* Under a count, a narrow row: the count's line first, the row's whole width; the keys on the line
    under it, at its right; then the sweep's other lines, each the row's whole width. */
 .thread-sweep > .thread-sweep-top { grid-row: 1; }
@@ -105,7 +106,8 @@
    them: 2 px between its lines, and the older cards' strip, whose key is a finger tall by itself,
    keeps 4 px above its words and nothing between them and its key or under it. No target is smaller for it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > *,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }

@@ -68,7 +68,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     const keys = bodyOf(BAR, '.thread-list-bar-keys')
     expect(keys).toMatch(/min-width:\s*0/)
     expect(keys).toMatch(/max-width:\s*100%/)
-    expect(bodyOf(BAR, '.thread-list-bar-keys > *')).toMatch(/flex:\s*none/)
+    for (const key of ['.thread-list-bar-keys > .btn', '.thread-list-bar-keys > .wn-seg']) expect(bodyOf(BAR, key), key).toMatch(/flex:\s*none/)
     expect(bodyOf(SWEEP, '.thread-sweep-top > .btn')).toMatch(/flex:\s*none/)
     expect(bodyOf(SWEEP, '.thread-sweep-open')).toMatch(/flex:\s*0 [1-9]\d* auto/)
     expect(bodyOf(SWEEP, '.thread-sweep-top .thread-sweep-open > .btn')).toMatch(/min-width:\s*0/)
@@ -99,7 +99,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
 
   it('on a phone every line of the row is a finger tall by one rule', () => {
     const tall = rulesOf(BAR).filter(([, body]) => /min-height:\s*44px/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '))
-    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > *, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys'])
+    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys'])
   })
 
   it('the Organize key keeps one width: the room of its wider words, the spinner in the caret\'s place', () => {
