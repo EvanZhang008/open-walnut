@@ -762,6 +762,9 @@ if (inputFormat === 'stream-json' && firstReadUuid) {
 // FIFO user message AFTER these were computed for the empty spawn message.
 let slowDelayMs = 0;
 let effectiveMessage = message;
+// WALNUT_MOCK_CLI_VERSION_FILE=<file>: the installed Claude Code's version, read once as this process
+// starts, as a real process keeps running the version it was started on after an update.
+const runningCliVersion = process.env.WALNUT_MOCK_CLI_VERSION_FILE ? fs.readFileSync(process.env.WALNUT_MOCK_CLI_VERSION_FILE, 'utf8').trim() : null;
 let chunkDelayMs = 0;
 let resultText = '';
 // Walnut opens some sends with machine banners (`[Name]\n…\n[/Name]`): a
@@ -2224,6 +2227,17 @@ if (outputFormat === 'stream-json') {
     //        resumed `continue` turn fail the same way. WALNUT_MOCK_CONTINUE_ERROR=<text> makes a
     //        resumed `continue` turn (Walnut's own retry) fail with that text instead, e.g.
     //        "API Error: 529 Overloaded" (tests/e2e/task-status-scenarios.test.ts).
+    // 2a.0b2. A process started on 2.1.322 (WALNUT_MOCK_CLI_VERSION_FILE) is refused every turn, in the
+    //         API's own words (2026-12-22), and stays alive between turns as the real CLI does.
+    if (runningCliVersion === '2.1.322') {
+      const text = "API Error: 400 bedrock: Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.";
+      process.stdout.write([
+        { type: 'result', subtype: 'success', is_error: true, duration_ms: 20, num_turns: 1, result: text, session_id: outputSessionId, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } },
+        { type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' },
+      ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+      armSnapshotNextTurn({ stayAlive: true });
+      return;
+    }
     const resumedContinue = resume && effectiveMessage === 'continue';
     const continueError = resumedContinue ? process.env.WALNUT_MOCK_CONTINUE_ERROR : undefined;
     const continueUnreachable = process.env.WALNUT_MOCK_CONTINUE_UNREACHABLE === '1' && resumedContinue;

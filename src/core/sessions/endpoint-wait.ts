@@ -495,11 +495,13 @@ export function endpointContinueKey(sid: string, w: Pick<SessionEndpointWait, 's
 
 let instance: EndpointWaiter | null = null
 let testProbe: EndpointWaitDeps['probe'] | null = null
+let testCliVersion: EndpointWaitDeps['cliVersion'] | null = null
 let testTiming: Partial<EndpointWaitTiming> | null = null
 
-/** Test-only: answer probes without a daemon, and run on a shorter clock (set before the server starts). */
-export function __setEndpointWaitForTesting(opts: { probe?: EndpointWaitDeps['probe'] | null; timing?: Partial<EndpointWaitTiming> | null }): void {
+/** Test-only: answer probes and the installed version without a daemon, and run on a shorter clock (set before the server starts). */
+export function __setEndpointWaitForTesting(opts: { probe?: EndpointWaitDeps['probe'] | null; cliVersion?: EndpointWaitDeps['cliVersion'] | null; timing?: Partial<EndpointWaitTiming> | null }): void {
   if ('probe' in opts) testProbe = opts.probe ?? null
+  if ('cliVersion' in opts) testCliVersion = opts.cliVersion ?? null
   if ('timing' in opts) testTiming = opts.timing ?? null
 }
 
@@ -566,7 +568,7 @@ function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
       await noteTurnAttempt(sid, 'endpoint_wait')
       return (await import('../session-message-queue.js')).sendMessageToSession(sid, text, opts)
     },
-    cliVersion: sharedLook(async (host) => {
+    cliVersion: testCliVersion ?? sharedLook(async (host) => {
       const { hostClaudeVersion, TransferHostOfflineError, TransferServerStoppingError } = await import('../transfer/daemon-transfer-client.js')
       const { DaemonNeedsUpgradeError } = await import('../daemon-file-reader.js')
       try {
