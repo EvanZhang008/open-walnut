@@ -20,13 +20,14 @@
  *  - once the copy is gone, everything takes clicks again.
  *
  * The cards swapped are the test's own, put into the Threads list of an Org node by hand, so React
- * never loses a node it drew. Both engines.
+ * never loses a node it drew. Both engines, and both ways a Threads list is drawn (VIEWS).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerTaskList } from './task-list-stub'
 import { DENSE_SESSION } from './threads-fixture'
+import { pinPageFlags } from './page-flags'
 import { VIEW_CHANGE_MS } from '../../../web/src/components/org/leave-motion-names'
 
 test.use({ viewport: { width: 1600, height: 900 } })
@@ -34,6 +35,21 @@ test.setTimeout(240_000)
 
 /** The fixture server's own task of the dense session, drawn as the org's Main. */
 const MAIN_TASK = 'pw-task-threads-dense'
+
+/**
+ * The two ways a Threads list is drawn, by the switches of core/experimental.ts, pinned on the page.
+ * The close motion is a switch itself (threads_close_motion): off, nothing writes the marks, so it is
+ * on in both.
+ *  - grouped by state (OrgThreadsByState.tsx), with the switches a Threads list was built up with on;
+ *  - one flat list (OrgThreadsFlat.tsx), as a page draws it with the grouping off.
+ */
+const VIEWS = [
+  {
+    name: 'grouped by state', grouped: true, off: [] as string[],
+    on: ['threads_close_motion', 'threads_leave_at_once', 'threads_ack_stays', 'threads_ack_clear', 'threads_ack_every_card', 'threads_fold_by_state', 'threads_conversation_status', 'threads_chat_cards', 'thread_id_links', 'top_thread', 'threads_sweep'],
+  },
+  { name: 'one flat list', grouped: false, on: ['threads_close_motion'], off: ['threads_fold_by_state', 'brief_off'] },
+]
 
 function orgTasks(): Array<Record<string, unknown> & { id: string }> {
   const at = new Date(Date.now() - 7 * 60_000).toISOString()
@@ -94,7 +110,7 @@ async function swapIn(page: Page, list: string, tag: string): Promise<Read> {
       return li
     }
     const frame = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
-    const mine = ['a', 'b', 'c', 'd'].map(card)
+    const mine = ['a', 'b', 'c', 'd'].map((id) => card(id))
     ul.append(...mine)
     // The page's motion takes them for cards of the list before one of them goes.
     await frame()
@@ -133,19 +149,20 @@ async function swapIn(page: Page, list: string, tag: string): Promise<Read> {
     const read = { listMarkedBefore, listMarked: ul.hasAttribute('data-cover-list'), copy: !!marked, copyCovers: !!marked?.hasAttribute('data-covers'), before, after, afterWithNoRule, rulesTakenOut: out.length }
     const until = performance.now() + 8_000
     while (marked?.isConnected && performance.now() < until) await frame()
-    const afterGone = [next, mine[2]!, mine[3]!].map(pe)
+    const afterGone = [next, mine[2]!, mine[3]!].map((el) => pe(el))
     const copyLeft = !!marked?.isConnected
     for (const el of [...mine, next]) el.remove()
     return { ...read, copyLeft, afterGone }
   }, { list, tag })
 }
 
-test('what follows a covering copy takes no click, by the rule on the two marks the motion writes', async ({ page }) => {
+for (const view of VIEWS) test(`what follows a covering copy takes no click, by the rule on the two marks the motion writes (${view.name})`, async ({ page }) => {
   const tasks = orgTasks()
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
+  await pinPageFlags(page, view.on, view.off)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
-  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
+  await answerTaskList(page, () => tasks)
   await page.route(`**/api/v1/tasks/${MAIN_TASK}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ json: { threads: threads() } })
@@ -155,10 +172,16 @@ test('what follows a covering copy takes no click, by the rule on the two marks 
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads', { timeout: 30_000 })
   const root = page.getByTestId('org-threads')
   await expect(root).toBeVisible({ timeout: 30_000 })
-  // A group of threads he is not asked about is folded at first (OrgThreadsByState.tsx): every group is
-  // opened by its head, so the list of the six cards is drawn.
-  await expect(root.getByTestId('org-thread-group').first()).toBeVisible({ timeout: 30_000 })
-  const folded = root.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
+  // Threads he is not asked about are folded at first, in either view: a group by its head
+  // (OrgThreadsByState.tsx), the flat list's line of what is in progress by its key
+  // (OrgThreadsFlat.tsx). Each is opened, so the list of the six cards is drawn.
+  if (view.grouped) {
+    await expect(root.getByTestId('org-thread-group').first(), 'the lists are drawn grouped by state').toBeVisible({ timeout: 30_000 })
+  } else {
+    await expect(root.getByTestId('org-threads-hidden'), 'the lists are drawn as one flat list').toBeVisible({ timeout: 30_000 })
+    await expect(root.getByTestId('org-thread-group'), 'the lists are drawn as one flat list').toHaveCount(0)
+  }
+  const folded = root.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"], [data-testid="org-threads-hidden"][aria-expanded="false"]')
   for (let left = await folded.count(); left > 0; left = await folded.count()) await folded.first().click()
   const clickedBy = await page.evaluate(() => performance.now())
   await expect(root.locator('[data-testid="org-thread"][data-thread-id^="th-pw-cover-"]').first()).toBeVisible({ timeout: 30_000 })
