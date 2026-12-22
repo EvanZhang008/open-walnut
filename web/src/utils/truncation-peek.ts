@@ -256,14 +256,23 @@ function onOver(e: PointerEvent): void {
   // A press in progress: a click lands on the row as it is; a drag closes it (onMove).
   if (e.buttons !== 0) return;
   releaseLostPress();
+  // The rows moved under a pointer that did not (a scroll, rows coming in): the cut text's tooltip
+  // is looked for once they are still (settleSoon), or at the pointer's next move (onMove). Each look
+  // reads computed styles, which right after new rows lay them out (2026-12-21: 0.34 to 0.66 s of a
+  // held PageUp's main thread).
+  const still = !!pointer && pointer.x === e.clientX && pointer.y === e.clientY;
   pointer = { x: e.clientX, y: e.clientY };
   const target = e.target instanceof Element ? e.target : null;
   if (target && !openDownHolding(target) && !peekAllowed(target)) {
     // Off an open row: it closes as when the pointer leaves it (a card being typed in waits).
     if (active || lingering) hidePeekUnless(false);
+    if (still) { tipAt = target; settleSoon('tip'); return; }
+    forgetTip();
     cutTip(target);
     return;
   }
+  // On a peek row now: no tooltip is owed for where the pointer rests.
+  forgetTip();
   const up = target ? held.findIndex((h) => h.key.contains(target)) : -1;
   if (up >= 0) {
     // Back up on a card kept open above: it is the open one again; what is below it closes,
@@ -330,13 +339,32 @@ function over(target: Element | null): void {
   activate(next.key, next.hosts, target);
 }
 
-/** After a scroll or a resize moved the page under a still pointer: what it is on now. */
+/**
+ * After a scroll or a resize moved the page under a still pointer: what it is on now (`peek`), and
+ * the tooltip of the cut text there that onOver left while the rows moved (`tip`). Each wheel,
+ * scroll or row moved under the pointer puts it off, so it runs once, when they stop.
+ */
 let settle: ReturnType<typeof setTimeout> | null = null;
-function settleSoon(): void {
+let owed = { peek: false, tip: false };
+/** What was under the still pointer when its tooltip was left owed: a scroll of its own box puts the look off. */
+let tipAt: Element | null = null;
+function forgetTip(): void {
+  owed.tip = false;
+  tipAt = null;
+}
+function settleSoon(what: 'peek' | 'tip' = 'peek'): void {
+  owed[what] = true;
   if (settle) clearTimeout(settle);
   settle = setTimeout(() => {
     settle = null;
-    if (!active && pointer) over(document.elementFromPoint(pointer.x, pointer.y));
+    const { peek, tip } = owed;
+    // A press holds the tooltip owed: the pointer's next move (onMove) sets it.
+    owed = { peek: false, tip: tip && pressed };
+    if (!owed.tip) tipAt = null;
+    if (!pointer || !((tip && !pressed) || (peek && !active))) return;
+    const at = document.elementFromPoint(pointer.x, pointer.y);
+    if (tip && !pressed && at && !openDownHolding(at) && !peekAllowed(at)) cutTip(at);
+    if (peek && !active) over(at);
   }, 160);
 }
 
@@ -349,6 +377,10 @@ function movesPeek(t: EventTarget | null): boolean {
 }
 
 function hideAndSettle(e?: Event): void {
+  // A tooltip still owed waits for the rows under the pointer to stop: a wheel (it goes to what is
+  // under the pointer) or a scroll of the box that holds them; another pane's scroll does not.
+  const t = e?.target;
+  if (owed.tip && (e?.type === 'wheel' || t === document || t === document.documentElement || (t instanceof Node && !!tipAt && t.contains(tipAt)))) settleSoon('tip');
   if (e && e.type !== 'resize' && (pressed || !movesPeek(e.target))) return;
   // A card that grows downward moves with its list: it stays while the pointer or focus is on it
   // (a phone's keyboard opening resizes the window and scrolls the box into view).
@@ -374,9 +406,16 @@ function onDown(e: PointerEvent): void {
 
 function onMove(e: PointerEvent): void {
   if (e.pointerType === 'touch') return;
+  const moved = !pointer || pointer.x !== e.clientX || pointer.y !== e.clientY;
   pointer = { x: e.clientX, y: e.clientY };
+  // The pointer moves on: the tooltip owed for where it rested is set now.
+  // (A press that ended unheard: the arrival below sets it.)
+  if (moved && owed.tip && e.buttons === 0 && !pressed && e.target instanceof Element && !openDownHolding(e.target) && !peekAllowed(e.target)) {
+    forgetTip();
+    cutTip(e.target);
+  }
   // The press ended unheard: take this move as the pointer arriving where it is, open row and all.
-  if (e.buttons === 0 && releaseLostPress()) { onOver(e); return; }
+  if (e.buttons === 0 && releaseLostPress()) { pointer = null; onOver(e); return; }
   if (pressed && e.buttons !== 0 && downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) {
     dragged = true;
     hidePeek();
@@ -432,7 +471,7 @@ function releaseLostPress(): boolean {
 function onOut(e: PointerEvent): void {
   // Out of the window: nothing else will say the pointer left. A finger "leaves" as it lifts: a
   // tap's card stays open until the next tap (`tapped`).
-  if (!e.relatedTarget && e.pointerType !== 'touch') hidePeekUnless(false);
+  if (!e.relatedTarget && e.pointerType !== 'touch') { forgetTip(); hidePeekUnless(false); }
 }
 
 const MODIFIERS = new Set(['Shift', 'Meta', 'Control', 'Alt', 'CapsLock']);
