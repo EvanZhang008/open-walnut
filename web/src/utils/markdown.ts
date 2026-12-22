@@ -383,6 +383,34 @@ export function renderImageBlock(imgPath: string, captionText: string): string {
  */
 let fileLinkRenderCtx: { cwd?: string; host?: string; inlineImages?: boolean; idKinds?: IdLinkKinds } | null = null;
 
+/** The class a render with `paragraphClass` puts on each of its paragraphs (RenderMarkdownOptions). */
+export const PARAGRAPH_CLASS = 'md-para';
+
+let paragraphRenders = 0;
+
+/**
+ * Run `sanitize` with each <p> it keeps carrying PARAGRAPH_CLASS (RenderMarkdownOptions
+ * paragraphClass), added by the sanitizer's own pass over its DOM (the hook below): marked's
+ * paragraphs, the ones the model wrote as HTML, and the ones the HTML parser made when a block
+ * element inside a paragraph split it. Nothing is parsed again after the sanitizer.
+ */
+function withParagraphClass<T>(on: boolean, sanitize: () => T): T {
+  if (!on) return sanitize();
+  paragraphRenders++;
+  try {
+    return sanitize();
+  } finally {
+    paragraphRenders--;
+  }
+}
+
+/** A <p> gets PARAGRAPH_CLASS beside the classes it has; any other element is left as it is. */
+export function classParagraph(node: Element): void {
+  if (node.nodeName !== 'P') return;
+  const was = node.getAttribute('class');
+  if (!(was ?? '').split(/\s+/).includes(PARAGRAPH_CLASS)) node.setAttribute('class', was ? `${was} ${PARAGRAPH_CLASS}` : PARAGRAPH_CLASS);
+}
+
 marked.use({
   renderer: {
     // Fenced code in the in-app render gets the header (language, Wrap, Copy)
@@ -888,6 +916,9 @@ if (DOMPurify.isSupported) DOMPurify.addHook('afterSanitizeAttributes', markExte
 // code blocks and in the dark theme): give it the colour that background needs.
 // Inert outside `withReadableInk` (model replies only).
 if (DOMPurify.isSupported) DOMPurify.addHook('afterSanitizeAttributes', ensureReadableText);
+// Inside withParagraphClass, each <p> the sanitizer keeps carries PARAGRAPH_CLASS (a pipeline
+// class: the renaming below keeps it).
+if (DOMPurify.isSupported) DOMPurify.addHook('afterSanitizeAttributes', (node) => { if (paragraphRenders > 0) classParagraph(node); });
 // Nothing a model writes may open in the top layer or move its host (model-markup-box.ts).
 holdMarkupInBox(DOMPurify);
 
@@ -1942,6 +1973,27 @@ export interface RenderMarkdownOptions {
   inlineImages?: boolean;
   inline?: boolean;
   boardText?: boolean;
+  /**
+   * Every <p> of the render gets `class="md-para"` (PARAGRAPH_CLASS), for a box that spaces a
+   * paragraph after a paragraph: its rule is `p.md-para + p`, never a bare `p + p`. Chrome files
+   * a sibling rule whose left side names no class, id or attribute in one set for the whole
+   * document, and then every element put in or taken out under a parent restyles every <p>
+   * below that parent (tests/web/css-has-invalidation-ratchet.test.ts, shape 2). The sanitizer
+   * adds the class in its own pass over its DOM (withParagraphClass), so a <p> the model wrote as
+   * HTML and one the parser split off around a block element have it too: in the sanitizer's DOM,
+   * `p.md-para + p` matches what `p + p` matched. The page parses the render again, and a <p>
+   * that only that parse makes has no class, so the paragraph after it is not spaced: the
+   * sanitizer parses with no doctype (quirks mode), where a <table> stays inside an open <p>; the
+   * page (standards mode) closes the <p> at the table and makes an empty <p> of the stray </p>.
+   * `intro <table><tr><td>x</td></tr></table> after\n\n<p>next</p>`: "next" had 8px from `p + p`
+   * and has 0 (broken markup only; paragraph-pair-spacing.spec.ts holds it as a known
+   * exception). Without the option the render is what it was, byte for
+   * byte. Where the sanitizer does not run (the unit tests' DOM: DOMPurify.isSupported is false
+   * there), no paragraph gets the class. The boxes that read the class:
+   * tests/web/markdown/paragraph-class.test.ts; the page's own render of them:
+   * tests/e2e/browser/paragraph-pair-spacing.spec.ts.
+   */
+  paragraphClass?: boolean;
 }
 
 function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImages: boolean, idKinds?: IdLinkKinds): string {
@@ -2086,7 +2138,7 @@ export function renderMarkdownWithRefs(
   const imageVersion = opts?.imageVersion;
   const taskIds = opts?.taskIds ?? 'pills';
   const inlineImages = opts?.inlineImages !== false;
-  const flags = (opts?.boardText ? 'B\0' : '') + (opts?.inline ? 'N\0' : '') + (inlineImages ? '' : 'I\0') + (allowStyle ? 'S\0' : '') + (imageVersion != null ? `V${imageVersion}\0` : '') + (taskIds === 'pills' ? '' : `T${taskIds}\0`);
+  const flags = (opts?.boardText ? 'B\0' : '') + (opts?.inline ? 'N\0' : '') + (inlineImages ? '' : 'I\0') + (allowStyle ? 'S\0' : '') + (imageVersion != null ? `V${imageVersion}\0` : '') + (taskIds === 'pills' ? '' : `T${taskIds}\0`) + (opts?.paragraphClass ? 'P\0' : '');
   const key = host
     ? `${flags}${text}\0${sessionCwd ?? ''}\0${host}`
     : sessionCwd ? `${flags}${text}\0${sessionCwd}` : `${flags}${text}`;
@@ -2142,7 +2194,7 @@ export function renderMarkdownWithRefs(
     // shape, not the exotic one.
     // asModelMarkup: every class, id, name and data attribute the model wrote is renamed
     // into its own namespace, so no app selector matches it (utils/model-names.ts).
-    html = withReadableInk(() => asModelMarkup(() => DOMPurify.sanitize(parsed, {
+    html = withReadableInk(() => asModelMarkup(() => withParagraphClass(opts?.paragraphClass === true, () => DOMPurify.sanitize(parsed, {
       ADD_ATTR: SANITIZE_ATTRS,
       ...(opts?.boardText ? {
         ALLOWED_TAGS: ['p', 'br', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'strong', 'em', 'del', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
@@ -2153,7 +2205,7 @@ export function renderMarkdownWithRefs(
       // `<dialog>`: the app reads an open one as an overlay that owns the keys (model-names.ts OVERLAY_ROLES).
       FORBID_TAGS: ['dialog', ...(allowStyle && inlineImages ? ['form'] : ['form', 'style']), ...(inlineImages ? [] : ['img', 'image', 'feimage'])],
       FORBID_ATTR: ['action', 'formaction', ...(inlineImages ? [] : ['src', 'srcset', 'poster', 'background', 'style'])],
-    })));
+    }))));
     // Syntax colors go on AFTER the sanitizer, which then only ever reads the
     // plain code: colored markup is ~5x the bytes, and sanitizing it again on
     // every delta of a streaming reply was most of that reply's render time.

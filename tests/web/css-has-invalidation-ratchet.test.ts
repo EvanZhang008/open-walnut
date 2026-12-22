@@ -24,8 +24,17 @@
  *    `p + p`, none of them about the chat; with those rewritten a send restyles about 120).
  *    Name a class on the left (`.page-title + .actions`), or say it without a combinator:
  *    `> :where(:not(:first-child))` for the owl (the same zero weight), `li:not(:first-child)`,
- *    `> span:nth-child(2)` for the label after an icon. (`p:not(:first-of-type)` is not `p + p`: it
- *    also matches a paragraph after a list; the two small `p + p` boxes are kept, KEPT_SIBLING_RULES.)
+ *    `> span:nth-child(2)` for the label after an icon. A rule scoped to a small box is no exception:
+ *    such a rule goes into ONE set for the whole document (Blink: a compound left of the combinator
+ *    with no id, class or attribute feeds the universal sibling invalidation set, and every insert or
+ *    removal under a parent whose children adjacent rules test puts that set on the parent for all its
+ *    descendants; read in Chromium main's rule_invalidation_data_visitor.cc, style_engine.cc and
+ *    pending_invalidations.cc, not line by line against the tested Chrome). The topic bubbles'
+ *    `.topic-msg-bubble .markdown-body p + p` made a review card's click in a 306-row chat restyle
+ *    all 389 of the chat's paragraphs (2026-12-22, review-card-click-paragraphs.spec.ts). A paragraph after
+ *    a paragraph is `p.md-para + p`, the class from the renderer (AgentText `paragraphClass`);
+ *    `p:not(:first-of-type)` is not the same rule, it also spaces a paragraph after a list. The
+ *    check reads the selectors inside `:is()`, `:where()`, `:not()` and `:has()` too.
  *
  * 3. A combinator inside an `:is()`, `:where()` or `:not()` inside a `:has()`: `:has(:not(:is(.x) *))`,
  *    `:has(:where(.body > :not(p)))`. WebKit, the Mac app's engine, files such a rule as "scope
@@ -168,7 +177,35 @@ function compoundsWithCombinators(selector: string): Array<{ before: string; com
   return out;
 }
 
-/** Does a compound key a sibling rule: a class, id or attribute of its own, or inside its `:is()` / `:where()`? */
+/**
+ * The selector-list groups of a compound, each with its argument: `:is()`, `:where()`, `:not()`,
+ * `:has()`, `:-webkit-any()`, and the `of S` list of `:nth-child()` / `:nth-last-child()`.
+ */
+function groupsOf(compound: string): Array<{ name: string; arg: string }> {
+  const out: Array<{ name: string; arg: string }> = [];
+  const open = /:(is|where|not|has|matches|-webkit-any|nth-child|nth-last-child)\(/g;
+  for (let m = open.exec(compound); m; m = open.exec(compound)) {
+    let depth = 0;
+    let end = m.index + m[0].length - 1;
+    for (; end < compound.length; end++) {
+      if (compound[end] === '(') depth++;
+      else if (compound[end] === ')' && --depth === 0) break;
+    }
+    const arg = compound.slice(m.index + m[0].length, end);
+    if (m[1]!.startsWith('nth-')) {
+      const of = /\bof\s+([\s\S]*)$/.exec(arg);
+      if (of) out.push({ name: m[1]!, arg: of[1]! });
+    } else out.push({ name: m[1]!, arg });
+    open.lastIndex = end + 1;
+  }
+  return out;
+}
+
+/**
+ * Does a compound key a sibling rule: a class, id or attribute of its own, or an `:is()` / `:where()`
+ * each of whose selectors ends in such a compound? A `:not()` keys nothing (Blink counts its list as
+ * holding the universal selector).
+ */
 function keysSibling(compound: string): boolean {
   let bare = '';
   let depth = 0;
@@ -179,15 +216,24 @@ function keysSibling(compound: string): boolean {
     if (depth === 0) bare += c;
   }
   if (/[.#[]/.test(bare)) return true;
-  // `:is(.a, .b)`: every one of its selectors names a class, id or attribute.
-  const inner = /:(?:is|where)\(([^()]*)\)/.exec(compound);
-  return !!inner && splitTop(inner[1]!, (ch) => ch === ',').every((sel) => /[.#[]/.test(sel));
+  return groupsOf(compound).some(({ name, arg }) => (name === 'is' || name === 'where' || name === 'matches' || name === '-webkit-any')
+    && splitTop(arg, (ch) => ch === ',').every((sel) => {
+      const parts = compoundsWithCombinators(sel.trim());
+      return parts.length > 0 && keysSibling(parts[parts.length - 1]!.compound);
+    }));
 }
 
-/** A `+` or `~` right after a compound that names no class, id or attribute. */
+/**
+ * A `+` or `~` right after a compound that names no class, id or attribute, in the selector or in a
+ * selector inside one of its `:is()`, `:where()`, `:not()` or `:has()`. A `:has()` argument's own
+ * leading combinator (`:has(+ .x)`) has no compound before it in the argument: that is the `:has()`
+ * rule's own case (the second describe).
+ */
 function unkeyedSibling(selector: string): boolean {
   const parts = compoundsWithCombinators(selector);
-  return parts.some((p, i) => i > 0 && (p.before === '+' || p.before === '~') && !keysSibling(parts[i - 1]!.compound));
+  if (parts.some((p, i) => i > 0 && (p.before === '+' || p.before === '~') && !keysSibling(parts[i - 1]!.compound))) return true;
+  return parts.some(({ compound }) => groupsOf(compound).some(({ arg }) => splitTop(arg, (ch) => ch === ',')
+    .some((sel) => unkeyedSibling(sel.trim().replace(/^[>+~]\s*/, '')))));
 }
 
 function unnamedAfterHas(selector: string): boolean {
@@ -196,16 +242,6 @@ function unnamedAfterHas(selector: string): boolean {
   const last = parts[parts.length - 1];
   return parts.slice(0, -1).some((p) => p.includes(':has(')) && !namesElement(last);
 }
-
-/**
- * `p + p` in a small markdown box: no other selector says "a paragraph right after a paragraph"
- * (`p:not(:first-of-type)` also spaces a paragraph after a list), and these boxes hold a few
- * paragraphs, never the session chat, so an insertion there restyles a handful of elements.
- */
-const KEPT_SIBLING_RULES = new Set([
-  'popout/ext-panel.css  .ext-task-asked p + p',
-  'styles/topics.css  .topic-msg-bubble .markdown-body p + p',
-]);
 
 describe('no sibling combinator after a compound that names no class, id or attribute', () => {
   it('flags the owl, a bare tag on the left, and not their fixed forms', () => {
@@ -221,14 +257,41 @@ describe('no sibling combinator after a compound that names no class, id or attr
     expect(unkeyedSibling('.a > .b + *')).toBe(false);
     expect(unkeyedSibling('.x [data-testid="y"] ~ *')).toBe(false);
     expect(unkeyedSibling('.ask-card :is(.ask-card-question, .ask-card-detail) + .ask-card-more')).toBe(false);
-    // A sibling inside `:has()` is the `:has()` rule's own case (the second describe).
+    // A `:has()` argument's leading combinator is the `:has()` rule's own case (the second describe).
     expect(unkeyedSibling('.perm-options-stack > button:has(+ .perm-note-toggle)')).toBe(false);
   });
 
-  it('the app CSS has none but the kept ones', () => {
+  it('flags a bare paragraph pair in a small box, and its keyed form', () => {
+    expect(unkeyedSibling('.topic-msg-bubble .markdown-body p + p')).toBe(true);
+    expect(unkeyedSibling('.ext-task-asked p + p')).toBe(true);
+    expect(unkeyedSibling('.topic-msg-bubble .markdown-body p.md-para + p')).toBe(false);
+    expect(unkeyedSibling('.ext-task-said + .ext-task-said')).toBe(false);
+  });
+
+  it('reads the selectors inside :is(), :where(), :not() and :has()', () => {
+    expect(unkeyedSibling('.box :is(p + p)')).toBe(true);
+    expect(unkeyedSibling('.box :where(.a, li ~ li)')).toBe(true);
+    expect(unkeyedSibling('.box > :not(h2 + p)')).toBe(true);
+    expect(unkeyedSibling('.box:has(p + p)')).toBe(true);
+    expect(unkeyedSibling('.box:has(> :is(p + p))')).toBe(true);
+    // An `:is()` keys the left side only when each of its selectors ends in a keyed compound.
+    expect(unkeyedSibling('.box :is(.x p) + p')).toBe(true);
+    expect(unkeyedSibling('.box :not(.x) + p')).toBe(true);
+    expect(unkeyedSibling('.box :is(.x p.md-para, .y) + p')).toBe(false);
+    expect(unkeyedSibling('.box :is(p.md-para + p)')).toBe(false);
+    expect(unkeyedSibling('.box:has(.a ~ .b)')).toBe(false);
+    expect(unkeyedSibling('.box:has(~ .b)')).toBe(false);
+    expect(unkeyedSibling('.box :where(.a, .b) ~ .c')).toBe(false);
+    expect(unkeyedSibling('.box li:nth-child(2n of li + li)')).toBe(true);
+    expect(unkeyedSibling('.box :-webkit-any(p + p)')).toBe(true);
+    expect(unkeyedSibling('.box li:nth-child(2n + 1)')).toBe(false);
+    expect(unkeyedSibling('.box li:nth-child(2n of .a + .b)')).toBe(false);
+  });
+
+  it('the app CSS has none', () => {
     const found: string[] = [];
     for (const { file, selector, line } of appSelectors()) {
-      if (unkeyedSibling(selector) && !KEPT_SIBLING_RULES.has(`${path.relative(STYLES_ROOT, file)}  ${selector.trim()}`)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
+      if (unkeyedSibling(selector)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
     }
     expect(found, 'name a class on the left of `+` / `~`, or say it without one (see this file\'s header)').toEqual([]);
   });

@@ -113,7 +113,7 @@ function Message({ m, topic, cont }: { m: LocalMessage; topic: Topic; cont: bool
         )}
         <div ref={words} className="topic-msg-bubble" data-testid="topic-message-text">
           {/* A task member's words open its paths on its own machine; anyone else's name none. */}
-          <AgentText text={m.text} compact {...(task ? { task } : { unknownSource: true })} />
+          <AgentText text={m.text} compact paragraphClass {...(task ? { task } : { unknownSource: true })} />
         </div>
         <MentionChips slots={slots} topic={topic} />
         {(reach.line || m.local) && (

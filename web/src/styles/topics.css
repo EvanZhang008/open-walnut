@@ -89,7 +89,9 @@
 .topic-msg.is-human .topic-msg-bubble .markdown-body,
 .topic-msg.is-human .topic-msg-bubble .markdown-body a { color: inherit; }
 .topic-msg-bubble .markdown-body p { margin: 0; }
-.topic-msg-bubble .markdown-body p + p { margin-top: 8px; }
+/* `p.md-para`: the paragraph before carries a class (AgentText paragraphClass); a bare `p + p` here
+   made every insert in the chat restyle all its paragraphs (css-has-invalidation-ratchet, shape 2). */
+.topic-msg-bubble .markdown-body p.md-para + p { margin-top: 8px; }
 .topic-msg-reach { max-width: 100%; padding: 0 4px; font-size: var(--font-size-sm); line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 
 /* "@Name" in a message: the member's chip (TopicMention.tsx). */

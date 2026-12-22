@@ -300,7 +300,7 @@ function TaskReply({ task, line, rowState, reply, onChange }: { task: Task; line
         {/* The task's ask and last message, agent text: a path, link, task or letter in it opens
             (a task in a new tab, as Open in Walnut does). */}
         <TaskOpenerContext.Provider value={openTask}>
-          {said.map((s, i) => <AgentText key={i} compact className={i === said.length - 1 && s === lastMessage ? 'ext-task-said ext-task-last' : 'ext-task-said'} {...(saidSources[i] ?? { unknownSource: true })} text={s} />)}
+          {said.map((s, i) => <AgentText key={i} compact paragraphClass className={i === said.length - 1 && s === lastMessage ? 'ext-task-said ext-task-last' : 'ext-task-said'} {...(saidSources[i] ?? { unknownSource: true })} text={s} />)}
         </TaskOpenerContext.Provider>
       </div>
     )}

@@ -96,7 +96,8 @@
 .ext-tasks-updating { margin: 4px 12px 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .ext-task-asked { font-size: var(--font-size-md); line-height: 1.45; color: var(--fg-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; max-height: 160px; overflow: auto; }
 .ext-task-asked p { margin: 0; overflow-wrap: anywhere; }
-.ext-task-asked p + p, .ext-task-said + .ext-task-said { margin-top: 4px; }
+/* `p.md-para`: AgentText paragraphClass; a bare `p + p` is the shape css-has-invalidation-ratchet refuses. */
+.ext-task-asked p.md-para + p, .ext-task-said + .ext-task-said { margin-top: 4px; }
 .ext-task-said :is(ul, ol) { margin: 2px 0; padding-left: 18px; }
 .ext-task-said pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ext-task-asked .ext-task-last { color: var(--fg); }

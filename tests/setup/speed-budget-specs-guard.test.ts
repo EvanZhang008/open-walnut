@@ -69,6 +69,7 @@ const SPEED_BUDGET_SPECS = [
   'page-switch-working-draws.spec.ts', // a second turning while a page switch renders draws the page no second time
   'page-switch-working-draws.webkit.spec.ts', // the same count in WebKit
   'phone-boot-latency.spec.ts', // phone startup through a slow tunnel
+  'review-card-click-paragraphs.spec.ts', // a review card's click in full screen restyles none of the chat's paragraphs
   'search-param-pick-at-once.spec.ts', // a picked node shows before the next click, with the CPU slowed
   'send-long-chat-budget.spec.ts', // a send in a long chat restyles a fraction of it
   'session-thread-perf.spec.ts', // no long task on a thread push or pop

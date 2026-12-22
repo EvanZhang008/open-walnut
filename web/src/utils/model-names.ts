@@ -38,6 +38,7 @@ export const OVERLAY_ROLES: ReadonlySet<string> = new Set(['dialog', 'alertdialo
 const PIPELINE_CLASS = new Set([
   'file-link', 'letter-link', 'thread-link', 'thread-link-missing', 'task-link', 'task-link-code',
   'session-link', 'project-link', 'source-link', 'inline-image', 'inline-image-path', 'inline-image-block',
+  'md-para',
 ]);
 /**
  * The app's generic button classes, kept only beside `md-code-btn` (the code-block frame's

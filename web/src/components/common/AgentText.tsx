@@ -21,13 +21,16 @@ import { STAY_LIVE } from '@/utils/stay-live';
  * `pictures`: an image path draws the picture (and its caption link), as the chat does; by default
  * only a full text does, a `compact` one reads it as a link. A card whose words are its body (a
  * thread's summary) passes it (2026-11-23, the user: "why picture is not render in the thread?").
+ * `paragraphClass`: each paragraph carries `md-para`, for a box whose CSS spaces a paragraph after a
+ * paragraph (`p.md-para + p`; renderMarkdownWithRefs says why a bare `p + p` is not used).
  */
-export function AgentText({ text, className, testId, compact = false, inline = false, pictures, onClick, title, task, host, sessionId, cwd, unknownSource, taskIds, shortLinks = false }: {
+export function AgentText({ text, className, testId, compact = false, inline = false, pictures, onClick, title, task, host, sessionId, cwd, unknownSource, taskIds, shortLinks = false, paragraphClass = false }: {
   text: string;
   pictures?: boolean;
   /** How a bare task id renders (renderMarkdownWithRefs `taskIds`); absent = pills, as before. */
   taskIds?: RenderMarkdownOptions['taskIds'];
   shortLinks?: boolean;
+  paragraphClass?: boolean;
   task?: Task | null;
   host?: string;
   sessionId?: string;
@@ -46,10 +49,10 @@ export function AgentText({ text, className, testId, compact = false, inline = f
   const drawsPictures = (pictures ?? !compact) && images;
   const html = useMemo(
     () => {
-      const out = labels.read(() => renderMarkdownWithRefs(text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}) }));
+      const out = labels.read(() => renderMarkdownWithRefs(text, renderCwd, renderHost, { inlineImages: drawsPictures, inline, ...(taskIds ? { taskIds } : {}), ...(paragraphClass ? { paragraphClass } : {}) }));
       return shortLinks ? shortLinkLabelsHtml(out) : out;
     },
-    [text, drawsPictures, inline, labels, renderCwd, renderHost, taskIds, shortLinks],
+    [text, drawsPictures, inline, labels, renderCwd, renderHost, taskIds, shortLinks, paragraphClass],
   );
   // A picture it drew opens whole on a click, as the chat's do (common/Lightbox.tsx).
   const { lightboxSrc, openLightbox, closeLightbox } = useLightbox();
