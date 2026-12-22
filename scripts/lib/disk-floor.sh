@@ -86,6 +86,7 @@ need=$(int "$need" 0)
 stop_gb=$(int "${DISK_FLOOR_STOP_GB:-}" 11)
 start_gb=$(( $(int "${DISK_FLOOR_START_GB:-}" 13) + need ))
 grace=$(int "${DISK_FLOOR_GRACE_S:-}" 20)
+join_s=$(int "${DISK_FLOOR_GUARD_JOIN_S:-}" 30)
 phys_mib=$(( $(int "$(sysctl -n hw.memsize 2>/dev/null)" 0) / 1048576 ))
 mem_mib=$(( $(int "${DISK_FLOOR_MEM_GB:-}" $(( phys_mib / 4096 ))) * 1024 ))
 [ -z "${DISK_FLOOR_MEM_MIB:-}" ] || mem_mib=$(int "$DISK_FLOOR_MEM_MIB" "$mem_mib")
@@ -245,12 +246,15 @@ trap 'sig TERM; [ -z "$res_file" ] || rm -f "$res_file"' EXIT
 # It runs only once its group's guard (below) is in that group, which says so with SIGUSR1: on a
 # loaded machine the guard joined up to 98 ms after the command had started (2026-12-22), and a
 # SIGKILL of the caller's whole group in between took the guard with it and left the command
-# running unwatched. Until then it waits, and leaves if this script is gone. A SIGUSR1 the caller
+# running unwatched. Until then it waits, and leaves if this script is gone (checked again right
+# before its exec). A SIGUSR1 the caller
 # ignored stays ignored for the command.
 # exec { } runs one argument as a program, never through a shell.
 run='my $floor = shift; my $usr1 = $SIG{USR1}; my $go; $SIG{USR1} = sub { $go = 1 };
-  $SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0);
+  $SIG{INT} = $SIG{QUIT} = "DEFAULT";
+  setpgrp(0, 0) or do { print STDERR "disk-floor: cannot give $ARGV[0] a process group of its own: $!\n"; exit 127 };
   until ($go) { exit 0 if getppid() != $floor; select(undef, undef, undef, 0.1) }
+  exit 0 if getppid() != $floor;
   $SIG{USR1} = "IGNORE" if ($usr1 || "") eq "IGNORE";
   exec { $ARGV[0] } @ARGV or do { print STDERR "disk-floor: cannot run $ARGV[0]: $!\n"; exit 127 }'
 if { true <&0; } 2>/dev/null; then perl -e "$run" $$ "$@" 0<&0 &
@@ -261,16 +265,19 @@ pid=$!
 # moment this script is gone without having ended it (a SIGKILL of this script, or of the caller's
 # whole group, as a host's stop sends 3 s after its SIGTERM: the command, in a group of its own,
 # would run on unwatched). It joins the group once the command has made it, then lets the command
-# run; it gives up only once the command or this script is gone. It ignores the stops sent to the
-# group and leaves once the command ends. DISK_FLOOR_GUARD_HOLD_FILE (a test's): before it joins,
-# the guard writes the group's id and its own pid there and waits while this script runs.
+# run; it gives up only once the command or this script is gone, and this script stops the command
+# when the guard is not in its group within DISK_FLOOR_GUARD_JOIN_S (30) seconds. It ignores the
+# stops sent to the group and leaves once the command ends. DISK_FLOOR_GUARD_HOLD_FILE (a test's):
+# before it joins, the guard writes the group's id and its own pid there and waits while this
+# script runs.
 perl -e '
   my ($g, $floor) = @ARGV; $SIG{INT} = $SIG{TERM} = $SIG{HUP} = "IGNORE";
   if (my $h = $ENV{DISK_FLOOR_GUARD_HOLD_FILE}) {
     if (open(my $f, ">", $h)) { print $f "$g $$\n"; close $f }
-    select(undef, undef, undef, 0.05) while getppid() == $floor;
+    select(undef, undef, undef, 0.05) while getppid() == $floor && kill(0, $g);
   }
   until (setpgrp(0, $g)) { exit 0 if !kill(0, $g) || getppid() != $floor; select(undef, undef, undef, 0.02) }
+  if (getppid() != $floor) { kill("KILL", -$g); exit 0 }
   kill("USR1", $g);
   while (kill(0, $g)) {
     if (!kill(0, $floor) || getppid() != $floor) { kill("KILL", -$g); exit 0 }
@@ -278,16 +285,23 @@ perl -e '
   }' "$pid" $$ < /dev/null > /dev/null 2>&1 &
 guard=$!
 
-stopped= stop_at= term_at= tick=0 tight_since=
+stopped= stop_at= term_at= tick=0 tight_since= joined= started=$SECONDS
 # A short command ends this script at once: its end is seen every 0.2 s, the disk read every poll.
 ticks=$(awk -v p="$poll" 'BEGIN { t = int(p / 0.2 + 0.5); print (t < 1 ? 1 : t) }')
 while kill -0 "$pid" 2>/dev/null; do
   tick=$((tick + 1))
-  # The guard gone while the command lives (it failed, or a SIGKILL reached it alone): a command
-  # still waiting for it would wait for ever, and a running one is no longer covered. Stop it.
-  if [ -z "$stop_at" ] && [ -z "$got" ] && ! kill -0 "$guard" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
-    stopped="$label was stopped: its group's guard ended while it ran, and without it a SIGKILL of this script would leave it unwatched; run it again"
-    say "$stopped"; sig TERM; stop_at=$SECONDS; term_at=$SECONDS
+  # The guard's join, once seen (the command runs only after it).
+  [ -n "$joined" ] || [ "$(ps -o pgid= -p "$guard" 2>/dev/null | tr -d ' ')" != "$pid" ] || joined=1
+  # The guard gone while the command lives (it failed, or a SIGKILL reached it alone), or not in the
+  # group within DISK_FLOOR_GUARD_JOIN_S (it cannot join, or it was stopped): a command still
+  # waiting for it would wait for ever, and a running one is not covered. Stopped as for the disk.
+  if [ -z "$stop_at" ] && [ -z "$got" ]; then
+    if ! kill -0 "$guard" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
+      stopped="$label was stopped: its group's guard ended while it ran, and without it a SIGKILL of this script would leave it unwatched; run it again"
+    elif [ -z "$joined" ] && [ $((SECONDS - started)) -ge "$join_s" ]; then
+      stopped="$label was stopped: its group's guard was not in its process group within $join_s s, and without it a SIGKILL of this script would leave it unwatched; run it again"
+    fi
+    [ -z "$stopped" ] || { say "$stopped"; sig INT; stop_at=$SECONDS; }
   fi
   if [ -z "$stop_at" ] && [ -z "$got" ] && [ $(( (tick - 1) % ticks )) = 0 ]; then
     m=$(free_mib)
@@ -325,7 +339,9 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2 & wait $! 2>/dev/null
 done
 wait "$pid" 2>/dev/null; rc=$?; reaped=1
-# The guard leaves once the command's pid is gone (within 0.2 s).
+# The guard leaves once the command's pid is gone (within 0.2 s); one never seen in the group (it
+# cannot join, or it was stopped) is ended here.
+[ -n "$joined" ] || ! kill -0 "$guard" 2>/dev/null || kill -KILL "$guard" 2>/dev/null
 wait "$guard" 2>/dev/null
 # What the command left running in its group (a child of a recorder whose leader is gone).
 if kill -0 -- "-$pid" 2>/dev/null; then

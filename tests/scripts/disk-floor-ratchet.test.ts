@@ -451,6 +451,8 @@ sleep 1 while 1;
 `, { mode: 0o755 })
       // The guard held before it joins, the window a loaded machine opened (12-22: the command ran
       // up to 98 ms before its guard joined): the guard dies with the caller's group there.
+      // The script before this case had no such hook, so there the cases that use it fail at the wait
+      // for the hold file; with only the hook added to that script, they failed at the checks after it.
       const caller = spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'bash', floor, '--', slow], { env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold') }, stdio: 'ignore' })
       expect(await until(() => /\n$/.test(read('hold')))).toBe(true)
       g = Number(read('hold').split(' ')[0])
@@ -478,6 +480,22 @@ sleep 1 while 1;
       expect(await exited).toBe(75)
       expect(fs.existsSync(at('ran'))).toBe(false)
       expect(read('why')).toMatch(/^disk-floor: the trace was stopped: its group's guard ended/)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20_000)
+
+  it('a guard not in the group within DISK_FLOOR_GUARD_JOIN_S stops the command, which never ran, saying why', () => {
+    const { dir, at, read, env, setFree } = setup()
+    try {
+      setFree(30)
+      const r = spawnSync('bash', [floor, '--label', 'the trace', '--', 'touch', at('ran')], {
+        encoding: 'utf8', timeout: 15_000,
+        env: { ...env, DISK_FLOOR_GUARD_HOLD_FILE: at('hold'), DISK_FLOOR_GUARD_JOIN_S: '1' },
+      })
+      expect(r.status).toBe(75)
+      expect(fs.existsSync(at('ran'))).toBe(false)
+      expect(read('why')).toMatch(/^disk-floor: the trace was stopped: its group's guard was not in its process group within 1 s/)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
