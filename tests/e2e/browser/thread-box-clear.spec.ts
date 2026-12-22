@@ -236,6 +236,8 @@ for (const l of LAYOUTS) {
     await slot.evaluate(lengthen)
     const liveAck = one.locator('[data-testid="org-thread-entry"]:not([data-ack-stay-box])').getByTestId('org-thread-entry-ack').first()
     await liveAck.evaluate(lengthen)
+    // In the middle of the view again (the list's picture left it at its top, the label under the card's sticky row on a phone).
+    await slot.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await framesDrawn(page, 4)
     const liveLong = await liveAck.evaluate((el) => el.closest('.org-thread-entry-meta')!.getBoundingClientRect().height)
     const f = await fit(slot)
