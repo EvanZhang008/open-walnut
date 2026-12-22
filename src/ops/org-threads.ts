@@ -20,6 +20,7 @@ import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
+import { heldAskWords } from '../core/org/thread-held-ask.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
@@ -401,7 +402,10 @@ defineOp({
     const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
     const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
-    const long = [skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    // threads_answer_before_ask: a decision asked again after his question is set aside (core/org/thread-held-ask.ts).
+    const kept = (body.thread as { askAfterAnswer?: { for?: unknown } } | undefined)?.askAfterAnswer
+    const held = patch.state === 'needs' && body.thread && body.thread.state !== 'needs' && typeof kept?.for === 'string' ? heldAskWords(body.thread.id, kept.for) : null
+    const long = [held, skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`

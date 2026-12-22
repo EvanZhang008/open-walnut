@@ -48,6 +48,7 @@ function sites(re: RegExp, def?: RegExp): string[] {
 /** Who files answers into the model, and what each is. */
 const SET_ANSWERS: Record<string, string> = {
   'src/core/org/threads-store.ts setThreadAnswers': 'the store\'s one write of answers (the chat\'s read, a line\'s part)',
+  'src/core/org/thread-held-ask-release.ts releaseOne': 'an answer that stands only as the card\'s summary, under his question, before a held decision\'s summary takes its place',
 }
 /** Who files answers through the store. */
 const SET_THREAD_ANSWERS: Record<string, string> = {
@@ -165,6 +166,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
   const ASKS_REPLACE: Record<string, string> = {
     'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, only under holding answers (isInterim), which words may fill',
     'src/core/org/thread-answer-write.ts setAnswers': 'passes the caller\'s own replace on to the rule',
+    'src/core/org/thread-held-ask-release.ts releaseOne': 'only under his questions with no real answer (unfiledSinceAsk): holding words, which mayFillHeld lets it fill',
   }
   it('every write that can replace a stored answer\'s words goes through the one decision', () => {
     expect(Object.keys(REPLACES).sort()).toEqual(Object.keys(MESSAGE_ANSWERS).sort())

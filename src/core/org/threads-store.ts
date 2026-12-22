@@ -12,6 +12,8 @@
 import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
+import { releaseHeldAsks } from './thread-held-ask-release.js';
+import { askWaitsOn } from './thread-held-ask.js';
 import { stampEntered, type EntryInputs } from './thread-entered.js';
 import { entryInputsFor } from './thread-group-fields.js';
 import { feedStableNow } from './thread-feed-switch.js';
@@ -293,6 +295,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // switch, and the rules that bring a card back into his sight still run.
   const folds: { ended: FoldEnd[] } = { ended: [] };
   mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
+  // threads_answer_before_ask: a decision set aside for his question goes back once he asks for the choices,
+  // whatever door filed it (thread-held-ask-release.ts).
+  const asked = mutate;
+  mutate = (cur) => { const r = asked(cur); const file = releaseHeldAsks(r.file, new Date().toISOString()); return file === r.file ? r : { ...r, file, out: freshOut(r.out, file) as typeof r.out }; };
   // threads_chat_first: a chat-only thread this write changed is a card from now on, unless the write is
   // his message's filing or Walnut's bookkeeping (thread-chat-only-write.ts), so no turn end removes it.
   if (!opts.keepsChatOnly) {
@@ -682,6 +688,8 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  */
 export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void;
+  /** A card line at a turn's end: its reply part answers him in the same turn (threads-model.ts UpdateOpts.answered). */
+  withAnswer?: boolean;
   /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
   openOnly?: boolean;
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
@@ -1034,14 +1042,19 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }
   let replaced: import('./thread-supersede.js').OpenAsk[] = [];
   let elsewhere: import('./thread-supersede.js').ElsewhereAsk[] = [];
+  let keepAside = false;
   let judged: JudgedCard | undefined;
   if (by !== 'human' && !owner) {
     const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
     const hands = !!cur && patchHandsToUser(cur, rest);
-    if (cur && hands) {
+    // threads_answer_before_ask: a decision his question set aside, asked again: he will not see it now, so what
+    // these checks find wrong with it is not sent back; the one set aside stays (threads-model.ts holdAsk).
+    const aside = !!cur?.askAfterAnswer && !!askWaitsOn(cur, rest, by, hands, !!door.withAnswer);
+    if (aside) { rest.decision ??= 'same'; delete rest.supersedes; }
+    if (cur && hands) { try {
       // Its own refusals first (a missing kind, a summary that sends him elsewhere, a return with no
       // word on his message): a dry run, before any model is asked.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { asSent: true, ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}) }).thread;
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply],
         { card: dry, on: cur });
       await refuseCloseAskWords(taskId, rest, rest.title ?? cur.title, rest.ask ?? cur.ask);
@@ -1050,10 +1063,14 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
-    } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
+    } catch (err) {
+      if (!aside || !(err instanceof ThreadError)) throw err;
+      keepAside = true;
+      judged = undefined;
+    } } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the
       // same way; and never reworded into the decision its own Needs you asks (two places for one decision).
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true, asSent: true }).thread;
       await refuseOwnAlikeCard(taskId, by, rest, dry, cur);
       if (await cardWholeOn()) judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
     }
@@ -1101,7 +1118,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(keepAside ? { keepAside: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);

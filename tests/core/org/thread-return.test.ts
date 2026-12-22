@@ -178,7 +178,9 @@ describe('class guard: every way a thread is put before him runs both checks', (
     // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
     // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
     // The Stop check's dry run of a card line's close on a copy of another task's file (card-line-below.ts belowAtStop) writes nothing.
-    expect(direct).toEqual(['core/org/card-line-below.ts', 'core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/threads-store.ts'])
+    // A decision held for his answer (thread-held-ask-release.ts) is written by the store's own step, after
+    // every check of the store ran on it when the node sent it (threads-store.ts patchThread, mutateThreads).
+    expect(direct).toEqual(['core/org/card-line-below.ts', 'core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/thread-held-ask-release.ts', 'core/org/threads-store.ts'])
     const reopen = all.find((a) => a.f === 'core/org/organize/reopen.ts')!.s
     expect(reopen.match(/\bupdateThread\(/g)).toHaveLength(1)
     expect(reopen).toMatch(/updateThread\(cur, threadId, \{ reopen: true \}, by, /)
@@ -193,7 +195,7 @@ describe('class guard: every way a thread is put before him runs both checks', (
     expect(body('patchThread')).toMatch(/applySupersedes\(/)
     const model = all.find((a) => a.f === 'core/org/threads-model.ts')!.s
     const update = model.slice(model.indexOf('export function updateThread('), model.indexOf('\nexport ', model.indexOf('export function updateThread(') + 10))
-    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing\)/)
+    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing, !!opts\.answered\)/)
   })
 
   it('the thread ops take the new fields', async () => {

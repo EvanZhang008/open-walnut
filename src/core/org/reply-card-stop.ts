@@ -66,6 +66,8 @@ import { log } from '../../logging/index.js';
 import { endsDecision, holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
 import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
 import { writtenByTurn } from './turn-wrote.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { heldAskWords } from './thread-held-ask.js';
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, turnLinesNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -198,7 +200,7 @@ export const CARD_STOP_LINES = {
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
   /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
-  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. Its line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
+  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. ${answerBeforeAskNow() && lacks.includes('since') ? 'If he only asked about it, your answer is enough: it goes back when he asks for the choices. If he told you to ask it again: its' : 'Its'} line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
   /** A state line for a thread that waits on his decision: a line never ends one (reply-card.ts cardLines leaves it out). */
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
@@ -403,7 +405,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
         // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts), at the check's own time.
-        if (!(await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd), saidOut))).yielded) asked.push(needsKey(c));
+        const put = await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd), saidOut));
+        // Set aside for his question (thread-held-ask.ts): the turn's end tells it once, as its own write of it would.
+        if (put.aside) refusedNeeds.set(needsKey(c), refusal.thin(c.thread, heldAskWords(c.thread, put.aside)));
+        else if (!put.yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);

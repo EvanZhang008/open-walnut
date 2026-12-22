@@ -16,6 +16,7 @@
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
+import { sinceAnswered } from './thread-held-ask.js';
 
 /** For a session whose tool list predates these fields: the CLI always takes them. */
 export const OLD_TOOLS = ' (Not in your tool list? walnut tools call thread_update \'{"id":"th-...","state":"needs","since_you_wrote":"...","decision":"same"}\'.)';
@@ -61,7 +62,7 @@ const sameOptions = (a: ReadonlyArray<{ label: string }> | undefined, b: Readonl
  * choices while it waits on him is judged. Pure; returnRefusal says it in the op's words, a card
  * line in its own (reply-card-decision.ts).
  */
-export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): ReturnLack | null {
+export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): ReturnLack | null {
   if (by === 'human') return null;
   // Choices replaced by others (taking them off, or adding them where there were none, keeps the decision).
   const next = Array.isArray(patch.options) ? (patch.options as Array<{ label?: unknown } | string>).map((o) => ({ label: typeof o === 'string' ? o : String(o?.label ?? '') })) : [];
@@ -72,7 +73,10 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   const rewritesChoice = rewritesLetter || (!handsToUser && staysNeeds && cur.state === 'needs' && next.length > 0 && !!cur.options?.length && !sameOptions(next, cur.options));
   if (!handsToUser && !rewritesChoice) return null;
   const asked = handsToUser ? wroteSinceNeeds(cur) : askedBefore(cur);
-  if (handsToUser && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
+  // threads_answer_before_ask: his words since have their answer, or the write is set aside for his question
+  // (thread-held-ask.ts sinceAnswered), or it is Walnut's write of a decision set aside: the answer under
+  // his message says what was done, so no line about it is asked for.
+  if (handsToUser && !answered && !sinceAnswered(cur, patch, by, handsToUser) && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
   if (asked && patch.decision !== 'same' && patch.decision !== 'new') return 'decision';
   // A new decision on a card that asked him before is its own card, with threads_card_check on too:
   // his words since may be only a follow-up, so the decision may still wait on him, and it is never
@@ -87,10 +91,10 @@ export type ReturnLack = 'since' | 'decision' | 'new';
  * Every rule a write meets, in one go: each one in turn as if the ones before were met, so a writer
  * with one chance to fix it (a card line's one send-back) hears all of them. `new` ends the list. Pure.
  */
-export function returnLacks(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): ReturnLack[] {
+export function returnLacks(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): ReturnLack[] {
   const out: ReturnLack[] = [];
   let p = patch;
-  for (let lack = returnLack(cur, p, by, handsToUser); lack && !out.includes(lack); lack = returnLack(cur, p, by, handsToUser)) {
+  for (let lack = returnLack(cur, p, by, handsToUser, answered); lack && !out.includes(lack); lack = returnLack(cur, p, by, handsToUser, answered)) {
     out.push(lack);
     if (lack === 'new') break;
     p = lack === 'since' ? { ...p, since_you_wrote: '.'.repeat(SINCE_MIN) } : { ...p, decision: 'same' };
@@ -99,8 +103,8 @@ export function returnLacks(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter
 }
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
-export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): string | null {
-  const lack = returnLack(cur, patch, by, handsToUser);
+export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): string | null {
+  const lack = returnLack(cur, patch, by, handsToUser, answered);
   if (lack === 'since') {
     const his = lastHisMessage(cur)!;
     return `Not handed to the user: they wrote in this thread since it last waited on them ("${withoutCredentials(his.text).replace(/\s+/g, ' ').slice(0, 80)}"). `

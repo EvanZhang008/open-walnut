@@ -7,7 +7,8 @@
  * write, and it can file the thread's first numbered requests (a thread that drew no status words)
  * or mark its replies read. Each word is a row of the card, so one that comes or goes resizes it
  * (2026-12-18: 16 to 47 px on four browser stay walks). Fails too when the words do not follow the
- * thread once the stay ends (the hold must be a hold, never a mask), when any part of web/src reads a
+ * thread once the stay ends, or once news made the card live again with only its place held (the hold
+ * must be a hold, never a mask), when any part of web/src reads a
  * thread's conversations other than through that one hook, or when a card decides its Description row
  * (thread-description.ts cardDescriptionOf: a summary his press read becomes a row above the boxes,
  * on a formal thread) or the boxes behind its Load earlier (a box his press read hides there and the
@@ -27,7 +28,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 const { ConversationWord, useConversations, useHeadBadge, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
 const { liveHeadOf } = await import('../../web/src/components/org/card-live-thread')
 const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
-const { NO_STAYS, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
+const { NO_STAYS, placeAfterUndo, placeOf, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
@@ -125,6 +126,30 @@ describe('his press holds every status word of the card for its stay', () => {
     expect(words(), 'during the stay').toEqual(atPress)
     await setStays(NO_STAYS)
     expect(words(), 'after the stay').toEqual(['In progress', 'tm-beans00001 done', 'tm-beans00002 working'])
+  })
+
+  it('an answer that ends the grey ends the hold, though the card keeps its place: never "Needs you" for a decision set aside', async () => {
+    const asks = thread([{ ...before[1], req: 1, round: 'A', replies: [reply('A1', -10, 'ask', 'Six feet or eight?', { from: 'ask', options: ['6', '8'] })] }], { tno: 2 })
+    await draw(asks)
+    expect(words()).toEqual(['Needs you', 'tm-beans00002 needs'])
+    const greyed = stayChose(NO_STAYS, asks, T0, 'Replied', false)
+    await setStays(greyed)
+    // His question on the decision, answered: its decision no longer stands (thread-held-ask.ts), the answer is news.
+    const answered = thread([
+      asks.messages[0],
+      { id: 'tm-beans00003', at: iso(1), text: 'Why eight?', via: 'follow-up', req: 2, round: 'B', replies: [reply('B1', 2, 'answer', 'They grow past seven.')], answer: { text: 'They grow past seven.', at: iso(2) } },
+    ], { tno: 3, state: 'answered', replyAt: iso(2), updatedAt: iso(2) })
+    const place = { ...greyed, stays: new Map([[asks.id, placeOf(answered, greyed.stays.get(asks.id)!)]]) }
+    await setStays(place)
+    await draw(answered)
+    expect(words(), 'live again, its place held').toEqual(['For your information', 'tm-beans00002 working', 'tm-beans00003 fyi'])
+    // After his Undo the card stands as it was before his press.
+    await setStays(NO_STAYS)
+    await draw(asks)
+    const undone = stayAcked(NO_STAYS, asks, T0)
+    await setStays(placeAfterUndo(undone, NO_STAYS, asks.id))
+    await draw(answered)
+    expect(words().slice(0, 2), 'after his Undo').toEqual(['Needs you', 'tm-beans00002 needs'])
   })
 
   it('the stay and the server\'s row in one commit still draw the words before his press', async () => {

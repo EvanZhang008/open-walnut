@@ -23,6 +23,7 @@ import type { Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
 import { threadAskText } from './org/thread-view.js';
+import { staysAside } from './org/thread-held-ask.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
 /** The id an open ask is known by in the lookup: it has no answered decision yet. */
@@ -34,7 +35,8 @@ export const OPEN_ASK_MAX_MS = 14 * 24 * 60 * 60_000;
 export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[] {
   const out: HisAnswer[] = [];
   for (const t of threads) {
-    if (t.state !== 'needs' || t.closed || t.letter || t.choice || t.askOwner || t.reportAsk || t.movedTo || t.mergedInto) continue;
+    // One set aside while he asks about it is still open: the same decision on another card is that one again (org/thread-held-ask.ts).
+    if ((t.state !== 'needs' && !staysAside(t)) || t.closed || t.letter || t.choice || t.askOwner || t.reportAsk || t.movedTo || t.mergedInto) continue;
     const asked = threadAskText(t)?.trim();
     const ask = asked || t.title;
     if (!ask?.trim()) continue;

@@ -35,6 +35,8 @@ export interface AckWaits {
   replies: boolean;
   /** A decision letter it holds still waits. */
   letter: boolean;
+  /** A decision set aside while he asked about it (thread-held-ask.ts): he has not made it. */
+  undecided?: boolean;
 }
 
 type AckShape = Pick<ViewThread, 'closed' | 'ackedAt' | 'messages' | 'ackPlaced'> & { state: string };

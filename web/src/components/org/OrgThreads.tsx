@@ -94,7 +94,7 @@ import { askThreadFocus, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import { THREAD_CLOSE_LABEL, ThreadFoldedItem, UNDECIDED_TITLE, undecided, useThreadFold } from './thread-fold';
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
@@ -471,6 +471,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </>)}
           {/* Where it came from, on every card: this task's own (his message, or its agent opened it), or a task below (thread-origin.ts). */}
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{' \u00b7 '}
+          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{' \u00b7 '}</span>}
           {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{' \u00b7 '}</span>}
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>

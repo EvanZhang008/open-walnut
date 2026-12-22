@@ -184,7 +184,7 @@ export function answerAsksHim(text: string): boolean {
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
   const t = x ? { ...stored, ...x } as OrgThread : stored;
-  if (t.state === 'needs' || t.options?.length) return 'needs';
+  if (t.state === 'needs' || t.options?.length || t.askAfterAnswer) return 'needs';
   const held = heldWhy(t, opts.now);
   if (held === 'watch') return 'watched';
   if (held === 'acknowledged') return 'acknowledged';
@@ -319,7 +319,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   // 4. His own request.
   if (t.opener || !t.messages.length) return stay('node_opened');
   // 1. Nothing unanswered or running; 2. no decision.
-  if (t.state === 'needs' || t.options?.length) return stay('needs');
+  if (t.state === 'needs' || t.options?.length || t.askAfterAnswer) return stay('needs');
   if (t.state !== 'answered') return stay('not_answered');
   const waits = waitsOnHim(t, file, opts);
   if (waits) return stay(waits);

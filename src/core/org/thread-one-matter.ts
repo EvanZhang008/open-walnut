@@ -58,8 +58,9 @@ export const forgetDecisionOneCard = decisionOneCard.forget;
  * longer counts (held-thread-model.ts liveHeld): its decision is over, so a join that waited on it
  * can be made. Off: any held item counts, as before. Pure but for the switch.
  */
-export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
-  return askedOnCard(t) || heldElsewhere(t);
+export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'> & Partial<Pick<OrgThread, 'askAfterAnswer'>>): boolean {
+  // A decision held for his answer (thread-held-ask.ts) waits on him too: written once he has it.
+  return askedOnCard(t) || heldElsewhere(t) || !!t.askAfterAnswer;
 }
 /** The node asked him on the card itself: needs, or its choices. */
 const askedOnCard = (t: Pick<OrgThread, 'state' | 'options'>): boolean => t.state === 'needs' || !!t.options?.length;
@@ -73,8 +74,8 @@ const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => join
  * pick a day on the right thread, and the turn end then left his message as chat). A letter or Board
  * choice still held counts as ever. Pure but for the switches.
  */
-export function waitsOnHisDecisionFor(into: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice' | 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
-  if (heldElsewhere(into)) return true;
+export function waitsOnHisDecisionFor(into: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice' | 'needsAt'> & Partial<Pick<OrgThread, 'askAfterAnswer'>>, from: Pick<OrgThread, 'messages'>): boolean {
+  if (heldElsewhere(into) || into.askAfterAnswer) return true;
   if (!askedOnCard(into)) return false;
   return !into.needsAt || !from.messages.length || !from.messages.every((m) => m.at < into.needsAt!);
 }

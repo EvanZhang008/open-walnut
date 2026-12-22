@@ -103,6 +103,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-handed-result.ts > heldAsks': 'the writer: which request records a result filed on the node is checked against',
   'src/core/org/thread-handed-result.ts > withResultOf': 'the writer: which held requests a result filed in this turn is the result of',
   'src/core/org/thread-recheck.ts > threadRecheckBody': 'the reminder quotes the held words to the node: its clock runs as before',
+  'src/core/org/thread-held-ask.ts > unfiledSinceAsk': 'the hold of a decision asked before his question has its answer (threads_answer_before_ask): holding words are no answer there; a write check, never what he sees',
   'src/core/org/thread-owed.ts > owedQuestions': 'a held question is owed: the read counts it and every close that names his question is refused while it waits, so its unread words stay',
   'src/core/org/thread-settle.ts > waitsOnHim': 'a held question is owed: the settle rule never closes the card, so its unread words stay',
   'src/core/org/thread-view.ts > cardView': 'the held rows (`waiting`): drawn with their own key, which asks unreadReplyOf',

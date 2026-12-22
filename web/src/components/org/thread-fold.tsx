@@ -207,6 +207,10 @@ function useLineAtStart(latest: boolean, kept: boolean, now: boolean, shown: boo
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
 
+/** His question set its decision aside (threads_answer_before_ask): the card says so until he decides or asks for the choices. */
+export const undecided = (t: Pick<OrgThread, 'askAfterAnswer' | 'state' | 'closed'>): boolean => !!t.askAfterAnswer && t.state !== 'needs' && !t.closed;
+export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see the options again, or say what you decide.';
+
 /**
  * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
  * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
@@ -239,7 +243,8 @@ export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, descri
     <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"
         mark={<ThreadState badge={badge} threadId={t.id} />} words={words}
-        extra={unread || writing ? (<>
+        extra={unread || writing || undecided(t) ? (<>
+          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
           {unread && <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" />}
         </>) : undefined} />

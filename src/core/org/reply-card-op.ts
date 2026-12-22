@@ -89,9 +89,10 @@ const lineWrote = new Set<string>();
 const LINE_WROTE_MAX = 2000;
 
 /** A decision line wrote these threads' summaries (their `replyAt` as stored). */
-export function noteLineWrote(threads: ReadonlyArray<Pick<OrgThread, 'id' | 'replyAt'> | null | undefined>): void {
+export function noteLineWrote<T extends Pick<OrgThread, 'id' | 'replyAt'> | null | undefined>(threads: readonly T[]): readonly T[] {
   for (const t of threads) if (t?.replyAt) lineWrote.add(`${t.id}@${t.replyAt}`);
   while (lineWrote.size > LINE_WROTE_MAX) lineWrote.delete(lineWrote.values().next().value!);
+  return threads;
 }
 
 /** Tests only. */

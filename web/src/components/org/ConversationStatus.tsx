@@ -9,6 +9,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
 import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { placeOnly } from './ack-stay-place';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
@@ -23,9 +24,12 @@ import '@/styles/org-threads.css';
  * (a word changes, a summary read moves into a Description row), so what is drawn from the row now
  * would come, go or change under his hand and move or resize the card he pressed (2026-12-18: 16 to
  * 47 px on five stay walks). The stay ends: drawn from the row again, as every other part of the card.
+ * `grey`: held only while the card is drawn as at his press, not once news made it live again with
+ * just its place held (ack-stay-place.ts placeOnly): a status word is about what the card draws now.
+ * After his Undo it is held as before (`undone`): the card stands as it was, and nothing on it moves.
  */
-export function useStayHeld<T>(id: string, value: T): T {
-  const held = useAckStaysOf((m) => !!id && m.stays.has(id));
+export function useStayHeld<T>(id: string, value: T, { grey = false }: { grey?: boolean } = {}): T {
+  const held = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s && !(grey && placeOnly(s) && !s.undone); });
   // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
   const [was, setWas] = useState(value);
   const drawn = held ? was : value;
@@ -45,11 +49,11 @@ export function useStayLive<L>(id: string, live: L | null): L | null {
   return said ? null : live;
 }
 
-/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held for his stay (useStayHeld). */
+/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
   const now = useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
-  return useStayHeld(t?.id ?? '', now);
+  return useStayHeld(t?.id ?? '', now, { grey: true });
 }
 
 /**

@@ -120,9 +120,11 @@ export function ackOutcome(t: OrgThread, tasks: ReadonlyMap<string, AckTask>): A
   const replies = t.messages.some(replyUnread);
   const letter = liveLetter(t);
   const working = held.some((x) => x.stands === 'working');
-  if (!working && !held.length && !replies && !letter) return { outcome: 'closed', waits: null };
+  // Set aside for his question (thread-held-ask.ts): he acknowledged the answer, he decided nothing.
+  const undecided = !!t.askAfterAnswer;
+  if (!working && !held.length && !replies && !letter && !undecided) return { outcome: 'closed', waits: null };
   const list = held.filter((x) => (working ? x.stands === 'working' : true)).map(({ stands: _s, ...x }) => x);
-  return { outcome: working ? 'working' : 'waiting', waits: { tasks: list, replies, letter } };
+  return { outcome: working ? 'working' : 'waiting', waits: { tasks: list, replies, letter, ...(undecided ? { undecided } : {}) } };
 }
 
 const q = (s: string): string => `\u201c${s}\u201d`;
@@ -139,5 +141,6 @@ export function ackWhy(r: AckReading): string {
   const more = w.tasks.length > 1 ? ` and ${w.tasks.length - 1} more` : '';
   if (first) return r.outcome === 'working' ? `${q(first.title)}${more} still at work on it` : `waits on ${q(first.title)}${more}`;
   if (w.replies) return 'your reply has not reached it yet';
+  if (w.undecided) return 'you have not decided it yet';
   return 'its letter waits on your decision';
 }

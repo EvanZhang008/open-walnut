@@ -550,6 +550,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_answer_before_ask',
+    name: 'Your question on a decision card puts the decision aside until you want it',
+    description: 'When you write a question on a card that waits on your decision, its choices go away and the agent only answers you. The card then says it is not decided yet, asks you nothing, and does not count as Needs you. The decision comes back with its buttons when you ask for it ("show me the options again"), and it ends when you decide in your own words. Your silence is never taken as a yes: the work that waits on it stays stopped. Off: the agent may put the decision back at once, with one line on what it did.',
+    summary: 'After your question on a decision card, the choices stay away until you ask for them.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'threads_decision_one_card',
     name: 'A new decision on a card\'s matter shows as one card',
     description: 'When an agent answers your message on a card and, in the same go, asks you another decision about that matter, the new decision still opens as its own card (a decision is never written over), but the answer it gave you is kept under the new question there, and the old card leaves your view instead of standing beside it with the same title. Your messages and their answers stay on the old card, and once you decide, Walnut joins the two. It works only with "A join that waited on your decision" on too; without it you get two cards, as before. The old card comes back into your view if the new card stops showing that answer before you decide: the agent closes it, replaces it or rewrites it, or it is gone. Off: two cards, as before; turning it off brings every card it took out of your view back, and they are no longer joined.',

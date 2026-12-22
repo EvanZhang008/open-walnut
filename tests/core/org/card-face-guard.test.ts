@@ -67,7 +67,7 @@ const CARRIED: Record<string, string> = {
 
 /** Fields that cannot explain a referent: ids, times, flags, counts, fixed labels. */
 const CANNOT_EXPLAIN = new Set([
-  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.snoozed', 't.ackedAt',
+  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.askAfterAnswer', 't.snoozed', 't.ackedAt',
   // A merged record is drawn as one quiet line, never as a card (and never read: a read needs it open).
   't.mergedInto',
   // Only its length is read (the Split out button and the count line), never its words.

@@ -48,6 +48,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     WatchGrip: card('a Watching copy\'s grip'),
     'org-thread-close': card('the card\'s x that folds it'),
     FoldStayHead: card('where the x was while his x greys the card (stay-label.tsx): drawn by his x, out of the flow, never by an acknowledge'),
+    'org-thread-undecided': card('in the head: a decision set aside while he asks about it (threads_answer_before_ask), before and after his acknowledge alike'),
     'org-thread-back-from-known': card('in the head: news since he acknowledged'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
     ThreadLatest: card('in the head: the latest line'),
@@ -175,6 +176,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   'web/src/components/org/thread-fold.tsx': {
     'org-thread-folded-words': card('a folded line\'s subject and latest'),
     'org-thread-title': card('a folded line\'s subject'),
+    'org-thread-undecided': card('a folded line\'s "Not decided yet" (threads_answer_before_ask): drawn by his question, never by his acknowledge'),
     'org-thread-folded-unread': card('a folded line\'s unread dot'),
     'org-thread-folded-writing': card('a folded line\'s "Writing" mark while the session writes its words (threads_card_stream): the stream draws it, never his acknowledge'),
   },

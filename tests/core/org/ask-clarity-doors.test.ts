@@ -309,6 +309,10 @@ describe('class guard: every door that hands agent words to the user as an ask r
       'core/user-status.ts': 'the status he reads, derived from the cards above',
       'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
+      'core/org/card-decision.ts': 'reads the words of one set aside, writes none',
+      'core/org/thread-held-ask.ts': 'a card\'s own decision set aside for his question, read at its door when it was put up',
+      'core/org/thread-held-ask-release.ts': 'the same one put back when he asks for the choices',
+      'core/org/threads-model.ts': 'one set aside as it goes to another card or node, its words unchanged',
       'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',
     }
     const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()

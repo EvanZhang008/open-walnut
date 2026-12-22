@@ -19,6 +19,9 @@ import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { askWaitsOn } from './thread-held-ask.js';
+import { onlyHoldsWork } from './thread-summary-content.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
@@ -259,7 +262,7 @@ export class CardLineLacks extends Error {
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true; aside?: string }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -271,7 +274,12 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
   const patch = needsPatch(before, card);
-  const lacks = returnLacks(before, patch, by, patchHandsToUser(before, patch));
+  // threads_answer_before_ask: the reply's words above the line are filed under his message this turn, so they say what
+  // was done. After his question the decision itself is set aside all the same (thread-held-ask.ts), and lacks nothing.
+  const words = replyPartText(card.part);
+  const withAnswer = answerBeforeAskNow() && !!words && !onlyHoldsWork(words);
+  const waits = askWaitsOn(before, patch, by, patchHandsToUser(before, patch), withAnswer);
+  const lacks = waits ? [] : returnLacks(before, patch, by, patchHandsToUser(before, patch), withAnswer);
   const missing = lacks.filter((l): l is CardLack => l !== 'new');
   if (missing.length) throw new CardLineLacks(card.thread, missing);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
@@ -283,7 +291,8 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
+    const wrote = noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })])[0]!;
+    if (wrote.askAfterAnswer && wrote.state !== 'needs') { noteLineAsks(taskId, [], [card.thread]); await asks.askNowOnThread(taskId); return { aside: wrote.askAfterAnswer.for }; }
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);

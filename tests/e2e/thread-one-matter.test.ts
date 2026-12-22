@@ -73,7 +73,7 @@ beforeAll(async () => {
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Triage', preassignedSessionId: randomUUID() })).claudeSessionId
   await untilSessionSettled(sid)
-  expect((await api('PUT', '/api/config', { experimental: { letters_as_threads: true, task_threads: true } })).status).toBe(200)
+  expect((await api('PUT', '/api/config', { experimental: { letters_as_threads: true, task_threads: true, threads_answer_before_ask: false } })).status).toBe(200)
   await vi.waitFor(() => expect(lettersAsThreadsNow()).toBe(true), { timeout: 5000 })
 }, 150_000)
 

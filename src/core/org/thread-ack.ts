@@ -69,6 +69,7 @@ export function ackLine(t: Pick<OrgThread, 'id' | 'title'>, r: AckReading): stri
   const on = w ? [
     ...w.tasks.map((x) => `${q(x.title)} (${x.id})`),
     ...(w.replies ? ['his reply on its way to you'] : []),
+    ...(w.undecided ? ['his decision, which he has not made'] : []),
     ...(w.letter ? ['the decision its letter asks'] : []),
   ].join(', ') : '';
   return `- He acknowledged thread ${t.id} ${q(t.title)}: he knows where it stands, and his card reads "AI is deciding where this goes". `

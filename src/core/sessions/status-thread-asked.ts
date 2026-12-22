@@ -93,6 +93,12 @@ export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string; 
   return `\nYour threads' cards already ask him: ${quoted.join('; ')}. A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card's id. FOR_USER_STATE is needs-you while one waits on him.`;
 }
 
+/** The decisions set aside while he asks about them (org/card-decision.ts asideOnThreads): asked nowhere, decided by nobody but him. '' for none. */
+export function asidePart(asks: ReadonlyArray<{ ask: string; id?: string }>): string {
+  const quoted = asks.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `"${w.slice(0, cutEnd(w, UP_ASK_MAX))}"${a.id ? ` (${a.id})` : ''}`; });
+  return quoted.length ? `\nSet aside while he asks about it, still his to decide: ${quoted.join('; ')}. Never in FOR_USER_ASK, and no reason for needs-you: it goes back when he asks for the choices. His silence is no yes.` : '';
+}
+
 /** How much of the card's question the told line quotes. */
 const TOLD_ASK_MAX = 160;
 

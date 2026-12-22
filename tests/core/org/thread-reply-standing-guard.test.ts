@@ -56,6 +56,7 @@ const OWN_ANSWER_READERS: Record<string, string> = {
 const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-answer-facts.ts': 'the one fact (waitsForAnswer over heldOpen)',
   'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder, on an answered card too)',
+  'src/core/org/thread-held-ask.ts': 'unfiledSinceAsk: a decision asked again waits while his question has only holding words, or nothing, under it (threads_answer_before_ask)',
   'src/core/org/thread-owed.ts': 'owedQuestions: a question on holding words (heldOpen) no summary written after it answers (summaryAnswers) is owed, for the read\'s unanswered count and every refusal of a close that names his question',
   'src/core/org/thread-settle.ts': 'waitsOnHim: a question on holding words keeps the card from the settled rule (unanswered)',
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',

@@ -191,7 +191,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
  * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
  * or one that takes the question off, or a result it filed in this write while the thread waits on
  * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
- * off, so the decision asks nothing any more.
+ * off, so the decision asks nothing any more. So does a decision set aside for his question about it
+ * (thread-held-ask.ts): undecided, but never "Need you to decide" until it is back with its choices.
  */
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
@@ -201,7 +202,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   // before and only filed now by a write of his, which leaves his other decisions kept open.
   const answered = e.t.state !== 'needs' && answerWritten(e, before) && e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'answer' && r.filedAt === at && r.from !== 'opener'));
   const nodeMoved = (!his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask))) || answered;
-  if (!(his && leftNeeds) && !nodeMoved) return;
+  const takenOff = nodeMoved || (!!e.t.askAfterAnswer && e.t.state !== 'needs');
+  if (!(his && leftNeeds) && !takenOff) return;
   for (const key of e.keys()) {
     const head = e.head(key);
     const replies = head?.replies();
@@ -209,7 +211,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     let changed = false;
     const next = replies.map((r) => {
       if (r.kind !== 'ask') return r;
-      if (nodeMoved) {
+      if (takenOff) {
         if (!r.keptOpen) return r;
         changed = true;
         const { keptOpen: _taken, ...rest } = r;

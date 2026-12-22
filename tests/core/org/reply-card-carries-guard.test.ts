@@ -49,7 +49,7 @@ function readFields(): Map<string, string> {
   // The checks the branch hands the patch to, and the fields of the object type each takes.
   const callees = [...new Set([...branch.matchAll(/\.?\b([A-Za-z]+)\((?:[^()]|\([^()]*\))*\brest\b(?![.\w])/g)].map((m) => m[1]))]
   expect(callees.length).toBeGreaterThan(0)
-  const sources = ['threads-store.ts', 'thread-supersede.ts', 'thread-same-subject.ts', 'threads-model.ts'].map((f) => [f, read(f)] as const)
+  const sources = ['threads-store.ts', 'thread-supersede.ts', 'thread-same-subject.ts', 'thread-held-ask.ts', 'threads-model.ts'].map((f) => [f, read(f)] as const)
   for (const name of callees) {
     // The model's own update runs every rule of a write; its return rules are returnLack, read above.
     if (name === 'updateThread') continue

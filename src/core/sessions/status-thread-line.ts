@@ -431,7 +431,7 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   // Read `handed` by the Done check, the line marks nothing answered either: only what else it writes goes on (2026-12-12).
   if (!('fill' in verdict)) return held ? (line.doneHeld ? doneOff(t, plan, p!) : heldOff(t, plan, p!)) : plan;
   // A part is his chat reply itself, never judged as a summary (as the asks check on progress skips it).
-  if ((!line.part || held) && asksHimNow(verdict.fill)) return 'asks_him';
+  if ((!line.part || held) && !t.askAfterAnswer && asksHimNow(verdict.fill)) return 'asks_him';
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
 }
 
@@ -559,7 +559,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // One turn writes a thread through one path: the op of the turn this answer is about stands.
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
-    if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
+    if (!line.part && asksHimNow(line.progress) && !t.askAfterAnswer) { asked.push(t.id); note('asks_him'); continue; }
     // threads_settle_seen_own: a done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2).
     const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
