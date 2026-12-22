@@ -32,7 +32,15 @@ import {
 import { closeDb } from '../../../src/core/session-db.js';
 import { orphanedRow } from '../../../src/core/session-channel/rows-snapshot.js';
 import { expireOrphanedPermissionNotifications } from '../../../src/core/notifications/permission-expiry.js';
-import { createHostStaleRepair } from '../../../src/core/session-channel/host-stale-repair.js';
+import { createHostStaleRepair, runnerLiveness, type RunnerLiveness } from '../../../src/core/session-channel/host-stale-repair.js';
+import { spawnSync } from 'node:child_process';
+
+/** A pid known to have exited (a child this file ran to its end). */
+const exitedPid = (): number => {
+  const child = spawnSync('true');
+  if (typeof child.pid !== 'number' || child.status !== 0) throw new Error('could not run a short-lived child for its pid');
+  return child.pid;
+};
 
 const ASK = { toolName: 'Bash', subtype: 'can_use_tool', receivedAt: '2026-11-30T00:00:00.000Z' };
 
@@ -189,23 +197,56 @@ describe('a session that stops drops the prompt it was asking', () => {
     expect(next.pendingPermission).toBeUndefined();
   });
 
-  it('a host\'s own stale repair of a CLI it found dead twice: the stop is final, so the prompt and its card go', async () => {
-    await asking('sess-host-repair', 'req-host-repair');
-    // The repair as host-resend.ts wires it on a host, over its own row (the tracker's writer and settle).
-    const repair = createHostStaleRepair({
-      ownRows: async () => [(await getSessionByClaudeId('sess-host-repair'))!],
-      alive: async () => false,
+  /** The stale repair as host-resend.ts wires it (runnerLiveness over this server's runner, the tracker's writer and settle), over `sid`'s row. */
+  async function staleRepairOf(sid: string) {
+    const { sessionRunner } = await import('../../../src/providers/claude-code-session.js');
+    return createHostStaleRepair({
+      ownRows: async () => [(await getSessionByClaudeId(sid))!],
+      ...runnerLiveness(sessionRunner as unknown as RunnerLiveness),
       probes: () => true,
-      write: (sid, patch) => updateSessionRecord(sid, patch),
-      settle: (sid, requestId) => settleStoppedPrompt(sid, requestId),
+      write: (id, patch) => updateSessionRecord(id, patch),
+      settle: (id, requestId) => settleStoppedPrompt(id, requestId),
       quietMs: 0,
     });
+  }
+
+  it('the stale repair of a CLI this machine found dead twice (its pid gone): the stop is final, so the prompt and its card go', async () => {
+    await asking('sess-host-repair', 'req-host-repair');
+    await updateSessionRecord('sess-host-repair', { pid: exitedPid() } as never);
+    const repair = await staleRepairOf('sess-host-repair');
     expect(await repair.sweep()).toEqual([]);
     expect(await repair.sweep()).toEqual(['sess-host-repair']);
     expect(await getSessionByClaudeId('sess-host-repair')).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed', status_changed_by: 'system' });
     await expectPromptGone('sess-host-repair', 'req-host-repair');
     const wiring = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/core/session-channel/host-resend.ts'), 'utf8');
+    expect(wiring).toContain('...runnerLiveness(sessionRunner as unknown as RunnerLiveness),');
     expect(wiring).toContain('settle: (sid, requestId) => settleStoppedPrompt(sid, requestId),');
+  });
+
+  it('the stale repair of a CLI whose daemon gave no answer twice, then the reconnect finds it alive: the prompt and its card are still there', async () => {
+    await asking('sess-no-answer', 'req-no-answer');
+    // A session on a host this server reaches over a link that is down: no daemon answers its probe.
+    await updateSessionRecord('sess-no-answer', { host: 'remote-box' } as never);
+    const repair = await staleRepairOf('sess-no-answer');
+    expect(await repair.sweep()).toEqual([]);
+    expect(await repair.sweep()).toEqual(['sess-no-answer']);
+    expect(await getSessionByClaudeId('sess-no-answer')).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed' });
+    await flushExpiry();
+    expect((await getSessionByClaudeId('sess-no-answer'))?.pendingPermission?.requestId).toBe('req-no-answer');
+    expect(await cardOf('req-no-answer')).toBeUndefined();
+    // The link comes back and its daemon says the CLI lives: the reconnect's rescue makes the row live again.
+    const { DaemonConnection } = await import('../../../src/providers/daemon-connection.js');
+    const conn = new DaemonConnection('remote-box', null);
+    const send = vi.spyOn(conn, 'send').mockImplementation(async (command) => (command === 'status' ? { ok: true, alive: true } : { ok: false, error: 'not in this test' }) as never);
+    try {
+      await (conn as unknown as { recoverDisconnectedSessions(): Promise<void> }).recoverDisconnectedSessions();
+    } finally {
+      send.mockRestore();
+    }
+    expect(await getSessionByClaudeId('sess-no-answer')).toMatchObject({ process_status: 'idle', status_reason: 'daemon_reconnected' });
+    await flushExpiry();
+    expect((await getSessionByClaudeId('sess-no-answer'))?.pendingPermission?.requestId).toBe('req-no-answer');
+    expect(await cardOf('req-no-answer')).toBeUndefined();
   });
 
   it('a stop for a lost connection keeps it: the remote CLI may still be asking', async () => {
@@ -266,7 +307,7 @@ const PATCH = 'a patch handed to updateSessionRecord (applyUpdateToSession drops
 const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
   'src/core/session-tracker.ts': { count: 4, why: `completeTaskSessions drops the prompt of each row it stops; fixStaleRecords and the idle eviction are patches; an imported record is born stopped with no prompt` },
   'src/core/session-channel/rows-snapshot.ts': { count: 1, why: 'orphanedRow: the host does not name the row, so its prompt goes with it and its card is expired by the writer' },
-  'src/core/session-channel/host-stale-repair.ts': { count: 1, why: `${PATCH}; its stop of a process seen dead twice is final, so the prompt kept for a rescue is settled after it (settleStoppedPrompt)` },
+  'src/core/session-channel/host-stale-repair.ts': { count: 1, why: `${PATCH}; the stop keeps the prompt for a rescue (dead includes "no answer"), settled after it only when the process is known gone (settleStoppedPrompt)` },
   'src/core/session-health-monitor.ts': { count: 6, why: PATCH },
   'src/core/session-reconciler.ts': { count: 1, why: PATCH },
   'src/core/sessions/session-lifecycle.ts': { count: 3, why: PATCH },

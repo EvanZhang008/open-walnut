@@ -10,10 +10,14 @@
  *                     the record's process attached again)
  *   twice dead        a row found dead on two sweeps in a row is written stopped
  *                     (`liveness_check_failed`, as the monitor writes it) through the own-row
- *                     writer; the channel carries the row to the leader. The process was seen dead
- *                     right here, so the stop is final: a prompt the row kept for a rescue goes with
- *                     it (`settle`: session-tracker.ts settleStoppedPrompt, as the health monitor
- *                     settles after its own stopped write); only the host may clear its row's prompt
+ *                     writer; the channel carries the row to the leader. "Dead" includes "not
+ *                     known" (no daemon answer), which a reconnect's rescue may still undo, so the
+ *                     row keeps the prompt it was asking for that rescue (session-tracker.ts
+ *                     cannotAnswerPrompts)
+ *   known gone        only when `gone` says the process is gone for sure (the daemon answered so,
+ *                     or this machine found the row's pid dead: runnerLiveness) is the stop final:
+ *                     the prompt goes with it (`settle`: settleStoppedPrompt, as the health monitor
+ *                     settles after its own local pid probe); only the host may clear its row's prompt
  *   a restart's death before that write, the death goes to this host's restart recovery
  *                     (`noteDeath`: sessions/restart-death.ts noteRestartDeath, found by 'boot'),
  *                     which resumes the work a reboot or a restart of this service cut short, as the
@@ -24,6 +28,7 @@
  * One sweep at a time; a sweep that fails is logged and the next one runs.
  */
 import type { SessionRecord } from '../types.js'
+import { execHostOf } from '../sessions/session-row-owner.js'
 
 export interface HostStaleRepairDeps {
   ownRows(): Promise<SessionRecord[]>
@@ -32,6 +37,8 @@ export interface HostStaleRepairDeps {
   /** Does this engine answer liveness by session id (claude CLI: yes; an ACP worker: no)? */
   probes(row: SessionRecord): boolean
   write(sid: string, patch: Partial<SessionRecord>): Promise<unknown>
+  /** Is the row's process gone for sure (true), never "not known" (false)? Absent: never known. */
+  gone?(row: SessionRecord): Promise<boolean>
   /** Drop the prompt `requestId` the row kept for a rescue, and expire its card (a final stop). */
   settle?(sid: string, requestId: string): Promise<unknown>
   /** Offer the death to restart recovery before it is written (the row as it stood); true when taken on. */
@@ -45,6 +52,25 @@ export interface HostStaleRepairDeps {
 export const STALE_SWEEP_MS = 2 * 60_000
 /** A row active this recently is never judged dead (a spawn, a turn between its lines). */
 export const STALE_QUIET_MS = 5 * 60_000
+
+/** The runner's two answers about a row's process (SessionRunner's getOrAttachLiveSession and turnEndProcessAlive). */
+export interface RunnerLiveness {
+  getOrAttachLiveSession(sid: string): Promise<unknown>
+  turnEndProcessAlive(row: SessionRecord): Promise<boolean | null>
+}
+
+/**
+ * How a host asks its runner about a row's process. `alive`: its live object, or the record's
+ * process attached again (no daemon answer reads as dead here, which is why a stop on it is not
+ * final). `gone`: only a known death, the daemon's answer for a session it reaches, or a dead pid on
+ * this machine; no answer, or a local row with no pid to probe, is not known.
+ */
+export function runnerLiveness(runner: RunnerLiveness): Required<Pick<HostStaleRepairDeps, 'alive' | 'gone'>> {
+  return {
+    alive: async (row) => !!(await runner.getOrAttachLiveSession(row.claudeSessionId)),
+    gone: async (row) => (row.pid != null || !!execHostOf(row)) && (await runner.turnEndProcessAlive(row)) === false,
+  }
+}
 
 export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promise<string[]>; start(): void; stop(): void } {
   const now = d.now ?? Date.now
@@ -75,7 +101,7 @@ export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promis
           status_reason: 'liveness_check_failed', status_changed_by: 'system',
         } as Partial<SessionRecord>)
         const asked = row.pendingPermission?.requestId
-        if (asked && d.settle) await d.settle(row.claudeSessionId, asked).catch(() => false)
+        if (asked && d.settle && d.gone && await d.gone(row).catch(() => false)) await d.settle(row.claudeSessionId, asked).catch(() => false)
         repaired.push(row.claudeSessionId)
       }
       deadLast = new Set([...dead].filter((sid) => !repaired.includes(sid)))

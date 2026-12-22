@@ -3263,6 +3263,13 @@ function applyUpdateToSession(
   const prevStatus = session.process_status;
   const prevPid = session.pid;
   const now = new Date().toISOString();
+  // A person's end over another writer's end of the same status is a move of its own: the newest move
+  // names who ended the row (sessions/ended-since.ts endedByPerson). The CLI's exit while a Stop is
+  // still unanswered writes the row stopped by the system (an expected teardown), then the host's
+  // confirm writes the person's Stop; with no move of its own the row read as no person's end,
+  // though its reason and author said theirs.
+  const personOverOtherEnd = updates.process_status !== undefined && updates.process_status === prevStatus
+    && isEndedStatus(prevStatus) && (updates as any).status_changed_by === 'user' && !endedByPerson(session);
   // A value this patch changes moves to the end of the record, and so of its row's payload: the
   // values that change often gather at the payload's tail (session-payload-layout.ts).
   assignToTail(session, updates);
@@ -3271,7 +3278,7 @@ function applyUpdateToSession(
   if (firstTurnAt) session.firstTurnAt = firstTurnAt;
   if (speedTotals) assignToTail(session, { speedTotals });
 
-  if (updates.process_status && updates.process_status !== prevStatus) {
+  if ((updates.process_status && updates.process_status !== prevStatus) || personOverOtherEnd) {
     const transition: StatusTransition = {
       timestamp: now,
       process_status: updates.process_status as ProcessStatus,
@@ -3281,7 +3288,7 @@ function applyUpdateToSession(
     };
     assignToTail(session, { status_history: [transition, ...(session.status_history ?? [])].slice(0, MAX_STATUS_HISTORY) });
     // The history keeps ten moves; a count of errors outlives it (usage/engine-compare.ts reads it).
-    if (updates.process_status === 'error') assignToTail(session, { errorCount: (session.errorCount ?? 0) + 1 });
+    if (updates.process_status === 'error' && !personOverOtherEnd) assignToTail(session, { errorCount: (session.errorCount ?? 0) + 1 });
   }
 
   // Terminal-state PID clear. Prevents stale PID orphan kills when OS recycles PIDs.

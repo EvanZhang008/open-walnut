@@ -93,11 +93,12 @@ const SID = '7b000000-0000-4000-8000-0000000000e1'
 /** The CLI's pid: a process known to have exited (a child this file ran to its end). Whether the CLI
  *  lives is the transport's word (hasPipe); a probe of this pid on this machine answers gone, so a case
  *  that reaches the probe by mistake writes stopped instead of passing by a pid that happens to live. */
-const PID = (() => {
+const exitedPid = (): number => {
   const child = spawnSync('true')
   if (typeof child.pid !== 'number' || child.status !== 0) throw new Error('could not run a short-lived child for its pid')
   return child.pid
-})()
+}
+const PID = exitedPid()
 
 interface Live {
   _processStatus: string
@@ -239,16 +240,50 @@ async function bareTurnEnd(opts: { error?: string; source?: string } = {}): Prom
   return tracker.getSessionByClaudeId(SID)
 }
 
-/** A person's Stop, as the stop coordinator confirms it (sessions/session-stop.ts deps.confirm). */
-async function personStopConfirmed(): Promise<void> {
-  type StopRequest = NonNullable<SessionRecord['stopRequest']>
-  const request: StopRequest = { id: 'stop-turn-end-write', requestedAt: new Date().toISOString(), state: 'pending' }
+type StopRequest = NonNullable<SessionRecord['stopRequest']>
+
+/** A person's Stop asked of the host and not answered yet: the row holds it pending (sessions/session-stop.ts request). */
+async function stopAsked(id = 'stop-turn-end-write'): Promise<StopRequest> {
+  const request: StopRequest = { id, requestedAt: new Date().toISOString(), state: 'pending' }
   await tracker.updateSessionRecord(SID, { stopRequest: request })
+  return request
+}
+
+/** The host's answer to that Stop, as the stop coordinator confirms it (sessions/session-stop.ts deps.confirm). */
+async function stopConfirmed(request: StopRequest): Promise<SessionRecord | null> {
   const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
   const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
-  const confirmed = await deps.confirm(SID, { ...request, state: 'confirmed' })
+  return deps.confirm(SID, { ...request, state: 'confirmed' })
+}
+
+/** A person's Stop, asked and confirmed. */
+async function personStopConfirmed(id?: string): Promise<void> {
+  const confirmed = await stopConfirmed(await stopAsked(id))
   expect(confirmed).toMatchObject({ process_status: 'stopped' })
   expect(confirmed?.pid).toBeUndefined()
+}
+
+/** Waits until this clock reads a later millisecond than the row's newest status move (two writes never share one). */
+async function pastNewestMove(): Promise<void> {
+  const at = Date.parse((await tracker.getSessionByClaudeId(SID))?.status_history?.[0]?.timestamp ?? '')
+  if (Number.isFinite(at)) await vi.waitFor(() => { expect(Date.now()).toBeGreaterThan(at) })
+}
+
+interface Spawned { _spawnedAtMs: number; _transportGeneration: number; _initSeenThisProcess: boolean; _expectedTeardown: boolean; resultEmitted: boolean }
+
+/** This object spawns a new process (ClaudeCodeSession's spawn: a resume, the message after a Retry), after the row's newest move; its init not read yet. */
+async function newProcessSpawned(pid: number): Promise<void> {
+  await pastNewestMove()
+  const s = session as unknown as Spawned
+  s._spawnedAtMs = Date.now()
+  s._transportGeneration += 1
+  s._initSeenThisProcess = false
+  s._expectedTeardown = false
+  s.resultEmitted = false
+  live._processStatus = 'running'
+  live._active = true
+  live.pid = pid
+  transport(true)
 }
 
 /**
@@ -770,6 +805,43 @@ describe('controls: a turn end the row does not refuse', () => {
 describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemoteProcessExit)', () => {
   const exits = (code: number, stderr: string) =>
     (session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void }).handleRemoteProcessExit(code, stderr)
+  const ADVISORY = 'Managed settings contain invalid entries (remaining valid policies are still enforced):\n'
+    + '  /Library/Application Support/ClaudeCode/managed-settings.json (allowedMcpServers[]): Invalid entry was ignored: failed validation'
+
+  /** The row keeps the person's end as `before` left it: status, reason, author, time and moves. */
+  const keptEnd = (row: SessionRecord | null, before: SessionRecord | null) => {
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    expect(endedByPerson(row!)).toBe(true)
+    expect(row?.last_status_change).toBe(before?.last_status_change)
+    expect(row?.status_history).toEqual(before?.status_history)
+  }
+
+  it('control: no person\'s end, the CLI exits with code 1: the exit is recorded, an error with its words and a status move, the pid gone', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    const before = await tracker.getSessionByClaudeId(SID)
+    expect(before?.pid).toBe(PID)
+    exits(1, 'The CLI was killed.')
+    const row = await settled()
+    expect(row?.process_status).toBe('error')
+    expect(row?.errorMessage).toContain('The CLI was killed.')
+    expect(row?.pid).toBeUndefined()
+    expect(endedByPerson(row!)).toBe(false)
+    expect(row?.status_history?.length).toBeGreaterThan((before?.status_history ?? []).length)
+    expect(row?.status_history?.find((m) => m.reason === 'daemon_reported_exit')).toMatchObject({ process_status: 'error', changed_by: 'system' })
+  })
+
+  it('control: a startup failure with no person\'s end marks the record terminal, so automatic recovery never respawns it', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    ;(session as unknown as Spawned)._initSeenThisProcess = false
+    exits(1, 'Error: Invalid MCP configuration')
+    const row = await settled()
+    expect(row).toMatchObject({ process_status: 'error', errorKind: 'terminal' })
+    expect(row?.errorMessage).toContain('Invalid MCP configuration')
+  })
 
   it('the stop coordinator confirmed a person\'s Stop and the CLI then exits with code 1: the row keeps the person\'s stop, and no status move is added', async () => {
     hold()
@@ -780,13 +852,33 @@ describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemotePr
     exits(1, 'The CLI was killed.')
     const row = await settled()
     // The exit's write and the runner's turn-end write of the error that follows both give way to the
-    // person's end: no error, no reason or author of theirs, the pid gone.
-    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    // person's end: no error, no reason or author of theirs.
+    keptEnd(row, before)
     expect(row?.errorMessage).toBeUndefined()
+  })
+
+  it('a pid persisted after the Stop that is the exiting process\'s goes with the exit; another process\'s pid stays', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    // A pid write off the stream after the Stop: no status, so the end is still the person's.
+    await tracker.updateSessionRecord(SID, { pid: PID })
+    const before = await tracker.getSessionByClaudeId(SID)
+    expect(before?.pid).toBe(PID)
+    expect(endedByPerson(before!)).toBe(true)
+    exits(1, 'The CLI was killed.')
+    const row = await settled()
+    keptEnd(row, before)
     expect(row?.pid).toBeUndefined()
-    expect(endedByPerson(row!)).toBe(true)
-    expect(row?.last_status_change).toBe(before?.last_status_change)
-    expect(row?.status_history).toEqual(before?.status_history)
+
+    // The row names another process's pid than the exiting one: the exit does not clear it.
+    const other = exitedPid()
+    await tracker.updateSessionRecord(SID, { pid: other })
+    live.pid = PID
+    transport(true)
+    exits(1, 'The CLI was killed.')
+    expect((await settled())?.pid).toBe(other)
   })
 
   it('a person\'s Stop through terminate, which marks the teardown as asked, then the exit with code 1: the row keeps the person\'s stop', async () => {
@@ -798,11 +890,221 @@ describe('the CLI exits after a person\'s Stop (ClaudeCodeSession.handleRemotePr
     const before = await tracker.getSessionByClaudeId(SID)
     exits(1, 'The CLI was killed.')
     const row = await settled()
-    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+    keptEnd(row, before)
     expect(row?.errorMessage).toBeUndefined()
-    expect(endedByPerson(row!)).toBe(true)
     // No status move: the newest is still the person's Stop.
-    expect(row?.status_history).toEqual(before?.status_history)
     expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' })
   })
+
+  it('the exit first, with the teardown mark, then the host\'s answer to the Stop: the row ends as the person\'s stop', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    const request = await stopAsked()
+    session.markExpectedTeardown('user_terminated')
+    exits(1, 'The CLI was killed.')
+    // The exit came before the stop's answer: the row is the system's expected teardown so far.
+    expect(await settled()).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown', status_changed_by: 'system' })
+    await pastNewestMove()
+    expect(await stopConfirmed(request)).toMatchObject({ process_status: 'stopped' })
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user', stopRequest: { state: 'confirmed' } })
+    expect(row?.status_history?.[0]).toMatchObject({ process_status: 'stopped', reason: 'user_terminated', changed_by: 'user' })
+    expect(endedByPerson(row!)).toBe(true)
+  })
+
+  it('a conversation the CLI cannot find, after a person\'s Stop: the archive keeps its mark, the person\'s end its words', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
+    exits(1, 'No conversation found with session ID: ' + SID)
+    const row = await settled()
+    keptEnd(row, before)
+    expect(row).toMatchObject({ archived: true, archive_reason: 'remote_conversation_lost' })
+    expect(row?.errorMessage).toBeUndefined()
+  })
+
+  it('the process the Stop ended, exiting before its init with a startup error: no error kind over the person\'s end', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    ;(session as unknown as Spawned)._initSeenThisProcess = false
+    await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
+    exits(1, 'Error: Invalid MCP configuration')
+    const row = await settled()
+    keptEnd(row, before)
+    expect(row?.errorKind).toBeUndefined()
+    expect(row?.errorMessage).toBeUndefined()
+  })
+
+  it('an exit whose only words are startup advisories, after a person\'s Stop: the row keeps the person\'s stop', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
+    exits(143, ADVISORY)
+    keptEnd(await settled(), before)
+  })
+
+  it('a process spawned after the person\'s Stop (the message after it) fails to start: its exit is recorded, error kind and words', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    const before = await tracker.getSessionByClaudeId(SID)
+    // The row still reads the person's end: the new process died before its init could move it.
+    await newProcessSpawned(exitedPid())
+    expect(endedByPerson((await tracker.getSessionByClaudeId(SID))!)).toBe(true)
+    exits(1, 'Error: Invalid MCP configuration')
+    const row = await settled()
+    expect(row).toMatchObject({ process_status: 'error', errorKind: 'terminal' })
+    expect(row?.errorMessage).toContain('Invalid MCP configuration')
+    expect(endedByPerson(row!)).toBe(false)
+    expect(row?.status_history?.length).toBeGreaterThan((before?.status_history ?? []).length)
+  })
+
+  it('stopped, then resumed (the new process read its init), then the CLI exits: a real exit, recorded', async () => {
+    hold()
+    await turnRuns()
+    transport(true)
+    await personStopConfirmed()
+    await newProcessSpawned(PID)
+    feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
+    const resumed = await settled()
+    expect(resumed?.process_status).toBe('running')
+    exits(1, 'The CLI was killed.')
+    const row = await settled()
+    expect(row?.process_status).toBe('error')
+    expect(endedByPerson(row!)).toBe(false)
+    expect(row?.status_history?.length).toBeGreaterThan((resumed?.status_history ?? []).length)
+  })
+})
+
+/**
+ * Random orders of the events around a person's end, each case from a seed in its name (set
+ * WALNUT_TEST_SEED to replay one): a Stop asked (the row holds it pending, the teardown marked as
+ * terminate marks it), the host's answer to it, the CLI's exit (with the mark when a Stop was asked),
+ * the process dying with no exit report, the host's stale repair (two sweeps), and a new process
+ * (a resume, its init read). The invariants, after every event:
+ * - a person's end changes only by a person's act or a new process: an exit, a silent death and the
+ *   stale repair leave its status, reason, author, time and moves as they were;
+ * - with no person's end, a machine's event lands: an exit is an error (an expected teardown with the
+ *   mark), the stale repair of a dead process writes it stopped;
+ * - after the host's answer the row is the person's stop, whatever came before it.
+ */
+describe('random orders of a Stop, its answer, exits, a silent death, the stale repair and a resume', () => {
+  type Ev = 'ask' | 'confirm' | 'exit' | 'die' | 'repair' | 'resume'
+  const EVENTS: Ev[] = ['ask', 'confirm', 'exit', 'die', 'repair', 'resume']
+  const BASE = Number(process.env.WALNUT_TEST_SEED ?? Date.now() % 1_000_000_000)
+  const CASES = process.env.WALNUT_TEST_SEED ? 1 : 12
+  const STEPS = 8
+  /** mulberry32: the same seed draws the same order. */
+  const draw = (seed: number) => {
+    let a = seed >>> 0
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  const exits = (code: number, stderr: string) =>
+    (session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void }).handleRemoteProcessExit(code, stderr)
+  const endOf = (row: SessionRecord | null) => ({
+    process_status: row?.process_status, status_reason: row?.status_reason, status_changed_by: row?.status_changed_by,
+    last_status_change: row?.last_status_change, status_history: row?.status_history,
+  })
+
+  for (let i = 0; i < CASES; i++) {
+    const seed = BASE + i
+    it(`seed ${seed}`, async () => {
+      const { createHostStaleRepair } = await import('../../src/core/session-channel/host-stale-repair.js')
+      const rnd = draw(seed)
+      const done: string[] = []
+      const why = (what: string) => `seed ${seed} (WALNUT_TEST_SEED=${seed}), events ${done.join(' ')}: ${what}`
+      hold()
+      await turnRuns()
+      transport(true)
+      let alive = true
+      let personEnd: ReturnType<typeof endOf> | null = null
+      let pending: StopRequest | null = null
+      let marked = false
+      let stops = 0
+      const repair = createHostStaleRepair({
+        ownRows: async () => [(await tracker.getSessionByClaudeId(SID))!],
+        alive: async () => alive,
+        probes: () => true,
+        write: (sid, patch) => tracker.updateSessionRecord(sid, patch),
+        gone: async () => !alive,
+        settle: (sid, requestId) => tracker.settleStoppedPrompt(sid, requestId),
+        quietMs: 0,
+      })
+      for (let step = 0; step < STEPS; step++) {
+        const ev = EVENTS[Math.floor(rnd() * EVENTS.length)]!
+        // An event that cannot happen now (an exit of no process, a resume of a live one) draws again.
+        if ((ev === 'exit' || ev === 'die') && !alive) { step--; continue }
+        if (ev === 'resume' && alive) { step--; continue }
+        if (ev === 'ask' && pending) { step--; continue }
+        done.push(ev)
+        const before = await tracker.getSessionByClaudeId(SID)
+        if (ev === 'ask') {
+          pending = await stopAsked(`stop-random-${++stops}`)
+          if (alive) { session.markExpectedTeardown('user_terminated'); marked = true }
+          expect(endOf(await tracker.getSessionByClaudeId(SID)), why('a Stop asked moves no status')).toEqual(endOf(before))
+        } else if (ev === 'confirm') {
+          await pastNewestMove()
+          const request = pending ?? await stopAsked(`stop-random-${++stops}`)
+          pending = null
+          await stopConfirmed(request)
+          const row = await settled()
+          expect(row, why('the host\'s answer writes the person\'s stop')).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' })
+          expect(endedByPerson(row!), why('the host\'s answer is a person\'s end')).toBe(true)
+          personEnd = endOf(row)
+        } else if (ev === 'exit') {
+          exits(1, 'The CLI was killed.')
+          alive = false
+          const row = await settled()
+          if (personEnd) {
+            expect(endOf(row), why('an exit leaves a person\'s end as it was')).toEqual(personEnd)
+          } else if (marked) {
+            expect(row, why('an exit with the teardown mark is an expected teardown')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown', status_changed_by: 'system' })
+          } else {
+            expect(row?.process_status, why('an exit with no person\'s end is an error')).toBe('error')
+            expect(row?.status_history?.length, why('an exit with no person\'s end adds a status move')).toBeGreaterThan((before?.status_history ?? []).length)
+          }
+          marked = false
+        } else if (ev === 'die') {
+          alive = false
+          marked = false
+          expect(endOf(await tracker.getSessionByClaudeId(SID)), why('a silent death writes nothing by itself')).toEqual(endOf(before))
+        } else if (ev === 'repair') {
+          await repair.sweep()
+          await repair.sweep()
+          const row = await settled()
+          if (personEnd) {
+            expect(endOf(row), why('the stale repair leaves a person\'s end as it was')).toEqual(personEnd)
+          } else if (!alive && (before?.process_status === 'running' || before?.process_status === 'idle')) {
+            expect(row, why('the stale repair writes a dead process stopped')).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed', status_changed_by: 'system' })
+          } else {
+            expect(endOf(row), why('the stale repair leaves a live or ended row alone')).toEqual(endOf(before))
+          }
+        } else {
+          await newProcessSpawned(PID)
+          feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
+          const row = await settled()
+          alive = true
+          marked = false
+          personEnd = null
+          expect(row?.process_status, why('a new process\'s init makes the row live')).toBe('running')
+          expect(endedByPerson(row!), why('a new process ends the person\'s end')).toBe(false)
+        }
+        if (personEnd) expect(endedByPerson((await tracker.getSessionByClaudeId(SID))!), why('a person\'s end still reads as one')).toBe(true)
+      }
+    })
+  }
 })

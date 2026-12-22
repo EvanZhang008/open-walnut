@@ -411,16 +411,24 @@ function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessio
   return rest
 }
 
+/** The process an exit is about: when this object spawned it (ms, 0 for one it attached to) and its pid. */
+interface ExitingProcess { spawnedAtMs: number; pid: number | null }
+
 /**
  * A process exit's write (handleRemoteProcessExit), judged on the row as keepPersonEnd judges a
- * status write. Over a person's end (their Stop the host confirmed, then the CLI's exit report: an
- * exit with no code reads as code 1, remote-session-manager.ts) the exit writes only what it knows of
- * the process, that its pid is gone: the person's status, reason, author and time stay, and so does
- * their end (endedByPerson). `patch` itself on any other row.
+ * status write, for the process the person's end was about. Over that end (their Stop the host
+ * confirmed, then the CLI's exit report: an exit with no code reads as code 1,
+ * remote-session-manager.ts) the exit writes none of the fields a person's end keeps: their status,
+ * reason, author and time stay, and so does their end (endedByPerson). The pid goes only when the row
+ * still names the exiting process's (a pid persisted since is another process's). What the end does
+ * not keep still lands (an archive's mark). `patch` itself on any other row, and for a process this
+ * object spawned after the person's end (new work they started: a resume, the message after a
+ * Retry), whose exit is a real exit.
  */
-function exitWriteOn(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
+function exitWriteOn(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string, exiting: ExitingProcess): Partial<SessionRecord> {
+  if (!endedByPerson(row) || exiting.spawnedAtMs > Date.parse(row.status_history![0]!.timestamp)) return patch
   const kept = keepPersonEnd(row, patch, sessionId, phase)
-  return kept !== patch && 'pid' in patch ? { ...kept, pid: undefined } : kept
+  return 'pid' in patch && exiting.pid != null && row.pid === exiting.pid ? { ...kept, pid: undefined } : kept
 }
 
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
@@ -8100,6 +8108,8 @@ export class ClaudeCodeSession {
     // CLI we spawned, and the managed-settings advisory it printed at startup was
     // reported as "Session Error" on a turn that had already succeeded).
     const cleanStderr = stderr ? stripCliStartupNoise(stderr) : ''
+    // The process this exit is about, read before the fields below forget it (exitWriteOn).
+    const exiting: ExitingProcess = { spawnedAtMs: this._spawnedAtMs, pid: this.pid }
     // A line delivered to the exited process opens no later turn (a cold resume starts its own).
     this._clearTurnOpenLine(true)
 
@@ -8132,7 +8142,7 @@ export class ClaudeCodeSession {
         } as Partial<SessionRecord>
         // Judged on the row in the write's own section: a person's Stop it followed keeps its reason and author.
         trackerLater(({ updateSessionRecordConditionally }) =>
-          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, teardown, sid, 'expected teardown exit'), () => true, { judgeStub: true }),
+          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, teardown, sid, 'expected teardown exit', exiting), () => true, { judgeStub: true }),
         ).catch((err) => {
           log.session.warn('failed to persist expected teardown', { sessionId: sid, error: String(err) })
         })
@@ -8246,14 +8256,15 @@ export class ClaudeCodeSession {
     // category-① pair, which the C2 snapshot gate drops WHOLESALE in enforce
     // mode — an archive folded into it silently never lands.
     //
-    // Each write is judged on the row in its own section (exitWriteOn): an exit after a person's Stop
-    // (an exit message with no code, read as 1) writes no error over their end, only that the pid is
-    // gone; an archive keeps its mark and drops its words.
+    // Each write is judged on the row in its own section (exitWriteOn): the exit of the process a
+    // person's Stop ended (an exit message with no code, read as 1) writes no error over their end,
+    // only that its pid is gone; an archive keeps its mark and drops its words. A process spawned
+    // after their end writes its exit as any other.
     if (this.claudeSessionId) {
       const sid = this.claudeSessionId
       trackerLater(async ({ updateSessionRecordConditionally }) => {
         const write = (patch: Partial<SessionRecord>) =>
-          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, patch, sid, 'process exit'), () => true, { judgeStub: true })
+          updateSessionRecordConditionally(sid, (row) => exitWriteOn(row, patch, sid, 'process exit', exiting), () => true, { judgeStub: true })
         if (conversationLost) {
           await write({
             archived: true,

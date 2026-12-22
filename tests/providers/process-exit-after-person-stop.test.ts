@@ -19,11 +19,13 @@
  * attached to a mock daemon over a real RemoteSessionManager and DaemonConnection, the daemon's
  * exit event. Stood in: the mock daemon (its first stop answered with an error, its later stop of a
  * session it holds no process for answered stopped as a no-op), the pooled connection lookup (the
- * attached session's own connection), processNext (counted only), the session port's MCP mount loader.
+ * attached session's own connection), processNext (recorded: the runner's turn-end write hands the
+ * queue on through it), the session port's MCP mount loader.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -47,12 +49,18 @@ import { resetCache } from '../../src/core/session-message-queue.js'
 import { terminateSession } from '../../src/core/sessions/session-lifecycle.js'
 import { sessionStops } from '../../src/core/sessions/session-stop.js'
 import { endedByPerson } from '../../src/core/sessions/ended-since.js'
-import { bus } from '../../src/core/event-bus.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const SID = '7c000000-0000-4000-8000-0000000000f1'
-const PID = 99991
+/** The CLI's pid: a process known to have exited (a child this file ran to its end), so no live process shares it. */
+const PID = (() => {
+  const child = spawnSync('true')
+  if (typeof child.pid !== 'number' || child.status !== 0) throw new Error('could not run a short-lived child for its pid')
+  return child.pid
+})()
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 
 interface Attached {
@@ -67,6 +75,7 @@ interface Attached {
 let daemon: MockDaemon
 let taskId: string
 let attached: ClaudeCodeSession | null = null
+let handedOn: ReturnType<typeof vi.fn>
 
 beforeAll(async () => { daemon = await createMockDaemon() })
 afterAll(async () => { await daemon.stop().catch(() => {}) })
@@ -88,7 +97,8 @@ beforeEach(async () => {
       loadWalnutMcpMount: async () => ({ liveWalnutMcpServers: () => ({ walnut: { type: 'http', url: 'http://127.0.0.1:1/mcp' } }) }) as never,
     },
   } as SessionPort)
-  vi.spyOn(sessionRunner as unknown as { processNext(sid: string): Promise<void> }, 'processNext').mockImplementation(async () => {})
+  handedOn = vi.fn(async () => {})
+  vi.spyOn(sessionRunner as unknown as { processNext(sid: string): Promise<void> }, 'processNext').mockImplementation(handedOn as never)
   sessionRunner.init([])
   await sessionRunner.startupRecoveryDone
   taskId = (await addTask({ title: 'Mend the orchard fence', project: 'proj' })).task.id
@@ -157,11 +167,18 @@ describe('the CLI exits with no code after a person\'s Stop the coordinator conf
     expect(stopped).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user', stopRequest: { state: 'confirmed' } })
     expect(endedByPerson(stopped!)).toBe(true)
     expect(daemon.getCommandHistoryFor('stop')).toHaveLength(2)
+    // The CLI's pid written again off its stream after the Stop (a write with no status): the exit clears it.
+    await tracker.updateSessionRecord(SID, { pid: PID })
+    expect((await tracker.getSessionByClaudeId(SID))?.pid).toBe(PID)
+
+    // What the exit says to the rest of the server.
+    const said: Array<{ name: string; error?: unknown }> = []
+    bus.subscribe('main-ai', (e) => { said.push({ name: e.name, error: (e.data as { error?: unknown }).error }) })
 
     // The daemon's exit message carries no code: read as 1, a failure with no teardown mark.
-    const exitsBefore = a._processStatus
     daemon.emitEvent('exit', { sid: SID })
-    await vi.waitFor(() => { expect(a._processStatus).not.toBe(exitsBefore) }, { timeout: 5_000, interval: 10 })
+    // The runner's turn-end write of the error hands the queue on last.
+    await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID), { timeout: loadScaled(5_000), interval: 10 })
     await settled(a)
 
     const row = await tracker.getSessionByClaudeId(SID)
@@ -171,5 +188,7 @@ describe('the CLI exits with no code after a person\'s Stop the coordinator conf
     expect(endedByPerson(row!)).toBe(true)
     expect(row?.last_status_change).toBe(stopped?.last_status_change)
     expect(row?.status_history).toEqual(stopped?.status_history)
+    // The exit is still told as a session error (the runner ends the turn with it): one, with its words.
+    expect(said.filter((e) => e.name === EventNames.SESSION_ERROR)).toEqual([{ name: EventNames.SESSION_ERROR, error: 'Session process exited with code 1' }])
   })
 })

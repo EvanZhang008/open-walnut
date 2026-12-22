@@ -24,8 +24,9 @@
  * - that file, src/providers/acp-session.ts (an ACP session's own turn end) and
  *   src/providers/session-server-client.ts (an SDK worker's status): every object literal that names
  *   process_status, and every assignment to a process_status property, is on STATUS_WRITES, each judged
- *   by the row, an end (never a live status) or reviewed; a judged function holds only its listed
- *   number of plain updateSessionRecord calls (JUDGED_PLAIN).
+ *   by the row, an end (never a live status, through a conditional write and no plain one) or
+ *   reviewed; a judged function holds only its listed number of plain updateSessionRecord calls
+ *   (JUDGED_PLAIN).
  * - every updateSessionRecordConditionally call in src/: its updates and predicate (a function there,
  *   or one of the same file a name means) change nothing from outside them (a delete, an assignment,
  *   ++ or --, push/add/set/delete/splice and the other changing methods, Object.assign and the Object
@@ -54,7 +55,16 @@
  *   persistSessionRecord (running when the pid changes) and acceptAcpPrompt (an ACP prompt's
  *   acceptance writes running), both driven by stream lines;
  * - status writes in other files (the stop coordinator, the reconciler, the health monitor, the daemon
- *   connection's ACP recovery);
+ *   connection's ACP recovery, terminateSession in sessions/session-lifecycle.ts, the host's stale
+ *   repair in session-channel/host-stale-repair.ts);
+ * - a status literal of a judged function handed to a helper of the same file that writes it with a
+ *   plain updateSessionRecord: the judged function's own calls are what is checked (a conditional
+ *   write, a person's end read, JUDGED_PLAIN), so only the literal count moves;
+ * - whether an 'end' is judged against a person's end: kind 'end' says only that the literal is
+ *   stopped or error and that its function writes through a conditional write with no plain one;
+ *   the predicate it passes is not read;
+ * - a write that names no process_status but moves last_status_change over a person's end (endedByPerson
+ *   then reads false with no status write at all): only process_status is keyed on;
  * - for the conditional writes' rule: a getter or setter a property read or write runs, a constructor
  *   (`new X()`), `super`'s methods, a global's method called on another value (`.call`, `.apply`), a
  *   name built at run time, and a change through a parameter a call leaves out whose default value is
@@ -358,12 +368,12 @@ describe('a session\'s status writes judge a row a person ended', () => {
 
   it('the process exit writes every patch through exitWriteOn, which is keepPersonEnd and the pid gone', () => {
     const exit = method('ClaudeCodeSession', 'handleRemoteProcessExit')
-    expect(calls(exit, 'updateSessionRecord')).toEqual([])
+    expect(calls(exit, 'updateSessionRecord').map(line), 'plain writes in handleRemoteProcessExit, by line').toEqual([])
     const judged = calls(exit, 'updateSessionRecordConditionally')
     // Each write judges the row in its own section: its updates are exitWriteOn itself, it passes every row.
     expect(judged.map((c) => [squash(c.arguments[1]), squash(c.arguments[2]), squash(c.arguments[3])])).toEqual([
-      ['(row)=>exitWriteOn(row,teardown,sid,\'expectedteardownexit\')', '()=>true', '{judgeStub:true}'],
-      ['(row)=>exitWriteOn(row,patch,sid,\'processexit\')', '()=>true', '{judgeStub:true}'],
+      ['(row)=>exitWriteOn(row,teardown,sid,\'expectedteardownexit\',exiting)', '()=>true', '{judgeStub:true}'],
+      ['(row)=>exitWriteOn(row,patch,sid,\'processexit\',exiting)', '()=>true', '{judgeStub:true}'],
     ])
     // Every patch of the exit goes through that one write: the archive, the error kind, the error status.
     const writeFn = judged[1]!.parent
@@ -374,8 +384,18 @@ describe('a session\'s status writes judge a row a person ended', () => {
     const rule = functionNamed('exitWriteOn')
     const returns: string[] = []
     walk(rule, (n) => { if (ts.isReturnStatement(n)) returns.push(squash(n)) })
-    expect(returns).toEqual(['returnkept!==patch&&\'pid\'inpatch?{...kept,pid:undefined}:kept'])
+    // Its own rule: a person's end, over the process it was about (spawned at or before it); then
+    // keepPersonEnd, and the pid only when the row names the exiting process's.
+    expect(returns).toEqual([
+      'returnpatch',
+      'return\'pid\'inpatch&&exiting.pid!=null&&row.pid===exiting.pid?{...kept,pid:undefined}:kept',
+    ])
+    const ifs: string[] = []
+    walk(rule, (n) => { if (ts.isIfStatement(n)) ifs.push(squash(n.expression)) })
+    expect(ifs).toEqual(['!endedByPerson(row)||exiting.spawnedAtMs>Date.parse(row.status_history![0]!.timestamp)'])
     expect(squash(rule).includes('constkept=keepPersonEnd(row,patch,sessionId,phase)')).toBe(true)
+    // The process it reads is read before the exit forgets it.
+    expect(squash(exit).includes('constexiting:ExitingProcess={spawnedAtMs:this._spawnedAtMs,pid:this.pid}')).toBe(true)
   })
 
   it('every emitStatusChanged call that opts out of the rule is listed with its reason', () => {
@@ -453,6 +473,10 @@ describe('a session\'s status writes judge a row a person ended', () => {
           const status = ts.isObjectLiteralExpression(at.node) ? propNamed(at.node, 'process_status') : undefined
           const value = status && ts.isPropertyAssignment(status) && ts.isStringLiteral(status.initializer) ? status.initializer.text : null
           expect(['stopped', 'error'], `${site} line ${at.line}: an end writes no live status`).toContain(value)
+          // An end is still written by a conditional write, never a plain one (the process exit sat on
+          // this list as "an end over any end" while it wrote an error over a person's Stop).
+          expect(at.fn && calls(at.fn, 'updateSessionRecordConditionally').length > 0, `${site} line ${at.line}: an end's conditional write`).toBe(true)
+          expect(at.fn ? calls(at.fn, 'updateSessionRecord').map(line) : null, `${site}: plain updateSessionRecord calls beside an end`).toEqual([])
         }
       }
     }

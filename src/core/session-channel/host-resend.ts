@@ -40,6 +40,7 @@
  */
 import type { SessionRecord } from '../types.js'
 import type { RespawnOpts } from '../sessions/prompt-refresh-respawn.js'
+import type { RunnerLiveness } from './host-stale-repair.js'
 
 type Say = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
@@ -312,13 +313,12 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
   })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
-    const [{ createHostStaleRepair }, { listSessions, updateSessionRecord, settleStoppedPrompt }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
+    const [{ createHostStaleRepair, runnerLiveness }, { listSessions, updateSessionRecord, settleStoppedPrompt }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
       import('./host-stale-repair.js'), import('../session-tracker.js'), import('../sessions/session-row-owner.js'), import('../agents/engine-registry.js'),
     ])
-    const runner = sessionRunner as unknown as { getOrAttachLiveSession(sid: string): Promise<unknown> }
     const repair = createHostStaleRepair({
       ownRows: async () => (await listSessions()).filter((r) => rowOwnedHere(r, thisHostKey())),
-      alive: async (row) => !!(await runner.getOrAttachLiveSession(row.claudeSessionId)),
+      ...runnerLiveness(sessionRunner as unknown as RunnerLiveness),
       probes: (row) => engineCaps(row.engine).sidLivenessProbe,
       write: (sid, patch) => updateSessionRecord(sid, patch),
       settle: (sid, requestId) => settleStoppedPrompt(sid, requestId),
