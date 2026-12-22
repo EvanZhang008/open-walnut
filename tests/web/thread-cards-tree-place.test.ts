@@ -10,6 +10,8 @@
  * `aria-current` exactly when its row is the one he came from. The rows are read from what is drawn,
  * so a new kind of row that opens a card and is not marked fails here. Made-up threads only.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
@@ -112,5 +114,35 @@ describe('the row he came from', () => {
   it('marks nothing when the row he picked is no longer drawn', () => {
     expect(cameFrom(rows, 'th-dddddd000009')).toBeNull()
     expect(drawnKeys('th-dddddd000009').filter((k) => k.current)).toEqual([])
+  })
+})
+
+/**
+ * A place the box cannot reach yet is taken again only while the pane settles, by the one rule for
+ * that (thread-focus.ts whileSettling: his input ends it, and it ends by itself once the list is
+ * drawn, FILLING_MAX_MS at most). A wait of its own with no end wrote the box's scroll long after he
+ * came back: a card he opened minutes later was pushed away, and a jump to a card was undone
+ * (2026-12-22 review).
+ */
+describe('the place is taken again by the one settling rule, never by a wait of its own', () => {
+  const src = (rel: string): string => readFileSync(join(process.cwd(), 'web/src/components/org', rel), 'utf8')
+  it('the view keeps no observer, listener or frame loop for it', () => {
+    const file = src('thread-cards-tree.tsx')
+    // The hook that saves and takes the places (the file's last function).
+    const hook = file.slice(file.indexOf('export function useCardsTree'))
+    expect(hook.length).toBeGreaterThan(1000)
+    expect(hook).toMatch(/whileSettling\(/)
+    for (const own of ['ResizeObserver', 'addEventListener(', 'requestAnimationFrame', 'setInterval(', 'setTimeout(']) expect(hook.includes(own), `${own} in useCardsTree`).toBe(false)
+  })
+  it('the rule ends on his input, when the list is drawn, and at its bound', () => {
+    const focus = src('thread-focus.ts')
+    const rule = focus.slice(focus.indexOf('export function whileSettling'), focus.indexOf('function scrollToTop'))
+    expect(rule).toMatch(/untilHisInput\(\(\) => stop\(\)\)/)
+    expect(rule).toMatch(/querySelector\(STAND_IN\) && Date\.now\(\) - from < FILLING_MAX_MS/)
+    expect(rule).toMatch(/setTimeout\(ends, SETTLE_MS\)/)
+    // The card brought to the top is held by the same rule, with no loop of its own.
+    const top = focus.slice(focus.indexOf('function scrollToTop'), focus.indexOf('export function useFocusedThread'))
+    expect(top).toMatch(/return whileSettling\(/)
+    expect(top.includes('new ResizeObserver')).toBe(false)
   })
 })

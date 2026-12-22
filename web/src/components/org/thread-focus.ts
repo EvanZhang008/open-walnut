@@ -176,27 +176,28 @@ export function recordAsked<T extends { id: string }>(list: readonly T[], thread
   return list.find((x) => x.id === thread && (!where.owner || ownerOf(x) === where.owner));
 }
 
-/** The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the list settles. */
-function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null)): () => void {
-  let card: HTMLElement | null = null;
-  let first = true;
+/**
+ * A writer that takes its place again while the pane `root` settles, the ONE rule for it (a card
+ * brought to the top: scrollToTop; a view's saved place: thread-cards-tree.tsx): `align` runs two
+ * frames on and at every change of size of `root` (and of `also`), until his input (untilHisInput:
+ * the input that ends the list keeper's hold ends this too), until SETTLE_MS passed with no card of
+ * `root` left a title (cards-soon.tsx), or FILLING_MAX_MS at most. So it never writes a scroll long
+ * after, under what he reads then. `align` is handed the watch of his input (its `restart`, for the
+ * writer's first jump). Returns the stop; `ended` runs once, however it ends.
+ */
+export function whileSettling(root: HTMLElement, align: (his: { restart: () => void }) => void, ended?: () => void, also: readonly Element[] = []): () => void {
+  let over = false;
   const his = untilHisInput(() => stop());
-  const align = () => {
-    card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
-    if (!card) return;
-    // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
-    card.style.scrollMarginTop = `${headRoomOf(root)}px`;
-    // His own act: the list's keeper holds this card from here, never the row under a still pointer.
-    // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
-    if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }
-  };
-  let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(align); });
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align());
+  let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => align(his)); });
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align(his));
   ro?.observe(root);
+  for (const el of also) ro?.observe(el);
   const stop = () => {
+    if (over) return;
+    over = true;
     cancelAnimationFrame(raf); ro?.disconnect(); window.clearTimeout(settle);
-    if (card) card.style.scrollMarginTop = '';
     his.stop();
+    ended?.();
   };
   const from = Date.now();
   const ends = () => {
@@ -205,6 +206,21 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
   };
   let settle = window.setTimeout(ends, SETTLE_MS);
   return stop;
+}
+
+/** The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the list settles (whileSettling). */
+function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null)): () => void {
+  let card: HTMLElement | null = null;
+  let first = true;
+  return whileSettling(root, (his) => {
+    card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
+    if (!card) return;
+    // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
+    card.style.scrollMarginTop = `${headRoomOf(root)}px`;
+    // His own act: the list's keeper holds this card from here, never the row under a still pointer.
+    // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
+    if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }
+  }, () => { if (card) card.style.scrollMarginTop = ''; });
 }
 
 /**

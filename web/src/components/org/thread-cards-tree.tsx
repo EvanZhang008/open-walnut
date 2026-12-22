@@ -30,7 +30,6 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { SCROLLING_KEYS } from '@/hooks/scroll-anchor';
 import { tellKeeperOf } from '@/hooks/scroll-jump';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -42,7 +41,7 @@ import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
-import { CARD_HEAD, askThreadFocus } from './thread-focus';
+import { CARD_HEAD, askThreadFocus, whileSettling } from './thread-focus';
 // The tree's rows and counts (org-requests.css).
 import '@/styles/org-requests.css';
 
@@ -113,14 +112,8 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
   requestAnimationFrame(look);
 }
 
-/** The events a scroll of his own comes with. */
-const HIS_SCROLL = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
-/**
- * He scrolls `box` himself: the wheel, a finger, a key that scrolls, or a press on the box itself (its
- * scroll bar). A press on a key (the switch he leaves by) is no scroll.
- */
-const hisScroll = (e: Event, box: HTMLElement): boolean =>
-  e.type === 'keydown' ? SCROLLING_KEYS.has((e as KeyboardEvent).key) : e.type === 'pointerdown' ? e.target === box : true;
+/** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
+const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
 
 /** How he goes to a view: by the switch, or for a card (a row of the Tree with its key, or a jump from outside). */
 type Go = (to: CardsView, row?: { id: string; key: Element | null }, forCard?: boolean) => void;
@@ -252,8 +245,9 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // Each view's place in the one box both are drawn in, and the view he is on his way to (model: ViewPlaces).
   const places = useRef<ViewPlaces | null>(null);
   const entering = useRef<{ view: CardsView; restore: boolean } | null>(null);
-  // A saved place the box could not reach yet (the restore below): still the view's place.
-  const waiting = useRef<{ view: CardsView; place: ViewPlace; stop: () => void } | null>(null);
+  // A saved place the box could not reach (the restore below), with where that left the list in the
+  // box: still the view's place while the list stands there.
+  const unreached = useRef<{ node: string; view: CardsView; place: ViewPlace; at: number } | null>(null);
   // The last row he went to a card from: the Tree's mark.
   const [picked, setPicked] = useState<{ node: string; id: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
@@ -262,13 +256,16 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     if (to === shown) return;
     const box = scrollBoxOf(root.current);
     if (box) {
-      // A place the box never reached is the place he leaves: the short scroll written meanwhile never replaces it.
-      const kept = waiting.current?.view === shown ? waiting.current.place : null;
       const edge = box.getBoundingClientRect().top;
-      const at: ViewPlace = { ...(kept ?? { root: (root.current?.getBoundingClientRect().top ?? edge) - edge }), ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - edge } } : {}) };
+      const seen = listTopIn(box, root.current);
+      // A place the box never reached is the place he leaves while the list stands where the restore
+      // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
+      const short = unreached.current;
+      const kept = short && short.node === node && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
+      const at: ViewPlace = { ...(kept ?? { root: seen }), ...(row?.key ? { row: { id: row.id, offset: row.key.getBoundingClientRect().top - edge } } : {}) };
       places.current = { ...placesOf(places.current, node), [shown]: at };
     }
-    waiting.current?.stop();
+    unreached.current = null;
     // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
     if (row) setPicked({ node, id: row.id });
@@ -292,34 +289,31 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       const line = place?.row ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${CSS.escape(place.row.id)}"] > .org-request-tree-line`) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
-    // The box's keeper is told first: it lets go of the room it kept above and under the list, which
-    // moves the list in the box and changes the box's range. Then the place is read and taken.
+    // Where the place saved is from where the box stands, in px. The list's place in the box is what
+    // he sees, so it reads the same whatever room the box's keeper keeps above the list.
+    const off = (): number => restoredTop(place, { top: box.scrollTop, root: listTopIn(box, root.current), row: rowNow() }) - box.scrollTop;
+    // Takes the place; answers whether the box reached it. Never while a close holds a placed copy in
+    // the box, and the box's keeper is told only before a write: it lets go of the room it kept above
+    // and under the list (which changes the box's range), then the place is read again and taken.
     const take = (): boolean => {
+      if (box.querySelector(`[${PLACED_ATTR}]`)) return false;
+      if (Math.abs(off()) < 0.5) return true;
       tellKeeperOf(box);
-      const edge = box.getBoundingClientRect().top;
-      const to = restoredTop(place, { top: box.scrollTop, root: (root.current?.getBoundingClientRect().top ?? edge) - edge, row: rowNow() });
+      const to = box.scrollTop + off();
       if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }
       return box.scrollTop >= to - 1;
     };
-    if (take() || !place) return;
-    // The box cannot reach the place yet (the list's cards are drawn after their titles, cards-soon.tsx;
-    // a fold opens later): the place stays his until the box can reach it or he scrolls himself. It is
-    // taken again whenever the list changes size, and `go` saves it, not the short scroll, if he leaves first.
-    let ro: ResizeObserver | null = null;
-    function onHis(e: Event): void { if (hisScroll(e, box!)) stop(); }
-    function stop(): void {
-      ro?.disconnect();
-      for (const t of HIS_SCROLL) window.removeEventListener(t, onHis, true);
-      if (waiting.current?.stop === stop) waiting.current = null;
-    }
-    if (typeof ResizeObserver !== 'undefined' && root.current) {
-      // The box's range grows when the list grows or the box itself gets shorter: both are watched.
-      ro = new ResizeObserver(() => { if (!box.isConnected || take()) stop(); });
-      ro.observe(root.current);
-      ro.observe(box);
-    }
-    for (const t of HIS_SCROLL) window.addEventListener(t, onHis, { capture: true, passive: true });
-    waiting.current = { view: shown, place, stop };
+    if (take() || !place || !root.current) { unreached.current = null; return; }
+    // The box cannot reach the place yet (the list's cards are drawn after their titles, cards-soon.tsx):
+    // it is taken again while the pane settles, by the one rule for that (thread-focus.ts whileSettling:
+    // his input ends it, and it ends by itself once the list is drawn), and `go` saves it, not the short
+    // scroll, if he leaves with the list still where this left it.
+    const short = (): void => { unreached.current = { node, view: shown, place, at: listTopIn(box, root.current) }; };
+    short();
+    const stop = whileSettling(root.current, () => {
+      if (!box.isConnected) { stop(); return; }
+      if (take()) { unreached.current = null; stop(); } else short();
+    }, undefined, [box]);
     return stop;
   }, [shown, ready, node]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
