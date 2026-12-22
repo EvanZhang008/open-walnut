@@ -76,23 +76,42 @@ async function treeAlone(page: Page, rest: Drawn, what: string): Promise<void> {
   note(`the Tree after ${what}`, { ...last })
 }
 
-/** The Tree at rest with no stay in the list, then the List by the row of `id`, its card drawn. */
-async function restThenCard(page: Page, id: string): Promise<Drawn> {
+/** A thread of the node's own whose row stands whole in the Tree's view, so his press scrolls nothing: its id. */
+const rowInView = (page: Page, ids: readonly string[]) => page.evaluate(({ rail, ids }) => {
+  const bar = document.querySelector(`${rail} [data-thread-list-bar]`)!.getBoundingClientRect().bottom
+  const end = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect().bottom
+  const row = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] [data-testid="org-request-tree-row"]`)).find((r) => {
+    const b = r.querySelector('button')?.getBoundingClientRect()
+    return !!b && ids.includes(r.dataset.threadId ?? '') && b.top >= bar + 8 && b.bottom <= end - 8
+  })
+  return row?.dataset.threadId ?? ''
+}, { rail: RAIL, ids })
+
+/**
+ * The Tree with no stay in the list, then the List by a row, that thread's card drawn: where the
+ * Tree stood at his press, and the thread. No `want`: a row in the view at the Tree's top; `want`:
+ * that thread's row, brought into the view first (a place deep in the Tree).
+ */
+async function restThenCard(page: Page, want?: string): Promise<{ rest: Drawn; id: string }> {
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  await expect(rowOf(page, id)).toBeVisible({ timeout: 20_000 })
+  await expect(tree(page).getByTestId('org-request-tree-open').first()).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 8)
+  if (want) { await rowOf(page, want).getByTestId('org-request-tree-open').first().scrollIntoViewIfNeeded(); await framesDrawn(page, 8) }
+  const id = want ?? await rowInView(page, T.beds)
+  expect(id, 'a row of the node\'s own threads is whole in the view').not.toBe('')
   const rest = await drawn(page)
-  expect(rest, 'the Tree at rest is drawn alone, right under the bar row').toMatchObject({ scrolled: 0, copies: 0, ofList: 0 })
+  expect(rest, 'the Tree at rest is drawn alone').toMatchObject({ copies: 0, ofList: 0 })
+  if (!want) expect(rest.scrolled, 'the Tree is at its top').toBe(0)
   await rowOf(page, id).getByTestId('org-request-tree-open').first().click()
   await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 12)
-  return rest
+  return { rest, id }
 }
 
 test('a card another closed stays as its line in the List, and the Tree is still drawn alone', async ({ page, request }) => {
   await openLook(page, look!, SHORT)
-  const rest = await restThenCard(page, T.pond)
+  const { rest, id } = await restThenCard(page)
 
   // Someone else closes another thread while he looks at the List: its card stays as its line.
   await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${T.barrel}`, { close: 'acked' })
@@ -107,7 +126,7 @@ test('a card another closed stays as its line in the List, and the Tree is still
   // Back on the List: as React draws it now. The line went with the view it was drawn in (it had no Undo).
   await listKey(page).click()
   await expect(page.locator(GROUPS)).toBeVisible()
-  await expect(page.locator(cardSel(T.pond))).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 12)
   const back = await drawn(page)
   note('the List after a card another closed', { ...back })
@@ -123,14 +142,15 @@ test('a card another closed stays as its line in the List, and the Tree is still
 
 test('a card he acknowledged greys in place in the List, the Tree is drawn alone, and the List has it greyed again', async ({ page }) => {
   await openLook(page, look!, SHORT)
-  const rest = await restThenCard(page, T.hedge)
+  // A thread he has read (its card carries the whole card's Acknowledge), deep in the Tree.
+  const { rest, id } = await restThenCard(page, T.hedge)
 
   // His own Acknowledge of the whole card: it greys where it stands, with the stay's label.
-  const card = page.locator(cardSel(T.hedge))
-  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.hedge), { timeout: 30_000 })
+  const card = page.locator(cardSel(id))
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
   await card.getByTestId('org-thread-ack').click()
   await answered
-  const greyed = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${T.hedge}"][data-ack-stay]`)
+  const greyed = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"][data-ack-stay]`)
   await expect(greyed, 'his card greys in place').toHaveCount(1, { timeout: 10_000 })
   await expect(greyed.getByTestId('thread-ack-stay-label'), 'with its label').toBeVisible()
   const until = await greyed.getAttribute('data-ack-until')
