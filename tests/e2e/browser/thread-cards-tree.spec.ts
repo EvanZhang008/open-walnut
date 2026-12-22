@@ -28,7 +28,7 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { cardBefore, holdSweepMoment } from './thread-sweep-helpers'
-import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, ONE_LINE } from './thread-clear-all-top-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -194,11 +194,10 @@ async function walk(page: Page, project: string): Promise<void> {
   const bar = (await page.getByTestId('thread-list-bar-keys').boundingBox())!
   const pane = (await page.getByTestId('org-threads').boundingBox())!
   expect(bar.x + bar.width <= pane.x + pane.width + 1, 'the keys stay inside the list').toBe(true)
-  // One row: no key wraps under another (a phone's switch is a 44 px touch target, its other keys shorter).
+  // One row: no key wraps under another.
   const tops = await page.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => { const r = c.getBoundingClientRect(); return [r.top, r.bottom] }))
   for (const [top] of tops) for (const [, bottom] of tops) expect(top < bottom, 'the keys stay on one row').toBe(true)
-  // Every key of the row on its middle line. On a phone a segment is drawn 44 px tall (the finger rule
-  // at its one definition): the row stands that tall and centres the shorter keys beside it.
+  // Every key of the row on its middle line.
   const mids = tops.map(([top, bottom]) => (top + bottom) / 2)
   for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
   // The sweep's count key at the row's left: on the keys' middle line in a row from the keys'
@@ -211,9 +210,10 @@ async function walk(page: Page, project: string): Promise<void> {
   if (count && inner >= KEYS_BESIDE) expect.soft(Math.abs(count.y + count.height / 2 - mids[0]!), `a row ${inner} px wide: the count key shares the keys' middle line (px apart)`).toBeLessThan(2)
   if (count && inner < KEYS_BESIDE) expect.soft(count.y + count.height, `a row ${inner} px wide: the count key stands on its own line above the keys`).toBeLessThanOrEqual(keysTop + 1)
   const seg = (await treeKey(page).boundingBox())!
+  // On a phone too: a small switch keeps its drawing and takes a 44 px target about its middle
+  // (choice-controls.css; the target is held by thread-list-bar-phone-keys.spec.ts).
+  expect(seg.height <= 32, 'the switch is drawn at the keys\' height').toBe(true)
   const phone = (page.viewportSize()?.width ?? 1440) < 768
-  if (phone) expect(seg.height >= 44, 'a phone draws the segment 44 px tall').toBe(true)
-  else expect(seg.height <= 32, 'the switch is drawn at the keys\' height').toBe(true)
   // Nothing under the row's line stands beside the keys: the sweep's lines start below them.
   const under = await page.locator('.thread-sweep > :not(.thread-sweep-top)').first().boundingBox({ timeout: 2000 }).catch(() => null)
   const keysBottom = Math.max(...tops.map(([, bottom]) => bottom))
@@ -224,15 +224,17 @@ async function walk(page: Page, project: string): Promise<void> {
   const ol = (await olderLine.boundingBox())!
   expect.soft(ol.y >= keysBottom - 1, 'the older line starts below the keys').toBe(true)
   // The decisions key on the count's line ("1 decision open": the fixture has a thread waiting on him, so
-  // it is always drawn here) never stands over the keys: it is clear of their box, and on a phone, where
-  // the keys have a line of their own, it stands above them with the count.
+  // it is always drawn here) never stands over the keys: it is clear of their box. Where it stands is the
+  // row's width alone (thread-list-bar.css): under the keys' threshold with the count, above the keys' own
+  // line; from it up to the one-line width, a line of its own under the count key.
   const decisions = page.getByTestId('thread-sweep-open')
   await expect(decisions).toBeVisible()
   const d = (await decisions.boundingBox())!
   const keys = (await page.getByTestId('thread-list-bar-keys').boundingBox())!
   const clear = d.x + d.width <= keys.x + 1 || d.y >= keys.y + keys.height - 1 || d.y + d.height <= keys.y + 1
   expect.soft(clear, 'the decisions key is clear of the keys').toBe(true)
-  if (phone) expect.soft(d.y + d.height <= keysTop + 1, 'on a phone the decisions key stands on the count\'s line, above the keys').toBe(true)
+  if (inner < KEYS_BESIDE) expect.soft(d.y + d.height <= keysTop + 1, `a row ${inner} px wide: the decisions key stands on the count's line, above the keys`).toBe(true)
+  if (count && inner >= KEYS_BESIDE && inner < ONE_LINE) expect.soft(d.y >= count.y + count.height - 1, `a row ${inner} px wide: the decisions key is a line of its own under the count key`).toBe(true)
   // A tap 20 px above or below the middle of Tree still lands on it (44 px each way on a phone).
   if (phone) {
     for (const dy of [-20, 20]) {
