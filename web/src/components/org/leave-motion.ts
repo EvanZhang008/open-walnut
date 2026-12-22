@@ -74,6 +74,11 @@ import '@/styles/thread-close-motion.css';
 /** A card gone this soon after his action went in its frame (threads_leave_at_once): its motion starts at the action. */
 const ACTION_FRAME_MS = 200;
 
+/** `list` carries COVER_LIST_ATTR from here on. Written only where it is missing: a list drawn with it is not touched. */
+function markCoverList(list: Element | null): void {
+  if (list && !list.hasAttribute(COVER_LIST_ATTR)) list.setAttribute(COVER_LIST_ATTR, '');
+}
+
 export { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, noteOwnLeave, type Removed } from './leave-motion-parts';
 
 // ---------- one root ----------
@@ -285,8 +290,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     else { g.countAt = g.at; g.count = countFrames(g.at); }
     if (g.focus && !g.typing) focusNear(g);
     // What it covers (the card that took its place, whatever React draws there meanwhile) takes no click under it: COVERS_ATTR.
-    // Its list is marked first (COVER_LIST_ATTR): the rule asks the children of such a list only.
-    if (g.swap) { const out = g.wrap ?? g.el; out.parentElement?.setAttribute(COVER_LIST_ATTR, ''); out.setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
+    // Its list carries COVER_LIST_ATTR by then: the rule asks the children of such a list only. A list of
+    // thread cards is drawn with it; any other is marked here, before the copy's own mark.
+    if (g.swap) { const out = g.wrap ?? g.el; markCoverList(out.parentElement); out.setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
     if (g.swap) { guardFade(g); g.state = 'out'; settle(g); return; }
     if (held) { guardFade(g); hold(g); return; }

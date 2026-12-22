@@ -29,14 +29,24 @@ export const entryDrawnAs = (t: string, ack: string): string => `${CARD_ROWS}[da
 /** A copy that holds over the card that took its place (a swap): what follows it takes no click while it covers it (thread-close-motion.css). */
 export const COVERS_ATTR = 'data-covers';
 /**
- * A list that held a copy over a card (COVERS_ATTR), from the first one on: the rule that takes the
- * clicks of what follows such a copy asks only the children of a list that carries this. Written
- * with no such mark, `[data-leaving][data-covers] ~ *`, the browser tried that rule on every element
- * it styled, anywhere on the page, and each of them looked back over all of its earlier siblings for
- * a copy. The mark stays on the list after the copy is gone: taken off, the list would be styled
- * again for nothing, and left on it costs its own children one look back each.
+ * A list a copy can cover a card in (COVERS_ATTR): the rule that takes the clicks of what follows
+ * such a copy asks only the children of a list that carries this. Written with no such mark,
+ * `[data-leaving][data-covers] ~ *`, the browser tried that rule on every element it styled,
+ * anywhere on the page, and each of them looked back over all of its earlier siblings for a copy.
+ * A list of thread cards carries it from the moment it is drawn (COVER_LIST_PROPS); any other list
+ * gets it with its first copy that covers and keeps it: taken off, the list would be styled again
+ * for nothing, and left on it costs its own children one look back each.
  */
 export const COVER_LIST_ATTR = 'data-cover-list';
+/**
+ * What every list of thread cards spreads on its element, after its class
+ * (`<ul className="org-thread-list" {...COVER_LIST_PROPS}>`: the tests that read how such a list is
+ * written look for the tag and its class, tests/web/thread-layers-lists-guard.test.ts).
+ * Nothing but the mark names what the rule styles, so a browser that finds the mark newly written
+ * on a list has every element under the list styled again: on a list that is drawn with it, the
+ * first copy that covers has nothing to write, and that work never falls into the frame of a swap.
+ */
+export const COVER_LIST_PROPS = { [COVER_LIST_ATTR]: '' } as const;
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
 /** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */

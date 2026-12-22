@@ -16,6 +16,7 @@
 import type { ReactNode } from 'react';
 import { TRIAGE_LABEL } from './thread-triage';
 import { ThreadGroupHead } from './ThreadGroupHead';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 export function ThreadTriageGroup({ count, cards, pending, open, onOpen, inside, children }: {
   count: number;
@@ -29,7 +30,7 @@ export function ThreadTriageGroup({ count, cards, pending, open, onOpen, inside,
   children: ReactNode;
 }) {
   const total = count + (inside?.pending ?? 0);
-  const pendingList = pending && <ul className="org-thread-list" data-testid="org-thread-list" data-show="triage-pending">{pending}</ul>;
+  const pendingList = pending && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="triage-pending">{pending}</ul>;
   return (
     <section className="org-thread-group" data-testid="org-thread-group" data-group="triage" data-open={open ? 'true' : 'false'}>
       {!inside && pendingList}
@@ -38,7 +39,7 @@ export function ThreadTriageGroup({ count, cards, pending, open, onOpen, inside,
           <span className="org-thread-group-label">{TRIAGE_LABEL}</span>
         </ThreadGroupHead>
       )}
-      {open && count > 0 && <ul className="org-thread-list" data-testid="org-thread-list" data-show="triage">{children}</ul>}
+      {open && count > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="triage">{children}</ul>}
       {/* Inside the fold, his newest words last, nearest the box he typed them in. */}
       {inside && open && pendingList}
     </section>

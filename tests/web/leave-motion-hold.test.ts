@@ -480,7 +480,7 @@ describe('a card another one takes the place of', () => {
     next.setAttribute('data-testid', 'org-thread')
     next.setAttribute('data-thread-id', 'swap-next')
     ul.appendChild(next)
-    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'no list is marked before a copy covers in it').toBe(false)
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'a list that was not drawn with the mark').toBe(false)
     old.remove()
     await flush()
     const copy = copies(ul)[0]!
@@ -489,7 +489,7 @@ describe('a card another one takes the place of', () => {
     expect(copy.nextElementSibling).toBe(next)
     // The rule asks the children of a marked list only: the copy's list is one.
     expect(copy.parentElement, 'the copy stands in the list').toBe(ul)
-    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'the list of a copy that covers is marked').toBe(true)
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR), 'the list of a copy that covers is marked, here by the swap').toBe(true)
     await endAll()
     expect(copies(ul)).toHaveLength(0)
     // The mark stays (leave-motion-names.ts says why): nothing reads it without a copy.
@@ -525,21 +525,61 @@ describe('a card another one takes the place of', () => {
     expect(parts.COVER_LIST_ATTR).toBe('data-cover-list')
   })
 
-  it('every place that marks a copy as covering marks its list first, in the same statement', async () => {
+  it('a list drawn with the mark, as every list of thread cards is, has nothing written on it by a swap', async () => {
+    const ul = list(1, 'drawn-')
+    for (const [name, value] of Object.entries(parts.COVER_LIST_PROPS)) ul.setAttribute(name, value)
+    const run = motion.attachLeaveMotion(ul)
+    const next = document.createElement('li')
+    next.setAttribute('data-testid', 'org-thread')
+    next.setAttribute('data-thread-id', 'drawn-next')
+    ul.appendChild(next)
+    // A browser styles every element under a list again when this mark is newly written on it: none is written here.
+    const written: string[] = []
+    const set = ul.setAttribute.bind(ul)
+    ul.setAttribute = (name: string, value: string) => { written.push(name); set(name, value) }
+    ul.children[0]!.remove()
+    await flush()
+    const copy = copies(ul)[0]!
+    expect(copy.hasAttribute(parts.COVERS_ATTR)).toBe(true)
+    expect(copy.parentElement).toBe(ul)
+    expect(written.filter((name) => name === parts.COVER_LIST_ATTR), 'the list mark written by the swap').toEqual([])
+    expect(ul.hasAttribute(parts.COVER_LIST_ATTR)).toBe(true)
+    await endAll()
+    run.stop()
+  })
+
+  it('every list of thread cards is drawn with the mark', async () => {
+    const fs = await import('node:fs')
+    expect(parts.COVER_LIST_PROPS).toEqual({ [parts.COVER_LIST_ATTR]: '' })
+    const drawn: string[] = []
+    for (const file of (await import('./css-scan')).walk('web/src', ['.tsx'])) {
+      fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        // An element whose class begins with the list's: the tag it is written in, up to its end.
+        for (const tag of line.match(/<[a-z]+\b[^>]*\bclassName=(?:"|\{`|\{')org-thread-list\b[^>]*>/g) ?? []) drawn.push(`${file}:${i + 1}: ${tag}`)
+      })
+    }
+    expect(drawn.length, 'the lists of thread cards were read').toBeGreaterThanOrEqual(10)
+    expect(drawn.filter((d) => !/\{\.\.\.COVER_LIST_PROPS\}/.test(d)), 'a list of thread cards drawn without the mark: its first swap writes it, and the browser styles the whole list again in that frame. Spread COVER_LIST_PROPS on it (components/org/leave-motion-names.ts)').toEqual([])
+  })
+
+  it('every place that marks a copy as covering sees to its list first, in the same statement', async () => {
     // The rule matches under a marked list only: a copy marked with its list left bare would let the clicks through.
     const fs = await import('node:fs')
-    const path = await import('node:path')
-    const dir = 'web/src/components/org'
     const writes: string[] = []
-    for (const name of fs.readdirSync(dir).filter((n) => /\.tsx?$/.test(n))) {
-      const lines = fs.readFileSync(path.join(dir, name), 'utf8').split('\n')
-      lines.forEach((line, i) => { if (/setAttribute\(COVERS_ATTR\b/.test(line)) writes.push(`${name}:${i + 1}: ${line.trim()}`) })
+    const named: string[] = []
+    for (const file of (await import('./css-scan')).walk('web/src', ['.ts', '.tsx'])) {
+      fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        // Any way of putting the attribute on an element: by the name's constant, by the word itself, by the element's dataset.
+        if (/(?:set|toggle)Attribute(?:NS)?\(\s*(?:[^,)]*,\s*)?(?:COVERS_ATTR\b|['"`]data-covers['"`])/.test(line) || /\bdataset\s*(?:\.\s*covers\b|\[\s*['"`]covers['"`]\s*\])/.test(line)) writes.push(`${file}:${i + 1}: ${line.trim()}`)
+        if (/['"`]data-covers['"`]/.test(line)) named.push(file)
+      })
     }
     expect(writes.length, 'the swap marks its copy').toBeGreaterThan(0)
-    expect(writes.filter((w) => !/parentElement\?\.setAttribute\(COVER_LIST_ATTR, ''\); out\.setAttribute\(COVERS_ATTR, ''\)/.test(w))).toEqual([])
-    // And nothing outside those files writes the mark.
-    const elsewhere = (await import('./css-scan')).walk('web/src', ['.ts', '.tsx']).filter((f) => !f.startsWith(dir) && /COVERS_ATTR|['"]data-covers['"]/.test(fs.readFileSync(f, 'utf8')))
-    expect(elsewhere).toEqual([])
+    expect(writes.filter((w) => !/markCoverList\(out\.parentElement\); out\.setAttribute\(COVERS_ATTR, ''\)/.test(w))).toEqual([])
+    // The word itself is written once, where it is named: everywhere else says COVERS_ATTR, which the lines above read.
+    expect(named).toEqual(['web/src/components/org/leave-motion-names.ts'])
+    const run = fs.readFileSync('web/src/components/org/leave-motion.ts', 'utf8')
+    expect(run).toMatch(/function markCoverList\(list: Element \| null\): void \{\s*if \(list && !list\.hasAttribute\(COVER_LIST_ATTR\)\) list\.setAttribute\(COVER_LIST_ATTR, ''\);\s*\}/)
   })
 })
 

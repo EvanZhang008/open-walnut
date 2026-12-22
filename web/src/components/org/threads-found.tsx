@@ -29,6 +29,7 @@ import { matchWordsOf, threadHitKey, type ThreadHitRow } from '@/components/task
 import { plainSnippet } from '@/utils/plain-snippet';
 import { clearFoundMarks, markFoundCards, sameFoundMarks, type FoundHitMark } from './threads-found-marks';
 import { threadOfHit } from './threads-view-search';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 /**
  * What the search's host hands the list it wraps: where the found cards go (the layer's slot, null
@@ -95,7 +96,7 @@ export function ThreadsFound({ node, threads, card, onClick }: {
   if (!node || !slot || !rows?.length) return null;
   const words = matchWordsOf(query);
   return createPortal(
-    <ol className="org-thread-list threads-found-hits" data-testid="threads-found-list" onClick={onClick}>
+    <ol className="org-thread-list threads-found-hits" {...COVER_LIST_PROPS} data-testid="threads-found-list" onClick={onClick}>
       {rows.map((r) => {
         const t = threadOfHit(r, node, threads);
         if (!t) return null;
@@ -105,7 +106,7 @@ export function ThreadsFound({ node, threads, card, onClick }: {
         return (
           <li key={key} className="threads-found-hit" data-testid="threads-found-hit" data-found-thread={t.id} data-found-hit={key} hidden={mark === 'gone'}>
             {snippet && <p className="threads-found-why" data-testid="threads-found-why"><HighlightedTitle text={snippet} query={query} tokens={words} /></p>}
-            <ul className="org-thread-list">{card(t)}</ul>
+            <ul className="org-thread-list" {...COVER_LIST_PROPS}>{card(t)}</ul>
           </li>
         );
       })}

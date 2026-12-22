@@ -55,6 +55,7 @@ import { useOrgThreads } from './useOrgThreads';
 import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 /** The fold line's and the ×'s words, as the list's other rows say them. */
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
@@ -151,7 +152,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     <div ref={rootRef} className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
       {close}
       {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
-      <ul className="org-thread-list">
+      <ul className="org-thread-list" {...COVER_LIST_PROPS}>
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
           {...(held ? { askSlot: { onAnswer: answeredHeld, ...(tools ? { tools } : {}) } } : {})} />

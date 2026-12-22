@@ -47,6 +47,7 @@ import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
 import { CardTextFolds } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
 import '@/styles/top-thread.css';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 /** The card's blocks of words that scroll inside themselves in the top (top-thread.css): the one list. */
 const WORD_BLOCKS = TOP_WORD_BLOCKS_SELECTOR;
@@ -245,7 +246,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null}
           fit={`${i}/${n}/${working.length}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
-          card={<ul className="org-thread-list top-row-float-list" data-testid="top-thread-float-list">{card(true)}</ul>} />
+          card={<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
     );
   }
@@ -269,7 +270,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       </div>
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
       <CardTextFolds.Provider value>
-      <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">{card(false)}</ul>
+      <ul className="org-thread-list top-thread-list" {...COVER_LIST_PROPS} data-testid="top-thread-list">{card(false)}</ul>
       </CardTextFolds.Provider>
     </div>
   );

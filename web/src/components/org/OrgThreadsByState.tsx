@@ -39,6 +39,7 @@ import { FOLD_ORDER } from './thread-group-folds';
 import { feedItems } from './FeedDots';
 import type { FeedHold } from './useFeedHold';
 import { EmptyState } from '@/components/common/EmptyState';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 
 /** What a card's line says happened: the words, then the group's name. */
 export interface MoveSaid { word: string; name?: string }
@@ -223,7 +224,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
             </ThreadGroupHead>
           )
           : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={list.length} cards={list} /></h3>}
-        {open && <ul className="org-thread-list" data-testid="org-thread-list" data-show={g}>{items}</ul>}
+        {open && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show={g}>{items}</ul>}
       </section>
     );
   };
