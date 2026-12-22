@@ -5,7 +5,7 @@
  * and an extension cannot reach a saved group that is no longer open (chrome.tabGroups sees only
  * open groups). So a group must end while it is still open: its tabs leave it first.
  *
- * Twice a minute (the agent alarm) and when the background starts, every open group Walnut made is
+ * Once a minute (the agent alarm) and when the background starts, every open group Walnut made is
  * checked:
  *   - `walnut-<task>` (agent-groups.ts): once no agent has held any of its tabs for SWEEP_GRACE_MS
  *     (a reload's holdings come back first, agent-keep.ts), it ends: every tab leaves the group,

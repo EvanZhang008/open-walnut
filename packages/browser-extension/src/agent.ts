@@ -49,7 +49,7 @@ import { regroupQuietTab, sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
 import { openHolder } from './pill-walnut'
 import { keptReady, startKeep } from './agent-keep'
-import { ALARM_MINUTES, startBeat, watchBeat } from './agent-alive'
+import { BACK_ALARM, endBeat, startBeat, watchBeat } from './agent-alive'
 import { refuseWhileDialog } from './agent-dialog'
 import { backAct, closeAct, navigateAct } from './agent-leave'
 import { closeTab } from './tab-close'
@@ -507,7 +507,7 @@ let loopBeat = 0
 /**
  * A loop that began no poll for this long is stuck on something that never answered (2026-12-15:
  * the user's extension stopped calling Walnut for 14 hours while its background ran on); the
- * agent alarm (twice a minute) starts a new one, and the stuck one stops at its next turn.
+ * agent alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
  */
 export const LOOP_STUCK_MS = 3 * 60_000
 /** Poll Walnut for work while agents are on and the extension is connected. */
@@ -518,13 +518,14 @@ export async function agentLoop(): Promise<void> {
   loopBeat = Date.now()
   // The first report names the holdings a reload kept (agent-keep.ts), never an empty list.
   await within(keptReady(), 10_000, undefined)
-  // A beat keeps the background loaded between polls, in every browser (agent-alive.ts; a replaced loop's stops).
-  const stopBeat = startBeat(ext, () => gen === loopGen)
+  // From its first poll on, a beat keeps the background loaded, in every browser (agent-alive.ts; a replaced loop's stops).
+  let stopBeat: (() => void) | undefined
   let backoff = 1000
   try {
     // A read that does not answer ends this loop (the alarm starts the next one), never holds it.
     while (gen === loopGen && await within(agentReach(), 10_000, false) && await within(connection(), 10_000, null)) {
       loopBeat = Date.now()
+      stopBeat ??= startBeat(ext, () => gen === loopGen)
       try {
         const caps = [
           // Only the tabs the person handed over (the switch is off): Walnut's status says so.
@@ -564,8 +565,9 @@ export async function agentLoop(): Promise<void> {
       }
     }
   } finally {
-    stopBeat()
-    if (gen === loopGen) running = false
+    stopBeat?.()
+    // Agents off or not connected: the background may be unloaded again.
+    if (gen === loopGen) { running = false; endBeat(ext) }
   }
 }
 
@@ -732,8 +734,10 @@ export function initAgent(deps: { isWalnutPage: (url: string) => Promise<boolean
   })
   // The background may have been stopped: an alarm, a browser start or the switch brings the loop back.
   watchBeat(ext)
-  void Promise.resolve(ext.alarms.create('walnut-agent', { periodInMinutes: ALARM_MINUTES })).catch(() => undefined)
+  void Promise.resolve(ext.alarms.create('walnut-agent', { periodInMinutes: 1 })).catch(() => undefined)
   ext.alarms.onAlarm.addListener((a) => {
+    // A background unloaded while its loop should poll (agent-alive.ts): the loop again, nothing else.
+    if (a.name === BACK_ALARM) { void agentLoop(); return }
     if (a.name !== 'walnut-agent') return
     void agentLoop()
     // Tabs it opened that no agent holds any more are closed after a while (agent-tidy.ts), and a
