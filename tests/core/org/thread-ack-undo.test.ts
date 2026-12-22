@@ -369,7 +369,8 @@ describe('the record is taken after every wrapper of the write', () => {
     expect(before.askId).toBe('ak-0a0b0c0d0e')
     const pressed = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
     expect(pressed.state).toBe('pending')
-    expect(pressed.latest).toBeUndefined()
+    // The latest line is the thread's TL;DR: a state move keeps it (the latest-follows-state rule is gone, 2026-12-19).
+    expect(pressed.latest).toBe('Checking the forecast again at dusk.')
     const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'human')
     // The summary's time the press's write stamped (it had none: stampLegacyReplyAt) is the write's own cleaning, kept.
     expect(back.replyAt).toBe(pressed.replyAt)

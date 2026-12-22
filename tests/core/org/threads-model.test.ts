@@ -49,14 +49,19 @@ describe('filing the user\'s messages', () => {
     expect(r.file.threads).toHaveLength(1)
   })
 
-  it('a follow-up on a closed thread opens a new thread that follows it (asked again after an acknowledge)', () => {
+  // 2026-12-19: his reply on a closed card opens that same card again, however long ago it was closed
+  // (it once opened a new thread that follows it; tests/core/org/thread-closed-reply-reopens.test.ts).
+  it('a follow-up on a closed thread opens that thread again (asked again after an acknowledge)', () => {
     const f0 = file('Fix the hint labels')
     const id = f0.threads[0].id
     const closed = updateThread(f0, id, { close: 'acked' }, 'human', at(5)).file
     const r = fileMessage(closed, { text: 'the labels are wrong again', via: 'follow-up', threadId: id, at: at(30) })
-    expect(r.created).toBe(true)
-    expect(r.thread.follows).toBe(id)
-    expect(r.file.threads).toHaveLength(2)
+    expect(r.created).toBe(false)
+    expect(r.joined).toBe('reopened')
+    expect(r.thread.id).toBe(id)
+    expect(r.thread.closed).toBeUndefined()
+    expect(r.thread.follows).toBeUndefined()
+    expect(r.file.threads).toHaveLength(1)
   })
 
   it('a follow-up naming a thread that is gone still files the message', () => {

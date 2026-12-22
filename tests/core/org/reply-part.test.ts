@@ -2,8 +2,8 @@
  * The reply is the card (experiment threads_reply_is_card; src/core/org/reply-part.ts, reply-card.ts
  * cardLines, sessions/status-thread-line.ts planThreadWrites, threads-model.ts updateThread). A
  * card line's part of the reply is its thread's description, whole; a working line about something
- * else only moves the state and the latest line; the status answer's words go to the latest line;
- * a session names a thread's subject once. Off: every line is written as before. Invented garden data.
+ * else only moves the state and the latest line; the status answer moves the state alone (its words are
+ * written nowhere); a session names a thread's subject once. Off: every line is written as before. Invented garden data.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -136,10 +136,11 @@ describe('with the switch on, the reply is the card', () => {
     // Bare holding words: the state and the latest line only, the description as it was.
     const BARE = 'On it, checking the four shops now.'
     expect(bareHold(BARE)).toBe(true)
-    const bare = lines(f, `${BARE}\n<walnut-card thread="${fence}" state="working" latest="Checking the shops"/>`)
+    // Its latest= is a TL;DR that names the thread: one that only names the step is no TL;DR, written nowhere (thread-tldr-check.ts).
+    const bare = lines(f, `${BARE}\n<walnut-card thread="${fence}" state="working" latest="Fence posts: checking four shops"/>`)
     expect(bare.fields.threads?.[0].progress).toBeUndefined()
     const kept = writeLines(f, bare).threads.find((x) => x.id === fence)!
-    expect(kept).toMatchObject({ reply: 'Pricing the posts at four shops.', latest: 'Checking the shops' })
+    expect(kept).toMatchObject({ reply: 'Pricing the posts at four shops.', latest: 'Fence posts: checking four shops' })
     expect(kept.replyIs).toBeUndefined()
     expect(partWords({ state: 'waiting', part: BARE }, false, 240)).toEqual({})
   })
@@ -226,16 +227,21 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
 })
 
 describe('the status answer after the turn (review round 1, S1)', () => {
-  it('a working line\'s words go to the latest line; the description stays', () => {
+  // Since 2026-12-19 (threads_explicit_open graduated) a status answer moves a thread's state alone: its
+  // words are written nowhere, neither the TL;DR nor the description (status-thread-line.ts stateOnlyLine).
+  // Its words off, a working line on an answered card is a bare one: it moves nothing (a bare working line
+  // never opens an answered card again), and the description and the TL;DR stay.
+  it('a working line on an answered card: its words are written nowhere, and the card stays as it was', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const fence = f.threads[0].id
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'working', progress: 'Pricing the posts now' }], [], {}, true, { sid: 'lead-session', since: at(3) })
     const t = apply(f, plan, at(7)).threads.find((x) => x.id === fence)!
-    expect(t).toMatchObject({ reply: 'Two metres keeps the deer out.', latest: 'Pricing the posts now' })
+    expect(t).toMatchObject({ state: 'answered', reply: 'Two metres keeps the deer out.' })
+    expect(t.latest).toBeUndefined()
   })
 
-  it('an answered line on a thread no part of this turn wrote: its words are the latest line only, the description stays (2026-12-03); off, they are the description', () => {
+  it('an answered line on a thread no part of this turn wrote: its words are written nowhere, the description stays, the reply-is-card switch on or off', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const fence = f.threads[0].id
@@ -243,33 +249,36 @@ describe('the status answer after the turn (review round 1, S1)', () => {
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: words }], [], {}, true, { sid: 'lead-session', since: at(3) })
     const t = apply(f, plan, at(7)).threads.find((x) => x.id === fence)!
     expect(t.reply).toBe('Two metres keeps the deer out.')
-    expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
-    expect(words.startsWith(t.latest!.replace(/\u2026$/, ''))).toBe(true)
+    expect(t.latest).toBeUndefined()
     replyIsCard(false)
     const off = apply(f, planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: words }], [], {}, true, { sid: 'lead-session', since: at(3) }), at(7)).threads.find((x) => x.id === fence)!
-    expect(off.reply).toBe(words)
+    expect(off.reply).toBe('Two metres keeps the deer out.')
+    expect(off.latest).toBeUndefined()
   })
 
-  it('an answered line on a thread whose description this turn\'s part wrote: the part stays, its words are the latest line', () => {
+  it('an answered line on a thread whose description this turn\'s part wrote: the part stays, its words are written nowhere', () => {
     setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const fence = f.threads[0].id
     f = updateThread(f, fence, { state: 'answered', reply: 'The posts are in; the table of heights is above.', reply_is: 'reply' }, BY, at(5), undefined, { line: true }).file
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: 'Result: posts in' }], [], {}, true, { sid: 'lead-session', since: at(3) })
     const t = apply(f, plan, at(7)).threads.find((x) => x.id === fence)!
-    expect(t).toMatchObject({ reply: 'The posts are in; the table of heights is above.', replyIs: 'reply', latest: 'Result: posts in' })
-    // A part an earlier turn wrote stays too: the answer's words are the latest line only.
+    expect(t).toMatchObject({ reply: 'The posts are in; the table of heights is above.', replyIs: 'reply' })
+    expect(t.latest).toBeUndefined()
+    // A part an earlier turn wrote stays too: the answer's words are written nowhere.
     const later = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: 'Result: the wire is up too' }], [], {}, true, { sid: 'lead-session', since: at(6) })
-    expect(apply(f, later, at(9)).threads.find((x) => x.id === fence)!).toMatchObject({ reply: 'The posts are in; the table of heights is above.', latest: 'Result: the wire is up too' })
+    const after = apply(f, later, at(9)).threads.find((x) => x.id === fence)!
+    expect(after).toMatchObject({ reply: 'The posts are in; the table of heights is above.' })
+    expect(after.latest).toBeUndefined()
   })
 
-  it('the question asks for the latest line, never a summary', () => {
+  it('the question asks for the state alone: the TL;DR and the words are the node\'s own writes', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const { listed, his } = listForQuestion(f, f.threads.filter(openNotWaiting))
     const { block } = threadQuestionBlock(listed, undefined, { org: true, his })
-    expect(block).toContain('the one line under its subject on his card (your reply is the card itself)')
-    expect(block).toContain('at most 60 width units')
+    expect(block).toContain('of which Walnut writes the state alone (its TL;DR under the subject and its words are yours')
+    expect(block).not.toContain('at most 60 width units')
     replyIsCard(false)
     expect(threadQuestionBlock(listed, undefined, { org: true, his }).block).toContain('which Walnut writes as its state and the summary on his card')
   })
@@ -294,7 +303,7 @@ describe('the two titles', () => {
     expect(t.latest!.endsWith('\u2026')).toBe(true)
   })
 
-  it('a new description with no latest line clears the old one; a write that gives both keeps both', () => {
+  it('a new description with no latest line keeps the TL;DR, its time cleared; a write that gives both keeps both', () => {
     replyIsCard()
     let f = twoThreads()
     const fence = f.threads[0].id
@@ -309,9 +318,10 @@ describe('the two titles', () => {
     expect(kept.latest_at! >= kept.replyAt!).toBe(true)
     const both = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.', latest: 'Result: 2.5 m' }, BY, at(7)).thread
     expect(both).toMatchObject({ latest: 'Result: 2.5 m', latest_at: at(7) })
-    // New words alone (any door: an op's summary here): the old line goes, the card reads the new words' first sentence.
+    // New words alone (any door: an op's summary here): the TL;DR is the node's own line and stays (QA
+    // 2026-12-18: the reply wiped it); its time goes, so it is never older than the new words.
     const cleared = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.' }, BY, at(7)).thread
-    expect(cleared.latest).toBeUndefined()
+    expect(cleared.latest).toBe('Result: two metres')
     expect(cleared.latest_at).toBeUndefined()
   })
 
@@ -358,8 +368,8 @@ describe('with the switch off, every line is written as before', () => {
     expect(t.replyIs).toBeUndefined()
     expect(t.latest).toBeUndefined()
     expect(t.titleTaken).toBeUndefined()
-    // The status answer's words are the summary, as before.
+    // The status answer moves the state alone, with this switch off too (2026-12-19): its words are written nowhere.
     const plan = planThreadWrites(f, [{ id: f.threads[0].id, title: 'Orchard fence', state: 'answered', progress: 'Posts go in Monday.' }], [], {}, true)
-    expect(apply(f, plan, at(7)).threads[0]).toMatchObject({ reply: 'Posts go in Monday.' })
+    expect(apply(f, plan, at(7)).threads[0]).toMatchObject({ reply: 'Two metres keeps the deer out.' })
   })
 })

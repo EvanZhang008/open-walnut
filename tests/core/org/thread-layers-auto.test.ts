@@ -30,10 +30,17 @@ const NODE = 'garden-lead'
 let n = 0
 const hex = () => (++n).toString(16).padStart(12, '0')
 const at = (min: number) => new Date(Date.parse(AT) + min * 60_000).toISOString()
+/**
+ * A thread the node opened with words of its own: Walnut places only such threads (threads_agent_files,
+ * always on since 2026-12-19: a thread holding a message of his is the agent's to place, `hisThread`).
+ */
 const thread = (title: string, extra: Partial<OrgThread> = {}, min = n): OrgThread => {
   const id = `th-${hex()}`
-  return { id, title, state: 'answered', createdAt: at(min), updatedAt: at(min), by: 'human', messages: [{ id: `tm-${hex()}`, at: at(min), text: `${title}?`, via: 'chat' }], reply: `${title}: done.`, ...extra }
+  return { id, title, state: 'answered', createdAt: at(min), updatedAt: at(min), by: `task:${NODE}`, messages: [], opener: { text: `${title}?`, at: at(min), from: 'node', by: `task:${NODE}` }, reply: `${title}: done.`, ...extra }
 }
+/** The same thread holding his message. */
+const hisThread = (title: string, extra: Partial<OrgThread> = {}, min = n): OrgThread =>
+  thread(title, { by: 'human', opener: undefined, messages: [{ id: `tm-${hex()}`, at: at(min), text: `${title}?`, via: 'chat' }], ...extra }, min)
 const under = (id: string, via: ThreadBranchOf['via'], by = via === 'walnut' ? 'agent' : 'human'): ThreadBranchOf => ({ id, by, at: AT, via })
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
 /** A parent name in the threads' own language (CJK test data, escaped). */
@@ -44,9 +51,9 @@ describe('who Walnut may place', () => {
   it('open, under nothing, not a parent itself, not refused by him', () => {
     const beds = thread('Plan the raised beds')
     const soil = thread('Soil for the beds', { branchOf: under(beds.id, 'said') })
-    const f = file([beds, soil, thread('Edging', { branchOf: under(beds.id, 'moved') }), thread('Split off', { branchOf: under(beds.id, 'split') }), thread('Mine', { branchOf: under(beds.id, 'walnut') }), thread('Closed', { closed: { how: 'acked', at: AT, by: 'human' } }), thread('Said no', { branchRefused: { at: AT, apart: [beds.id] } }), thread('Free')])
+    const f = file([beds, soil, thread('Edging', { branchOf: under(beds.id, 'moved') }), thread('Split off', { branchOf: under(beds.id, 'split') }), thread('Mine', { branchOf: under(beds.id, 'walnut') }), thread('Closed', { closed: { how: 'acked', at: AT, by: 'human' } }), thread('Said no', { branchRefused: { at: AT, apart: [beds.id] } }), hisThread('His own'), thread('Free')])
     const may = f.threads.filter((t) => mayAutoPlace(f, t)).map((t) => t.title)
-    // beds is a parent (soil hangs under it): its rows would move with it.
+    // beds is a parent (soil hangs under it): its rows would move with it. His own holds his message: the agent's to place.
     expect(may).toEqual(['Free'])
   })
 
@@ -196,7 +203,6 @@ describe('older data and older versions', () => {
 })
 
 describe('the two reads on a real store', () => {
-  // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as these reads place threads of his words only with it off.
   let switches: Record<string, boolean> = { threads_layers: true, threads_layers_auto: true, threads_agent_files: false }
   let calls: string[] = []
   const stub = (read: 'file' | 'group', answer: (input: string) => Promise<string> | string) => setAuditReadOverride(read, async (input) => { calls.push(input); return answer(input) })

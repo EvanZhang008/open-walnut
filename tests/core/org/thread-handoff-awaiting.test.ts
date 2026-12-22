@@ -94,9 +94,11 @@ describe('what the op\'s outcome says', () => {
     expect(line.length).toBeLessThan(420)
   })
 
-  it('work that went to an Org node: the thread is never listed there, it goes whole (thread_move)', () => {
+  // 2026-12-22: a hand-off never moves the thread; the node names it to the task that got the work, which writes that thread.
+  it('work that went to an Org node: the thread is never listed there nor moved; the sender names it in its next message', () => {
     const line = handOffLine({ moved: [], linked: [], unnamed: { task: 'node-orchard', node: true, threads: [{ id: 'th-aaaa1111', title: 'Apple pruning' }] } })
-    expect(line).toContain('thread_move {"id":"th-aaaa1111","to":"node-orchard"}')
+    expect(line).toContain('name it in your next message to that node ("thread":"th-aaaa1111")')
+    expect(line).not.toContain('thread_move')
     expect(line).not.toContain('add_tasks')
   })
 

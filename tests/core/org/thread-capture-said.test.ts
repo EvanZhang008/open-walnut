@@ -1,7 +1,7 @@
 /**
  * The note on his message with the line's word on its reply in force (experiment threads_reply_said,
  * slice 3d; thread-capture.ts threadHintText, thread-capture-said.ts): his message's number right
- * after where it went (" as #58"; a new thread "filed as new thread th-x for now (#58)", one "as") and update
+ * after where it went (" as #58"; a new thread "filed as new thread th-x (#58)", one "as") and update
  * among the states, in about 15 bytes a message; with it off, today's words to the byte; and the
  * number is the one the store's own step gives, found on a slice of the node's file (review 3d M1).
  * Invented garden data.
@@ -41,7 +41,7 @@ describe('the note says his number and update only with the contract in force', 
     const today = threadHintText(s)
     expect(threadHintText({ ...s, said: undefined })).toBe(today)
     const on = threadHintText({ ...s, said: { req: 58 } })
-    // A new thread already reads "filed as": its number in brackets ("for now (#58)"), never a second "as".
+    // A new thread already reads "filed as": its number in brackets (" (#58)"), never a second "as".
     const said = s.created ? ' (#58)' : ' as #58'
     expect(on.split(said).length).toBe(2)
     expect(on).not.toMatch(/ as [^.]* as #58/)
@@ -59,8 +59,9 @@ describe('the note says his number and update only with the contract in force', 
   it('the place of the number reads as the note reads: right after where it went', () => {
     expect(threadHintText({ ...base, said: { req: 3 } })).toMatch(/^filed under thread th-aaaaaa02 "Bulb depth" as #3\. End your reply with: /)
     expect(threadHintText({ ...base, followUp: true, said: { req: 4 } })).toMatch(/^a follow-up in thread th-aaaaaa02 "Bulb depth", filed there as #4\. /)
+    // The for-now hold is gone (2026-12-19): a new thread reads the same with one matter on.
     setOneMatter(true)
-    expect(threadHintText({ ...base, created: true, said: { req: 58 } })).toMatch(/^filed as new thread th-aaaaaa02 for now \(#58\)\. /)
+    expect(threadHintText({ ...base, created: true, said: { req: 58 } })).toMatch(/^filed as new thread th-aaaaaa02 \(#58\)\. /)
     expect(threadHintText({ ...base, created: true, branchedOut: { id: 'th-aaaaaa01', title: 'Bulbs' }, said: { req: 59 } })).toMatch(/^filed as new thread th-aaaaaa02 \(#59\), a sub-thread he branched out of th-aaaaaa01 /)
     // The reader of a hint's thread knows each head as before (reply-thread.ts).
     for (const s of [{ ...base, said: { req: 3 } }, { ...base, created: true, said: { req: 58 } }, { ...base, created: true, branchedOut: { id: 'th-aaaaaa01', title: 'Bulbs' }, said: { req: 59 } }]) expect(threadOfHintText(threadHintText(s))?.id).toBe('th-aaaaaa02')

@@ -29,9 +29,10 @@ const AT = '2026-12-02T10:00:00.000Z'
 let n = 0
 const hex = () => (++n).toString(16).padStart(12, '0')
 const at = (min: number) => new Date(Date.parse(AT) + min * 60_000).toISOString()
+/** A thread the node opened with words of its own: Walnut places only such threads (a thread holding his message is the agent's to place, since 2026-12-19). */
 const thread = (title: string, extra: Partial<OrgThread> = {}, min = n): OrgThread => {
   const id = `th-${hex()}`
-  return { id, title, state: 'answered', createdAt: at(min), updatedAt: at(min), by: 'human', messages: [{ id: `tm-${hex()}`, at: at(min), text: `${title}?`, via: 'chat' }], reply: `${title}: done.`, ...extra }
+  return { id, title, state: 'answered', createdAt: at(min), updatedAt: at(min), by: 'task:garden-lead', messages: [], opener: { text: `${title}?`, at: at(min), from: 'node', by: 'task:garden-lead' }, reply: `${title}: done.`, ...extra }
 }
 const under = (id: string, via: 'walnut' | 'said' | 'moved' | 'split', by = via === 'walnut' ? 'agent' : via === 'moved' ? 'human' : 'task:garden-lead') => ({ id, by, at: AT, via })
 
@@ -83,8 +84,7 @@ describe('real use is watched by three log rows', () => {
   const of = (msg: string) => rows.filter((r) => r.msg === msg).map((r) => r.data)
 
   beforeEach(() => {
-    // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as these reads place threads of his words only with it off.
-    setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true, threads_agent_files: false } }))
+      setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true, threads_agent_files: false } }))
     rows = []
     vi.spyOn(log.task, 'info').mockImplementation(((msg: string, data?: Record<string, unknown>) => { rows.push({ msg, data: data ?? {} }) }) as never)
   })

@@ -47,7 +47,8 @@ const threadB = () => ({
   id: B, title: 'Vents at night', titled: true, state: 'needs', ask: 'Open the north vent tonight?', reply: 'Frost after midnight.', replyAt: ago(20), reply_by: BY,
   createdAt: ago(20), updatedAt: ago(20), by: BY, needsAt: ago(20), messages: [],
   opener: { text: 'The north vent at night', at: ago(20), from: 'task', by: BY },
-  joinAfter: { into: A, at: ago(10), by: BY },
+  // `asked`: the node's own word (a mark with no turn and no `asked` is given up since 2026-12-19, thread-join-due.ts `no_turn`).
+  joinAfter: { into: A, at: ago(10), by: BY, asked: true },
 })
 /** A record of his press on the card, `min` minutes ago. */
 const record = (min: number) => ({ at: ago(min), boxes: [], fields: { state: { was: 'answered', now: 'pending' } } })

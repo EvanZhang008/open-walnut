@@ -16,16 +16,21 @@ const T0 = Date.parse('2026-12-12T08:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const MIN3 = 3 * 60_000
 
-/** M1 on its card in an earlier turn (titled by the node), then `more` filed after it, each a minute apart. */
+/**
+ * M1 on its card in an earlier turn (titled by the node), then `more` filed after it, each a minute apart.
+ * One without `threadId` was joined to the card for its timing: that join is retired (2026-12-19), so
+ * its mark (`joined: 'recent'`) is built here as old data, as a store written before still holds it.
+ */
 function seeded(more: Array<{ text: string; threadId?: true }>): { file: ThreadsFile; id: string; ids: string[] } {
   let r = fileMessage(emptyThreads('task-apart'), { text: 'Order the carrot seed please.', via: 'chat', sid: SID, at: at(0), joinRecent: MIN3 })
   const id = r.thread.id
   let file: ThreadsFile = { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? { ...t, title: 'Carrot seed order', titled: true } : t)) }
   const ids = [r.message.id]
   more.forEach((m, i) => {
-    r = fileMessage(file, { text: m.text, via: 'chat', sid: SID, at: at(i + 1), joinRecent: MIN3, ...(m.threadId ? { threadId: id } : {}) })
-    file = r.file
-    ids.push(r.message.id)
+    r = fileMessage(file, { text: m.text, via: 'chat', sid: SID, at: at(i + 1), joinRecent: MIN3, threadId: id })
+    const mid = r.message.id
+    file = m.threadId ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? { ...t, messages: t.messages.map((x) => (x.id === mid ? { ...x, joined: 'recent' as const } : x)) } : t)) }
+    ids.push(mid)
   })
   return { file, id, ids }
 }

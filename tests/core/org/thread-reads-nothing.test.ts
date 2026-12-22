@@ -95,16 +95,19 @@ describe('a follow-up reads nothing before it (switch in force)', () => {
     expect(entryKeys(t)).toEqual(ids)
   })
 
-  it('typed in the chat right after his last message (joined for its timing): the join and its check keep the mark', () => {
+  // The timing join is retired (2026-12-19): his chat message right after his last one joins nothing now.
+  // One a join filed before (old data, its marks built here) keeps reading nothing once its check takes the join mark off.
+  it('typed in the chat right after his last message: joined for its timing no more; an old join and its check keep the mark', () => {
     inForce(true)
     let f = fileMessage(emptyThreads(NODE), { text: 'Which gates need new hinges?', via: 'chat', at: at(0) }).file
     const q1 = only(f).messages[0]!.id
     f = answer(f, q1, A1, 1)
     const r = fileMessage(f, { text: 'Where do we get them?', via: 'chat', at: at(2), joinRecent: 3 * 60_000 })
-    expect(r.joined).toBe('recent')
-    expect(r.message).toMatchObject({ joined: 'recent', readsNothing: true })
+    expect(r.joined).toBeUndefined()
+    expect(r.thread.id).not.toBe(only(f).id)
+    const old = { ...only(f), messages: [...only(f).messages, { ...r.message, joined: 'recent' as const, readsNothing: true }] }
     // The node checked it is this subject: the join mark comes off, the reading-nothing mark stays.
-    const checked = { ...r.thread, messages: r.thread.messages.map((m) => { const { joined: _j, ...rest } = m; return rest }) }
+    const checked = { ...old, messages: old.messages.map((m) => { const { joined: _j, ...rest } = m; return rest }) }
     expect(readsAsReaction(checked.messages[1]!)).toBe(true)
     expect(readsWhatCameBefore(checked.messages[1]!)).toBe(false)
     expect(exchangesOf(checked)[0]!.known).toBe(false)

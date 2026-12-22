@@ -18,14 +18,14 @@
  *  4. When his words still went elsewhere, the turn-end check names each answered thread he wrote
  *     after (answeredBeforeHim), so the node marks it known, closes it, or merges his words in.
  *  5. A thread he acknowledged himself is never reopened by a node.
+ * Since 2026-12-19 no join by timing is made (points 1 and 3): his chat words open their own thread
+ * until the agent files them, and the threads they follow keep their state.
  */
 import { describe, expect, it } from 'vitest'
 import {
   emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadState, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { answeredBeforeHim, answeredBeforeHimReason } from '../../../src/core/org/thread-summary-stop.js'
-import { threadCounts } from '../../../src/core/org/thread-groups.js'
-import { clearJoin } from '../../../src/core/sessions/status-thread-split.js'
 
 const T0 = Date.UTC(2026, 10, 20, 7, 59, 12)
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
@@ -52,18 +52,17 @@ function nodeOpens(f: ThreadsFile, state: ThreadState, s: number): ThreadsFile {
 const follow = (f: ThreadsFile, s: number) =>
   fileMessage(f, { text: 'Could the function itself fire on a schedule, without a separate run?', via: 'chat', at: at(s), joinRecent: 180_000 })
 
-describe('his follow-up in the chat keeps the thread it follows', () => {
-  it('a bookkeeping thread the node opened (out of his sight) does not move the conversation: his words join A', () => {
+describe('his follow-up in the chat and the thread it follows', () => {
+  // The timing join is retired (2026-12-19): which thread his chat words belong to is the agent's word
+  // (its reply's card lines, thread_update), never their timing (points 1 and 3 above, as they read now).
+  it('a bookkeeping thread the node opened (out of his sight): his words join nothing by their timing, A keeps its card', () => {
     for (const hidden of ['working', 'pending'] as const) {
       const { f, a } = asked()
       const r = follow(nodeOpens(f, hidden, 47), 144)
-      expect(r.created, hidden).toBe(false)
-      expect(r.thread.id).toBe(a.id)
-      expect(r.joined).toBe('recent')
-      // Not checked yet: A keeps its card (11-23); once the node checked it is A's subject, his words read his answer.
-      expect(r.thread.state).toBe('answered')
-      expect(threadCounts(r.file.threads, T0 + 150_000).shown).toBe(1)
-      expect(threadCounts(clearJoin(r.file, r.message.id).threads, T0 + 150_000).shown).toBe(0)
+      expect(r.created, hidden).toBe(true)
+      expect(r.thread.id).not.toBe(a.id)
+      expect(r.joined).toBeUndefined()
+      expect(r.file.threads.find((t) => t.id === a.id)!.state).toBe('answered')
     }
   })
 
@@ -76,15 +75,12 @@ describe('his follow-up in the chat keeps the thread it follows', () => {
     }
   })
 
-  it('no thread stays on needs you (or shows a stale answer) once he followed it up in the chat', () => {
-    // A decision waiting on him is the node's turn again after his words; an answer keeps its card
-    // until the node checked the join, then his words read it (11-23).
-    for (const [state, after] of [['needs', 'working'], ['answered', 'answered'], ['pending', 'pending']] as const) {
+  it('a thread waiting on his decision, answered or pending: his chat words right after move none of them by their timing', () => {
+    for (const state of ['needs', 'answered', 'pending'] as const) {
       const { f, a } = asked(state)
       const r = follow(nodeOpens(f, 'working', 47), 144)
-      expect(r.thread.id, state).toBe(a.id)
-      expect(r.thread.state, state).toBe(after)
-      expect(threadCounts(clearJoin(r.file, r.message.id).threads, T0 + 150_000).shown, state).toBe(0)
+      expect(r.thread.id, state).not.toBe(a.id)
+      expect(r.file.threads.find((t) => t.id === a.id)!.state, state).toBe(state)
     }
   })
 })

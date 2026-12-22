@@ -39,14 +39,23 @@ const turn = { sid: SID, after: at(30), upTo: at(50) }
 let n = 0
 let switches: Record<string, boolean> = {}
 
+/**
+ * A chat message no reply line takes gets no for-now mark of its own now (threads_chat_first graduated):
+ * the mark these doors read is built here as old data, as a store written before still holds it.
+ */
+const forNowOld = (r: ReturnType<typeof fileMessage>, mark: string): ReturnType<typeof fileMessage> => {
+  expect(r.thread.forNow).toBeUndefined()
+  const thread = { ...r.thread, forNow: mark }
+  return { ...r, thread, file: { ...r.file, threads: r.file.threads.map((t) => (t.id === thread.id ? thread : t)) } }
+}
+
 /** A node with his answered thread on the hedge, and his follow-up that opened a thread this turn (minute 40). `hedge` patches the hedge thread. */
 async function node(hedge: Partial<OrgThread> = {}): Promise<{ taskId: string; hedge: string; fresh: string }> {
   n += 1
   const taskId = `garden-followup-${n}`
   const one = fileMessage(emptyThreads(taskId), { text: 'When should the beech hedge be trimmed?', via: 'chat', sid: SID, at: at(0) })
   const f1: ThreadsFile = { ...one.file, threads: one.file.threads.map((t) => ({ ...t, state: 'answered' as const, forNow: undefined, ...hedge })) }
-  const two = fileMessage(f1, { text: 'And how low can the beech go in spring?', via: 'chat', sid: SID, at: at(40) })
-  expect(two.thread.forNow).toBe(at(40))
+  const two = forNowOld(fileMessage(f1, { text: 'And how low can the beech go in spring?', via: 'chat', sid: SID, at: at(40) }), at(40))
   await writeThreadsFor(taskId, () => ({ file: two.file, out: undefined }))
   return { taskId, hedge: one.thread.id, fresh: two.thread.id }
 }
@@ -57,6 +66,16 @@ const BY = (taskId: string) => `task:${taskId}` as const
 /** The session's answer already written on thread `id` (as thread_update reply writes it), before any join. */
 const answerOn = (taskId: string, id: string, reply: string, min: number) => writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, reply, replyAt: at(min), reply_by: BY(taskId) } : t)) }, out: undefined }))
 const HEDGE_ANSWER = { reply: 'Trim the beech hedge in late August.', replyAt: at(5) } as Partial<OrgThread>
+/**
+ * Thread `id` as one the node opened with words of its own, no for-now mark on any: Walnut's file read places
+ * only such threads (threads_agent_files, always on since 2026-12-19: a thread holding his message is the agent's to place).
+ */
+const nodeOpened = (taskId: string, id: string) => writeThreadsFor(taskId, (cur) => ({
+  file: { ...cur, threads: cur.threads.map((t) => (t.id === id
+    ? { ...t, forNow: undefined, by: BY(taskId), messages: [], opener: { text: t.messages[0]?.text ?? t.title, at: t.createdAt, from: 'node' as const, by: BY(taskId) } }
+    : { ...t, forNow: undefined })) },
+  out: undefined,
+}))
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -250,9 +269,8 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
 
   it('each line is read against the file the earlier lines left: A under the hedge and B under A in one reply, B joins the hedge too', async () => {
     const { taskId, hedge, fresh } = await node()
-    const b = fileMessage(await readThreads(taskId), { text: 'Will the cut beech leaf out by June?', via: 'chat', sid: SID, at: at(44) })
+    const b = forNowOld(fileMessage(await readThreads(taskId), { text: 'Will the cut beech leaf out by June?', via: 'chat', sid: SID, at: at(44) }), at(44))
     expect(b.thread.id).not.toBe(fresh)
-    expect(b.thread.forNow).toBe(at(44))
     await writeThreadsFor(taskId, () => ({ file: b.file, out: undefined }))
     const two = lines(`${line(fresh, hedge)}\n\n<walnut-card thread="${b.thread.id}" state="answered" under="${fresh}"/>`)
     expect([...await joinLines(taskId, two, turn, SID, () => {})]).toEqual([fresh, b.thread.id])
@@ -263,14 +281,14 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
   })
 
   it('a line given while an earlier end\'s judge still reads the thread: the line joins nothing, and the judge\'s BRANCH merges nothing either', async () => {
-    let answer!: (text: string) => void
+    let answer: (text: string) => void = () => {}
     setAuditReadOverride('join', () => new Promise<string>((r) => { answer = r }))
     const { taskId, hedge, fresh } = await node()
     const plain = `A foot above the ground.\n\n<walnut-card thread="${fresh}" state="answered" title="Beech height"/>`
     await settleForNow({ taskId, sessionId: SID, reply: plain, stopRan: true, after: at(30), turn, judge: true })
-    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
     // The next turn (it began after the first one's end, minute 50) puts it under the hedge thread.
     expect([...await joinLines(taskId, lines(line(fresh, hedge)), { sid: SID, after: at(50), upTo: at(60) }, SID, () => {})]).toEqual([])
+    // The judge may not read at all now (Walnut files none of his messages): when it does, its BRANCH merges nothing.
     answer('1. BRANCH: another question of the hedge work')
     await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).forNow).toBeUndefined())
     expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
@@ -300,7 +318,7 @@ describe('Walnut\'s own reads are no door: they never merge his message\'s threa
     for (const joins of [true, false]) {
       switches = { threads_layers: true, threads_layers_auto: true, threads_followup_joins: joins, threads_agent_files: false }
       const x = await node()
-      await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
+      await nodeOpened(x.taskId, x.fresh)
       setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
       expect(await fileUnderOpen(x.taskId, x.fresh)).toBe('placed')
       const t = await threadOf(x.taskId, x.fresh)
@@ -313,7 +331,7 @@ describe('Walnut\'s own reads are no door: they never merge his message\'s threa
 
   it('the node\'s later apart on a thread Walnut placed after its turn takes the placement off and keeps the no', async () => {
     const x = await node()
-    await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
+    await nodeOpened(x.taskId, x.fresh)
     setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
     expect(await fileUnderOpen(x.taskId, x.fresh)).toBe('placed')
     expect((await threadOf(x.taskId, x.fresh)).branchOf?.via).toBe('walnut')
@@ -333,7 +351,7 @@ describe('Walnut\'s own reads are no door: they never merge his message\'s threa
 
   it('a placement that already carries his reply keeps every message and the reply when the apart takes it off', async () => {
     const x = await node()
-    await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
+    await nodeOpened(x.taskId, x.fresh)
     await answerOn(x.taskId, x.fresh, 'Cut the beech to a foot in March.', 42)
     setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
     expect(await fileUnderOpen(x.taskId, x.fresh)).toBe('placed')

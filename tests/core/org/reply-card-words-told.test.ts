@@ -35,7 +35,6 @@ const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
   returned: () => [CARD_STOP_LINES.returned(T, ['since']), CARD_STOP_LINES.returned(T, ['decision'])],
   waits: () => [CARD_STOP_LINES.waits(T)],
   missing: () => [CARD_STOP_LINES.missing(thread)],
-  forNow: () => [CARD_STOP_LINES.forNow({ thread, candidates: [thread] }), CARD_STOP_LINES.forNow({ thread, candidates: [thread], under: true })],
   under: () => [CARD_STOP_LINES.under(T, 'threads_layers is off')],
   nothing: () => DONE_KINDS.map((k) => CARD_STOP_LINES.nothing(T, k)),
   said: () => [CARD_STOP_LINES.said({ thread: T, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3` }), CARD_STOP_LINES.said({ thread: T, what: 'replaces', attr: 'replaces="#2"', why: `#2 is on th-bbbbbbbbbbbb: say it in th-bbbbbbbbbbbb's line` })],
