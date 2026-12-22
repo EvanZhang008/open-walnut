@@ -20,7 +20,8 @@
    Tree, in its headings' quiet colour and size, told from them by its weight. */
 .org-request-tree-name { color: var(--accent-text); font-weight: 600; overflow-wrap: anywhere; }
 .org-threads-tree-task-name { padding: 4px 12px 0; font-size: var(--font-size-xs); font-weight: 600; color: var(--fg-muted); overflow-wrap: anywhere; cursor: default; }
-/* The row he came from (thread-cards-tree.tsx: back in the Tree after its card): the list's selected row, the light accent fill. */
-.org-request-tree-open.btn[aria-current='true'] { background: var(--accent-subtle); }
-.org-request-tree-open.btn[aria-current='true']:hover:not(:disabled):not([aria-disabled='true']) { background: var(--accent-subtle-hover); }
+/* The line a row's key stands on (request-view-tree.tsx RowLine). The row he came from (back in the
+   Tree after its card) is the list's selected row: the light accent fill, under the key, in the key's corner. */
+.org-request-tree-line { display: flex; min-width: 0; border-radius: var(--radius-sm); }
+.org-request-tree-line[data-came-from] { background: var(--accent-subtle); }
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .org-request-tree-open.btn { min-height: 44px; align-items: center; } }

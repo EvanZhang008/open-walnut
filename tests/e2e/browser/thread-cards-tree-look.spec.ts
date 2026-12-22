@@ -105,7 +105,7 @@ for (const theme of ['light', 'dark'] as const) {
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
     await framesDrawn(page, 8)
-    const back = { left, top: await top(page), rowWas: Math.round(was.y), row: Math.round((await picked.boundingBox())!.y), current: await picked.getAttribute('aria-current'), fill: await picked.evaluate((el) => getComputedStyle(el).backgroundColor), selectedFill: await paintOfFill(page, '--accent-subtle'), marked: await tree(page).locator('[aria-current="true"]').count() }
+    const back = { left, top: await top(page), rowWas: Math.round(was.y), row: Math.round((await picked.boundingBox())!.y), current: await picked.getAttribute('aria-current'), fill: await picked.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), selectedFill: await paintOfFill(page, '--accent-subtle'), marked: await tree(page).locator('[aria-current="true"]').count() }
     note(`B1 back in the Tree (${theme})`, back)
     await shot(page, page.locator(RAIL), `B1-${theme}`, 0)
     expect.soft(Math.abs(back.top - back.left), 'the Tree stands where he left it (px off)').toBeLessThanOrEqual(1)

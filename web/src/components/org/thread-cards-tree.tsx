@@ -33,7 +33,7 @@ import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
 import { DisclosureButton, SegmentedControl } from '@/components/controls';
 import { LoadingState } from '@/components/common/EmptyState';
-import { Counts, RequestTree, type TreeNav } from './request-view-tree';
+import { Counts, RequestTree, RowLine, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, openBelow, placeOf, rowCard, treeTop, type BelowGroup, type CardsTreeRows, type RowCard, type TreePlace } from './thread-cards-tree-model';
@@ -139,10 +139,12 @@ export const BELOW_CLOSED_HEADING = 'Closed, or its task is done';
 function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; depth: number; counts: string }) {
   return (
     <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
-      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === t.id ? 'true' : undefined} onClick={(e) => nav.open(t.id, e.currentTarget)}>
-        <span className="org-request-tree-title">{threadLabel(t)}</span>
-        <Counts text={counts} testId="org-request-tree-counts" />
-      </button>
+      <RowLine cameFrom={nav.cameFrom === t.id}>
+        <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === t.id ? 'true' : undefined} onClick={(e) => nav.open(t.id, e.currentTarget)}>
+          <span className="org-request-tree-title">{threadLabel(t)}</span>
+          <Counts text={counts} testId="org-request-tree-counts" />
+        </button>
+      </RowLine>
     </li>
   );
 }

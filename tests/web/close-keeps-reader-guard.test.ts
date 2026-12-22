@@ -38,6 +38,8 @@ const WRITES: Record<string, string> = {
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':
     'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
+  'thread-cards-tree.tsx: box.scrollTop = to;':
+    'the Tree opens where he left it when a row took him to its card, else at its top (thread-cards-tree-model.ts treeTop), once per opening of the Tree; the keepers are told',
   'OrgChannelList.tsx: if (top) el.scrollTop = top;':
     'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',
   'OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);':
