@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { snapshotTo } from '../../../src/core/standby/index.js'
-import { idxHas, missingRefTips } from '../../../src/core/standby/git-tips.js'
+import { idxHas, missingRefTips, unpackedObjects } from '../../../src/core/standby/git-tips.js'
 import type { BatchFile } from '../../../src/core/standby/types.js'
 import { sandbox, write, type Sandbox } from './helpers.js'
 
@@ -173,6 +173,54 @@ describe('git objects in a batch', () => {
     const { pack } = moved.find((m) => m.id === head)!
     expect(await idxHas(path.join(copy, `${pack}.idx`), head), 'the object the branch names is in a pack of the copy').toBe(true)
     expect(fs.existsSync(path.join(copy, `${pack}.pack`))).toBe(true)
+  })
+
+  it('a pack whose .pack a repack removes while the round takes it leaves no .idx of nothing in the copy', async () => {
+    const { home } = await homeWithRepo('git-pack-orphan-idx')
+    const packDir = path.join(home, '.git/objects/pack')
+    const name = `pack-${'9'.repeat(40)}`
+    let lists = 0
+    const readdir = fsp.readdir.bind(fsp)
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (p: fs.PathLike, o?: unknown) => {
+      const got = await readdir(p as string, o as never)
+      if (String(p) !== packDir) return got
+      lists++
+      // Right after the second walk lists the dir, a repack renames a pack in (pack, then idx).
+      if (lists === 2) {
+        fs.writeFileSync(path.join(packDir, `${name}.pack`), 'p9')
+        fs.writeFileSync(path.join(packDir, `${name}.idx`), idxV2([]))
+      }
+      // The round's next listing names both; a later repack then removes the .pack before its .idx.
+      if (lists === 3) fs.rmSync(path.join(packDir, `${name}.pack`))
+      return got
+    }) as never)
+    const out = await snapshotTo(home, sb!.target, { maxRounds: 1 })
+    expect(lists, 'the round listed the dir again').toBeGreaterThanOrEqual(3)
+    expect(out.ok, out.ok ? '' : out.reason).toBe(true)
+    const copy = path.join(sb!.target, 'copy', '.git/objects/pack')
+    expect(fs.existsSync(path.join(copy, `${name}.pack`))).toBe(false)
+    expect(fs.existsSync(path.join(copy, `${name}.idx`)), 'no .idx without its .pack').toBe(false)
+  })
+
+  it('the objects a repack pruned are looked up with one open of each pack index, however many', async () => {
+    sb = await sandbox('git-unpacked-opens')
+    const ids = (n: number, tag: string) => Array.from({ length: n }, (_, k) => sha1(`${tag} ${k}`))
+    const packs = [ids(400, 'a'), ids(400, 'b'), ids(400, 'c')]
+    const files = new Map<string, BatchFile>()
+    const entry = (p: string): BatchFile => ({ p, size: 1, h: '0'.repeat(64), src: { s: 1, m: 0, c: 0, i: 0 } })
+    packs.forEach((list, k) => {
+      const pack = `.git/objects/pack/pack-${String(k).repeat(40)}`
+      write(sb!.home, `${pack}.idx`, idxV2(list))
+      write(sb!.home, `${pack}.pack`, 'p')
+      files.set(`${pack}.idx`, entry(`${pack}.idx`))
+      files.set(`${pack}.pack`, entry(`${pack}.pack`))
+    })
+    const loose = (id: string) => `.git/objects/${id.slice(0, 2)}/${id.slice(2)}`
+    const lost = sha1('in no pack')
+    const gone = [...packs.flat(), lost].map(loose)
+    const open = vi.spyOn(fsp, 'open')
+    expect(await unpackedObjects(sb.home, files, gone)).toEqual([loose(lost)])
+    expect(open.mock.calls.length, 'one open per pack index').toBeLessThanOrEqual(packs.length)
   })
 
   it('a loose object that went before the round read it, in no pack of the batch, fails the round', async () => {

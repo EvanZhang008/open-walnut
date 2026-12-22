@@ -10,7 +10,7 @@
  *   3. place  batch-place.ts: walk again and give each path its content at the moment, by its
  *             kind's rule (change-rules.ts)
  *   4. check  git's pack dir: listed again until it holds still, each pack a repack made
- *             meanwhile taken (settlePacks); every loose object that went before the round read
+ *             meanwhile taken (pack-settle.ts); every loose object that went before the round read
  *             it is in one of the round's packs, and every object a ref of the batch names is in
  *             the batch (git-tips.ts)
  */
@@ -24,16 +24,13 @@ import { changeRuleOf, isContentAddressed } from './change-rules.js'
 import type { FileDigest } from './chunks.js'
 import { missingRefTips, unpackedObjects } from './git-tips.js'
 import { placeOf, sameStat, scanHome, type ScanEntry, type ScanResult } from './scan.js'
+import { PACK_DIR, settlePackDir, type PackDirIo } from './pack-settle.js'
 import { openPinWorker, type PinWorker } from './sqlite-pin.js'
 import { stageFile } from './stage.js'
 import type { BatchFile } from './types.js'
 
 export { recordRead }
 
-/** Git's pack dir: a pack that came while a round placed paths is taken (an object moved into a pack the walk did not list). */
-const PACK_DIR = '.git/objects/pack'
-/** Changes to the pack dir a round follows, at most, while repacks keep coming (settlePacks). */
-const PACK_LISTS = 16
 /** New git objects read while the databases stay pinned, at most (batch-round.ts runRound). */
 const FRESH_EARLY_BYTES = 16 * 1024 * 1024
 
@@ -98,46 +95,38 @@ async function copyDatabases(run: BatchRun, plan: RoundPlan, view: HoldView, pin
 }
 
 /**
- * Git's pack dir, from the second walk's listing on: a repack while the round read the store
- * (git renames a new pack in, then deletes the loose objects and, for a full one, the old packs
- * it holds) is no reason to fail the round. Until the dir provably holds still, list it again
- * and take each pack file the round has no copy of: one that came after the moment is one more
- * pack git ignores, and one that went has its copy in the round already (batch-place.ts) or
- * failed placement. It holds still when its stat equals the one read before the last listing
- * and that stat's ctime is older than the filesystem clock read before it (fsClock: a change in
- * the same tick leaves the ctime as it was, so only an older one proves no name came since).
- * Fails the round when repacks change it more than PACK_LISTS times, when it is listed four
- * times that many (a ctime the clock does not pass, as after the clock was set back), or when it
- * goes or cannot be listed.
+ * Take the packs a repack made while the round read the store (pack-settle.ts). A pack's .idx is
+ * taken after its .pack and only with it: a repack that removes the .pack once its .idx was taken
+ * would leave the copy an index of nothing.
  */
 async function settlePacks(run: BatchRun, plan: RoundPlan, view: HoldView, s2: ScanResult, s2Clock: number, out: Map<string, BatchFile>): Promise<void> {
-  let seen = s2.dirs.get(PACK_DIR)
+  const seen = s2.dirs.get(PACK_DIR)
   if (!seen) return
-  let clock = s2Clock
   const home = run.opts.home
   const abs = path.join(home, PACK_DIR)
   const isBatchFile = placeOf(run.opts).fileTest()
-  const gone = () => new RoundFailed(`${PACK_DIR}: the pack dir went or could not be listed while the batch read the object store`)
-  const busy = () => new RoundFailed(`${PACK_DIR}: packs kept coming and going while the batch read the object store`)
-  for (let changes = 0, lists = 0; ; lists++) {
-    const st = await fs.lstat(abs).catch(() => null)
-    if (!st) throw gone()
-    const same = st.ino === seen.i && st.ctimeMs === seen.c
-    if (same && seen.c < clock) return
-    if ((!same && ++changes > PACK_LISTS) || lists >= 4 * PACK_LISTS) throw busy()
-    clock = await fsClock(run.stagingDir, home)
-    const before = await fs.lstat(abs).catch(() => null)
-    if (!before) throw gone()
-    seen = { i: before.ino, c: before.ctimeMs }
-    const names = await fs.readdir(abs, { withFileTypes: true }).catch(() => null)
-    if (!names) throw gone()
-    for (const e of names.sort((a, b) => a.name.localeCompare(b.name))) {
-      const rel = `${PACK_DIR}/${e.name}`
-      if (!e.isFile() || out.has(rel) || !isContentAddressed(rel) || !isBatchFile(PACK_DIR, e.name)) continue
-      // Not taken (a later repack removed it again): its objects are in a pack the next listing finds.
+  const io: PackDirIo = {
+    clock: () => fsClock(run.stagingDir, home),
+    stat: async () => {
+      const st = await fs.lstat(abs).catch(() => null)
+      return st ? { i: st.ino, c: st.ctimeMs } : null
+    },
+    list: async () => {
+      const entries = await fs.readdir(abs, { withFileTypes: true }).catch(() => null)
+      return entries ? entries.filter((e) => e.isFile()).map((e) => e.name) : null
+    },
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  }
+  const isIdx = (name: string) => (name.endsWith('.idx') ? 1 : 0)
+  await settlePackDir(seen, s2Clock, io, async (names) => {
+    for (const name of names.sort((a, b) => isIdx(a) - isIdx(b) || a.localeCompare(b))) {
+      const rel = `${PACK_DIR}/${name}`
+      if (out.has(rel) || !isContentAddressed(rel) || !isBatchFile(PACK_DIR, name)) continue
+      if (isIdx(name) && !out.has(`${rel.slice(0, -'.idx'.length)}.pack`)) continue
+      // Not taken (a later repack removed it again): its objects are in a pack a later listing finds.
       if (recordRead(run, await stageFile(rel, view.ctx, run.send), plan.round, plan.failed)) out.set(rel, proofEntry(rel, run.proofs.get(rel)!))
     }
-  }
+  })
 }
 
 export async function runRound(run: BatchRun, s1: ScanResult, scanClock: number, round: number): Promise<RoundResult> {

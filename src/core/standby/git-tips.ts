@@ -33,32 +33,59 @@ async function refText(home: string, rel: string, f: BatchFile): Promise<string 
   return buf && sha256(buf) === f.h ? buf.toString('utf8') : null
 }
 
-/** Whether pack index `abs` names object `id`: null when it cannot be read as a version 2 index. */
-export async function idxHas(abs: string, id: string): Promise<boolean | null> {
+/**
+ * Which of `ids` pack index `abs` names: null when it cannot be read as a version 2 index. One
+ * open, one read of the fanout table, then one read of each run of names whose first byte an id
+ * shares (the fanout bounds it), searched in memory: many ids cost a few reads, not a search of
+ * the file each.
+ */
+export async function idxLookup(abs: string, ids: readonly string[]): Promise<Set<string> | null> {
   const fh = await fs.open(abs, 'r').catch(() => null)
   if (!fh) return null
   try {
     const head = Buffer.alloc(8 + 256 * 4)
     if ((await fh.read(head, 0, head.length, 0)).bytesRead !== head.length) return null
     if (head.readUInt32BE(0) !== IDX_MAGIC || head.readUInt32BE(4) !== 2) return null
-    const want = Buffer.from(id, 'hex')
-    const first = want[0]
-    let lo = first === 0 ? 0 : head.readUInt32BE(8 + (first - 1) * 4)
-    let hi = head.readUInt32BE(8 + first * 4)
-    const name = Buffer.alloc(want.length)
-    const base = head.length
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if ((await fh.read(name, 0, name.length, base + mid * name.length)).bytesRead !== name.length) return null
-      const c = name.compare(want)
-      if (c === 0) return true
-      if (c < 0) lo = mid + 1
-      else hi = mid
+    // By first byte and width (sha1 or sha256 names).
+    const runs = new Map<string, { first: number; width: number; wants: Array<{ id: string; name: Buffer }> }>()
+    for (const id of ids) {
+      const name = Buffer.from(id, 'hex')
+      if (!name.length) continue
+      const key = `${name.length}:${name[0]}`
+      let run = runs.get(key)
+      if (!run) runs.set(key, (run = { first: name[0]!, width: name.length, wants: [] }))
+      run.wants.push({ id, name })
     }
-    return false
+    const found = new Set<string>()
+    for (const { first, width, wants } of runs.values()) {
+      const lo = first === 0 ? 0 : head.readUInt32BE(8 + (first - 1) * 4)
+      const hi = head.readUInt32BE(8 + first * 4)
+      if (hi <= lo) continue
+      const names = Buffer.alloc((hi - lo) * width)
+      if ((await fh.read(names, 0, names.length, head.length + lo * width)).bytesRead !== names.length) return null
+      for (const { id, name } of wants) {
+        let a = 0
+        let b = hi - lo
+        while (a < b) {
+          const mid = (a + b) >>> 1
+          const c = names.compare(name, 0, width, mid * width, (mid + 1) * width)
+          if (c === 0) { found.add(id); break }
+          // c > 0: the name at mid sorts after the one wanted.
+          if (c > 0) b = mid
+          else a = mid + 1
+        }
+      }
+    }
+    return found
   } finally {
     await fh.close()
   }
+}
+
+/** Whether pack index `abs` names object `id`: null when it cannot be read as a version 2 index. */
+export async function idxHas(abs: string, id: string): Promise<boolean | null> {
+  const got = await idxLookup(abs, [id])
+  return got ? got.has(id) : null
 }
 
 /**
@@ -83,14 +110,20 @@ function batchPacks(files: ReadonlyMap<string, BatchFile>): string[] {
  * and older than the prune age: one a pack of the batch holds is in the batch all the same.
  */
 export async function unpackedObjects(home: string, files: ReadonlyMap<string, BatchFile>, gone: readonly string[]): Promise<string[]> {
-  // The newest packs first (the round adds them last): a repack's pack holds the objects it pruned.
-  const idx = batchPacks(files).reverse()
   const out: string[] = []
+  const want = new Map<string, string>()
   for (const rel of gone) {
     const id = looseObjectId(rel)
-    if (!id || !(await holds(home, id, (r) => files.has(r), idx))) out.push(rel)
+    if (!id) out.push(rel)
+    else if (!files.has(rel)) want.set(id, rel)
   }
-  return out
+  // Each index once, for every object still wanted; the newest packs first (the round adds them
+  // last), as a repack's pack holds the objects it pruned.
+  for (const rel of batchPacks(files).reverse()) {
+    if (!want.size) break
+    for (const id of (await idxLookup(path.join(home, rel), [...want.keys()])) ?? []) want.delete(id)
+  }
+  return [...out, ...want.values()]
 }
 
 /** Refs of the batch that name an object the batch lacks while the home holds it: `<ref> names <id>`. */
