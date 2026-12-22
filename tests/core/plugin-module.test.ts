@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { preparePluginModule } from '../../src/core/plugins/plugin-module.js'
-import { bundleStem, keptBundles, removeKeptBundlesNow, resetBundleFilesForTesting, touchKeptBundles } from '../../src/core/plugins/plugin-bundle-files.js'
+import { keptBundles, newBundleEntry, removeKeptBundlesNow, resetBundleFilesForTesting, touchKeptBundles } from '../../src/core/plugins/plugin-bundle-files.js'
 import { bundleWarmUp } from '../../src/core/plugins/plugin-bundle-gate.js'
 import { openBundlesForTesting, resetBundleWarmForTesting, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
 import { createPluginGeneration, resetGenerationStateForTesting, setCopyRetryDelayForTesting } from '../../src/core/plugins/plugin-module-snapshot.js'
@@ -335,15 +335,20 @@ describe('preparePluginModule:what it never touches', () => {
     expect(await fsp.readdir(bundleDir)).toEqual([])
   })
 
+  /** Every bundle's files, in the bundles' own folders. */
+  async function bundleFiles(): Promise<string[]> {
+    return (await fsp.readdir(bundleDir, { recursive: true })).filter((n) => n.endsWith('.mjs') && !n.startsWith('node_modules')).map((n) => path.join(bundleDir, n))
+  }
+
   describe('a split bundle (an entry and the chunks it imports later)', () => {
     afterEach(() => resetBundleFilesForTesting())
 
     /** A bundler that writes a split bundle: the entry imports its chunk only when activate runs. */
     function splitBundler(entrySource = '') {
       return vi.fn(async () => {
-        const stem = bundleStem('split-plugin')
-        const outfile = path.join(bundleDir, `${stem}.mjs`)
-        const chunk = path.join(bundleDir, `${stem}-c1.mjs`)
+        const outfile = newBundleEntry(bundleDir, 'split-plugin')
+        const chunk = outfile.replace(/\.mjs$/, '-c1.mjs')
+        await fsp.mkdir(path.dirname(outfile))
         await fsp.writeFile(chunk, 'export const later = "chunk-ran"\n')
         await fsp.writeFile(outfile, `${entrySource}\nexport async function activate() { return (await import("./${path.basename(chunk)}")).later }\n`)
         return { outfile, files: [outfile, chunk] }
@@ -356,7 +361,7 @@ describe('preparePluginModule:what it never touches', () => {
       bundle = splitBundler()
 
       const module = await prepare(dir, { id: 'split-plugin', apiVersion: 1, server: 'index.ts' })
-      const files = (await fsp.readdir(bundleDir)).map((n) => path.join(bundleDir, n))
+      const files = await bundleFiles()
       expect(files).toHaveLength(2)
       await module.dispose!()
 
@@ -380,13 +385,13 @@ describe('preparePluginModule:what it never touches', () => {
           },
         })).rejects.toThrow('evaluation timed out')
 
-        const names = await fsp.readdir(bundleDir)
-        expect(names).toHaveLength(2)
-        const entry = path.join(bundleDir, names.find((n) => !n.endsWith('-c1.mjs'))!)
+        const files = await bundleFiles()
+        expect(files).toHaveLength(2)
+        const entry = files.find((f) => !f.endsWith('-c1.mjs'))!
         expect(keptBundles()).toEqual([entry])
-        await fsp.utimes(entry, old, old)
+        await fsp.utimes(path.dirname(entry), old, old)
         await touchKeptBundles()
-        expect(Date.now() - (await fsp.stat(entry)).mtimeMs).toBeLessThan(60_000)
+        expect(Date.now() - (await fsp.stat(path.dirname(entry))).mtimeMs).toBeLessThan(60_000)
       } finally {
         ;(globalThis as any).__releaseSplit?.()
         delete (globalThis as any).__releaseSplit
@@ -415,8 +420,10 @@ describe('preparePluginModule:what it never touches', () => {
     /** A bundler that writes these files (by key, '' the entry) the way the loader's does: through the warm-up, then its gate. */
     function gatedBundler(files: (stem: string) => { [key: string]: string }) {
       return vi.fn(async () => {
-        const stem = bundleStem('gated-plugin')
-        const file = (key: string) => path.join(bundleDir, key ? `${stem}-${key}.mjs` : `${stem}.mjs`)
+        const entry = newBundleEntry(bundleDir, 'gated-plugin')
+        const stem = path.basename(entry, '.mjs')
+        const file = (key: string) => (key ? entry.replace(/\.mjs$/, `-${key}.mjs`) : entry)
+        await fsp.mkdir(path.dirname(entry))
         const warmUp = bundleWarmUp(file(''))
         const written: string[] = []
         for (const [key, code] of Object.entries(files(stem))) {
@@ -454,12 +461,12 @@ describe('preparePluginModule:what it never touches', () => {
       expect(await module.activate!({})).toEqual(['pkg-entry', 'pkg-chunk'])
       expect(seen).toEqual(['pkg-entry', 'mark-entry', 'entry', 'pkg-chunk', 'mark-chunk', 'chunk'])
       // Every file stays to the exit, the gate too: a chunk imported later asks it.
-      const names = await fsp.readdir(bundleDir)
+      const names = await bundleFiles()
       expect(names.filter((n) => n.endsWith('.mjs'))).toHaveLength(5)
       expect(names.filter((n) => n.endsWith('-warm.mjs'))).toHaveLength(1)
       expect(keptBundles()).toHaveLength(1)
       removeKeptBundlesNow()
-      expect((await fsp.readdir(bundleDir)).filter((n) => n.endsWith('.mjs'))).toEqual([])
+      expect(await bundleFiles()).toEqual([])
     })
 
     it('once the entry is in, the packages behind the chunks follow in the background, until the module is disposed', async () => {
@@ -599,7 +606,7 @@ describe('preparePluginModule:what it never touches', () => {
       expect(seen).toEqual(['pkg-only', 'entry'])
       expect(await module.activate!({})).toBe('pkg-only')
       expect(module.dispose).toBeUndefined()
-      expect((await fsp.readdir(bundleDir)).filter((n) => n.endsWith('.mjs'))).toEqual([])
+      expect(await bundleFiles()).toEqual([])
       expect(keptBundles()).toEqual([])
       expect(openBundlesForTesting()).toEqual([])
     })

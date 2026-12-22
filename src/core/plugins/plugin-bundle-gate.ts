@@ -213,7 +213,7 @@ export function gateSource(graph: BundleGraph): string {
  * The bundle then loads with no warm-up, each package evaluated with the file that imports
  * it (every gated import falls to the import it was, the gate's own failing first).
  */
-export function bundleWarmUp(outfile: string): { transform(code: string, file: string): string; finish(): Promise<string | null> } {
+export function bundleWarmUp(outfile: string, write: (file: string, code: string) => Promise<void> = (file, code) => fsp.writeFile(file, code)): { transform(code: string, file: string): string; finish(): Promise<string | null> } {
   const stem = path.basename(outfile).replace(/\.m?js$/, '')
   const graph: BundleGraph = { names: [], keys: [], uses: [], imports: [], unread: 0, effectOnly: [] }
   const nameAt = new Map<string, number>()
@@ -258,7 +258,7 @@ export function bundleWarmUp(outfile: string): { transform(code: string, file: s
       graph.effectOnly = [...effects].sort((a, b) => a - b)
       const gate = outfile.replace(/\.m?js$/, '') + GATE_SUFFIX
       try {
-        await fsp.writeFile(gate, gateSource(graph))
+        await write(gate, gateSource(graph))
         return gate
       } catch (err) {
         log.warn('plugin bundles: the gate file could not be written, so each package of this bundle is evaluated with the file that imports it', {

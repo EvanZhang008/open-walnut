@@ -235,6 +235,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/web-static/` | rebuildable | no | Web app assets of earlier builds |
 | `~/.open-walnut/cache/cloud-infra/` | rebuildable | no | Cloud setup working copy |
 | `~/.open-walnut/cache/plugin-bundles/` | rebuildable | no | Plugin bundles |
+| `~/.open-walnut/cache/plugin-bundle-files/` | rebuildable | no | Each plugin's last server bundle, as hard links, so a start writes only the files that changed |
 | `~/.open-walnut/cache/plugin-generations/` | rebuildable | no | Plugin module snapshots |
 | `~/.open-walnut/cache/plugin-jobs/` | rebuildable | no | Plugin job bundles |
 | `~/.open-walnut/cache/plugin-web-modules/` | rebuildable | no | Plugin web modules |

@@ -953,6 +953,9 @@ export function activate() {}
   describe('where external TypeScript bundles are written', () => {
     const repoRoot = path.resolve(import.meta.dirname, '..', '..');
     const dataDirBundles = () => path.join(WALNUT_HOME, 'cache', 'plugin-bundles');
+    /** The files of a plugin's bundles in `dir`, each `<the bundle's folder>/<file>`. */
+    const bundleFilesOf = async (dir: string, plugin: string): Promise<string[]> =>
+      (await fsp.readdir(dir, { recursive: true })).filter((name) => name.startsWith(`${plugin}-p`) && name.endsWith('.mjs'));
 
     /** A plugin whose bundle only loads if the package's node_modules resolves from it. */
     async function writeBareImportPlugin(): Promise<void> {
@@ -1039,8 +1042,8 @@ export function activate(walnut: any) {
 
       expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'later-chunk', state: 'active' }));
       const dir = await resolvePluginBundleDir(getRunningPackageRoot());
-      const files = (await fsp.readdir(dir)).filter((name) => name.startsWith('later-chunk-'));
-      const entry = files.find((name) => /^later-chunk-p\d+-[0-9a-f-]{36}\.mjs$/.test(name));
+      const files = await bundleFilesOf(dir, 'later-chunk');
+      const entry = files.find((name) => /\/later-chunk-b[0-9a-f]{12}\.mjs$/.test(name));
       expect(entry).toBeDefined();
       const chunks = files.filter((name) => name !== entry);
       expect(chunks.length).toBeGreaterThan(0);
@@ -1050,6 +1053,16 @@ export function activate(walnut: any) {
       // The chunk is imported after the load, from the files it left.
       const tool = registry.get('later-chunk')?.tools?.[0];
       expect(await tool!.execute({})).toContain('only-in-the-later-chunk:2');
+
+      // The next start of the same source: a bundle in a folder of its own, its files the first one's
+      // (plugins/plugin-bundle-store.ts), so nothing is written.
+      const again = new IntegrationRegistry();
+      await load(again);
+      const both = await bundleFilesOf(dir, 'later-chunk');
+      expect(both).toHaveLength(files.length * 2);
+      const inodes = await Promise.all(both.map(async (name) => (await fsp.stat(path.join(dir, name))).ino));
+      expect(new Set(inodes).size).toBe(files.length);
+      expect(await again.get('later-chunk')!.tools![0]!.execute({})).toContain('only-in-the-later-chunk:2');
     });
 
     // 2026-12-17: the load evaluated every package ANY file of the bundle imports, so a plugin
@@ -1133,11 +1146,11 @@ export const shared = dep;
         expect(seen.slice(4).sort()).toEqual(['later.ts', 'shared.ts']);
         // Each of the bundle's dynamic imports asks the bundle's gate first, and the gate is one of its files.
         const dir = await resolvePluginBundleDir(getRunningPackageRoot());
-        const files = (await fsp.readdir(dir)).filter((name) => name.startsWith('warm-at-load-'));
+        const files = await bundleFilesOf(dir, 'warm-at-load');
         const gate = files.find((name) => name.endsWith('-warm.mjs'));
         expect(gate).toBeDefined();
-        const entry = files.find((name) => /^warm-at-load-p\d+-[0-9a-f-]{36}\.mjs$/.test(name));
-        expect(await fsp.readFile(path.join(dir, entry!), 'utf8')).toContain(`import("./${gate}").then((g) => g.before(`);
+        const entry = files.find((name) => /\/warm-at-load-b[0-9a-f]{12}\.mjs$/.test(name));
+        expect(await fsp.readFile(path.join(dir, entry!), 'utf8')).toContain(`import("./${path.basename(gate!)}").then((g) => g.before(`);
       });
 
       // Left to the first use, a chunk's packages hold the loop while someone waits on that use.
@@ -1176,7 +1189,7 @@ export const shared = dep;
         expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'warm-at-load', state: 'active' }));
         expect(seen).toEqual(['at-load', 'plugin.ts']);
         const dir = await resolvePluginBundleDir(getRunningPackageRoot());
-        expect((await fsp.readdir(dir)).filter((name) => name.startsWith('warm-at-load-') && name.endsWith('-warm.mjs'))).toEqual([]);
+        expect((await bundleFilesOf(dir, 'warm-at-load')).filter((name) => name.endsWith('-warm.mjs'))).toEqual([]);
         // A chunk asks a gate that is not there, and loads all the same.
         const tool = registry.get('warm-at-load')?.tools?.find((t) => t.name.endsWith('later'));
         expect(await tool!.execute({})).toContain('at-load+behind-own+behind-shared');

@@ -130,7 +130,11 @@ const WRITERS: Record<string, { writes: number; why: string }> = {
   },
   'src/lib/transpile.ts': {
     writes: 2,
-    why: 'bundleEsmText writes nothing (the job bundler names and writes its file); bundleEsm writes a server-load bundle, whose bytes are new at each build (they carry the build\'s own source, and its stage dir in their path comments)',
+    why: 'bundleEsmText writes nothing (the job bundler names and writes its file); bundleEsm writes a one-file bundle for tests and tools, and a split one only for a caller that gives no `write`: the server load gives the store\'s (plugin-bundle-store.ts)',
+  },
+  'src/core/plugins/plugin-bundle-store.ts': {
+    writes: 1,
+    why: 'a file of a plugin\'s server bundle is linked from the plugin\'s last bundle when that holds the same bytes, and written only when it does not (tests/core/plugin-bundle-store.test.ts: a second deploy of the same source writes nothing)',
   },
   'src/core/integration-loader.ts': {
     writes: 1,
@@ -167,7 +171,7 @@ const NAMES_ONLY: Record<string, string> = {
 }
 
 /** A build-product place or writer, as the source names it. */
-const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(|\bcloneOrCopyFile\(/
+const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-bundle-files|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(|\bcloneOrCopyFile\(/
 const WRITE = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|cp|cpSync)\(|\bBun\.write\(/g
 const COPY = /\b(?:copyFile|copyFileSync|cp|cpSync)\(([^\n]*)/g
 

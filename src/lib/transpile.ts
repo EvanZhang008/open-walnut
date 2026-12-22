@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 import path from 'node:path'
+import { chunkNamer, pathLabeler, renameChunks, type BundleLabel } from './bundle-names.js'
 import { ON_BUN, bunGlobal } from './runtime.js'
 
 export interface BundleRequest {
@@ -38,9 +39,14 @@ export interface BundleRequest {
    * at run time, so its job bundle must inline them from the same tree.
    */
   fallbackPackageRoot?: string
+  /** Folders whose paths differ from build to build: what the output's `// <path>` lines call them (bundle-names.ts). */
+  labels?: readonly BundleLabel[]
   /**
    * Split the code at every dynamic import: `outfile` holds the entry, and each chunk is a
-   * file beside it named `<outfile's stem>-<hash>.mjs`, imported only when its import runs.
+   * file beside it named `<outfile's stem>-<key>.mjs`, imported only when its import runs.
+   * The key says what the chunk is, not what it holds (bundle-names.ts): with the same stem and
+   * `labels`, the same source gives the same files, and a changed module changes its own chunk
+   * and the few that name something new in it.
    * A server-side plugin bundle pulls a private copy of most of Walnut's src/ through the
    * dynamic imports of the core modules it uses (2026-11-29: 2,926 modules, 19 MB in one
    * file, whose parse held the loop 0.8 s at every boot); split, a load parses only what it
@@ -51,11 +57,12 @@ export interface BundleRequest {
   split?: boolean
   /**
    * With split: each code output's text and the file it goes to, before it is written (no
-   * second read from disk); what it answers is written instead.
+   * second read from disk); what it answers is written instead. Called in one order for one source.
    */
   transform?(code: string, file: string): string
+  /** With split: writes one output instead of fs.writeFile. */
+  write?(file: string, code: string): Promise<void>
 }
-
 
 interface BunBuildLog {
   message: string
@@ -96,7 +103,7 @@ export async function bundleEsm(req: BundleRequest): Promise<string[]> {
   const outputs = await buildOutputs(req)
   if (req.split) return writeSplit(req, outputs)
   await fs.mkdir(path.dirname(req.outfile), { recursive: true })
-  await fs.writeFile(req.outfile, await outputs[0]!.text())
+  await fs.writeFile(req.outfile, pathLabeler(req.labels ?? [])(await outputs[0]!.text()))
   return [req.outfile]
 }
 
@@ -105,9 +112,9 @@ export async function bundleEsm(req: BundleRequest): Promise<string[]> {
  * the file by its bytes and writes it only when no file holds them yet (a plugin job,
  * src/core/plugin-jobs/bundle.ts). Throws as bundleEsm throws.
  */
-export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split' | 'onCode'>): Promise<string> {
+export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split' | 'transform' | 'write'>): Promise<string> {
   const outputs = await buildOutputs({ ...req, outfile: 'bundle.mjs' })
-  return outputs[0]!.text()
+  return pathLabeler(req.labels ?? [])(await outputs[0]!.text())
 }
 
 /** The bundler's outputs for `req`, in memory; throws, in esbuild's shape, when the build fails. */
@@ -148,7 +155,7 @@ async function buildOutputs(req: BundleRequest): Promise<BunBuildOutput['outputs
   return result.outputs
 }
 
-/** Code outputs written per batch, and the loop's turn between batches. */
+/** Code outputs read and written per batch, with a turn of the loop between batches. */
 const WRITE_BATCH = 32
 
 /** Write a split build's in-memory outputs beside outfile; the files, entry first. */
@@ -158,18 +165,40 @@ async function writeSplit(req: BundleRequest, outputs: BunBuildOutput['outputs']
   if (asset) {
     throw new Error(`Build failed with 1 error:\nERROR: a plugin's server code cannot import a file as an asset (${path.basename(asset.path)}): read it from the plugin's directory instead`)
   }
-  const entry = path.resolve(req.outfile)
-  const files = outputs.map((o) => path.resolve(dir, o.path))
-  if (!files.includes(entry)) throw new Error(`the bundle has no entry file ${req.outfile}`)
-  await fs.mkdir(dir, { recursive: true })
-  for (let i = 0; i < outputs.length; i += WRITE_BATCH) {
-    await Promise.all(outputs.slice(i, i + WRITE_BATCH).map(async (o, j) => {
-      const code = await o.text()
-      await fs.writeFile(files[i + j]!, req.transform ? req.transform(code, files[i + j]!) : code)
-    }))
-    await new Promise<void>((resolve) => setImmediate(resolve))
+  const entry = path.basename(req.outfile)
+  const stem = entry.replace(/\.m?js$/, '')
+  if (!outputs.some((o) => path.basename(o.path) === entry)) throw new Error(`the bundle has no entry file ${req.outfile}`)
+  const label = pathLabeler(req.labels ?? [])
+  /** Each batch's outputs with their labelled text, and the loop's turn after it. */
+  const inBatches = async (list: BunBuildOutput['outputs'], run: (batch: Array<{ name: string; code: string }>) => Promise<void> | void): Promise<void> => {
+    for (let i = 0; i < list.length; i += WRITE_BATCH) {
+      await run(await Promise.all(list.slice(i, i + WRITE_BATCH).map(async (o) => ({ name: path.basename(o.path), code: label(await o.text()) }))))
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
   }
-  return [entry, ...files.filter((f) => f !== entry)]
+  // Each chunk's own name first: any file may name any chunk.
+  const hashOf = (name: string): string => name.slice(stem.length + 1, -'.mjs'.length)
+  const namer = chunkNamer(stem)
+  await inBatches(outputs.filter((o) => path.basename(o.path) !== entry), (batch) => { for (const { name, code } of batch) namer.add(hashOf(name), code) })
+  const keys = namer.keys()
+  const nameOf = (bunName: string): string => (bunName === entry ? entry : `${stem}-${keys.get(hashOf(bunName))}.mjs`)
+  // One order for one source (Bun's own follows its hashes): the entry, then by name.
+  const ordered = outputs
+    .map((o) => ({ o, name: nameOf(path.basename(o.path)) }))
+    .sort((a, b) => Number(b.name === entry) - Number(a.name === entry) || (a.name < b.name ? -1 : 1))
+    .map(({ o }) => o)
+  const files: string[] = []
+  await fs.mkdir(dir, { recursive: true })
+  await inBatches(ordered, async (batch) => {
+    await Promise.all(batch.map(({ name, code }) => {
+      const file = path.resolve(dir, nameOf(name))
+      files.push(file)
+      const named = renameChunks(code, stem, keys)
+      const text = req.transform ? req.transform(named, file) : named
+      return req.write ? req.write(file, text) : fs.writeFile(file, text)
+    }))
+  })
+  return files
 }
 
 const NODE_MODULES_SEGMENT = `${path.sep}node_modules${path.sep}`

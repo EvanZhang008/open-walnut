@@ -27,6 +27,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { preparePluginModule, type PluginModuleFunctions } from './plugins/plugin-module.js';
 import { PluginRestartRequiredError } from './plugins/restart-pending.js';
 import { BUILTIN_HOST_MODULES } from '../integrations/host-modules.js';
+import type { BundleLabel } from '../lib/bundle-names.js';
 import { bundleEsm, bundleEsmText } from '../lib/transpile.js';
 import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js';
 import { parseManifestJobs } from './plugin-jobs/manifest.js';
@@ -50,8 +51,9 @@ import { ensureExtIndexes } from './task-db.js';
 import { setExtIndexes } from './ext-index-registry.js';
 import type { IntegrationRegistry } from './integration-registry.js';
 import { PluginBootSentinel, pluginSafeModeEnabled } from './plugins/boot-sentinel.js';
-import { resolvePluginSourceTree } from './plugins/plugin-source-tree.js';
-import { bundleStem, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
+import { resolvePluginSourceTree, type PluginSourceTree } from './plugins/plugin-source-tree.js';
+import { newBundleEntry, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
+import { openBundleStore } from './plugins/plugin-bundle-store.js';
 import { bundleWarmUp } from './plugins/plugin-bundle-gate.js';
 import { bundleWarmUpMs, bundleWarmUpUnderWay } from './plugins/plugin-bundle-warm.js';
 import { PluginContext } from './plugins/plugin-context.js';
@@ -871,7 +873,9 @@ async function bundleExternalPlugin(
     const cacheDir = await resolvePluginBundleDir(tree.nodeModulesRoot);
     // In the background: it reads the whole directory, and nothing this build writes is its to remove.
     void pruneDeadBundles(cacheDir);
-    const outfile = path.join(cacheDir, `${bundleStem(pluginName)}.mjs`);
+    const outfile = newBundleEntry(cacheDir, pluginName);
+    // Only the files that changed since the plugin's last bundle are written (plugins/plugin-bundle-store.ts).
+    const store = openBundleStore(pluginName);
 
     // The bundle exists only to rebase the plugin's own parent-directory imports
     // (../../core/, ../../utils/, etc.) onto walnut's src/ tree; every npm package
@@ -881,18 +885,21 @@ async function bundleExternalPlugin(
     // dynamic import, so a load parses only what it runs (plugins/plugin-bundle-files.ts),
     // and each of those imports first asks the bundle's gate (plugins/plugin-bundle-gate.ts),
     // which evaluates the packages behind it one per turn (plugins/plugin-bundle-warm.ts).
-    const warmUp = bundleWarmUp(outfile);
+    const warmUp = bundleWarmUp(outfile, store.write);
     try {
       const files = await bundleEsm({
         entry: entryFile,
         outfile,
         banner: PLUGIN_BUNDLE_BANNER,
         resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
+        labels: bundleLabels(tree),
         split: true,
         transform: warmUp.transform,
+        write: store.write,
       });
       // No gate (it could not be written, which is said there): the bundle loads with no warm-up.
       const gate = await warmUp.finish();
+      void store.finish();
       return gate ? { outfile, files: [...files, gate], gate } : { outfile, files };
     } catch (err) {
       await removeBundleOf(outfile);
@@ -904,6 +911,27 @@ async function bundleExternalPlugin(
 }
 
 const PLUGIN_BUNDLE_BANNER = 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);';
+
+/**
+ * The folders a bundle's `// <path>` lines name by what they are, not where they are: Walnut's
+ * source and its packages lie in the deploy's own folder, another one at each deploy, and the
+ * bundle's bytes must follow the source alone (lib/bundle-names.ts).
+ */
+function bundleLabels(tree: PluginSourceTree): BundleLabel[] {
+  const sourceRoot = tree.srcIntegrationsDir ? path.resolve(tree.srcIntegrationsDir, '..', '..') : null;
+  const packages = path.join(tree.nodeModulesRoot, 'node_modules');
+  // A deploy's node_modules is a folder of links, one per package, into a shared copy of the install.
+  const sharedCopy = readTextOr(path.join(tree.nodeModulesRoot, '.walnut-plugin-deps'), '').trim();
+  return [
+    ...(sourceRoot ? [{ dir: sourceRoot, label: 'walnut' }] : []),
+    { dir: packages, label: 'node_modules' },
+    ...(path.isAbsolute(sharedCopy) ? [{ dir: path.join(sharedCopy, 'node_modules'), label: 'node_modules' }] : []),
+  ];
+}
+
+function readTextOr(file: string, fallback: string): string {
+  try { return fs.readFileSync(file, 'utf8'); } catch { return fallback; }
+}
 
 /** Rebase the plugin's own parent-relative imports (`../../core/x.js`) onto walnut's src/ tree. */
 function pluginParentResolver(pluginDir: string, rebaseDir: string): (specifier: string, importer: string) => string | undefined {
@@ -922,7 +950,10 @@ function pluginParentResolver(pluginDir: string, rebaseDir: string): (specifier:
       resolved,
       path.join(resolved.replace(/\.js$/, ''), 'index.ts'),
     ]) {
-      try { if (fs.statSync(candidate).isFile()) return candidate; } catch { /* expected: candidate doesn't exist */ }
+      // By its real path, as the bundler names the modules it resolves itself: under a linked folder
+      // (macOS's temp folder) the same module was bundled twice, one copy for the plugin's own
+      // imports and one for Walnut's, each with its own state.
+      try { if (fs.statSync(candidate).isFile()) return fs.realpathSync(candidate); } catch { /* expected: candidate doesn't exist */ }
     }
     return undefined;
   };
@@ -959,6 +990,7 @@ export async function bundlePluginJobText(pluginDir: string, entryFile: string):
       selfContained: true,
       // The packages the server load gets from Walnut at run time (express, say).
       fallbackPackageRoot: tree.nodeModulesRoot,
+      labels: bundleLabels(tree),
     });
     return { code };
   } catch (err) {
