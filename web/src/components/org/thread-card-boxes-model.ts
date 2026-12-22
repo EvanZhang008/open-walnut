@@ -171,6 +171,14 @@ export function timeLineOf<B extends { asked?: string; at: string } & OpenerShap
   return { head: opener ? { b: opener, earlier: earlier.includes(opener) } : null, hidden: line.slice(0, n).map((x) => x.b), shown: line.slice(n) };
 }
 
+/** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
+export const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
+/** How many earlier updates he has not read (the ones a newer update carries) are on screen: in the time line, or behind Earlier while it is open. Pure. */
+export function carriedShown<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open' | 'earlier'>, at: { inLine: boolean; open: boolean }): number {
+  const { hidden } = timeLineOf(boxesInTimeOrder(b), b.earlier);
+  return b.earlier.filter((x) => x.unread && !x.ack && (at.open || (at.inLine && !hidden.includes(x)))).length;
+}
+
 /** A card's boxes as drawn: its own first post first, the ones behind its fold, the rest in order. */
 export interface TimeLine<B> { head: { b: B; earlier: boolean } | null; hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }
 

@@ -11,6 +11,7 @@
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
+import { useContext } from 'react';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
 import { ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
@@ -18,7 +19,10 @@ import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
-import { useReadBoxes } from './keys-below';
+import { useCardNames } from './ConversationStatus';
+import { useKeysBelow, useReadBoxes } from './keys-below';
+import { carriedShown, carrierOf } from './thread-card-boxes-model';
+import { CardEarlierOpen } from './thread-card-text';
 
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): each answer as
@@ -30,7 +34,7 @@ export function ackEachBox(leave: Pick<CardLeave, 'patch'>, p: OrgThreadPatch): 
 
 export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   t: { id: string; closed?: unknown };
-  boxes: Pick<CardBoxes, 'decision' | 'open'>;
+  boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>;
   /** The compact card (above a chat): never drawn there. */
   compact?: boolean;
   /** The card waits on his decision: its decision answers it. */
@@ -41,6 +45,9 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   const opts = { compact, decides };
   // threads_keys_below: only the answers he has had on screen to their end; none yet, no key.
   const isRead = useReadBoxes(t.id);
+  const below = useKeysBelow();
+  const names = useCardNames();
+  const earlierOpen = !!useContext(CardEarlierOpen)?.[0];
   const greyed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
@@ -55,9 +62,12 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
+  // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message this key reads.
+  const carrier = below ? carrierOf(boxes) : null;
+  const n = all.n + (carrier && all.patch.ack_answers?.some((a) => a.id === carrier.id) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
   return (
-    <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={all.n} onClick={() => onAck(all.patch)}>
-      {ackRepliesLabel(all.n)}
+    <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
+      {ackRepliesLabel(n)}
     </button>
   );
 }

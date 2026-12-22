@@ -12,8 +12,9 @@
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
  *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width.
  */
-import { useCallback, useEffect, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollerOf } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
 
@@ -108,5 +109,5 @@ export function useReadToEnd(thread: string, ack: { id: string; at: string } | n
 export function useReadBoxes(thread: string): (ack: { id: string; at: string }) => boolean {
   const on = useKeysBelow();
   useSyncExternalStore(subscribe, () => read.size);
-  return useCallback((ack) => !on || read.has(keyOf(thread, ack)), [on, thread]);
+  return useLeanCallback((ack: { id: string; at: string }) => !on || read.has(keyOf(thread, ack)), [on, thread]);
 }

@@ -35,7 +35,7 @@ const PROJECT = `Garden keys below ${STAMP}`
 const STILLS = process.env.KEYS_BELOW_STILLS ?? 'test-results/keys-below'
 const SWITCH = 'threads_keys_below'
 /** The page's switches as production has them. */
-const PAGE_ON = [...PROD, 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once']
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
@@ -328,6 +328,15 @@ for (const width of WIDTHS) {
     await expect(ackKey(long), 'pressable from the middle of it').toBeVisible()
     await expect(nameOf(card)).toBeInViewport()
     await still(page, card, '3-middle-of-the-long-answer', width)
+    // The list's own bar takes a second line: the pinned name gives it that room too.
+    const bar = page.locator('[data-thread-list-bar]').first()
+    await expect(bar).toBeVisible()
+    const clear = async () => (await nameOf(card).boundingBox())!.y - ((await bar.boundingBox())!.y + (await bar.boundingBox())!.height)
+    expect(await clear(), 'the name is under the bar').toBeGreaterThanOrEqual(0)
+    await bar.evaluate((el) => { const line = document.createElement('p'); line.id = 'second-line'; line.style.cssText = 'height: 40px; flex: 0 0 100%'; el.append(line) })
+    await expect.poll(async () => (await bar.boundingBox())!.height, { message: 'the bar has its second line' }).toBeGreaterThan(70)
+    await expect.poll(clear, { message: 'and the name is under it' }).toBeGreaterThanOrEqual(0)
+    await bar.evaluate((el) => el.querySelector('#second-line')!.remove())
     if (width === 1280) expect(await lastRowFaults(card), 'pinned over the long answer').toEqual([])
     // Words for the decision bring their line under the field: the key stays beside the field, the message's row above both.
     await cardField(card).pressSequentially('Sunday, if it stays dry')

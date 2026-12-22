@@ -161,6 +161,8 @@ describe('the card with its keys at the bottom', () => {
       expect(box.querySelectorAll('[data-testid="org-thread-box-reply"]').length).toBe(1)
       const keys = Array.from(box.querySelectorAll('button')).filter((b) => /^(Acknowledge|Snooze|Reply)/.test(b.textContent ?? ''))
       for (const key of keys) expect(rows[0]!.contains(key), key.outerHTML).toBe(true)
+      // It asks to be read exactly when it has the key that reads it.
+      expect(keys.some((k) => k.textContent === 'Acknowledge'), box.outerHTML).toBe(said[0]!.getAttribute('data-status') === 'read')
     }
     // The foot: one field for the card.
     expect(host.querySelectorAll('textarea').length).toBeLessThanOrEqual(1)
@@ -179,6 +181,23 @@ describe('the card with its keys at the bottom', () => {
       expect(host.querySelector('[data-testid="org-thread-ack-all"]')).toBeNull()
       seeAll = true
     }
+  })
+
+  it.each(CARDS)('%s card: an earlier update the newest one carries has its Acknowledge too, and the card counts it', async (which) => {
+    await draw(which, card('0b', { reply: withEarlier('The bed is dug and raked.', 'The spade is on the bench.'), replyAt: at(5), replyIs: 'reply', messages: [old, answered(2, 30, 'How thick a layer?', LONG)] }))
+    const load = Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-history"]')).find((b) => b.getAttribute('aria-expanded') !== 'true')
+    if (load) await act(async () => { load.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+    const note = host.querySelector<HTMLElement>('[data-entry="earlier-note"]')
+    expect(note, host.innerHTML).toBeTruthy()
+    const asks = boxes().filter((b) => b.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status') === 'read')
+    expect(asks).toContain(note)
+    for (const b of asks) expect(b.querySelector('[data-testid="org-thread-entry-ack"]'), b.outerHTML).toBeTruthy()
+    expect(host.querySelector('[data-testid="org-thread-ack-all"]')?.textContent).toBe(`Acknowledge ${asks.length} replies`)
+  })
+
+  it.each(CARDS)('%s card: a closed thread asks for nothing, so no message of it says to read it', async (which) => {
+    await draw(which, { ...STATUSES.read, id: 'th-0b1c2d3e5c0c', closed: { at: at(1), how: 'acked' } })
+    for (const b of boxes()) expect(b.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status'), b.outerHTML).not.toBe('read')
   })
 
   it('with the switch off no part of the new card is drawn', async () => {

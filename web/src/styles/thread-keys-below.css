@@ -24,8 +24,8 @@
   padding: 0 12px; gap: 0; border-color: transparent; border-radius: var(--radius-lg); background: var(--thread-ground);
 }
 
-/* The list's own bar stays above the pinned name (thread-list-bar.css: one line of keys and its padding). */
-.is-keys-below-list > [data-thread-list-bar] ~ * .org-thread.is-keys-below { --head-top: 35px; }
+/* The list's own bar stays above the pinned name, as tall as it is now (ThreadListBar.tsx says it: one line, or two with its count's own). */
+.is-keys-below-list > [data-thread-list-bar] ~ * .org-thread.is-keys-below { --head-top: var(--list-bar, 35px); }
 
 /* --- the head: the thread's name at the left, its status at the right, its one line under it */
 /* One column: the parts that share a row (the name and its close key; the field and the keys at its right) are laid in one cell. */

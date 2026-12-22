@@ -81,7 +81,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, carrierOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot, useReadToEnd } from './keys-below';
@@ -156,11 +156,11 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to }: BoxProps) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith }: BoxProps & { /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
   const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask);
-  const ack = !earlier ? b.ack : null;
+  const ack = (!earlier ? b.ack : null) ?? readsWith ?? null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
@@ -377,13 +377,20 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   // Each box's own status (boxStatusOf): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
-  const wordOf = (b: Box): ReactNode => { const s = conv && boxStatusOf(conv, boxes.decision && b.kind !== 'decision' ? { ...b, decisionApart: true } : b); return s ? <ConversationWord {...s} now={now} /> : null; };
+  const below = useKeysBelow();
+  const carrier = carrierOf(boxes) ?? undefined;
+  const readsWith = (b: Box) => (below && b.unread && !b.ack ? carrier : undefined);
+  const wordOf = (b: Box, earlier = false): ReactNode => {
+    const readKey = below && b.kind !== 'decision' ? !!((!earlier && b.ack) || readsWith(b)) : undefined;
+    const s = conv && boxStatusOf(conv, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
+    return s ? <ConversationWord {...s} now={now} /> : null;
+  };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b)} cardTask={t.owner?.task_id ?? node} reply={reply} />
+    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} />
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];

@@ -174,6 +174,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--total-scale-factor': 'inside: the text of a PDF page', '--cols': 'inside: the columns of a picker',
   '--thread-sliver-room': 'inside: the history, outline and map of a chat', '--tp-cols': 'inside: the rows of the tasks table',
   '--plugin-box-*': "inside: a plugin's dialogs and their ::backdrop read where its box is",
+  '--keys-foot': LEAF, '--keys-row': LEAF, '--keys-width': LEAF, '--list-bar': 'inside: the cards of a Threads list read how tall its bar is (it changes when the bar gains or loses a line)',
   '--org-list-w': 'inside: the Org list and side strip (a drag only)', '--org-side-w': 'inside: the Org list and side strip (a drag only)',
 }
 

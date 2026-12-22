@@ -88,8 +88,8 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
   return status ? { requests, status } : null;
 }
 
-/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, and whether the card draws the open decision in a box of its own. */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true; decisionApart?: true }
+/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, and whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`). */
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true; decisionApart?: true; readKey?: boolean }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -128,7 +128,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     return { r, status, stands, ...(until ? { until } : {}) };
   };
   const urgent = (xs: ReturnType<typeof read>[]) => MESSAGE_STATUSES5.flatMap((s) => xs.filter((x) => x.status === s))[0];
-  const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && b.ack ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
+  const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && (b.readKey ?? !!b.ack) ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
   if (b.kind === 'decision') {
     const asked = urgent(c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies))));
     return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: 'decide' };
@@ -143,8 +143,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // his ask is said once, by its own box where the card draws one.
   const answers = (b.kind === 'opener' && opener?.by === 'human' ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
   const best = b.live ? undefined : urgent(answers);
-  if (best) return said(best);
-  if (b.ack || b.unread) return { status: 'read' };
+  if (best && !(b.readKey === false && best.status === 'read')) return said(best);
+  if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
   return { status: b.live || (his && works) ? 'wip' : 'acknowledged' };
 }

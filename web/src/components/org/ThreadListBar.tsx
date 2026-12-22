@@ -24,6 +24,8 @@ import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { BAR_ROW, barKeptAtTop, barRow, keepTabFocusBelowBar } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
+import { useKeysBelow } from './keys-below';
+import { frameLater } from '@/utils/frame-later';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/thread-list-bar.css';
@@ -72,6 +74,19 @@ export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
     return () => ro.disconnect();
   }, [row]);
   const keptAtTop = row === 'bar' && atTop;
+  // threads_keys_below: a card's name stays at the top of the list under this row, however many lines the row has (--list-bar, thread-keys-below.css).
+  const below = useKeysBelow() && keptAtTop;
+  useLayoutEffect(() => {
+    const el = rowRef.current;
+    const list = below ? el?.parentElement : null;
+    if (!el || !list) return undefined;
+    const say = () => list.style.setProperty('--list-bar', `${el.offsetHeight}px`);
+    say();
+    const later = frameLater(say);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => later());
+    ro?.observe(el);
+    return () => { ro?.disconnect(); later.cancel(); list.style.removeProperty('--list-bar'); };
+  }, [below]);
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // What he tabs to is never left under it (keepTabFocusBelowBar): in every layout the list is drawn in.
